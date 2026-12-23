@@ -23,6 +23,7 @@ import {
   setBotCommands,
   touchBot,
 } from '../chat/bots.ts';
+import { type LinkMessage, linkPreviews } from '../chat/linkPreviews.ts';
 import { LiveKitError } from '../chat/livekit.ts';
 import { RoomBusyError } from '../chat/rooms.ts';
 import {
@@ -37,7 +38,7 @@ import {
 import type { AppEnv } from '../env.ts';
 import { refusalLog } from '../refusalLog.ts';
 import type { Api } from '../route.ts';
-import { notFound, pushMessage, tell, tellConversations } from './chat.ts';
+import { notFound, pushMessage, tell, tellChanged, tellConversations } from './chat.ts';
 import { tellBots } from './chatBots.ts';
 
 export const BOT_TOKEN_INVALID = 'bot_token_invalid';
@@ -93,6 +94,21 @@ export function registerBotApiRoutes(api: Api): void {
     }
     return bot;
   }
+
+  const links = linkPreviews(deps);
+  const linkMessage = (
+    bot: BotRecord,
+    conversationId: string,
+    messageId: string,
+    text: string,
+  ): LinkMessage => ({
+    orgId: bot.orgId,
+    conversationId,
+    messageId,
+    text,
+    markdown: false,
+    author: `bot:${bot.id}`,
+  });
 
   const limited = (c: Ctx, key: string, rule: { max: number; windowMs: number }): Response | null => {
     const r = limiter.consume(key, rule.max, rule.windowMs);
@@ -206,6 +222,9 @@ export function registerBotApiRoutes(api: Api): void {
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: channelId, message });
     // The channel is quiet: only a member the message names is pushed.
     pushMessage(deps, { id: channelId, kind: 'team', name: null, bots: true }, message, memberIds);
+    links.posted(linkMessage(bot, channelId, message.id, body.text), () =>
+      tellChanged(deps, bot.orgId, channelId, message.id, 'edit'),
+    );
     return c.json({ message }, 201);
   });
 
@@ -222,6 +241,9 @@ export function registerBotApiRoutes(api: Api): void {
       mentions: findMentions(body.text, people),
     });
     if (!done) return notFound(c);
+    const readNew = await links.edited(linkMessage(bot, channelId, params.id, body.text), () =>
+      tellChanged(deps, bot.orgId, channelId, params.id, 'edit'),
+    );
     // Everyone in the channel sees the change, nobody is notified: an ordinary `edit` event, no push.
     const message = await messageOf(db, bot.orgId, channelId, params.id, NO_VIEWER);
     if (!message) return notFound(c);
@@ -236,6 +258,7 @@ export function registerBotApiRoutes(api: Api): void {
           tell(deps, [userId], { type: 'chat', kind: 'edit', conversationId: channelId, message: shown });
       }
     }
+    readNew();
     return c.json({ message }, 200);
   });
 

@@ -5,7 +5,7 @@
 import type { Database, Logger } from '@plimail/core';
 import { withoutInlineMarker } from '@plimail/mime';
 import { sql } from 'kysely';
-import { type BodyRow, bodyRow, fetchBodyInto, hasStoredBody } from '../mail/body.ts';
+import { attachmentsOf, type BodyRow, bodyRow, fetchBodyInto, hasStoredBody } from '../mail/body.ts';
 import type { MailOps } from '../mail/engine.ts';
 import { LOOSE_UUID } from '../mail/store.ts';
 
@@ -15,6 +15,8 @@ export const AI_MAX_MAIL_CHARS = 50_000;
 export const AI_MAX_EARLIER_CHARS = 10_000;
 /** Earlier messages of the thread looked at. */
 export const AI_THREAD_DEPTH = 10;
+/** Attachments of the open mail named to the model, at most. */
+const AI_MAX_ATTACHMENT_NAMES = 20;
 const BODY_FETCH_MS = 20_000;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -137,5 +139,10 @@ export async function threadText(
     kept.unshift(block(m, text));
     budget -= text.length;
   }
-  return [...kept, block(row, own)].join('\n\n----\n\n');
+  const files = attachmentsOf(row.attachments)
+    .map((a) => a.filename.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, AI_MAX_ATTACHMENT_NAMES);
+  const last = files.length ? `Attachments: ${files.join(', ')}\n${block(row, own)}` : block(row, own);
+  return [...kept, last].join('\n\n----\n\n');
 }

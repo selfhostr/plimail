@@ -141,11 +141,11 @@
   height: 24px;
 }
 
-/* Under « Personnes » there is room: Discord-sized rows (nav row + 8 px), a 34 px photo, the same 14 px as the rows. */
+/* Under « Personnes » there is room: Discord-sized rows (nav row + 8 px), a 34 px photo, a 16 px name (--fs-person, used nowhere else). */
 .people .row {
   box-sizing: border-box;
   height: calc(var(--size-nav-item) + 8px);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-person);
 }
 
 .people .face > span {

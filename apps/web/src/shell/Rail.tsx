@@ -1,6 +1,6 @@
 import { IconCalendar, IconMail, NavItem } from '@plimail/ui';
 import { lazy, Suspense, useState } from 'react';
-import { useMe } from '../app/api.ts';
+import { useMe, useUnreadCounts } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useChatEnabled, useChatUnread } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';
@@ -10,6 +10,21 @@ import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { AssistantButton } from './AssistantButton.tsx';
 import s from './Rail.module.css';
 import { RailTip } from './RailTip.tsx';
+
+/** The count over an app's icon; the icon's own name says it to screen readers. */
+function Count({ of, n }: { of: 'mail' | 'chat'; n: number }) {
+  if (n <= 0) return null;
+  return (
+    <span
+      className={s.badge}
+      aria-hidden="true"
+      data-mail-badge={of === 'mail' || undefined}
+      data-chat-badge={of === 'chat' || undefined}
+    >
+      {n > 99 ? '99+' : n}
+    </span>
+  );
+}
 
 const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
 
@@ -25,6 +40,8 @@ export function Rail({ app }: { app: AppId }) {
   // Discussions exist only for a user in an organisation (chat.me): anyone else sees nothing new.
   const chatOn = useChatEnabled();
   const unread = useChatUnread();
+  // The unread mail of the inboxes: the same number as on the app's icon in the system's task bar (pwa/badge.ts).
+  const mailUnread = useUnreadCounts().data?.total ?? 0;
   const user = me.data?.user;
   // Kept here, above the swaps between the plain menu and the chat's: a click on the profile before the chat's
   // menu has loaded opens the menu that stands in, and the one that follows must come up open too.
@@ -39,34 +56,33 @@ export function Rail({ app }: { app: AppId }) {
     open: menuOpen,
     onOpenChange: setMenuOpen,
   };
-  const chatLabel = unread > 0 ? `${tc.app}, ${tc.unreadTotal(unread)}` : tc.app;
+  const labelled = (app: string, n: number) => (n > 0 ? `${app}, ${tc.unreadTotal(n)}` : app);
   return (
     <nav aria-label={t.apps} className={s.rail} data-rail="">
-      <RailTip label={t.mail}>
-        <NavItem
-          variant="app"
-          href="/mail"
-          aria-label={t.mail}
-          icon={<IconMail />}
-          isActive={app === 'mail'}
-        />
-      </RailTip>
+      <span className={s.withBadge}>
+        <RailTip label={t.mail}>
+          <NavItem
+            variant="app"
+            href="/mail"
+            aria-label={labelled(t.mail, mailUnread)}
+            icon={<IconMail />}
+            isActive={app === 'mail'}
+          />
+        </RailTip>
+        <Count of="mail" n={mailUnread} />
+      </span>
       {chatOn && (
         <span className={s.withBadge}>
           <RailTip label={tc.app}>
             <NavItem
               variant="app"
               href="/chat"
-              aria-label={chatLabel}
+              aria-label={labelled(tc.app, unread)}
               icon={<IconChat />}
               isActive={app === 'chat'}
             />
           </RailTip>
-          {unread > 0 && (
-            <span className={s.badge} aria-hidden="true" data-chat-badge>
-              {unread > 99 ? '99+' : unread}
-            </span>
-          )}
+          <Count of="chat" n={unread} />
         </span>
       )}
       <RailTip label={t.calendar}>

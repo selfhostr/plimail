@@ -395,6 +395,21 @@ export function useEditMessage(conversationId: string) {
   });
 }
 
+/** Takes a link's card off one's own message, for everyone. */
+export function useRemovePreview(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { messageId: string; previewId: string }) =>
+      api.call(route('chat.removePreview'), { params: { id: conversationId, ...v } }),
+    onSuccess: ({ message }) => {
+      qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
+        replaceChatMessage(old, message),
+      );
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
+    },
+  });
+}
+
 /** Deletes one's own message: it stays in the history as a deleted one (`deletedAt` set). */
 export function useDeleteMessage(conversationId: string) {
   const qc = useQueryClient();

@@ -63,7 +63,7 @@
   background: none;
 }
 
-/* The count of unread chat messages over the Discussions icon. */
+/* The count over an app's icon: unread mail, unread chat messages. */
 .withBadge {
   position: relative;
   display: inline-flex;

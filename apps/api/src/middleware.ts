@@ -111,8 +111,8 @@ export const TOO_LARGE = 'Request too large. Total attachment size must not exce
 /** Paths whose JSON may carry attachments (25 MB once decoded, about 34 MB of base64). */
 const LARGE_BODY = /^\/api\/mail\/(?:send|draft|scheduled)(?:\/|$)/;
 export const LARGE_BODY_BYTES = 35 * MB;
-/** An attachment upload (`mailSend.uploadAttachment`) is a raw file of at most 25 MB (its route answers its own 413). */
-const ATTACHMENT_UPLOAD = /^\/api\/mail\/attachments\/?$/;
+/** An attachment upload (`mailSend.uploadAttachment`, and `ai.uploadFile`) is a raw file of at most 25 MB (its route answers its own 413). */
+const ATTACHMENT_UPLOAD = /^\/api\/(?:mail\/attachments|ai\/files)\/?$/;
 export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 /** The signature image upload is a raw image body of at most 5 MB (its route answers its own 413). */
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;

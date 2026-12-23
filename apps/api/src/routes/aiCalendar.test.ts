@@ -63,7 +63,8 @@ async function world(
     ...(now === undefined ? {} : { now: () => now }),
   });
   const { rows } = await t.pool.query(
-    "INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id",
+    // A name of their own: the login, an id here, would go to the model in its place.
+    "INSERT INTO users (username, display_name, password_hash) VALUES ($1, 'Noa', 'x') RETURNING id",
     [`ai-calendar-${randomUUID()}`],
   );
   const userId = rows[0].id as string;
@@ -147,6 +148,15 @@ const openaiText = (res: ServerResponse, text: string) =>
 
 const bodyText = (i: number) => String(bodyOf(fake.requests[i]).messages.at(-1).content);
 const system = (i: number) => String(bodyOf(fake.requests[i]).messages[0].content);
+/** The tools the assistant has with no calendar asked for. */
+const MAIL_TOOLS = [
+  'search_mail',
+  'read_mail',
+  'read_attachment',
+  'list_inbox',
+  'find_contact',
+  'plimail_help',
+];
 const toolNames = (i: number) =>
   (bodyOf(fake.requests[i]).tools ?? []).map((x: { function: { name: string } }) => x.function.name);
 // biome-ignore lint/suspicious/noExplicitAny: test helper reading loosely
@@ -214,7 +224,7 @@ describe('ai.chat about a calendar event', () => {
       ].join('\n'),
     );
     // The calendar itself is another choice: not asked for here.
-    expect(toolNames(0)).toEqual(['search_mail', 'read_mail']);
+    expect(toolNames(0)).toEqual(MAIL_TOOLS);
     expect(w.logs.join('\n')).not.toMatch(/Claire|contract/);
   });
 
@@ -385,7 +395,14 @@ describe('ai.chat looking into the calendar', () => {
     await add(w.userId, await calendar(w.userId), LUNCH);
     model([]);
     await events(await chat(w, askBody('Suis-je libre jeudi ?', week)));
-    expect(toolNames(0)).toEqual(['search_mail', 'read_mail', 'list_events', 'search_events', 'read_event']);
+    expect(toolNames(0)).toEqual([
+      ...MAIL_TOOLS,
+      'list_events',
+      'search_events',
+      'read_event',
+      'find_free_time',
+      'propose_event',
+    ]);
     expect(system(0)).toContain('Now is 2027-01-13 23:30, Wednesday (Europe/Zurich');
     expect(system(0)).toContain('Thursday 2027-01-14, Friday 2027-01-15');
     expect(fake.requests[0]?.body).not.toContain('Claire');
@@ -401,7 +418,7 @@ describe('ai.chat looking into the calendar', () => {
     await events(await chat(w, askBody('?', about(id, null, { calendar: true }))));
     await events(await chat(w, askBody('?')));
     expect(toolNames(0)).toContain('list_events');
-    expect(toolNames(1)).toEqual(['search_mail', 'read_mail']);
+    expect(toolNames(1)).toEqual(MAIL_TOOLS);
     expect(system(1)).not.toContain('list_events');
   });
 

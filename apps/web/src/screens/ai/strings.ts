@@ -98,6 +98,38 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     calendar: (days: string) => `Agenda, ${days}`,
     searchedCalendar: (words: string) => `Recherche dans l’agenda : ${words}`,
     searchingCalendar: 'Recherche dans l’agenda…',
+    readingFile: 'Lecture du fichier…',
+    unread: 'Mails non lus',
+    waiting: 'Mails sans réponse',
+    contacts: (words: string) => `Contacts : ${words}`,
+    searchingContacts: 'Recherche dans les contacts…',
+    readingInbox: 'Lecture de la boîte de réception…',
+    model: (name: string) => `Répondu par ${name}`,
+  },
+  /** The files given to the assistant, above the field. */
+  files: {
+    label: 'Fichiers envoyés avec votre demande',
+    add: 'Ajouter un fichier',
+    drop: 'Déposer le fichier ici',
+    tooMany: (n: number) => `${n} fichiers au plus.`,
+    reading: 'Lecture…',
+    pages: (n: number) => (n === 1 ? '1 page' : `${n} pages`),
+    truncated: 'seul le début est lu',
+    attach: (name: string) => `Joindre « ${name} » au mail`,
+    failed: {
+      too_large: 'Trop lourd : 25 Mo au plus',
+      full: 'Trop de fichiers en attente',
+      failed: 'Échec de l’envoi',
+    },
+    problems: {
+      unsupported: 'Illisible : ce type de fichier n’est pas pris en charge',
+      protected: 'Illisible : protégé par un mot de passe',
+      no_text: 'Illisible : aucun texte, sans doute un scan',
+      broken: 'Illisible : fichier abîmé',
+      too_large: 'Illisible : fichier trop volumineux',
+      busy: 'Illisible pour le moment : réessayez',
+      no_images: 'Le modèle utilisé ne lit pas les images',
+    },
   },
   /** The empty conversation: a title for what is in context, and what to ask of it. */
   start: {
@@ -169,6 +201,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
       n === 1 ? '1 tâche n’a pas pu être créée.' : `${n} tâches n’ont pas pu être créées.`,
   },
   event: {
+    overlaps: 'En même temps :',
     none: "L'IA n'a trouvé aucun rendez-vous dans ce mail.",
     title: 'Titre',
     start: 'Début',
@@ -191,6 +224,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     ai_quota_ready: 'Quota rétabli : vous pouvez réessayer.',
     ai_unreachable: 'Le fournisseur est injoignable. Réessayez dans un moment.',
     ai_provider_error: 'Le fournisseur a refusé la demande. Vérifiez la clé et le modèle dans les réglages.',
+    file_gone: 'Un fichier n’est plus disponible : ajoutez-le de nouveau.',
     network: 'Pas de connexion au serveur.',
     unknown: "L'assistant n'a pas pu répondre.",
   },
@@ -198,7 +232,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     hint: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
     enable: "Activer l'assistant IA",
     enableHint:
-      'Quand il est actif, ce qu’il lit pour vous répondre (mails, brouillon, agenda) est envoyé au fournisseur choisi. Jamais automatiquement.',
+      'Quand il est actif, ce qu’il lit pour vous répondre (mails, brouillon, agenda, contacts, fichiers, votre nom et vos dossiers) est envoyé au fournisseur choisi. Jamais automatiquement.',
     provider: 'Fournisseur',
     providerLocal: 'sur ce serveur',
     model: 'Modèle',

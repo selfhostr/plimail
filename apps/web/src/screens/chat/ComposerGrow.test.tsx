@@ -23,7 +23,7 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight');
 });
 
-const field = async () => (await screen.findByRole('textbox', { name: 'Écrire à général' })) as HTMLTextAreaElement;
+const field = async () => (await screen.findByRole('textbox', { name: /Écrire à/ })) as HTMLTextAreaElement;
 const height = (el: HTMLElement) => Number.parseInt(el.style.height, 10);
 
 describe('the composer field grows', () => {

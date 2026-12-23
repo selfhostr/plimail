@@ -77,7 +77,7 @@ describe('editing a post', () => {
     const user = userEvent.setup();
     const id = await makeChannel('wiki');
     const p = await send(id, { title: '🚀 Lancement', text: 'x' });
-    await open(user, id, /Lancement/);
+    await open(user, id, /^🚀 Lancement/);
     await user.click(await pencil());
     expect(((await screen.findByRole('textbox', { name: 'Titre' })) as HTMLInputElement).value).toBe('🚀 Lancement');
     const body = screen.getByRole('textbox', { name: 'Contenu' });
@@ -92,7 +92,7 @@ describe('editing a post', () => {
     const user = userEvent.setup();
     const id = await makeChannel('wiki');
     const p = await send(id, { text: '🎉 Bonne nouvelle\n\nLe détail' });
-    await open(user, id, /Bonne nouvelle/);
+    await open(user, id, /^🎉 Bonne nouvelle/);
     await user.click(await pencil());
     expect(((await screen.findByRole('textbox', { name: 'Titre' })) as HTMLInputElement).value).toBe(
       '🎉 Bonne nouvelle',
@@ -109,7 +109,7 @@ describe('editing a post', () => {
     const user = userEvent.setup();
     const id = await makeChannel('wiki');
     const p = await send(id, { text: 'Ancien titre\n\nLe détail' });
-    await open(user, id, /Ancien titre/);
+    await open(user, id, /^Ancien titre/);
     await user.click(await pencil());
     const title = await screen.findByRole('textbox', { name: 'Titre' });
     await user.clear(title);

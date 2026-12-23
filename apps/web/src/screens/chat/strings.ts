@@ -87,6 +87,8 @@ const base = defineStrings('screens.chat.strings.tc', {
   lastUsed: (when: string | null) => (when ? `Utilisé ${when}` : 'Jamais utilisé'),
   createdBy: (who: string | null) => (who ? `Ajouté par ${who}` : 'Ajouté'),
   newMessage: 'Nouveau message',
+  moveUp: 'Monter',
+  moveDown: 'Descendre',
   removePerson: (name: string) => `Retirer ${name}`,
   pickerPlaceholder: 'Rechercher une personne',
   everyoneAdded: 'Tout le monde est déjà ajouté.',

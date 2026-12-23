@@ -70,6 +70,7 @@ const JSON_KEYS = [
   'favoriteFolders',
   'recentFolders',
   'folderOrder',
+  'chatOrder',
 ];
 
 export const THEMES = ['system', 'selfhostr', 'selfhostr-light'];

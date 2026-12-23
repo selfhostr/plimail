@@ -164,6 +164,12 @@ export const Preferences = z.object({
    * siblings, the listed paths come first in this order. Display only: no folder moves on the server. Absent: none.
    */
   folderOrder: z.record(z.string(), z.array(z.unknown())).optional(),
+  /**
+   * The order the user gave the text teams and the voice rooms of the Messagerie column, as lists of ids, one
+   * per section. Personal, display only. Ids not listed (a new one) come after the listed ones; ids that no
+   * longer exist are ignored. Absent: the column's own order.
+   */
+  chatOrder: z.object({ teams: z.array(z.string()).optional(), rooms: z.array(z.string()).optional() }).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   /** New default of every message written (Réglages › Courrier › Rédaction): a CSS font stack. Absent or empty: the client's font. */

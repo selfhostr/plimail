@@ -35,13 +35,23 @@ for (const theme of ['dark', 'light'] as const)
       await page.getByRole('button', { name: /^Toutes les conversations/ }).click();
       await page.getByRole('switch', { name: 'Notifications de général : Téléphone' }).click();
       await paint();
+      await page.locator('[data-settings-content]').evaluate((box) => box.scrollTo(0, 0));
       await shot('table');
+      await page.getByRole('switch', { name: 'Notifications de général : Téléphone' }).scrollIntoViewIfNeeded();
+      await shot('chat');
       expect(await violations(page)).toEqual([]);
       const over = await page.evaluate(() => {
         const box = document.querySelector('[data-settings-content]') as HTMLElement;
         return box.scrollWidth - box.clientWidth;
       });
       expect(over).toBeLessThanOrEqual(0);
+      // The card hides what runs past it, so the page above would not show it: the table fills it, no more and no less.
+      const gaps = await page.getByRole('table').evaluate((table) => {
+        const card = table.parentElement as HTMLElement;
+        const [t, c] = [table.getBoundingClientRect(), card.getBoundingClientRect()];
+        return [t.left - c.left - card.clientLeft, c.right - card.clientLeft - t.right].map(Math.round);
+      });
+      expect(gaps).toEqual([0, 0]);
 
       await page.getByRole('searchbox', { name: 'Rechercher un réglage' }).fill('badge');
       const result = page.getByRole('link', { name: /Pastille sur l’icône de l’app/ });

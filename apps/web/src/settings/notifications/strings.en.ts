@@ -42,7 +42,6 @@ export const n: Shape<typeof fr> = {
     calendar: 'Calendar reminders',
     usual: 'By default',
     all: (count: number) => `All conversations (${count})`,
-    fewer: 'Only the ones that differ',
     cell: (name: string, place: string) => `Notifications of ${name}: ${place}`,
     reminders: (account: string) => `Reminders of ${account}`,
   },

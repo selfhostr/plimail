@@ -66,6 +66,11 @@
   overflow: hidden;
 }
 
+/* Fills its card from edge to edge. */
+.flush {
+  margin: 0;
+}
+
 /* A row of Reglages.dc.html: label and hint on the left, the control on the right. */
 .row {
   display: grid;
@@ -91,7 +96,7 @@
 
 /* Whatever else a card holds next to its rows (a note, an empty state, a form, a button) sits inset
    like the content of a row, never against the card's edge. */
-.card > :not(.row, .list) {
+.card > :not(.row, .list, .flush) {
   margin: var(--space-6) var(--space-8);
 }
 

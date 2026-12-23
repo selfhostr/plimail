@@ -20,6 +20,7 @@ import { folderLabel, folderTree } from '../../shell/folders.ts';
 import { Toggle } from '../Controls.tsx';
 import { accountSwitch, byAccountOf, useCalendars, useUpdateAccount } from '../calendar/CalendarSection.tsx';
 import { Check, Empty, ErrorText, Group, Loading, Swatch } from '../kit/Kit.tsx';
+import kit from '../kit/Kit.module.css';
 import { k } from '../kit/strings.ts';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import r from './Rules.module.css';
@@ -237,7 +238,8 @@ function Chat() {
       <GroupLine name={n.table.chat}>
         {(all || others > 0) && (
           <AriaButton className={s.more} aria-expanded={all} onPress={() => setAll(!all)}>
-            {all ? n.table.fewer : n.table.all(list.length)}
+            {n.table.all(list.length)}
+            <span aria-hidden="true">{all ? '▾' : '▸'}</span>
           </AriaButton>
         )}
       </GroupLine>
@@ -320,7 +322,7 @@ export function SourcesTable() {
   const chat = useChatEnabled();
   return (
     <Group title={n.table.title} wide>
-      <table className={s.table}>
+      <table className={`${kit.flush} ${s.table}`}>
         <thead>
           <tr>
             <th scope="col">

@@ -52,7 +52,7 @@ describe('the notification table', () => {
         .getQueryData<Conversations>(conversationsKey)
         ?.conversations.find((c) => c.name === 'général')?.notifications;
     await waitFor(() => expect(choice()).toBe('computer'));
-    await user.click(screen.getByRole('button', { name: 'Seulement celles qui diffèrent' }));
+    await user.click(screen.getByRole('button', { name: /^Toutes les conversations/ }));
     expect(checked(phone)).toBe(false);
     expect(checked('Notifications de général : Ordinateur')).toBe(true);
     await user.click(screen.getByRole('switch', { name: phone }));

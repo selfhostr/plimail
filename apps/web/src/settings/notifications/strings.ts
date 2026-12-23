@@ -42,7 +42,6 @@ export const n = defineStrings('settings.notifications.strings.n', {
     calendar: 'Rappels de l’agenda',
     usual: 'Par défaut',
     all: (count: number) => `Toutes les conversations (${count})`,
-    fewer: 'Seulement celles qui diffèrent',
     cell: (name: string, place: string) => `Notifications de ${name} : ${place}`,
     reminders: (account: string) => `Rappels de ${account}`,
   },

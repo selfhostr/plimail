@@ -58,7 +58,8 @@ describe('the composer field grows', () => {
     const grid = await screen.findByRole('dialog', { name: /émoji|Emoji/i });
     await user.click(within(grid).getAllByRole('button')[0] as HTMLElement);
     expect(el.value.length).toBeGreaterThan('a\nb'.length);
-    expect(height(el)).toBe(2 * LINE + 8);
+    expect(el.value).toMatch(/^a\nb\S+$/);
+    expect(height(el)).toBe(el.value.split('\n').length * LINE + 8);
   });
 
   it('with a draft restored when the conversation opens', async () => {

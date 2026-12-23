@@ -50,7 +50,7 @@ class PlimailApplication : Application() {
         sessions.restore()
         // The agenda widgets: emptied at sign-out, read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
-        // What other apps shared: deleted at a sign-out, never sent by the next user; and the direct share.
+        // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.
         ShareWork.follow(this, sessions.state, scope)
         ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
         // The whole app (not one screen, not a rotation) going to the background and back.

@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.ShareFailure
 import io.selfhostr.plimail.core.ui.share.ShareStore
@@ -11,6 +13,10 @@ import io.selfhostr.plimail.core.ui.share.SharedFile
 import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.ui.share.SkippedFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,14 +109,16 @@ internal class ShareViewModel @Inject constructor(
     private val _end = MutableStateFlow<ShareEnd?>(null)
     val end: StateFlow<ShareEnd?> = _end.asStateFlow()
 
-    /** A mail or the sender took the item over: it is no longer this screen's to delete. */
+    /** The user finished with this screen (a mail, a conversation, a close), or there is nothing left of the item. */
     private var handedOver = false
+    private var unsaved = false
+    private var saving: Job? = null
 
     init {
         val item = store.item(id)
         if (item == null || item.outgoing != null) {
             // Sent or deleted since (the screen came back from the recents).
-            handedOver = item != null
+            handedOver = true
             _end.value = ShareEnd.Closed
         } else {
             _state.update {
@@ -151,6 +159,18 @@ internal class ShareViewModel @Inject constructor(
         // The saved state goes through a system transaction of limited size.
         saved[TEXT] = value.take(SAVED_TEXT)
         _state.update { it.copy(text = value) }
+        unsaved = true
+        saving?.cancel()
+        saving = viewModelScope.launch {
+            delay(SAVE_AFTER_MS)
+            withContext(Dispatchers.IO) { keepText() }
+        }
+    }
+
+    /** Next to the files: the screen may open again for the same item, from nothing (a tab changed under it). */
+    private fun keepText() {
+        unsaved = false
+        store.tryUpdate(id) { if (it.outgoing == null) it.copy(text = typed(it)) else it }
     }
 
     fun onQuery(value: String) = _state.update { it.copy(query = value) }
@@ -166,7 +186,7 @@ internal class ShareViewModel @Inject constructor(
     }
 
     fun mail() = finish {
-        store.update(id) { it.copy(text = _state.value.text) }?.let { ShareEnd.Mail(id) }
+        store.update(id) { it.copy(text = typed(it)) }?.let { ShareEnd.Mail(id) }
     }
 
     fun send() {
@@ -182,9 +202,17 @@ internal class ShareViewModel @Inject constructor(
         }
     }
 
+    /** The user gives it up: the only thing here that deletes it. */
     fun close() {
-        if (_end.value == null) _end.value = ShareEnd.Closed
+        if (_end.value != null) return
+        handedOver = true
+        saving?.cancel()
+        store.delete(id)
+        _end.value = ShareEnd.Closed
     }
+
+    /** The text as the user left it. The subject shown for want of a text is not one: a mail has it already. */
+    private fun typed(item: SharedItem): String = _state.value.text.takeUnless { item.text.isBlank() && it == item.subject }.orEmpty()
 
     private fun finish(take: () -> ShareEnd?) {
         if (_end.value != null) return
@@ -195,41 +223,50 @@ internal class ShareViewModel @Inject constructor(
             _state.update { it.copy(error = ChatError.Send) }
             return
         }
-        handedOver = end != null
+        handedOver = true
+        saving?.cancel()
         _end.value = end ?: ShareEnd.Closed
     }
 
+    /** The screen went away unfinished (the system took the activity back, a tab changed): the item stays, as it is now. */
     override fun onCleared() {
-        if (!handedOver) store.delete(id)
+        if (!handedOver && unsaved) keepText()
     }
 
     private companion object {
         const val TEXT = "shareText"
         const val TARGET = "shareTarget"
         const val SAVED_TEXT = 20_000
+        const val SAVE_AFTER_MS = 500L
     }
 }
 
 /** A share on its way to a conversation, for the bar over the app. */
 internal data class OutgoingRow(val id: String, val name: String, val progress: Float?, val failure: ShareFailure?, val waiting: Boolean = false)
 
-internal fun outgoingRows(items: List<SharedItem>, progress: Map<String, Float>): List<OutgoingRow> =
-    items.mapNotNull { item -> item.outgoing?.let { OutgoingRow(item.id, it.name, progress[item.id], it.failure, it.waiting) } }
+/** Only those of [owner]: another account's wait for it, unseen. */
+internal fun outgoingRows(items: List<SharedItem>, progress: Map<String, Float>, owner: String?): List<OutgoingRow> =
+    items.filter { owner != null && it.owner == owner }.mapNotNull { item -> item.outgoing?.let { OutgoingRow(item.id, it.name, progress[item.id], it.failure, it.waiting) } }
 
 @HiltViewModel
-internal class ShareOutboxViewModel @Inject constructor(
+internal class ShareOutboxViewModel(
     private val store: ShareStore,
     private val scheduler: ShareScheduler,
     private val repository: ChatRepository,
     progress: ShareProgress,
+    auth: StateFlow<AuthState>,
 ) : ViewModel() {
-    val rows: StateFlow<List<OutgoingRow>> = combine(store.items, progress.sent, ::outgoingRows)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, outgoingRows(store.items.value, progress.sent.value))
+    @Inject
+    constructor(store: ShareStore, scheduler: ShareScheduler, repository: ChatRepository, progress: ShareProgress, sessions: SessionRepository) :
+        this(store, scheduler, repository, progress, sessions.state)
+
+    val rows: StateFlow<List<OutgoingRow>> = combine(store.items, progress.sent, auth) { items, sent, a -> outgoingRows(items, sent, a.shareOwner) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, outgoingRows(store.items.value, progress.sent.value, auth.value.shareOwner))
 
     fun retry(id: String) {
         store.tryUpdate(id) { item ->
             // « Peut-être déjà parti »: the user looked and wants it sent, so that doubt is over.
-            item.copy(outgoing = item.outgoing?.let { o -> o.copy(failure = null, uploadedAgain = false, attempt = o.attempt.takeIf { o.failure != ShareFailure.Unknown }) })
+            item.copy(outgoing = item.outgoing?.let { o -> o.copy(failure = null, uploadedAgain = false, cutUploads = 0, attempt = o.attempt.takeIf { o.failure != ShareFailure.Unknown }) })
         } ?: return
         scheduler.send(id, again = true)
     }

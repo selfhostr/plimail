@@ -77,9 +77,11 @@ internal object ShareShortcuts {
             when (plan) {
                 ShortcutPlan.Keep -> Unit
                 ShortcutPlan.Remove -> {
-                    // One the user pinned on the home screen cannot be taken away, only made useless.
-                    val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id }
                     ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+                    // One the user pinned on the home screen cannot be taken away, only made nameless and useless.
+                    val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id }
+                    val neutral = context.getString(R.string.share_shortcut_name)
+                    runCatching { ShortcutManagerCompat.updateShortcuts(context, pinned.map { shortcut(context, RecentChat(it, neutral), 0) }) }
                     if (pinned.isNotEmpty()) ShortcutManagerCompat.disableShortcuts(context, pinned, context.getString(R.string.share_shortcut_off))
                 }
                 is ShortcutPlan.Publish -> {

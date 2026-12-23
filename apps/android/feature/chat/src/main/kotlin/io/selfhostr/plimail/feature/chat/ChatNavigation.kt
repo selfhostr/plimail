@@ -103,7 +103,10 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 // The thread underneath takes the new name when the page closes.
                 onRenamed = { navController.previousBackStackEntry?.savedStateHandle?.set(RENAMED_KEY, it) },
                 // The group is gone, and its conversation with it: back to the list.
-                onDeleted = { navController.popBackStack<ChatListDestination>(inclusive = false) },
+                onDeleted = {
+                    // Opened from a notification over a share: there is no list under it, only the conversation to leave.
+                    if (!navController.popBackStack<ChatListDestination>(inclusive = false)) navController.popBackStack<ChatThreadDestination>(inclusive = true)
+                },
             )
         }
         composable<NewGroupDestination> {

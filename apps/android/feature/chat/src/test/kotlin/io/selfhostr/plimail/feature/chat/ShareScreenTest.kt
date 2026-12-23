@@ -56,9 +56,11 @@ class ShareScreenTest {
     }
 
     @Test
-    fun `can send`() {
+    fun `the recipient is on the button, even when a search hides its row`() {
         var sent = 0
-        compose.setContent { PlimailTheme { ShareScreen(state.copy(selected = "c:1"), object : ShareActions { override fun send() { sent++ } }) } }
+        compose.setContent { PlimailTheme { ShareScreen(state.copy(selected = "c:1", query = "zoe"), object : ShareActions { override fun send() { sent++ } }) } }
+        compose.onNodeWithTag("target-c:1").assertDoesNotExist()
+        compose.onNodeWithText("Envoyer à annonces").assertIsDisplayed()
         compose.onNodeWithTag("shareSend").assertIsEnabled().performClick()
         assertEquals(1, sent)
     }

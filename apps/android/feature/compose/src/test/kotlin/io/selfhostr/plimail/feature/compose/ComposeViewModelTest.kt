@@ -127,7 +127,8 @@ class ComposeViewModelTest {
         // Nothing is sent by itself.
         assertTrue(sent("POST /api/mail/send").isEmpty())
         assertTrue(shares.file(id, "f0").isFile)
-        ViewModelStore().also { it.put("vm", vm) }.clear()
+        vm.discard()
+        until("closed") { it.closed }
         assertNull(shares.item(id))
         assertTrue(sharesDir.list().orEmpty().isEmpty())
     }
@@ -160,6 +161,24 @@ class ComposeViewModelTest {
     private fun baseRoutes(prefs: String = """{"undoSend":true,"undoSendDelay":5}""") {
         on("GET /api/accounts", 200, ACCOUNTS)
         on("GET /api/auth/preferences", 200, prefs)
+    }
+
+    @Test
+    fun `the system taking the composer back keeps the shared files, and saving without network says so`() {
+        val id = shares.newId()
+        shares.file(id, "f0").writeText("%PDF-")
+        shares.save(SharedItem(id, 1, "", "Titre", listOf(SharedFile("f0", "plan.pdf", "application/pdf", 5))))
+        baseRoutes()
+        routes["POST /api/mail/attachments"] = ConcurrentLinkedQueue(listOf(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)))
+        vm.start(ComposeMode.New, null, sharedId = id)
+        until("accounts") { !it.loading }
+        // Far past the minute after which it used to be dropped.
+        repeat(20) { advance(5_000); Thread.sleep(20) }
+        assertEquals(1, vm.state.value.attachments.size)
+        vm.saveAndClose()
+        until("said") { it.error == ComposeError.SaveFailed }
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        assertTrue(shares.file(id, "f0").isFile)
     }
 
     @Test

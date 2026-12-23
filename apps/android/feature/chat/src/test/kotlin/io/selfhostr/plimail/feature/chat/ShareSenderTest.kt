@@ -9,6 +9,10 @@ import io.selfhostr.plimail.core.ui.share.ShareFailure
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.ui.share.SharedFile
 import io.selfhostr.plimail.core.ui.share.SharedItem
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -26,6 +30,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** A share against a server that stores what it is sent, and can lose its answers. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ShareSenderTest {
     @TempDir
     lateinit var dir: File
@@ -52,13 +57,15 @@ class ShareSenderTest {
         /** The next sends are stored, but the connection drops before the answer. */
         var loseAnswers = 0
         var loseUploads = 0
+        val deleted = CopyOnWriteArrayList<Int>()
         var sendError: Pair<Int, String>? = null
         var max = 1000L
 
         private fun json(status: Int, body: String) = MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
 
         private fun stored(index: Int) = texts[index].let { (text, files) ->
-            message("m${index + 1}", index + 1L, ME, "Noé", text, attachments = files.map { attachment(it, "a.txt") })
+            message("m${index + 1}", index + 1L, ME, "Noé", text, attachments = if (index + 1 in deleted) emptyList() else files.map { attachment(it, "a.txt") },
+                deletedAt = if (index + 1 in deleted) "2026-12-23T10:00:00.000Z" else null)
         }
 
         @Synchronized
@@ -226,9 +233,57 @@ class ShareSenderTest {
         auth = AuthState.Unavailable
         assertEquals(ShareOutcome.Retry, sender().send(id))
         auth = AuthState.SignedIn(session.copy(deviceId = "d2", username = "lea"))
-        assertEquals(ShareOutcome.Done, sender().send(id))
-        assertNull(store.item(id))
+        assertEquals(ShareOutcome.Held, sender().send(id))
+        auth = AuthState.SignedOut
+        assertEquals(ShareOutcome.Held, sender().send(id))
         assertEquals(0, chat.sends + chat.uploads.size)
+        // The same person, signed in again: another device of the server, the same shares.
+        auth = AuthState.SignedIn(session.copy(deviceId = "d3"))
+        assertEquals(ShareOutcome.Done, sender().send(id))
+        assertEquals(1, chat.texts.size)
+    }
+
+    @Test
+    fun `a file the connection never finishes stops after a few tries, and says so`() = runTest {
+        chat.max = 10_000_000
+        val id = share(files = listOf("x".repeat(2_000_000)))
+        chat.loseUploads = 100
+        repeat(5) { assertEquals(ShareOutcome.Retry, sender(ShareStore(dir) { now }).send(id)) }
+        val after = ShareStore(dir) { now }
+        assertEquals(ShareOutcome.Failed, sender(after).send(id))
+        assertEquals(ShareFailure.TooSlow, after.item(id)!!.outgoing!!.failure)
+        assertEquals(5, chat.uploads.size)
+        assertTrue(after.file(id, "f0").isFile)
+    }
+
+    @Test
+    fun `a message deleted meanwhile leaves a doubt, never a second message`() = runTest {
+        val id = share(files = listOf("abc"))
+        chat.loseAnswers = 1
+        sender().send(id)
+        chat.deleted += 1
+        assertEquals(ShareOutcome.Failed, sender().send(id))
+        assertEquals(ShareFailure.Unknown, store.item(id)!!.outgoing!!.failure)
+        assertEquals(1, chat.texts.size)
+    }
+
+    @Test
+    fun `the end of a session stops the shares, says it once, and the same account goes on`() = runTest {
+        val id = share("a")
+        store.save(store.item(id)!!.copy(owner = session.shareOwner))
+        val state = MutableStateFlow<AuthState>(AuthState.SignedOut)
+        val events = mutableListOf<String>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            followShares(state, store, onStop = { events += "stop" }, onHeld = { events += "held" }) { events += "in" }
+        }
+        // Opened signed out: nothing new to say.
+        assertEquals(listOf("stop"), events)
+        state.value = AuthState.SignedIn(session)
+        state.value = AuthState.SignedOut
+        state.value = AuthState.SignedIn(session.copy(deviceId = "d2"))
+        assertEquals(listOf("stop", "in", "held", "stop", "in"), events)
+        assertNotNull(store.item(id))
+        job.cancel()
     }
 
     @Test

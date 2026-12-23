@@ -96,8 +96,12 @@ internal class UploadBody(
     private val type: MediaType?,
     private val size: Long,
     private val open: () -> InputStream,
+    /** Written once at most: OkHttp then does not start a cut upload again by itself, unseen. */
+    private val once: Boolean = false,
     private val onProgress: (Float) -> Unit = {},
 ) : RequestBody() {
+    override fun isOneShot(): Boolean = once
+
     override fun contentType(): MediaType? = type
 
     override fun contentLength(): Long = size
@@ -122,4 +126,4 @@ internal class UploadBody(
 }
 
 internal fun PickedFile.uploadBody(onProgress: (Float) -> Unit): RequestBody =
-    UploadBody(mime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaTypeOrNull(), size, open, onProgress)
+    UploadBody(mime.toMediaTypeOrNull() ?: "application/octet-stream".toMediaTypeOrNull(), size, open, onProgress = onProgress)

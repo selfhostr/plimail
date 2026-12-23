@@ -20,8 +20,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.toRoute
-import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.feature.rooms.CallBarHost
@@ -50,7 +48,6 @@ import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.assistant.AssistantGate
 import io.selfhostr.plimail.feature.assistant.assistantGraph
-import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.chat.ChatGraph
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
@@ -64,12 +61,10 @@ import io.selfhostr.plimail.feature.chat.shareGraph
 import io.selfhostr.plimail.feature.chat.chatGraph
 import io.selfhostr.plimail.feature.chat.profileGraph
 import io.selfhostr.plimail.feature.chat.rememberProfileEntry
-import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
 import io.selfhostr.plimail.feature.login.QrScanDestination
 import io.selfhostr.plimail.feature.login.loginGraph
-import io.selfhostr.plimail.feature.maillist.InboxDestination
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
 import io.selfhostr.plimail.feature.settings.DevicesDestination
@@ -151,21 +146,7 @@ fun PlimailNavHost(
     }
     val onTab: (MainTab) -> Unit = { tab ->
         chrome.scrolledDown = false
-        val target: Any? = when (tab) {
-            MainTab.Mail -> null
-            MainTab.Agenda -> AgendaDestination
-            MainTab.Contacts -> ContactsGraph
-            MainTab.Chat -> ChatGraph
-        }
-        if (target == null) {
-            if (!navController.popBackStack<InboxDestination>(inclusive = false)) navController.navigate(MailGraph)
-        } else {
-            navController.navigate(target) {
-                popUpTo<InboxDestination> { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
+        navController.openTab(tab, app::reopenShares)
     }
 
     // A tapped chat notification: the Messagerie tab, then the conversation (back lands on the list).
@@ -173,8 +154,8 @@ fun PlimailNavHost(
     LaunchedEffect(openingChat, signedIn) {
         val chat = openingChat ?: return@LaunchedEffect
         if (signedIn) {
-            onTab(MainTab.Chat)
-            navController.openThread(ChatThreadDestination(chat.id, chat.name, ""))
+            chrome.scrolledDown = false
+            navController.openChat(ChatThreadDestination(chat.id, chat.name, ""), app::reopenShares)
         }
         app.chatOpened()
     }
@@ -190,11 +171,12 @@ fun PlimailNavHost(
         navController.navigateToCompose(link)
     }
 
-    // What another app shared: its screen, over whatever is open (a draft under it stays as it is).
+    // What another app shared: its screen, over whatever is open (a draft under it stays as it is), one at a time.
     val pendingShares by app.pendingShares.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingShares, signedIn, locked) {
+    val top = navController.currentBackStackEntryAsState().value?.id
+    LaunchedEffect(pendingShares, signedIn, locked, top) {
         val id = pendingShares.firstOrNull() ?: return@LaunchedEffect
-        if (!canDeliverShare(signedIn, locked)) return@LaunchedEffect
+        if (!canDeliverShare(signedIn, locked) || !navController.canOpenShare()) return@LaunchedEffect
         if (app.takeShare(id)) navController.navigate(ShareDestination(id))
     }
 
@@ -228,7 +210,7 @@ fun PlimailNavHost(
         Column(Modifier.fillMaxSize()) {
         if (signedIn) CallBarHost(hidden = onCallScreen, onOpen = { navController.navigateToCall(it) })
         // Under the call bar, what was shared: on its way to a conversation, or waiting for the sign-in.
-        val waitsForSignIn = auth is AuthState.SignedOut && pendingShares.isNotEmpty()
+        val waitsForSignIn by app.sharesWait.collectAsStateWithLifecycle()
         val shareBar = waitsForSignIn || (signedIn && rememberSharesPending())
         Box(if (callBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier) {
             if (waitsForSignIn) SharePendingBanner() else if (signedIn) ShareOutboxHost()
@@ -262,18 +244,10 @@ fun PlimailNavHost(
             chatGraph(navController, onTab = onTab)
             shareGraph(
                 navController,
-                // A new composer over the open one, if any: that draft is found again under it.
-                onMail = { id ->
-                    navController.navigate(ComposeDestination(sharedId = id)) { popUpTo<ShareDestination> { inclusive = true } }
-                },
+                onMail = navController::shareToMail,
                 onSent = { chat ->
-                    navController.popBackStack<ShareDestination>(inclusive = true)
-                    // Changing tab would close a draft being written: then only the bar above says how the share goes.
-                    val writing = runCatching { navController.getBackStackEntry<ComposeDestination>() }.isSuccess
-                    if (!writing) {
-                        onTab(MainTab.Chat)
-                        if (chat != null) navController.openThread(chat)
-                    }
+                    chrome.scrolledDown = false
+                    navController.shareSent(chat, app::reopenShares)
                 },
             )
             // Réglages opens from Profil, which the avatar of every tab leads to.
@@ -298,15 +272,4 @@ fun PlimailNavHost(
         }
         }
     }
-}
-
-/**
- * Opens a conversation from outside the Messagerie. Never `launchSingleTop`: with another conversation on top it reuses
- * that screen and its view model, which keep the first conversation, so a reply would go to the wrong people. The open
- * one stays below, with what was being typed; nothing moves when it is already the one asked for.
- */
-internal fun NavController.openThread(target: ChatThreadDestination) {
-    val open = currentBackStackEntry?.takeIf { it.destination.hasRoute(ChatThreadDestination::class) }?.toRoute<ChatThreadDestination>()
-    if (open != null && open.id == target.id) return
-    navigate(target)
 }

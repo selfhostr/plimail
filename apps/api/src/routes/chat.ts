@@ -24,6 +24,7 @@ import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
+import { setConversationSettings } from '../chat/settings.ts';
 import {
   conversationKindOf,
   conversationMemberIds,
@@ -607,6 +608,17 @@ export function registerChatRoutes(api: Api): void {
     tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
     void deps.chatPush?.read(userId, params.id, seq);
     return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['chat.setConversationSettings'], async (c, { params, body }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const userId = c.get('userId');
+    const settings = await setConversationSettings(db, params.id, userId, body);
+    if (!settings) return notFound(c);
+    // Their own tabs and apps only: nobody else learns of it.
+    tellConversations(deps, [userId]);
+    return c.json({ settings }, 200);
   });
 
   /**

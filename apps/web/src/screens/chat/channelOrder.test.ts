@@ -22,17 +22,16 @@ describe('the personal order of the channels', () => {
     expect(chatOrder(undefined)).toEqual({ teams: [], rooms: [] });
   });
 
-  it('writes the whole shown group once one of its rows moves', () => {
-    const known = new Set(['a', 'b', 'c', 'd']);
-    expect(placeId([], ['a', 'b', 'c'], known, 'c', 0)).toEqual(['c', 'a', 'b']);
-    expect(placeId(['a', 'b', 'c'], ['a', 'b', 'c'], known, 'a', 1)).toEqual(['b', 'a', 'c']);
+  it('writes the whole group once one of its rows moves', () => {
+    expect(placeId(['a', 'b', 'c'], ['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b']);
+    expect(placeId(['a', 'b', 'c'], ['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c']);
   });
 
-  it('keeps a hidden channel listed, drops one that no longer exists, and refuses a move that changes nothing', () => {
-    const known = new Set(['a', 'b', 'h']);
-    expect(placeId(['gone', 'h', 'a'], ['a', 'b'], known, 'b', 0)).toEqual(['b', 'a', 'h']);
-    expect(placeId([], ['a', 'b'], known, 'a', 0)).toBeNull();
-    expect(placeId([], ['a', 'b'], known, 'a', 2)).toBeNull();
-    expect(placeId([], ['a', 'b'], known, 'zz', 0)).toBeNull();
+  it('keeps a hidden channel in its place, and refuses a move that changes nothing', () => {
+    expect(placeId(['a', 'h', 'b', 'c'], ['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'h', 'a', 'b']);
+    expect(placeId(['h', 'a', 'b'], ['a', 'b'], 'a', 1)).toEqual(['h', 'b', 'a']);
+    expect(placeId(['a', 'b'], ['a', 'b'], 'a', 0)).toBeNull();
+    expect(placeId(['a', 'b'], ['a', 'b'], 'a', 2)).toBeNull();
+    expect(placeId(['a', 'b'], ['a', 'b'], 'zz', 0)).toBeNull();
   });
 });

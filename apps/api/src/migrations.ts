@@ -1473,6 +1473,32 @@ const APP_MIGRATIONS: Migration[] = [
       END $$`,
     ],
   },
+  {
+    // specs/api/chat.md#mute-and-hide: what a member chose for one conversation, on which devices it notifies
+    // them and whether their list shows it. No row: everything, shown. The row hangs on the membership, so leaving
+    // or being taken out of a conversation (or the organisation) clears it. `chat_room_hidden`: the voice rooms a
+    // person took off their list (a row: hidden). A room open to the organisation has no membership to hang it on:
+    // adminRemoveMember (chat/store.ts) clears the rows of who leaves the organisation.
+    // New tables only: an older image ignores them.
+    name: '0095_chat_mute',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_conversation_settings (
+        conversation_id  UUID NOT NULL,
+        user_id          UUID NOT NULL,
+        notifications    TEXT NOT NULL DEFAULT 'all' CHECK (notifications IN ('all', 'computer', 'phone', 'none')),
+        hidden           BOOLEAN NOT NULL DEFAULT FALSE,
+        PRIMARY KEY (conversation_id, user_id),
+        FOREIGN KEY (conversation_id, user_id)
+          REFERENCES chat_conversation_members(conversation_id, user_id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_room_hidden (
+        room_id  UUID NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (room_id, user_id)
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_room_hidden_user_idx ON chat_room_hidden (user_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

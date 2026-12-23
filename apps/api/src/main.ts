@@ -51,6 +51,7 @@ import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
 import { activeSessionIds } from './chat/roomSessions.ts';
 import { createRooms } from './chat/rooms.ts';
+import { settingsOf as conversationSettings } from './chat/settings.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -396,6 +397,7 @@ const chatPush = vapid
       web: { store: new PushStore(db), send: webPushSender(vapid, relay) },
       log,
       attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
+      settings: (conversationId) => conversationSettings(db, conversationId),
       isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
       rules: (userId) => new PushStore(db).notifyRules(userId),
     })

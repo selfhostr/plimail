@@ -58,6 +58,8 @@ export const ChatRoom = z.object({
   memberIds: z.array(z.string()),
   /** Who is in it now, by arrival. Empty for a caller who may not enter. */
   participants: z.array(ChatRoomParticipant),
+  /** The caller took it off their list (specs/api/chat.md#mute-and-hide); unrelated to `access`. Since v2.6. */
+  hidden: z.boolean().optional(),
 });
 export type ChatRoom = z.infer<typeof ChatRoom>;
 
@@ -123,6 +125,21 @@ export const chatRoomRoutes = defineRoutes([
       409: CodedErrorBody,
     },
     spec: `${SPEC}#chatupdateroom`,
+  },
+  {
+    id: 'chat.setRoomSettings',
+    method: 'PATCH',
+    path: '/api/chat/rooms/:id/settings',
+    auth: 'session',
+    params: RoomParams,
+    body: z.object({ hidden: z.boolean() }),
+    responses: {
+      200: z.object({ settings: z.object({ hidden: z.boolean() }) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatsetroomsettings`,
   },
   {
     id: 'chat.deleteRoom',

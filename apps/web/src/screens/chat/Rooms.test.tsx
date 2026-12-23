@@ -291,7 +291,14 @@ describe('the menu of a room', () => {
         .map((i) => i.textContent);
     fireEvent.contextMenu(row, { clientX: 20, clientY: 20 });
     let menu = await screen.findByRole('menu', { name: 'Détente' });
-    expect(names(menu).slice(0, 3)).toEqual(['Rejoindre', 'Modifier le salon', 'Supprimer le salon']);
+    expect(names(menu)).toEqual([
+      'Rejoindre',
+      'Modifier le salon',
+      'Supprimer le salon',
+      'Monter',
+      'Descendre',
+      'Masquer',
+    ]);
     await user.click(within(menu).getByRole('menuitem', { name: 'Rejoindre' }));
     await screen.findByRole('group', { name: 'Appel en cours' });
     await waitFor(() => expect(mockRooms.currentId()).toBe(PAUSE));
@@ -307,24 +314,23 @@ describe('the menu of a room', () => {
     await waitFor(() => expect(within(list).queryByRole('link', { name: /Détente/ })).toBeNull());
   });
 
-  it('only enters for a plain member, and only moves a room they can do nothing else with', async () => {
+  it('only enters for a plain member, and only moves or hides a room they can do nothing else with', async () => {
     setMyChatRole('member');
     await renderApp('/chat');
     const list = await rooms();
+    const names = async (room: string) =>
+      within(await screen.findByRole('menu', { name: room }))
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent);
     fireEvent.contextMenu(within(list).getByRole('link', { name: /Direction/ }), {
       clientX: 20,
       clientY: 20,
     });
-    const locked = await screen.findByRole('menu', { name: 'Direction' });
-    expect(within(locked).queryByRole('menuitem', { name: 'Rejoindre' })).toBeNull();
-    expect(within(locked).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Monter']);
+    expect(await names('Direction')).toEqual(['Monter', 'Masquer']);
     await userEvent.setup().keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.contextMenu(within(list).getByRole('link', { name: /Atelier/ }), { clientX: 20, clientY: 20 });
-    const menu = await screen.findByRole('menu', { name: 'Atelier' });
-    const items = within(menu).getAllByRole('menuitem').map((i) => i.textContent);
-    expect(items[0]).toBe('Rejoindre');
-    expect(items).not.toContain('Modifier le salon');
+    expect(await names('Atelier')).toEqual(['Rejoindre', 'Descendre', 'Masquer']);
   });
 });
 

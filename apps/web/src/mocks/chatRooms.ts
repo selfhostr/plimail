@@ -20,6 +20,8 @@ type MockRoom = {
   createdBy: string | null;
   memberIds: string[];
   people: Live[];
+  /** The caller took it off their list. */
+  hidden?: boolean;
 };
 export type RoomsEvent =
   | { type: 'roster' }
@@ -111,6 +113,7 @@ function render(r: MockRoom): ChatRoom {
     canManage: isMine(r),
     memberIds: r.access === 'org' || !canJoin ? [] : r.memberIds,
     participants: canJoin ? r.people.map(({ speaking: _s, ...p }) => p) : [],
+    hidden: r.hidden === true,
   };
 }
 
@@ -243,6 +246,14 @@ export const chatRoomsHandlers = [
     rooms.push(r);
     changed();
     return Response.json({ room: render(r) }, { status: 201 });
+  }),
+  mockRoute(route('chat.setRoomSettings'), async ({ request, params }) => {
+    const r = find(params.id);
+    if (off()) return unavailable();
+    if (!r || !sees(r)) return notFound();
+    r.hidden = (await body<{ hidden: boolean }>(request)).hidden;
+    changed();
+    return { settings: { hidden: r.hidden } };
   }),
   mockRoute(route('chat.updateRoom'), async ({ request, params }) => {
     const r = find(params.id);

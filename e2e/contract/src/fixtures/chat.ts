@@ -479,6 +479,15 @@ export default defineFixtures({
     malformed({ seq: '1' }),
     unknown({ seq: '1' }),
   ],
+  'chat.setConversationSettings': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: { notifications: 'all', hidden: false },
+    }),
+    malformed({ hidden: false }),
+    unknown({ hidden: false }),
+  ],
   // ── Chat v2: files, reactions, search, GIFs ──
   'chat.uploadAttachment': [
     w({

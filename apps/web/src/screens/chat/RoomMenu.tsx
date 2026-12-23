@@ -1,16 +1,16 @@
-// The menu of a voice room (a right click, the menu key or Shift+F10 on its row): enter or leave it, and for those
-// who manage it change or delete it, and for everybody move it up or down in their own order.
-import { IconChevronDown, IconChevronUp, IconTrash } from '@plimail/ui';
+// The menu of a voice room (a right click, the menu key or Shift+F10 on its row, or its « … »): enter or leave it, for
+// those who manage it change or delete it, and for everybody move it up or down in their own order, or off their list.
+import { IconTrash } from '@plimail/ui';
 import { Menu, MenuItem, Separator } from 'react-aria-components';
 import { type MenuPoint, PointPopover } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
 import type { ChatRoom } from './api.ts';
 import { IconEdit, IconOut, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
+import { HideItem, MoveItems } from './mute.tsx';
 import { tc } from './strings.ts';
 
-export type RoomAction = 'join' | 'leave' | 'edit' | 'delete' | 'up' | 'down';
-
+export type RoomAction = 'join' | 'leave' | 'edit' | 'delete' | 'up' | 'down' | 'hide';
 
 export function RoomMenu({
   room,
@@ -63,19 +63,9 @@ export function RoomMenu({
             {r.deleteRoom}
           </MenuItem>
         )}
-        {(enters || room.canManage) && (canUp || canDown) && <Separator className={p.separator} />}
-        {canUp && (
-          <MenuItem id="up" className={p.item}>
-            <IconChevronUp size="md" />
-            {tc.moveUp}
-          </MenuItem>
-        )}
-        {canDown && (
-          <MenuItem id="down" className={p.item}>
-            <IconChevronDown size="md" />
-            {tc.moveDown}
-          </MenuItem>
-        )}
+        {(enters || room.canManage) && <Separator className={p.separator} />}
+        <MoveItems canUp={canUp} canDown={canDown} />
+        <HideItem />
       </Menu>
     </PointPopover>
   );

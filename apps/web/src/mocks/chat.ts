@@ -9,6 +9,7 @@ import { route } from '@plimail/client';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
+  ChatAdminRole,
   ChatAttachment,
   ChatCard,
   ChatConversation,
@@ -19,7 +20,6 @@ import type {
   ChatPresence,
   ChatPresenceStatus,
   ChatReaction,
-  ChatAdminRole,
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';

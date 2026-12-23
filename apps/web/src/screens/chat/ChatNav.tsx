@@ -98,29 +98,29 @@ export function ChatNav() {
           />
         </label>
         {(creates || members.length > 1) && (
-        <MenuTrigger>
-          <IconButton icon={<IconPlus />} aria-label={tb.menu.create} className={n.create} data-create />
-          <Popover placement="bottom end" offset={6} className={m.popover} aria-label={tb.menu.create}>
-            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
-              <MenuItem id="message" className={p.item}>
-                <IconMessage size={16} />
-                {tc.newMessage}
-              </MenuItem>
-              {creates && (
-                <MenuItem id="team" className={p.item}>
-                  <IconHash size={16} />
-                  {tc.newTeam}
+          <MenuTrigger>
+            <IconButton icon={<IconPlus />} aria-label={tb.menu.create} className={n.create} data-create />
+            <Popover placement="bottom end" offset={6} className={m.popover} aria-label={tb.menu.create}>
+              <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+                <MenuItem id="message" className={p.item}>
+                  <IconMessage size={16} />
+                  {tc.newMessage}
                 </MenuItem>
-              )}
-              {creates && roomsReady && (
-                <MenuItem id="room" className={p.item}>
-                  <IconRoom size={16} />
-                  {tc.rooms.newRoom}
-                </MenuItem>
-              )}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+                {creates && (
+                  <MenuItem id="team" className={p.item}>
+                    <IconHash size={16} />
+                    {tc.newTeam}
+                  </MenuItem>
+                )}
+                {creates && roomsReady && (
+                  <MenuItem id="room" className={p.item}>
+                    <IconRoom size={16} />
+                    {tc.rooms.newRoom}
+                  </MenuItem>
+                )}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
         )}
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
@@ -130,22 +130,22 @@ export function ChatNav() {
           </h3>
         )}
         {teamsShown && (
-        <ul className={n.list} aria-labelledby="chat-teams">
-          {teams.map((c) => (
-            <li key={c.id}>
-              <NavItem
-                href={`/chat?c=${c.id}`}
-                icon={<ChannelIcon posts={c.posts} />}
-                isActive={search.c === c.id}
-                count={c.unread}
-                countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-              >
-                {c.name}
-              </NavItem>
-            </li>
-          ))}
-        </ul>
+          <ul className={n.list} aria-labelledby="chat-teams">
+            {teams.map((c) => (
+              <li key={c.id}>
+                <NavItem
+                  href={`/chat?c=${c.id}`}
+                  icon={<ChannelIcon posts={c.posts} />}
+                  isActive={search.c === c.id}
+                  count={c.unread}
+                  countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                  className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                >
+                  {c.name}
+                </NavItem>
+              </li>
+            ))}
+          </ul>
         )}
         {teamsShown && teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
         <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />

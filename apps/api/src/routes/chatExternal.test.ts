@@ -176,7 +176,9 @@ async function crowded(w: World) {
   const { conversation: direct } = await w.ok(peer, 'POST', '/api/chat/directs', { userId: x });
   const directMessage = await say(peer, direct.id, 'hello');
   const sharedMessage = await say(peer, shared, 'welcome');
-  const hook = await w.ok(peer, 'POST', `/api/chat/conversations/${secretTeam}/webhooks`, { name: 'hook-secret' });
+  const hook = await w.ok(peer, 'POST', `/api/chat/conversations/${secretTeam}/webhooks`, {
+    name: 'hook-secret',
+  });
   for (const who of [boss, stranger, peer]) {
     await w.ok(who, 'PUT', '/api/chat/profile/photo', new Uint8Array(PNG), { 'content-type': 'image/png' });
   }
@@ -261,7 +263,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     },
     'chat.updateTeam': {
       mine: [{ path: `/api/chat/teams/${c.shared}`, body: { name: 'Taken' }, status: 403 }],
-      hidden: { ids: conversations, ask: (id) => ({ path: `/api/chat/teams/${id}`, body: { name: 'Taken' } }) },
+      hidden: {
+        ids: conversations,
+        ask: (id) => ({ path: `/api/chat/teams/${id}`, body: { name: 'Taken' } }),
+      },
     },
     'chat.deleteTeam': {
       mine: [{ path: `/api/chat/teams/${c.shared}`, status: 403 }],
@@ -302,7 +307,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.post': { hidden: inConversation(`/posts/${c.secretPost}`) },
     'chat.editMessage': {
       mine: [{ path: conv(c.direct, `/messages/${c.directMessage}`), body: { text: 'x' }, status: 403 }],
-      hidden: viaOwn(c.secretMessage, (id) => ({ path: conv(c.direct, `/messages/${id}`), body: { text: 'x' } })),
+      hidden: viaOwn(c.secretMessage, (id) => ({
+        path: conv(c.direct, `/messages/${id}`),
+        body: { text: 'x' },
+      })),
     },
     'chat.deleteMessage': {
       mine: [{ path: conv(c.direct, `/messages/${c.directMessage}`), status: 403 }],
@@ -330,17 +338,13 @@ const matrix = (c: Crowd): Record<string, Line> => {
       hidden: viaOwn(c.secretFile, (id) => ({ path: conv(c.direct, `/attachments/${id}`) })),
     },
     'chat.addReaction': {
-      mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/reactions/%F0%9F%91%8D`), status: 200 },
-      ],
+      mine: [{ path: conv(c.direct, `/messages/${c.directMessage}/reactions/%F0%9F%91%8D`), status: 200 }],
       hidden: viaOwn(c.secretMessage, (id) => ({
         path: conv(c.direct, `/messages/${id}/reactions/%F0%9F%91%8D`),
       })),
     },
     'chat.removeReaction': {
-      mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/reactions/%F0%9F%91%8D`), status: 200 },
-      ],
+      mine: [{ path: conv(c.direct, `/messages/${c.directMessage}/reactions/%F0%9F%91%8D`), status: 200 }],
       hidden: viaOwn(c.secretMessage, (id) => ({
         path: conv(c.direct, `/messages/${id}/reactions/%F0%9F%91%8D`),
       })),
@@ -358,7 +362,9 @@ const matrix = (c: Crowd): Record<string, Line> => {
     },
     // No GIF key here: the answer everybody gets.
     'chat.gifSearch': { mine: [{ path: '/api/chat/gifs?q=cat', status: 404 }] },
-    'chat.gifMedia': { mine: [{ path: '/api/chat/gifs/media?url=https%3A%2F%2Fexample.test%2Fa.gif', status: 0 }] },
+    'chat.gifMedia': {
+      mine: [{ path: '/api/chat/gifs/media?url=https%3A%2F%2Fexample.test%2Fa.gif', status: 0 }],
+    },
     'chat.webhooks': {
       mine: [{ path: conv(c.shared, '/webhooks'), status: 200 }],
       hidden: inConversation('/webhooks'),
@@ -377,7 +383,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.deleteRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}` }) } },
     'chat.joinRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}/join` }) } },
     'chat.muteRoomParticipant': {
-      hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}/participants/${c.stranger}/mute` }) },
+      hidden: {
+        ids: rooms,
+        ask: (id) => ({ path: `/api/chat/rooms/${id}/participants/${c.stranger}/mute` }),
+      },
     },
     'chat.removeRoomParticipant': {
       hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}/participants/${c.stranger}` }) },
@@ -456,7 +465,9 @@ describe('the matrix of an external person', () => {
     }
     // Nothing of the org moved.
     const teams = (await w.ok(c.boss, 'GET', '/api/chat/teams')).teams as Array<{ name: string }>;
-    expect(teams.map((x) => x.name).sort()).toEqual(expect.arrayContaining(['Shared', 'general-secret', 'posts-secret']));
+    expect(teams.map((x) => x.name).sort()).toEqual(
+      expect.arrayContaining(['Shared', 'general-secret', 'posts-secret']),
+    );
     expect((await w.ok(c.boss, 'GET', '/api/chat/rooms')).rooms).toHaveLength(3);
   });
 
@@ -538,7 +549,9 @@ describe('the matrix of an external person', () => {
     // Their own state reaches the members, and not an external person who does not know them.
     w.sent.length = 0;
     await w.presence(c.x, true);
-    const told = new Set(w.sent.filter(([, e]) => (e as { kind?: string }).kind === 'presence').map(([id]) => id));
+    const told = new Set(
+      w.sent.filter(([, e]) => (e as { kind?: string }).kind === 'presence').map(([id]) => id),
+    );
     expect(told.has(c.stranger)).toBe(true);
     expect(told.has(c.guest)).toBe(true);
     expect(told.has(c.other)).toBe(false);

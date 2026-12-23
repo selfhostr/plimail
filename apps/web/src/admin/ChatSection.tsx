@@ -152,12 +152,7 @@ function AddMemberDialog({
             />
           </Row>
           <Row label={g.role}>
-            <Select
-              aria-label={g.role}
-              value={role}
-              options={roleOptions()}
-              onChange={setRole}
-            />
+            <Select aria-label={g.role} value={role} options={roleOptions()} onChange={setRole} />
           </Row>
         </>
       )}
@@ -280,10 +275,7 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
         onCancel={() => setLeaving(null)}
         onConfirm={() => {
           if (!leaving) return;
-          setRole.mutate(
-            { userId: leaving.userId, role: 'external' },
-            { onSettled: () => setLeaving(null) },
-          );
+          setRole.mutate({ userId: leaving.userId, role: 'external' }, { onSettled: () => setLeaving(null) });
         }}
       />
       <ConfirmDialog

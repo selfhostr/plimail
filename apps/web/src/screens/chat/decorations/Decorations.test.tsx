@@ -96,16 +96,16 @@ describe('the picker', () => {
       expect(c.hasAttribute('aria-disabled')).toBe(false);
       expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
     }
-    expect(cells.at(-1)?.textContent).toMatch(/Mythique/);
+    expect(cells.at(-1)?.getAttribute('aria-label') ?? cells.at(-1)?.textContent).toMatch(/Mythique/);
     expect(screen.getByRole('button', { name: 'Aucune' })).toBeTruthy();
   });
 
   it('wears one at once, Mythique too, and takes it off with « none »', async () => {
     const { user } = await openPicker();
     const cell = (name: string) =>
-      within(screen.getByRole('radiogroup', { name: 'Décoration' }))
-        .getAllByRole('radio')
-        .find((c) => c.textContent?.startsWith(name)) as HTMLElement;
+      within(screen.getByRole('radiogroup', { name: 'Décoration' })).getByRole('radio', {
+        name: new RegExp(`^${name}`),
+      });
     await user.click(cell('Mythique'));
     await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
     // The server says what the others see: the member list carries it.

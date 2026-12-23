@@ -114,7 +114,7 @@ export const maxFileBytes = (deps: AppDeps): number =>
  */
 export function pushMessage(
   deps: AppDeps,
-  conversation: { id: string; kind: 'team' | 'direct'; name: string | null; bots?: boolean },
+  conversation: { id: string; kind: 'team' | 'direct'; name: string | null; posts?: boolean; bots?: boolean },
   message: ChatMessage,
   memberIds: readonly string[],
 ): void {
@@ -135,12 +135,16 @@ export function pushMessage(
         seq: message.seq,
         authorId: message.authorId,
         authorName: message.authorName,
-        excerpt: excerptOf(message.title || message.text, {
-          count: message.attachments.length,
-          first: message.attachments[0]
-            ? { ...message.attachments[0], voiceMs: message.attachments[0].voice?.durationMs ?? null }
-            : null,
-        }),
+        excerpt: excerptOf(
+          message.title || message.text,
+          {
+            count: message.attachments.length,
+            first: message.attachments[0]
+              ? { ...message.attachments[0], voiceMs: message.attachments[0].voice?.durationMs ?? null }
+              : null,
+          },
+          conversation.posts === true,
+        ),
         mentions: message.mentions,
         quiet: conversation.bots === true,
       },

@@ -1,7 +1,8 @@
 // Posts channels (specs/api/chat.md#posts-channels): a team made a posts channel, posts with a title, replies,
 // the list by latest activity, and that a plain channel refuses titles and replies.
 import type { WsServerEvent } from '@plimail/contract';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ChatPushMessage } from '../chat/push.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -30,6 +31,14 @@ async function world() {
   deps.db = t.db;
   const { app } = createTestApp(deps);
   const sent: Array<[string, WsServerEvent]> = [];
+  const pushed: ChatPushMessage[] = [];
+  deps.chatPush = {
+    read: async () => 0,
+    notify: async (m) => {
+      pushed.push(m);
+      return new Map();
+    },
+  };
   deps.hub.send = (userId: string, event: WsServerEvent) => {
     sent.push([userId, event]);
   };
@@ -80,7 +89,7 @@ async function world() {
   };
   const post = (who: string, conv: string, body: Row) =>
     call(who, 'POST', `/api/chat/conversations/${conv}/messages`, body);
-  return { deps, call, ok, org, post, sent };
+  return { deps, call, ok, org, post, sent, pushed };
 }
 
 describe('chat posts', () => {
@@ -102,7 +111,7 @@ describe('chat posts', () => {
     ]);
     expect(list.posts[0]).toMatchObject({
       authorName: expect.any(String),
-      excerpt: '# Body one',
+      excerpt: 'Body one',
       deleted: false,
     });
     expect(list.hasMore).toBe(false);
@@ -181,5 +190,27 @@ describe('chat posts', () => {
     await w.post(a.m1, a.team, { title: 'Release plan', text: 'long body' });
     const { conversations } = await w.ok(a.m2, 'GET', '/api/chat/conversations');
     expect(conversations.find((c: Row) => c.id === a.team)?.lastMessage.excerpt).toBe('Release plan');
+  });
+
+  it('says a post without its Markdown marks in the list, the last message and the push; a plain channel keeps them', async () => {
+    const w = await world();
+    const a = await w.org('P9');
+    const text = '**Failles exploitées** - PHP\n\n- voir [exemple.com](https://exemple.com/x)';
+    const plain = 'Failles exploitées - PHP voir exemple.com';
+    await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/messages`, { text });
+    const { posts } = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts`);
+    expect(posts[0]).toMatchObject({ title: null, excerpt: plain });
+    const last = async (id: string) =>
+      (await w.ok(a.m2, 'GET', '/api/chat/conversations')).conversations.find((c: Row) => c.id === id)
+        .lastMessage.excerpt;
+    expect(await last(a.team)).toBe(plain);
+    await vi.waitFor(() => expect(w.pushed.map((m) => m.excerpt)).toEqual([plain]));
+    // The message itself is what was written.
+    const view = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts/${posts[0].id}`);
+    expect(view.post.text).toBe(text);
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { posts: false });
+    expect(await last(a.team)).toBe(
+      '**Failles exploitées** - PHP - voir [exemple.com](https://exemple.com/x)',
+    );
   });
 });

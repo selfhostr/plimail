@@ -17,6 +17,7 @@ import type {
   ChatTeam,
   ChatWebhook,
 } from '@plimail/contract';
+import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
@@ -230,15 +231,20 @@ function durationLabel(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** The start of a Markdown text without its marks: enough of it for an excerpt, whatever its length. */
+const plainStart = (text: string) => plainText(text.slice(0, 4000));
+
 /**
  * A message in a few words (specs/api/chat.md#shapes, ChatLastMessage.excerpt): its text on one line, cut to 140
  * characters; without text its first file (`📎 name`, a GIF file `GIF`) and how many more; only GIF links: `GIF`.
+ * `markdown`: the text of a posts channel, said without its marks.
  */
 export function excerptOf(
   text: string,
   files: { count: number; first: { filename: string; contentType: string; voiceMs?: number | null } | null },
+  markdown = false,
 ): string {
-  const line = text.replace(/\s+/g, ' ').trim();
+  const line = markdown ? plainStart(text) : text.replace(/\s+/g, ' ').trim();
   if (line) return isOnlyGifs(text) ? 'GIF' : cutGraphemes(line, EXCERPT_MAX);
   if (!files.first) return '';
   const label =
@@ -347,12 +353,16 @@ function lastMessageOf(r: ConversationRow): ChatLastMessage | null {
     seq: String(r.lm_seq),
     authorId: r.lm_author_id,
     authorName: r.lm_author_name ?? '',
-    excerpt: excerptOf(r.lm_body ?? '', {
-      count: r.lm_files ?? 0,
-      first: r.lm_file_name
-        ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '', voiceMs: r.lm_voice_ms }
-        : null,
-    }),
+    excerpt: excerptOf(
+      r.lm_body ?? '',
+      {
+        count: r.lm_files ?? 0,
+        first: r.lm_file_name
+          ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '', voiceMs: r.lm_voice_ms }
+          : null,
+      },
+      r.kind === 'team' && r.posts,
+    ),
     createdAt: iso(r.lm_created_at) as string,
   };
 }
@@ -845,7 +855,7 @@ export async function listPosts(
       createdAt: iso(r.created_at) as string,
       lastActivityAt: iso(r.last_activity) as string,
       replyCount: r.replies,
-      excerpt: r.deleted ? '' : cutGraphemes(r.body.replace(/\s+/g, ' ').trim(), EXCERPT_MAX),
+      excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
       deleted: r.deleted,
     })),
     hasMore: rows.length > limit,

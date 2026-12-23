@@ -237,12 +237,14 @@ test('signed out, the page follows the computer; signed in, the chosen theme is 
 });
 
 for (const width of [320, 390, 760]) {
-  test(`${width} px: nothing of the signed-out pages is cut`, async ({ page }) => {
+  test(`${width} px: nothing of the signed-out pages is cut`, async ({ browser }) => {
+    test.setTimeout(240_000);
     mkdirSync(outDir, { recursive: true });
     for (const theme of ['dark', 'light'] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await prepare(page, theme);
       for (const screen of screens.filter((x) => !x.session)) {
+        // A page each: the phone sign-in leaves a long poll open, which would hold back the mock server's next answers.
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        await prepare(page, theme);
         await screen.open(page);
         await settle(page);
         const over = await page.evaluate(() => {
@@ -254,6 +256,7 @@ for (const width of [320, 390, 760]) {
         });
         expect(over, screen.name).toEqual([]);
         await page.screenshot({ path: join(outDir, `${theme}-${screen.name}-${width}.png`) });
+        await page.close();
       }
     }
   });

@@ -205,6 +205,12 @@ class ChatReplyViewModelTest {
         // Reading down: the messages after the last one, until the newest are in.
         routes.reset("GET $base/messages")
         routes.on("GET $base/messages", 200, """{"messages":[${message("m4", 4, LEA, "Léa", "Suite", reply = "null")}],"hasMore":false,"hasBefore":true,"hasAfter":false}""")
+        // While the jump has not landed (the screen has not said so) nothing newer is read.
+        vm.loadNewer()
+        kotlinx.coroutines.delay(200)
+        assertTrue(vm.state.value.detached)
+        assertTrue(routes.calls("GET $base/messages").none { it.requestUrl!!.queryParameter("after") != null })
+        vm.focusHandled()
         vm.loadNewer()
         val down = vm.state.until { !it.detached }
         assertEquals("3", routes.calls("GET $base/messages").first { it.requestUrl!!.queryParameter("after") != null }.requestUrl!!.queryParameter("after"))

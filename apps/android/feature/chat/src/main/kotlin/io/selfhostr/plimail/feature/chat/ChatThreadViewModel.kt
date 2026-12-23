@@ -550,7 +550,7 @@ internal class ChatThreadViewModel @Inject constructor(
     fun loadOlder() {
         if (postsList) return loadOlderPosts()
         val s = _state.value
-        if (!s.hasMore || s.loadingMore || s.messages.isEmpty() || older?.isActive == true) return
+        if (!s.hasMore || s.loadingMore || s.messages.isEmpty() || older?.isActive == true || !ChatScrollRules.mayLoadMore(s.focusSeq != null)) return
         older = viewModelScope.launch {
             _state.update { it.copy(loadingMore = true, notice = null) }
             try {
@@ -723,7 +723,7 @@ internal class ChatThreadViewModel @Inject constructor(
     fun loadNewer() {
         val s = _state.value
         val last = s.messages.lastOrNull() ?: return
-        if (!s.detached || s.loadingNewer) return
+        if (!s.detached || s.loadingNewer || !ChatScrollRules.mayLoadMore(s.focusSeq != null)) return
         _state.update { it.copy(loadingNewer = true) }
         viewModelScope.launch {
             try {

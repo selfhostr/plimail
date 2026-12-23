@@ -257,7 +257,8 @@ describe('the server name an account is judged against', () => {
         [3, headerOf('mx.c.example', 3)],
       ]);
       const logged: Record<string, unknown>[] = [];
-      const d = deps(headers);
+      // Seven hours later: the test before this one learnt for the same account, and it is asked every six hours at most.
+      const d = { ...deps(headers), now: () => Date.now() + 7 * 3_600_000 };
       d.log.info = ((o: Record<string, unknown>) => logged.push(o)) as never;
       await backfillSenders(d as never, accountId);
       // The names seen are logged all the same: this is the case somebody has to look into.

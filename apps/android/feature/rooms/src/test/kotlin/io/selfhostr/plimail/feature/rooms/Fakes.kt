@@ -229,6 +229,17 @@ internal class FakeRoomsApi : RoomsApi {
 
     override suspend fun rooms(): Response<RoomsResponse> = rooms
 
+    var settings: Response<kotlinx.serialization.json.JsonObject> = ok(kotlinx.serialization.json.JsonObject(emptyMap()))
+    var preferences: Response<kotlinx.serialization.json.JsonObject> = ok(kotlinx.serialization.json.JsonObject(emptyMap()))
+    val settingsSent = mutableListOf<Pair<String, kotlinx.serialization.json.JsonObject>>()
+
+    override suspend fun setSettings(id: String, body: JsonObject): Response<kotlinx.serialization.json.JsonObject> {
+        settingsSent += id to body
+        return settings
+    }
+
+    override suspend fun preferences(): Response<kotlinx.serialization.json.JsonObject> = preferences
+
     override suspend fun create(body: CreateRoomBody): Response<RoomResponse> {
         createBody = body
         return create ?: ok(RoomResponse(ChatRoom("new", body.name, body.access, body.limit, canJoin = true, canManage = true)))

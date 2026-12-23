@@ -23,6 +23,7 @@ enum class RoomError(@StringRes val message: Int) {
     Delete(R.string.rooms_error_delete),
     Unavailable(R.string.rooms_error_unavailable),
     Manage(R.string.rooms_error_manage),
+    Hide(R.string.rooms_error_hide),
 }
 
 internal fun Throwable.toRoomError(fallback: RoomError): RoomError {
@@ -80,6 +81,19 @@ internal class RoomsRepository @Inject constructor(private val api: RoomsApi) {
             put("limit", limit?.let(::JsonPrimitive) ?: JsonNull)
         }
         return api.update(id, body).bodyOrThrow().room
+    }
+
+    suspend fun setHidden(id: String, hidden: Boolean) {
+        api.setSettings(id, buildJsonObject { put("hidden", JsonPrimitive(hidden)) }).bodyOrThrow()
+    }
+
+    /** `chatOrder.rooms` of the preferences; null when they cannot be read (the list then keeps the order it had). */
+    suspend fun roomsOrder(): List<String>? = try {
+        RoomsLists.orderOf(api.preferences().bodyOrThrow()["chatOrder"])
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     suspend fun delete(id: String) {

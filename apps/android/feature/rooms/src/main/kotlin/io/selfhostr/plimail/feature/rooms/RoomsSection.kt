@@ -1,7 +1,9 @@
 package io.selfhostr.plimail.feature.rooms
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,8 @@ internal interface RoomsActions {
     fun create() {}
     fun edit(room: ChatRoom) {}
     fun delete(room: ChatRoom) {}
+    fun setHidden(room: ChatRoom, hidden: Boolean) {}
+    fun dismissNotice() {}
 }
 
 /**
@@ -73,7 +77,20 @@ class RoomsSection internal constructor(
     internal val photos: RoomPhotos = NoPhotos,
     /** False for an external user: the « + » that creates a room is not offered. */
     internal val canCreate: Boolean = true,
-)
+) {
+    /** The rooms the user took off their list: the chat list shows them under « Salons masqués ». */
+    val hidden: List<RoomRef> get() = state.hidden.map { RoomRef(it.id, it.name) }
+
+    /** A change of hiding the server refused, said over the list; null otherwise. */
+    val notice: Int? get() = state.notice?.message
+
+    fun show(id: String) = state.rooms.firstOrNull { it.id == id }?.let { actions.setHidden(it, false) } ?: Unit
+
+    /** Enters a hidden room too (a room one is in keeps working). */
+    fun open(room: RoomRef) = state.rooms.firstOrNull { it.id == room.id }?.let { actions.open(it) } ?: Unit
+
+    fun dismissNotice() = actions.dismissNotice()
+}
 
 /** The room the user taps: enough to open the call screen. */
 class RoomRef(val id: String, val name: String)
@@ -111,6 +128,8 @@ fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: 
             override fun create() = create.value()
             override fun edit(room: ChatRoom) = edit.value(room.id)
             override fun delete(room: ChatRoom) = viewModel.delete(room)
+            override fun setHidden(room: ChatRoom, hidden: Boolean) = viewModel.setHidden(room, hidden)
+            override fun dismissNotice() = viewModel.dismissError()
         }
     }
     return RoomsSection(state, call.roomId.takeIf { call.active }, actions, viewModel.photos, canCreate)
@@ -120,7 +139,8 @@ fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: 
 fun LazyListScope.roomsSection(section: RoomsSection) {
     val state = section.state
     item(key = "h:rooms") { RoomsHeader(section.actions, section.canCreate) }
-    if (state.rooms.isEmpty() && !state.loading) {
+    val shownRooms = state.shown
+    if (shownRooms.isEmpty() && !state.loading) {
         item(key = "rooms:none") {
             Text(
                 stringResource(state.error?.message ?: R.string.rooms_no_rooms),
@@ -130,8 +150,8 @@ fun LazyListScope.roomsSection(section: RoomsSection) {
             )
         }
     }
-    items(state.rooms.size, key = { "room:" + state.rooms[it].id }) { index ->
-        val room = state.rooms[index]
+    items(shownRooms.size, key = { "room:" + shownRooms[it].id }) { index ->
+        val room = shownRooms[index]
         androidx.compose.runtime.CompositionLocalProvider(LocalRoomPhotos provides section.photos) {
             RoomRow(room, here = room.id == section.activeRoomId, actions = section.actions)
         }
@@ -158,6 +178,7 @@ private fun RoomsHeader(actions: RoomsActions, canCreate: Boolean) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoomRow(room: ChatRoom, here: Boolean, actions: RoomsActions) {
     val colors = PlimailTheme.colors
@@ -173,7 +194,7 @@ private fun RoomRow(room: ChatRoom, here: Boolean, actions: RoomsActions) {
     val label = stringResource(R.string.rooms_row, room.name)
     Column(
         Modifier.fillMaxWidth().background(if (here) colors.selected else colors.canvas)
-            .then(if (enterable) Modifier.clickable(role = Role.Button) { actions.open(room) } else Modifier)
+            .combinedClickable(role = Role.Button, enabled = true, onLongClick = { menu = true }, onClick = { if (enterable) actions.open(room) })
             .semantics(mergeDescendants = true) { contentDescription = label; stateDescription = state }
             .testTag("room-${room.id}"),
     ) {
@@ -204,23 +225,29 @@ private fun RoomRow(room: ChatRoom, here: Boolean, actions: RoomsActions) {
                     )
                 }
             }
-            if (room.canManage) {
-                val actionsLabel = stringResource(R.string.rooms_actions, room.name)
-                Box {
+            // One menu, opened by a long press and by the ⋮ of those who manage the room: the manage actions when allowed, and « Masquer » for everyone.
+            Box {
+                if (room.canManage) {
+                    val actionsLabel = stringResource(R.string.rooms_actions, room.name)
                     Box(
                         Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = actionsLabel) { menu = true }
                             .semantics { contentDescription = actionsLabel }.testTag("roomMenu-${room.id}"),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp)) }
-                    ThemedMenu(
-                        expanded = menu,
-                        onDismiss = { menu = false },
-                        sections = listOf(
-                            listOf(MenuAction(stringResource(R.string.rooms_edit), Symbols.Edit, onClick = { actions.edit(room) })),
-                            listOf(MenuAction(stringResource(R.string.rooms_delete), Symbols.Delete, destructive = true, onClick = { confirmDelete = true })),
-                        ),
-                    )
                 }
+                ThemedMenu(
+                    expanded = menu,
+                    onDismiss = { menu = false },
+                    sections = RoomMenu.sectionsOf(room.canManage).map { section ->
+                        section.map {
+                            when (it) {
+                                RoomMenu.Item.Edit -> MenuAction(stringResource(R.string.rooms_edit), Symbols.Edit, onClick = { actions.edit(room) })
+                                RoomMenu.Item.Delete -> MenuAction(stringResource(R.string.rooms_delete), Symbols.Delete, destructive = true, onClick = { confirmDelete = true })
+                                RoomMenu.Item.Hide -> MenuAction(stringResource(R.string.rooms_hide), onClick = { actions.setHidden(room, true) })
+                            }
+                        }
+                    },
+                )
             }
         }
         if (people.isNotEmpty() && !room.locked) {

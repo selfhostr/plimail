@@ -80,3 +80,10 @@ internal data class ChatSections(
         }
     }
 }
+
+/** What a conversation's menu offers: the notification choices, and hiding (not for the bot channel, which is mute-only). */
+internal fun settingsMenuOf(c: ChatConversation): List<List<String>> =
+    listOf(NOTIFY_CHOICES, if (c.bots) emptyList() else listOf(if (c.hidden) "show" else "hide")).filter { it.isNotEmpty() }
+
+/** The bell of an open conversation: shown for a conversation, never in an open post. */
+internal fun bellShown(own: ChatConversation?, postId: String?): Boolean = own != null && postId == null

@@ -59,6 +59,8 @@ data class ChatRoom(
     val canManage: Boolean = false,
     val memberIds: List<String> = emptyList(),
     val participants: List<ChatRoomParticipant> = emptyList(),
+    /** v2.6: the caller took it off their own list (chat.setRoomSettings); absent from an older server: shown. */
+    val hidden: Boolean = false,
 ) {
     val accessKind: RoomAccess get() = RoomAccess.of(access)
 

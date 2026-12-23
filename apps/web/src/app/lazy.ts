@@ -113,7 +113,6 @@ export const ComposePopup = lazyRouteComponent(
 export const reminderNotify = () => import('../screens/calendar/reminderNotify.ts');
 /** The notifications of a browser whose Web Push does not work, and what looks after its subscription. */
 export const desktopPush = () => import('./desktopPush.ts');
-export const pushStore = () => import('../settings/notifications/pushStore.ts');
 
 export const ReminderToasts = lazyRouteComponent(
   () => import('../screens/calendar/ReminderToasts.tsx'),

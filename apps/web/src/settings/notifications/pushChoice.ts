@@ -1,5 +1,5 @@
-// What each user of this browser chose for its notifications. Apart from the rest of the push code: the first screen
-// reads it to tell the server whether this page shows the notifications itself (`app/live.ts`).
+// What each user of this browser chose for its notifications. The page also reads
+// it to tell the server whether it shows the notifications itself (`app/desktopPush.ts`).
 // A subscription belongs to the person who chose it, so another user signing in here neither sees it as on nor gets it
 // registered, and « off » stays off.
 const CHOICES = 'plimail.push.choices';

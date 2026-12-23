@@ -4,6 +4,8 @@
 import type { WsServerEvent } from '@plimail/contract';
 import { readPrefs } from '../pwa/prefs.ts';
 import { pt } from '../settings/notifications/copy.ts';
+import { notifiesItself, onPushChoice, pushChoice } from '../settings/notifications/pushChoice.ts';
+import { startPush } from '../settings/notifications/pushStore.ts';
 
 export type WsPush = Extract<WsServerEvent, { type: 'push' }>;
 type Worker = Pick<ServiceWorker, 'postMessage'>;
@@ -69,6 +71,18 @@ async function claim(id: string, watching: boolean): Promise<boolean> {
     return true;
   };
   return navigator.locks ? navigator.locks.request('plimail-push', async () => take()) : take();
+}
+
+/**
+ * Tells `own` whether this page shows the notifications itself, now and at each change, and puts right once per page
+ * load what the user turned on in this browser, without a word (`pushStore.ts`). Returns the end of it.
+ */
+export function watchPush(userId: string, own: (notify: boolean) => void): () => void {
+  const tell = () => own(notifiesItself(userId));
+  tell();
+  const choice = pushChoice(userId);
+  if (choice && choice !== 'off') void startPush(userId);
+  return onPushChoice(tell);
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');

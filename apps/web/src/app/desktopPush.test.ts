@@ -1,7 +1,8 @@
 // The notifications of a browser without a working Web Push: once per push whatever the number of tabs, through the
 // service worker when it can, never while the user looks at Plimail.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type DesktopEnv, pageCard, showPush, type WsPush } from './desktopPush.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setPushChoice } from '../settings/notifications/pushChoice.ts';
+import { type DesktopEnv, pageCard, showPush, watchPush, type WsPush } from './desktopPush.ts';
 
 const chat: WsPush = {
   type: 'push',
@@ -103,5 +104,26 @@ describe('the card of the page', () => {
   it('never follows an address outside the app', () => {
     expect(pageCard({ ...mail, url: '//evil.example' }, false).path).toBe('/mail');
     expect(pageCard({ ...chat.payload, url: 'https://evil.example' }, false).path).toBe('/chat');
+  });
+});
+
+describe('what the page tells the server', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is that it notifies by itself, only while the push does not work here and the browser allows it', () => {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    const told: boolean[] = [];
+    const stop = watchPush('u1', (own) => told.push(own));
+    setPushChoice('u1', 'open');
+    setPushChoice('u1', 'on');
+    // Someone else's choice in this browser is theirs.
+    setPushChoice('u2', 'open');
+    expect(told).toEqual([false, true, false, false]);
+    vi.stubGlobal('Notification', { permission: 'denied' });
+    setPushChoice('u1', 'open');
+    expect(told.at(-1)).toBe(false);
+    stop();
+    setPushChoice('u1', 'off');
+    expect(told).toHaveLength(5);
   });
 });

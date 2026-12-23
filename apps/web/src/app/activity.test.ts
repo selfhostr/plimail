@@ -20,7 +20,7 @@ class Bus {
   }
 }
 
-function setup(notify?: { now(): boolean; onChange(l: () => void): () => void }) {
+function setup() {
   const doc = Object.assign(new Bus(), {
     visibilityState: 'visible' as DocumentVisibilityState,
     focused: true,
@@ -38,7 +38,6 @@ function setup(notify?: { now(): boolean; onChange(l: () => void): () => void })
     doc: Object.assign(doc, { hasFocus: () => doc.focused }) as never,
     win: win as never,
     now: () => clock,
-    ...(notify ? { notify } : {}),
   });
   return {
     doc,
@@ -158,27 +157,18 @@ describe('the activity signal', () => {
   });
 
   it('says when this page shows the notifications itself, at once when that changes', () => {
-    let own = false;
-    let tell = () => {};
-    const t = setup({
-      now: () => own,
-      onChange: (l) => {
-        tell = l;
-        return () => {
-          tell = () => {};
-        };
-      },
-    });
+    const t = setup();
     t.reporter.connected();
     expect(t.sent.at(-1)).not.toHaveProperty('notify');
-    own = true;
-    tell();
+    t.reporter.setNotify(true);
     expect(t.sent).toHaveLength(2);
     expect(t.sent.at(-1)).toMatchObject({ notify: true });
-    tell();
+    t.reporter.setNotify(true);
     expect(t.sent).toHaveLength(2);
-    own = false;
-    tell();
+    // Said again after a reconnection.
+    t.reporter.connected();
+    expect(t.sent.at(-1)).toMatchObject({ notify: true });
+    t.reporter.setNotify(false);
     expect(t.sent.at(-1)).not.toHaveProperty('notify');
     t.reporter.stop();
   });

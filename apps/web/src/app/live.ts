@@ -7,12 +7,11 @@ import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
 import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
-import { notifiesItself, onPushChoice, pushChoice } from '../settings/notifications/pushChoice.ts';
 import { soundForEvent } from '../sounds/useSound.ts';
 import { createActivityReporter } from './activity.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { whenFirstScreenReady } from './firstScreen.ts';
-import { desktopPush, pushStore, reminderNotify } from './lazy.ts';
+import { desktopPush, reminderNotify } from './lazy.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -73,23 +72,23 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
     const revive = () => {
       if (document.visibilityState === 'visible') manager.revive();
     };
-    activity = createActivityReporter({
-      send: (message) => manager.send(message),
-      notify: { now: () => notifiesItself(userId), onChange: onPushChoice },
-    });
-    // What they turned on in this browser is put right once per page load, without a word (`pushStore.ts`).
+    activity = createActivityReporter({ send: (message) => manager.send(message) });
+    // The notifications of this browser are looked after once the first screen is drawn, not with it.
     let stopped = false;
-    const choice = userId && pushChoice(userId);
-    if (userId && choice && choice !== 'off')
+    let unwatch: (() => void) | undefined;
+    if (userId)
       void whenFirstScreenReady()
-        .then(() => (stopped ? null : pushStore()))
-        .then((m) => m?.startPush(userId))
+        .then(desktopPush)
+        .then((m) => {
+          if (!stopped) unwatch = m.watchPush(userId, (own) => activity?.setNotify(own));
+        })
         .catch((err) => console.warn('push: not checked', err));
     manager.start();
     document.addEventListener('visibilitychange', revive);
     window.addEventListener('online', revive);
     return () => {
       stopped = true;
+      unwatch?.();
       document.removeEventListener('visibilitychange', revive);
       window.removeEventListener('online', revive);
       activity?.stop();

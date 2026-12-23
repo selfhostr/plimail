@@ -46,10 +46,31 @@ div.pickerModal {
   cursor: default;
 }
 
-/* A locked one: the picture is dimmed and grey, the line under its name says when. */
-.cell[aria-disabled="true"] .stage {
+/* One worn by someone else: the picture is dimmed and grey, the photo of whoever wears it stays readable inside, their
+   name is under the one of the decoration. */
+.cell[aria-disabled="true"] .picture {
   filter: grayscale(1);
-  opacity: 0.4;
+  opacity: 0.45;
+}
+
+.cell[aria-disabled="true"] .photo {
+  filter: grayscale(0.4);
+}
+
+.by {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A wearer the person does not know of: a plain disc, no name, no photo. */
+.unknown {
+  background: var(--c-line-strong);
 }
 
 .stage {

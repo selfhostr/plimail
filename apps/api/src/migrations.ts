@@ -1598,6 +1598,63 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/chat.md#replies: the message a message of an ordinary conversation answers (`reply_to`, of the same
+    // conversation: the code checks it). One row per reply; the reply of a post is `chat_post_meta.parent_id`, another
+    // thing. What is shown of the original is read from it, never copied here. The row goes with either message.
+    // New table only: an older image ignores it and shows a reply as an ordinary message.
+    name: '0099_chat_replies',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_message_replies (
+        message_id       UUID PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        reply_to         UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        CHECK (reply_to <> message_id),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_message_replies_to_idx ON chat_message_replies (reply_to)',
+      'CREATE INDEX IF NOT EXISTS chat_message_replies_conversation_idx ON chat_message_replies (conversation_id, org_id)',
+    ],
+  },
+  {
+    // specs/api/chat-decorations.md: a decoration is unique in an organisation, the first to wear it keeps it. The
+    // guarantee is a unique index on (organisation, decoration), so that two people choosing the same one at the
+    // same moment cannot both get it, whatever code writes. `org_id` is the organisation of the user, kept by a
+    // trigger (an older image or a restore that writes without it gets it filled), and the row goes with the
+    // membership: leaving the organisation frees the decoration, as does deleting the account. Where several people
+    // of an organisation wore the same one (the first release had no such rule), the one who chose it first (oldest
+    // `updated_at`) keeps it and the others have none. Repeatable: nothing is left to change the second time.
+    name: '0100_chat_decoration_unique',
+    statements: [
+      'ALTER TABLE chat_decorations ADD COLUMN IF NOT EXISTS org_id UUID',
+      `CREATE OR REPLACE FUNCTION public.plimail_chat_decoration_org() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          NEW.org_id := (SELECT p.org_id FROM chat_org_people p WHERE p.user_id = NEW.user_id);
+          RETURN NEW;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_chat_decoration_org
+        BEFORE INSERT OR UPDATE OF user_id, worn ON chat_decorations
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_chat_decoration_org()`,
+      `UPDATE chat_decorations d SET org_id = p.org_id
+        FROM chat_org_people p WHERE p.user_id = d.user_id AND d.org_id IS DISTINCT FROM p.org_id`,
+      `UPDATE chat_decorations SET worn = NULL
+        WHERE worn IS NOT NULL AND org_id IS NOT NULL AND user_id IN (
+          SELECT user_id FROM (
+            SELECT user_id, row_number() OVER (PARTITION BY org_id, worn ORDER BY updated_at, user_id) AS n
+            FROM chat_decorations WHERE worn IS NOT NULL AND org_id IS NOT NULL
+          ) ranked WHERE n > 1)`,
+      `DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chat_decorations_person') THEN
+          ALTER TABLE chat_decorations ADD CONSTRAINT chat_decorations_person
+            FOREIGN KEY (org_id, user_id) REFERENCES chat_org_people(org_id, user_id) ON DELETE CASCADE;
+        END IF;
+      END $$`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS chat_decorations_org_worn
+        ON chat_decorations (org_id, worn) WHERE worn IS NOT NULL AND org_id IS NOT NULL`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

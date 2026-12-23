@@ -34,6 +34,7 @@ import {
   messageOf,
   NO_VIEWER,
   orgMemberUserIds,
+  quoteOf,
   SenderGoneError,
 } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
@@ -260,13 +261,20 @@ export function registerBotApiRoutes(api: Api): void {
     if (!message) return notFound(c);
     // One reading for everyone; only a message with reactions needs one per member (each sees their own `me`).
     const members = (await botChannelMemberIds(db, bot.orgId, channelId)).map((p) => p.id);
+    const quote = (await quoteOf(db, bot.orgId, channelId, params.id)) ?? undefined;
     if (message.reactions.length === 0) {
-      tell(deps, members, { type: 'chat', kind: 'edit', conversationId: channelId, message });
+      tell(deps, members, { type: 'chat', kind: 'edit', conversationId: channelId, message, quote });
     } else {
       for (const userId of members) {
         const shown = await messageOf(db, bot.orgId, channelId, params.id, userId);
         if (shown)
-          tell(deps, [userId], { type: 'chat', kind: 'edit', conversationId: channelId, message: shown });
+          tell(deps, [userId], {
+            type: 'chat',
+            kind: 'edit',
+            conversationId: channelId,
+            message: shown,
+            quote,
+          });
       }
     }
     readNew();

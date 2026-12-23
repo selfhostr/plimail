@@ -8,6 +8,7 @@ import {
   changesMailState,
   createMailChangedPusher,
   createNewMailNotifier,
+  type LivePush,
   loadVapid,
   PushDeviceStore,
   PushStore,
@@ -220,25 +221,9 @@ const bus = new EventBus((err, userId, event) =>
 const vapid = loadVapid(process.env);
 const relay = boot.pushRelay;
 // Said once at start: without these a phone never gets a notification, and nothing else would tell.
-if (!vapid) log.info('push off: no VAPID pair, so no browser or app notification');
+if (!vapid) log.info('push off: no VAPID pair, so only open pages can notify');
 else if (!relay) log.info('push to browsers only: the native apps need PUSH_RELAY_URL and PUSH_RELAY_TOKEN');
 else log.info({ relay: relay.origin }, 'push to browsers and to the native apps through the relay');
-if (vapid) {
-  startBusPush({
-    bus,
-    log,
-    verificationMails: () => mailAccounts.verificationMails,
-    // Native app installs (push_devices, specs/api/push.md) get the minimal payload through the relay.
-    notifier: createNewMailNotifier({
-      store: new PushStore(db),
-      devices: new PushDeviceStore(db),
-      send: webPushSender(vapid, relay),
-      log,
-      // The same count as chat.me's unreadTotal, for the number on the app icon.
-      chatUnread: (userId) => unreadTotalOfUser(db, userId),
-    }),
-  });
-}
 // A silent push to the iPhone app when mail was read, moved or deleted elsewhere, so it takes the notifications of
 // that mail off the lock screen. Only with a relay (the native apps' path); nothing while PUSH_DISABLED.
 const mailChanged =
@@ -342,6 +327,27 @@ const hub = createWsHub({
   mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db), mailAccounts.verificationMails),
 });
 hub.relay(bus);
+// The open pages whose browser has no working Web Push (specs/api/push.md#without-web-push): they get what the push
+// would have brought, under the same rules, with or without VAPID keys.
+const livePush: LivePush = {
+  any: (userId) => hub.wantsPush(userId),
+  send: (userId, payload) => hub.sendPush(userId, payload),
+};
+startBusPush({
+  bus,
+  log,
+  verificationMails: () => mailAccounts.verificationMails,
+  // Native app installs (push_devices, specs/api/push.md) get the minimal payload through the relay.
+  notifier: createNewMailNotifier({
+    store: new PushStore(db),
+    devices: new PushDeviceStore(db),
+    send: vapid ? webPushSender(vapid, relay) : null,
+    live: livePush,
+    log,
+    // The same count as chat.me's unreadTotal, for the number on the app icon.
+    chatUnread: (userId) => unreadTotalOfUser(db, userId),
+  }),
+});
 // Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).
 // Created here, before anything that asks it (chat pushes: `chatPresence.isDoNotDisturb`).
 const chatPresence = presenceTracker({ db: () => db, hub, log });
@@ -384,6 +390,7 @@ send.scheduler = new ScheduledSender({
   push: scheduledPush({
     store: new PushStore(db),
     send: vapid ? webPushSender(vapid, relay) : null,
+    live: livePush,
     log,
   }),
   log,
@@ -392,26 +399,25 @@ send.scheduler.start();
 // Chat pushes (specs/api/chat.md#push-notifications): to the native apps through the relay, to installs that
 // declared `chat`, and by Web Push to the browser subscriptions. A member in do-not-disturb (chosen status or a
 // meeting in progress) gets none.
-const chatPush = vapid
-  ? createChatPusher({
-      ...(relay
-        ? { fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log } }
-        : {}),
-      web: { store: new PushStore(db), send: webPushSender(vapid, relay) },
-      log,
-      attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
-      settings: (conversationId) => conversationSettings(db, conversationId),
-      isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
-      rules: (userId) => new PushStore(db).notifyRules(userId),
-      badge: async (userId) => {
-        const [mail, chat] = await Promise.all([
-          new PushStore(db).unreadCount(userId),
-          unreadTotalOfUser(db, userId),
-        ]);
-        return mail + chat;
-      },
-    })
-  : undefined;
+const chatPush = createChatPusher({
+  ...(vapid && relay
+    ? { fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log } }
+    : {}),
+  ...(vapid ? { web: { store: new PushStore(db), send: webPushSender(vapid, relay) } } : {}),
+  live: livePush,
+  log,
+  attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
+  settings: (conversationId) => conversationSettings(db, conversationId),
+  isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
+  rules: (userId) => new PushStore(db).notifyRules(userId),
+  badge: async (userId) => {
+    const [mail, chat] = await Promise.all([
+      new PushStore(db).unreadCount(userId),
+      unreadTotalOfUser(db, userId),
+    ]);
+    return mail + chat;
+  },
+});
 // Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays
 // off by itself (full-text search only).
 const bodyIndexEnv = process.env.PLIMAIL_BODY_INDEX?.trim().toLowerCase();

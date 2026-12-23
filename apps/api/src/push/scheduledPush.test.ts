@@ -77,4 +77,18 @@ describe('scheduledPush', () => {
     expect(u.removed).toEqual([]);
     expect(u.warns).toHaveLength(1);
   });
+
+  it('reaches the open pages that show the notifications themselves, without VAPID keys too, but not while disabled', async () => {
+    const got: unknown[] = [];
+    const live = { any: () => true, send: (_u: string, p: Record<string, unknown>) => got.push(p) && 1 };
+    const deps = {
+      store: { list: async () => [], removeIds: async () => {} },
+      log: { warn: () => {}, error: () => {} },
+      send: null,
+      live,
+    };
+    expect(await scheduledPush({ ...deps, env: {} })('u1', payload)).toBe(1);
+    expect(await scheduledPush({ ...deps, env: { PUSH_DISABLED: '1' } })('u1', payload)).toBe(0);
+    expect(got).toEqual([payload]);
+  });
 });

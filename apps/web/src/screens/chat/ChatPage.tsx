@@ -43,12 +43,21 @@ import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
-import { groupMessages, plainText, quoteOf, textParts } from './model.ts';
+import {
+  groupMessages,
+  legacyQuoteIn,
+  plainText,
+  repliedTo,
+  type ShownReply,
+  shownAsOriginal,
+  textParts,
+} from './model.ts';
 import { tb } from './moreStrings.ts';
 import { PostMenu, PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
+import { ReplyLine, useAnswering } from './reply/Reply.tsx';
 import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
@@ -144,7 +153,8 @@ function Conversation({
   const [flash, setFlash] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [reactError, setReactError] = useState(false);
-  const [reply, setReply] = useState<{ key: number; text: string } | undefined>();
+  const [answered, setAnswered] = useAnswering(id);
+  const [replyKey, setReplyKey] = useState(0);
   // The members column starts closed on a phone: the messages need the width.
   const [details, setDetails] = useState(() => typeof window === 'undefined' || window.innerWidth >= 800);
   const [editing, setEditing] = useState(false);
@@ -176,6 +186,17 @@ function Conversation({
   );
   const messages = useMemo(() => flatten(history.data?.pages), [history.data]);
   const days = useMemo(() => groupMessages(messages, inBotChannel), [messages, inBotChannel]);
+  // A reply starts its group, so what it answers goes by the key of the group (its first message).
+  const replies = useMemo(() => {
+    const out = new Map<string, ShownReply>();
+    for (const m of messages) {
+      const to = repliedTo(m, messages, members);
+      if (to) out.set(m.id, to);
+    }
+    return out;
+  }, [messages, members]);
+  // As it is now: the message being answered may be edited or deleted meanwhile.
+  const original = answered && (messages.find((m) => m.id === answered.id) ?? answered);
   const usernames = useMemo(() => members.map((m) => m.username), [members]);
   const self = members.find((m) => m.id === selfId)?.username;
   const scroller = useRef<HTMLDivElement>(null);
@@ -228,6 +249,19 @@ function Conversation({
     const t = setTimeout(() => setFlash(null), 2500);
     return () => clearTimeout(t);
   }, [flash]);
+
+  /** Brings a message into view and marks it for a moment; one that is not read yet is opened like a search result. */
+  const showMessage = (seq: string) => {
+    const el = scroller.current?.querySelector(`[data-seq="${seq}"]`);
+    if (!el) return void navigate({ to: '/chat', search: { c: id, m: seq } });
+    stick.current = false;
+    el.scrollIntoView?.({ block: 'center' });
+    setFlash(seq);
+  };
+  const answer = (m: ChatMessage) => {
+    setAnswered(m);
+    setReplyKey((k) => k + 1);
+  };
 
   const toggleReaction = (messageId: string, emoji: string, add: boolean) => {
     setReactError(false);
@@ -421,9 +455,12 @@ function Conversation({
                       {d.groups.map((g) => (
                         <article
                           key={g.key}
-                          className={s.group}
+                          className={cx(s.group, replies.has(g.key) && s.groupReply)}
                           aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
                         >
+                          {replies.has(g.key) && (
+                            <ReplyLine to={replies.get(g.key) as ShownReply} onOpen={showMessage} />
+                          )}
                           {g.bot ? (
                             <BotAvatar />
                           ) : (
@@ -462,9 +499,7 @@ function Conversation({
                                 canDelete={mayDeleteHook(m)}
                                 onDelete={() => setDeleting(m)}
                                 onReact={toggleReaction}
-                                onReply={(m) =>
-                                  setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })
-                                }
+                                onReply={answer}
                               />
                             ))}
                           </div>
@@ -496,7 +531,16 @@ function Conversation({
               conversationId={id}
               name={title}
               members={members.filter((m) => m.id !== selfId)}
-              reply={reply}
+              reply={
+                original
+                  ? {
+                      key: replyKey,
+                      id: original.id,
+                      to: shownAsOriginal(original),
+                      onCancel: () => setAnswered(null),
+                    }
+                  : undefined
+              }
               bots={composerBots}
               onSent={() => {
                 stick.current = true;
@@ -638,11 +682,12 @@ function MessageView({
       </div>
     );
   }
-  // The GIF links of the text are shown as pictures below it: the text keeps what is left.
+  // The GIF links of the text are shown as pictures below it: the text keeps what is left. The quote of an answer made
+  // by an older app is the line above the message.
   const shown = message.webhook
     ? message.text
     : plainText(
-        message.text,
+        legacyQuoteIn(message)?.text ?? message.text,
         message.gifs.map((g) => g.url),
       );
   const parts = textParts(shown, usernames, self, !message.webhook);
@@ -770,7 +815,9 @@ function MessageEditor({
   onDone: () => void;
 }) {
   const edit = useEditMessage(conversationId);
-  const [text, setText] = useState(message.text);
+  // The quote of an old answer is not on the screen: it stays as it is, before the text being edited.
+  const quote = legacyQuoteIn(message);
+  const [text, setText] = useState(quote?.text ?? message.text);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
@@ -786,9 +833,10 @@ function MessageEditor({
 
   const save = () => {
     if (edit.isPending) return;
-    const next = text.replace(/^\s*\n/, '').trimEnd();
+    const typed = text.replace(/^\s*\n/, '').trimEnd();
+    if (typed === '' && message.attachments.length === 0) return setError(tc.editEmpty);
+    const next = quote && typed !== '' ? quote.prefix + typed : typed;
     if (next === message.text) return onDone();
-    if (next === '' && message.attachments.length === 0) return setError(tc.editEmpty);
     if (next.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
     setError(null);
     edit.mutate(

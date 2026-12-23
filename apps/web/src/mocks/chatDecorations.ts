@@ -24,6 +24,12 @@ export const addresses = new Map<string, string>([
   [uid(3), 'sophie.martin@perso.test'],
 ]);
 
+/** Decorations worn by people the caller does not know of (an external person's view): `localStorage['plimail.mock.unknownTaken']`, ids split by commas. */
+const unknownTaken = (): ChatDecorationId[] =>
+  (globalThis.localStorage?.getItem('plimail.mock.unknownTaken') ?? '')
+    .split(',')
+    .filter((id): id is ChatDecorationId => (CHAT_DECORATIONS as readonly string[]).includes(id));
+
 /** What the members wear (the caller included). */
 const worn = new Map<string, ChatDecorationId>(SEED);
 
@@ -75,6 +81,7 @@ export const chatDecorationsHandlers = [
     if (chatState.off() || !decorationsFeature()) return notFound();
     return {
       version: 'mock',
+      taken: [...new Set([...worn.values(), ...unknownTaken()])],
       entries: [...worn].map(([userId, decoration]) => ({
         userId,
         address: addresses.get(userId) ?? null,
@@ -85,8 +92,16 @@ export const chatDecorationsHandlers = [
   mockRoute(route('chat.wearDecoration'), async ({ request }) => {
     if (chatState.off() || !decorationsFeature()) return notFound();
     const b = await body<{ decoration: ChatDecorationId | null }>(request);
-    if (b.decoration) worn.set(fx.me.id, b.decoration);
-    else worn.delete(fx.me.id);
+    if (b.decoration) {
+      // Unique in an organisation: the first keeps it.
+      const holder = [...worn].find(([who, id]) => id === b.decoration && who !== fx.me.id)?.[0];
+      if (holder || unknownTaken().includes(b.decoration))
+        return fail(409, 'This decoration is worn by someone else', {
+          code: 'decoration_taken',
+          takenBy: holder ? { userId: holder } : null,
+        });
+      worn.set(fx.me.id, b.decoration);
+    } else worn.delete(fx.me.id);
     tellProfile(fx.me.id);
     return { decoration: b.decoration };
   }),
@@ -96,6 +111,10 @@ resetDecorations();
 
 if (typeof window !== 'undefined') {
   (window as unknown as { __mockDeco: unknown }).__mockDeco = {
+    /** Someone else takes a decoration without the `profile` event reaching this page yet (a race lost). */
+    take(userId: string, id: ChatDecorationId) {
+      worn.set(userId, id);
+    },
     /** Someone else wears a decoration (or none): the `profile` event. */
     wear(userId: string, id: ChatDecorationId | null) {
       if (id) worn.set(userId, id);

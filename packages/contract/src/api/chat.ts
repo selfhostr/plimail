@@ -208,6 +208,24 @@ export const ChatLinkPreview = z.object({
 });
 export type ChatLinkPreview = z.infer<typeof ChatLinkPreview>;
 
+/**
+ * The message another one answers (specs/api/chat.md#replies), as it is now: read from the original at each answer, so
+ * an edit or a deletion of it shows. `excerpt`: the start of its text on one line, up to 140 characters; empty when it
+ * has none (`attachment` then says what it holds) and always empty once it is deleted. `seq`: opens it in its place
+ * (`chat.messages?around=`).
+ */
+export const ChatReplyTo = z.object({
+  id: z.string(),
+  seq: z.string(),
+  authorId: z.string().nullable(),
+  authorName: z.string(),
+  botId: z.string().nullable(),
+  excerpt: z.string(),
+  attachment: z.enum(['file', 'voice']).nullable(),
+  deleted: z.boolean(),
+});
+export type ChatReplyTo = z.infer<typeof ChatReplyTo>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   seq: z.string(),
@@ -246,6 +264,11 @@ export const ChatMessage = z.object({
    * leaves `editedAt` as it was. Since v2.6 (always set; optional for older servers).
    */
   previews: z.array(ChatLinkPreview).max(CHAT_LINK_PREVIEWS_MAX).optional(),
+  /**
+   * The message it answers, in an ordinary conversation (`parentId` is the post a reply of a posts channel answers);
+   * null: none. Since v2.7 (always set; optional for older servers).
+   */
+  replyTo: ChatReplyTo.nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -397,6 +420,11 @@ export const ChatSendBody = z
     title: z.string().trim().min(1).max(CHAT_POST_TITLE_MAX).optional(),
     /** A reply: the post it answers (a posts channel only). */
     parentId: uuid.optional(),
+    /**
+     * The message it answers: one of the same conversation (400 `chat_reply_to_invalid`), never in a posts channel (400
+     * `chat_reply_in_posts`), where `parentId` says which post is answered.
+     */
+    replyTo: uuid.optional(),
   })
   .refine((b) => b.text.trim().length > 0 || (b.attachmentIds?.length ?? 0) > 0, {
     message: 'Message is empty',

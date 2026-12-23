@@ -1,6 +1,6 @@
 // Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
 import { z } from 'zod';
-import { ChatMessage, ChatReaction } from './api/chat.ts';
+import { ChatMessage, ChatReaction, ChatReplyTo } from './api/chat.ts';
 import { ChatPresence } from './api/chat-presence.ts';
 import { ChatVoiceTranscript } from './api/chat-voice.ts';
 
@@ -205,6 +205,8 @@ export const WsChat = event('chat', {
   ]),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),
+  /** With `edit` and `delete`: what the replies to that message show of it now (their `replyTo`, by its `id`). */
+  quote: ChatReplyTo.optional(),
   seq: z.string().optional(),
   messageId: z.string().optional(),
   reactions: z.array(ChatReaction).optional(),
@@ -253,6 +255,18 @@ export const WsCalendarReminder = event('calendar_reminder', {
   url: z.string(),
 });
 
+/**
+ * What Web Push would have brought this browser, for a page that said it shows the notifications itself (`activity`
+ * with `notify: true`): the same payload, decided by the same rules (specs/api/push.md#without-web-push). Never sent to
+ * any other socket.
+ */
+export const WsPush = event('push', {
+  /** One per push: the tabs of a browser all get it, and show it once. */
+  id: z.string(),
+  /** The JSON of the Web Push, as the service worker reads it (`kind`, `title`, `body`, `url`...). */
+  payload: z.record(z.string(), z.unknown()),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -284,6 +298,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsChat,
   WsChatTyping,
   WsCalendarReminder,
+  WsPush,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

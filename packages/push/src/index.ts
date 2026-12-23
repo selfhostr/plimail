@@ -34,6 +34,7 @@ export {
   type BrowserRetryOptions,
   createNewMailNotifier,
   isDeadSubscription,
+  type LivePush,
   type NewMailNotifier,
   type NotifierDeps,
   type PushSelection,

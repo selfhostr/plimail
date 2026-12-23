@@ -6,6 +6,7 @@ import {
   type Card,
   cardFor,
   defaultPrefs,
+  firstTime,
   INLINE_CACHE,
   inlineImageKey,
   parsePrefs,
@@ -377,5 +378,15 @@ describe('the pictures of saved pages', () => {
   it('live in the cache the page writes (a worker cannot import page modules)', async () => {
     const { INLINE_CACHE: page } = await import('../offline/inlineImages.ts');
     expect(INLINE_CACHE).toBe(page);
+  });
+});
+
+describe('a push handed over by several tabs', () => {
+  it('counts the first time only, and forgets the oldest', () => {
+    const seen = new Set<string>();
+    expect([firstTime(seen, 'a', 2), firstTime(seen, 'a', 2)]).toEqual([true, false]);
+    firstTime(seen, 'b', 2);
+    firstTime(seen, 'c', 2);
+    expect(firstTime(seen, 'a', 2)).toBe(true);
   });
 });

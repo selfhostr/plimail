@@ -89,6 +89,9 @@
             "null"
           ],
           "maxLength": 64
+        },
+        "notify": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -654,6 +657,62 @@
                   "image"
                 ]
               }
+            },
+            "replyTo": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "string"
+                },
+                "authorId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "authorName": {
+                  "type": "string"
+                },
+                "botId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "excerpt": {
+                  "type": "string"
+                },
+                "attachment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "file",
+                    "voice",
+                    null
+                  ]
+                },
+                "deleted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "seq",
+                "authorId",
+                "authorName",
+                "botId",
+                "excerpt",
+                "attachment",
+                "deleted"
+              ]
             }
           },
           "required": [
@@ -671,6 +730,59 @@
             "attachments",
             "reactions",
             "gifs"
+          ]
+        },
+        "quote": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "string"
+            },
+            "authorId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorName": {
+              "type": "string"
+            },
+            "botId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "excerpt": {
+              "type": "string"
+            },
+            "attachment": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "file",
+                "voice",
+                null
+              ]
+            },
+            "deleted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "seq",
+            "authorId",
+            "authorName",
+            "botId",
+            "excerpt",
+            "attachment",
+            "deleted"
           ]
         },
         "seq": {
@@ -1267,6 +1379,30 @@
         "type"
       ]
     },
+    "WsPush": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "push"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "payload"
+      ]
+    },
     "WsQrPairing": {
       "type": "object",
       "properties": {
@@ -1456,6 +1592,9 @@
         },
         {
           "$ref": "#/$defs/WsCalendarReminder"
+        },
+        {
+          "$ref": "#/$defs/WsPush"
         }
       ],
       "type": "object",
@@ -1490,7 +1629,8 @@
           "qr_pairing": "#/$defs/WsQrPairing",
           "chat": "#/$defs/WsChat",
           "chat_typing": "#/$defs/WsChatTyping",
-          "calendar_reminder": "#/$defs/WsCalendarReminder"
+          "calendar_reminder": "#/$defs/WsCalendarReminder",
+          "push": "#/$defs/WsPush"
         }
       }
     },

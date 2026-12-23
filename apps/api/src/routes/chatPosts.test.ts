@@ -487,7 +487,7 @@ describe('chat posts', () => {
       const two = await upload('deux.gif');
       const post = (await jsonOf(await w.post(a.m1, a.team, { title: 'P', text: 'x', attachmentIds: [one.id] })))
         .message;
-      await w.post(a.m2, a.team, { parentId: post.id, text: 'r', attachmentIds: [two.id] });
+      await w.post(a.m1, a.team, { parentId: post.id, text: 'r', attachmentIds: [two.id] });
       await w.post(a.m1, a.team, { title: 'Sans', text: 'y' });
       const list = await posts(w, a.m2, a.team);
       expect(list.map((p: Row) => [p.title, p.fileCount])).toEqual([

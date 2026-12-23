@@ -45,7 +45,22 @@ const OFF_GRID: Record<string, string[]> = {
   'pages/ProfileMenu.module.css': ['padding: 6px', 'padding: 8px 10px 6px'],
   'pages/ThemeSwitch.module.css': ['padding: 3px'],
   // The call panel and the head of a room, to the pixel of the validated mockup.
-  'rooms/Rooms.module.css': ['gap: 10px'],
+  'rooms/Rooms.module.css': ['gap: 10px', 'gap: 6px'],
+  // The left column of the Messagerie and its menus, to the pixel of the validated mockup.
+  'screens/chat/ChatNav.module.css': [
+    'padding: 0 10px',
+    'gap: 10px',
+    'padding: 0 5px',
+    'padding: 1px 6px',
+    'padding: 0 10px 0 38px',
+  ],
+  'screens/chat/Menus.module.css': [
+    'padding: 6px',
+    'gap: 10px',
+    'padding: var(--space-4) 10px',
+    'padding: 6px 10px var(--space-6)',
+  ],
+  'screens/chat/ProfileMenuPanel.module.css': ['padding: 6px'],
   'screens/calendar/DayBars.module.css': ['gap: 5px'],
   'screens/calendar/ListView.module.css': [
     'padding: 7px var(--space-6) 7px var(--space-8)',

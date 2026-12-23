@@ -1,7 +1,7 @@
 // The bots of the team chat on the screen, against the mock server (mocks/chat.ts, mocks/chatBots.ts): the bot
 // channel in the list, its messages and its completion, the notice of a command typed elsewhere, the administration,
 // and a bot's tile in a voice room.
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BOT_CHANNEL_ID, DJ_ID } from '../../mocks/botsData.ts';
@@ -12,6 +12,9 @@ import * as fx from '../../mocks/fixtures.ts';
 import { leave, setEngineFactory } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// The whole app and its lazy pages load in these tests: a second is not enough on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 
 const SUPPORT = fx.id(7101);
 const ATELIER = fx.id(7101);
@@ -70,7 +73,7 @@ describe('the bot channel', () => {
     act(() => {
       mockBots.edit('Titre : One More Time', null, id);
     });
-    await screen.findByText('Titre : One More Time', {}, { timeout: 5000 });
+    await screen.findByText('Titre : One More Time');
     expect(screen.queryByText('Titre : Veridis Quo')).toBeNull();
     // Edited, never marked as edited, and the other message was not rebuilt.
     expect(screen.queryByText('(modifié)')).toBeNull();
@@ -178,7 +181,7 @@ describe('the administration of the bots', () => {
     await user.click(await screen.findByRole('button', { name: 'Gérer les bots' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bots' });
     expect(router.state.location.pathname).toBe('/settings/admin/bots');
-    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }, { timeout: 5000 }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }));
     const form = await screen.findByRole('dialog', { name: 'Nouveau bot' });
     await user.type(within(form).getByLabelText('Nom'), 'metro');
     const prefix = within(form).getByLabelText('Préfixe des commandes');

@@ -1,51 +1,25 @@
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../app/api.ts';
+import { api, useMe } from '../../app/api.ts';
 import { AppBadge } from '../../pwa/AppBadge.tsx';
 import { HideContent } from '../../pwa/HideContent.tsx';
 import { ErrorText, Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { type BrowserPushState, enableBrowserPush, pushFailure, readBrowserPush } from './browserPush.ts';
-import { pushEnv } from './pushEnv.ts';
+import { usePushState } from './pushStore.ts';
 import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
 import { SoundGroup } from './Sound.tsx';
 import { n } from './strings.ts';
 
-type Browser = BrowserPushState;
-const readBrowser = readBrowserPush;
-
 function BrowserPush() {
-  const [state, setState] = useState<Browser>({ kind: 'loading' });
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    try {
-      setState(await readBrowser());
-    } catch {
-      setState({ kind: 'off' });
-    }
-  }, []);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const enable = useMutation({
-    mutationFn: enableBrowserPush,
-    onMutate: () => setError(null),
-    onError: (e) => setError(pushFailure(e) === 'not_configured' ? n.notConfigured : n.enableError),
-    onSettled: refresh,
-  });
-
-  const disable = useMutation({
-    mutationFn: async (endpoint: string) => {
-      await pushEnv().unsubscribe();
-      await api.call(route('auth.pushUnsubscribe'), { body: { endpoint } });
-    },
-    onMutate: () => setError(null),
-    onError: () => setError(n.disableError),
-    onSettled: refresh,
-  });
+  const { state, pending, error: code, enable, disable } = usePushState(useMe().data?.user.id);
+  const error = code
+    ? {
+        blocked: n.blocked,
+        not_configured: n.notConfigured,
+        other: n.enableError,
+        disable: n.disableError,
+      }[code]
+    : null;
 
   const tone = state.kind === 'on' ? 'ok' : state.kind === 'denied' ? 'warn' : 'muted';
   const help =
@@ -65,13 +39,13 @@ function BrowserPush() {
       <Row label={n.pushLabel} info={help}>
         <Status tone={tone}>{word}</Status>
         {(state.kind === 'ask' || state.kind === 'off') && (
-          <PrimaryButton onPress={() => enable.mutate()} isDisabled={enable.isPending}>
-            {enable.isPending ? k.pending : n.enable}
+          <PrimaryButton onPress={() => enable()} isDisabled={pending}>
+            {pending ? k.pending : n.enable}
           </PrimaryButton>
         )}
         {state.kind === 'on' && (
-          <TextButton onPress={() => disable.mutate(state.endpoint)} isDisabled={disable.isPending}>
-            {disable.isPending ? k.pending : n.disable}
+          <TextButton onPress={() => disable()} isDisabled={pending}>
+            {pending ? k.pending : n.disable}
           </TextButton>
         )}
       </Row>

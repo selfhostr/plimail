@@ -11,7 +11,9 @@ import {
   resetNotificationsMocks,
 } from '../../mocks/settings/notifications.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { setPushChoice } from './browserPush.ts';
 import { browserPushEnv, type PushEnv, type PushSub, setPushEnv } from './pushEnv.ts';
+import { resetPushStore } from './pushStore.ts';
 
 // This section's mock server answers before the app-wide one (which other screens share).
 beforeEach(() => server.use(...notificationsHandlers));
@@ -54,7 +56,11 @@ function fakeEnv(
   return state;
 }
 
-beforeEach(() => resetNotificationsMocks());
+beforeEach(() => {
+  resetNotificationsMocks();
+  resetPushStore();
+  window.localStorage.clear();
+});
 afterEach(() => setPushEnv(browserPushEnv));
 
 /** The (i) tips open on hover: hover them one by one until the text shows. */
@@ -106,6 +112,7 @@ describe('settings notifications, this browser', () => {
 
   it('unsubscribes the browser and the server', async () => {
     const state = fakeEnv({ permission: 'granted', sub });
+    setPushChoice(fx.me.id, 'on');
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
     await user.click(await screen.findByRole('button', { name: 'Désactiver' }));

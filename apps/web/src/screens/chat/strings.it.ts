@@ -347,7 +347,9 @@ export const tc: Shape<typeof fr> = {
     failed: 'Impossibile attivare le notifiche. Riprova tra un momento.',
     notConfigured:
       "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
-    menu: 'Attiva le notifiche della chat',
+    menu: 'Notifiche su questo computer',
+    blocked: 'Notifiche bloccate: consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
+    disableFailed: 'Impossibile disattivare le notifiche. Riprova tra un attimo.',
   },
   admin: {
     orgs: 'Organizzazioni',

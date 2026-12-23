@@ -30,6 +30,7 @@ export const n: Shape<typeof fr> = {
   notConfigured:
     "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
   enableError: 'Impossibile attivare le notifiche. Riprova tra un attimo.',
+  blocked: 'Notifiche bloccate: consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
   disableError: 'Impossibile disattivare le notifiche. Riprova tra un attimo.',
   accountsTitle: 'Per account',
   accountsLabel: 'Account che notificano',

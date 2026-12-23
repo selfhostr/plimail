@@ -133,7 +133,11 @@ function prop(part: string, ptype: string, name: string): string | null {
 function entryOf(value: string, above: string[]): ArEntry {
   const parts = lexAuthResults(value);
   const entry: ArEntry = { id: null, unreadable: parts === null, dmarc: [], dkim: [], spf: null, above };
-  if (!parts) return entry;
+  if (!parts) {
+    // Still named, so that it counts as the server's own and the verdict says "unreadable" rather than "other server".
+    entry.id = /^\s*([a-z0-9][a-z0-9.-]*)\s*(?:;|\s\d+\s*;)/i.exec(value)?.[1]?.toLowerCase() ?? null;
+    return entry;
+  }
   const first = (parts[0] ?? '').replaceAll(COMMENT, ' ').trim();
   // "mx.example.net 1" or "mx.example.net": the authserv-id and an optional version. A first part with "=" is a result.
   entry.id = first === '' || first.includes('=') ? null : (first.split(/\s+/)[0]?.toLowerCase() ?? null);

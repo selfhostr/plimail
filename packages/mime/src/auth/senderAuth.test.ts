@@ -220,7 +220,7 @@ describe('text the sender chose, copied by the real server into its header', () 
 
   it('a comment cannot glue two words into a result', () => {
     const v = verdict([`Authentication-Results: ${host};`, '\tdkim=pass(x)header.d=bank.com']);
-    expect(v.verified).toBe(true);
+    expect(v.verified).toBe(false);
     const w = verdict([`Authentication-Results: ${host};`, '\tdkim=pass header.d=ban(x)k.com']);
     expect(w.verified).toBe(false);
   });

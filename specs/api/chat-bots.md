@@ -65,7 +65,8 @@ only "Already in another room".
 ## Shapes
 
 `ChatBot`, `ChatBotCommand`, `ChatBotStatus`: see the contract. A message of a bot has `authorId: null`, the bot's name
-as `authorName`, `webhook: false` and `botId` (v2.5). A bot's message may carry a `card`.
+as `authorName`, `webhook: false` and `botId` (v2.5). A bot's message may carry a `card`: a title of at
+most 200 characters and 20 fields, as an incoming webhook's. A request of a bot is at most 128 KB (`413`).
 
 ## chat.bots
 

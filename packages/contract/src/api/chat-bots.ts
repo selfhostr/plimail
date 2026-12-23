@@ -1,10 +1,8 @@
 // Team chat bots: programs that take commands in the organisation's bot channel, answer there, and may come play
 // sound in the voice room of the person who asked. Behaviour: specs/api/chat-bots.md.
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
+import { CodedErrorBody, ErrorBody, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
-import { CHAT_TEXT_MAX, ChatCard, ChatMessage } from './chat.ts';
-import { ChatRoomJoin } from './chat-rooms.ts';
 
 export const SPEC = 'specs/api/chat-bots.md';
 
@@ -56,9 +54,6 @@ export const ChatBotStatus = z.object({
 });
 export type ChatBotStatus = z.infer<typeof ChatBotStatus>;
 
-export const BotMessageBody = z
-  .object({ text: z.string().max(CHAT_TEXT_MAX), card: ChatCard.nullable().optional() })
-  .refine((b) => b.text.trim() !== '' || !!b.card, 'Text or card required');
 const BotName = z.string().trim().min(1).max(CHAT_BOT_NAME_MAX);
 const IdParams = z.object({ id: uuid });
 export const NotFound = CodedErrorBody;

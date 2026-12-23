@@ -3,9 +3,8 @@
 import { z } from 'zod';
 import { CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
-import { ChatMessage } from './chat.ts';
+import { CHAT_TEXT_MAX, ChatCard, ChatCardField, ChatMessage } from './chat.ts';
 import {
-  BotMessageBody,
   CHAT_BOT_COMMANDS_MAX,
   ChatBot,
   ChatBotCommand,
@@ -18,6 +17,16 @@ import {
 import { ChatRoomJoin } from './chat-rooms.ts';
 
 const IdParams = z.object({ id: uuid });
+
+/** The card a bot may send: the same bounds as an incoming webhook's. */
+const BotCard = ChatCard.extend({
+  title: z.string().max(200).nullable(),
+  fields: z.array(ChatCardField).max(20),
+});
+
+export const BotMessageBody = z
+  .object({ text: z.string().max(CHAT_TEXT_MAX), card: BotCard.nullable().optional() })
+  .refine((b) => b.text.trim() !== '' || !!b.card, 'Text or card required');
 
 /**
  * For the bots: `Authorization: Bearer plb_...`, checked by the routes themselves (`auth: none` here: no browser

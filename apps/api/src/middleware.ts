@@ -122,6 +122,8 @@ const CHAT_PHOTO_UPLOAD = /^\/api\/chat\/profile\/photo\/?$/;
 export const CHAT_PHOTO_BYTES = 5 * MB;
 /** A chat webhook posts one short message (specs/api/chat.md#chatwebhookingress). */
 export const CHAT_WEBHOOK_BODY_BYTES = 64 * 1024;
+/** Every request of a bot (`/api/bot/*`), read before its token is checked. */
+export const BOT_BODY_BYTES = 128 * 1024;
 /** The webhook of LiveKit (specs/api/chat-rooms.md#livekit-webhook): a short JSON event, checked by its token. */
 export const CHAT_ROOMS_WEBHOOK = /^\/api\/chat\/rooms\/livekit-webhook$/;
 export const CHAT_ROOMS_WEBHOOK_BYTES = 64 * 1024;
@@ -176,6 +178,10 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
     maxSize: CHAT_WEBHOOK_BODY_BYTES,
     onError: (c) => c.json({ error: 'Request too large' }, 413),
   });
+  const bot = bodyLimit({
+    maxSize: BOT_BODY_BYTES,
+    onError: (c) => c.json({ error: 'Request too large' }, 413),
+  });
   const roomsHook = bodyLimit({
     maxSize: CHAT_ROOMS_WEBHOOK_BYTES,
     onError: (c) => c.json({ error: 'Request too large' }, 413),
@@ -198,6 +204,7 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
   });
   const limited: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
+    if (BOT_API.test(c.req.path)) return bot(c, next);
     if (ICS_IMPORT.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return icsImport(c, next);

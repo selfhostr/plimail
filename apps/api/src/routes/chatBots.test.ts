@@ -494,6 +494,14 @@ describe('the credential of a bot', () => {
     expect((await w3.bot(`plb_${'C'.repeat(43)}`, 'GET', '/api/bot/me')).status).toBe(401);
   });
 
+  it('writes a few lines at most for the wrong tokens of one address', async () => {
+    const w = await world();
+    for (let i = 0; i < 60; i++) await w.bot(`plb_${'D'.repeat(43)}`, 'GET', '/api/bot/me');
+    const lines = w.logged.filter((l) => l.includes('bot token refused'));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(20);
+  });
+
   it('never writes a token in a log', async () => {
     const w = await world();
     const o = await w.org('logs');
@@ -731,6 +739,19 @@ describe('what a bot reads and writes', () => {
       ).status,
     ).toBe(201);
     expect((await w.bot(b.token, 'POST', '/api/bot/messages', { text: '  ' })).status).toBe(400);
+    // a card is as small as a webhook's, and a request is bounded before its token is read
+    const field = { label: 'L', value: 'V' };
+    for (const card of [
+      { title: 'x'.repeat(201), status: null, fields: [] },
+      { title: 'x', status: null, fields: Array(21).fill(field) },
+    ]) {
+      expect((await w.bot(b.token, 'POST', '/api/bot/messages', { text: 'x', card })).status).toBe(400);
+      expect(
+        (await w.bot(b.token, 'PATCH', `/api/bot/messages/${sent.message.id}`, { text: 'x', card })).status,
+      ).toBe(400);
+    }
+    const huge = { text: 'x'.repeat(200 * 1024) };
+    expect((await w.bot(null, 'POST', '/api/bot/messages', huge)).status).toBe(413);
     // edit: own message only
     w.sent.length = 0;
     w.pushed.length = 0;
@@ -1329,6 +1350,53 @@ describe('voice', () => {
     await w.rooms.reconcile();
     const inRooms = [room.id, second.id].filter((id) => w.present(o.id, id, `bot:${b.id}`));
     expect(inRooms).toHaveLength(1);
+  });
+
+  it('keeps a bot whose arrival came without attributes while LiveKit was being read', async () => {
+    const { w, o, b, room, join } = await scene();
+    await join();
+    const name = livekitRoomName(o.id, room.id);
+    const [row] = await q('SELECT token_hash FROM chat_bots WHERE id = $1', [b.id]);
+    const p = lk.add(name, `bot:${b.id}`, {
+      mic: true,
+      attributes: { b: botTokenRef(FAKE_SECRET, String(row?.token_hash)) },
+    });
+    lk.delayMs = 80;
+    try {
+      const reading = w.rooms.reconcile();
+      await sleep(20);
+      await w.hook('participant_joined', name, { participant: { ...p, attributes: {} } });
+      await reading;
+    } finally {
+      lk.delayMs = 0;
+    }
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    await w.rooms.reconcile();
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+  });
+
+  it('keeps the grant of the new room when the bot is put out of the old one late', async () => {
+    const { w, o, b, room, join } = await scene();
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    const second = await w.make(o.creator, { name: 'Next', access: 'org' });
+    await w.connect(o.id, second.id, o.m2);
+    const name = livekitRoomName(o.id, room.id);
+    await w.hook('participant_left', name, { participant: lk.rooms.get(name)?.get(o.m1) });
+    lk.rooms.get(name)?.delete(o.m1);
+    // called to the second room, but LiveKit fails to remove it from the first
+    lk.failMethods.add('RemoveParticipant');
+    try {
+      const call = await w.say(o.m2, b.channel, `${b.prefix}play there`);
+      expect((await join(call.id)).status).toBe(200);
+    } finally {
+      lk.failMethods.clear();
+    }
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    await w.rooms.reconcile();
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    await w.botConnect(o.id, second.id, b.id);
+    expect(w.present(o.id, second.id, `bot:${b.id}`)).toBe(true);
   });
 
   it('does not let a bot that was put out for being alone come back with a refreshed token', async () => {

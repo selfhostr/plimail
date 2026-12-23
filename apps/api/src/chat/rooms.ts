@@ -630,8 +630,9 @@ export function createRooms(deps: RoomsDeps) {
       touch(roomId);
     }
     log.info({ roomId, userId: identity, why }, 'voice room participant removed');
-    // Any removal ends a bot's grant: it needs a new command to come back.
-    if (isBotIdentity(identity)) grants.delete(key);
+    // Any removal ends a bot's grant for that room: it needs a new command to come back. Its grant for another room
+    // (it was called there while LiveKit still had it here) stays.
+    if (isBotIdentity(identity) && grants.get(key)?.roomId === roomId.toLowerCase()) grants.delete(key);
     try {
       await requireApi().removeParticipant(lk, identity);
     } catch (err) {
@@ -1067,6 +1068,7 @@ export function createRooms(deps: RoomsDeps) {
           }
           kept.confirmed = true;
           kept.sref ??= fresh.sref;
+          kept.bref ??= fresh.bref;
         }
         continue;
       }

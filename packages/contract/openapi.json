@@ -42290,7 +42290,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "maxLength": 200
               },
               "status": {
                 "type": [
@@ -42305,6 +42306,7 @@
                 ]
               },
               "fields": {
+                "maxItems": 20,
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/ChatCardField"

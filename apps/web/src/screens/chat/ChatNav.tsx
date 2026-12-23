@@ -107,14 +107,16 @@ export function ChatNav() {
         </div>
         {[...teams.filter((c) => !c.bots), ...teams.filter((c) => c.bots)].map((c) =>
           c.bots ? (
-            // The bot channel: its own icon, a quieter look, no counter and no preview. Messages of its bots stay
-            // out of the unread counts (specs/api/chat-bots.md#the-bot-channel).
+            // The bot channel: its own icon, a quieter look and no preview. Its count is only of the messages that
+            // mention the reader (specs/api/chat-bots.md#the-bot-channel).
             <NavItem
               key={c.id}
               href={`/chat?c=${c.id}`}
               icon={<IconBot />}
               isActive={search.c === c.id}
-              className={b.navItem}
+              count={c.unread}
+              countLabel={(n) => `${tc.unread(n)}, ${tc.mentioned}`}
+              className={cx(b.navItem, c.unread > 0 && s.mentionItem)}
             >
               {c.name}
             </NavItem>

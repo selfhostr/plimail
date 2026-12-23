@@ -35,6 +35,7 @@ import {
   orgMemberUserIds,
 } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
+import { refusalLog } from '../refusalLog.ts';
 import type { Api } from '../route.ts';
 import { notFound, pushMessage, tell, tellConversations } from './chat.ts';
 import { tellBots } from './chatBots.ts';
@@ -59,6 +60,8 @@ export function registerBotApiRoutes(api: Api): void {
   const { deps } = api;
   const { db, log } = deps;
   const limiter = deps.auth.limiter;
+  // At most a few lines a minute per address, however many wrong tokens it sends.
+  const refusals = refusalLog(log);
   deps.botPolls ??= createBotPolls();
   const polls = deps.botPolls;
   const byId = Object.fromEntries(botApiRoutes.map((r) => [r.id, r])) as {
@@ -77,7 +80,7 @@ export function registerBotApiRoutes(api: Api): void {
       const failures = `bot-token-fail:${rateLimitAddress(clientIp(c))}`;
       const attempt = limiter.consume(failures, BOT_AUTH_FAILURE_LIMIT.max, BOT_AUTH_FAILURE_LIMIT.windowMs);
       // No token, no part of it, in the log.
-      log.warn({ ip: clientIp(c) }, 'bot token refused');
+      refusals.warn(c, 401, BOT_TOKEN_INVALID, 'bot token refused');
       c.header('WWW-Authenticate', 'Bearer error="invalid_token"');
       // Answered as any refusal (every route's contract has a 401, not every one a 429), with when to come back.
       if (attempt.limited) c.header('Retry-After', String(Math.max(1, Math.ceil(attempt.resetMs / 1000))));

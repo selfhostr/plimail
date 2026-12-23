@@ -450,6 +450,7 @@ export const RECORDS: readonly RecordSpec[] = [
     v: 1,
     key: ['user_id'],
     columns: { user_id: true, worn: true, updated_at: true },
+    dropped: { org_id: 'the organisation of the user, filled by a trigger when the row is written' },
   },
   {
     table: 'calendar_reminder_mutes',

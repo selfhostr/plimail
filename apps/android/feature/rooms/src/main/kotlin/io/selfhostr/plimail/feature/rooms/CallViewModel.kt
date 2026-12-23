@@ -8,7 +8,7 @@ import javax.inject.Inject
 
 /** The call screen's view of the [CallManager]: the call itself outlives this ViewModel. */
 @HiltViewModel
-internal class CallViewModel @Inject constructor(val manager: CallManager) : ViewModel() {
+internal class CallViewModel @Inject constructor(val manager: CallManager, val photos: RoomPhotos) : ViewModel() {
     val state: StateFlow<CallState> = manager.state
 
     fun join(roomId: String, roomName: String, micAllowed: Boolean) = manager.join(roomId, roomName, micAllowed)

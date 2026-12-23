@@ -26,6 +26,7 @@ internal class RoomsViewModel @Inject constructor(
     private val repository: RoomsRepository,
     val events: RoomTicks,
     private val calls: CallManager,
+    val photos: RoomPhotos = NoPhotos,
 ) : ViewModel() {
     private val _state = MutableStateFlow(RoomsUiState())
     val state: StateFlow<RoomsUiState> = _state.asStateFlow()

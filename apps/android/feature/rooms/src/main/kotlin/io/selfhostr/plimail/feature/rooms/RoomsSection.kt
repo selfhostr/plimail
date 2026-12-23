@@ -70,6 +70,7 @@ class RoomsSection internal constructor(
     internal val state: RoomsUiState,
     internal val activeRoomId: String?,
     internal val actions: RoomsActions,
+    internal val photos: RoomPhotos = NoPhotos,
 )
 
 /** The room the user taps: enough to open the call screen. */
@@ -110,7 +111,7 @@ fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: 
             override fun delete(room: ChatRoom) = viewModel.delete(room)
         }
     }
-    return RoomsSection(state, call.roomId.takeIf { call.active }, actions)
+    return RoomsSection(state, call.roomId.takeIf { call.active }, actions, viewModel.photos)
 }
 
 /** The section's rows in the chat list: its title with the « + », then one row per room. */
@@ -129,7 +130,9 @@ fun LazyListScope.roomsSection(section: RoomsSection) {
     }
     items(state.rooms.size, key = { "room:" + state.rooms[it].id }) { index ->
         val room = state.rooms[index]
-        RoomRow(room, here = room.id == section.activeRoomId, actions = section.actions)
+        androidx.compose.runtime.CompositionLocalProvider(LocalRoomPhotos provides section.photos) {
+            RoomRow(room, here = room.id == section.activeRoomId, actions = section.actions)
+        }
     }
 }
 
@@ -244,7 +247,7 @@ private fun RoomRow(room: ChatRoom, here: Boolean, actions: RoomsActions) {
 private fun PersonLine(person: ChatRoomParticipant) {
     val colors = PlimailTheme.colors
     Row(Modifier.heightIn(min = 28.dp), horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
-        RoomAvatar(person.name, size = 24.dp, bot = person.kind == "bot")
+        RoomAvatar(person.name, size = 24.dp, bot = person.kind == "bot", userId = person.userId)
         Text(
             person.name,
             style = TextStyle(fontSize = 14.sp),

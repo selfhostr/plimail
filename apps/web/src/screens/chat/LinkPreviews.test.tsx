@@ -20,9 +20,10 @@ async function openGeneral() {
   return { user, say, ...view };
 }
 const incoming = (text: string) =>
-  (
-    window as unknown as { __mockChat: { incoming: (c: string, t: string) => void } }
-  ).__mockChat.incoming(GENERAL, text);
+  (window as unknown as { __mockChat: { incoming: (c: string, t: string) => void } }).__mockChat.incoming(
+    GENERAL,
+    text,
+  );
 const rowOf = (el: HTMLElement) => el.closest('[data-seq]') as HTMLElement;
 /** The card: the link that says the title of the page (the address in the text is another link). */
 const card = (title: RegExp) => screen.findByRole('link', { name: title });

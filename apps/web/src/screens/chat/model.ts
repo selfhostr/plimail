@@ -124,7 +124,9 @@ export function textParts(
   self?: string,
   mentions = true,
 ): TextPart[] {
-  return splitLinks(text).flatMap((p) => (p.href || !mentions ? [p] : splitMentions(p.text, usernames, self)));
+  return splitLinks(text).flatMap((p) =>
+    p.href || !mentions ? [p] : splitMentions(p.text, usernames, self),
+  );
 }
 
 /** The `@word` the caret ends, for the mention suggestions: its start and what was typed after the `@`. */

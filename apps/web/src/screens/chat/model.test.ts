@@ -1,6 +1,22 @@
 import type { ChatMessage } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
-import { filesOf, fitsLimit, formatWho, groupMessages, initials, insertAt, insertMention, isBotMessage, mentionAt, plainText, quoteOf, reactionWho, snippet, splitMentions, textParts } from './model.ts';
+import {
+  filesOf,
+  fitsLimit,
+  formatWho,
+  groupMessages,
+  initials,
+  insertAt,
+  insertMention,
+  isBotMessage,
+  mentionAt,
+  plainText,
+  quoteOf,
+  reactionWho,
+  snippet,
+  splitMentions,
+  textParts,
+} from './model.ts';
 
 const msg = (id: string, at: string, author: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
   id,

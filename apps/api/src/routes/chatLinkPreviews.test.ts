@@ -1,7 +1,8 @@
 // The link previews of the chat (specs/api/chat.md#link-previews) through the routes: they come after the answer with
 // an `edit` event, never mark a message as edited, push nothing, move no counter, and are seen by the members only.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import type { ChatMessage, WsServerEvent } from '@plimail/contract';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { backgroundIdle } from '../background.ts';
 import { LINKS_PER_MINUTE } from '../chat/linkPreviews.ts';
 import type { ChatPusher } from '../chat/push.ts';
@@ -18,8 +19,11 @@ afterAll(async () => {
   await t?.close();
 });
 const user = async (name = 'u') =>
-  (await t.pool.query("INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id", [`${name}${++n}`]))
-    .rows[0]?.id as string;
+  (
+    await t.pool.query("INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id", [
+      `${name}${++n}`,
+    ])
+  ).rows[0]?.id as string;
 
 const PUBLIC = '93.184.216.34';
 type Edit = Extract<WsServerEvent, { type: 'chat' }>;
@@ -92,7 +96,27 @@ async function world() {
   const get = async (id: string, who = bob) =>
     (await ok(who, 'GET', `${base}/messages`)).messages.find((m: { id: string }) => m.id === id);
   const edits = () => sent.filter(([, e]) => e.kind === 'edit');
-  return { deps, app, net, call, ok, root, ann, bob, out, team, conv, base, site, hits, send, get, sent, edits, pushes: () => pushes };
+  return {
+    deps,
+    app,
+    net,
+    call,
+    ok,
+    root,
+    ann,
+    bob,
+    out,
+    team,
+    conv,
+    base,
+    site,
+    hits,
+    send,
+    get,
+    sent,
+    edits,
+    pushes: () => pushes,
+  };
 }
 
 describe('link previews', () => {
@@ -102,7 +126,12 @@ describe('link previews', () => {
     const message = await w.send('Regarde https://site.example/a !');
     expect(message.previews).toEqual([]);
     await backgroundIdle();
-    expect(w.edits().map(([who]) => who).sort()).toEqual([w.ann, w.bob].sort());
+    expect(
+      w
+        .edits()
+        .map(([who]) => who)
+        .sort(),
+    ).toEqual([w.ann, w.bob].sort());
     const told = w.edits()[0]?.[1].message;
     expect(told).toMatchObject({
       id: message.id,
@@ -135,7 +164,11 @@ describe('link previews', () => {
       `\`${s}/code\` https://mail.example.test/chat ${s}/reset-password/x https://media.giphy.com/media/a/giphy.gif ${s}/1 ${s}/1 ${s}/2 ${s}/3 ${s}/4`,
     );
     await backgroundIdle();
-    expect((await w.get(m.id)).previews.map((p: { title: string }) => p.title)).toEqual(['Page 1', 'Page 2', 'Page 3']);
+    expect((await w.get(m.id)).previews.map((p: { title: string }) => p.title)).toEqual([
+      'Page 1',
+      'Page 2',
+      'Page 3',
+    ]);
     expect(new Set(w.net.requests.map((r) => r.url.pathname))).toEqual(new Set(['/1', '/2', '/3', '/i.png']));
   });
 
@@ -160,7 +193,9 @@ describe('link previews', () => {
     await backgroundIdle();
     expect(w.hits('/a')).toBe(1);
     w.sent.length = 0;
-    const edited = await w.ok(w.ann, 'PATCH', `${w.base}/messages/${m.id}`, { text: 'https://site.example/b' });
+    const edited = await w.ok(w.ann, 'PATCH', `${w.base}/messages/${m.id}`, {
+      text: 'https://site.example/b',
+    });
     // The old preview is gone at once, before the new page is read.
     expect(edited.message.previews.map((p: { title: string }) => p.title)).not.toContain('A');
     expect(w.edits()[0]?.[1].message?.previews).toEqual([]);
@@ -201,7 +236,9 @@ describe('link previews', () => {
     const { message } = await w.ok(w.ann, 'DELETE', `${w.base}/messages/${m.id}`);
     expect(message.previews).toEqual([]);
     expect((await w.call(w.bob, 'GET', p.image.src)).status).toBe(404);
-    expect((await t.pool.query('SELECT 1 FROM chat_link_previews WHERE message_id = $1', [m.id])).rows).toEqual([]);
+    expect(
+      (await t.pool.query('SELECT 1 FROM chat_link_previews WHERE message_id = $1', [m.id])).rows,
+    ).toEqual([]);
   });
 
   it('are removed by the author only, and stay removed', async () => {

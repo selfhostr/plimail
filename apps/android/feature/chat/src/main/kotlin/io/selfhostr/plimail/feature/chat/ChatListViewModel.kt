@@ -27,6 +27,8 @@ internal data class ChatListUiState(
     val unreadTotal: Int = 0,
     /** The user's own order of the teams (`chatOrder` of the preferences); empty when never set or unreadable. */
     val order: ChatOrder = ChatOrder(),
+    /** The default of the whole chat when the server has it; the menus mark it. */
+    val usual: String? = null,
     /** Everyone of the organisation the user may write to (`chat.members`), for « Personnes »; empty when it could not be read. */
     val members: List<ChatMember> = emptyList(),
     val myId: String = "",
@@ -89,7 +91,13 @@ internal class ChatListViewModel @Inject constructor(
                 // The direct messages carry their peer's photo and status: one read fills the list.
                 val conversations = repository.conversations()
                 val order = repository.chatOrder()
+                val usual = repository.usualNotifications()
                 val members = repository.membersOrNull()
+                // A list read before a tap was written is older than the screen: it waits for the tap's own read.
+                if (repository.settingsPending.get() > 0) {
+                    _state.update { it.copy(loading = false, refreshing = false) }
+                    return@launch
+                }
                 _state.update {
                     // The members bring theirs too: « Personnes » lists the ones without a conversation.
                     val directory = ChatDirectory.of((members ?: it.members) + conversations.mapNotNull { c -> c.peer })
@@ -100,6 +108,7 @@ internal class ChatListViewModel @Inject constructor(
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
                         order = order ?: it.order,
+                        usual = usual ?: it.usual,
                         members = members ?: it.members,
                         myId = seat.userId,
                         roomsEnabled = seat.features.rooms,
@@ -130,6 +139,7 @@ internal class ChatListViewModel @Inject constructor(
      * take the server's answer (or to go back to what it holds if it refused).
      */
     fun setSettings(conversation: ChatConversation, notifications: String? = null, hidden: Boolean? = null) {
+        val before = _state.value.rows.firstOrNull { it.conversation.id == conversation.id }?.conversation ?: conversation
         _state.update { st ->
             st.copy(
                 rows = st.rows.map { if (it.conversation.id == conversation.id) it.copy(conversation = it.conversation.withSettings(notifications, hidden)) else it },
@@ -141,9 +151,16 @@ internal class ChatListViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(notice = ChatError.Settings) }
+                // Refused, the server out of reach too: the choice and what it counted come back at once.
+                _state.update { st ->
+                    st.copy(
+                        notice = ChatError.Settings,
+                        rows = st.rows.map { if (it.conversation.id == conversation.id) it.copy(conversation = it.conversation.restoringChoices(before)) else it },
+                    ).let { it.copy(unreadTotal = it.unread) }
+                }
             }
-            reload(refreshing = false)
+            // Another tap still being written: its own end reads the list.
+            if (repository.settingsPending.get() == 0) reload(refreshing = false)
         }
     }
 

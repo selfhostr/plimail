@@ -290,20 +290,42 @@ fun NotificationsScreen(
                 }
                 ErrorLine(state.error)
                 Footnote(stringResource(R.string.settings_push_places_note))
-                PageLabel(stringResource(R.string.settings_push_chat), Modifier.padding(top = 4.dp))
-                IosCard {
-                    val choice = chatDefault.choice
-                    PlaceSwitches(
-                        title = stringResource(R.string.settings_push_chat_default),
-                        name = stringResource(R.string.settings_push_chat),
-                        choice = choice ?: NotificationPlaces.ALL,
-                        enabled = choice != null && !chatDefault.saving,
-                        line = false,
-                        onChange = chatDefaultActions::setPlace,
-                    )
+                val view = chatPlacesView(chatDefault, state.byPlace)
+                if (view.show) {
+                    PageLabel(stringResource(R.string.settings_push_chat), Modifier.padding(top = 4.dp))
+                    IosCard {
+                        if (view.showDefault) {
+                            PlaceSwitches(
+                                title = stringResource(R.string.settings_push_chat_default),
+                                name = stringResource(R.string.settings_push_chat),
+                                choice = chatDefault.choice ?: NotificationPlaces.ALL,
+                                enabled = chatDefault.choice != null,
+                                line = view.lines.isNotEmpty() || view.moreButton,
+                                onChange = chatDefaultActions::setPlace,
+                            )
+                        }
+                        view.lines.forEachIndexed { i, c ->
+                            PlaceSwitches(
+                                title = if (c.isTeam) "# ${c.name}" else c.name,
+                                name = c.name,
+                                choice = c.choice,
+                                enabled = true,
+                                line = i < view.lines.lastIndex || view.moreButton,
+                                onChange = { place, on -> chatDefaultActions.setConversationPlace(c.id, place, on) },
+                            )
+                        }
+                        if (view.moreButton) {
+                            Text(
+                                if (chatDefault.showAll) stringResource(R.string.settings_push_chat_differing) else stringResource(R.string.settings_push_chat_all, view.all),
+                                style = TextStyle(fontSize = 15.sp),
+                                color = PlimailTheme.colors.info,
+                                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = chatDefaultActions::toggleAll).padding(horizontal = 14.dp, vertical = 14.dp),
+                            )
+                        }
+                    }
+                    ErrorLine(chatDefault.error)
+                    if (view.showDefault) Footnote(stringResource(R.string.settings_push_chat_note))
                 }
-                ErrorLine(chatDefault.error)
-                Footnote(stringResource(R.string.settings_push_chat_note))
             } else {
                 PageLabel(stringResource(R.string.settings_push_by_account), Modifier.padding(top = 4.dp))
                 IosCard {

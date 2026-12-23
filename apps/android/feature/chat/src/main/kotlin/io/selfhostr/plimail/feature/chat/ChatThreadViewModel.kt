@@ -158,6 +158,8 @@ data class ChatThreadUiState(
     val conversation: ChatConversation? = null,
     /** The user's own notifications and hiding choice for this conversation (the bell of the top bar); null while unknown. */
     val own: ChatConversation? = null,
+    /** The default of the whole chat when the server has it; the bell marks it. */
+    val usual: String? = null,
     /** The user hid the conversation from its bell: the screen goes back to the list. */
     val leave: Boolean = false,
     /** The user is an organisation admin (`chat.me`). */
@@ -339,6 +341,7 @@ internal class ChatThreadViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }?.let { c -> _state.update { it.copy(own = c) } }
         }
+        viewModelScope.launch { repository.usualNotifications()?.let { u -> _state.update { it.copy(usual = u) } } }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
         // The group's page, closed after a rename, leaves the new name for the title.

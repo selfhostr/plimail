@@ -33,6 +33,19 @@ internal fun ChatConversation.withSettings(notifications: String? = null, hidden
 }
 
 /**
+ * This conversation with the choices it had in [old], for a change the server refused: what it counted before comes
+ * back with them (a mute had set it to 0 and kept a dot).
+ */
+internal fun ChatConversation.restoringChoices(old: ChatConversation): ChatConversation {
+    val back = copy(notifications = old.notifications, hidden = old.hidden)
+    return if (silent && !old.silent) back.copy(unread = maxOf(unread, old.unread), mentioned = mentioned || old.mentioned, hasNew = old.hasNew) else back
+}
+
+/** The menu's line for [choice], with [marker] (« Par défaut ») when it is what the whole chat's default is. */
+internal fun markedLabel(label: String, choice: String, usual: String?, marker: String): String =
+    if (usual != null && choice == usual) "$label · $marker" else label
+
+/**
  * The tab's badge as the web counts it: the unread messages of the conversations that are neither muted nor hidden.
  * `computer` and `phone` keep their counts.
  */

@@ -493,7 +493,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                     }
                 }
             } else {
-                state.own?.takeIf { bellShown(it, state.postId) }?.let { ThreadBell(it, actions) }
+                state.own?.takeIf { bellShown(it, state.postId) }?.let { ThreadBell(it, state.usual, actions) }
             }
             if (state.postId == null && !state.direct && state.kindResolved) {
                 val info = stringResource(R.string.chat_group_info)

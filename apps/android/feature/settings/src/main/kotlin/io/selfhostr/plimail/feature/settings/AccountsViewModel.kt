@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /** A mail account as the settings show it. */
@@ -90,7 +92,10 @@ class AccountsViewModel @Inject constructor(private val api: AccountsApi) : View
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             attempt(SettingsError.Load) { api.accountsList().bodyOrThrow().map { it.toMailAccount() } }
-                .onSuccess { list -> _state.update { it.copy(accounts = list, loading = false) } }
+                .onSuccess { list ->
+                    // An answer older than a tap never undoes it.
+                    _state.update { if (pending > 0) it.copy(loading = false) else it.copy(accounts = list, loading = false) }
+                }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.settingsError) } }
         }
     }
@@ -114,31 +119,41 @@ class AccountsViewModel @Inject constructor(private val api: AccountsApi) : View
         }
     }
 
+    /** The writes of places, one after the other in the order of the taps; [pending] counts those not finished. */
+    private val writes = Mutex()
+    private var pending = 0
+
     /**
-     * One half of an account's choice. The account is read again first and the other half is taken from what the
-     * server holds now, so that a change made meanwhile on the computer is never written back over. Only
-     * `notifications` is sent (never `notifications_muted`, which an older client's switch would also move).
+     * One half of an account's choice, shown at once. Each write waits for the ones before it, reads the account again
+     * and takes the other half from what the server holds now, so that two quick taps both count and a change made
+     * meanwhile on the computer is never written back over. Only `notifications` is sent. A refusal puts the server's
+     * value back once the last write is done.
      */
     fun setPlace(id: String, place: NotifyPlace, on: Boolean) {
         val shown = _state.value.accounts.firstOrNull { it.id == id } ?: return
         if (shown.notifications == null) return setNotifications(id, on)
-        if (id in _state.value.saving) return
-        _state.update { it.copy(saving = it.saving + id, error = null) }
+        val before = shown.choice
+        setChoice(id, place.apply(before, on))
+        _state.update { it.copy(error = null) }
+        pending++
         viewModelScope.launch {
-            var held = shown.choice
-            attempt(SettingsError.Save) {
-                held = api.accountsList().bodyOrThrow().firstOrNull { it.id == id }?.toMailAccount()?.choice ?: held
-                val next = place.apply(held, on)
-                setChoice(id, next)
-                val wire = ChatNotifications.entries.first { it.value == next }
-                api.accountsUpdate(id, UpdateAccountBody(notifications = wire)).bodyOrThrow()
-            }
-                .onSuccess { saved -> setSaved(id, saved.notifications?.value, saved.notificationsMuted) }
-                .onFailure { e ->
-                    setChoice(id, held)
-                    _state.update { it.copy(error = e.settingsError) }
+            try {
+                writes.withLock {
+                    var held = before
+                    attempt(SettingsError.Save) {
+                        held = api.accountsList().bodyOrThrow().firstOrNull { it.id == id }?.toMailAccount()?.choice ?: held
+                        val wire = ChatNotifications.entries.first { it.value == place.apply(held, on) }
+                        api.accountsUpdate(id, UpdateAccountBody(notifications = wire)).bodyOrThrow()
+                    }
+                        .onSuccess { saved -> if (pending == 1) setSaved(id, saved.notifications?.value, saved.notificationsMuted) }
+                        .onFailure { e ->
+                            if (pending == 1) setChoice(id, held)
+                            _state.update { it.copy(error = e.settingsError) }
+                        }
                 }
-            _state.update { it.copy(saving = it.saving - id) }
+            } finally {
+                pending--
+            }
         }
     }
 

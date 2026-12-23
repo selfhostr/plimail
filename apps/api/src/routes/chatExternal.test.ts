@@ -361,7 +361,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // Theirs to see: the server went as far as reading the picture, which it refuses.
     'chat.previewImage': {
       mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+        {
+          path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`),
+          status: 502,
+        },
       ],
       hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
@@ -568,15 +571,20 @@ describe('the matrix of an external person', () => {
     await w.ok(c.x, 'PATCH', conv(c.shared, '/settings'), { notifications: 'none' });
     for (const id of [c.secretTeam, c.secretPosts, c.botChannel])
       expect((await w.call(c.x, 'PATCH', conv(id, '/settings'), { hidden: true })).status).toBe(404);
-    expect((await w.call(c.x, 'PATCH', `/api/chat/rooms/${c.openRoom}/settings`, { hidden: true })).status).toBe(404);
+    expect(
+      (await w.call(c.x, 'PATCH', `/api/chat/rooms/${c.openRoom}/settings`, { hidden: true })).status,
+    ).toBe(404);
     const chosen = async (who: string) =>
-      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find((x) => x.id === c.shared)
-        ?.notifications;
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find(
+        (x) => x.id === c.shared,
+      )?.notifications;
     expect(await chosen(c.x)).toBe('none');
     expect(await chosen(c.peer)).toBe('all');
     const theirs = 'user_id = ANY($1::uuid[])';
     const people = [c.x, c.boss, c.stranger, c.other, c.peer];
-    expect(await q(`SELECT user_id FROM chat_conversation_settings WHERE ${theirs}`, [people])).toEqual([{ user_id: c.x }]);
+    expect(await q(`SELECT user_id FROM chat_conversation_settings WHERE ${theirs}`, [people])).toEqual([
+      { user_id: c.x },
+    ]);
     expect(await q(`SELECT 1 FROM chat_room_hidden WHERE ${theirs}`, [people])).toEqual([]);
   });
 
@@ -748,10 +756,15 @@ describe('what an administrator opens to an external person', () => {
   it('hides a room they are in for themselves, and forgets it once it is closed to them', async () => {
     const w = await world();
     const [boss, x] = [await w.add('boss', 'admin'), await w.add('x', 'external')];
-    const { room } = await w.ok(boss, 'POST', '/api/chat/rooms', { name: 'Call', access: 'members', memberIds: [x] });
+    const { room } = await w.ok(boss, 'POST', '/api/chat/rooms', {
+      name: 'Call',
+      access: 'members',
+      memberIds: [x],
+    });
     const path = `/api/chat/rooms/${room.id}`;
     await w.ok(x, 'PATCH', `${path}/settings`, { hidden: true });
-    const hidden = async (who: string) => ((await w.ok(who, 'GET', '/api/chat/rooms')).rooms as Row[])[0]?.hidden;
+    const hidden = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/rooms')).rooms as Row[])[0]?.hidden;
     expect([await hidden(x), await hidden(boss)]).toEqual([true, false]);
     await w.ok(boss, 'PATCH', path, { access: 'org' });
     expect(await q('SELECT 1 FROM chat_room_hidden WHERE room_id = $1', [room.id])).toEqual([]);

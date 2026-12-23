@@ -5,7 +5,7 @@ import { WsServerEvent } from '@plimail/contract';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setChatBroadcaster } from '../../mocks/chat.ts';
 import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
@@ -60,6 +60,8 @@ async function openChat(id: string) {
   return app;
 }
 
+// Its code comes with the first menu opened: on a busy runner that import outlasts the wait for the menu.
+beforeAll(() => import('./ConversationMenu.tsx'));
 beforeEach(() => mockRooms.reset());
 afterEach(() => setChatBroadcaster(() => {}));
 

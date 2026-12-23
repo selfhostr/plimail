@@ -12723,8 +12723,7 @@
             "in": "query",
             "name": "after",
             "schema": {
-              "type": "string",
-              "pattern": "^\\d{1,18}$"
+              "$ref": "#/components/schemas/Seq"
             },
             "required": true
           },
@@ -12817,53 +12816,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string",
-                    "maxLength": 4000
-                  },
-                  "card": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "title": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "status": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "enum": [
-                          "ok",
-                          "warn",
-                          "bad",
-                          null
-                        ]
-                      },
-                      "fields": {
-                        "type": "array",
-                        "items": {
-                          "$ref": "#/components/schemas/ChatCardField"
-                        }
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "status",
-                      "fields"
-                    ]
-                  }
-                },
-                "required": [
-                  "text"
-                ]
+                "$ref": "#/components/schemas/BotMessageBody"
               }
             }
           }
@@ -12955,53 +12908,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string",
-                    "maxLength": 4000
-                  },
-                  "card": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "title": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "status": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "enum": [
-                          "ok",
-                          "warn",
-                          "bad",
-                          null
-                        ]
-                      },
-                      "fields": {
-                        "type": "array",
-                        "items": {
-                          "$ref": "#/components/schemas/ChatCardField"
-                        }
-                      }
-                    },
-                    "required": [
-                      "title",
-                      "status",
-                      "fields"
-                    ]
-                  }
-                },
-                "required": [
-                  "text"
-                ]
+                "$ref": "#/components/schemas/BotMessageBody"
               }
             }
           }
@@ -42366,6 +42273,55 @@
           "skipped"
         ]
       },
+      "BotMessageBody": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "card": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "ok",
+                  "warn",
+                  "bad",
+                  null
+                ]
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatCardField"
+                }
+              }
+            },
+            "required": [
+              "title",
+              "status",
+              "fields"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
       "CaldavReadOnlyBody": {
         "type": "object",
         "properties": {
@@ -53712,6 +53668,10 @@
         "required": [
           "ok"
         ]
+      },
+      "Seq": {
+        "type": "string",
+        "pattern": "^\\d{1,18}$"
       },
       "SeriesException": {
         "type": "object",

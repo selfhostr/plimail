@@ -6,10 +6,10 @@ import { defineRoutes } from '../route.ts';
 import { CHAT_TEXT_MAX, ChatCard, ChatMessage } from './chat.ts';
 import { ChatRoomJoin } from './chat-rooms.ts';
 
-const SPEC = 'specs/api/chat-bots.md';
+export const SPEC = 'specs/api/chat-bots.md';
 
-const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-const Seq = z.string().regex(/^\d{1,18}$/);
+export const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+export const Seq = z.string().regex(/^\d{1,18}$/);
 
 export const CHAT_BOTS_PER_ORG = 20;
 export const CHAT_BOT_NAME_MAX = 40;
@@ -56,9 +56,12 @@ export const ChatBotStatus = z.object({
 });
 export type ChatBotStatus = z.infer<typeof ChatBotStatus>;
 
+export const BotMessageBody = z
+  .object({ text: z.string().max(CHAT_TEXT_MAX), card: ChatCard.nullable().optional() })
+  .refine((b) => b.text.trim() !== '' || !!b.card, 'Text or card required');
 const BotName = z.string().trim().min(1).max(CHAT_BOT_NAME_MAX);
 const IdParams = z.object({ id: uuid });
-const NotFound = CodedErrorBody;
+export const NotFound = CodedErrorBody;
 
 /** For the people: the session routes. */
 export const chatBotRoutes = defineRoutes([
@@ -139,136 +142,5 @@ export const chatBotRoutes = defineRoutes([
     params: IdParams,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: CodedErrorBody, 404: NotFound },
     spec: `${SPEC}#chatdeletebot`,
-  },
-]);
-
-/**
- * For the bots: `Authorization: Bearer plb_...`, checked by the routes themselves (`auth: none` here: no browser
- * session is read). 401 `bot_token_invalid` for an unknown, renewed or disabled token.
- */
-export const botApiRoutes = defineRoutes([
-  {
-    id: 'botApi.me',
-    method: 'GET',
-    path: '/api/bot/me',
-    auth: 'none',
-    responses: {
-      200: z.object({
-        bot: ChatBot,
-        org: z.object({ id: z.string(), name: z.string() }),
-        channelId: z.string(),
-        /** The newest message of the channel (`0`: none): where a bot that starts begins to read. */
-        lastSeq: z.string(),
-        /** Voice rooms are set up on this server. */
-        rooms: z.boolean(),
-      }),
-      401: CodedErrorBody,
-      429: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapime`,
-  },
-  {
-    id: 'botApi.setCommands',
-    method: 'PUT',
-    path: '/api/bot/commands',
-    auth: 'none',
-    body: z.object({ commands: z.array(ChatBotCommand).max(CHAT_BOT_COMMANDS_MAX) }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: CodedErrorBody, 429: CodedErrorBody },
-    spec: `${SPEC}#botapisetcommands`,
-  },
-  {
-    id: 'botApi.messages',
-    method: 'GET',
-    path: '/api/bot/messages',
-    auth: 'none',
-    query: z.object({ after: Seq, wait: queryInt(z.string().regex(/^\d{1,2}$/)).optional() }),
-    responses: {
-      200: z.object({ messages: z.array(ChatMessage), lastSeq: z.string() }),
-      400: ErrorBody,
-      401: CodedErrorBody,
-      429: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapimessages`,
-  },
-  {
-    id: 'botApi.sendMessage',
-    method: 'POST',
-    path: '/api/bot/messages',
-    auth: 'none',
-    body: z
-      .object({ text: z.string().max(CHAT_TEXT_MAX), card: ChatCard.nullable().optional() })
-      .refine((b) => b.text.trim() !== '' || !!b.card, 'Text or card required'),
-    responses: {
-      201: z.object({ message: ChatMessage }),
-      400: ErrorBody,
-      401: CodedErrorBody,
-      429: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapisendmessage`,
-  },
-  {
-    id: 'botApi.editMessage',
-    method: 'PATCH',
-    path: '/api/bot/messages/:id',
-    auth: 'none',
-    params: IdParams,
-    body: z
-      .object({ text: z.string().max(CHAT_TEXT_MAX), card: ChatCard.nullable().optional() })
-      .refine((b) => b.text.trim() !== '' || !!b.card, 'Text or card required'),
-    responses: {
-      200: z.object({ message: ChatMessage }),
-      400: ErrorBody,
-      401: CodedErrorBody,
-      404: NotFound,
-      429: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapieditmessage`,
-  },
-  {
-    id: 'botApi.joinVoice',
-    method: 'POST',
-    path: '/api/bot/voice/join',
-    auth: 'none',
-    /** The command that asks the bot to come. */
-    body: z.object({ messageId: uuid }),
-    responses: {
-      /** `roomName` is null unless the room is open to the whole organisation (a closed room's name is not told). */
-      200: ChatRoomJoin.extend({ roomId: z.string(), roomName: z.string().nullable() }),
-      400: ErrorBody,
-      401: CodedErrorBody,
-      403: CodedErrorBody,
-      404: NotFound,
-      409: CodedErrorBody,
-      429: CodedErrorBody,
-      502: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapijoinvoice`,
-  },
-  {
-    id: 'botApi.voice',
-    method: 'GET',
-    path: '/api/bot/voice',
-    auth: 'none',
-    responses: {
-      200: z.object({
-        /** The room the bot is in; null: none. */
-        roomId: z.string().nullable(),
-        roomName: z.string().nullable(),
-        /** The people in it (never the bots). */
-        people: z.array(z.object({ userId: z.string(), name: z.string() })),
-      }),
-      401: CodedErrorBody,
-      429: CodedErrorBody,
-    },
-    spec: `${SPEC}#botapivoice`,
-  },
-  {
-    id: 'botApi.setVoiceStatus',
-    method: 'PUT',
-    path: '/api/bot/voice/status',
-    auth: 'none',
-    body: z.object({ status: ChatBotStatus.nullable() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: CodedErrorBody, 429: CodedErrorBody },
-    spec: `${SPEC}#botapisetvoicestatus`,
   },
 ]);

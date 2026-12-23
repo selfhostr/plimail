@@ -29,7 +29,12 @@ afterEach(() => {
   mockRooms.reset();
 });
 
-const rooms = () => screen.findByRole('list', { name: 'Salons vocaux' });
+// The list is there before the rooms are read: wait for the first one, or a click finds no button yet.
+const rooms = async () => {
+  const list = await screen.findByRole('list', { name: 'Salons vocaux' });
+  await within(list).findAllByRole('link');
+  return list;
+};
 
 describe('the rooms of the left column', () => {
   it('lists each room with who is in it, a lock where the user may not enter, and n sur limit', async () => {

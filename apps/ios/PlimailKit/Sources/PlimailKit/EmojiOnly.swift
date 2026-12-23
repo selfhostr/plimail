@@ -20,12 +20,12 @@ public enum EmojiOnlySize: Equatable, Sendable {
 /// family, a flag, a keycap or a tag sequence each count once. A plain digit, `#`, `*`, `(c)` or `(tm)` in text style
 /// is not an emoji (it needs the emoji variation selector U+FE0F, or the keycap mark U+20E3).
 public enum EmojiOnly {
-    /// Texts longer than this cannot be 10 emojis and a few spaces: they are not scanned.
-    static let scanLimit = 120
+    /// The web's limit: a text longer than this many UTF-16 units (JavaScript's `length`) is not scanned.
+    static let scanLimit = 400
 
     /// The number of emojis, or nil when the text holds anything else (or no emoji at all).
     public static func count(_ text: String) -> Int? {
-        guard !text.isEmpty, text.unicodeScalars.count <= scanLimit else { return nil }
+        guard !text.isEmpty, text.utf16.count <= scanLimit else { return nil }
         var total = 0
         for character in text {
             if character.isWhitespace { continue }
@@ -33,6 +33,12 @@ public enum EmojiOnly {
             total += 1
         }
         return total > 0 ? total : nil
+    }
+
+    /// The emojis one by one, in order, for a text `count` accepted (the animated emoji go one by one); empty otherwise.
+    public static func glyphs(_ text: String) -> [String] {
+        guard count(text) != nil else { return [] }
+        return text.filter { !$0.isWhitespace }.map { String($0) }
     }
 
     /// Is the grapheme an emoji (and nothing else)?

@@ -74,6 +74,19 @@ struct ProfileSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
                         .accessibilityIdentifier("appVersion")
+                    // The animated emoji of the chat (CC BY 4.0): the author, the licence, the source and the changes.
+                    VStack(spacing: 2) {
+                        Text(EmojiAnimation.notice)
+                        HStack(spacing: 12) {
+                            if let licence = URL(string: EmojiAnimation.licenceURL) { Link("Licence", destination: licence) }
+                            if let source = URL(string: EmojiAnimation.sourceURL) { Link("Source", destination: source) }
+                        }
+                    }
+                    .plimailFont(12)
+                    .foregroundStyle(Color.ink3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("emojiNotice")
                 }
                 .padding(16)
             }

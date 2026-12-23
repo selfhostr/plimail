@@ -17,6 +17,13 @@ extension PlimailClient {
             "PUT", ["chat", "profile", "decoration"], body: DecorationChoice(decoration: id), coded: true)
         return DecorationWear.worn(in: data)
     }
+
+    /// A file of the instance's site root, not of its API: the animated emoji (`/emoji-anim/<name>.webp`, `index.json`). A
+    /// 404 (an older server) throws.
+    public func siteFetch(path: String) async throws -> Data {
+        let segments = path.split(separator: "/").map(String.init)
+        return try await manageCall("GET", segments, accept: "*/*", root: true)
+    }
 }
 
 /// The body of the choice: `decoration` is always sent, `null` for none (a synthesized encoder would leave it out).

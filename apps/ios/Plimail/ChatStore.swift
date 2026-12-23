@@ -110,6 +110,7 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
+        EmojiAnimationCenter.shared.use(sample ? nil : client)
         DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }

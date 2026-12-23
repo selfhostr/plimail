@@ -218,12 +218,13 @@ extension PlimailClient {
     /// One JSON call with the credential; returns the body of a 2xx, throws the server's message otherwise.
     func manageCall(
         _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil,
-        raw: RawBody? = nil, accept: String = "application/json", coded: Bool = false
+        raw: RawBody? = nil, accept: String = "application/json", coded: Bool = false,
+        root: Bool = false
     ) async throws -> Data {
         try await signedIn {
             guard let credential = store.load() else { throw PlimailError.unauthorized(nil) }
             var url = serverURL
-            for part in ["api"] + path { url.appendPathComponent(part) }
+            for part in (root ? [] : ["api"]) + path { url.appendPathComponent(part) }
             if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 parts.queryItems = query
                 url = parts.url ?? url

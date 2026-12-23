@@ -73,8 +73,15 @@ async function expectDecorationsClear(page: Page, min = 1) {
             );
         }
       }
+      // Two decorations meet when their rings do: the corners of an image are empty, so each is taken at 92 % (the
+      // ornaments reach the edge of the image only at a few points).
+      const core = (b: R): R => {
+        const gx = ((b.r - b.l) * 0.08) / 2;
+        const gy = ((b.b - b.t) * 0.08) / 2;
+        return { l: b.l + gx, r: b.r - gx, t: b.t + gy, b: b.b - gy };
+      };
       boxes.forEach((other, m) => {
-        if (m > n && hit(box, other))
+        if (m > n && hit(core(box), core(other)))
           problems.push(`${label} meets ${(imgs[m] as HTMLElement).dataset.decoration}`);
       });
       const mine = own(img);

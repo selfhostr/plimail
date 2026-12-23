@@ -231,6 +231,10 @@ public final class RoomCallController {
     private let askMicrophone: @MainActor () async -> Bool
     private let readRooms: (@Sendable () async throws -> [ChatRoom])?
     private var removalTask: Task<Void, Never>?
+    /// Seconds to wait before asking again why a removal happened (as the web does).
+    static let explainAgain: [Double] = [0.7, 1.5, 3]
+    /// Waits, for the tests to replace.
+    var pause: @MainActor (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     /// Changes of the microphone that were asked of the media and not answered yet.
     private var micOperations = 0
     private var media: (any CallMedia)?
@@ -545,9 +549,23 @@ public final class RoomCallController {
             Task { await old?.disconnect() }
             if reason == .removed, let readRooms, let roomId, let identity {
                 removalTask = Task { [weak self] in
-                    guard let rooms = try? await readRooms() else { return }
-                    guard let self, mine == self.attempt, self.state.endReason == .removed else { return }
-                    self.state.phase = .ended(.afterRemoval(roomId: roomId, identity: identity, rooms: rooms))
+                    // The old call is cut a moment before the server lists the person in the room they entered elsewhere:
+                    // a removal nothing explains yet is asked about again, until a new call starts or the message goes.
+                    var delays = Self.explainAgain[...]
+                    while true {
+                        if let rooms = try? await readRooms() {
+                            guard let self, mine == self.attempt, self.state.endReason == .removed else { return }
+                            let why = CallEndReason.afterRemoval(roomId: roomId, identity: identity, rooms: rooms)
+                            if why != .removed {
+                                self.state.phase = .ended(why)
+                                return
+                            }
+                        }
+                        guard let wait = delays.popFirst() else { return }
+                        guard let self else { return }
+                        await self.pause(wait)
+                        guard !Task.isCancelled, mine == self.attempt, self.state.endReason == .removed else { return }
+                    }
                 }
             }
         }

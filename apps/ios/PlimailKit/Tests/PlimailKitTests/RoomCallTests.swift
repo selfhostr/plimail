@@ -73,6 +73,7 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
             volumes: volumes, makeMedia: { media }, join: join ?? { _ in grant },
             askMicrophone: { allowMicrophone }, readRooms: readRooms)
         controller.now = { clock.date }
+        controller.pause = { _ in }
         return Setup(controller: controller, media: media, clock: clock)
     }
 
@@ -446,5 +447,45 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         #expect(!s.media.calls.contains("mic true"), "the microphone was not opened at all")
         await s.controller.toggleDeafened()
         #expect(s.controller.state.micEnabled && s.media.calls.last == "mic true")
+    }
+
+    @Test func aRemovalIsAskedAboutAgainWhileTheServerCatchesUp() async {
+        final class Reads: @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            func next() -> Int { lock.withLock { count += 1; return count } }
+        }
+        let reads = Reads()
+        let s = make(readRooms: {
+            // The first two readings do not list the person elsewhere yet; the third does.
+            reads.next() < 3 ? [ChatRoom(id: "r1", name: "r1")] : [ChatRoom(id: "r1", name: "r1"), ChatRoom(id: "r2", name: "r2", participants: [ChatRoomParticipant(identity: "me", name: "Moi")])]
+        })
+        s.controller.pause = { _ in }
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.send(.peers([me]))
+        await settle()
+        s.media.send(.disconnected(.removed))
+        await settle()
+        await s.controller.settled()
+        #expect(s.controller.state.phase == .ended(.otherDevice))
+        #expect(reads.count == 3)
+    }
+
+    @Test func theAskingStopsWhenTheMessageIsDismissed() async {
+        final class Reads: @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            func next() { lock.withLock { count += 1 } }
+        }
+        let reads = Reads()
+        let s = make(readRooms: { reads.next(); return [ChatRoom(id: "r1", name: "r1")] })
+        s.controller.pause = { [controller = s.controller] _ in controller.dismissEnded() }
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.send(.peers([me]))
+        await settle()
+        s.media.send(.disconnected(.removed))
+        await settle()
+        await s.controller.settled()
+        #expect(s.controller.state.phase == .idle && reads.count == 1)
     }
 }

@@ -8,6 +8,15 @@
   --k: calc(0.408 * (1 + 2 * var(--r)));
 }
 
+.decorated {
+  background: none;
+}
+
+/* The people rows of the left column: the frame may overflow a little less. */
+.bleed {
+  --r: 0.1;
+}
+
 .decoration {
   position: absolute;
   top: calc(var(--r) * -100%);

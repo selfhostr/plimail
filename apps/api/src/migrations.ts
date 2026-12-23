@@ -1554,7 +1554,7 @@ export async function applyMigrations(db: Database, options: ApplyMigrationsOpti
       if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
       options.log?.warn(
         { migration: err.migration, table, holders },
-        `$messageTrying again in $delay / 1000s.`,
+        `${message} Trying again in ${delay / 1000} s.`,
       );
       await sleep(delay);
     }
@@ -1570,7 +1570,7 @@ async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: n
     // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
     await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    await sql.raw(`SET LOCAL lock_timeout = $Math.max(1, Math.round(lockTimeoutMs))`).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
     for (const m of migrations) {
       for (const statement of m.statements) {
         if (!(await statementNeeded(trx, statement))) continue;

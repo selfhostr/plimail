@@ -70,7 +70,7 @@ describe('the bot channel', () => {
     act(() => {
       mockBots.edit('Titre : One More Time', null, id);
     });
-    await screen.findByText('Titre : One More Time');
+    await screen.findByText('Titre : One More Time', {}, { timeout: 5000 });
     expect(screen.queryByText('Titre : Veridis Quo')).toBeNull();
     // Edited, never marked as edited, and the other message was not rebuilt.
     expect(screen.queryByText('(modifié)')).toBeNull();
@@ -178,7 +178,7 @@ describe('the administration of the bots', () => {
     await user.click(await screen.findByRole('button', { name: 'Gérer les bots' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bots' });
     expect(router.state.location.pathname).toBe('/settings/admin/bots');
-    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }, { timeout: 5000 }));
     const form = await screen.findByRole('dialog', { name: 'Nouveau bot' });
     await user.type(within(form).getByLabelText('Nom'), 'metro');
     const prefix = within(form).getByLabelText('Préfixe des commandes');

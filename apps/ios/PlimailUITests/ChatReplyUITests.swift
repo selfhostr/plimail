@@ -60,7 +60,7 @@ final class ChatReplyUITests: XCTestCase {
     func testReplyBarThenSend() throws {
         let app = launchSignedIn()
         openGeneral(app)
-        let question = app.staticTexts["On mange à midi ?"]
+        let question = app.staticTexts["On mange à midi ?"].firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 20))
         question.press(forDuration: 0.9)
         tapWhenReady(app.buttons["chatReplyMessage"])
@@ -84,7 +84,7 @@ final class ChatReplyUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.setChatRepliesOld())
         let app = launchSignedIn()
         openGeneral(app)
-        let question = app.staticTexts["On mange à midi ?"]
+        let question = app.staticTexts["On mange à midi ?"].firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 20))
         question.press(forDuration: 0.9)
         tapWhenReady(app.buttons["chatReplyMessage"])

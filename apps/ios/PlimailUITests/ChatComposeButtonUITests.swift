@@ -14,7 +14,7 @@ final class ChatComposeButtonUITests: XCTestCase {
     private func launchSignedIn() -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(mockURL)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
-        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-toastSeconds", "10"]
+        app.launchArguments += ["-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-toastSeconds", "10", "-appearance", "light"]
         app.launch()
         let scan = app.buttons["scanQRButton"]
         XCTAssertTrue(scan.waitForExistence(timeout: 15))

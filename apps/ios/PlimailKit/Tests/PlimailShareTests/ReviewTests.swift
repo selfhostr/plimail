@@ -93,10 +93,16 @@ private actor OK: ShareServer {
         let box = try Box()
         try box.add([4])
         signal(SIGXFSZ, SIG_IGN)
+        // The first argument is a `__rlimit_resource_t` on Linux and an Int32 on macOS: RLIMIT_FSIZE is 1 on both.
+        #if os(Linux)
+        let fsize = __rlimit_resource_t(1)
+        #else
+        let fsize: Int32 = 1
+        #endif
         var limit = rlimit(rlim_cur: 0, rlim_max: rlim_t(bitPattern: -1))
-        getrlimit(__rlimit_resource_t(1), &limit); let kept = limit
+        getrlimit(fsize, &limit); let kept = limit
         limit.rlim_cur = 0
-        setrlimit(__rlimit_resource_t(1), &limit)
+        setrlimit(fsize, &limit)
         var count = 0
         var last: ShareResult?
         var schedule = ShareSchedule()
@@ -107,7 +113,7 @@ private actor OK: ShareServer {
             last = result
         }
         var back = kept
-        setrlimit(__rlimit_resource_t(1), &back)
+        setrlimit(fsize, &back)
         #expect(count < 50, "endless loop, last: \(String(describing: last))")
         box.done()
     }

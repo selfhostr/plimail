@@ -3,7 +3,7 @@
 // TOTP `123456`, and the session in a `connect.sid` cookie. No dependencies.
 import { createHash, randomBytes } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -1347,11 +1347,17 @@ const mockServer = createServer(async (req, res) => {
     // the real ones are; the mock serves a PNG under the `.webp` name and the app reads it by its bytes).
     if (route === 'GET /api/chat/decorations/directory') {
       if (!chat.decorationsOn) return send(res, 404, { error: 'Not found', code: 'decorations_unavailable' });
-      const wears = ['diamant', 'or', 'phenix', 'cosmos'];
+      const wears = ['phenix', 'mythique', 'phenix', 'mythique'];
       return send(res, 200, { version: 'mock1', entries: chat.people.map((p, i) => ({ userId: p.id, address: `${p.username}@example.org`, decoration: wears[i % wears.length] })) });
     }
     const decoration = /^GET \/api\/chat\/decorations\/images\/([a-z]+)(-small)?\.webp$/.exec(route);
     if (decoration) {
+      // Real images, only when a folder of them sits beside the mock on a dev machine (never in the repository: licence).
+      const real = `${process.env.DECO_DIR ?? `${process.env.HOME}/plimail-rooms/tmp-deco`}/${decoration[1]}${decoration[2] ?? ''}.webp`;
+      if (/^[a-z]+$/.test(decoration[1]) && existsSync(real)) {
+        res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' });
+        return res.end(readFileSync(real));
+      }
       const colours = { diamant: [90, 200, 250], or: [245, 190, 40], phenix: [240, 100, 40], cosmos: [140, 90, 230] };
       const [r, g, b] = colours[decoration[1]] ?? [200, 200, 200];
       const size = decoration[2] ? 128 : 480;

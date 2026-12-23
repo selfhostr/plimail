@@ -643,10 +643,10 @@ describe('editing a post', () => {
     const w = await world();
     const a = await w.org('E6');
     const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'x' }))).message;
-    for (const who of [a.m2, a.admin]) {
-      const res = await edit(w, who, a.team, p.id, { title: 'Hijack', text: 'x' });
-      expect([res.status, (await jsonOf(res)).code]).toEqual([403, 'chat_not_author']);
-    }
+    const other = await edit(w, a.m2, a.team, p.id, { title: 'Hijack', text: 'x' });
+    expect([other.status, (await jsonOf(other)).code]).toEqual([403, 'chat_not_author']);
+    // The organisation admin, who manages the channel but is not in it, is no author either.
+    expect((await edit(w, a.admin, a.team, p.id, { title: 'Hijack', text: 'x' })).status).toBe(404);
     const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
     const hook = await w.app.request(url as string, {
       method: 'POST',

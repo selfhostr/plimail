@@ -1040,7 +1040,8 @@ export async function editMessage(
     let titleChanged = false;
     if (title !== undefined) {
       const { rows } = await sql<{ posts: boolean; parent_id: string | null; title: string | null }>`
-        SELECT c.posts, pm.parent_id, pm.title
+        SELECT EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
+          pm.parent_id, pm.title
         FROM chat_conversations c
         LEFT JOIN chat_post_meta pm ON pm.message_id = ${messageId}::uuid
         WHERE c.id = ${conversationId}::uuid AND c.org_id = ${orgId}::uuid`.execute(trx);

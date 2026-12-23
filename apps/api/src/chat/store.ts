@@ -35,6 +35,7 @@ import {
   holdOrg,
   knownTo,
   orgAdminIds,
+  placeOf,
   type Viewer,
   withAdmins,
 } from './people.ts';
@@ -894,6 +895,12 @@ export async function unreadTotal(db: Database, orgId: string, userId: string): 
       AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
         WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
   return rows[0]?.n ?? 0;
+}
+
+/** `unreadTotal` for the user's own org, 0 without one: what the pushes add to the unread mail for the app icon. */
+export async function unreadTotalOfUser(db: Database, userId: string): Promise<number> {
+  const seat = await placeOf(db, userId);
+  return seat ? unreadTotal(db, seat.orgId, userId) : 0;
 }
 
 /** A conversation of the org by id (no membership check: for the webhook ingress, which has none). */

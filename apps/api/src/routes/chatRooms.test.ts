@@ -71,6 +71,8 @@ type Options = {
   sessionIds?: 'real' | ((userId: string) => string[]);
   joinQueue?: number;
   timeoutMs?: number;
+  eventMs?: number;
+  now?: () => number;
 };
 
 async function world(opts: Options = {}) {
@@ -86,7 +88,8 @@ async function world(opts: Options = {}) {
     hub: deps.hub,
     log: deps.log,
     config: livekit,
-    eventMs: 40,
+    eventMs: opts.eventMs ?? 40,
+    now: opts.now,
     reconcileMs: opts.reconcileMs,
     busyMs: opts.busyMs,
     joinQueue: opts.joinQueue,
@@ -762,32 +765,44 @@ describe('muted without a webhook', () => {
 
 describe('websocket', () => {
   it('sends a coalesced rooms event to the members of the org only, the last change always', async () => {
-    const w = await world();
-    const o = await w.org('events');
-    const other = await w.org('events-other');
-    w.sent.length = 0;
-    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
-    for (let i = 0; i < 6; i++) await w.connect(o.id, r.id, i % 2 === 0 ? o.m1 : o.m2);
-    await vi.waitFor(() => {
-      const seen = new Set(w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms').map(([u]) => u));
-      expect(seen.has(o.m1) && seen.has(o.admin)).toBe(true);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const rooms = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
-    expect(rooms.every(([, e]) => Object.keys(e).sort().join() === 'kind,type')).toBe(true);
-    expect(rooms.some(([u]) => u === other.m1)).toBe(false);
-    const perUser = rooms.filter(([u]) => u === o.m1).length;
-    expect(perUser).toBeGreaterThanOrEqual(2); // the first one at once and the last change after the wait
-    expect(perUser).toBeLessThan(7); // 1 create + 6 arrivals, coalesced
-    // after the quiet, one change is sent right away
-    w.sent.length = 0;
-    await w.hook('participant_left', livekitRoomName(o.id, r.id), {
-      participant: { sid: 'PA_x', identity: o.m1 },
-    });
-    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { name: 'Renamed' });
-    await vi.waitFor(() =>
-      expect(w.sent.some(([u, e]) => u === o.m1 && e.type === 'chat' && e.kind === 'rooms')).toBe(true),
-    );
+    // A window longer than any test: how fast the requests go decides nothing. Its end is run by hand.
+    const windowMs = 3_600_000;
+    let skew = 0;
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const w = await world({ eventMs: windowMs, now: () => Date.now() + skew });
+      const pending = () =>
+        timers.mock.calls.filter(([, ms]) => Number(ms) > windowMs / 2 && Number(ms) <= windowMs);
+      const o = await w.org('events');
+      const other = await w.org('events-other');
+      w.sent.length = 0;
+      const events = () => w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
+      const members = [o.admin, o.creator, o.m1, o.m2].sort();
+      const told = () =>
+        events()
+          .map(([u]) => u)
+          .sort();
+      const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+      // the first one at once
+      await vi.waitFor(() => expect(told()).toEqual(members));
+      // 6 arrivals in the window: nothing yet, one event waiting for all of them
+      for (let i = 0; i < 6; i++) await w.connect(o.id, r.id, i % 2 === 0 ? o.m1 : o.m2);
+      expect(told()).toEqual(members);
+      expect(pending()).toHaveLength(1);
+      // the last change after the wait
+      for (const [fire] of pending()) (fire as () => void)();
+      await vi.waitFor(() => expect(told()).toEqual([...members, ...members].sort()));
+      expect(events().every(([, e]) => Object.keys(e).sort().join() === 'kind,type')).toBe(true);
+      expect(events().some(([u]) => u === other.m1)).toBe(false);
+      // after the quiet, one change is sent right away
+      w.sent.length = 0;
+      skew += windowMs;
+      await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { name: 'Renamed' });
+      await vi.waitFor(() => expect(told()).toEqual(members));
+      expect(pending()).toHaveLength(1);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });
 

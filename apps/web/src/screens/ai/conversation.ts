@@ -3,6 +3,7 @@
 // wherever the assistant is opened. Out of dock.ts, which the first screen loads.
 import type { ChatMessage } from './chat.ts';
 import { noteOpener, useAssistantDock } from './dock.ts';
+import { clearFiles } from './files.tsx';
 
 let conversation: ChatMessage[] = [];
 /** The id of the saved (server side) conversation it is, so that coming back goes on with it. */
@@ -29,6 +30,7 @@ export function saveConversationId(id: string | null): void {
 export function resetDock(): void {
   conversation = [];
   savedId = null;
+  clearFiles();
   noteOpener(null);
   useAssistantDock.setState({
     open: false,

@@ -1,5 +1,4 @@
 import { useRouterState } from '@tanstack/react-router';
-import { weeksFrom } from './agendaViews.ts';
 import { addDays, addMonths, isoDay, parseIsoDay, startOfMonth, startOfWeek, wall } from './zone.ts';
 
 /**
@@ -26,6 +25,9 @@ export type View = 'day' | 'week' | 'month' | 'list';
 
 /** The days the list view reads ahead. */
 export const LIST_DAYS = 30;
+
+/** The days after the one on show that the panel of the day view looks into. */
+export const NEXT_DAYS = 14;
 
 /** The search of `/calendar`: `week` is the day shown (any day of the week or month), `view` the layout. */
 /** `open` is the id of an occurrence whose details come up as the agenda shows it (from a search). */
@@ -83,11 +85,12 @@ export function stepAnchor(view: View, anchor: Date, n: number): Date {
 }
 
 /**
- * The days to read from the server for a view. The day view reads its whole week (the bars above it count each
- * day's load), the list the whole weeks from the one that holds the anchor (each week has its own bars).
+ * The days to read from the server for a view. The day view reads its whole week (the strip above it says each day's
+ * load) and the days after it (the panel at its right).
  */
 export function fetchDays(view: View, anchor: Date, firstDay = 1): { first: Date; count: number } {
-  if (view === 'day') return { first: startOfWeek(anchor, firstDay), count: 7 };
-  if (view === 'list') return weeksFrom(anchor, LIST_DAYS, firstDay);
-  return viewDays(view, anchor, firstDay);
+  if (view !== 'day') return viewDays(view, anchor, firstDay);
+  const first = startOfWeek(anchor, firstDay);
+  const lead = Math.round((anchor.getTime() - first.getTime()) / 86_400_000);
+  return { first, count: Math.max(7, lead + 1 + NEXT_DAYS) };
 }

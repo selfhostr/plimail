@@ -16,7 +16,8 @@ import p from '../mail/Popover.module.css';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import { dayCount } from './agendaViews.ts';
 import s from './Calendar.module.css';
-import { DayBars } from './DayBars.tsx';
+import { DayPanel } from './DayPanel.tsx';
+import { DayStrip } from './DayStrip.tsx';
 import {
   calendarBody,
   createBody,
@@ -59,7 +60,16 @@ import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
 import { NOW_LINE, TimeGrid } from './TimeGrid.tsx';
-import { anchorOf, fetchDays, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
+import {
+  anchorOf,
+  fetchDays,
+  NEXT_DAYS,
+  searchFor,
+  stepAnchor,
+  useAgendaSearch,
+  type View,
+  viewDays,
+} from './week.ts';
 import {
   addDays,
   browserZone,
@@ -474,6 +484,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   }, []);
 
   const days = Array.from({ length: count }, (_, i) => addDays(first, i));
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(fetched.first, i));
   const ghost =
     form &&
     !form.initial &&
@@ -630,15 +641,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           // Another view (day, week, month, list) fades in; moving along the same one does not.
           <div key={view} className={`${s.viewPane} motion-fade-in`}>
             {view === 'list' ? (
-              <ListView
-                days={Array.from({ length: fetched.count }, (_, i) => addDays(fetched.first, i))}
-                anchor={anchor}
-                firstDay={firstDay}
-                now={now}
-                zone={zone}
-                events={shown}
-                onGo={(d) => go('list', d)}
-              />
+              <ListView days={days} now={now} zone={zone} events={shown} />
             ) : view === 'month' ? (
               <MonthGrid
                 days={days}
@@ -648,28 +651,33 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 onOpenDay={(d) => go('day', d)}
               />
             ) : view === 'day' ? (
-              <div className={s.dayPage}>
-                <div className={s.dayStrip}>
-                  <DayBars
-                    days={Array.from({ length: fetched.count }, (_, i) => addDays(fetched.first, i))}
-                    counts={Array.from({ length: fetched.count }, (_, i) =>
-                      dayCount(shown, addDays(fetched.first, i), zone),
-                    )}
-                    today={wall(now, zone).day}
-                    current={anchor}
-                    onPick={(d) => go('day', d)}
-                    variant="strip"
+              <>
+                <DayStrip
+                  days={weekDays}
+                  counts={weekDays.map((d) => dayCount(shown, d, zone))}
+                  today={wall(now, zone).day}
+                  current={anchor}
+                  onPick={(d) => go('day', d)}
+                />
+                <div className={s.dayPage}>
+                  <TimeGrid
+                    days={days}
+                    now={now}
+                    zone={zone}
+                    events={shown}
+                    ghost={ghost}
+                    workingHours={calendarPrefs.workingHours}
+                  />
+                  <DayPanel
+                    day={anchor}
+                    after={Array.from({ length: NEXT_DAYS }, (_, i) => addDays(anchor, i + 1))}
+                    now={now}
+                    zone={zone}
+                    events={shown}
+                    onOpenDay={(d) => go('day', d)}
                   />
                 </div>
-                <TimeGrid
-                  days={days}
-                  now={now}
-                  zone={zone}
-                  events={shown}
-                  ghost={ghost}
-                  workingHours={calendarPrefs.workingHours}
-                />
-              </div>
+              </>
             ) : (
               <TimeGrid
                 days={days}

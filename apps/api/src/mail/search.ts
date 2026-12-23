@@ -26,6 +26,8 @@ export type SearchOptions = {
   folder?: string;
   limit: number;
   offset: number;
+  /** Only messages with an attachment whose name holds each of these words. */
+  attachment?: string;
   /** Default SEARCH_TIMEOUT_MS of @plimail/imap. */
   timeoutMs?: number;
   /** Search by meaning (specs/search-semantic.md): its hits join the full-text ones. Absent: full-text only. */
@@ -59,17 +61,33 @@ export function takeLabelFilters(raw: string): {
 async function planOf(db: Database, o: SearchOptions, skipTerms: boolean) {
   const { q, labels } = takeLabelFilters(o.q);
   const mine = labels.length > 0 ? await listLabels(db, o.userId) : [];
+  const names = (o.attachment ?? '').split(/\s+/).filter(Boolean).slice(0, 6);
   const plan = await planSearch(db, {
     userId: o.userId,
     q,
     accountId: o.accountId,
     folder: o.folder,
     skipTerms,
-    extra: labels.map((l) => {
-      // A name the user has no label for matches nothing (and its negation everything).
-      const on = hasKeyword(mine.find((x) => foldName(x.name) === foldName(l.name))?.keyword ?? null);
-      return l.negate ? sql`NOT ${on}` : on;
-    }),
+    extra: [
+      ...labels.map((l) => {
+        // A name the user has no label for matches nothing (and its negation everything).
+        const on = hasKeyword(mine.find((x) => foldName(x.name) === foldName(l.name))?.keyword ?? null);
+        return l.negate ? sql`NOT ${on}` : on;
+      }),
+      ...(names.length
+        ? [
+            sql`m.has_attachments = true AND EXISTS (SELECT 1 FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(m.attachments) = 'array' THEN m.attachments ELSE '[]'::jsonb END) x
+              WHERE ${sql.join(
+                names.map(
+                  (n) =>
+                    sql`public.plimail_fold(x->>'filename') LIKE '%' || public.plimail_fold(${escapeSearchLike(n)}::text) || '%'`,
+                ),
+                sql` AND `,
+              )})`,
+          ]
+        : []),
+    ],
   });
   return { plan, q };
 }

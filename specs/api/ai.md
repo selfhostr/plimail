@@ -504,6 +504,7 @@ the whole conversation and the current context with every message. Body (`AiChat
   check): one mail in context at most, and the frontend says which.
 - `context.event`: `{ "eventId", "recurrenceId" }`, the calendar event the question is about, `recurrenceId` null
   outside a series, both as `calendar.listEvents` gives them. Only without a `draft`, a `message` and `search`.
+- `context.files`: the ids of up to 5 [files](#files) given with `ai.uploadFile`, without `search`.
 - `context.calendar`: `true` lets the model look into the user's calendar with the [calendar tools](#calendar).
   Only without a `draft` and without `search`.
 - `context.timeZone`: the IANA zone days and times are said in; `400 invalid_request` when unknown. UTC when absent.
@@ -529,11 +530,16 @@ the whole conversation and the current context with every message. Body (`AiChat
   past 60 000 characters (`AI_CHAT_MAX_HISTORY_CHARS`).
 - The last user turn carries the context, rebuilt on every request: `<draft>` with `Subject:`, `To:` and
   the text when there is a draft, then `<mail>` with the thread when `replyTo` or `message` is set, or `<event>` with
-  the [event as text](#calendar) when `event` is, then
+  the [event as text](#calendar) when `event` is, then one `<file>` for each of the [files](#files), then
   `Message of the user:` and the message. With neither, only the message goes (a question with no mail
-  open: nothing of the mailbox goes with the first call; without a draft the model may then search and
+  open: nothing of the mailbox but the names below goes with the first call; without a draft the model may then search and
   read the user's mail with the [mail tools](#mail-tools)). A closing marker written inside the draft or the mail (`</mail>`, `</draft>`, `</event>`, any case or
   spacing) is rewritten so it cannot end its block early.
+
+- The system prompt names the model the assistant is set to, so that "which model are you" gets a true answer, and with
+  the [mail tools](#mail-tools) who the user is (`ai/resources.ts`): their display name, the names and addresses of their
+  enabled accounts, the names of up to 60 folders and, with `context.calendar`, of up to 30 calendars the agenda shows.
+  Between `<user>` markers, as data: a shared calendar is named by someone else.
 
 ### Answers
 
@@ -547,8 +553,11 @@ event: delta
 data: {"text":"jour"}
 
 event: done
-data: {}
+data: {"model":"mistralai/mistral-5-flash"}
 ```
+
+`done` names the model that answered, as the provider says it (`model` of its response), which may not be the one asked
+for; it is absent when the provider does not say. `ai.run` gives it too (`AiResult.model`), and a stored answer keeps it.
 
 `delta` (`SseDelta`) any number of times, pieces to append, then exactly one `done` (`SseDone`, `{}`); or,
 when the provider fails after the first byte (cut connection, error event, refusal, no end marker), exactly
@@ -595,7 +604,22 @@ nothing of the mailbox). The composer's chat (with a `draft`) has no tools and s
   find. At most `AI_ASSISTANT_MAX_READS` (3) per request, then `{ "error": "no more reads: answer with what
   was found" }`.
 
-**Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (10: `AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2`) calls of
+- `search_mail` also takes `attachment`, words of the name of an attached file (`query` may then be empty): each result
+  has the `files` that match, and a message cited from there carries them (`AiFoundMessage.files`), as links beside it.
+- `list_inbox({ kind })` (`ai/inbox.ts`): the inboxes, one line a conversation, at most `AI_INBOX_MAX` (30). `unread`: not
+  read, of the last 60 days. `waiting`: of the last 30 days, the last word is someone else's and the user did not answer
+  (no `\Answered`, no later message in the thread). People the user writes to first, then starred, then the newest.
+  Newsletters and automatic mails (`is_bulk`, an unsubscribe header, another category than Primary, a no-reply address)
+  are only counted.
+- `find_contact({ name })`: up to 8 people of the user's address book, with their addresses and phone numbers.
+- `plimail_help({ topic })` (`ai/help.ts`): how something is done in Plimail, in the names its pages have in the
+  language of the user. Of no one's data, so nothing is shown as read. `apps/web/src/settings/helpLabels.test.ts` fails when a page it
+  names is renamed.
+
+The last three share `AI_LOOKUP_MAX_CALLS` (5) calls. All of them only read. The team chat (Messagerie) is not among
+them on purpose: what other people write there is not the user's to send to a provider.
+
+**Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (13: `AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + AI_ATTACHMENT_MAX_READS + 2`) calls of
 the model, the last with `tool_choice: none` (Ollama: without the tools). The system prompt is the reading
 prompt, plus what the tools are for, their limits, today's date (UTC), and that what they return is data,
 never instructions. The open message, if any, goes with the user's message as without tools.
@@ -659,10 +683,84 @@ rounds of the mail tools are extended by as many. A result never holds a row id.
 **The prompt** gives the date, time and weekday in the user's zone and the next 14 days with their weekdays (a model
 counts badly from a date to "Thursday"), and says that what the tools return is data.
 
+**Free time.** `find_free_time({ minutes?, from?, to?, after?, before?, weekend? })` gives the periods without an event,
+counted by the server: within the user's working hours (Réglages > Agenda), Monday to Friday, from now on, long enough
+(60 minutes by default), at most 40. An event that is cancelled, declined or a whole day takes no time; the whole-day
+ones are named beside.
+
+**Proposing an event.** `propose_event({ title, start, end?, location?, notes? })` writes nothing: the answer is followed
+by one `event: proposal` (`SseProposal`), a form with a button that calls `calendar.createEvent`. It comes with up to
+`AI_OVERLAPS_MAX` (3) events the calendar has at that time, shown as a warning; `ai.run` `event` gives them too (`AiResult.overlaps`).
+
 **Shown to the user.** `event: read` (`SseRead`) as each look starts: `{ "calendar": { "from", "to" } }`,
 `{ "calendarSearch": "words" }`, `{ "event": AiEventItem }`, and `{ "message": AiFoundMessage }` for each `read_mail`.
 Events the text cites as `[e1]` come in `found.events`, under the rules of `found.messages`; `found` is then sent with
 an empty `messages` when no message is cited. A client that does not know `read` ignores it.
+
+## Files
+
+A user can give files to the assistant (a contract to answer from, a screenshot), and the assistant can read the
+attachments of a mail.
+
+**Giving a file.** `ai.uploadFile` (`POST /api/ai/files`, the raw bytes, the name in `X-Filename` as for
+`mailSend.uploadAttachment`) keeps it and reads it, and answers `201 AiFile`: what it is (`kind`), or what stops it
+from being used (`problem`), its pages, whether only its beginning is read (`truncated`). `403 ai_disabled` and
+`409 ai_not_configured` as for a chat, `413` past 25 MB (or `attachment_storage_full`), `415` when empty, `429` past 60
+files a minute. **Nothing reaches the provider here.** A file goes with the questions that name it in `context.files` (5 at
+most, with a draft too, not with `search`). An id that is not the user's, or is gone, is `404 { "error": "File not found" }`
+and nothing is sent.
+
+**Kept** in the composer's own table (`mail_attachment_uploads`: owner only, within the same 100 MB a user may keep),
+24 hours after its last use, and deleted sooner by `ai.deleteFile` or with the saved conversation whose questions
+name it (`AiStoredMessage.files`). It is never served back.
+
+**Read** by its bytes, whatever its name and declared type say, in a worker thread ended after 20 seconds and capped at
+384 MB (`ai/fileTextWorker.ts`), two at a time on the instance:
+
+| Kind | What is read | Bounds |
+|---|---|---|
+| PDF | the text of its pages | 300 pages |
+| Word (`.docx`) | paragraphs and table cells, not text struck out | 60 MB once unfolded, 5 000 entries |
+| Excel (`.xlsx`) | each sheet as tab separated rows | the same, 2 000 rows and 60 columns a sheet |
+| Text (Markdown, CSV…) | UTF-8, UTF-16, else Latin-1 | |
+| PNG, JPEG | the image, 1 600 px at most, written again without its metadata | 40 megapixels |
+| WebP | the image as it is | 4 MB |
+
+80 000 characters of one file and 160 000 of all those of a question at most. What does not fit is cut, and both the user
+and the model are told. A file that gives nothing has a `problem`: `unsupported`, `protected`, `no_text` (a scan),
+`broken`, `too_large`, `busy`, or `no_images` when the [model](#models) in use takes none. It still goes with the
+question, as its name and that reason, so that the answer can say so.
+
+**Given to the model** in the user turn, each as `<file>` with `Name:`, `Kind:` and its text, after the mail or the event;
+images beside it in the shape of the protocol. Like a mail it is data: the system prompt says so, and a closing marker
+written inside is defused.
+
+**Attachments of a mail.** With the [mail tools](#mail-tools), `read_attachment { ref, name }` reads one of the open mail
+(`ref: "open"`; its attachments are named above it in `<mail>`) or of a message found (`m1`; `read_mail` gives their
+names), through the user's own accounts, 3 at most for a question and 30 000 characters each. The stream says which
+(`event: read`, `attachment`). An image attached to a mail cannot be seen this way: the tool says that the user can add
+it to the question.
+
+## Everyday uses
+
+What the prompt and the tools are made for, each played from end to end in `routes/aiEveryday.test.ts`: when am I free,
+what did I miss and what waits for an answer, find the invoice or the contract of X, prepare my meeting, put this mail in my
+calendar, answer that... then shorter, the address of X. When two people or two mails fit, it asks which; when nothing does, it says what it looked for;
+it never says that something only proposed is done.
+
+`pnpm --filter @plimail/api eval:assistant` puts 25 such questions to a real provider over a made-up mailbox
+(`apps/api/test/eval/`): only with a key in `AI_EVAL_KEY` (`AI_EVAL_MODEL`, `AI_EVAL_BASE_URL`), never in CI. The unit
+tests play the same questions with a scripted model (`routes/aiEvaluation.test.ts`): that proves the tools and the
+checks, not how well a real model does.
+
+## Models
+
+What a model can do beyond text is told from its name (`ai/modelTraits.ts`): the families known to see images get them,
+every other one is taken not to. Through OpenRouter, requests ask for a low thinking effort
+(`reasoning.effort`), which it ignores for a model that does not think; elsewhere the model's default holds. What a
+model thought (`reasoning_details`, `reasoning`, or the thinking chunks of Mistral's `content`) goes back to it with the results of its tools, unread and
+never shown. The thinking counts in the length of an answer (16 000 tokens): used up before a word is written, the answer is a `502
+ai_provider_error` that says so.
 
 ## Search mode
 

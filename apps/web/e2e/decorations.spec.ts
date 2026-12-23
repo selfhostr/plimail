@@ -86,7 +86,11 @@ for (const light of [false, true]) {
     const row = page.locator('[data-row] [data-decoration]').first();
     await expect(row).toBeVisible({ timeout: 15_000 });
     await shot(page, `mails-${theme}`);
-    await page.locator('[data-row]').filter({ has: page.locator('[data-decoration]') }).first().click();
+    await page
+      .locator('[data-row]')
+      .filter({ has: page.locator('[data-decoration]') })
+      .first()
+      .click();
     await page.waitForLoadState('networkidle');
     await shot(page, `reading-${theme}`);
   });

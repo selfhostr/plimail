@@ -5,7 +5,7 @@
 import { ApiError } from '@plimail/client';
 import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
-import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
+import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type KeyboardEvent,
@@ -51,7 +51,7 @@ import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
 import { tb } from './moreStrings.ts';
-import { PostsPanel } from './Posts.tsx';
+import { PostMenu, PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
@@ -153,6 +153,8 @@ function Conversation({
   const [editing, setEditing] = useState(false);
   const [settings, setSettings] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // The post open in a posts channel: the header carries its back arrow and its menu.
+  const [openPost, setOpenPost] = useState<string | null>(null);
   const navigate = useNavigate();
   const inBotChannel = conversation.bots === true;
   const bots = useBots(true).data?.bots ?? NO_BOTS;
@@ -268,6 +270,13 @@ function Conversation({
       <section className={s.centre} aria-label={title}>
         <PushBanner />
         <header className={s.head}>
+          {conversation.posts && openPost ? (
+            <IconButton
+              icon={<IconChevronLeft size="md" />}
+              aria-label={tc.posts.back}
+              onPress={() => setOpenPost(null)}
+            />
+          ) : (
           <span className={s.headIcon}>
             {inBotChannel ? (
               <IconBot />
@@ -282,15 +291,26 @@ function Conversation({
               />
             )}
           </span>
+          )}
           <h1 className={s.headTitle}>{conversation.name}</h1>
           {inBotChannel && <span className={s.headSub}>{tb.channelSub}</span>}
-          {conversation.kind === 'team' && !inBotChannel && members.length > 0 && (
+          {conversation.kind === 'team' && !inBotChannel && !openPost && members.length > 0 && (
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
             <span className={s.headSub}>{tc.statuses[statusOfMember(conversation.peer)]}</span>
           )}
           <span className={s.headTools}>
+            {conversation.posts && openPost && (
+              <PostMenu
+                conversationId={id}
+                postId={openPost}
+                selfId={selfId}
+                manager={hookManager}
+                mineHooks={mineHooks}
+                onDeleted={() => setOpenPost(null)}
+              />
+            )}
             <ChatSearch />
             {inBotChannel && (
               <IconButton
@@ -323,6 +343,8 @@ function Conversation({
             selfId={selfId}
             manager={hookManager}
             mineHooks={mineHooks}
+            open={openPost}
+            onOpen={setOpenPost}
           />
         ) : (
           <>

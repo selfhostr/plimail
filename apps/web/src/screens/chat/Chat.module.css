@@ -322,16 +322,12 @@
   color: var(--c-on-primary);
 }
 
-/* Webhook card */
+/* Webhook card: no frame and no bar, a status dot and word, the fields in two columns */
 
 .card {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-6) var(--space-8);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-card);
-  background: var(--c-surface);
 }
 
 .cardHead {
@@ -364,12 +360,17 @@
   font-weight: var(--fw-semibold);
 }
 
+.cardStatus {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
 .fields {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-2) var(--space-8);
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-12);
   margin: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
 }
 
 .fieldRow {
@@ -383,7 +384,6 @@
 .fieldRow dd {
   margin: 0;
   color: var(--c-ink);
-  font-family: var(--font-code);
   overflow-wrap: anywhere;
 }
 
@@ -2324,26 +2324,11 @@
   min-height: 0;
 }
 
-.postsBar {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
-  border-bottom: 1px solid var(--c-line);
-}
-
-.postsBarTitle {
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
+/* The same margins as the messages of an ordinary channel; the text keeps a readable line length. */
 .postsScroll {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+  padding: var(--space-6) var(--space-8) var(--space-4) var(--space-12);
   overflow-y: auto;
 }
 
@@ -2355,13 +2340,8 @@
 }
 
 .postRow {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   width: 100%;
-  padding: var(--space-4) var(--space-4);
   border: 0;
-  border-bottom: 1px solid var(--c-line);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -2370,96 +2350,135 @@
 }
 
 .postRow:hover {
-  background: var(--c-surface-2);
+  background: var(--c-surface);
 }
 
 .postTitle {
   color: var(--c-ink);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
   overflow-wrap: anywhere;
 }
 
-.postMeta {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
+/* The 40 px photo of an author, or the robot of a webhook */
+.postPhoto {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-lg);
 }
 
-.postForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-width: 760px;
+.postPhoto .avatar {
+  font-size: var(--fs-lg);
 }
 
-.postTabs {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.postTab {
-  padding: var(--space-2) var(--space-6);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-chip);
-  background: transparent;
+.postBot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
   color: var(--c-ink-2);
-  font: var(--fs-sm) var(--font-ui);
-  cursor: pointer;
-}
-
-.postTab[aria-pressed="true"] {
-  background: var(--c-selected);
-  color: var(--c-ink);
-}
-
-.postBody {
-  min-height: 220px;
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-control);
-  background: var(--c-canvas);
-  color: var(--c-ink);
-  font: var(--fs-md) / 1.5 var(--font-ui);
-  resize: vertical;
-}
-
-.postPreview {
-  min-height: 220px;
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-control);
 }
 
 .postFull {
-  padding-bottom: var(--space-4);
+  padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--c-line);
+}
+
+.postHeadingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  margin: 0 0 var(--space-6);
 }
 
 .postHeading {
-  margin: 0 0 var(--space-4);
+  margin: 0;
   color: var(--c-ink);
-  font-size: var(--fs-xl);
+  font-size: 22px;
   font-weight: var(--fw-semibold);
+  line-height: 1.25;
+  outline: none;
   overflow-wrap: anywhere;
 }
 
-.reply {
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--c-line);
+.postStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3, 6px);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
 }
 
 .postMessage {
+  position: relative;
   display: flex;
+  align-items: flex-start;
   gap: var(--space-6);
 }
 
 .postMessageBody {
   flex: 1;
   min-width: 0;
+  font-size: var(--fs-lg);
 }
 
-.postTools {
-  margin-left: auto;
+.postDate {
+  display: block;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.postText1,
+.replyText {
+  max-width: 76ch;
+  color: var(--c-ink-body);
+  font-size: var(--fs-lg);
+}
+
+.postText1 {
+  margin-top: var(--space-6);
+}
+
+.postText1 .markdown,
+.replyText .markdown {
+  font-size: var(--fs-lg);
+}
+
+.replyCount {
+  margin: var(--space-8) 0 var(--space-4);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.reply {
+  margin: 0;
+}
+
+/* A reply reads as a message: its tools show over its corner on hover or focus, as for a message. */
+.postReply {
+  margin-left: calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-item);
+}
+
+.postReply:hover {
+  background: var(--c-surface);
+}
+
+.postReply:hover .messageTools {
+  opacity: 1;
+}
+
+.postReply .groupHead .author,
+.postReply .groupHead button {
+  font-size: var(--fs-lg);
 }
 
 /* Markdown of a post or a reply */
@@ -2584,27 +2603,23 @@
   position: relative;
 }
 
-.postItem .postRow {
-  padding-right: calc(var(--space-4) + 2.5rem);
-}
-
 .postRowTool {
   position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
+  top: 50%;
+  right: calc(var(--space-4) + 7.5rem);
+  transform: translateY(-50%);
 }
 
 /* The list of posts: a day label, then rows without separators. */
 .postDay {
-  margin: 0 0 var(--space-8);
+  margin: 0 0 var(--space-6);
 }
 
 .postDayLabel {
-  margin: var(--space-6) 0 var(--space-2);
-  padding: 0 var(--space-6);
+  margin: var(--space-4) 0 var(--space-2);
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 .postDayRows {
@@ -2615,31 +2630,31 @@
 
 .postItem .postRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
   column-gap: var(--space-6);
-  padding: var(--space-4) var(--space-6);
-  padding-right: calc(var(--space-6) + 2.25rem);
-  border: 0;
+  margin-left: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  width: calc(100% + var(--space-4));
+  box-sizing: border-box;
   border-radius: var(--radius-item);
-}
-
-.postDot {
-  margin-top: var(--space-2);
-}
-
-.dotNone {
-  background: var(--c-ink-4, var(--c-line));
 }
 
 .postText {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
-.postText .postTitle,
+.postTitleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.postTitleLine .postTitle,
 .postPreview1 {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2648,16 +2663,28 @@
 
 .postPreview1 {
   color: var(--c-ink-3);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
 }
 
+/* The replies and the hour in two columns of fixed width, so they line up from one row to the next. */
 .postSide {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
+  display: grid;
+  grid-template-columns: 3.25rem 3.25rem;
+  align-items: center;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+.postReplies {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.postSide time {
+  text-align: right;
 }
 
 /* A mouse shows the delete tool on hover and focus; touch always has it. */
@@ -2680,11 +2707,63 @@
 
   /* The replies and the hour go under the text, so the heading keeps the width. */
   .postItem .postRow {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 40px minmax(0, 1fr);
   }
 
   .postSide {
     grid-column: 2;
+    grid-template-columns: auto auto;
+    justify-content: start;
     gap: var(--space-6);
   }
+
+  .postRowTool {
+    right: var(--space-2);
+    top: var(--space-6);
+    transform: none;
+  }
+
+  .fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Writing a post: a title line above the text, « Publier » in place of the send button */
+.composerTitle {
+  width: 100%;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-lg) / 1.4 var(--font-ui);
+  outline: none;
+}
+
+.composerTitle::placeholder {
+  color: var(--c-ink-3);
+  font-weight: var(--fw-regular);
+}
+
+.publishButton {
+  flex-shrink: 0;
+  height: var(--size-control);
+  margin-left: auto;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.publishButton:disabled {
+  background: var(--c-line);
+  color: var(--c-ink-3);
+  cursor: default;
+}
+
+.publishButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }

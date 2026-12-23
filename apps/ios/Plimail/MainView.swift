@@ -67,7 +67,8 @@ struct MainView: View {
         .tint(Color.ink)
     }
 
-    var body: some View {
+    /// The tabs with the background work that follows the app and the server.
+    private var wired: some View {
         tabs
         .task(id: store.revision) { await refreshBadges() }
         // The app icon adds the chat's unread count (the tab's) to the mail's.
@@ -103,6 +104,10 @@ struct MainView: View {
         }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
+    }
+
+    var body: some View {
+        wired
         // A mailto: link opens the composer once the app is unlocked and no other draft is open (never replacing one).
         .onChange(of: MailtoRoute.shared.pending, initial: true) { deliverMailto() }
         .onChange(of: model.locked) { deliverMailto() }

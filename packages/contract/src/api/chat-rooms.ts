@@ -94,6 +94,7 @@ export const chatRoomRoutes = defineRoutes([
       201: z.object({ room: ChatRoom }),
       400: ErrorBody,
       401: ErrorBody,
+      403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
     },

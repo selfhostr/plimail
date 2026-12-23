@@ -9,7 +9,10 @@
 import type { WsServerEvent, WsServerEventType } from '@plimail/contract';
 import type { InvalidateOptions, InvalidateQueryFilters, Query, QueryClient } from '@tanstack/query-core';
 
-export type CacheClient = Pick<QueryClient, 'invalidateQueries' | 'setQueriesData' | 'setQueryData'>;
+export type CacheClient = Pick<
+  QueryClient,
+  'invalidateQueries' | 'resetQueries' | 'setQueriesData' | 'setQueryData'
+>;
 
 type Event<T extends WsServerEventType> = Extract<WsServerEvent, { type: T }>;
 type FlagChange = Event<'message_flags'>['changes'][number];
@@ -254,7 +257,11 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
         ],
       };
     }
-    return { invalidate: [{ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') }] };
+    const all = { predicate: (q: Query) => String(q.queryKey[0]).startsWith('chat.') };
+    // The user lost what they saw: emptied at once, then read again where it is on screen. A refetch alone would
+    // keep what a 404 answers, and what is on no screen now.
+    if (e.reset) return { write: (cache) => void cache.resetQueries(all) };
+    return { invalidate: [all] };
   },
   // A reminder came due: the toasts read the due list again (the notification itself is the web's business).
   calendar_reminder: () => ({ invalidate: [{ queryKey: ['calendar.dueReminders'] }] }),

@@ -7,6 +7,7 @@ import { Heading } from 'react-aria-components';
 import { type ChatMember, type ChatRoom, type ChatRoomAccess, useDeleteRoom, useSaveRoom } from './api.ts';
 import s from './Chat.module.css';
 import { ChatModal, ConfirmDialog } from './Dialogs.tsx';
+import { useAddable } from './ExternalTag.tsx';
 import { PeoplePicker } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
@@ -31,6 +32,7 @@ export function RoomDialog(props: {
   const [limit, setLimit] = useState(props.room?.limit ? String(props.room.limit) : '');
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(props.deleting === true);
+  const people = useAddable(props.members, props.room?.memberIds ?? []);
   const save = useSaveRoom();
   const remove = useDeleteRoom();
 
@@ -130,7 +132,7 @@ export function RoomDialog(props: {
             <span>{r.members}</span>
             <PeoplePicker
               mode="multi"
-              members={props.members}
+              members={people}
               selfId={props.selfId}
               label={r.members}
               value={[...picked]}

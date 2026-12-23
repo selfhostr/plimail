@@ -15,6 +15,7 @@ import s from './Chat.module.css';
 import n from './ChatNav.module.css';
 import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
+import { MarkedName } from './ExternalTag.tsx';
 import { IconHash, IconMessage, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
@@ -60,6 +61,9 @@ export function ChatNav() {
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
+  // Someone who makes no team or room is not shown an empty list of them, nor a button that would open nothing.
+  const creates = me.features.createChannels !== false;
+  const teamsShown = creates || conversations.some((c) => c.kind === 'team' && !c.bots);
 
   const q = query.trim().toLowerCase();
   const match = (text: string) => !q || text.toLowerCase().includes(q);
@@ -91,29 +95,33 @@ export function ChatNav() {
 
   return (
     <>
-      <MenuTrigger>
-        <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
-          {tc.newMessage}
-        </Button>
-        <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
-          <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
-            <MenuItem id="message" className={p.item}>
-              <IconMessage size={16} />
-              {tc.newMessage}
-            </MenuItem>
-            <MenuItem id="team" className={p.item}>
-              <IconHash size={16} />
-              {tc.newTeam}
-            </MenuItem>
-            {roomsReady && (
-              <MenuItem id="room" className={p.item}>
-                <IconRoom size={16} />
-                {tc.rooms.newRoom}
+      {(creates || members.length > 1) && (
+        <MenuTrigger>
+          <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
+            {tc.newMessage}
+          </Button>
+          <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
+            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+              <MenuItem id="message" className={p.item}>
+                <IconMessage size={16} />
+                {tc.newMessage}
               </MenuItem>
-            )}
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+              {creates && (
+                <MenuItem id="team" className={p.item}>
+                  <IconHash size={16} />
+                  {tc.newTeam}
+                </MenuItem>
+              )}
+              {creates && roomsReady && (
+                <MenuItem id="room" className={p.item}>
+                  <IconRoom size={16} />
+                  {tc.rooms.newRoom}
+                </MenuItem>
+              )}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      )}
       <search className={n.top}>
         <label className={n.field}>
           <IconSearch size="sm" />
@@ -128,27 +136,31 @@ export function ChatNav() {
         </label>
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
-        <h3 className={n.title} id="chat-teams">
-          {tc.teams}
-        </h3>
-        <ul className={n.list} aria-labelledby="chat-teams">
-          {teams.map((c) => (
-            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows reorder
-            <li key={c.id} {...sort.row(c.id)}>
-              <NavItem
-                href={`/chat?c=${c.id}`}
-                icon={<ChannelIcon posts={c.posts} />}
-                isActive={search.c === c.id}
-                count={c.unread}
-                countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-              >
-                {c.name}
-              </NavItem>
-            </li>
-          ))}
-        </ul>
-        {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
+        {teamsShown && (
+          <h3 className={n.title} id="chat-teams">
+            {tc.teams}
+          </h3>
+        )}
+        {teamsShown && (
+          <ul className={n.list} aria-labelledby="chat-teams">
+            {teams.map((c) => (
+              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows reorder
+              <li key={c.id} {...sort.row(c.id)}>
+                <NavItem
+                  href={`/chat?c=${c.id}`}
+                  icon={<ChannelIcon posts={c.posts} />}
+                  isActive={search.c === c.id}
+                  count={c.unread}
+                  countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                  className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                >
+                  {c.name}
+                </NavItem>
+              </li>
+            ))}
+          </ul>
+        )}
+        {teamsShown && teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
         <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
         <h3 className={n.title} id="chat-people">
           {tc.people}
@@ -193,7 +205,7 @@ export function ChatNav() {
                 countLabel={tc.unread}
                 className={cx(n.row, c.unread > 0 && n.unread)}
               >
-                {c.name}
+                <MarkedName name={c.name} of={c.peer} />
               </NavItem>
             </li>
           ))}
@@ -203,7 +215,7 @@ export function ChatNav() {
                 <div className={n.face}>
                   <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
                 </div>
-                <span className={n.clip}>{nameOf(x)}</span>
+                <MarkedName name={nameOf(x)} of={x} />
               </button>
             </li>
           ))}

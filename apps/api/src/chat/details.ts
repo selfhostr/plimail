@@ -123,7 +123,7 @@ export async function saveDetails(db: Database, userId: string, change: Change):
     INSERT INTO chat_profile_details (user_id, status_text, status_emoji, status_expires_at, job_title)
     SELECT m.user_id, ${status?.text ?? null}, ${status?.emoji ?? null}, ${status?.expiresAt ?? null}::timestamptz,
       ${change.jobTitle ?? null}
-    FROM chat_org_members m WHERE m.user_id = ${userId}::uuid
+    FROM chat_org_people m WHERE m.user_id = ${userId}::uuid
     ON CONFLICT (user_id) DO UPDATE SET
       status_text = ${setStatus ? sql`EXCLUDED.status_text` : sql`chat_profile_details.status_text`},
       status_emoji = ${setStatus ? sql`EXCLUDED.status_emoji` : sql`chat_profile_details.status_emoji`},

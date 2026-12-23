@@ -265,3 +265,10 @@ export const IconHelp = () => (
     <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
   </Svg>
 );
+
+/** Replies to a post: a small bubble. */
+export const IconReplies = ({ size = 14 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M5 4h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7l-4.5 3.5V17H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+  </Svg>
+);

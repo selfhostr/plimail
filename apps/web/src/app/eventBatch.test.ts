@@ -227,4 +227,29 @@ describe('a hidden page', () => {
     batcher.stop();
     list.unsubscribe();
   });
+
+  it('empties the whole chat when the user lost it, and reads again only what is on screen', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const timers = manualTimers();
+    const batcher = createEventBatcher(qc, () => {}, timers);
+    const members = observedList(qc, ['chat.members']);
+    cleanup.push(members.unsubscribe, batcher.stop);
+    await tick();
+    members.fetches[0]?.resolve({ members: ['everyone'] });
+    await tick();
+    const kept = [['chat.me'], ['chat.bots'], ['chat.rooms'], ['chat.messages', { id: 'c1' }]];
+    for (const key of [...kept, FLAT]) qc.setQueryData(key, { seeded: true });
+
+    batcher.push({ type: 'chat', kind: 'conversations', reset: true });
+    timers.advance(BATCH_MS);
+    // At once: nothing is left while the server is asked again.
+    for (const key of [...kept, ['chat.members']])
+      expect(qc.getQueryData(key), key[0] as string).toBeUndefined();
+    expect(qc.getQueryData(FLAT)).toEqual({ seeded: true });
+    await tick();
+    expect(members.fetches).toHaveLength(2);
+    members.fetches[1]?.resolve({ members: ['me'] });
+    await tick();
+    expect(qc.getQueryData(['chat.members'])).toEqual({ members: ['me'] });
+  });
 });

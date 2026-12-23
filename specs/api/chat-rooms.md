@@ -35,6 +35,8 @@ config error. A plain `ws://` address on a host that is not loopback or private 
   chat_room_manager_required` otherwise). An organisation admin sees every room, `hidden` ones included, to
   manage them, but enters only the rooms their membership opens. The creator of a `members` or `hidden` room is
   always a member of it, for as long as they are in the organisation.
+- An [external person](chat.md#external-people) sees and enters only the `members` and `hidden` rooms an organisation
+  admin put them in, and creates none.
 - Losing access (removed from the room or the organisation, access narrowed, account disabled or deleted) takes the
   person out of the room at once.
 - One connection per user: entering a room leaves the room they were in, on any device.

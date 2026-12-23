@@ -2,6 +2,21 @@ package io.selfhostr.plimail.feature.rooms
 
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 /** The frames of `/ws` that mean "read the rooms again": only the chat event `rooms`, and anything else is harmless. */
@@ -44,5 +59,55 @@ class RoomsEventsTest {
         for (frame in listOf("", "pong", "[]", """{"type":"chat"}""", """{"type":"new_messages","kind":"bots"}""", """{"type":"chat","kind":["bots"]}""")) {
             assertFalse(isBotsEvent(frame), frame)
         }
+    }
+
+    @Test
+    fun `an edit frame gives its conversation, nothing else does`() {
+        assertEquals("c1", editedConversation("""{"type":"chat","kind":"edit","conversationId":"c1","messageId":"m"}"""))
+        assertEquals("c2", editedConversation("""{"type":"chat","kind":"edit","message":{"conversationId":"c2"}}"""))
+        for (frame in listOf("", """{"type":"chat","kind":"message","conversationId":"c1"}""", """{"type":"chat","kind":"edit"}""", """{"type":"x","kind":"edit","conversationId":"c1"}""", "[]")) {
+            assertNull(editedConversation(frame), frame)
+        }
+    }
+
+    /** One connection serves rooms, bots and edits: opened by the first collector, closed with the last. */
+    @Test
+    fun `rooms and bots share one socket that lives while someone listens`() = kotlinx.coroutines.runBlocking {
+        var opened = 0
+        var closed = 0
+        val bus = MutableSharedFlow<ChatFrame>(extraBufferCapacity = 16)
+        val source = callbackFlow<ChatFrame> {
+            opened++
+            val job = launch { bus.collect { send(it) } }
+            awaitClose { closed++; job.cancel() }
+        }
+        val scope = CoroutineScope(Job() + Dispatchers.Default)
+        val events = RoomsEvents(source, scope)
+        val rooms = mutableListOf<Unit>()
+        val bots = mutableListOf<Unit>()
+        val edits = mutableListOf<String>()
+        val a = scope.launch { events.ticks().collect { rooms += it } }
+        val b = scope.launch { events.botTicks().collect { bots += it } }
+        val c = scope.launch { events.edits().collect { edits += it } }
+        withTimeout(5_000) { while (opened == 0) delay(10) }
+        delay(200)
+        assertEquals(1, opened)
+        bus.emit(ChatFrame.Rooms)
+        bus.emit(ChatFrame.Bots)
+        bus.emit(ChatFrame.Edit("c1"))
+        bus.emit(ChatFrame.Open)
+        withTimeout(5_000) { while (rooms.size < 2 || bots.size < 2 || edits.isEmpty()) delay(10) }
+        // Each one hears its own and the reconnection tick, not the other's.
+        assertEquals(2, rooms.size)
+        assertEquals(2, bots.size)
+        assertEquals(listOf("c1"), edits)
+        a.cancel(); b.cancel()
+        delay(300)
+        assertEquals(0, closed)
+        c.cancel()
+        withTimeout(5_000) { while (closed == 0) delay(10) }
+        assertEquals(1, opened)
+        assertEquals(1, closed)
+        scope.cancel()
     }
 }

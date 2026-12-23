@@ -8,7 +8,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import io.selfhostr.plimail.feature.rooms.BotTicks
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,6 +55,15 @@ data class SummaryProgress(val loading: Boolean = false, val error: ChatError? =
 
 /** A file downloaded to the cache, for the app that opens it. */
 data class DownloadedFile(val file: File, val mime: String, val name: String)
+
+private enum class BotEvent { Bots, Edited }
+
+/** No socket: for a screen built without one. */
+internal object NoBotTicks : BotTicks {
+    override fun botTicks(): kotlinx.coroutines.flow.Flow<Unit> = emptyFlow()
+
+    override fun edits(): kotlinx.coroutines.flow.Flow<String> = emptyFlow()
+}
 
 /** Where "Aller dans #bots" goes: the channel, and the text it takes along. */
 data class BotChannelTarget(val id: String, val name: String)
@@ -152,7 +166,7 @@ internal class ChatThreadViewModel @Inject constructor(
     val media: ChatMedia,
     captureFactory: VoiceCaptureFactory,
     val playback: VoicePlayback,
-    private val botTicks: BotTicks = BotTicks { emptyFlow() },
+    private val botTicks: BotTicks = NoBotTicks,
 ) : ViewModel() {
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
@@ -176,8 +190,17 @@ internal class ChatThreadViewModel @Inject constructor(
     init {
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
-        // The bots or their commands changed on the server: read them again (the socket also says so at each connection).
-        viewModelScope.launch { botTicks.botTicks().collect { readBots() } }
+        // The app's one chat socket is followed only where bots exist: the bots or their commands changed (read them again;
+        // it also says so at each connection), or a message of this conversation was edited (a bot's "now playing" card).
+        viewModelScope.launch {
+            _state.map { it.bots.isNotEmpty() }.distinctUntilChanged().flatMapLatest { followed ->
+                if (!followed) {
+                    emptyFlow()
+                } else {
+                    merge(botTicks.botTicks().map { BotEvent.Bots }, botTicks.edits().filter { it == id }.map { BotEvent.Edited })
+                }
+            }.collect { if (it == BotEvent.Bots) readBots() else sync() }
+        }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
     }

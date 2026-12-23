@@ -131,12 +131,16 @@ class ChatBotThreadTest {
     private val routes = Routes(mock.server)
     private val repository = ChatRepository(mock.api<ChatApi>())
     private val ticks = MutableSharedFlow<Unit>()
+    private val edits = MutableSharedFlow<String>()
 
     @AfterEach
     fun close() = mock.close()
 
     private fun vm(id: String) = ChatThreadViewModel(
-        SavedStateHandle(mapOf("id" to id, "name" to "x", "kind" to "team")), repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback(), BotTicks { ticks },
+        SavedStateHandle(mapOf("id" to id, "name" to "x", "kind" to "team")), repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback(), object : BotTicks {
+            override fun botTicks() = ticks
+            override fun edits() = edits
+        },
     )
 
     private fun botsBody(vararg bots: ChatBot, channel: String? = CHANNEL) =
@@ -296,6 +300,7 @@ class ChatBotThreadTest {
         vm.state.until { it.bots.size == 2 }
         routes.reset("GET /api/chat/bots")
         routes.on("GET /api/chat/bots", 200, botsBody(dj.copy(commands = dj.commands + ChatBotCommand("skip", "Passe")), channel = CHANNEL))
+        kotlinx.coroutines.delay(300)
         ticks.emit(Unit)
         val s = vm.state.until { it.bots.size == 1 }
         assertTrue(s.bots.single().commands.any { it.name == "skip" })
@@ -335,5 +340,41 @@ class ChatBotThreadTest {
         assertEquals(1, s.messages.size)
         assertEquals("Terminé", s.messages.single().card?.title)
         assertNull(s.messages.single().editedAt)
+    }
+
+    @Test
+    fun `an edit of a message of this conversation reads it at once, another conversation's does not`() = runTest {
+        serve(CHANNEL)
+        routes.reset("GET /api/chat/conversations/$CHANNEL/messages")
+        routes.on("GET /api/chat/conversations/$CHANNEL/messages", 200, page(message("b1", 1, null, "DJ", "Lecture", conversation = CHANNEL, botId = "bot-1")))
+        val vm = vm(CHANNEL)
+        vm.sync()
+        vm.state.until { it.messages.isNotEmpty() && it.bots.isNotEmpty() }
+        // Let the subscription start, then read: two reads so far (the opening, the bots' arrival).
+        routes.reset("GET /api/chat/conversations/$CHANNEL/messages")
+        routes.on("GET /api/chat/conversations/$CHANNEL/messages", 200, page(message("b1", 1, null, "DJ", "Titre suivant", conversation = CHANNEL, botId = "bot-1")))
+        kotlinx.coroutines.delay(300)
+        val before = routes.calls("GET /api/chat/conversations/$CHANNEL/messages").size
+        edits.emit(TEAM)
+        kotlinx.coroutines.delay(300)
+        assertEquals(before, routes.calls("GET /api/chat/conversations/$CHANNEL/messages").size)
+        edits.emit(CHANNEL)
+        val s = vm.state.until { it.messages.singleOrNull()?.text == "Titre suivant" }
+        assertEquals(1, s.messages.size)
+    }
+
+    @Test
+    fun `where there are no bots the socket is not followed at all`() = runTest {
+        serve(TEAM, bots = """{"bots":[],"channelId":null}""")
+        var botCollectors = 0
+        val counting = object : BotTicks {
+            override fun botTicks() = kotlinx.coroutines.flow.flow<Unit> { botCollectors++; ticks.collect { emit(it) } }
+            override fun edits() = edits
+        }
+        val vm = ChatThreadViewModel(SavedStateHandle(mapOf("id" to TEAM, "name" to "x", "kind" to "team")), repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback(), counting)
+        vm.sync()
+        vm.state.until { !it.loading }
+        kotlinx.coroutines.delay(300)
+        assertEquals(0, botCollectors)
     }
 }

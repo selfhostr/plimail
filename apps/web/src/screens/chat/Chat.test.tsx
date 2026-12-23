@@ -20,7 +20,7 @@ describe('the chat page', () => {
     expect(big.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(nav).queryByRole('button', { name: 'Nouveau' })).toBeNull();
     await user.click(within(nav).getByRole('button', { name: 'Nouveau message' }));
-    const menu = await screen.findByRole('menu', { name: 'Nouveau' });
+    const menu = await screen.findByRole('menu', { name: 'Nouveau message' });
     expect(
       within(menu)
         .getAllByRole('menuitem')

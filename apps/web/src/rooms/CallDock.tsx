@@ -9,7 +9,7 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { IconRoom } from '../screens/chat/icons.tsx';
-import { tc } from '../screens/chat/strings.ts';
+import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { CallControls } from './CallControls.tsx';
 import { dismissNotice, leave, setAnnouncer, startAudio, useCall } from './controller.ts';
 import s from './Rooms.module.css';

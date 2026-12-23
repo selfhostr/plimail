@@ -171,7 +171,7 @@ export function allSettings(): Setting[] {
     ),
     ...page(
       { section: 'security' },
-      [sec.tokens.title, 'tokens', sec.tokens.allow],
+      [sec.tokens.title, 'tokens'],
       [pgp.settings.ownTitle, 'pgp'],
       [pgp.settings.ringTitle, 'pgp'],
     ).map((one) => ({ ...one, advanced: true })),
@@ -226,6 +226,7 @@ export function allSettings(): Setting[] {
         adx.microsoft.secret,
         adx.microsoft.tenant,
       ],
+      [sec.tokens.allow, 'tokens'],
     ),
     ...page({ admin: 'email' }, [
       ad.email.title,

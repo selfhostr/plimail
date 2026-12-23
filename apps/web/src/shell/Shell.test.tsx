@@ -380,18 +380,18 @@ describe('rail', () => {
     await waitFor(() =>
       expect(profile.querySelector('[aria-hidden="true"]')?.getAttribute('style')).toMatch(/var\(--a0/),
     );
-    // Discussions shows once `chat.me` says the user is in an organisation (the mock's is).
+    // Messagerie shows once `chat.me` says the user is in an organisation (the mock's is).
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
       ).toHaveLength(3),
     );
     // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
-    await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
+    await screen.findByRole('link', { name: 'Messagerie, 8 messages non lus' });
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       [`Courrier, ${mailUnread} messages non lus`, 'page'],
-      ['Discussions, 8 messages non lus', null],
+      ['Messagerie, 8 messages non lus', null],
       ['Agenda', null],
     ]);
   });
@@ -438,14 +438,14 @@ describe('rail', () => {
     expect(link.parentElement?.querySelector('[data-mail-badge]')).toBeNull();
   });
 
-  it('puts the unread total of the chat on the Discussions icon as a badge', async () => {
+  it('puts the unread total of the chat on the Messagerie icon as a badge', async () => {
     await renderApp('/mail');
-    const link = await screen.findByRole('link', { name: /^Discussions, / });
+    const link = await screen.findByRole('link', { name: /^Messagerie, / });
     const badge = link.parentElement?.querySelector('[data-chat-badge]');
     expect(badge?.textContent).toBe('8');
   });
 
-  it('shows no badge on the Discussions icon when nothing is unread', async () => {
+  it('shows no badge on the Messagerie icon when nothing is unread', async () => {
     server.use(
       http.get(`*${route('chat.me').path}`, () =>
         HttpResponse.json({
@@ -458,11 +458,11 @@ describe('rail', () => {
       ),
     );
     await renderApp('/mail');
-    const link = await screen.findByRole('link', { name: 'Discussions' });
+    const link = await screen.findByRole('link', { name: 'Messagerie' });
     expect(link.parentElement?.querySelector('[data-chat-badge]')).toBeNull();
   });
 
-  it('shows no Discussions to a user in no organisation', async () => {
+  it('shows no Messagerie to a user in no organisation', async () => {
     (globalThis as { __mockNoChat?: boolean }).__mockNoChat = true;
     try {
       await renderApp('/mail');
@@ -497,8 +497,8 @@ describe('rail', () => {
     const user = userEvent.setup();
     for (const path of ['/mail', '/calendar', '/contacts']) {
       const { unmount } = await renderApp(path);
-      // The user is in an organisation: the Discussions icon says it is known.
-      await screen.findByRole('link', { name: /^Discussions/ });
+      // The user is in an organisation: the Messagerie icon says it is known.
+      await screen.findByRole('link', { name: /^Messagerie/ });
       const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
       expect(profile.querySelector('[data-status]')).toBeNull();
       await user.click(profile);
@@ -519,7 +519,7 @@ describe('rail', () => {
 
   it('has the assistant under the apps, then the profile last', async () => {
     await renderApp('/mail');
-    await screen.findByRole('link', { name: /^Discussions/ });
+    await screen.findByRole('link', { name: /^Messagerie/ });
     const nav = screen.getByRole('navigation', { name: 'Applications' });
     const names = [...nav.querySelectorAll('a, button')].map((e) => e.getAttribute('aria-label'));
     expect(names.at(-2)).toBe('Assistant');
@@ -545,9 +545,9 @@ describe('rail', () => {
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 
-  it('has no status block at the foot of the Discussions column', async () => {
+  it('has no status block at the foot of the Messagerie column', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     expect(within(nav).queryByRole('button', { name: /^Mon statut/ })).toBeNull();
     expect(screen.getAllByRole('button', { name: /Profil et réglages/ })).toHaveLength(1);
   });

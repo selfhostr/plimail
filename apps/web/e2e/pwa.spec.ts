@@ -262,7 +262,7 @@ test.describe('PWA', () => {
     await deliver(chat);
     await expect
       .poll(async () => (await shown()).at(1))
-      .toEqual({ title: 'Discussion · support', body: 'Ann: hello', tag: 'chat:c1', path: '/chat?c=c1' });
+      .toEqual({ title: 'Messagerie · support', body: 'Ann: hello', tag: 'chat:c1', path: '/chat?c=c1' });
 
     // With the content hidden, nothing of the mail shows.
     const settings = await context.newPage();

@@ -206,6 +206,7 @@ export const sec: Shape<typeof fr> = {
     title: 'API tokens',
     label: 'API tokens',
     off: 'Not enabled on this server',
+    manage: 'Open the administration',
     allow: 'Allow API tokens on this server',
     allowError: 'Could not save. Try again in a moment.',
     listLabel: 'API tokens',

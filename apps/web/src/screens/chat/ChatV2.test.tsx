@@ -208,7 +208,7 @@ describe('search', () => {
 describe('the rows of the left column', () => {
   it('are one line: the name, the status and what is unread, no message', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
     expect(claire.textContent).toContain('Claire Dubois');
     expect(nav.textContent).not.toContain('Tu as un moment pour regarder le devis Favre ?');
@@ -219,7 +219,7 @@ describe('the rows of the left column', () => {
 describe('presence', () => {
   it('draws the status of each person on their avatar, with a word for it', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
     await waitFor(() => expect(within(claire).getByRole('img', { name: 'Absent' })).toBeTruthy());
   });
@@ -275,7 +275,7 @@ describe('presence', () => {
       if (/\/api\/chat\/(presence|profiles)$/.test(path)) asked.push(path);
     });
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
     await waitFor(() => expect(within(claire).getByRole('img', { name: 'Absent' })).toBeTruthy());
     expect(asked).toEqual([]);
@@ -335,7 +335,7 @@ describe('chat photo', () => {
 
   it('shows the photos the server has, with the initial as a fallback for the others', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     // Théo has a photo in the mock; Claire has not.
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
@@ -358,7 +358,7 @@ describe('pushed by the socket', () => {
 
   it('moves a person’s status dot when their presence changes', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     await within(nav).findByRole('link', { name: /Claire Dubois/ });
     // Théo is in the list through « People » only when searched: look at the open team's members instead.
     const members = await screen.findByRole('complementary', { name: 'Détails de la discussion' });

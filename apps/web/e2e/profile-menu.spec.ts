@@ -24,7 +24,7 @@ test.beforeEach(() => mkdirSync(outDir, { recursive: true }));
 for (const path of ['/mail', '/chat'] as const) {
   test(`the profile menu on ${path}`, async ({ page }) => {
     await page.goto(path);
-    await expect(page.getByRole('link', { name: /^Discussions/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Messagerie/ })).toBeVisible();
     if (path === '/chat') await expect(page.locator('[data-photo]')).toBeVisible();
     await page.getByRole('button', { name: PROFILE }).click();
     await expect(page.getByRole('menuitem', { name: 'Réglages' })).toBeVisible();
@@ -54,7 +54,7 @@ for (const width of [200, 260, 420]) {
       (window as unknown as { __mockSync: string }).__mockSync = 'trouble';
     }, width);
     await page.goto('/mail');
-    await expect(page.getByRole('link', { name: /^Discussions/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Messagerie/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Notifications/ })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({

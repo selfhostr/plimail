@@ -335,7 +335,7 @@ describe('who manages a team', () => {
     await user.type(within(dialog).getByLabelText('Nom de l’équipe'), 'achats');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    const nav = screen.getByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = screen.getByRole('navigation', { name: 'Messagerie de l’organisation' });
     expect(await within(nav).findByRole('link', { name: /achats/ })).toBeTruthy();
   });
 

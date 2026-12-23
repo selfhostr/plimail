@@ -206,6 +206,7 @@ export const sec = defineStrings('settings.security.strings.sec', {
     title: "Jetons d'API",
     label: "Jetons d'API",
     off: 'Pas activés sur ce serveur',
+    manage: 'Ouvrir l’administration',
     allow: "Autoriser les jetons d'API sur ce serveur",
     allowError: "Impossible d'enregistrer. Réessayez dans un instant.",
     listLabel: "Jetons d'API",

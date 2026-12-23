@@ -6,7 +6,7 @@ export const n = defineStrings('settings.notifications.strings.n', {
   soundNone: 'Aucun son',
   volumeLabel: 'Volume',
   previewLabel: 'Aperçu',
-  previewKinds: { chat: 'Discussion', calendar: 'Agenda' },
+  previewKinds: { chat: "Messagerie", calendar: "Agenda" },
   preview: 'Écouter',
   previewing: 'Lecture…',
   browserTitle: 'Sur cet appareil',

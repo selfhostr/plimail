@@ -50,13 +50,13 @@ describe('pages', () => {
   it('titles the chat, with or without a conversation or a room, never as a missing page', async () => {
     const GENERAL = '00000000-0000-4000-8000-000000007102';
     await renderApp('/chat');
-    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    await waitFor(() => expect(document.title).toMatch(/^Messagerie( \(\d+\))? — Plimail$/));
     cleanup();
     await renderApp(`/chat?c=${GENERAL}`);
-    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    await waitFor(() => expect(document.title).toMatch(/^Messagerie( \(\d+\))? — Plimail$/));
     cleanup();
     await renderApp('/chat?room=atelier');
-    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    await waitFor(() => expect(document.title).toMatch(/^Messagerie( \(\d+\))? — Plimail$/));
     expect(document.title).not.toContain('introuvable');
   });
 

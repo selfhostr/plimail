@@ -299,7 +299,7 @@ describe('a team chat message', () => {
 
   it('shows the team and the author with the text, tagged by the conversation, and opens it', () => {
     const card = cardFor(chat, { hideContent: false });
-    expect(card.title).toBe('Discussion · support');
+    expect(card.title).toBe('Messagerie · support');
     expect(card.options.body).toBe('Ann Example: @bob can you look at the disk alert?');
     expect(card.options.tag).toBe('chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
     expect(card.options.data.path).toBe('/chat?c=6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
@@ -308,7 +308,7 @@ describe('a team chat message', () => {
 
   it('hides the names and the text with the content preference, keeping the tag and the target', () => {
     const card = cardFor(chat, { hideContent: true });
-    expect(card.title).toBe('Discussion');
+    expect(card.title).toBe('Messagerie');
     expect(card.options.body).toBe('Vous êtes mentionné');
     expect(JSON.stringify(card)).not.toContain('Ann');
     expect(JSON.stringify(card)).not.toContain('disk alert');

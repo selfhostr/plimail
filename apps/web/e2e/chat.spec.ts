@@ -1,4 +1,4 @@
-// Discussions (team chat v1) on the mock server (src/mocks/chat.ts): the app icon, a team with its webhook cards,
+// Messagerie (team chat v1) on the mock server (src/mocks/chat.ts): the app icon, a team with its webhook cards,
 // sending with Enter and a new line with Shift+Enter, the unread counters, a live message from someone else, a
 // new webhook's address shown once, the instance admin's organisations, and screenshots in dark and light.
 // `CHAT_SHOTS` (a folder) also writes the screenshots there.
@@ -33,24 +33,24 @@ async function shot(page: Page, name: string) {
 
 const apps = (page: Page) => page.getByRole('navigation', { name: 'Applications' });
 
-test('a user in no organisation sees no Discussions', async ({ page }) => {
+test('a user in no organisation sees no Messagerie', async ({ page }) => {
   await start(page, { noChat: true });
   await page.goto('/mail');
   await expect(apps(page).getByRole('link', { name: 'Agenda' })).toBeVisible();
   await page.waitForLoadState('networkidle');
-  await expect(apps(page).getByRole('link', { name: 'Discussions' })).toHaveCount(0);
+  await expect(apps(page).getByRole('link', { name: 'Messagerie' })).toHaveCount(0);
   // The address alone goes back to the mail.
   await page.goto('/chat');
   await expect(page).toHaveURL(/\/mail/);
 });
 
-test('Discussions: teams, cards, sending, unread counters, live messages', async ({ page }) => {
+test('Messagerie: teams, cards, sending, unread counters, live messages', async ({ page }) => {
   await start(page);
   await page.goto('/mail');
-  await apps(page).getByRole('link', { name: 'Discussions' }).click();
+  await apps(page).getByRole('link', { name: 'Messagerie' }).click();
   // The first team opens (général, by name) and is read at once: its mention of the user is highlighted.
   await expect(page).toHaveURL(new RegExp(`/chat\\?c=${GENERAL}`));
-  const nav = page.getByRole('navigation', { name: 'Discussions de l’organisation' });
+  const nav = page.getByRole('navigation', { name: 'Messagerie de l’organisation' });
   await expect(page.getByText('Atelier Martin')).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: '#général' }).locator('mark', { hasText: '@noe' }),
@@ -148,7 +148,7 @@ test('an organisation admin creates a team', async ({ page }) => {
   await expect(page.getByRole('complementary').getByText('Léa Monnet')).toBeVisible();
 });
 
-test('Discussions in the light theme', async ({ page }) => {
+test('Messagerie in the light theme', async ({ page }) => {
   await start(page, { light: true });
   await page.goto(`/chat?c=${SUPPORT}`);
   await expect(
@@ -220,7 +220,7 @@ for (const light of [false, true]) {
       await page.goto(path);
       await expect(page.locator('[data-photo]')).toBeVisible();
       await expect(page.getByRole('button', { name: /Profil et réglages/ })).toHaveCount(1);
-      // No second « me » at the foot of the Discussions column.
+      // No second « me » at the foot of the Messagerie column.
       await expect(page.getByRole('button', { name: /^Mon statut/ })).toHaveCount(0);
     }
     await page.goto('/chat');

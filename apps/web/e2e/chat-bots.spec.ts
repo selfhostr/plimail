@@ -43,7 +43,7 @@ for (const light of [false, true]) {
   test(`the bot channel: messages, edit in place, completion, help (${theme})`, async ({ page }) => {
     await start(page, light);
     await page.goto('/chat');
-    const nav = page.getByRole('navigation', { name: /Discussions/ });
+    const nav = page.getByRole('navigation', { name: /Messagerie/ });
     const link = nav.getByRole('link', { name: /djsnake/ });
     await expect(link).toBeVisible();
     await shot(page, `nav-${theme}`);

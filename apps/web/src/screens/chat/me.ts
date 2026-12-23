@@ -1,5 +1,5 @@
 // What the shell needs of the chat before the chat screen has loaded: whether the user is in an organisation
-// (the Discussions icon) and how many messages are unread (its badge). Kept apart from api.ts so the main
+// (the Messagerie icon) and how many messages are unread (its badge). Kept apart from api.ts so the main
 // bundle does not carry the chat's queries and the contract's chat schemas.
 import { route } from '@plimail/client';
 import type { ChatDecorationId } from '@plimail/contract';
@@ -19,7 +19,7 @@ export function useChatMe() {
   });
 }
 
-/** Unread messages over every conversation of the user (`unreadTotal` of chat.me): the badge of the Discussions icon of the rail. */
+/** Unread messages over every conversation of the user (`unreadTotal` of chat.me): the badge of the Messagerie icon of the rail. */
 export function useChatUnread(): number {
   return useChatMe().data?.unreadTotal ?? 0;
 }

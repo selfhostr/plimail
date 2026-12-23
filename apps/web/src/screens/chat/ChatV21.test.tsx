@@ -214,7 +214,7 @@ describe('photos and statuses of the member lists', () => {
       if (/\/api\/chat\/(presence|profiles)$/.test(path)) asked.push(path);
     });
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const nav = await screen.findByRole('navigation', { name: 'Messagerie de l’organisation' });
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
     await waitFor(() => expect(within(claire).getByRole('img', { name: 'Absent' })).toBeTruthy());
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());

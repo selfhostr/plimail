@@ -198,7 +198,7 @@ const LOOKS: Record<Kind, { icon: string; badge: string; vibrate: number[]; word
       icon: '/icon-chat-192.png',
       badge: '/badge-chat-96.png',
       vibrate: [60, 60, 60],
-      word: { fr: 'Discussion', de: 'Chat', it: 'Chat', en: 'Chat' },
+      word: { fr: 'Messagerie', de: 'Chat', it: 'Chat', en: 'Chat' },
     },
     calendar: {
       icon: '/icon-calendar-192.png',

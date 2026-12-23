@@ -3,7 +3,7 @@ import { defineStrings, shareNamespace } from '../../i18n/core.ts';
 import { tcs } from './shellStrings.ts';
 
 const base = defineStrings('screens.chat.strings.tc', {
-  nav: 'Discussions de l’organisation',
+  nav: 'Messagerie de l’organisation',
   search: 'Rechercher',
   teams: 'Salons',
   newTeam: 'Nouvelle équipe',

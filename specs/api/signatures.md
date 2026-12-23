@@ -20,7 +20,7 @@ message as `cid:` parts) belongs to the send spec; this file covers only the lib
   "use the account's"; assigning "none" to an account means no signature.
 - Limits: 100 entries per user.
 - `signature_enabled` on the account (see `accounts.md`) is a separate switch that turns the signature off
-  in the composer without unassigning it.
+  in the composer without unassigning it. The web turns it on with the first signature chosen for an account.
 
 ### Sanitizing
 

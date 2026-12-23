@@ -12,7 +12,7 @@ const GENERAL = '00000000-0000-4000-8000-000000007102';
 const grounds = () =>
   [
     ...document.querySelectorAll<HTMLElement>(
-      'main [class*="avatar"]:not(img), nav[aria-label*="Discussions"] [class*="avatar"]:not(img)',
+      'main [class*="avatar"]:not(img), nav[aria-label*="Messagerie"] [class*="avatar"]:not(img)',
     ),
   ]
     .map((el) => el.getAttribute('style') ?? '')

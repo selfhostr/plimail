@@ -1,17 +1,20 @@
 // Administration > Services et clés: the outside services this instance pays for or has a key for, in one place.
 // The assistant's account and its model, the transcription of the voice notes (the same account unless another is
 // given), the GIF search, the app that signs Microsoft 365 accounts in. A key goes to the server and never comes back; « Tester » asks the service itself.
-import { ApiError } from '@plimail/client';
+import { ApiError, route } from '@plimail/client';
 import type { AiInstanceSettingsData, AiModel, AiTestReason, ChatTranscriptionTest } from '@plimail/contract';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAnnounce } from '../a11y/announce.ts';
 import { formatNumber } from '../i18n/core.ts';
+import { api } from '../app/api.ts';
 import { Select, Toggle } from '../settings/Controls.tsx';
 import { ErrorText, Grid, Group, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
+import { sec } from '../settings/security/strings.ts';
 import { adx } from './extra.ts';
 import { Microsoft365 } from './Microsoft365.tsx';
-import { errorText, isForbidden, useAiInstance, useUpdateAiInstance } from './queries.ts';
+import { errorText, isForbidden, useAdminSettings, useAiInstance, useUpdateAiInstance } from './queries.ts';
 import { KeySetting, type ModelChoice, ModelSetting, Setting, TextSetting } from './Setting.tsx';
 import {
   useAiModels,
@@ -351,6 +354,38 @@ function LinkPreviewsSetting() {
   );
 }
 
+// ── The API tokens ──────────────────────────────────────────────────────────
+
+/** Whether people may make API tokens (`api_tokens_enabled`, specs/api/api-tokens.md), each in their own Sécurité. */
+function ApiTokensSetting() {
+  const qc = useQueryClient();
+  const state = useAdminSettings();
+  const save = useMutation({
+    mutationFn: (on: boolean) =>
+      api.call(route('admin.updateSettings'), { body: { api_tokens_enabled: on } }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['apiTokens.list'] });
+      return qc.invalidateQueries({ queryKey: ['admin.getSettings'] });
+    },
+  });
+  if (state.isPending) return <Loading />;
+  if (!state.data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  return (
+    <>
+      <Setting label={sec.tokens.allow}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={save.isPending ? save.variables : state.data.settings.api_tokens_enabled === 'true'}
+            onChange={(on) => save.mutate(on)}
+          />
+        )}
+      </Setting>
+      {save.isError && <ErrorText>{sec.tokens.allowError}</ErrorText>}
+    </>
+  );
+}
+
 export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
   const instance = useAiInstance();
   useEffect(() => {
@@ -372,6 +407,9 @@ export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
         <LinkPreviewsSetting />
       </Group>
       <Microsoft365 />
+      <Group title={sec.tokens.allow} bare wide>
+        <ApiTokensSetting />
+      </Group>
     </Grid>
   );
 }

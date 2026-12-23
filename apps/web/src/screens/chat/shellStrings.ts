@@ -3,7 +3,7 @@
 import { defineStrings } from '../../i18n/core.ts';
 
 export const tcs = defineStrings('screens.chat.shellStrings.tcs', {
-  app: 'Discussions',
+  app: 'Messagerie',
   unreadTotal: (n: number) => `${n} message${n > 1 ? 's' : ''} non lu${n > 1 ? 's' : ''}`,
   rooms: {
     title: 'Salons vocaux',

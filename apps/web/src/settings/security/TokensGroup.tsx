@@ -1,9 +1,10 @@
 import { route } from '@plimail/client';
 import { API_TOKEN_SCOPES } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, useMe } from '../../app/api.ts';
-import { Select, Toggle } from '../Controls.tsx';
+import { Select } from '../Controls.tsx';
 import {
   Check,
   ConfirmDialog,
@@ -165,24 +166,6 @@ function ShownDialog({ token, onDone }: { token: string; onDone: () => void }) {
   );
 }
 
-/** The switch of the instance, for admins (`api_tokens_enabled`, specs/api/api-tokens.md). */
-function ServerSwitch({ enabled }: { enabled: boolean }) {
-  const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: (on: boolean) =>
-      api.call(route('admin.updateSettings'), { body: { api_tokens_enabled: on } }),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: KEY }),
-  });
-  return (
-    <>
-      <Row label={t.allow}>
-        <Toggle aria-label={t.allow} checked={enabled} onChange={(on) => save.mutate(on)} />
-      </Row>
-      {save.isError && <ErrorText>{t.allowError}</ErrorText>}
-    </>
-  );
-}
-
 function tokenHint(token: Token): string {
   return [
     token.scopes.map((x) => t.scopes[x] ?? x).join(', '),
@@ -194,6 +177,12 @@ function tokenHint(token: Token): string {
 /** Personal API tokens: list, create behind the password or the code, show the new one once, revoke. */
 export function TokensGroup() {
   const isAdmin = useMe().data?.user.isAdmin === true;
+  const navigate = useNavigate();
+  /** The switch is of the whole server: Administration > Services et clés has it. */
+  const openSwitch = () => {
+    void navigate({ to: '/settings/admin/$page', params: { page: 'services' } });
+    void import('../search/reveal.ts').then(({ reveal }) => reveal({ name: t.allow, group: t.allow }));
+  };
   const list = useQuery({ queryKey: KEY, queryFn: ({ signal }) => listTokens(signal) });
   const [creating, setCreating] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
@@ -214,13 +203,13 @@ export function TokensGroup() {
         <ErrorText>{k.loadError}</ErrorText>
       ) : (
         <>
-          {isAdmin && <ServerSwitch enabled={listing.enabled} />}
           {!listing.enabled ? (
-            !isAdmin && (
-              <Row label={t.label}>
-                <Status tone="muted">{t.off}</Status>
-              </Row>
-            )
+            <Row label={t.label}>
+              <Status tone="muted" text>
+                {t.off}
+              </Status>
+              {isAdmin && <TextButton onPress={openSwitch}>{t.manage}</TextButton>}
+            </Row>
           ) : (
             <>
               {listing.reauth === 'totpSetup' && <Note>{t.totpSetup}</Note>}

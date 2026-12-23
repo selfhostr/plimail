@@ -212,16 +212,11 @@ function DeleteDialog({ sig, users, onClose }: { sig: Sig; users: string[]; onCl
   );
 }
 
+const hasSignature = (a: Account) => !!a.signature_id || a.aliases.some((al) => al.signature_id);
+
 function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccounts>; sigs: readonly Sig[] }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const assign = useMutation({
-    mutationFn: (v: { accountId: string; aliasId?: string; signatureId: string | null }) =>
-      api.call(route('signatures.assign'), { body: v }),
-    onMutate: () => setError(null),
-    onError: () => setError(sg.assignError),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['accounts.list'] }),
-  });
   const toggle = useMutation({
     mutationFn: (v: { id: string; enabled: boolean }) =>
       api.call(route('accounts.update'), { params: { id: v.id }, body: { signature_enabled: v.enabled } }),
@@ -229,6 +224,24 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
     onError: () => setError(sg.toggleError),
     onSettled: () => qc.invalidateQueries({ queryKey: ['accounts.list'] }),
   });
+  const assign = useMutation({
+    mutationFn: (v: { accountId: string; aliasId?: string; signatureId: string | null }) =>
+      api.call(route('signatures.assign'), { body: v }),
+    onMutate: () => setError(null),
+    onError: () => setError(sg.assignError),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['accounts.list'] }),
+  });
+  /** The first signature of an account is chosen to be used: its switch, until then out of sight, comes on with it. */
+  const choose = (a: Account, signatureId: string | null, aliasId?: string) =>
+    assign.mutate(
+      { accountId: a.id, ...(aliasId && { aliasId }), signatureId },
+      {
+        onSuccess: () => {
+          if (signatureId && !hasSignature(a) && a.signature_enabled === false)
+            toggle.mutate({ id: a.id, enabled: true });
+        },
+      },
+    );
   const options = (none: string) => [
     { value: '', label: none },
     ...sigs.map((x) => ({ value: x.id, label: x.name })),
@@ -250,11 +263,11 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
                 aria-label={sg.accountSignature(a.name)}
                 value={a.signature_id ?? ''}
                 options={options(sg.none)}
-                onChange={(v) => assign.mutate({ accountId: a.id, signatureId: v || null })}
+                onChange={(v) => choose(a, v || null)}
               />
             </Row>
             {/* Nothing to switch while the account has no signature. */}
-            {(a.signature_id || a.aliases.some((al) => al.signature_id)) && (
+            {hasSignature(a) && (
               <Row label={sg.addSignature}>
                 <Toggle
                   aria-label={sg.addSignatureLabel(a.name)}
@@ -270,9 +283,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
                     aria-label={sg.aliasSignature(al.email)}
                     value={al.signature_id ?? ''}
                     options={options(sg.likeAccount)}
-                    onChange={(v) =>
-                      assign.mutate({ accountId: a.id, aliasId: al.id, signatureId: v || null })
-                    }
+                    onChange={(v) => choose(a, v || null, al.id)}
                   />
                 </Row>
               </div>

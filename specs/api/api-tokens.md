@@ -15,7 +15,7 @@ a whole session.
 
 Tokens work only while `system_settings.api_tokens_enabled` is `'true'`. It is `'false'` on a new instance
 (the migrations seed it) and an admin turns it on with `PATCH /api/admin/settings { "api_tokens_enabled": true }`
-([admin.md](admin.md#adminupdatesettings)); the web app shows that switch to admins on the token card. Off,
+([admin.md](admin.md#adminupdatesettings)); the web app has that switch in Administration > Services et clés. Off,
 `apiTokens.list` answers `enabled: false`, `apiTokens.create` answers 403 `tokens_off`, and every token answers
 401: nothing is deleted, so turning the switch on again brings the tokens back.
 

@@ -55,7 +55,7 @@ describe('security: overview', () => {
       'Clés de mes correspondants (PGP)',
     ]);
     expect(await screen.findByText('Pas activés sur ce serveur')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Créer|Nouveau jeton/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Créer|Nouveau jeton|administration/ })).toBeNull();
   });
 });
 
@@ -63,17 +63,20 @@ describe('security: API tokens', () => {
   const tokensGroup = async () =>
     (await screen.findByRole('heading', { name: "Jetons d'API" })).closest('section') as HTMLElement;
 
-  it('lets an admin turn the tokens on for the server', async () => {
+  it('leads an admin to the switch of the server, in the administration', async () => {
     const user = await openAdvanced();
     const group = await tokensGroup();
-    const toggle = await within(group).findByRole('switch', {
-      name: "Autoriser les jetons d'API sur ce serveur",
-    });
-    expect(within(group).queryByRole('button', { name: 'Nouveau jeton' })).toBeNull();
+    expect(await within(group).findByText('Pas activés sur ce serveur')).toBeTruthy();
+    expect(within(group).queryByRole('switch')).toBeNull();
+    await user.click(within(group).getByRole('button', { name: 'Ouvrir l’administration' }));
+    const toggle = await screen.findByRole('switch', { name: "Autoriser les jetons d'API sur ce serveur" });
+    expect(screen.getByRole('heading', { level: 1, name: 'Services et clés' })).toBeTruthy();
+    await waitFor(() => expect(toggle.closest('section')?.hasAttribute('data-found')).toBe(true));
     await user.click(toggle);
     await waitFor(() => expect(adminMock.settings.api_tokens_enabled).toBe('true'));
-    expect(await within(group).findByText('Aucun jeton.')).toBeTruthy();
-    expect(within(group).getByRole('button', { name: 'Nouveau jeton' })).toBeTruthy();
+    await waitFor(() => expect(toggle).toHaveProperty('checked', true));
+    await user.click(toggle);
+    await waitFor(() => expect(adminMock.settings.api_tokens_enabled).toBe('false'));
   });
 
   it('creates a token behind the password and shows it once, with a copy button', async () => {

@@ -128,7 +128,7 @@ describe('the rooms of the left column', () => {
   it('shows nothing where the server has no rooms', async () => {
     (globalThis as { __mockNoRooms?: boolean }).__mockNoRooms = true;
     await renderApp('/chat');
-    await screen.findByRole('navigation', { name: /Discussions/ });
+    await screen.findByRole('navigation', { name: /Messagerie/ });
     expect(screen.queryByText('Salons vocaux')).toBeNull();
   });
 });

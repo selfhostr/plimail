@@ -1,4 +1,4 @@
-// The Discussions app's icon, apart from the rest of the chat's: the rail shows it with the first screen.
+// The Messagerie app's icon, apart from the rest of the chat's: the rail shows it with the first screen.
 import type { ReactNode } from 'react';
 
 export function Svg({ children, size = 18 }: { children: ReactNode; size?: number }) {
@@ -20,7 +20,7 @@ export function Svg({ children, size = 18 }: { children: ReactNode; size?: numbe
   );
 }
 
-/** Two speech bubbles: the Discussions app. */
+/** Two speech bubbles: the Messagerie app. */
 export const IconChat = () => (
   <Svg>
     <path d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />

@@ -209,6 +209,7 @@ export const sec: Shape<typeof fr> = {
     title: 'Token API',
     label: 'Token API',
     off: 'Non attivato su questo server',
+    manage: 'Apri l’amministrazione',
     allow: 'Consenti i token API su questo server',
     allowError: 'Impossibile salvare. Riprova tra un attimo.',
     listLabel: 'Token API',

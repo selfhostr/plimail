@@ -229,7 +229,7 @@ describe('the administration of the bots', () => {
   it('is not offered to a member', async () => {
     setMyChatRole('member');
     await renderApp(`/chat?c=${SUPPORT}`);
-    await screen.findByRole('navigation', { name: /Discussions/ });
+    await screen.findByRole('navigation', { name: /Messagerie/ });
     await screen.findByRole('link', { name: /djsnake/ });
     expect(screen.queryByRole('button', { name: 'Gérer les bots' })).toBeNull();
   });

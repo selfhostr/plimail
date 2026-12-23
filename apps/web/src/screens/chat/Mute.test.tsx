@@ -35,7 +35,7 @@ const people = async () => {
 };
 const chatIcon = () =>
   within(screen.getByRole('navigation', { name: 'Applications' })).getByRole('link', {
-    name: /^Discussions/,
+    name: /^Messagerie/,
   });
 const unreadOf = (label: string) => Number(/(\d+) message/.exec(label)?.[1] ?? 0);
 const badge = () => unreadOf(chatIcon().getAttribute('aria-label') ?? '');

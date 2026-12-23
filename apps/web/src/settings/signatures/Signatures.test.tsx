@@ -326,15 +326,27 @@ describe('Réglages > Signatures: par compte et par identité', () => {
     const { user } = await open();
     const on = await screen.findByRole('switch', { name: 'Ajouter la signature, Perso' });
     expect(on).toHaveProperty('checked', true);
-    // An account without a signature has nothing to switch; with one, it has.
-    expect(screen.queryByRole('switch', { name: 'Ajouter la signature, selfhostr' })).toBeNull();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Signature de selfhostr' }), 'Travail');
-    const off = await screen.findByRole('switch', { name: 'Ajouter la signature, selfhostr' });
-    expect(off).toHaveProperty('checked', false);
-    await user.click(off);
-    await waitFor(() => expect(signatureAccounts()[1]?.signature_enabled).toBe(true));
     await user.click(on);
     await waitFor(() => expect(signatureAccounts()[0]?.signature_enabled).toBe(false));
+  });
+
+  it('turns the signature on with the first one chosen for an account, and lets it be turned off', async () => {
+    const { user } = await open();
+    const select = await screen.findByRole('combobox', { name: 'Signature de selfhostr' });
+    const name = 'Ajouter la signature, selfhostr';
+    expect(signatureAccounts()[1]?.signature_enabled).toBe(false);
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    await user.selectOptions(select, 'Travail');
+    const on = await screen.findByRole('switch', { name });
+    await waitFor(() => expect(on).toHaveProperty('checked', true));
+    expect(signatureAccounts()[1]?.signature_enabled).toBe(true);
+    await user.click(on);
+    await waitFor(() => expect(signatureAccounts()[1]?.signature_enabled).toBe(false));
+    // It has a signature now: another choice leaves the switch as it is.
+    await user.selectOptions(select, 'Perso');
+    await waitFor(() => expect(signatureAccounts()[1]?.signature_id).not.toBe(signatureWorkId));
+    expect(signatureAccounts()[1]?.signature_enabled).toBe(false);
+    expect(on).toHaveProperty('checked', false);
   });
 
   it('shows an error when the assignment fails', async () => {

@@ -38,9 +38,9 @@ describe('the « Toutes les boîtes » entry', () => {
 });
 
 describe('the setting', () => {
-  it('is a switch in the General tab that writes showAllInboxes', async () => {
+  it('is a switch in Courrier that writes showAllInboxes', async () => {
     const user = userEvent.setup();
-    await renderApp('/settings/general');
+    await renderApp('/settings/mail');
     const toggle = await screen.findByRole('switch', { name: /Afficher « Toutes les boîtes »/ });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await user.click(toggle);

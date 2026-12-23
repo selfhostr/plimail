@@ -303,7 +303,7 @@ const contacts = createRoute({
   },
 });
 
-/** Discussions, for a user in an organisation (the page sends anyone else to the mail). `?c=`: the open conversation. */
+/** Messagerie, for a user in an organisation (the page sends anyone else to the mail). `?c=`: the open conversation. */
 const chat = createRoute({
   getParentRoute: () => root,
   path: '/chat',

@@ -210,6 +210,7 @@ export const sec: Shape<typeof fr> = {
     title: 'API-Token',
     label: 'API-Token',
     off: 'Auf diesem Server nicht aktiviert',
+    manage: 'Verwaltung öffnen',
     allow: 'API-Token auf diesem Server erlauben',
     allowError: 'Speichern nicht möglich. Versuchen Sie es gleich noch einmal.',
     listLabel: 'API-Token',

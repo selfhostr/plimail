@@ -2,6 +2,10 @@
 // team chat, asked by an external person, answers what is theirs, or the answer it gives for an id that does not
 // exist; and no answer or event they get names a channel, a room, a bot or a person they do not share something
 // with, nor says that they are external. A new route fails here until it has its line.
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type ChatMember,
   chatBotRoutes,
@@ -13,9 +17,6 @@ import {
   chatVoiceRoutes,
   type WsServerEvent,
 } from '@plimail/contract';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { setDecorationsDir } from '../chat/decorationFiles.ts';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
@@ -35,7 +36,8 @@ let decorations: string;
 beforeAll(async () => {
   // The decorations are files of the server: two small ones for `or`.
   decorations = mkdtempSync(join(tmpdir(), 'plimail-deco-'));
-  for (const f of ['or.webp', 'or-small.webp']) writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
+  for (const f of ['or.webp', 'or-small.webp'])
+    writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
   setDecorationsDir(decorations);
   t = await createTestDb();
   lk = new FakeLiveKit();
@@ -374,7 +376,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // Theirs to see: the server went as far as reading the picture, which it refuses.
     'chat.previewImage': {
       mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+        {
+          path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`),
+          status: 502,
+        },
       ],
       hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
@@ -571,7 +576,9 @@ describe('the matrix of an external person', () => {
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
     expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.peer, c.x].sort());
     const all = await w.ok(c.boss, 'GET', '/api/chat/decorations/directory');
-    expect(all.entries.map((e: Row) => e.userId)).toEqual(expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]));
+    expect(all.entries.map((e: Row) => e.userId)).toEqual(
+      expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),
+    );
   });
 
   it('sees the link previews of what they share, and takes them off their own messages only', async () => {

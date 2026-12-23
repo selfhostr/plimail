@@ -7,8 +7,8 @@ import { type ChatDecorationId, chatDecorationsRoutes } from '@plimail/contract'
 import type { Context } from 'hono';
 import { availableIds, decorationsFeature, imageFile } from '../chat/decorationFiles.ts';
 import { directoryOf, wear } from '../chat/decorations.ts';
-import { tellProfile } from '../chat/profile.ts';
 import { placeOf } from '../chat/people.ts';
+import { tellProfile } from '../chat/profile.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 import { CHAT_NOT_FOUND } from './chat.ts';

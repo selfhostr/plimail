@@ -2,10 +2,10 @@
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
-import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
-import { tellProfile } from '../chat/profile.ts';
 import { linkPreviewsOn, setLinkPreviews } from '../chat/linkPreviewStore.ts';
+import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
 import { audiencesOf } from '../chat/people.ts';
+import { tellProfile } from '../chat/profile.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,

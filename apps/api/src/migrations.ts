@@ -1392,7 +1392,6 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS chat_link_previews_conversation_idx ON chat_link_previews (org_id, conversation_id)',
     ],
-    ],
   },
   {
     // specs/api/chat-decorations.md: the decoration a user wears around their avatar (one id; what exists is the
@@ -1415,6 +1414,7 @@ const APP_MIGRATIONS: Migration[] = [
         UNIQUE (org_id, address),
         FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE
       )`,
+    ],
   },
   {
     // specs/api/chat.md#external-people: people of an organisation who are not its members. `chat_org_people` holds
@@ -1554,7 +1554,7 @@ export async function applyMigrations(db: Database, options: ApplyMigrationsOpti
       if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
       options.log?.warn(
         { migration: err.migration, table, holders },
-        `${message} Trying again in ${delay / 1000} s.`,
+        `$messageTrying again in $delay / 1000s.`,
       );
       await sleep(delay);
     }
@@ -1570,7 +1570,7 @@ async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: n
     // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
     await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = $Math.max(1, Math.round(lockTimeoutMs))`).execute(trx);
     for (const m of migrations) {
       for (const statement of m.statements) {
         if (!(await statementNeeded(trx, statement))) continue;

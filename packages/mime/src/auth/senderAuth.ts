@@ -212,13 +212,28 @@ const FAILURES = new Set(['fail', 'softfail', 'hardfail', 'permerror', 'policy']
 /** Providers whose header carries no authserv-id, and which remove a header of that kind that came with the mail. */
 const STAMP_WITHOUT_ID = new Set(['outlook.com', 'office365.com', 'office.com', 'exchangelabs.com']);
 
-/** Two names of one server: the same host, or hosts of one registrable domain. */
+/**
+ * Names of one provider that sit under two registrable domains, each pair listed with its public source. Nothing is
+ * guessed: a pair is added only when a public page ties both domains to one operator.
+ * - infomaniak.ch and infomaniak.com: Infomaniak's own documentation (https://www.infomaniak.com/en/support/faq/2110/manage-mx-records,
+ *   published on infomaniak.com) names `mta-gw.infomaniak.ch` as the mail host of its customers' domains. Seen in
+ *   production on 2026-12-23: mail received "by mda-3-0422.mail.infomaniak.ch" stamped "mx.infomaniak.com".
+ */
+const SAME_OPERATOR: readonly (readonly string[])[] = [['infomaniak.ch', 'infomaniak.com']];
+
+const operatorOf = (host: string): string => {
+  const domain = registrableDomain(host);
+  if (domain === null) return '';
+  return SAME_OPERATOR.find((group) => group.includes(domain))?.[0] ?? domain;
+};
+
+/** Two names of one server: the same host, or hosts of one registrable domain (or of one listed operator). */
 export function sameServer(a: string, b: string): boolean {
   const x = a.toLowerCase().replace(/\.$/, '');
   const y = b.toLowerCase().replace(/\.$/, '');
   if (x === y) return true;
-  const rx = registrableDomain(x);
-  return rx !== null && rx === registrableDomain(y);
+  const ox = operatorOf(x);
+  return ox !== '' && ox === operatorOf(y);
 }
 
 /**

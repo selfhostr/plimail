@@ -13,6 +13,17 @@ export type SenderCounts = {
   receivedBy: Record<string, number>;
   /** The authserv-id of the first Authentication-Results header ('(none)' when the mail has none). */
   authservId: Record<string, number>;
+  /**
+   * Where the Authentication-Results headers sit, one count per header (a mail can have several): `top` with no
+   * Received line above it, `second` with one, `lower` with more; then whether its authserv-id names the server
+   * the account was judged against (`ours`, `other`, or `unknown` while that server is not known); `none` counts
+   * the mails that have no such header at all.
+   */
+  position: Record<string, number>;
+  /** The authserv-id of the headers that sit at `top`, with how many. */
+  authservAtTop: Record<string, number>;
+  /** The authserv-id of the headers that sit lower. */
+  authservLower: Record<string, number>;
   /** The server name the account was judged against when the last mail was judged. */
   trusted: string | null;
 };
@@ -39,6 +50,9 @@ type Tally = {
   reasons: Partial<Record<SenderReason, number>>;
   receivedBy: Map<string, number>;
   authservId: Map<string, number>;
+  position: Map<string, number>;
+  authservAtTop: Map<string, number>;
+  authservLower: Map<string, number>;
   trusted: string | null;
 };
 
@@ -49,7 +63,13 @@ class SenderStats {
     accountId: string,
     verified: boolean | null,
     reason: SenderReason,
-    seen?: { receivedBy: string | null; authservId: string | null; trusted: string | null },
+    seen?: {
+      receivedBy: string | null;
+      authservId: string | null;
+      trusted: string | null;
+      /** One per Authentication-Results header of the mail: where it sits and what it is called. */
+      headers?: { position: 'top' | 'second' | 'lower'; id: string | null; ours: boolean | null }[];
+    },
   ): void {
     const c = this.accounts.get(accountId) ?? {
       verified: 0,
@@ -58,6 +78,9 @@ class SenderStats {
       reasons: {},
       receivedBy: new Map<string, number>(),
       authservId: new Map<string, number>(),
+      position: new Map<string, number>(),
+      authservAtTop: new Map<string, number>(),
+      authservLower: new Map<string, number>(),
       trusted: null,
     };
     if (verified === true) c.verified++;
@@ -68,6 +91,11 @@ class SenderStats {
       bump(c.receivedBy, nameOf(seen.receivedBy, '(none)'));
       bump(c.authservId, nameOf(seen.authservId, '(none)'));
       c.trusted = nameOf(seen.trusted, '(none)');
+      if (seen.headers?.length === 0) bump(c.position, 'none');
+      for (const h of seen.headers ?? []) {
+        bump(c.position, `${h.position}:${h.ours === null ? 'unknown' : h.ours ? 'ours' : 'other'}`);
+        bump(h.position === 'top' ? c.authservAtTop : c.authservLower, nameOf(h.id, '(none)'));
+      }
     }
     this.accounts.set(accountId, c);
   }
@@ -80,6 +108,9 @@ class SenderStats {
       reasons: t.reasons,
       receivedBy: top(t.receivedBy),
       authservId: top(t.authservId),
+      position: Object.fromEntries(t.position),
+      authservAtTop: top(t.authservAtTop),
+      authservLower: top(t.authservLower),
       trusted: t.trusted,
     };
   }

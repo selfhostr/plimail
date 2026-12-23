@@ -37,4 +37,19 @@ describe('senderStats', () => {
     expect(JSON.stringify(c)).not.toContain('secret');
     expect(JSON.stringify(c)).not.toContain('dmarc');
   });
+
+  it('counts where the Authentication-Results headers sit, with the names that sit at the top (no address, no domain of a sender)', () => {
+    const h = (position: 'top' | 'second' | 'lower', id: string | null, ours: boolean | null) => ({ position, id, ours });
+    senderStats.record('a3', true, 'ok', { ...seen('mx.example.ch', 'mx.example.ch'), headers: [h('top', 'mx.example.ch', true)] });
+    senderStats.record('a3', false, 'other_server', {
+      ...seen('mx.example.ch', 'x.test'),
+      headers: [h('second', 'x.test', false), h('lower', 'anna@secret.test', false)],
+    });
+    senderStats.record('a3', false, 'no_header', { ...seen('mx.example.ch', null), headers: [] });
+    const c = senderStats.takeOne('a3');
+    expect(c?.position).toEqual({ 'top:ours': 1, 'second:other': 1, 'lower:other': 1, none: 1 });
+    expect(c?.authservAtTop).toEqual({ 'mx.example.ch': 1 });
+    expect(c?.authservLower).toEqual({ 'x.test': 1, '(other)': 1 });
+    expect(JSON.stringify(c)).not.toContain('secret');
+  });
 });

@@ -4,7 +4,7 @@
 // again, and a verdict never changes by itself.
 
 import type { Database } from '@plimail/core';
-import { addressHash, judgeSender, type SenderReason, sealMessageId } from '@plimail/mime';
+import { addressHash, judgeSender, sameServer, type SenderReason, sealMessageId } from '@plimail/mime';
 import { sql } from 'kysely';
 import { loadFolderRoles } from './folderList.ts';
 import type { MessageRow } from './rows.ts';
@@ -73,6 +73,11 @@ export async function judgeRows(
       receivedBy: evidence.stamp.receivedBy,
       authservId: evidence.stamp.entries[0]?.id ?? null,
       trusted,
+      headers: evidence.stamp.entries.map((e) => ({
+        position: e.above.length === 0 ? 'top' : e.above.length === 1 ? 'second' : 'lower',
+        id: e.id,
+        ours: trusted && e.id ? sameServer(e.id, trusted) : null,
+      })),
     });
   }
   return out;

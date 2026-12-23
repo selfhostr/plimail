@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressHash, judgeSender, sealDigest, stampOf } from './senderAuth.ts';
+import { addressHash, judgeSender, sameServer, sealDigest, stampOf } from './senderAuth.ts';
 
 const block = (...lines: string[]) => `${lines.join('\r\n')}\r\nSubject: x\r\n\r\nbody`;
 const judge = (b: string, from: string, trusted: string | null, junk = false) =>
@@ -70,13 +70,46 @@ describe('the headers the servers we know write', () => {
     });
   });
 
-  it('Infomaniak: one header with its host, version number allowed', () => {
+  // Names observed in production on 2026-12-23 (a diagnostic of the running instance, names only): the topmost Received
+  // of Infomaniak mail says "by mda-3-0422.mail.infomaniak.ch" and the first Authentication-Results is named
+  // "mx.infomaniak.com". The results inside the header are assumed. This older test is an assumed shape (invented).
+  it('Infomaniak: one header with its host, version number allowed (assumed shape)', () => {
     const b = block(
       'Authentication-Results: mail.infomaniak.com 1;',
       ' dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com',
       'Received: from relay.sender.com by smtp-1.infomaniak.com with ESMTPS id 5',
     );
     expect(judge(b, 'anna@sender.com', 'smtp-1.infomaniak.com').verified).toBe(true);
+  });
+});
+
+describe('Infomaniak, as seen in production on 2026-12-23 (names only)', () => {
+  const received = 'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mda-3-0422.mail.infomaniak.ch with ESMTPS id 4';
+  const ar = 'Authentication-Results: mx.infomaniak.com; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
+  const trusted = 'mda-3-0422.mail.infomaniak.ch';
+
+  it('the header named mx.infomaniak.com is the server\'s own, above the Received line', () => {
+    expect(judge(block(ar, received), 'anna@sender.com', trusted)).toMatchObject({ verified: true, reason: 'ok' });
+  });
+
+  it('attack: the listed alias is exact, a look-alike domain is not one', () => {
+    for (const id of ['mx.infomaniak.com.evil.test', 'mx.evil-infomaniak.com', 'mx.infomaniak.net', 'infomaniak.co.uk']) {
+      const forged = ar.replace('mx.infomaniak.com', id);
+      expect(judge(block(forged, received), 'anna@sender.com', trusted)).toMatchObject({
+        verified: false,
+        reason: 'other_server',
+      });
+    }
+  });
+
+  it('attack: a second header written by the sender under the real one makes both doubtful', () => {
+    const forged = 'Authentication-Results: mx.infomaniak.com; dmarc=pass header.from=bank.com';
+    expect(judge(block(ar, received, forged), 'ceo@bank.com', trusted).verified).toBe(false);
+  });
+
+  it('the server names alone do not make two hosts one: another provider\'s host is not Infomaniak', () => {
+    expect(sameServer('mda-3-0422.mail.infomaniak.ch', 'mx.infomaniak.com')).toBe(true);
+    expect(sameServer('mx.infomaniak.com', 'mx.google.com')).toBe(false);
   });
 });
 

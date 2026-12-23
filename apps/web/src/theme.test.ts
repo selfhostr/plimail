@@ -33,7 +33,8 @@ describe('the theme of the first paint', () => {
   it('follows the computer on a sign-in page, whatever was chosen', () => {
     localStorage.setItem('plimail-offline-user', 'u1');
     rememberTheme('light');
-    for (const path of ['/login', '/login/', '/register', '/forgot', '/reset']) expect(first(path)).toBe('system');
+    for (const path of ['/login', '/login/', '/register', '/forgot', '/reset'])
+      expect(first(path)).toBe('system');
     expect(first('/loginx')).toBe('light');
   });
 

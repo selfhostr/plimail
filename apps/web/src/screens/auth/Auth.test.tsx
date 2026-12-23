@@ -171,7 +171,9 @@ describe('sign-in page', () => {
       mock('auth.qrLoginCreate', () => ({ error: 'nope' }), 500),
     );
     await renderApp('/login');
-    expect(await screen.findByText('La connexion par mot de passe est désactivée sur ce serveur.')).toBeTruthy();
+    expect(
+      await screen.findByText('La connexion par mot de passe est désactivée sur ce serveur.'),
+    ).toBeTruthy();
     expect(screen.queryByLabelText('Mot de passe')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Mot de passe oublié ?' })).toBeNull();
     await user().click(screen.getByRole('button', { name: 'Connexion par téléphone' }));

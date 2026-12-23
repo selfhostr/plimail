@@ -32,13 +32,12 @@ export const WsCloseReason = {
 export const WsPing = z.object({ type: z.literal('ping') });
 
 /**
- * A chat push is held back while the user was active on a visible page this recently (specs/ws.md#activity,
- * specs/api/chat.md#push-notifications). A client keeps it fresh by sending `activity` at most every 30 s while
+ * How recent an activity on a visible page must be to count (specs/ws.md#activity,
+ * specs/api/chat.md#push-notifications): it holds back the browser pushes, and the phones too only for the
+ * conversation that page shows. A client keeps it fresh by sending `activity` at most every 30 s while
  * the user interacts with a visible page.
  */
 export const WS_ACTIVITY_WINDOW_MS = 120_000;
-/** The conversation a visible page shows holds back its pushes this long after the last activity. */
-export const WS_FOREGROUND_WINDOW_MS = 600_000;
 
 /**
  * What the user does with this socket's page or app (specs/ws.md#activity): sent when the page or app becomes

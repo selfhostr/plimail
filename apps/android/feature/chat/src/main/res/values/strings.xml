@@ -25,6 +25,7 @@
     <string name="chat_compose_hint">Écrire un message</string>
     <string name="chat_send">Envoyer</string>
     <string name="chat_too_long">Message trop long (4000 caractères au plus).</string>
+    <string name="chat_post_newest">Aller au dernier post</string>
     <string name="chat_loading_older">Chargement des messages précédents</string>
     <string name="chat_new_title">Nouveau message</string>
     <string name="chat_new_search">Rechercher une personne</string>

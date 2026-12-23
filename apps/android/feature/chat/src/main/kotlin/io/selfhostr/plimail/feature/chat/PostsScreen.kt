@@ -2,6 +2,11 @@ package io.selfhostr.plimail.feature.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -104,7 +109,12 @@ internal fun postBarTitle(state: ChatThreadUiState): String {
 
 private val dayDate = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 
-/** The posts of a posts channel: grouped by day of their last activity, newest first; a tap opens, a long press offers the delete tool. */
+/**
+ * The posts of a posts channel, like messages: the newest at the BOTTOM, next to the field, grouped by day of their last
+ * activity with the day above its posts. The list is drawn bottom-up (index 0 is the newest), so a new page of older
+ * posts, appended at the far end, shows at the top without moving what is in view. The position is saved with the
+ * screen: coming back from a post lands where the reader was, and a round arrow goes to the newest.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PostsList(state: ChatThreadUiState, actions: ChatThreadActions, onMenu: (String) -> Unit) {
@@ -113,27 +123,42 @@ internal fun PostsList(state: ChatThreadUiState, actions: ChatThreadActions, onM
     val groups = remember(state.postList) { groupPostsByDay(state.postList, zone) }
     val listState = rememberLazyListState()
     val total = state.postList.size + groups.size
-    // The bottom is in view: older posts.
+    // The top is in view: older posts.
     LaunchedEffect(listState, total) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (total > 0 && last >= total - 3) actions.loadOlder()
         }
     }
     val h24 = uses24Hour()
-    LazyColumn(Modifier.fillMaxSize().testTag("chatPosts"), state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
-        groups.forEach { (date, rows) ->
-            item(key = "day-$date") { DayHeader(date, today) }
-            items(rows, key = { it.id }) { row ->
-                PostRow(row, state, h24, zone, onOpen = { actions.openPost(row.id) }, onMenu = { onMenu(row.id) })
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val away by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("chatPosts"), state = listState, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp)) {
+            groups.forEach { (date, rows) ->
+                // Bottom-up: the posts of the day, the newest first, then the day's header above them.
+                items(rows, key = { it.id }) { row ->
+                    PostRow(row, state, h24, zone, onOpen = { actions.openPost(row.id) }, onMenu = { onMenu(row.id) })
+                }
+                item(key = "day-$date") { DayHeader(date, today) }
             }
-        }
-        if (state.loadingMorePosts) {
-            item(key = "older") {
-                val label = stringResource(R.string.chat_loading_older)
-                Box(Modifier.fillMaxWidth().padding(12.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
+            if (state.loadingMorePosts) {
+                item(key = "older") {
+                    val label = stringResource(R.string.chat_loading_older)
+                    Box(Modifier.fillMaxWidth().padding(12.dp).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
+                    }
                 }
             }
+        }
+        if (away) {
+            val label = stringResource(R.string.chat_post_newest)
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(16.dp).size(44.dp).background(PlimailTheme.colors.canvas, CircleShape)
+                    .border(1.dp, PlimailTheme.colors.line, CircleShape).clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = label) { scope.launch { listState.animateScrollToItem(0) } }
+                    .semantics { contentDescription = label }.testTag("postsNewest"),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Symbols.ArrowBack, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp).rotate(-90f)) }
         }
     }
 }

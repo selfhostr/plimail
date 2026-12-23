@@ -1119,4 +1119,37 @@ class CallManagerTest {
         runCurrent()
         assertFalse(r.manager.state.value.camera)
     }
+
+    @Test
+    fun `the camera can be turned off while reconnecting, and a republish that follows is closed again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.drop()
+        runCurrent()
+        assertEquals(CallPhase.Reconnecting, r.manager.state.value.phase)
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+        // The SDK republishes the camera it had before the off: it is closed again, never left filming under an "off".
+        r.engine.back()
+        r.engine.filming = true
+        r.engine.snapshotLocal()
+        runCurrent()
+        assertFalse(r.engine.filming)
+        assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `a failed noise change never touches the microphone being muted`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        r.engine.noiseFails = true
+        r.manager.setNoiseReduction(false)
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.sending)
+        assertEquals(listOf("mic:true", "mic:false"), r.engine.calls.filter { it.startsWith("mic:") })
+    }
 }

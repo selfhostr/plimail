@@ -194,9 +194,14 @@ internal class LiveKitRoomEngine(
     /** One camera change at a time: an off waits for the start in flight (the SDK's own lock does the same), never races it. */
     private val cameraLock = Mutex()
 
+    /** The last wish for the camera: closed (true) until a start is asked. A flip that ends late reads it. */
+    @Volatile
+    private var cameraClosed = true
+
     override suspend fun setCamera(on: Boolean): CameraResult = cameraLock.withLock {
         val r = room ?: return@withLock CameraResult.Failed
         val me = r.localParticipant
+        cameraClosed = !on
         if (!on) {
             closeCamera(me)
             publish()
@@ -257,8 +262,9 @@ internal class LiveKitRoomEngine(
                 waited += 100
             }
             // Turned off meanwhile: the switch must not leave a capture running.
+            // No publication at all is the gap of a republish after a reconnection: the capture is healthy then.
             val now = r.localParticipant.getTrackPublication(Track.Source.CAMERA)
-            if (now == null || now.muted || now.track !== track) runCatching { track.stopCapture() }
+            if (closed || cameraClosed || (now != null && (now.muted || now.track !== track))) runCatching { track.stopCapture() }
             publish()
             track.options.position == want
         } catch (e: CancellationException) {

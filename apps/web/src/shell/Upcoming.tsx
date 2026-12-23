@@ -137,13 +137,11 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
             {next.map((e) => (
               <li key={e.id} className={s.event}>
                 <span aria-hidden="true" className={s.dots}>
-                  {Object.entries(e.dots).slice(0, 4).map(([id, color]) => (
-                    <span
-                      key={id}
-                      className={s.dot}
-                      style={{ '--event-color': color } as CSSProperties}
-                    />
-                  ))}
+                  {Object.entries(e.dots)
+                    .slice(0, 4)
+                    .map(([id, color]) => (
+                      <span key={id} className={s.dot} style={{ '--event-color': color } as CSSProperties} />
+                    ))}
                 </span>
                 <span className={s.text}>
                   <span className={s.summary}>{e.summary}</span>

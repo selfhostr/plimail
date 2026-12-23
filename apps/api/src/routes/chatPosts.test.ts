@@ -599,7 +599,9 @@ describe('editing a post', () => {
     const w = await world();
     const a = await w.org('E2');
     const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'body' }))).message;
-    expect((await jsonOf(await edit(w, a.m1, a.team, p.id, { title: 'T2', text: 'body' }))).message).toMatchObject({
+    expect(
+      (await jsonOf(await edit(w, a.m1, a.team, p.id, { title: 'T2', text: 'body' }))).message,
+    ).toMatchObject({
       title: 'T2',
       text: 'body',
       editedAt: expect.any(String),

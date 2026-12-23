@@ -34,7 +34,10 @@ describe('the composer field grows', () => {
     await renderApp(`/chat?c=${GENERAL}`);
     const el = await field();
     await waitFor(() => expect(height(el)).toBe(LINE + 8));
-    await user.type(el, 'un{Shift>}{Enter}{/Shift}deux{Shift>}{Enter}{/Shift}trois{Shift>}{Enter}{/Shift}quatre');
+    await user.type(
+      el,
+      'un{Shift>}{Enter}{/Shift}deux{Shift>}{Enter}{/Shift}trois{Shift>}{Enter}{/Shift}quatre',
+    );
     expect(height(el)).toBe(4 * LINE + 8);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(el.value).toBe(''));

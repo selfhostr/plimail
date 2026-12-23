@@ -46,7 +46,6 @@ import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
-import { useAutoGrow } from './useAutoGrow.ts';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
@@ -57,6 +56,7 @@ import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
+import { useAutoGrow } from './useAutoGrow.ts';
 import { WebhookCard } from './WebhookCard.tsx';
 import { Webhooks } from './Webhooks.tsx';
 

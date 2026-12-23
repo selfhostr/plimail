@@ -79,7 +79,9 @@ describe('editing a post', () => {
     const p = await send(id, { title: '🚀 Lancement', text: 'x' });
     await open(user, id, /^🚀 Lancement/);
     await user.click(await pencil());
-    expect(((await screen.findByRole('textbox', { name: 'Titre' })) as HTMLInputElement).value).toBe('🚀 Lancement');
+    expect(((await screen.findByRole('textbox', { name: 'Titre' })) as HTMLInputElement).value).toBe(
+      '🚀 Lancement',
+    );
     const body = screen.getByRole('textbox', { name: 'Contenu' });
     await user.type(body, ' y');
     await user.keyboard('{Control>}{Enter}{/Control}');
@@ -102,7 +104,10 @@ describe('editing a post', () => {
     await user.type(body, ' complet');
     await user.keyboard('{Control>}{Enter}{/Control}');
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Contenu' })).toBeNull());
-    expect(await stored(id, p.message.id)).toMatchObject({ title: null, text: '🎉 Bonne nouvelle\n\nLe détail complet' });
+    expect(await stored(id, p.message.id)).toMatchObject({
+      title: null,
+      text: '🎉 Bonne nouvelle\n\nLe détail complet',
+    });
   });
 
   it('renaming a post taken from its first line makes the title real and leaves the content', async () => {
@@ -155,7 +160,9 @@ describe('editing a post', () => {
     const field = await screen.findByRole('textbox', { name: 'Modifier la réponse' });
     expect(screen.queryByRole('textbox', { name: 'Titre' })).toBeNull();
     await user.type(field, ' corrigée{Enter}');
-    expect(await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('ma réponse corrigée')).toBeTruthy();
+    expect(
+      await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('ma réponse corrigée'),
+    ).toBeTruthy();
     expect(screen.getByText('(modifié)')).toBeTruthy();
   });
 

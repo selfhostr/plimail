@@ -21,7 +21,8 @@ export function registerChatDecorationRoutes(api: Api): void {
   const off = () => ({ error: 'No decoration on this server', code: 'decorations_unavailable' });
   /** The 404 to answer, or null: the user is in an organisation and the server has decorations. */
   const gate = async (c: Ctx) => {
-    if (!(await orgOf(deps.db, c.get('userId')))) return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
+    if (!(await orgOf(deps.db, c.get('userId'))))
+      return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
     if (availableIds().size === 0) return c.json(off(), 404);
     return null;
   };

@@ -2,6 +2,7 @@
 // (the Discussions icon) and how many messages are unread (its badge). Kept apart from api.ts so the main
 // bundle does not carry the chat's queries and the contract's chat schemas.
 import { route } from '@plimail/client';
+import type { ChatDecorationId } from '@plimail/contract';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 
@@ -24,7 +25,7 @@ export function useChatUnread(): number {
 }
 
 /** The decorations the server has images for (chat.me): null when it has none, and nothing of them shows. */
-export function useDecorationsFeature(): { version: string; available: ReadonlySet<string> } | null {
+export function useDecorationsFeature(): { version: string; available: ReadonlySet<ChatDecorationId> } | null {
   const feature = useChatMe().data?.features.decorations;
   return feature ? { version: feature.version, available: new Set(feature.available) } : null;
 }

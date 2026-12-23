@@ -2135,3 +2135,58 @@ describe('0097_chat_admins_everywhere', () => {
     ).toEqual([0, 0]);
   });
 });
+
+describe('0101_notification_places', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('changes nobody: accounts notify everywhere or stay muted, no conversation is an exception', async () => {
+    t = await createTestDb();
+    const q = async (text: string, values: unknown[] = []) => (await t.client.query(text, values)).rows;
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values))[0]?.id as string;
+    // As before the migration.
+    await q('ALTER TABLE email_accounts DROP COLUMN notification_places');
+    await q('ALTER TABLE chat_conversation_settings DROP COLUMN everywhere');
+    const ann = await id("INSERT INTO users (username) VALUES ('ann') RETURNING id");
+    const account = (name: string, muted: boolean) =>
+      id(
+        `INSERT INTO email_accounts (user_id, name, email_address, notifications_muted)
+         VALUES ($1, $2, $2 || '@example.org', $3) RETURNING id`,
+        [ann, name, muted],
+      );
+    const loud = await account('loud', false);
+    await account('muted', true);
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('Example') RETURNING id");
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, ann]);
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    await q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+      org,
+      team,
+      ann,
+    ]);
+    await q(
+      "INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'phone')",
+      [team, ann],
+    );
+
+    await applyMigrations(t.db);
+    const accounts = () =>
+      q('SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name');
+    expect(await accounts()).toEqual([
+      { name: 'loud', muted: false, places: 'all' },
+      { name: 'muted', muted: true, places: 'all' },
+    ]);
+    expect(await q('SELECT notifications, everywhere FROM chat_conversation_settings')).toEqual([
+      { notifications: 'phone', everywhere: false },
+    ]);
+
+    // A choice made since is kept by the next start; « nowhere » is the mute, not a place.
+    await q("UPDATE email_accounts SET notification_places = 'computer' WHERE id = $1", [loud]);
+    await applyMigrations(t.db);
+    expect((await accounts())[0]).toMatchObject({ name: 'loud', places: 'computer' });
+    await expect(q("UPDATE email_accounts SET notification_places = 'none'")).rejects.toThrow();
+  });
+});

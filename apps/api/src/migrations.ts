@@ -1568,6 +1568,20 @@ const APP_MIGRATIONS: Migration[] = [
       'ALTER TABLE chat_message_edits ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(id) ON DELETE SET NULL',
     ],
   },
+  {
+    // specs/api/accounts.md#accountsupdate and specs/api/chat.md#mute-and-hide: where a mail account notifies while it
+    // is not muted, and the conversations that notify everywhere although the person's own default (the preference
+    // `chatNotifications`) is something else. Nobody's notifications change: every account notifies everywhere as
+    // before, a muted one stays muted for the computer and the phone alike (`notifications_muted` is kept and comes
+    // first), and no conversation is an exception to a default nobody has chosen yet. New columns with a constant
+    // default: no table is rewritten, and an older image ignores them.
+    name: '0101_notification_places',
+    statements: [
+      `ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS notification_places TEXT NOT NULL DEFAULT 'all'
+        CHECK (notification_places IN ('all', 'computer', 'phone'))`,
+      'ALTER TABLE chat_conversation_settings ADD COLUMN IF NOT EXISTS everywhere BOOLEAN NOT NULL DEFAULT FALSE',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

@@ -238,6 +238,7 @@ export interface EmailAccounts {
   include_in_unified_inbox: Generated<boolean>;
   last_sync: Timestamp | null;
   name: string;
+  notification_places: Generated<string>;
   notifications_muted: Generated<boolean>;
   oauth_access_token: string | null;
   oauth_client_id: string | null;

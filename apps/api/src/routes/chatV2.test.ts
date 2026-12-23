@@ -273,13 +273,8 @@ describe('chat v2: reactions', () => {
     ).toBe(404);
     // A member of the org who is not in the team.
     expect(
-      (
-        await w.call(
-          a.out,
-          'PUT',
-          `/api/chat/conversations/${a.team}/messages/${message.id}/reactions/${e}`,
-        )
-      ).status,
+      (await w.call(a.out, 'PUT', `/api/chat/conversations/${a.team}/messages/${message.id}/reactions/${e}`))
+        .status,
     ).toBe(404);
     expect(await q('SELECT 1 FROM chat_reactions WHERE message_id = $1', [message.id])).toEqual([]);
   });
@@ -353,9 +348,9 @@ describe('chat v2: search', () => {
     expect(
       (await w.ok(a.admin, 'GET', '/api/chat/search?q=deploy')).messages.map((m: Row) => m.text),
     ).toEqual(['Deploy finished', 'deploy 50% done']);
-    expect(
-      (await w.ok(a.out, 'GET', '/api/chat/search?q=deploy')).messages.map((m: Row) => m.text),
-    ).toEqual(['secret deploy key']);
+    expect((await w.ok(a.out, 'GET', '/api/chat/search?q=deploy')).messages.map((m: Row) => m.text)).toEqual([
+      'secret deploy key',
+    ]);
     expect((await w.call(a.m1, 'GET', '/api/chat/search?q=d')).status).toBe(400);
     expect((await w.call(await user('lone'), 'GET', '/api/chat/search?q=deploy')).status).toBe(404);
   });

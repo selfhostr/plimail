@@ -207,7 +207,7 @@ describe('chat posts', () => {
       // One delete event per member for the one message deleted (the reply of another is not touched).
       const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'delete');
       expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
-      expect(events.map(([, e]) => (e as { messageId?: string }).messageId)).toEqual([p.id, p.id]);
+      expect(events.map(([, e]) => (e as { messageId?: string }).messageId)).toEqual([p.id, p.id, p.id]);
     });
 
     it('the creator and an organisation admin delete any post, a webhook one and the replies with it', async () => {

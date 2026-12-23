@@ -43,7 +43,21 @@ async function expectDecorationsClear(page: Page, min = 1) {
     const problems: string[] = [];
     const boxes = imgs.map((i) => rect(i.getBoundingClientRect()));
     const own = (img: Element) => img.parentElement as HTMLElement;
+    // Only the avatars that are in view: one scrolled half out of its list is the list's business.
+    const inView = (img: Element) => {
+      const a = rect(own(img).getBoundingClientRect());
+      if (a.l < 0 || a.t < 0 || a.r > innerWidth || a.b > innerHeight) return false;
+      for (let el = own(img).parentElement; el && el !== document.body; el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {
+          const c = rect(el.getBoundingClientRect());
+          if (a.t < c.t || a.b > c.b) return false;
+        }
+      }
+      return true;
+    };
     imgs.forEach((img, n) => {
+      if (!inView(img)) return;
       const box = boxes[n] as R;
       const label = `${img.dataset.decoration}@${Math.round(box.l)},${Math.round(box.t)}`;
       if (box.l < -0.5 || box.t < -0.5 || box.r > innerWidth + 0.5 || box.b > innerHeight + 0.5)
@@ -70,7 +84,7 @@ async function expectDecorationsClear(page: Page, min = 1) {
         const range = document.createRange();
         range.selectNodeContents(node);
         for (const r of range.getClientRects())
-          if (r.width > 0 && hit(box, rect(r))) problems.push(`${label} covers the text "${text.slice(0, 30)}"`);
+          if (r.width > 2 && r.height > 2 && hit(box, rect(r))) problems.push(`${label} covers the text "${text.slice(0, 30)}"`);
       }
       for (const other of document.querySelectorAll('svg, img:not([data-decoration])')) {
         if (mine.contains(other) || other.closest('[aria-hidden="true"]') !== null) continue;

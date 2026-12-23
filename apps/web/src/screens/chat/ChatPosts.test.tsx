@@ -288,7 +288,7 @@ describe('posts channels', () => {
       await send(id, { text: '', attachmentIds: [pdf] });
       await renderApp(`/chat?c=${id}`);
       const list = await screen.findByRole('list', { name: 'Posts' });
-      const row = await within(list).findByRole('button', { name: /rapport\.pdf/ });
+      const row = await within(list).findByRole('button', { name: /^rapport\.pdf/ });
       expect(row.getAttribute('aria-label')).toContain('1 fichier');
       await user.click(row);
       expect(await screen.findByText('rapport.pdf')).toBeTruthy();

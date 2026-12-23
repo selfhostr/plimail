@@ -13,16 +13,16 @@ const rect = (left: number, top: number, width: number, height: number) => ({
 describe('dockBox', () => {
   it('docks against the right edge of the window when there is room', () => {
     const b = dockBox(rect(100, 80, 600, 700), 1440, 900);
-    expect(b).toMatchObject({ side: 'right', left: 700, top: 80, width: 360, height: 700, hidden: false });
+    expect(b).toMatchObject({ side: 'right', left: 700, top: 80, width: 380, height: 700, hidden: false });
   });
   it('goes on the left of a window at the right of the page', () => {
     const b = dockBox(rect(800, 100, 560, 700), 1440, 900);
-    expect(b).toMatchObject({ side: 'left', left: 440, width: 360 });
+    expect(b).toMatchObject({ side: 'left', left: 420, width: 380 });
     expect(b.left + b.width).toBe(800);
   });
   it('overlaps the right side of the window when neither side has room', () => {
     const b = dockBox(rect(200, 100, 700, 600), 1000, 900);
-    expect(b).toMatchObject({ side: 'over', left: 540, width: 360, top: 152, height: 548 });
+    expect(b).toMatchObject({ side: 'over', left: 520, width: 380, top: 152, height: 548 });
     expect(b.left + b.width).toBe(900);
   });
   it('never wider than a narrow window', () => {

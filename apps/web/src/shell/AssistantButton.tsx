@@ -2,8 +2,8 @@
 // one click away in Courrier, Agenda and Contacts alike. It opens beside what is in context (screens/ai/dock.ts,
 // toggleAssistant), also with Ctrl/⌘ J.
 import { Button } from 'react-aria-components';
+import { IconAssistant } from '../screens/ai/AssistantIcon.tsx';
 import { toggleAssistant, useAssistantDock } from '../screens/ai/dock.ts';
-import { IconSparkle } from '../screens/ai/icons.tsx';
 import { t } from '../strings.ts';
 import s from './AssistantButton.module.css';
 
@@ -15,10 +15,10 @@ export function AssistantButton() {
       aria-label={t.assistant}
       aria-expanded={open}
       aria-controls={open ? 'assistant-dock' : undefined}
-      aria-keyshortcuts="Control+J Meta+J"
+      data-assistant=""
       onPress={(e) => toggleAssistant(e.target instanceof HTMLElement ? e.target : null)}
     >
-      <IconSparkle />
+      <IconAssistant />
     </Button>
   );
 }

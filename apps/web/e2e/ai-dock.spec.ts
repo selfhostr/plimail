@@ -1,6 +1,6 @@
 // The Assistant column: the Assistant button of the left column opens a column at the right of the window, the
-// answers stream from the MSW fixture (mocks/aiChat.ts, no provider is called) about the message open, each
-// message keeps its own conversation, and an answer becomes a reply only on Répondre avec ce texte.
+// answers stream from the MSW fixture (mocks/aiChat.ts, no provider is called) about the message open, one
+// conversation goes on whatever is open, and an answer becomes a reply only on Répondre avec ce texte.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -56,8 +56,8 @@ test('the Assistant column talks about the open message, keeps its conversation,
   expect(Math.round(d.x + d.width)).toBe(view.width);
   expect(d.x).toBeGreaterThanOrEqual(r.x + r.width - 1);
   expect(d.height).toBeGreaterThan(view.height - 2);
-  // The reading pane keeps its width beside the column (400 px before the 48 px rail came in).
-  expect(r.width).toBeGreaterThan(400 - 48);
+  // The reading pane keeps its width beside the column (400 px before the 48 px rail came in and the column was 380).
+  expect(r.width).toBeGreaterThan(400 - 48 - 20);
 
   const field = dock.getByRole('textbox', { name: 'Votre demande à l’assistant' });
   await expect(field).toBeFocused();
@@ -107,7 +107,7 @@ test('Ctrl J opens the column on any screen and closes it again', async ({ page 
   await expect(dock).not.toContainText('Aucun mail ouvert');
   await expect(dock.getByRole('textbox', { name: 'Votre demande à l’assistant' })).toHaveAttribute(
     'placeholder',
-    'Écrire à l’assistant…',
+    'Demander à l’assistant',
   );
   await page.keyboard.press('Escape');
   await expect(dock).toHaveCount(0);

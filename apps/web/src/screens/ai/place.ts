@@ -2,7 +2,7 @@
 // the rule is tested without a browser: right of the window when there is room, else left of it, else over its
 // right side, inside it (a narrow page, or a window enlarged to the whole page).
 
-export const DOCK_WIDTH = 360;
+export const DOCK_WIDTH = 380;
 /** Over the window, the column leaves its header (title and buttons) uncovered. */
 const HEADER = 52;
 /** A folded window (its bar) is not something to dock against: the column waits, hidden, until it opens again. */

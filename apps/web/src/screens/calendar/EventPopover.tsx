@@ -8,7 +8,9 @@ import {
   useState,
 } from 'react';
 import { Dialog, Popover } from 'react-aria-components';
+import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { showDockEvent, usePublishDockEvent } from '../ai/dockEvent.ts';
 import { useActions } from './actions.ts';
 import { usePointMenu } from './ContextMenu.tsx';
 import { cardVars } from './color.ts';
@@ -98,7 +100,7 @@ export function EventPopover({
   onEdge,
   onReveal,
 }: Props) {
-  const { zone, move, moveDays, claimOpen, calendarOf } = useActions();
+  const { zone, move, moveDays, asked: wanted, claimOpen, calendarOf } = useActions();
   const o = segment.occurrence;
   const parts = partsOf(o);
   const merged = isMerged(o);
@@ -111,19 +113,28 @@ export function EventPopover({
   const button = useRef<HTMLButtonElement>(null);
   const menu = usePointMenu();
   const [asked, setAsked] = useState<string | null>(null);
+  // The assistant is given one real event, never the group: the one asked for, else the first.
+  const about = parts.find((part) => part.id === asked) ?? parts[0] ?? o;
+  const show = (event: Occurrence) => {
+    showDockEvent(event);
+    setOpen(true);
+  };
+  usePublishDockEvent(about, open);
   const dialog = useDialogFocus(open);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
-  // A search that led here asks for this occurrence's details: they come up, and the event is brought into view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with the id
+  // A search, or a link of the assistant, that led here asks for this occurrence's details: they come up, and the event is brought into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with what is asked
   useEffect(() => {
+    // One event's details at a time: these make way for the ones asked for.
+    if (wanted && !parts.some((part) => part.id === wanted)) setOpen(false);
     const found = parts.find((part) => claimOpen(part.id));
     if (!found) return;
     setAsked(found.id);
     onReveal?.();
     button.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-    setOpen(true);
-  }, [parts.map((part) => part.id).join()]);
+    show(found);
+  }, [parts.map((part) => part.id).join(), wanted]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const dayState = useRef<DayDrag | null>(null);
   const [dayPreview, setDayPreview] = useState<{
@@ -287,7 +298,7 @@ export function EventPopover({
         data-merged={merged || undefined}
         {...Object.fromEntries(Object.entries(flags ?? {}).map(([k, v]) => [`data-${k}`, v]))}
         onClick={() => {
-          if (!justDragged.current) setOpen(true);
+          if (!justDragged.current) show(about);
         }}
         onContextMenu={menu.onContextMenu}
         onPointerDown={onPointerDown}

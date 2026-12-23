@@ -787,6 +787,26 @@ const roomsOff = () => {
   }
 };
 
+/** A post a webhook made in a posts channel (no author), with an optional title and card. */
+export function addWebhookPost(
+  conversationId: string,
+  text: string,
+  extra: { title?: string; card?: ChatCard; parentId?: string } = {},
+): string {
+  const c = db().convs.find((x) => x.id === conversationId);
+  if (!c) throw new Error('unknown conversation');
+  const hook = db().hooks[0];
+  const m = post(c, null, text, [], { title: extra.title, parentId: extra.parentId });
+  Object.assign(m, { webhook: true, webhookId: hook?.id ?? null, card: extra.card ?? null });
+  return m.id;
+}
+
+/** Makes someone else the creator of a team (the caller is then a plain member unless an admin). */
+export function setConversationCreator(conversationId: string, userId: string | null) {
+  const c = db().convs.find((x) => x.id === conversationId);
+  if (c) c.createdBy = userId;
+}
+
 export function setMyChatRole(role: ChatRole) {
   db().roles.set(fx.me.id, role);
 }
@@ -957,13 +977,21 @@ export const chatHandlers = [
     const c = mine(params.id);
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
     if (!c || !m) return notFound();
-    if (m.webhook) return fail(403, 'Not deletable', { code: 'chat_message_webhook' });
-    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
-    if (!m.deletedAt) {
-      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [] });
-      m.deletedAt = new Date().toISOString();
-      db().reactions.delete(m.id);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(m) }));
+    // In a posts channel its creator and the admins delete any post or reply, replies of a post included.
+    const manager = !!c.posts && !c.bots && mayManage(c);
+    if (!manager) {
+      if (m.webhook) return fail(403, 'Not deletable', { code: 'chat_message_webhook' });
+      if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    }
+    const all = manager
+      ? [m, ...db().messages.filter((x) => x.conversationId === c.id && x.parentId === m.id)]
+      : [m];
+    for (const x of all) {
+      if (x.deletedAt) continue;
+      Object.assign(x, { text: '', card: null, mentions: [], attachments: [], gifs: [], title: undefined });
+      x.deletedAt = new Date().toISOString();
+      db().reactions.delete(x.id);
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x) }));
     }
     return { message: render(m) };
   }),
@@ -1021,6 +1049,7 @@ export const chatHandlers = [
           deleted: !!p.deletedAt,
         };
       })
+      .filter((p) => !p.deleted || p.replyCount > 0)
       .filter((p) => before === null || p.lastActivityAt < before)
       .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
     return { posts: rows.slice(0, limit), hasMore: rows.length > limit };

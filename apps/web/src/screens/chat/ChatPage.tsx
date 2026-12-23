@@ -307,13 +307,7 @@ function Conversation({
           </span>
         </header>
         {conversation.posts ? (
-          <PostsPanel
-            conversationId={id}
-            name={title}
-            members={members}
-            selfId={selfId}
-            onDelete={setDeleting}
-          />
+          <PostsPanel conversationId={id} name={title} members={members} selfId={selfId} manager={manager} />
         ) : (
           <>
             <div

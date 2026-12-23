@@ -2825,3 +2825,18 @@
   padding: 0;
   border: 0;
 }
+
+/* The delete tool beside a row of the list, outside the row's own button (keyboard and touch reach it). */
+.postItem {
+  position: relative;
+}
+
+.postItem .postRow {
+  padding-right: calc(var(--space-4) + 2.5rem);
+}
+
+.postRowTool {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+}

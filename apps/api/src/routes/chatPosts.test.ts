@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
+const GIF = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 3, 0, 0, 0, 0, 0x3b]);
 type Row = Record<string, unknown>;
 let t: TestDb;
 let n = 0;
@@ -80,7 +81,7 @@ async function world() {
   };
   const post = (who: string, conv: string, body: Row) =>
     call(who, 'POST', `/api/chat/conversations/${conv}/messages`, body);
-  return { deps, call, ok, org, post, sent };
+  return { deps, app, call, ok, org, post, sent };
 }
 
 describe('chat posts', () => {
@@ -132,10 +133,182 @@ describe('chat posts', () => {
     const r = (await jsonOf(await w.post(a.m2, a.team, { parentId: p.id, text: 'r' }))).message;
     await w.ok(a.m2, 'DELETE', `/api/chat/conversations/${a.team}/messages/${r.id}`);
     await w.ok(a.m1, 'DELETE', `/api/chat/conversations/${a.team}/messages/${p.id}`);
+    // A deleted post with no live reply leaves the list; it can still be opened, as deleted.
     const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
-    expect(list.posts[0]).toMatchObject({ title: null, deleted: true, replyCount: 0, excerpt: '' });
+    expect(list.posts).toEqual([]);
     const view = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts/${p.id}`);
     expect(view.post).toMatchObject({ title: null, deletedAt: expect.any(String) });
+  });
+
+  it('a deleted post with a live reply stays in the list as deleted', async () => {
+    const w = await world();
+    const a = await w.org('P2b');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'Kept', text: 'x' }))).message;
+    await w.post(a.m2, a.team, { parentId: p.id, text: 'still here' });
+    await w.ok(a.m1, 'DELETE', `/api/chat/conversations/${a.team}/messages/${p.id}`);
+    const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
+    expect(list.posts).toHaveLength(1);
+    expect(list.posts[0]).toMatchObject({ id: p.id, title: null, deleted: true, replyCount: 1 });
+  });
+
+  it('the list pages skip deleted posts without a reply', async () => {
+    const w = await world();
+    const a = await w.org('P2c');
+    const ids: string[] = [];
+    for (const t of ['A', 'B', 'C', 'D']) {
+      ids.push((await jsonOf(await w.post(a.m1, a.team, { title: t, text: t }))).message.id);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await w.ok(a.m1, 'DELETE', `/api/chat/conversations/${a.team}/messages/${ids[2]}`);
+    const base = `/api/chat/conversations/${a.team}/posts`;
+    const p1 = await w.ok(a.m1, 'GET', `${base}?limit=2`);
+    expect(p1.posts.map((p: Row) => p.title)).toEqual(['D', 'B']);
+    expect(p1.hasMore).toBe(true);
+    const p2 = await w.ok(
+      a.m1,
+      'GET',
+      `${base}?limit=2&before=${encodeURIComponent(p1.posts[1].lastActivityAt)}`,
+    );
+    expect(p2.posts.map((p: Row) => p.title)).toEqual(['A']);
+    expect(p2.hasMore).toBe(false);
+  });
+
+  describe('who deletes in a posts channel', () => {
+    const del = (w: Awaited<ReturnType<typeof world>>, who: string, conv: string, id: string) =>
+      w.call(who, 'DELETE', `/api/chat/conversations/${conv}/messages/${id}`);
+    const view = async (w: Awaited<ReturnType<typeof world>>, who: string, conv: string, id: string) =>
+      (await w.ok(who, 'GET', `/api/chat/conversations/${conv}/posts/${id}`)) as {
+        post: Row;
+        replies: Row[];
+      };
+
+    it('an author deletes their own post only; the replies of others stay', async () => {
+      const w = await world();
+      const a = await w.org('D1');
+      const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'Mine', text: 'x' }))).message;
+      const r = (await jsonOf(await w.post(a.m2, a.team, { parentId: p.id, text: 'theirs' }))).message;
+      // Another member may neither delete the post nor, as author of the reply, touch the post.
+      expect((await del(w, a.m2, a.team, p.id)).status).toBe(403);
+      expect((await del(w, a.m1, a.team, r.id)).status).toBe(403);
+      w.sent.length = 0;
+      expect((await del(w, a.m1, a.team, p.id)).status).toBe(200);
+      const v = await view(w, a.m1, a.team, p.id);
+      expect(v.post.deletedAt).toEqual(expect.any(String));
+      expect(v.replies[0]?.deletedAt).toBeNull();
+      // One delete event per member for the one message deleted (the reply of another is not touched).
+      const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'delete');
+      expect(events).toHaveLength(2);
+      expect(events.map(([, e]) => (e as { messageId?: string }).messageId)).toEqual([p.id, p.id]);
+    });
+
+    it('the creator and an organisation admin delete any post, a webhook one and the replies with it', async () => {
+      const w = await world();
+      const a = await w.org('D2');
+      // The team was made by the org admin; make a second channel made by a plain member (its creator).
+      const { team } = await w.ok(a.m1, 'POST', '/api/chat/teams', {
+        name: 'D2-m1',
+        memberIds: [a.m2, a.admin],
+        posts: true,
+      });
+      const conv = team.id as string;
+      const p = (await jsonOf(await w.post(a.m2, conv, { title: 'T', text: 'x' }))).message;
+      const r1 = (await jsonOf(await w.post(a.m2, conv, { parentId: p.id, text: 'r1' }))).message;
+      const r2 = (await jsonOf(await w.post(a.admin, conv, { parentId: p.id, text: 'r2' }))).message;
+      // A non-creator, non-admin member may not; the creator may delete someone else's post and its replies.
+      expect((await del(w, a.m2, conv, r2.id)).status).toBe(403);
+      w.sent.length = 0;
+      expect((await del(w, a.m1, conv, p.id)).status).toBe(200);
+      const v = await view(w, a.m1, conv, p.id);
+      expect([v.post, ...v.replies].every((m) => typeof m.deletedAt === 'string')).toBe(true);
+      expect(w.sent.filter(([u, e]) => u === a.m1 && e.type === 'chat' && e.kind === 'delete')).toHaveLength(
+        3,
+      );
+      expect(r1.id).not.toBe(r2.id);
+      const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${conv}/posts`);
+      expect(list.posts).toEqual([]);
+      // An admin (member of the channel) deletes a single reply of someone else; the rest stays.
+      const p2 = (await jsonOf(await w.post(a.m2, conv, { title: 'T2', text: 'x' }))).message;
+      const q1 = (await jsonOf(await w.post(a.m2, conv, { parentId: p2.id, text: 'q1' }))).message;
+      await w.post(a.m2, conv, { parentId: p2.id, text: 'q2' });
+      expect((await del(w, a.admin, conv, q1.id)).status).toBe(200);
+      const v2 = await view(w, a.m2, conv, p2.id);
+      expect(v2.post.deletedAt).toBeNull();
+      expect(v2.replies.map((m) => m.deletedAt === null)).toEqual([false, true]);
+    });
+
+    it('a manager deletes a post made by a webhook, with the files of a reply', async () => {
+      const w = await world();
+      const a = await w.org('D3');
+      const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
+      const hook = await w.app.request(url as string, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: 'Build failed',
+          title: 'ci',
+          status: 'bad',
+          fields: [{ label: 'Job', value: 'unit' }],
+        }),
+      });
+      expect(hook.status).toBeLessThan(300);
+      const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
+      const hookPost = list.posts[0] as Row;
+      expect(hookPost.excerpt).toBe('Build failed');
+      const up = await w.call(a.m1, 'POST', `/api/chat/conversations/${a.team}/attachments`, GIF, {
+        'x-filename': 'a.gif',
+        'content-type': 'image/gif',
+      });
+      const { attachment } = await jsonOf(up);
+      const reply = (
+        await jsonOf(
+          await w.post(a.m1, a.team, {
+            parentId: hookPost.id,
+            text: 'looking',
+            attachmentIds: [attachment.id],
+          }),
+        )
+      ).message;
+      // The team's members may not delete a webhook's post; the team's creator (the admin, not a member here)
+      // may only once a member of the conversation, so the member who made the webhook is refused too.
+      expect((await del(w, a.m1, a.team, hookPost.id as string)).status).toBe(403);
+      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, a.admin] });
+      expect((await del(w, a.admin, a.team, hookPost.id as string)).status).toBe(200);
+      const v = await view(w, a.m1, a.team, hookPost.id as string);
+      expect([v.post, ...v.replies].every((m) => typeof m.deletedAt === 'string')).toBe(true);
+      expect(await q('SELECT 1 FROM chat_attachments WHERE message_id = $1', [reply.id])).toEqual([]);
+      expect(v.post).toMatchObject({ card: null, text: '', webhook: true });
+      expect((await w.call(a.m1, 'GET', attachment.url)).status).toBe(404);
+      expect((await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`)).posts).toEqual([]);
+    });
+
+    it('other members, non-members and other organisations get nothing deleted', async () => {
+      const w = await world();
+      const a = await w.org('D4');
+      const b = await w.org('D5');
+      const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'Mine', text: 'x' }))).message;
+      expect((await del(w, a.m2, a.team, p.id)).status).toBe(403);
+      expect((await del(w, b.admin, a.team, p.id)).status).toBe(404);
+      expect((await del(w, b.m1, a.team, p.id)).status).toBe(404);
+      // An organisation admin who is not a member of the channel is refused as today.
+      expect((await del(w, a.admin, a.team, p.id)).status).toBe(404);
+      expect((await del(w, a.m1, a.team, p.id)).status).toBe(200);
+    });
+
+    it('ordinary channels and direct messages keep the rule: the author only, even for an admin', async () => {
+      const w = await world();
+      const a = await w.org('D6', false);
+      const { team: own } = await w.ok(a.admin, 'POST', '/api/chat/teams', {
+        name: 'D6-plain',
+        memberIds: [a.m1, a.admin],
+      });
+      const m = (await jsonOf(await w.post(a.m1, own.id, { text: 'hi' }))).message;
+      expect((await del(w, a.admin, own.id, m.id)).status).toBe(403);
+      expect((await del(w, a.m1, own.id, m.id)).status).toBe(200);
+      const { conversation } = await w.ok(a.m1, 'POST', '/api/chat/directs', { userId: a.m2 });
+      const d = (await jsonOf(await w.post(a.m1, conversation.id, { text: 'psst' }))).message;
+      expect((await del(w, a.m2, conversation.id, d.id)).status).toBe(403);
+      expect((await del(w, a.m1, conversation.id, d.id)).status).toBe(200);
+    });
   });
 
   it('refuses titles and replies in a plain channel, and bad replies in a posts channel', async () => {

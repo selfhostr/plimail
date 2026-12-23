@@ -403,15 +403,19 @@ export function registerChatRoutes(api: Api): void {
     if (!found) return notFound(c);
     const { orgId } = found.seat;
     const userId = c.get('userId');
-    let result: { changed: boolean } | null;
+    let result: { changed: boolean; deletedIds: string[] } | null;
+    // In a posts channel (never the bot channel) its creator and the organisation admins delete any post or reply.
+    const { conversation } = found;
+    const team = conversation.posts && !conversation.bots ? await teamOf(db, orgId, params.id) : null;
+    const manager = team !== null && mayManage(c, found.seat.role, team);
     try {
-      result = await deleteMessage(db, orgId, params.id, params.messageId, userId);
+      result = await deleteMessage(db, orgId, params.id, params.messageId, userId, manager);
     } catch (err) {
       if (err instanceof MessageChangeError) return changeRefused(c, err);
       throw err;
     }
     if (!result) return notFound(c);
-    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'delete');
+    for (const id of result.deletedIds) await tellChange(orgId, params.id, id, 'delete');
     const message = await messageOf(db, orgId, params.id, params.messageId, userId);
     return message ? c.json({ message }, 200) : notFound(c);
   });

@@ -406,6 +406,9 @@ export function useDeleteMessage(conversationId: string) {
       );
       void qc.invalidateQueries({ queryKey: conversationsKey });
       void qc.invalidateQueries({ queryKey: meKey });
+      // In a posts channel a manager's delete takes the replies of a post too: the list and the open post read again.
+      void qc.invalidateQueries({ queryKey: postsKey(conversationId) });
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
     },
   });
 }

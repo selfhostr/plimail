@@ -834,7 +834,8 @@ export async function listPosts(
       WHERE p.org_id = ${orgId}::uuid AND p.conversation_id = ${conversationId}::uuid
         AND pm.parent_id IS NULL
     ) t
-    WHERE ${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz
+    WHERE (NOT t.deleted OR t.replies > 0)
+      AND (${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz)
     ORDER BY t.last_activity DESC, t.id DESC LIMIT ${limit + 1}`.execute(db);
   return {
     posts: rows.slice(0, limit).map((r) => ({
@@ -966,9 +967,38 @@ export async function editMessage(
   });
 }
 
+/** Soft-deletes one message of the conversation (text, title, files, reactions gone); false when already deleted. */
+async function softDelete(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<boolean> {
+  const { rows } = await sql`SELECT 1 FROM chat_message_edits
+    WHERE message_id = ${messageId}::uuid AND deleted_at IS NOT NULL`.execute(trx);
+  if (rows.length) return false;
+  await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`UPDATE chat_post_meta SET title = NULL WHERE message_id = ${messageId}::uuid`.execute(trx);
+  await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)
+    VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
+    ON CONFLICT (message_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`.execute(trx);
+  return true;
+}
+
 /**
- * Deletes the caller's own message softly: text and mentions emptied, files and reactions removed, the date in
- * chat_message_edits. `changed` false when it was already deleted; null when not of the conversation.
+ * Deletes a message softly: text and mentions emptied, files and reactions removed, the date in
+ * chat_message_edits. Without `manager` only the caller's own message (never a webhook's). With `manager` (a
+ * posts channel's creator or an organisation admin, decided by the route) any message of the conversation, and
+ * deleting a post deletes its replies too. `deletedIds` lists the messages really deleted now (empty when it
+ * was already deleted); null when not of the conversation. Throws MessageChangeError.
  */
 export async function deleteMessage(
   db: Database,
@@ -976,25 +1006,32 @@ export async function deleteMessage(
   conversationId: string,
   messageId: string,
   userId: string,
-): Promise<{ changed: boolean } | null> {
+  manager = false,
+): Promise<{ changed: boolean; deletedIds: string[] } | null> {
   return db.transaction().execute(async (trx) => {
-    const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
-    if (!own) return null;
-    if (own.deleted) return { changed: false };
-    await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`UPDATE chat_post_meta SET title = NULL WHERE message_id = ${messageId}::uuid`.execute(trx);
-    await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)
-      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
-      ON CONFLICT (message_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`.execute(trx);
-    return { changed: true };
+    let target: Owned | null;
+    if (manager) {
+      const { rows } = await sql<Owned>`SELECT x.id, x.author_id, false AS is_webhook, x.body,
+          false AS deleted, 0 AS files
+        FROM chat_messages x
+        WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+        FOR UPDATE OF x`.execute(trx);
+      target = rows[0] ?? null;
+    } else {
+      target = await ownMessage(trx, orgId, conversationId, messageId, userId);
+    }
+    if (!target) return null;
+    const ids = [messageId];
+    if (manager) {
+      const { rows } = await sql<{ id: string }>`SELECT x.id FROM chat_messages x
+        JOIN chat_post_meta pm ON pm.message_id = x.id
+        WHERE pm.parent_id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid
+        ORDER BY x.seq FOR UPDATE OF x`.execute(trx);
+      ids.push(...rows.map((r) => r.id));
+    }
+    const deletedIds: string[] = [];
+    for (const id of ids) if (await softDelete(trx, orgId, conversationId, id)) deletedIds.push(id);
+    return { changed: deletedIds.length > 0, deletedIds };
   });
 }
 

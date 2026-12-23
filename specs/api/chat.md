@@ -206,7 +206,8 @@ channel: its main view is a list of posts. A post is a message with an optional 
 Markdown too. Both travel in the ordinary `chat` events and in [chat.messages](#chatmessages), so a client that knows
 nothing of posts shows them as plain messages (the title is not in `text`; the last-message excerpt of the conversation
 uses the title). A post sent without a title (an old client, a webhook) is listed by the start of its text. A deleted
-post (chat.deleteMessage) loses its title and stays in the list as deleted.
+post (chat.deleteMessage) loses its title; it stays in the list as deleted only while it has a reply that is not
+deleted, else it leaves the list (it can still be opened by its id, shown as deleted).
 
 ### chat.send in a posts channel
 
@@ -220,7 +221,10 @@ that is not a posts channel both are `400 { "code": "chat_not_posts" }` and noth
 (`400 chat_not_posts` otherwise), the newest activity first (the newest reply, else the post). `before` is the
 `lastActivityAt` of the last post of the previous page. 200 `{ "posts": ChatPostSummary[], "hasMore": boolean }`,
 a summary being `{ id, title | null, authorId, authorName, createdAt, lastActivityAt, replyCount (replies not
-deleted), excerpt, deleted }`.
+deleted), excerpt, deleted }`. A deleted post with no live reply is not listed (and does not count for `before` and
+`hasMore`); one with live replies is, with `deleted: true`. A client offers the delete tool on a row to the post's
+author (`authorId` is the caller) and to a manager (the team's `createdBy` or an organisation admin, as for
+[chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`).
 
 ## chat.post
 
@@ -243,7 +247,13 @@ member of, is `404 chat_not_found`. Allowed in a direct message whose other memb
 ## chat.deleteMessage
 
 `DELETE /api/chat/conversations/:id/messages/:messageId`. Same rules of who as [chat.editMessage](#chateditmessage)
-(author only, never a webhook's message). Soft delete: the message keeps its place and becomes a deleted message
+(author only, never a webhook's message), except in a posts channel (never the bot channel): there the team's creator
+and the organisation admins, when they are members of the conversation, may delete any post or reply, a webhook's or
+a bot's included. A manager deleting a post deletes its replies in the same transaction (files and reactions gone like
+for any deleted message), with one `delete` event per message really deleted; deleting a reply deletes only it. An
+author who is not a manager deletes their own post or reply only: the replies of others stay. A member who is neither
+is `403 chat_not_author` (`chat_message_webhook` for a webhook's post). Ordinary channels and direct messages keep
+the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
 ([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
 404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
 (the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).

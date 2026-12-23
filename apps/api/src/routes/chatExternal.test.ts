@@ -275,7 +275,7 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.openDirect': {
       mine: [
         { path: '/api/chat/directs', body: { userId: c.peer }, status: 200 },
-        { path: '/api/chat/directs', body: { userId: c.guest }, status: 201 },
+        { path: '/api/chat/directs', body: { userId: c.guest }, status: 200 },
       ],
       hidden: {
         ids: [c.boss, c.stranger, c.other],
@@ -363,7 +363,7 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // No GIF key here: the answer everybody gets.
     'chat.gifSearch': { mine: [{ path: '/api/chat/gifs?q=cat', status: 404 }] },
     'chat.gifMedia': {
-      mine: [{ path: '/api/chat/gifs/media?url=https%3A%2F%2Fexample.test%2Fa.gif', status: 0 }],
+      mine: [{ path: '/api/chat/gifs/media?u=https%3A%2F%2Fexample.test%2Fa.gif', status: 0 }],
     },
     'chat.webhooks': {
       mine: [{ path: conv(c.shared, '/webhooks'), status: 200 }],
@@ -394,7 +394,7 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.presence': { mine: [{ path: '/api/chat/presence', status: 200 }] },
     'chat.presenceSettings': { mine: [{ path: '/api/chat/presence/settings', status: 200 }] },
     'chat.updatePresenceSettings': {
-      mine: [{ path: '/api/chat/presence/settings', body: { mode: 'auto' }, status: 200 }],
+      mine: [{ path: '/api/chat/presence/settings', body: { calendarDnd: true }, status: 200 }],
     },
     'chat.profiles': { mine: [{ path: '/api/chat/profiles', status: 200 }] },
     'chat.uploadPhoto': {
@@ -475,7 +475,7 @@ describe('the matrix of an external person', () => {
     const w = await world();
     const c = await crowded(w);
     const me = await w.ok(c.x, 'GET', '/api/chat/me');
-    expect(me.org.role).toBe('member');
+    expect(me.role).toBe('member');
     expect(me.features).toMatchObject({ rooms: false, createChannels: false });
     expect((await w.ok(c.peer, 'GET', '/api/chat/me')).features).toMatchObject({
       rooms: true,
@@ -668,7 +668,7 @@ describe('from member to external and back', () => {
       expect(res.status, path).toBe(404);
     }
     expect(await q('SELECT 1 FROM chat_webhooks WHERE created_by = $1', [c.stranger])).toEqual([]);
-    expect((await w.ok(c.stranger, 'GET', '/api/chat/me')).org.role).toBe('member');
+    expect((await w.ok(c.stranger, 'GET', '/api/chat/me')).role).toBe('member');
     const { members } = await w.ok(w.root, 'GET', `/api/admin/chat/orgs/${w.org}/members`);
     expect(members.find((m: Row) => m.userId === c.stranger).role).toBe('external');
 

@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { AvatarColor, CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
+import {
+  AvatarColor,
+  CodedErrorBody,
+  ErrorBody,
+  NotificationPlaces,
+  OkBody,
+  queryInt,
+  SmtpDisabledBody,
+} from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -205,6 +213,8 @@ export const Preferences = z.object({
   tasksEnabled: z.boolean().optional(),
   /** The unread count on the icon of the installed web app (taskbar, dock). Absent: on. */
   showAppBadge: z.boolean().optional(),
+  /** The unread count in the title of the browser's tab. Absent: on. */
+  showFaviconBadge: z.boolean().optional(),
   /** New key: the sounds of the app (a new mail, a sent message) are on. Absent: on. */
   soundsEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
@@ -216,6 +226,11 @@ export const Preferences = z.object({
    * quiet hours and from a folder that is not notified. Absent: none.
    */
   notifyVips: z.array(z.string()).max(500).optional(),
+  /**
+   * New key: where the chat conversations notify that have no choice of their own (specs/api/chat.md#mute-and-hide).
+   * Absent: `all`.
+   */
+  chatNotifications: NotificationPlaces.optional(),
   /** New key: threads whose new mail never notifies, not even from an important sender. At most 1000. Absent: none. */
   mutedThreads: z.array(MutedThread).max(1000).optional(),
   /** New key: when push stays silent (the unread counts and the open app still update). Absent: never. */

@@ -216,23 +216,20 @@ describe('settings notifications, sound', () => {
 });
 
 describe('settings notifications, per account', () => {
-  it('mutes one account and keeps it muted after a reload', async () => {
+  it('silences one account on the computer, then on the phone too: that is the mute, kept after a reload', async () => {
     fakeEnv({ supported: false });
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    const toggle = await screen.findByRole('switch', { name: 'Notifications de Perso' });
-    expect(toggle).toHaveProperty('checked', true);
-    await user.click(toggle);
-    await waitFor(() => expect(notificationsMock.muted.size).toBe(1));
-    expect([...notificationsMock.muted.values()]).toEqual([true]);
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Notifications de Perso' })).toHaveProperty('checked', false),
-    );
-    const list = screen.getByRole('list', { name: 'Comptes qui notifient' });
-    expect(within(list).getByRole('switch', { name: 'Notifications de Gmail' })).toHaveProperty(
-      'checked',
-      true,
-    );
+    const on = (name: string) => (screen.getByRole('switch', { name }) as HTMLInputElement).checked;
+    const [computer, phone] = ['Notifications de Perso : Ordinateur', 'Notifications de Perso : Téléphone'];
+    await user.click(await screen.findByRole('switch', { name: computer }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['phone']));
+    await user.click(screen.getByRole('switch', { name: phone }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['none']));
+    await waitFor(() => expect([on(computer), on(phone)]).toEqual([false, false]));
+    expect(on('Notifications de Gmail : Ordinateur')).toBe(true);
+    await user.click(screen.getByRole('switch', { name: phone }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['phone']));
   });
 });
 
@@ -267,9 +264,9 @@ describe('settings notifications, rules', () => {
   });
 
   it('hides the folders of a muted account', async () => {
-    notificationsMock.muted.set(fx.accounts[0]?.id as string, true);
+    notificationsMock.places.set(fx.accounts[0]?.id as string, 'none');
     await renderApp('/settings/notifications');
-    await screen.findByRole('switch', { name: 'Notifications de Perso' });
+    await screen.findByRole('switch', { name: 'Notifications de Perso : Ordinateur' });
     expect(screen.queryByRole('button', { name: /Dossiers qui notifient pour Perso/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Dossiers qui notifient pour Gmail/ })).toBeTruthy();
   });

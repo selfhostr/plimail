@@ -129,12 +129,6 @@
   font-size: var(--fs-sm);
 }
 
-.noMatch {
-  margin: var(--space-4) 12px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-}
-
 .who {
   display: flex;
   align-items: center;
@@ -323,6 +317,17 @@
 
   .nav a {
     flex: none;
+  }
+
+  /* What a search finds is a list, not a strip. */
+  .nav.searching,
+  .searching .navGroup {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nav.searching {
+    max-height: 50dvh;
   }
 
   .navHeading,

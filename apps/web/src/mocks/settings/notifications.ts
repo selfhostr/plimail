@@ -1,4 +1,5 @@
 import { route } from '@plimail/client';
+import type { NotificationPlaces } from '@plimail/contract';
 import type { RequestHandler } from 'msw';
 import * as fx from '../fixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from '../notifyRules.ts';
@@ -8,27 +9,33 @@ type Sub = { endpoint: string; keys: { p256dh: string; auth: string } };
 
 /** What the mock server holds and received, for tests to look at. */
 export const notificationsMock = {
-  muted: new Map<string, boolean>(),
+  places: new Map<string, NotificationPlaces>(),
   /** The server answers 503 to the VAPID key when push is not configured. */
   vapidMissing: false,
   subscribes: [] as Sub[],
   unsubscribes: [] as { endpoint: string }[],
 };
 
+const placesOf = (id: string) => {
+  const notifications = notificationsMock.places.get(id) ?? 'all';
+  return { notifications, notifications_muted: notifications === 'none' };
+};
+
 export const notificationsHandlers: RequestHandler[] = [
   ...notifyRulesHandlers,
   mockRoute(route('accounts.list'), () =>
-    withNotificationFolders(
-      fx.accounts.map((a) => ({ ...a, notifications_muted: notificationsMock.muted.get(a.id) ?? false })),
-    ),
+    withNotificationFolders(fx.accounts.map((a) => ({ ...a, ...placesOf(a.id) }))),
   ),
   mockRoute(route('accounts.update'), async ({ params, request }) => {
     const id = String(params.id);
     const account = fx.accounts.find((a) => a.id === id);
     if (!account) return fail(404, 'Account not found');
-    const patch = await body<{ notifications_muted?: boolean }>(request);
-    if (patch.notifications_muted !== undefined) notificationsMock.muted.set(id, patch.notifications_muted);
-    return { ...account, notifications_muted: notificationsMock.muted.get(id) ?? false };
+    const patch = await body<{ notifications_muted?: boolean; notifications?: NotificationPlaces }>(request);
+    const next =
+      patch.notifications ??
+      (patch.notifications_muted === undefined ? undefined : patch.notifications_muted ? 'none' : 'all');
+    if (next) notificationsMock.places.set(id, next);
+    return { ...account, ...placesOf(id) };
   }),
   mockRoute(route('auth.pushVapidKey'), () =>
     notificationsMock.vapidMissing
@@ -47,7 +54,7 @@ export const notificationsHandlers: RequestHandler[] = [
 
 /** Puts the mock state back as it was (between tests). */
 export function resetNotificationsMocks() {
-  notificationsMock.muted.clear();
+  notificationsMock.places.clear();
   notificationsMock.vapidMissing = false;
   notificationsMock.subscribes.length = 0;
   notificationsMock.unsubscribes.length = 0;

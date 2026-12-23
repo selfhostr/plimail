@@ -44913,6 +44913,9 @@
           "notifications_muted": {
             "type": "boolean"
           },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
           "notificationFolders": {
             "default": [
               "INBOX"
@@ -45360,6 +45363,9 @@
           },
           "notifications_muted": {
             "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
           },
           "notificationFolders": {
             "default": [
@@ -57015,6 +57021,9 @@
           "showAppBadge": {
             "type": "boolean"
           },
+          "showFaviconBadge": {
+            "type": "boolean"
+          },
           "soundsEnabled": {
             "type": "boolean"
           },
@@ -57068,6 +57077,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "chatNotifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
           },
           "mutedThreads": {
             "maxItems": 1000,
@@ -61843,6 +61855,9 @@
           "notifications_muted": {
             "type": "boolean"
           },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
           "notificationFolders": {
             "type": "array",
             "items": {
@@ -63888,6 +63903,9 @@
           },
           "notifications_muted": {
             "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
           },
           "auth_user": {
             "type": [

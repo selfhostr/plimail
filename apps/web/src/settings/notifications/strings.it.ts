@@ -32,11 +32,20 @@ export const n: Shape<typeof fr> = {
   deniedHelp:
     "Questo browser blocca le notifiche di Plimail, quindi non arriverà nulla finché restano bloccate. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
   unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',
-  accountsTitle: 'Per account',
-  accountsLabel: 'Account che notificano',
+  table: {
+    title: 'Per origine',
+    source: 'Origine',
+    computer: 'Computer',
+    phone: 'Telefono',
+    mail: 'Posta',
+    chat: 'Chat',
+    calendar: 'Promemoria del calendario',
+    usual: 'Predefinito',
+    all: (count: number) => `Tutte le conversazioni (${count})`,
+    cell: (name: string, place: string) => `Notifiche di ${name}: ${place}`,
+    reminders: (account: string) => `Promemoria di ${account}`,
+  },
   accountsEmpty: 'Ancora nessun account di posta.',
-  muted: (name: string) => `Notifiche da ${name}`,
-  mutedHint: 'Questa impostazione vale per tutti i tuoi dispositivi.',
   // Folders of each account
   foldersToggle: (name: string) => `Cartelle che notificano per ${name}`,
   foldersSummary: (labels: string[]) =>

@@ -24,8 +24,14 @@ const prefsOf = (queryClient: QueryClient) => queryClient.getQueryData<Prefs>(PR
 export const soundsOn = (p: Prefs | undefined) => p?.soundsEnabled !== false;
 
 /** A `new_messages` event with something worth an alert (the server already left out what a rule muted). */
-export function soundForEvent(queryClient: QueryClient, event: { type: string; alertCount?: number }): void {
+export function soundForEvent(
+  queryClient: QueryClient,
+  event: { type: string; alertCount?: number; accountId?: string | null },
+): void {
   if (event.type !== 'new_messages') return;
+  // An account that notifies the phone alone is silent here (Réglages › Notifications).
+  const accounts = queryClient.getQueryData<{ id: string; notifications?: string }[]>(['accounts.list']);
+  if (accounts?.find((a) => a.id === event.accountId)?.notifications === 'phone') return;
   const p = prefsOf(queryClient);
   if (
     !allowNewMail(clock, { now: Date.now(), alertCount: event.alertCount, enabled: soundsOn(p), interacted })

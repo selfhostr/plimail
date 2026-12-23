@@ -84,7 +84,8 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   the post-quantum layer): `preview` gives way first, then `subject`, then `from`. The snippet is read once per push; a failed read sends the push
   without it. What the phone then shows of them is its own setting (the iOS app: full, sender only, none).
 - Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
-  disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
+  disabled account, only to the browsers or only to the apps when the account notifies there alone (`notifications` of
+  [accounts.update](accounts.md#accountsupdate)), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
   INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
   10-minute dedup of message ids (a message counts as pushed only once a browser or an app got it, so a
   push that reached no device is tried again on the next listing) and the same per-user budget (10 pushes a minute). The user's

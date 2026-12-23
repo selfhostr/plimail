@@ -1,9 +1,6 @@
-// Réglages > Notifications: which folders of each account notify, the senders that always do, the threads
-// that never do, and the quiet hours. Every rule is kept by the server, which applies it before a push.
+// Réglages > Notifications: the senders that always notify, the threads that never do, and the quiet hours (the
+// accounts and their folders are in the table, SourcesTable.tsx). Every rule is kept by the server, which applies it before a push.
 import { type FormEvent, useState } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
-import { type Account, useAccounts, useFolders } from '../../app/api.ts';
-import { folderLabel, folderTree } from '../../shell/folders.ts';
 import { Select, Toggle } from '../Controls.tsx';
 import {
   Check,
@@ -26,102 +23,11 @@ import {
   defaultQuietHours,
   inQuietHours,
   normalizeAddress,
-  notifiedFolders,
   removeVip,
-  toggleFolder,
   unmuteThread,
 } from './rules.ts';
 import { n } from './strings.ts';
-import { usePatchRules, useRules, useSetFolders } from './useRules.ts';
-
-/** Per account: notifications on or off (`notifications_muted`), and the folders that notify. */
-export function AccountRules({
-  onMute,
-  muteError,
-}: {
-  onMute: (id: string, muted: boolean) => void;
-  muteError: boolean;
-}) {
-  const accounts = useAccounts();
-  const setFolders = useSetFolders();
-  return (
-    <Group title={n.accountsTitle} wide>
-      {accounts.isPending && <Loading />}
-      {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
-      {accounts.data && accounts.data.length === 0 && <Empty>{n.accountsEmpty}</Empty>}
-      {accounts.data && accounts.data.length > 0 && (
-        <List label={n.accountsLabel}>
-          {accounts.data.map((a) => (
-            <li key={a.id}>
-              <AccountRow
-                account={a}
-                onMute={(muted) => onMute(a.id, muted)}
-                onFolders={(folders) => setFolders.mutate({ id: a.id, folders })}
-              />
-            </li>
-          ))}
-        </List>
-      )}
-      {(muteError || setFolders.isError) && <ErrorText>{k.saveError}</ErrorText>}
-    </Group>
-  );
-}
-
-function AccountRow({
-  account,
-  onMute,
-  onFolders,
-}: {
-  account: Account;
-  onMute: (muted: boolean) => void;
-  onFolders: (folders: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const folders = useFolders(account.id, true);
-  const chosen = notifiedFolders(account);
-  const labels = (folders.data ?? []).filter((f) => chosen.includes(f.path)).map(folderLabel);
-  const on = !account.notifications_muted;
-  const panel = `notify-folders-${account.id}`;
-  return (
-    <>
-      <Row label={account.name} hint={account.email_address}>
-        {on ? (
-          <AriaButton
-            className={s.disclose}
-            aria-expanded={open}
-            aria-controls={open ? panel : undefined}
-            aria-label={`${n.foldersToggle(account.name)} : ${n.foldersSummary(labels)}`}
-            onPress={() => setOpen(!open)}
-          >
-            {n.foldersSummary(labels)}
-            <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-          </AriaButton>
-        ) : null}
-        <Toggle aria-label={n.muted(account.name)} checked={on} onChange={(v) => onMute(!v)} />
-      </Row>
-      {on && open ? (
-        <fieldset id={panel} className={s.folders}>
-          <legend className={s.legend}>{n.foldersLabel(account.name)}</legend>
-          {folders.isPending && <Loading />}
-          {folders.isError && <ErrorText>{n.foldersError}</ErrorText>}
-          {folders.data
-            ? folderTree(folders.data, new Set())
-                .filter((r) => !r.folder.no_select)
-                .map(({ folder, depth }) => (
-                  <span key={folder.id} className={s.folder} style={{ paddingLeft: depth * 18 }}>
-                    <Check
-                      label={folderLabel(folder)}
-                      checked={chosen.includes(folder.path)}
-                      onChange={(v) => onFolders(toggleFolder(chosen, folder.path, v))}
-                    />
-                  </span>
-                ))
-            : null}
-        </fieldset>
-      ) : null}
-    </>
-  );
-}
+import { usePatchRules, useRules } from './useRules.ts';
 
 /** Senders whose mail always notifies. */
 export function Vips() {

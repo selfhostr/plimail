@@ -67,13 +67,13 @@ const COLUMNS = ['fr', 'en', 'de', 'it'];
 const SETTINGS = 'Settings open from the avatar at the bottom left.';
 
 const HELP = {
-  settings: `${SETTINGS} Pages: {general} (theme, language, density, sizes), {accounts}, {mail} ({behaviour}, {rules}, {autoreply}, {signatures}, {labels}, {notifications}), {calendars}, {security}, {ai}. A field at the top searches a setting by name.`,
+  settings: `${SETTINGS} Pages: {general} (theme, language, density, sizes), {notifications}, {accounts}, {mail} ({behaviour}, {rules}, {autoreply}, {signatures}, {labels}), {calendars}, {security}, {ai}. A field at the top searches a setting by name.`,
   rules: `${SETTINGS} Then {mail} > {rules} > "{newRule}": a name, the account, conditions (sender, recipient, subject, text, header, attachment; all of them or at least one), then actions (move to a folder, archive, trash, forward, star, notify...). Rules run on new mail; "{runNow}" runs them on the mail already there. "{block}" is on the same page.`,
   signatures: `${SETTINGS} Then {mail} > {signatures} > "{newSignature}". Under "{assignments}", choose which signature each account and identity uses. Reply templates are on the same page ("{newTemplate}") and are inserted from the writing window.`,
   autoreply: `${SETTINGS} Then {mail} > {autoreply}: pick the account, turn it on, write the message, and give dates when the absence has an end.`,
   labels: `${SETTINGS} Then {mail} > {labels} to create, rename, colour or delete them. On a mail, the "..." menu puts them on; they are listed in the left column.`,
   accounts: `${SETTINGS} Then {accounts} > "{addAccount}". To write from another address of an account, edit that account and use "{addIdentity}". The page also has the calendars and address books of other servers.`,
-  notifications: `${SETTINGS} Then {mail} > {notifications}: this browser, each account and folder, the sounds, the important senders, the muted conversations. One conversation is muted from the "..." menu of a mail.`,
+  notifications: `${SETTINGS} Then {notifications}: a table of what notifies where (each account and folder, the conversations, the calendar reminders), this browser, the sounds, the unread badges, the quiet hours, the important senders, the muted conversations. One conversation is muted from the "..." menu of a mail.`,
   writing: `The writing window has "{schedule}" in the menu beside the send button. A mail just sent can be stopped for a few seconds: the time is set in Settings > {general}, "{undo}". The templates of replies are in the "..." menu of the writing window; its font and size are in Settings > {mail} > {behaviour}.`,
   reading: `"{later}" in the "..." menu of a mail puts it aside until a date. "{together}" shows the mails of a conversation as one. "{images}" says whether pictures from the internet load. Both are in Settings > {general}. What opens after a mail is archived or deleted is in Settings > {mail} > {behaviour}.`,
   shortcuts: `The key "?" lists the keyboard shortcuts. ${SETTINGS} Then {mail} > {behaviour} > {shortcuts} to change the keys. Ctrl K (Cmd K) opens the command palette, Ctrl J (Cmd J) the assistant.`,

@@ -3,13 +3,27 @@ import { sql } from 'kysely';
 import { type NotifyRules, notifyRulesOf, type ThreadIds } from './rules.ts';
 
 export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
-export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean; folders: string[] };
+export type AccountAlertState = {
+  userId: string;
+  muted: boolean;
+  enabled: boolean;
+  folders: string[];
+  /** Where it notifies while it is not muted; absent: everywhere. */
+  places?: 'all' | 'computer' | 'phone';
+};
 
 /** The IMAP paths that push, from `account_notification_folders` (no row = INBOX only, the old behaviour). */
 const NOTIFICATION_FOLDERS = sql<
   string[]
 >`COALESCE((SELECT folders FROM account_notification_folders n WHERE n.account_id = email_accounts.id), ARRAY['INBOX']::text[])`.as(
   'notification_folders',
+);
+
+/** Where the account notifies while it is not muted (`account_notification_places`, no row = everywhere). */
+const NOTIFICATION_PLACES = sql<
+  'all' | 'computer' | 'phone'
+>`COALESCE((SELECT places FROM account_notification_places p WHERE p.account_id = email_accounts.id), 'all')`.as(
+  'notification_places',
 );
 
 /**
@@ -81,7 +95,7 @@ export class PushStore {
     const row = await this.db
       .selectFrom('email_accounts')
       .select(['user_id', 'notifications_muted', 'enabled'])
-      .select(NOTIFICATION_FOLDERS)
+      .select([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
       .where('id', '=', accountId)
       .executeTakeFirst();
     if (!row) return null;
@@ -90,6 +104,7 @@ export class PushStore {
       muted: row.notifications_muted,
       enabled: row.enabled !== false,
       folders: row.notification_folders,
+      places: row.notification_places,
     };
   }
 

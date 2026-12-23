@@ -70,7 +70,7 @@ export function Group({
   const [open, setOpen] = useState(!fold);
   const count = fold?.count;
   return (
-    <section aria-labelledby={id} className={cx(s.group, wide && s.wide)}>
+    <section aria-labelledby={id} data-setting={title} className={cx(s.group, wide && s.wide)}>
       <div className={s.groupHead}>
         <span className={s.groupTitleLine}>
           <h2 id={id} className={s.groupTitle}>
@@ -127,7 +127,10 @@ export function Row({
   children?: ReactNode;
 }) {
   return (
-    <div className={cx(s.row, stacked && s.stacked)}>
+    <div
+      data-setting={typeof label === 'string' ? label : undefined}
+      className={cx(s.row, stacked && s.stacked)}
+    >
       <span className={s.lead}>
         {lead}
         <span className={s.lbl}>

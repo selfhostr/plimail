@@ -38,6 +38,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `enabled`                                 | boolean                       |                                                                                                                                                                                                          |
 | `include_in_unified_inbox`                | boolean                       |                                                                                                                                                                                                          |
 | `notifications_muted`                     | boolean                       |                                                                                                                                                                                                          |
+| `notifications`                           | `all`, `computer`, `phone`, `none`| Where its new mail notifies: the browsers, the native apps, both or nowhere. `none` exactly when `notifications_muted`. See [accounts.update](#accountsupdate). Always sent since v2.8 (migration `0101_notification_places`)|
 | `notificationFolders`                     | string[]                      | camelCase on purpose (the web reads it). IMAP paths whose new mail sends a Web Push, `["INBOX"]` by default. New in Plimail: the old backend pushed INBOX only. See `accounts.updateNotificationFolders` |
 | `last_sync`                               | ISO timestamp or null         |                                                                                                                                                                                                          |
 | `sync_error`                              | string or null                | raw error text of the last failed connection                                                                                                                                                             |
@@ -460,7 +461,7 @@ reconnects it.
 form sends back what `GET` returned, so every non-secret writable field is also readable.
 
 Writable fields: `name`, `sender_name`, `color`, `icon`, `enabled`, `include_in_unified_inbox`,
-`notifications_muted`, `auth_user`, `auth_pass`, `sort_order`, `imap_host`, `imap_port`, `imap_tls`,
+`notifications_muted`, `notifications`, `auth_user`, `auth_pass`, `sort_order`, `imap_host`, `imap_port`, `imap_tls`,
 `imap_skip_tls_verify`, `smtp_host`, `smtp_port`, `smtp_tls`, `smtp_auth_user`, `smtp_auth_pass`,
 `folder_mappings`, `signature_enabled`, `categorization_enabled`, `auto_cc_addresses`, `auto_bcc_addresses`.
 Any other key is ignored silently.
@@ -472,6 +473,11 @@ store null for an empty value; `include_in_unified_inbox` and `notifications_mut
 `signature_enabled` must be a boolean; `icon` as above; `auto_cc_addresses`, `auto_bcc_addresses` as above;
 `imap_tls` is overwritten from `imap_port` when `imap_port` is present. `sort_order` is accepted as sent
 (the sidebar uses `accounts.reorder` instead).
+
+Where it notifies: `notifications` is `all`, `computer` (Web Push, the open pages and the sound of the web), `phone` (the
+native apps) or `none`, which is the mute (`notifications_muted: true`); anything else unmutes. The older switch still
+works: `notifications_muted: true` mutes, and `false` on a muted account makes it notify everywhere, the app it was
+turned on from included (on an account that is not muted it changes nothing). With both keys, `notifications` decides.
 
 Signature: the key `signature` is never written here (signatures are assigned from the library). If it is
 present and, once sanitized, equal to the stored one it is ignored; if it differs the request is refused

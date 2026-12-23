@@ -420,8 +420,13 @@ forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`
 ## Mute and hide
 
 Since v2.6, migration `0095_chat_mute` (new tables only). What a member chose for one conversation: theirs alone, on every
-device, told to nobody else. No choice means `{ "notifications": "all", "hidden": false }`.
+device, told to nobody else. No choice means `"hidden": false` and their default for the whole chat, the preference
+`chatNotifications` ([auth.md](auth.md#authpatchpreferences)), `all` until they change it (migration
+`0101_notification_places`).
 
+- **The default.** `notifications` is always what applies: the choice, else the default. Choosing what the default is
+  makes no choice: the conversation follows the default from then on. Any other value is an exception that a change of
+  the default leaves alone, `all` included. A conversation muted by the default is muted like any other.
 - `notifications`: where a new message notifies them. `all`; `computer`: the browsers only (their Web Push, the
   notification and the sound the page makes of it); `phone`: the native apps only; `none`: nowhere, the conversation is
   muted. A browser counts as a computer wherever it runs, the web app installed on a phone included: a subscription does

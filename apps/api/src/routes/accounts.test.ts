@@ -549,6 +549,26 @@ describe('accounts', () => {
       );
     });
 
+    it('says where an account notifies, in step with the switch the older apps know', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const put = async (b: object) => {
+        const { json } = await call('PUT', `/api/accounts/${a.id}`, b);
+        return [json.notifications, json.notifications_muted];
+      };
+      expect(await put({ notifications: 'computer' })).toEqual(['computer', false]);
+      // Saved again as it was by an app that sends the whole account: nothing moves.
+      expect(await put({ notifications_muted: false })).toEqual(['computer', false]);
+      expect(await put({ notifications_muted: true })).toEqual(['none', true]);
+      // Turned on again from an app that knows on and off: everywhere, that app included.
+      expect(await put({ notifications_muted: false })).toEqual(['all', false]);
+      expect(await put({ notifications: 'none' })).toEqual(['none', true]);
+      expect(await put({ notifications: 'phone', notifications_muted: true })).toEqual(['phone', false]);
+      // The column is not a field of the API.
+      expect(await put({ name: 'x', notification_places: 'computer' })).toEqual(['phone', false]);
+      expect((await call('PUT', `/api/accounts/${a.id}`, { notifications: 'fax' })).status).toBe(400);
+    });
+
     it('refuses an empty update, a bad icon, control characters and bad address lists', async () => {
       const { call, add } = await setup();
       const a = await add();

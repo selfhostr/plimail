@@ -657,7 +657,10 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100)_/.test(x.name))) {
+    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095).
+    for (const m of MIGRATIONS.filter(
+      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101)_/.test(x.name),
+    )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
         else expect(isAllowedStatement(s), s).toBe(true);
@@ -742,6 +745,7 @@ describe('applying to a database in each state', () => {
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_deletions',
       'account_notification_folders',
+      'account_notification_places',
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
@@ -1843,9 +1847,9 @@ describe('0100_chat_decoration_unique', () => {
     await applyMigrations(t.db);
     const worn = async () =>
       Object.fromEntries(
-        (await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')).rows.map(
-          (r) => [r.username, r.worn],
-        ),
+        (
+          await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')
+        ).rows.map((r) => [r.username, r.worn]),
       );
     const expected = { ann: null, bob: 'or', cy: 'argent', dee: 'or', eve: 'or' };
     expect(await worn()).toEqual(expected);
@@ -1855,10 +1859,14 @@ describe('0100_chat_decoration_unique', () => {
     // The index refuses a second one, the organisation follows the user, the row goes with the membership.
     await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann])).rejects.toThrow();
     await q("UPDATE chat_decorations SET worn = 'cosmos' WHERE user_id = $1", [ann]);
-    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(a);
+    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(
+      a,
+    );
     await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
     await q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann]);
-    expect((await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n).toBe(0);
+    expect(
+      (await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n,
+    ).toBe(0);
   });
 });
 
@@ -2244,5 +2252,66 @@ describe('0099_chat_replies', () => {
     expect(await left()).toEqual([third]);
     await q('DELETE FROM chat_messages WHERE id = $1', [third]);
     expect(await left()).toEqual([]);
+  });
+});
+
+describe('0101_notification_places', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('changes nobody: accounts notify everywhere or stay muted, no conversation is an exception', async () => {
+    t = await createTestDb();
+    const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values))[0]?.id as string;
+    // As before the migration.
+    await q('DROP TABLE account_notification_places');
+    await q('ALTER TABLE chat_conversation_settings DROP COLUMN everywhere');
+    const ann = await id("INSERT INTO users (username) VALUES ('ann') RETURNING id");
+    const account = (name: string, muted: boolean) =>
+      id(
+        `INSERT INTO email_accounts (user_id, name, email_address, notifications_muted)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [ann, name, `${name}@example.org`, muted],
+      );
+    const loud = await account('loud', false);
+    await account('muted', true);
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('Example') RETURNING id");
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, ann]);
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    await q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+      org,
+      team,
+      ann,
+    ]);
+    await q(
+      "INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'phone')",
+      [team, ann],
+    );
+
+    await applyMigrations(t.db);
+    const places = () => q('SELECT account_id, places FROM account_notification_places');
+    expect(await places()).toEqual([]);
+    expect(await q('SELECT name, notifications_muted AS muted FROM email_accounts ORDER BY name')).toEqual([
+      { name: 'loud', muted: false },
+      { name: 'muted', muted: true },
+    ]);
+    expect(await q('SELECT notifications, everywhere FROM chat_conversation_settings')).toEqual([
+      { notifications: 'phone', everywhere: false },
+    ]);
+
+    // A choice made since is kept by the next start and tells the offline clients; the mute is not a place.
+    const changes = async () =>
+      (await q("SELECT seq FROM sync_changes WHERE kind = 'account' AND entity_id = $1", [loud]))[0]?.seq;
+    const before = await changes();
+    await q("INSERT INTO account_notification_places (account_id, places) VALUES ($1, 'computer')", [loud]);
+    expect(await changes()).not.toBe(before);
+    await applyMigrations(t.db);
+    expect(await places()).toEqual([{ account_id: loud, places: 'computer' }]);
+    await expect(q("UPDATE account_notification_places SET places = 'none'")).rejects.toThrow();
+    await q('DELETE FROM email_accounts WHERE id = $1', [loud]);
+    expect(await places()).toEqual([]);
   });
 });

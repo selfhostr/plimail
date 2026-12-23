@@ -168,6 +168,46 @@ describe('muting a conversation', () => {
     ).toBe(400);
   });
 
+  it('follows the default of its member, except where they chose something else', async () => {
+    const pair = await w.direct(a.bob, a.ann);
+    await w.say(a.bob, pair);
+    await w.set(a.ann, team, { notifications: 'phone' });
+    const usual = (chatNotifications: string) =>
+      w.ok(a.ann, 'PATCH', '/api/auth/preferences', { chatNotifications });
+    const where = async (id: string) => (await w.seen(a.ann, id))?.notifications;
+    w.sent.length = 0;
+    await usual('none');
+    // Their other tabs read the list again; nobody else is told.
+    expect(w.sent).toEqual([[a.ann, { type: 'chat', kind: 'conversations' }]]);
+    expect([await where(pair), await where(team)]).toEqual(['none', 'phone']);
+    // Muted by the default is muted: no count, no push. The others are as they were.
+    expect(await w.seen(a.ann, pair)).toMatchObject({ unread: 0, hasNew: true });
+    expect(await w.pushesOf(() => w.say(a.bob, pair))).toEqual([]);
+    expect(await w.pushesOf(() => w.say(a.bob, team))).toEqual(
+      [`app:${a.ann}`, `app:${a.admin}`, `web:${a.admin}`].sort(),
+    );
+    expect(await w.total(a.ann)).toBe(1);
+
+    // « Everywhere » is an exception to that default, and is kept when something else changes.
+    expect(await w.set(a.ann, pair, { notifications: 'all' })).toEqual({
+      settings: { notifications: 'all', hidden: false },
+    });
+    await w.set(a.ann, pair, { hidden: false });
+    expect(await where(pair)).toBe('all');
+    expect(await w.pushesOf(() => w.say(a.bob, pair))).toEqual([`app:${a.ann}`, `web:${a.ann}`]);
+
+    // Choosing the default is no choice: the conversation follows it from then on.
+    await w.set(a.ann, pair, { notifications: 'none' });
+    await usual('computer');
+    expect([await where(pair), await where(team)]).toEqual(['computer', 'phone']);
+    expect(await w.pushesOf(() => w.say(a.bob, pair))).toEqual([`web:${a.ann}`]);
+    // A conversation made later too.
+    const later = await w.team(a.admin, [a.admin, a.ann]);
+    expect(await where(later)).toBe('computer');
+    await usual('all');
+    expect([await where(pair), await where(team)]).toEqual(['all', 'phone']);
+  });
+
   it('reaches the chosen devices of that member only, a mention included', async () => {
     const admin = [`app:${a.admin}`, `web:${a.admin}`];
     const [bobUser] = await q('SELECT username FROM users WHERE id = $1', [a.bob]);

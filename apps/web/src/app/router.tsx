@@ -351,12 +351,16 @@ const settingsWindow = createRoute({
 const settingsSection = createRoute({
   getParentRoute: () => settingsWindow,
   path: '/settings/$section',
-  beforeLoad: ({ params }) => {
+  beforeLoad: ({ params, location }) => {
     if (params.section === 'admin') {
       throw redirect({ to: '/settings/admin/$page', params: { page: firstAdminSection } });
     }
     const found = resolveSection(params.section);
     if (!found) throw redirect({ to: '/settings/$section', params: { section: 'general' } });
+    // The notifications were a page of « Courrier » until they got their own tab.
+    if (params.section === 'mail' && location.hash === 'notifications') {
+      throw redirect({ to: '/settings/$section', params: { section: 'notifications' } });
+    }
     const legacy = legacySections[params.section];
     // `/settings/rules` and the like: the page is now stacked in a tab, whose address carries it as a hash.
     if (legacy?.redirect) {

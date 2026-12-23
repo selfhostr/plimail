@@ -95,6 +95,11 @@
   margin: var(--space-6) var(--space-8);
 }
 
+/* Fills its card from edge to edge. */
+.card > .flush {
+  margin: 0;
+}
+
 .card > .empty {
   padding: 0;
   border: 0;
@@ -531,4 +536,15 @@
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
+}
+
+/* The setting a search led to, for a moment (search/reveal.ts). */
+.row,
+.group > .card {
+  transition: background-color var(--motion-slow) var(--motion-standard);
+}
+
+.row[data-found],
+.group[data-found] > .card {
+  background: var(--c-selected);
 }

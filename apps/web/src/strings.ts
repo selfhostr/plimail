@@ -1062,6 +1062,7 @@ export const t = defineStrings('shell', {
   },
   sections: {
     general: 'Général',
+    notifications: 'Notifications',
     accounts: 'Comptes et identités',
     mail: 'Courrier',
     calendar: 'Agenda et contacts',
@@ -1080,7 +1081,6 @@ export const t = defineStrings('shell', {
     labels: 'Étiquettes',
     rules: 'Règles et filtres',
     autoreply: 'Répondeur',
-    notifications: 'Notifications',
     calendar: 'Agenda',
     contacts: 'Contacts',
     about: 'À propos',

@@ -86,6 +86,7 @@ export const part3: Pick<
   },
   sections: {
     general: 'Allgemein',
+    notifications: 'Benachrichtigungen',
     accounts: 'Konten und Identitäten',
     mail: 'Mail',
     calendar: 'Kalender und Kontakte',
@@ -104,7 +105,6 @@ export const part3: Pick<
     labels: 'Labels',
     rules: 'Regeln und Filter',
     autoreply: 'Automatische Antwort',
-    notifications: 'Benachrichtigungen',
     calendar: 'Kalender',
     contacts: 'Kontakte',
     about: 'Info',

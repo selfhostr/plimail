@@ -209,6 +209,7 @@ describe('settings page', () => {
         .map((a) => a.textContent),
     ).toEqual([
       'Général',
+      'Notifications',
       'Comptes et identités',
       'Courrier',
       'Agenda et contacts',
@@ -280,26 +281,24 @@ describe('settings page', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Général' });
     const nav = within(dialog).getByRole('navigation', { name: 'Sections des réglages' });
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'secu');
-    expect(
+    // The settings it finds have their own list (search/index.test.tsx).
+    const tabs = () =>
       within(nav)
         .getAllByRole('link')
-        .map((a) => a.textContent),
-    ).toEqual(['Sécurité']);
+        .filter((a) => !a.closest('ul'))
+        .map((a) => a.textContent);
+    expect(tabs()).toEqual(['Sécurité']);
     await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
     // A page of a tab is found under its tab.
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'signature');
-    expect(
-      within(nav)
-        .getAllByRole('link')
-        .map((a) => a.textContent),
-    ).toEqual(['Courrier', 'Signatures']);
+    expect(tabs()).toEqual(['Courrier', 'Signatures']);
     expect(within(nav).getByRole('link', { name: 'Signatures' }).getAttribute('href')).toBe(
       '/settings/mail#signatures',
     );
     await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'zzzz');
+    expect(await within(dialog).findByText('Aucun réglage ne correspond.')).toBeTruthy();
     expect(within(nav).queryAllByRole('link')).toHaveLength(0);
-    expect(within(dialog).getByText('Aucun réglage ne correspond.')).toBeTruthy();
   });
 
   it('opens with Ctrl+virgule from the mail', async () => {
@@ -345,7 +344,6 @@ describe('settings page', () => {
     for (const [old, tab, part] of [
       ['signatures', 'mail', 'signatures'],
       ['rules', 'mail', 'rules'],
-      ['notifications', 'mail', 'notifications'],
       ['contacts', 'calendar', 'contacts'],
       ['data', 'accounts', 'data'],
       ['advanced', 'system', 'advanced'],

@@ -1,5 +1,5 @@
 import { IconSearch, NavItem } from '@plimail/ui';
-import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
 import { avatarStyle } from '../avatarStyle.ts';
@@ -10,6 +10,9 @@ import { sectionContent } from './content.tsx';
 import { k } from './kit/strings.ts';
 import s from './SettingsPage.module.css';
 import { Icon, type PartId, type SectionId, sectionIcon, sectionIds, sectionName } from './sections.tsx';
+
+/** Every setting by name, with the words of every page: loaded when someone searches. */
+const SearchResults = lazy(() => import('./search/SearchResults.tsx'));
 
 /** Lower case, accents dropped: "securite" finds "Sécurité". */
 function fold(text: string): string {
@@ -86,10 +89,11 @@ export function SettingsNav({
   const nav = useRef<HTMLElement>(null);
   const shown = useMemo(() => filterNav(query), [query]);
   const chatRole = useChatMe().data?.role;
-  const adminShown = useMemo(
-    () => filterAdmin(query).filter((page) => mayOpen(page, isAdmin, chatRole)),
-    [query, isAdmin, chatRole],
+  const allowed = useCallback(
+    (page: AdminSectionId) => mayOpen(page, isAdmin, chatRole),
+    [isAdmin, chatRole],
   );
+  const adminShown = useMemo(() => filterAdmin(query).filter(allowed), [query, allowed]);
   // The page in force stays in sight, in a low window as in the strip of a phone.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page moves it, and so does the group of the administration when it comes
   useEffect(() => {
@@ -112,7 +116,11 @@ export function SettingsNav({
           spellCheck={false}
         />
       </label>
-      <nav ref={nav} aria-label={t.settingsPage.nav} className={s.nav}>
+      <nav
+        ref={nav}
+        aria-label={t.settingsPage.nav}
+        className={query.trim() ? `${s.nav} ${s.searching}` : s.nav}
+      >
         {shown.map(({ id, parts }) => (
           <div key={id} className={s.navGroup}>
             <NavItem
@@ -160,8 +168,18 @@ export function SettingsNav({
             })}
           </div>
         )}
-        {shown.length === 0 && adminShown.length === 0 && (
-          <p className={s.noMatch}>{t.settingsPage.noMatch}</p>
+        {query.trim() && (
+          <Suspense fallback={null}>
+            <SearchResults
+              query={query}
+              mayOpen={allowed}
+              others={shown.length > 0 || adminShown.length > 0}
+              onOpen={() => {
+                // On a phone the results cover the page they lead to.
+                if (window.matchMedia?.('(max-width: 640px)').matches) onQuery('');
+              }}
+            />
+          </Suspense>
         )}
       </nav>
       <div className={s.who}>

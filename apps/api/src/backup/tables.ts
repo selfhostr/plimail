@@ -329,6 +329,14 @@ export const RECORDS: readonly RecordSpec[] = [
     columns: { account_id: true, folders: true },
   },
   {
+    table: 'account_notification_places',
+    kind: 'accountNotificationPlaces',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    columns: { account_id: true, places: true },
+  },
+  {
     table: 'oauth_account_identities',
     kind: 'oauthAccountIdentity',
     entity: 'accounts',

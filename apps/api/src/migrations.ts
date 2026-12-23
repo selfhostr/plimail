@@ -1625,6 +1625,30 @@ const APP_MIGRATIONS: Migration[] = [
         ON chat_decorations (org_id, worn) WHERE worn IS NOT NULL AND org_id IS NOT NULL`,
     ],
   },
+  {
+    // specs/api/accounts.md#accountsupdate and specs/api/chat.md#mute-and-hide: the mail accounts that notify the
+    // computer alone or the phone alone while they are not muted (a table beside `email_accounts`, no row =
+    // everywhere, like account_notification_folders), and the conversations that notify everywhere although the
+    // person's own default (the preference `chatNotifications`) is something else. Nobody's notifications change:
+    // every account notifies everywhere as before, a muted one stays muted for the computer and the phone alike
+    // (`notifications_muted` is kept and comes first), and no conversation is an exception to a default nobody has
+    // chosen yet. An older image ignores both.
+    name: '0101_notification_places',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_notification_places (
+        account_id  UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        places      TEXT NOT NULL CHECK (places IN ('computer', 'phone'))
+      )`,
+      // The change feed of the offline clients carries the account (0056, 0059), this setting included.
+      `CREATE OR REPLACE TRIGGER plimail_sync_account_notification_places
+        AFTER INSERT OR UPDATE OR DELETE ON account_notification_places
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_sync_account_parts()`,
+      `CREATE OR REPLACE TRIGGER plimail_sync_account_notification_places_truncate
+        AFTER TRUNCATE ON account_notification_places
+        FOR EACH STATEMENT EXECUTE FUNCTION public.plimail_sync_truncated()`,
+      'ALTER TABLE chat_conversation_settings ADD COLUMN IF NOT EXISTS everywhere BOOLEAN NOT NULL DEFAULT FALSE',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

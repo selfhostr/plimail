@@ -165,6 +165,8 @@ export const calendars: In<typeof Calendar>[] = [
 ];
 // What the server adds to each: the palette less the colours of the other calendars.
 for (const cal of calendars) {
+  cal.reminders = true;
+  cal.accountReminders = true;
   cal.eventColors = CALENDAR_COLORS.filter((c) => !calendars.some((o) => o.id !== cal.id && o.color === c));
 }
 

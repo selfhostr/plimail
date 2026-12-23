@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
 import * as contract from '@plimail/contract';
+import { describe, expect, it } from 'vitest';
 import { namedRegistry, routeGroups, UNCALLED_GROUPS } from './webRoutes.ts';
 
 const contractSrc = join(import.meta.dirname, '../../../packages/contract/src');
@@ -26,9 +26,10 @@ describe('the route groups left out of the web registry', () => {
       const routes = (contract as Record<string, unknown>)[group] as readonly { id: string }[] | undefined;
       expect(routes, `${group} is not a group of the contract`).toBeDefined();
       for (const r of routes ?? []) {
-        expect(text.includes(`route('${r.id}')`), `the web calls ${r.id}: take ${group} off UNCALLED_GROUPS`).toBe(
-          false,
-        );
+        expect(
+          text.includes(`route('${r.id}')`),
+          `the web calls ${r.id}: take ${group} off UNCALLED_GROUPS`,
+        ).toBe(false);
         expect(text.includes(`'${r.id}'`) && !/^ai\.chat$/.test(r.id), `the web names ${r.id}`).toBe(false);
       }
     }

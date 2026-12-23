@@ -1197,6 +1197,10 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   the browser's zone. Requested by the new frontend (#49), no old key.
 - `weekStart`: `monday`, `sunday` or `saturday`, else `400 "weekStart must be monday, sunday or saturday"`.
   Absent: `monday` (frontend default). Requested by the new frontend (#49), no old key.
+- `chatNotifications`: where the chat conversations notify that have no choice of their own
+  ([chat.md#mute-and-hide](chat.md#mute-and-hide)): `all`, `computer`, `phone` or `none`, else
+  `400 "chatNotifications must be all, computer, phone or none"`. Absent: `all`. A change sends the `chat` event
+  `conversations` to the user's own clients. New key, no old one.
 - `workingHours`: `{ start, end }`, whole hours in the calendar's time zone, `0 <= start < end <= 24`
   (`{ "start": 8, "end": 18 }`), else `400 "workingHours must be { start, end } in whole hours, 0 <= start < end <= 24"`.
   Replaces the stored value as a whole. Saturday and Sunday are never worked days. `auth.getPreferences`

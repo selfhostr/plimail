@@ -3,12 +3,21 @@
 // of an author, and nothing at all on a server with no decoration.
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import '../../../mocks/chatDecorations.ts';
 import { chatProfileReady } from '../../../test/chatProfile.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
 import { addressKey, resetDirectory, setDirectory } from './store.ts';
 
+// The mail list draws the rows that fit its height: jsdom has none.
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
+  Element.prototype.scrollTo ??= () => {};
+});
+afterAll(() => {
+  if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+});
 afterEach(() => resetDirectory());
 
 async function openPicker() {
@@ -26,21 +35,17 @@ describe('the decorations around a photo', () => {
   it('draws what a member wears around their photo in the lists, and nothing for the others', async () => {
     await renderApp('/chat');
     const people = await screen.findByRole('list', { name: 'Personnes' });
-    const theo = await within(people).findByRole('link', { name: /Théo/ });
-    await waitFor(() => expect(theo.querySelector('img[data-decoration="foudre"]')).toBeTruthy());
-    expect(
-      within(people)
-        .getByRole('link', { name: /Claire/ })
-        .querySelector('img[data-decoration="samourai"]'),
-    ).toBeTruthy();
-    expect(
-      within(people).getByRole('link', { name: /Léa/ }).querySelector('img[data-decoration]'),
-    ).toBeNull();
+    const claire = await within(people).findByRole('link', { name: /Claire/ });
+    await waitFor(() => expect(claire.querySelector('img[data-decoration="samourai"]')).toBeTruthy());
     // Decoration only: never catches a click, never read out.
-    const img = theo.querySelector('img[data-decoration]') as HTMLImageElement;
+    const img = claire.querySelector('img[data-decoration]') as HTMLImageElement;
     expect(img.getAttribute('alt')).toBe('');
     expect(img.getAttribute('aria-hidden')).toBe('true');
-    expect(img.getAttribute('src')).toMatch(/^\/api\/chat\/decorations\/images\/foudre-small\.webp\?v=/);
+    expect(img.getAttribute('src')).toMatch(/^\/api\/chat\/decorations\/images\/samourai-small\.webp\?v=/);
+    // The others wear none: no frame without a decoration.
+    for (const link of within(people).getAllByRole('link')) {
+      if (link !== claire) expect(link.querySelector('img[data-decoration]')).toBeNull();
+    }
   });
 
   it('shows nothing and offers nothing on a server with no decoration', async () => {
@@ -50,7 +55,7 @@ describe('the decorations around a photo', () => {
       await renderApp('/chat');
       await chatProfileReady();
       const people = await screen.findByRole('list', { name: 'Personnes' });
-      await within(people).findByRole('link', { name: /Théo/ });
+      await within(people).findByRole('link', { name: /Claire/ });
       expect(document.querySelector('img[data-decoration]')).toBeNull();
       await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
       const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
@@ -70,7 +75,7 @@ describe('the directory of the avatars outside the Messagerie', () => {
 
   it('draws the frame of a sender known by their address in the list of mails, and of nobody else', async () => {
     await renderApp('/mail');
-    await chatProfileReady();
+    await screen.findByRole('region', { name: 'Liste des mails' });
     // The rail loads the directory (the mock gives the address of Mathieu a decoration): a row of his draws it.
     await waitFor(() => expect(document.querySelector('[data-row] img[data-decoration]')).toBeTruthy(), {
       timeout: 10_000,
@@ -96,9 +101,9 @@ describe('the picker', () => {
   });
 
   it('wears one at once, Mythique too, and takes it off with « none »', async () => {
-    const { user, grid } = await openPicker();
+    const { user } = await openPicker();
     const cell = (name: string) =>
-      within(grid)
+      within(screen.getByRole('radiogroup', { name: 'Décoration' }))
         .getAllByRole('radio')
         .find((c) => c.textContent?.startsWith(name)) as HTMLElement;
     await user.click(cell('Mythique'));

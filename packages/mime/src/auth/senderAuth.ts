@@ -285,7 +285,8 @@ export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; jun
     if (top.some((e) => e.unreadable)) return no('unreadable');
     seen = { dmarc: top.flatMap((e) => e.dmarc), dkim: top.flatMap((e) => e.dkim) };
   }
-  const failed = seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
+  const failed =
+    seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
   const from = stamp.fromDomain ? stamp.fromDomain.toLowerCase() : null;
   if (!from || !registrableDomain(from)) return no('not_aligned', failed);
   if (new Set(seen.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);

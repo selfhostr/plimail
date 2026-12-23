@@ -98,7 +98,12 @@ describe('Infomaniak, as seen in production on 2026-12-23 (names only)', () => {
   });
 
   it('attack: the name is no proof, whatever it is: a header under the Received line is not believed', () => {
-    for (const id of ['mx.infomaniak.com', 'mx.infomaniak.com.evil.test', 'mx.infomaniak.net', 'infomaniak.co.uk']) {
+    for (const id of [
+      'mx.infomaniak.com',
+      'mx.infomaniak.com.evil.test',
+      'mx.infomaniak.net',
+      'infomaniak.co.uk',
+    ]) {
       const forged = ar.replace('mx.infomaniak.com', id);
       expect(judge(block(received, forged), 'anna@sender.com', trusted)).toMatchObject({
         verified: false,
@@ -129,39 +134,60 @@ describe('Infomaniak, as seen in production on 2026-12-23 (names only)', () => {
 
 describe('where the header sits (rule 3)', () => {
   const trusted = 'mailhost.example';
-  const top = 'Authentication-Results: sg.firme.example; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
-  const received = 'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mailhost.example with ESMTPS id 4';
+  const top =
+    'Authentication-Results: sg.firme.example; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
+  const received =
+    'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mailhost.example with ESMTPS id 4';
   const forged = 'Authentication-Results: mailhost.example; dmarc=pass header.from=bank.ch';
 
   // Names seen in production on 2026-12-23 (Received named by the recipient's domain, header "sg.firme.example").
   it('(a) a header at the top is believed whatever it is called, when the first Received names the server', () => {
-    expect(judge(block(top, received), 'anna@sender.com', trusted)).toMatchObject({ verified: true, reason: 'ok' });
+    expect(judge(block(top, received), 'anna@sender.com', trusted)).toMatchObject({
+      verified: true,
+      reason: 'ok',
+    });
   });
 
   it('attack: a server that writes no header lets a sender write one with its name: under the Received line it counts for nothing', () => {
-    expect(judge(block(received, forged), 'ceo@bank.ch', trusted)).toMatchObject({ verified: false, reason: 'not_top' });
+    expect(judge(block(received, forged), 'ceo@bank.ch', trusted)).toMatchObject({
+      verified: false,
+      reason: 'not_top',
+    });
     // Under the Received line of a mail the server did stamp: only the stamp at the top is read.
-    expect(judge(block(received, forged, 'Received: from evil.test by relay.example with ESMTP'), 'ceo@bank.ch', trusted)).toMatchObject({
+    expect(
+      judge(
+        block(received, forged, 'Received: from evil.test by relay.example with ESMTP'),
+        'ceo@bank.ch',
+        trusted,
+      ),
+    ).toMatchObject({
       verified: false,
       reason: 'not_top',
     });
   });
 
   it('attack: a header the sender put above everything because the server added no Received line', () => {
-    const silent = block(forged, 'Received: from evil.test (evil.test [203.0.113.9]) by relay.example.com with ESMTP id 3');
+    const silent = block(
+      forged,
+      'Received: from evil.test (evil.test [203.0.113.9]) by relay.example.com with ESMTP id 3',
+    );
     expect(judge(silent, 'ceo@bank.ch', trusted)).toMatchObject({ verified: false, reason: 'no_receipt' });
     expect(judge(block(forged, 'Subject: no Received line at all'), 'ceo@bank.ch', trusted)).toMatchObject({
       verified: false,
       reason: 'no_receipt',
     });
     // A first Received line that names no host (a number) is not the server's name either.
-    expect(judge(block(forged, 'Received: by 2002:a17:906:1:b0:7a:8:1234 with SMTP id x'), 'ceo@bank.ch', trusted).reason).toBe(
-      'no_receipt',
-    );
+    expect(
+      judge(block(forged, 'Received: by 2002:a17:906:1:b0:7a:8:1234 with SMTP id x'), 'ceo@bank.ch', trusted)
+        .reason,
+    ).toBe('no_receipt');
   });
 
   it('(d) a milter that writes below its own Received line (second place) is not believed: the risk of the no', () => {
-    expect(judge(block(received, top), 'anna@sender.com', trusted)).toMatchObject({ verified: false, reason: 'not_top' });
+    expect(judge(block(received, top), 'anna@sender.com', trusted)).toMatchObject({
+      verified: false,
+      reason: 'not_top',
+    });
   });
 
   it('two milters at the top (DKIM, then DMARC) are read together', () => {
@@ -187,10 +213,15 @@ describe('where the header sits (rule 3)', () => {
     );
     expect(judge(g, 'anna@sender.com', 'mx.google.com').verified).toBe(true);
     // Two headers naming it: one came with the mail.
-    const two = block(...g.split('\r\n').slice(0, 3), 'Authentication-Results: mx.google.com; dmarc=pass header.from=bank.com');
+    const two = block(
+      ...g.split('\r\n').slice(0, 3),
+      'Authentication-Results: mx.google.com; dmarc=pass header.from=bank.com',
+    );
     expect(judge(two, 'ceo@bank.com', 'mx.google.com').verified).toBe(false);
     // The same layout on a server that is no known provider is not believed.
-    expect(judge(g.replaceAll('mx.google.com', 'mx.example.net'), 'anna@sender.com', 'mx.example.net').verified).toBe(false);
+    expect(
+      judge(g.replaceAll('mx.google.com', 'mx.example.net'), 'anna@sender.com', 'mx.example.net').verified,
+    ).toBe(false);
   });
 });
 
@@ -229,7 +260,7 @@ describe('what a sender can write in his own mail', () => {
     expect(judge(b, 'boss@sender.com', 'mail.example.ch').verified).toBe(false);
   });
 
-  it('a second header of the same name under the Received line is not read: the one at the top is the server\'s', () => {
+  it("a second header of the same name under the Received line is not read: the one at the top is the server's", () => {
     const b = block(
       'Authentication-Results: mail.example.ch; dmarc=fail header.from=sender.com',
       'Received: from evil.test by mail.example.ch with ESMTP id 7',

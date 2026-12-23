@@ -644,6 +644,7 @@ describe('MIGRATIONS', () => {
     // 0085 drops three indexes of `messages` that nothing in this backend reads (the only DROPs, by name).
     // 0089 adds a nullable column to `users`, a trigger that fills it on insert and the backfill of the existing
     // rows: the old backend never names the column, so it still inserts and reads users after a rollback.
+    // 0098 adds a nullable column to chat_message_edits, a table of this backend: an older image ignores it.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -652,7 +653,7 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089)_/.test(x.name))) {
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098)_/.test(x.name))) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
         else expect(isAllowedStatement(s), s).toBe(true);

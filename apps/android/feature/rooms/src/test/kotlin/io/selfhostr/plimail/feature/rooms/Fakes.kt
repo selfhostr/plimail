@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -127,22 +128,28 @@ internal class FakeRoomEngine : RoomEngine {
     /** What the fake knows of the real engine: the capture opens first, then the publication; an off always closes the capture. */
     override suspend fun setCamera(on: Boolean): CameraResult {
         calls += "camera:$on"
-        if (!on) {
-            filming = false
+        // One change at a time, in the order asked, as the real engine's lock does.
+        return cameraLock.withLock {
+            if (!on) {
+                filming = false
+                snapshotLocal()
+                return@withLock CameraResult.Off
+            }
+            if (cameraResult == CameraResult.On && !captureRefused) filming = true
+            try {
+                cameraGate?.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelled while it opened: the real engine closes the capture it had opened, which takes a moment.
+                filming = false
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.yield() }
+                throw e
+            }
             snapshotLocal()
-            return CameraResult.Off
+            cameraResult
         }
-        if (cameraResult == CameraResult.On && !captureRefused) filming = true
-        try {
-            cameraGate?.await()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // Cancelled while it opened: the real engine closes the capture it had opened.
-            filming = false
-            throw e
-        }
-        snapshotLocal()
-        return cameraResult
     }
+
+    private val cameraLock = kotlinx.coroutines.sync.Mutex()
 
     override suspend fun flipCamera(): Boolean {
         calls += "flip"
@@ -213,6 +220,10 @@ internal class FakeRoomsApi : RoomsApi {
     var remove: Response<OkResponse> = ok(OkResponse())
     var members: Response<MembersResponse> = ok(MembersResponse(emptyList()))
     val sent = mutableListOf<String>()
+
+    /** What chat.roomPresence answers, one per ask (the last one repeats); the asks are in [presenceSent]. */
+    var presenceAnswers: List<Response<OkResponse>> = listOf(ok(OkResponse()))
+    val presenceSent = mutableListOf<Pair<String, Boolean>>()
     var createBody: CreateRoomBody? = null
     var updateBody: JsonObject? = null
 
@@ -246,6 +257,11 @@ internal class FakeRoomsApi : RoomsApi {
     override suspend fun remove(id: String, identity: String): Response<OkResponse> {
         sent += "remove:$id:$identity"
         return remove
+    }
+
+    override suspend fun presence(id: String, body: PresenceBody): Response<OkResponse> {
+        presenceSent += id to body.deafened
+        return presenceAnswers[(presenceSent.size - 1).coerceAtMost(presenceAnswers.lastIndex)]
     }
 
     override suspend fun members(): Response<MembersResponse> = members

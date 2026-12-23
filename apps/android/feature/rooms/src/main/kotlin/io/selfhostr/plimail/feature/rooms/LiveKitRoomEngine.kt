@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.os.SystemClock
 import com.twilio.audioswitch.AudioDevice
 import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
@@ -248,7 +249,11 @@ internal class LiveKitRoomEngine(
     private suspend fun openCamera(): CameraResult {
         val r = room ?: return CameraResult.Failed
         val me = r.localParticipant
-        if (cameraTrack != null) return CameraResult.On
+        if (cameraTrack != null) {
+            // "On" only if the SDK still publishes it: a track the SDK or the server unpublished is closed and reopened.
+            if (cameraStillPublished(me.getTrackPublication(Track.Source.CAMERA)?.track, cameraTrack)) return CameraResult.On
+            closeCamera()
+        }
         // An older server leaves the camera out of what a token may publish.
         val sources = me.permissions?.canPublishSources
         if (!sources.isNullOrEmpty() && Track.Source.CAMERA !in sources) return CameraResult.Unsupported
@@ -347,6 +352,7 @@ internal class LiveKitRoomEngine(
         room?.initVideoRenderer(renderer)
         renderer.setScalingType(if (fill) ScalingType.SCALE_ASPECT_FILL else ScalingType.SCALE_ASPECT_FIT)
         val binding = Binding(identity, renderer, Track.Source.CAMERA)
+        reclaimRenderers()
         bindings += binding
         binding.bind()
         return ShareView(renderer) {
@@ -497,11 +503,29 @@ internal class LiveKitRoomEngine(
         val r = room
         r?.initVideoRenderer(renderer)
         val binding = Binding(shareId, renderer)
+        reclaimRenderers()
         bindings += binding
         binding.bind()
         return ShareView(renderer) {
             bindings -= binding
             binding.drop()
+        }
+    }
+
+    /**
+     * Lets go of renderers nobody holds any more (a view whose screen was destroyed without its release, as a recreated
+     * activity may leave) and keeps the live ones under [MAX_RENDERERS]: each one owns an EGL context and a render thread,
+     * and a process that runs out of them shows black pictures until it restarts.
+     */
+    private fun reclaimRenderers() {
+        val now = SystemClock.elapsedRealtime()
+        val all = bindings.toList()
+        val infos = all.mapIndexed { i, b -> RendererInfo(i, now - b.createdAt, b.attached()) }
+        renderersToDrop(infos, MAX_RENDERERS).forEach {
+            val b = all[it]
+            android.util.Log.w("RoomEngine", "renderer reclaimed (live ${all.size})")
+            bindings -= b
+            b.drop()
         }
     }
 
@@ -512,6 +536,9 @@ internal class LiveKitRoomEngine(
         private val source: Track.Source = Track.Source.SCREEN_SHARE,
     ) {
         private var track: VideoTrack? = null
+        val createdAt = SystemClock.elapsedRealtime()
+
+        fun attached() = renderer.isAttachedToWindow
 
         fun bind() {
             val r = room ?: return
@@ -541,6 +568,9 @@ internal class LiveKitRoomEngine(
 
         /** How long a switch of camera may take before it counts as failed (the old camera goes on filming). */
         const val FLIP_WAIT_MS = 3_000L
+
+        /** The most video renderers alive at once (tiles on screen and the viewer): a tenth of what a phone's GL allows. */
+        const val MAX_RENDERERS = 12
     }
 }
 
@@ -560,4 +590,24 @@ internal fun captureOptions(noiseReduction: Boolean) = LocalAudioTrackOptions(
 /** Runs every step, each one guarded: a step that throws never keeps the next from running (the capture stops first, whatever follows). */
 internal fun closeAll(vararg steps: () -> Unit) {
     for (step in steps) runCatching(step)
+}
+
+/** The camera the engine made is still the one the room publishes (a missing or another publication means it is not). */
+internal fun cameraStillPublished(published: Any?, mine: Any?): Boolean = mine != null && published === mine
+
+/** One live video renderer, as [renderersToDrop] sees it. */
+internal data class RendererInfo(val id: Int, val ageMs: Long, val attached: Boolean)
+
+/** A view is given this long between its creation and its attachment to the window before it counts as abandoned. */
+internal const val RENDERER_ATTACH_GRACE_MS = 5_000L
+
+/**
+ * Which renderers to let go of before one more is made: the abandoned ones (never or no longer attached, past the grace),
+ * then, if the room is still full, the oldest ones, so that after the new one at most [max] live.
+ */
+internal fun renderersToDrop(live: List<RendererInfo>, max: Int): List<Int> {
+    val abandoned = live.filter { !it.attached && it.ageMs > RENDERER_ATTACH_GRACE_MS }
+    val kept = live - abandoned.toSet()
+    val over = (kept.size + 1 - max).coerceAtLeast(0)
+    return (abandoned + kept.sortedByDescending { it.ageMs }.take(over)).map { it.id }
 }

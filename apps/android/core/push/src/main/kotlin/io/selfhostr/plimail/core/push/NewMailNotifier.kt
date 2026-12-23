@@ -131,7 +131,8 @@ class NewMailNotifier(private val context: Context) {
         private const val ID_MESSAGE = 1
         private const val ID_SUMMARY = 2
 
-        /** The notification of one message (its summary stays: it goes with the group's last child). */
-        fun cancel(manager: NotificationManagerCompat, messageId: String) = manager.cancel("mail:$messageId", ID_MESSAGE)
+        /** The notification of one message, and its account's summary with the last one (Android leaves a lone summary on screen). */
+        fun cancel(context: Context, messageId: String) =
+            Notices.cancelGrouped(context, "mail:$messageId", ID_MESSAGE) { group -> group to ID_SUMMARY }
     }
 }

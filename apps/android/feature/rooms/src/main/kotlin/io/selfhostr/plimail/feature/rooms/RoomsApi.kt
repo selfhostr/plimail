@@ -39,6 +39,10 @@ internal interface RoomsApi {
     @DELETE("api/chat/rooms/{id}/participants/{identity}")
     suspend fun remove(@Path("id") id: String, @Path("identity") identity: String): Response<OkResponse>
 
+    /** chat.roomPresence: 404 when not in that room with this session, or on an older server. */
+    @POST("api/chat/rooms/{id}/presence")
+    suspend fun presence(@Path("id") id: String, @Body body: PresenceBody): Response<OkResponse>
+
     @GET("api/chat/members")
     suspend fun members(): Response<MembersResponse>
 }

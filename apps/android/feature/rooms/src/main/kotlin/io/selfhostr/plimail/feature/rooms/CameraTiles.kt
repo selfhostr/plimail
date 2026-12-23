@@ -63,7 +63,8 @@ internal fun CameraTile(
     val colors = PlimailTheme.colors
     var menu by remember { mutableStateOf(false) }
     val speaking = stringResource(R.string.rooms_speaking)
-    val muted = stringResource(R.string.rooms_muted)
+    val badge = person.soundBadge()
+    val muted = stringResource(if (badge == SoundBadge.Deafened) R.string.rooms_deafened else R.string.rooms_muted)
     val you = stringResource(R.string.rooms_you)
     val label = if (person.local) "${person.name} ($you)" else person.name
     val watch = stringResource(R.string.rooms_watch_camera, person.name)
@@ -74,7 +75,7 @@ internal fun CameraTile(
             .clickable(role = Role.Button, onClickLabel = watch) { actions.openCamera(person) }
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                stateDescription = listOfNotNull(speaking.takeIf { person.speaking }, muted.takeIf { person.muted }).joinToString(", ")
+                stateDescription = listOfNotNull(speaking.takeIf { person.speaking }, muted.takeIf { badge != SoundBadge.None }).joinToString(", ")
             }
             .testTag("camera-${person.identity}"),
     ) {
@@ -92,7 +93,11 @@ internal fun CameraTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (person.muted) Icon(RoomIcons.MicOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (small) 12.dp else 15.dp))
+            when (badge) {
+                SoundBadge.Deafened -> Icon(RoomIcons.HeadsetOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (small) 12.dp else 15.dp))
+                SoundBadge.Muted -> Icon(RoomIcons.MicOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (small) 12.dp else 15.dp))
+                SoundBadge.None -> Unit
+            }
         }
         if (person.local && !small && actions.canFlip) {
             val flip = stringResource(R.string.rooms_camera_flip)

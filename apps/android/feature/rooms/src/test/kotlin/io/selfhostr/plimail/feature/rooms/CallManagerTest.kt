@@ -942,6 +942,151 @@ class CallManagerTest {
         assertTrue(r.engine.sending)
     }
 
+    // ---- crossed-out headphones (chat.roomPresence)
+
+    @Test
+    fun `turning the sound off shows at once on the own tile and tells the room, on again too`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true), person("u2")))))
+        runCurrent()
+        r.manager.toggleDeafen()
+        // At once, before the server answered anything.
+        assertTrue(r.manager.state.value.me!!.deafened)
+        assertTrue(r.manager.state.value.deafened)
+        runCurrent()
+        assertEquals(listOf("r1" to true), r.api.presenceSent)
+        // The engine's next reading keeps it.
+        r.engine.snapshotLocal()
+        runCurrent()
+        assertTrue(r.manager.state.value.me!!.deafened)
+        r.manager.toggleDeafen()
+        assertFalse(r.manager.state.value.me!!.deafened)
+        runCurrent()
+        assertEquals(listOf("r1" to true, "r1" to false), r.api.presenceSent)
+    }
+
+    @Test
+    fun `the microphone button that brings the sound back tells the room`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleDeafen()
+        runCurrent()
+        r.manager.toggleMic()
+        runCurrent()
+        assertEquals(listOf(true, false), r.api.presenceSent.map { it.second })
+    }
+
+    @Test
+    fun `a 404 is asked again a few times, then dropped with no notice, and the button already acted`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.presenceAnswers = listOf(failure(404, "chat_not_found"))
+        r.manager.toggleDeafen()
+        runCurrent()
+        advanceTimeBy(PRESENCE_RETRY_MS * 10)
+        runCurrent()
+        assertEquals(PRESENCE_TRIES, r.api.presenceSent.size)
+        assertNull(r.manager.state.value.notice)
+        assertTrue(r.manager.state.value.deafened)
+        assertTrue(r.engine.isDeaf)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+    }
+
+    @Test
+    fun `a 404 that the server stops giving is not asked again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.presenceAnswers = listOf(failure(404, "chat_not_found"), ok(OkResponse()))
+        r.manager.toggleDeafen()
+        runCurrent()
+        advanceTimeBy(PRESENCE_RETRY_MS * 10)
+        runCurrent()
+        assertEquals(2, r.api.presenceSent.size)
+    }
+
+    @Test
+    fun `any other failure is not asked again and says nothing`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.presenceAnswers = listOf(failure(429, "rate_limited"))
+        r.manager.toggleDeafen()
+        runCurrent()
+        advanceTimeBy(PRESENCE_RETRY_MS * 10)
+        runCurrent()
+        assertEquals(1, r.api.presenceSent.size)
+        assertNull(r.manager.state.value.notice)
+        assertTrue(r.manager.state.value.deafened)
+    }
+
+    @Test
+    fun `when answers cross the last wish is the one sent`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        // On then off before anything left: the first wish is replaced, never sent after the last.
+        r.manager.toggleDeafen()
+        r.manager.toggleDeafen()
+        r.manager.toggleDeafen()
+        runCurrent()
+        advanceTimeBy(PRESENCE_RETRY_MS * 10)
+        runCurrent()
+        assertEquals(true, r.api.presenceSent.last().second)
+        assertTrue(r.manager.state.value.deafened)
+    }
+
+    @Test
+    fun `a sound turned off before the connection is told once connected, and after each reconnection`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", true)
+        // Still joining: nothing to tell yet.
+        r.manager.toggleDeafen()
+        assertTrue(r.api.presenceSent.isEmpty())
+        runCurrent()
+        assertEquals(listOf("r1" to true), r.api.presenceSent)
+        r.engine.fullReconnect()
+        runCurrent()
+        assertEquals(listOf("r1" to true, "r1" to true), r.api.presenceSent)
+    }
+
+    @Test
+    fun `a sound that is on is not announced at join or after a reconnection`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.fullReconnect()
+        runCurrent()
+        assertTrue(r.api.presenceSent.isEmpty())
+    }
+
+    @Test
+    fun `others turned off by the server's word show crossed-out headphones, and back`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true), person("u2", muted = true), person("u3")))))
+        runCurrent()
+        assertTrue(r.manager.state.value.people.none { it.deafened })
+        val deaf = { on: Boolean -> ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u2", name = "Bob", muted = true, deafened = on)))))) }
+        r.api.rooms = deaf(true)
+        r.tick()
+        runCurrent()
+        assertEquals(listOf("u2"), r.manager.state.value.people.filter { it.deafened }.map { it.identity })
+        assertEquals(SoundBadge.Deafened, r.manager.state.value.people.first { it.identity == "u2" }.soundBadge())
+        // The engine's next reading does not lose it.
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true), person("u2", muted = true), person("u3")))))
+        runCurrent()
+        assertEquals(listOf("u2"), r.manager.state.value.people.filter { it.deafened }.map { it.identity })
+        r.api.rooms = deaf(false)
+        r.tick()
+        runCurrent()
+        assertTrue(r.manager.state.value.people.none { it.deafened })
+        assertEquals(SoundBadge.Muted, r.manager.state.value.people.first { it.identity == "u2" }.soundBadge())
+    }
+
+    @Test
+    fun `leaving drops what was known of the others and a pending announcement`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.presenceAnswers = listOf(failure(404, "chat_not_found"))
+        r.manager.toggleDeafen()
+        runCurrent()
+        r.manager.leave()
+        advanceTimeBy(PRESENCE_RETRY_MS * 10)
+        runCurrent()
+        assertEquals(1, r.api.presenceSent.size)
+    }
+
     // ---- camera
 
     /** Turns the camera on with the permission granted. */
@@ -1104,7 +1249,12 @@ class CallManagerTest {
         assertTrue(r.manager.state.value.camera)
         r.engine.emit(EngineEvent.CameraError)
         runCurrent()
+        // Closed at once; the verdict waits a moment for the news that the app left the front.
+        assertFalse(r.engine.filming)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
         assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
         assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
         assertFalse(r.engine.filming)
         // The next start works again.
@@ -1112,6 +1262,77 @@ class CallManagerTest {
         cameraOn(r)
         assertTrue(r.manager.state.value.camera)
         assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a camera Android cut because the app left the front comes back with it, with no notice`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        // Android cuts the camera first; the app hears it left the front 700 ms later.
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        advanceTimeBy(700)
+        r.front.value = false
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `a button tapped off while a camera error waits ends off, with no notice`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `the camera notice goes once a later start succeeds`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.cameraResult = CameraResult.Failed
+        cameraOn(r)
+        assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
+        r.engine.cameraResult = CameraResult.On
+        cameraOn(r)
+        assertTrue(r.manager.state.value.camera)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `an off then an on while a start is in flight is not closed by the cancelled start`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.engine.cameraGate = null
+        // Off and on again with no pause between: the cancelled start must not queue one more off behind the new start.
+        r.manager.toggleCamera(true)
+        r.manager.toggleCamera(true)
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+        assertEquals(1, r.engine.calls.count { it == "camera:false" })
     }
 
     @Test

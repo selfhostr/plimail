@@ -124,6 +124,13 @@ internal class CallManager(
     private var micBeforeDeafen = false
     private var micBeforeFocus = false
 
+    /** Who the server says has their sound off, by identity (chat.rooms); the local person's own state is [CallState.deafened]. */
+    private var remoteDeafened: Set<String> = emptySet()
+
+    /** The announcements of the sound being off or on (chat.roomPresence), one after the other; the last wish wins. */
+    private var presenceJob: Job? = null
+    private var presenceSeq = 0
+
     /** Microphone changes asked of the engine and not done yet: a snapshot taken meanwhile says nothing about the microphone. */
     private var micBusy = 0
 
@@ -210,6 +217,8 @@ internal class CallManager(
             // What the user asked while the join was pending (mute, deafen, a permission still being asked) wins over
             // what the engine did on its own at connect: the microphone is never open while shown muted.
             reconcileMedia()
+            // The sound may have been turned off while joining: the server hears of it for this connection.
+            if (_state.value.deafened) announceDeafened(true, force = true)
             _state.update { if (it.phase == CallPhase.Joining) it.copy(phase = CallPhase.Connected) else it }
             recomputePhase()
             refreshInfo()
@@ -244,6 +253,10 @@ internal class CallManager(
         micBeforeFocus = false
         reopenOnPublish = false
         cameraBeforeBackground = false
+        remoteDeafened = emptySet()
+        presenceSeq++
+        presenceJob?.cancel()
+        presenceJob = null
         cameraJob?.cancel()
         cameraJob = null
         cameraRepublish = false
@@ -288,17 +301,29 @@ internal class CallManager(
                 _state.update { it.copy(sharing = false) }
                 scope.launch { engine?.stopShare() }
             }
-            EngineEvent.CameraError -> {
-                // Android refused or lost the camera: shown off, closed for good, and said.
-                if (_state.value.camera) {
-                    cameraGen++
-                    cameraJob?.cancel()
-                    cameraJob = null
-                    cameraRepublish = false
-                    _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
-                    stopCameraOnEngine()
-                }
-            }
+            EngineEvent.CameraError -> onCameraError()
+        }
+    }
+
+    /**
+     * Android refused or lost the camera: closed for good at once. Leaving the app makes Android cut the camera some
+     * 700 ms before the app hears it left the front, so the verdict waits a moment: if the app left meanwhile it was
+     * that (the camera comes back with the front, no notice); otherwise it is shown off, with the notice.
+     */
+    private fun onCameraError() {
+        if (!_state.value.camera) return
+        cameraGen++
+        cameraJob?.cancel()
+        cameraRepublish = false
+        _state.update { it.copy(cameraBusy = true) }
+        stopCameraOnEngine()
+        val gen = cameraGen
+        cameraJob = scope.launch {
+            delay(CAMERA_ERROR_GRACE_MS)
+            if (gen != cameraGen) return@launch
+            cameraJob = null
+            // Had the app left the front meanwhile, onAppFront took over (it cancels this wait and remembers the camera).
+            _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
         }
     }
 
@@ -338,6 +363,8 @@ internal class CallManager(
         val eng = engine ?: return
         if (s.camera) armCameraRepublish(eng)
         eng.setDeafened(s.deafened)
+        // A new connection of the same call is a new participant for the server: it must hear of the sound being off again.
+        if (s.deafened) announceDeafened(true)
         when {
             !wantsOpen(s) -> applyMic(false)
             // The engine had nothing published (or the user opened it during the outage, which waited): open it now.
@@ -398,7 +425,7 @@ internal class CallManager(
         if (engineCamera == true && !s.camera && !s.cameraBusy) stopCameraOnEngine()
         _state.update {
             val keep = me == null || it.cameraBusy || (it.camera && engineCamera != true && (!engineUp || cameraRepublish)) || (!it.camera && engineCamera == true)
-            it.copy(people = snapshot.people, shares = snapshot.shares, sharing = me?.sharing ?: false, micMuted = if (muted) true else it.micMuted, camera = if (keep) it.camera else me!!.camera)
+            it.copy(people = withDeafened(snapshot.people, remoteDeafened, it.deafened), shares = snapshot.shares, sharing = me?.sharing ?: false, micMuted = if (muted) true else it.micMuted, camera = if (keep) it.camera else me!!.camera)
         }
     }
 
@@ -502,7 +529,8 @@ internal class CallManager(
         } else {
             micBeforeDeafen = !s.micMuted
             engine?.setDeafened(true)
-            _state.update { it.copy(deafened = true, micMuted = true) }
+            _state.update { it.copy(deafened = true, micMuted = true, people = withDeafened(it.people, remoteDeafened, true)) }
+            announceDeafened(true)
             if (micBeforeDeafen) applyMic(false)
         }
     }
@@ -511,8 +539,38 @@ internal class CallManager(
         engine?.setDeafened(false)
         micBeforeDeafen = false
         val open = openMic && _state.value.micAllowed
-        _state.update { it.copy(deafened = false, micMuted = if (open) false else it.micMuted) }
+        _state.update { it.copy(deafened = false, micMuted = if (open) false else it.micMuted, people = withDeafened(it.people, remoteDeafened, false)) }
+        announceDeafened(false)
         if (open) applyMic(true)
+    }
+
+    /**
+     * Tells the room that the sound is off (or on again). Best effort and never in the way: the button already acted. One
+     * request at a time, in order; a wish that a later one replaced is not sent. The server may not know the connection yet
+     * (its webhook is a moment behind a join), or be older: a 404 is asked again a few times, then dropped without a word.
+     */
+    private fun announceDeafened(deafened: Boolean, force: Boolean = false) {
+        // While joining the connection does not exist yet: the join announces once connected.
+        if (!force && _state.value.phase == CallPhase.Joining) return
+        val room = _state.value.roomId ?: return
+        val seq = ++presenceSeq
+        val mine = attempt
+        val before = presenceJob
+        presenceJob = scope.launch {
+            before?.join()
+            for (i in 0 until PRESENCE_TRIES) {
+                if (seq != presenceSeq || mine != attempt) return@launch
+                val sent = try {
+                    repository.presence(room, deafened)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return@launch
+                }
+                if (sent) return@launch
+                delay(PRESENCE_RETRY_MS)
+            }
+        }
     }
 
     /**
@@ -577,8 +635,8 @@ internal class CallManager(
             val result = try {
                 eng.setCamera(true)
             } catch (e: CancellationException) {
-                // Turned off (or the call left) while it opened: the engine closes what it had opened.
-                withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                // Turned off (or the call left) while it opened: the engine closes what it had opened by itself, and whoever
+                // cancelled queues its own off. Queueing another one here could land after a newer start and close it.
                 throw e
             } catch (_: Exception) {
                 CameraResult.Failed
@@ -593,7 +651,7 @@ internal class CallManager(
             cameraRepublish = false
             _state.update {
                 when (result) {
-                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera())
+                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
                     CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
                     CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
                     CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
@@ -754,6 +812,8 @@ internal class CallManager(
             return
         }
         val room = rooms.firstOrNull { it.id == id }
+        val deaf = room?.participants?.filter { it.deafened }?.map { it.identity }?.toSet() ?: remoteDeafened
+        if (room != null && _state.value.roomId == id && _state.value.active) remoteDeafened = deaf
         _state.update { s ->
             when {
                 s.roomId != id || !s.active -> s
@@ -762,6 +822,7 @@ internal class CallManager(
                     canManage = room.canManage,
                     roomName = room.name,
                     botStatus = room.participants.mapNotNull { p -> p.status?.let { p.identity to it } }.toMap(),
+                    people = withDeafened(s.people, deaf, s.deafened),
                 )
             }
         }
@@ -778,6 +839,13 @@ internal val EXPLAIN_AGAIN_MS = listOf(700L, 1500L, 3000L)
 
 /** How long to wait for LiveKit's own republish of the microphone after a full reconnect (its limit is 20 s). */
 internal const val REPUBLISH_WAIT_MS = 25_000L
+
+/** How many times a 404 of chat.roomPresence is asked again, and how long apart (milliseconds). */
+internal const val PRESENCE_TRIES = 4
+internal const val PRESENCE_RETRY_MS = 1_000L
+
+/** How long a camera error waits for the news that the app left the front (Android cuts the camera first). */
+internal const val CAMERA_ERROR_GRACE_MS = 1_000L
 
 /** Whether the app is in front of the user: the process is at least started. Main thread. */
 internal fun processInFront(): Flow<Boolean> = kotlinx.coroutines.flow.callbackFlow {

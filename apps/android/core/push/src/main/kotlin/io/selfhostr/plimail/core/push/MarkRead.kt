@@ -3,7 +3,6 @@ package io.selfhostr.plimail.core.push
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
@@ -59,7 +58,7 @@ class MarkReadReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 if (markRead.run(id)) {
-                    NewMailNotifier.cancel(NotificationManagerCompat.from(context), id)
+                    NewMailNotifier.cancel(context, id)
                 }
             } finally {
                 pending.finish()
@@ -85,7 +84,7 @@ class ArchiveReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 if (archive.run(id)) {
-                    NewMailNotifier.cancel(NotificationManagerCompat.from(context), id)
+                    NewMailNotifier.cancel(context, id)
                 }
             } finally {
                 pending.finish()

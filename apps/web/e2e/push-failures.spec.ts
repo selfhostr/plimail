@@ -50,8 +50,7 @@ for (const [theme, width] of [
     await page.setViewportSize({ width, height: 900 });
     await brave(page);
     const paint = () => page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
-    const shot = (name: string) =>
-      page.screenshot({ path: join(outDir, `${name}-${theme}-${width}.png`) });
+    const shot = (name: string) => page.screenshot({ path: join(outDir, `${name}-${theme}-${width}.png`) });
     await page.goto('/chat');
     const bar = page.getByRole('region', { name: 'Notifications de la messagerie' });
     await bar.getByRole('button', { name: 'Activer' }).click();

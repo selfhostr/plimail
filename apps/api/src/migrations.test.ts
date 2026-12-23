@@ -826,18 +826,23 @@ describe('applying to a database in each state', () => {
       'user_session_epochs',
       'user_totp_steps',
     ]);
-    // The one change to a table of the old backend (0089): `users` gains a nullable column, last, with no default
-    // (the trigger fills it), so what the old backend reads and writes is as it was.
+    // The only changes to tables of the old backend: a nullable column each, last, with no default (0089 fills its own
+    // by a trigger, 0102 leaves NULL for « not looked at »), so what the old backend reads and writes is as it was.
+    const added: Record<string, [string, string]> = {
+      users: ['avatar_color', 'smallint'],
+      email_accounts: ['trusted_authserv_id', 'text'],
+      messages: ['sender_verified', 'boolean'],
+    };
     const after = await Promise.all(old.map((t) => columnsOf(client, t)));
-    const users = old.indexOf('users');
-    expect(after[users]?.slice(0, -1)).toEqual(shapes[users]);
-    expect(after[users]?.at(-1)).toEqual({
-      column_name: 'avatar_color',
-      data_type: 'smallint',
-      is_nullable: 'YES',
-      column_default: null,
+    const expected = shapes.map((shape, i) => {
+      const column = added[old[i] as string];
+      if (!column) return shape;
+      return [
+        ...shape,
+        { column_name: column[0], data_type: column[1], is_nullable: 'YES', column_default: null },
+      ];
     });
-    expect(after.filter((_, i) => i !== users)).toEqual(shapes.filter((_, i) => i !== users));
+    expect(after).toEqual(expected);
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);
     expect((await client.query('SELECT avatar_color FROM users')).rows).toEqual([{ avatar_color: 0 }]);
     await client.close();

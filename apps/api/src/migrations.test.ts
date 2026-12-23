@@ -645,6 +645,10 @@ describe('MIGRATIONS', () => {
     // 0089 adds a nullable column to `users`, a trigger that fills it on insert and the backfill of the existing
     // rows: the old backend never names the column, so it still inserts and reads users after a rollback.
     // 0098 adds a nullable column to chat_message_edits, a table of this backend: an older image ignores it.
+    // 0100 adds a nullable column to chat_decorations, a table of this backend (0091), a trigger that fills it, a
+    // data fix (the duplicates of a decoration in one organisation lose it) and a unique index: the previous image
+    // writes `(user_id, worn)` as before, the trigger gives the row its organisation, and only its second wearer of
+    // the same decoration is refused.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -653,7 +657,7 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098)_/.test(x.name))) {
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100)_/.test(x.name))) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
         else expect(isAllowedStatement(s), s).toBe(true);
@@ -1793,6 +1797,67 @@ describe('0091_chat_decorations', () => {
     await q('DELETE FROM users WHERE id = $1', [ann]);
     expect((await q('SELECT count(*)::int AS n FROM chat_decorations')).rows[0]?.n).toBe(0);
     expect((await q('SELECT count(*)::int AS n FROM chat_member_addresses')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0100_chat_decoration_unique', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps the first to have chosen a decoration of each organisation, and is repeatable', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const before = MIGRATIONS.filter((m) => m.name < '0100_chat_decoration_unique');
+    await applyMigrations(t.db, { migrations: before });
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [ann, bob, cy, dee, eve] = [
+      await user('ann'),
+      await user('bob'),
+      await user('cy'),
+      await user('dee'),
+      await user('eve'),
+    ];
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2), ($1, $3), ($1, $4), ($5, $6)', [
+      a,
+      ann,
+      bob,
+      cy,
+      b,
+      dee,
+    ]);
+    // The first release let several wear the same one: bob chose it first, then ann, and cy has another. In the
+    // other organisation dee has it too (it is not shared), and eve is in none.
+    const wear = (who: unknown, worn: string, at: string) =>
+      q('INSERT INTO chat_decorations (user_id, worn, updated_at) VALUES ($1, $2, $3)', [who, worn, at]);
+    await wear(ann, 'or', '2026-12-02T10:00:00Z');
+    await wear(bob, 'or', '2026-12-01T10:00:00Z');
+    await wear(cy, 'argent', '2026-12-03T10:00:00Z');
+    await wear(dee, 'or', '2026-12-04T10:00:00Z');
+    await wear(eve, 'or', '2026-12-05T10:00:00Z');
+    await applyMigrations(t.db);
+    const worn = async () =>
+      Object.fromEntries(
+        (await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')).rows.map(
+          (r) => [r.username, r.worn],
+        ),
+      );
+    const expected = { ann: null, bob: 'or', cy: 'argent', dee: 'or', eve: 'or' };
+    expect(await worn()).toEqual(expected);
+    // Run again: nothing left to change.
+    await applyMigrations(t.db, { migrations: MIGRATIONS.filter((m) => m.name === '0100_chat_decoration_unique') });
+    expect(await worn()).toEqual(expected);
+    // The index refuses a second one, the organisation follows the user, the row goes with the membership.
+    await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann])).rejects.toThrow();
+    await q("UPDATE chat_decorations SET worn = 'cosmos' WHERE user_id = $1", [ann]);
+    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(a);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    await q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n).toBe(0);
   });
 });
 

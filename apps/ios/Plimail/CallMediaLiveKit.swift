@@ -54,6 +54,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     private var lastShares: Set<String> = []
     private var lastScreens: Set<String> = []
     private var lastCameraTracks: Set<String> = []
+    /// The flip in progress: an off or a leave waits for it, because the SDK's capture counter goes up before the capture
+    /// really starts, and a stop that comes in between would stop nothing and the flip would then start the camera.
+    private var flip: Task<Void, any Error>?
+    private var visibleRunning = false
+    private var visiblePending = false
     /// The people whose camera is on screen now (CallCameraTile): the others' pictures are not sent down.
     private var visibleCameras: Set<String> = []
     let tracks = CallScreenTracks()
@@ -125,6 +130,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         } else {
             // First behind a start that may be in flight: the SDK runs publications one at a time, so this returns once that
             // start is over and the track exists (muted by this). Then it is unpublished, which stops the capture.
+            _ = try? await flipInProgress()?.value
             _ = try? await local.setCamera(enabled: false)
             try await endCamera()
         }
@@ -136,6 +142,15 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// track replaced, while that ran would be left filming: the capture is stopped again then. When the flip fails the old
     /// side is taken back, and when even that fails the camera is ended (the caller shows it off).
     func switchCamera(to facing: CameraFacing) async throws {
+        let task = Task { try await self.runFlip(to: facing) }
+        lock.withLock { flip = task }
+        defer { lock.withLock { if flip == task { flip = nil } } }
+        try await task.value
+    }
+
+    private func flipInProgress() -> Task<Void, any Error>? { lock.withLock { flip } }
+
+    private func runFlip(to facing: CameraFacing) async throws {
         guard lock.withLock({ cameraWanted }), let track = cameraPublication()?.track as? LocalVideoTrack,
             let capturer = track.capturer as? CameraCapturer
         else {
@@ -155,8 +170,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 throw CallMediaCameraError.closed
             }
         }
-        // Off, or another track, while the capture was restarting.
-        if !lock.withLock({ cameraWanted }) || cameraPublication()?.track !== track {
+        // Off while the capture was restarting, or the track replaced by another one: this capture is stopped. A republish in
+        // progress (no publication yet) is not a reason to stop a healthy capture.
+        let current = cameraPublication()?.track
+        if !lock.withLock({ cameraWanted }) || (current != nil && current !== track) {
             _ = try? await capturer.stopCapture()
         }
         if let failure { throw failure }
@@ -229,13 +246,40 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         applyVisibleCameras()
     }
 
+    /// The pictures are asked for one request at a time (a second pass waits for the first), so that two answers never cross.
     private func applyVisibleCameras() {
+        let start = lock.withLock { () -> Bool in
+            if visibleRunning {
+                visiblePending = true
+                return false
+            }
+            visibleRunning = true
+            return true
+        }
+        guard start else { return }
+        Task { [weak self] in
+            while let self {
+                await self.applyVisibleOnce()
+                let again = self.lock.withLock { () -> Bool in
+                    if self.visiblePending {
+                        self.visiblePending = false
+                        return true
+                    }
+                    self.visibleRunning = false
+                    return false
+                }
+                if !again { return }
+            }
+        }
+    }
+
+    private func applyVisibleOnce() async {
         let wanted = lock.withLock { visibleCameras }
         for remote in livekit.remoteParticipants.values {
             let on = wanted.contains(remote.identity?.stringValue ?? "")
             for publication in remote.videoTracks where publication.source == .camera {
                 guard let remotePublication = publication as? RemoteTrackPublication else { continue }
-                Task { try? await remotePublication.set(enabled: on) }
+                try? await remotePublication.set(enabled: on)
             }
         }
     }
@@ -271,8 +315,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // Open, and meant to be: a microphone the call has muted or deafened is never opened by this.
         let wasOpen = !publication.isMuted && lock.withLock({ micWanted })
         do {
-            // The track first: if the unpublish fails midway the capture would otherwise run on.
-            try? await publication.track?.stop()
+            // Silenced first: if the unpublish fails midway the microphone would otherwise go on (stopping an audio track does
+            // not silence it, muting does).
+            try? await publication.mute()
             try await local.unpublish(publication: publication)
         } catch {
             lock.withLock { noiseReduction = before }
@@ -323,6 +368,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             micWanted = false
         }
         stopHeartbeat()
+        _ = try? await flipInProgress()?.value
         await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()
@@ -474,6 +520,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         applyScreens()
         applyCameras()
         applyVisibleCameras()
+    }
+    /// A camera published by the SDK itself (the republish after a full reconnection) while the call wants it off is closed at
+    /// once, not at the next beat.
+    func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+        if publication.source == .camera { closeUnwantedCamera() }
     }
     func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
         applyCameras()

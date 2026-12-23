@@ -20,6 +20,8 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     var cameraOffGate: (@Sendable () async -> Void)?
     var switchGate: (@Sendable () async -> Void)?
     var noiseGate: (@Sendable () async -> Void)?
+    /// Held while the microphone is being closed.
+    var micOffGate: (@Sendable () async -> Void)?
     /// Held until it returns: an answer that comes late. `disconnectGate` is used once.
     var microphoneGate: (@Sendable () async -> Void)?
     var connectGate: (@Sendable () async -> Void)?
@@ -43,6 +45,7 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     func setMicrophone(enabled: Bool) async throws {
         note("mic \(enabled)")
         if enabled, let gate = lock.withLock({ microphoneGate }) { await gate() }
+        if !enabled, let gate = lock.withLock({ micOffGate }) { await gate() }
         if let microphoneError { throw microphoneError }
     }
 
@@ -586,6 +589,42 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         await changing.value
         #expect(!s.controller.state.micEnabled && s.controller.state.noiseReduction)
         #expect(s.media.calls.filter { $0 == "mic true" }.count == 1)
+    }
+
+    @Test func aFailedNoiseChangeNeverReopensAMicrophoneThatIsBeingClosed() async {
+        let noise = Gate()
+        let off = Gate()
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.noiseGate = { await noise.wait() }
+        s.media.noiseReductionError = URLError(.unknown)
+        let changing = Task { await s.controller.setNoiseReduction(false) }
+        await settle()
+        s.media.micOffGate = { await off.wait() }
+        let muting = Task { await s.controller.toggleMicrophone() }
+        await settle()
+        // The mute is still waiting for the media when the noise change fails.
+        noise.open()
+        await settle()
+        off.open()
+        await changing.value
+        await muting.value
+        #expect(!s.controller.state.micEnabled)
+        #expect(s.media.calls.filter { $0 == "mic true" }.count == 1)
+    }
+
+    @Test func theCameraCanBeTurnedOffDuringANetworkCut() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        s.media.send(.reconnecting)
+        await settle()
+        #expect(s.controller.state.phase == .reconnecting)
+        await s.controller.toggleCamera()
+        #expect(!s.controller.state.cameraEnabled && s.media.calls.last == "camera false front")
+        // Turning it on needs the connection.
+        await s.controller.toggleCamera()
+        #expect(!s.controller.state.cameraEnabled && s.media.calls.last == "camera false front")
     }
 
     @Test func afterARefusalTheButtonAsksAgain() async {

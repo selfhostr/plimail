@@ -734,12 +734,14 @@ private struct CallCameraTile: View {
     let covered: Bool
     let open: () -> Void
     @State private var visible = false
+    /// This tile's own name as a source of "on screen": two tiles of one person (a layout change) never remove each other's.
+    @State private var source = UUID().uuidString
     @Environment(\.scenePhase) private var scenePhase
     private let call = CallCenter.shared
 
     /// The picture is held, and received, only while the tile is on screen of an app that is in front. The media's own
     /// adaptive stream only looks at layout, not at this.
-    private var shown: Bool { visible && scenePhase == .active && !covered }
+    private var shown: Bool { visible && scenePhase != .background && !covered }
 
     var body: some View {
         // Read so that the tile is drawn again when a picture arrives or goes.
@@ -776,9 +778,9 @@ private struct CallCameraTile: View {
         .onAppear { visible = true }
         .onDisappear {
             visible = false
-            call.cameraSeen(tile.identity, by: "tile", false)
+            call.cameraSeen(tile.identity, by: source, false)
         }
-        .onChange(of: shown, initial: true) { _, now in call.cameraSeen(tile.identity, by: "tile", now) }
+        .onChange(of: shown, initial: true) { _, now in call.cameraSeen(tile.identity, by: source, now) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tile.isLocal ? String(localized: "Votre caméra") : String(localized: "Caméra de \(tile.name)"))
         .accessibilityHint(String(localized: "Affiche en plein écran"))
@@ -829,6 +831,7 @@ private struct CallFlipButton: View {
 private struct CallCameraFullScreen: View {
     let tile: CallCameraLayout.Tile
     let close: () -> Void
+    @State private var source = UUID().uuidString
     @Environment(\.scenePhase) private var scenePhase
     private let call = CallCenter.shared
 
@@ -837,7 +840,7 @@ private struct CallCameraFullScreen: View {
         let person = CallPeer(identity: tile.identity, name: tile.name, isLocal: tile.isLocal)
         ZStack {
             Color.black.ignoresSafeArea()
-            if scenePhase == .active, let picture = call.cameraView(for: person, fit: true) {
+            if scenePhase != .background, let picture = call.cameraView(for: person, fit: true) {
                 picture.ignoresSafeArea()
             } else {
                 InitialAvatar(initial: String(tile.name.first ?? "?").uppercased(), size: 96)
@@ -846,9 +849,9 @@ private struct CallCameraFullScreen: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: close)
         .onChange(of: scenePhase, initial: true) { _, phase in
-            call.cameraSeen(tile.identity, by: "full", phase == .active)
+            call.cameraSeen(tile.identity, by: source, phase != .background)
         }
-        .onDisappear { call.cameraSeen(tile.identity, by: "full", false) }
+        .onDisappear { call.cameraSeen(tile.identity, by: source, false) }
         .overlay(alignment: .topLeading) {
             Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name)
                 .plimailFont(14, weight: .medium)

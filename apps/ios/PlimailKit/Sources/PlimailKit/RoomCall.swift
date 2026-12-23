@@ -303,6 +303,8 @@ public final class RoomCallController {
     private var attempt = 0
     private var micBeforeDeafen = false
     private var micBeforeInterruption = false
+    /// The microphone state the last request in flight asks for (nil: none in flight).
+    private var micPending: Bool?
     /// When the user's own microphone last changed here: media events older than that can still be on their way.
     private var micChangedAt = Date.distantPast
     /// Each start or stop of the camera takes a number: a permission answer or a capture that starts after the user
@@ -358,6 +360,7 @@ public final class RoomCallController {
         micBeforeDeafen = false
         micBeforeInterruption = false
         micOperations = 0
+        micPending = nil
         cameraRequest += 1
         cameraOperations = 0
         cameraBeforeBackground = false
@@ -487,7 +490,15 @@ public final class RoomCallController {
             return false
         }
         micOperations += 1
-        defer { if mine == attempt { micOperations = max(0, micOperations - 1) } }
+        // What the call wants of the microphone from now on, before the media has answered: a failed noise change must not
+        // put back a microphone this is closing.
+        micPending = on
+        defer {
+            if mine == attempt {
+                micOperations = max(0, micOperations - 1)
+                if micOperations == 0 { micPending = nil }
+            }
+        }
         do {
             try await media.setMicrophone(enabled: on)
         } catch {
@@ -557,7 +568,7 @@ public final class RoomCallController {
     /// meant to be), and if it cannot be, the button says closed and the notice says why.
     private func restoreMicrophone(attempt mine: Int) async {
         guard let media else { return }
-        let wanted = state.micEnabled && !state.deafened && !state.interrupted
+        let wanted = (micPending ?? state.micEnabled) && !state.deafened && !state.interrupted
         do {
             try await media.setMicrophone(enabled: wanted)
         } catch {
@@ -615,10 +626,11 @@ public final class RoomCallController {
     /// The camera button. Off to on: asks the permission (iOS answers at once once it was chosen), then starts the capture;
     /// on to off, or a tap while it starts: stops the capture. Independent of the microphone and of deafening.
     public func toggleCamera() async {
-        guard state.isActive, state.phase == .connected, let media else { return }
+        guard state.isActive, let media else { return }
         if state.cameraEnabled || state.cameraBusy {
+            // Closing is always allowed, in a network cut too.
             await closeCamera(media: media)
-        } else {
+        } else if state.phase == .connected {
             await openCamera(media: media)
         }
     }

@@ -132,6 +132,27 @@ export function dotsOf(o: Shown, day?: Date): Occurrence[] {
   return [...byCalendar.values()].filter((part) => part !== null);
 }
 
+/** The places of an event, or of the events it stands for, each once. */
+export function placesOf(o: Shown): string[] {
+  return [...new Set(partsOf(o).map((p) => p.location?.trim() ?? ''))].filter(Boolean);
+}
+
+/** The people invited to it, each once. */
+export function peopleOf(o: Shown): string {
+  const byMail = new Map<string, string>();
+  for (const a of partsOf(o).flatMap((p) => p.attendees)) {
+    const name = a.name || a.email;
+    if (name && !byMail.has(a.email || name)) byMail.set(a.email || name, name);
+  }
+  return [...byMail.values()].join(', ');
+}
+
+/** The one event an edit of what is drawn is about: it, or the only one of the group that can be edited. */
+export function editableOf(o: Shown): Occurrence | undefined {
+  const editable = partsOf(o).filter((p) => !p.readOnly);
+  return editable.length === 1 ? editable[0] : undefined;
+}
+
 function covers(o: Occurrence, day: Date): boolean {
   if (!o.allDay) return true;
   const { first, last } = allDaySpan(o);

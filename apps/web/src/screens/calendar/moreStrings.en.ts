@@ -7,10 +7,17 @@ export const tc: Shape<typeof fc> = {
   listLabel: 'Upcoming events',
   listMore: 'Show further ahead',
   listFrom: (day: string) => `From ${day}`,
-  freeDay: 'Free day',
-  freeDays: (n: number) => `${n} free days`,
-  weekFree: (n: number) => (n === 0 ? 'No free day' : n === 1 ? '1 free day' : `${n} free days`),
   tomorrow: 'tomorrow',
+  until: (day: string) => `until ${day}`,
+  fromTo: (first: string, last: string) => `${first} to ${last}`,
+  running: 'Right now',
+  runningOn: (day: string) => `Under way on ${day}`,
+  dayPanel: 'Coming up',
+  nothingAhead: 'Nothing else today.',
+  firstOf: 'First appointment',
+  underWay: 'Under way',
+  join: 'Join',
+  videoCall: 'Video call',
   soon: (minutes: number) => {
     if (minutes < 60) return `In ${minutes} min`;
     const m = minutes % 60;

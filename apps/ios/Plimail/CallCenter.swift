@@ -63,6 +63,11 @@ final class CallCenter {
             announceDeafened: { [weak self] id, deafened in
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 try await client.chatRoomPresence(roomId: id, deafened: deafened)
+            },
+            isOnline: { Connectivity.shared.isOnline },
+            serverSaysMuted: { [weak self] in
+                guard let self, let me = self.state.me?.identity else { return false }
+                return self.room?.participants.first { $0.identity == me }?.muted == true
             })
         controller.onChange = { [weak self] in self?.sync() }
         // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)
@@ -177,6 +182,8 @@ final class CallCenter {
 
     func toggleMicrophone() { Task { await controller.toggleMicrophone() } }
     func toggleDeafened() { Task { await controller.toggleDeafened() } }
+    /// The notice's « Rejoindre »: a new connection to the same room, with what the user has kept.
+    func rejoin() { Task { await controller.rejoin() } }
     func toggleCamera() { Task { await controller.toggleCamera() } }
     func switchCamera() { Task { await controller.switchCamera() } }
     func toggleScreenShare() { Task { await controller.toggleScreenShare() } }

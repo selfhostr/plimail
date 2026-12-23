@@ -165,6 +165,8 @@ public enum CallNotice: Equatable, Sendable {
     case cameraFailed
     /// The screen could not be shared (the broadcast would not start, or the server refuses it).
     case screenShareFailed
+    /// The call says connected and carries nothing, and two repairs did not mend it: the screen offers « Rejoindre ».
+    case stuck
 
     public var text: String {
         switch self {
@@ -177,6 +179,7 @@ public enum CallNotice: Equatable, Sendable {
         case .cameraUnavailable: "Ce serveur ne permet pas encore la caméra dans les salons."
         case .cameraFailed: "La caméra ne démarre pas."
         case .screenShareFailed: "Le partage d'écran ne démarre pas."
+        case .stuck: "L'appel semble bloqué : rien ne passe. Rejoignez le salon pour le relancer."
         }
     }
 }
@@ -245,9 +248,16 @@ public protocol CallMedia: AnyObject, Sendable {
     /// Asks the media server to send (or stop sending) someone's shared screen: nobody pays for a screen nobody watches.
     func setWatching(identity: String, _ watching: Bool)
     func disconnect() async
+    /// What the media statistics say now, for the two repairs (`CallRepair.swift`); nil: no sign, nothing is judged. A media
+    /// without statistics keeps the default and the repairs never act.
+    func health() async -> CallMediaHealth?
+    /// Subscribes again to one remote picture (`CallVideoSample.key`): unsubscribes and subscribes, audio untouched.
+    func resubscribeVideo(key: String) async
 }
 
 extension CallMedia {
+    public func health() async -> CallMediaHealth? { nil }
+    public func resubscribeVideo(key: String) async {}
     public var canShareScreen: Bool { false }
     public func setScreenShare(enabled: Bool) async throws {}
 }
@@ -355,6 +365,13 @@ public final class RoomCallController {
     private let readRooms: (@Sendable () async throws -> [ChatRoom])?
     private let askCamera: @MainActor () async -> Bool
     private let announceDeafened: (@Sendable (String, Bool) async throws -> Void)?
+    private let isOnline: @MainActor () -> Bool
+    private let serverSaysMuted: @MainActor () -> Bool
+    private var stuck = StuckCallDetector()
+    private var video = VideoWatchdog()
+    private var healthTask: Task<Void, Never>?
+    /// Seconds between two readings of the media statistics. The tests turn the watch off and read by hand (`healthTick`).
+    var healthPeriod: Double? = 1
     private var removalTask: Task<Void, Never>?
     /// Seconds to wait before asking again why a removal happened (as the web does).
     static let explainAgain: [Double] = [0.7, 1.5, 3]
@@ -405,14 +422,20 @@ public final class RoomCallController {
     ///   - askMicrophone: whether the user lets the app use the microphone (asks the first time).
     ///   - readRooms: `chat.rooms`, to tell why a removal happened.
     ///   - announceDeafened: `chat.roomPresence` for a room id and whether the sound is off.
+    ///   - isOnline: the phone has a network (a call is never judged stuck without one).
+    ///   - serverSaysMuted: the room list says the user is muted (confirms a stuck microphone sooner).
     public init(
         volumes: [String: Double] = [:], noiseReduction: Bool = true, makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
         askMicrophone: @escaping @MainActor () async -> Bool,
         readRooms: (@Sendable () async throws -> [ChatRoom])? = nil,
         askCamera: @escaping @MainActor () async -> Bool = { true },
-        announceDeafened: (@Sendable (String, Bool) async throws -> Void)? = nil
+        announceDeafened: (@Sendable (String, Bool) async throws -> Void)? = nil,
+        isOnline: @escaping @MainActor () -> Bool = { true },
+        serverSaysMuted: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.isOnline = isOnline
+        self.serverSaysMuted = serverSaysMuted
         self.announceDeafened = announceDeafened
         self.askCamera = askCamera
         self.readRooms = readRooms
@@ -448,7 +471,53 @@ public final class RoomCallController {
         cameraWanted = false
         cameraGraceUntil = .distantPast
         state = next
+        stuck = StuckCallDetector()
+        video = VideoWatchdog()
+        await connectRoom(roomId, attempt: mine, kept: nil)
+    }
 
+    /// What a rejoin keeps of what the user wanted.
+    private struct Kept {
+        var micOpen: Bool
+        var camera: Bool
+    }
+
+    /// Enters the same room again with a new connection, when the call says connected and carries nothing (or from the
+    /// notice's button). Keeps what the user has: the microphone open or closed (a closed one is never opened), the sound
+    /// off, the camera, the volumes, the screen being watched; the audio session is not touched, so the route stays. Shown as
+    /// « Reconnexion » until it is back. `byUser`: the repairs start over.
+    public func rejoin(byUser: Bool = true) async {
+        guard state.isActive, state.phase != .joining, let roomId = state.roomId else { return }
+        if byUser { stuck.reset() } else { stuck.restartWindow() }
+        let kept = Kept(micOpen: state.micEnabled, camera: state.cameraEnabled || state.cameraBusy)
+        let backgroundCamera = cameraBeforeBackground
+        attempt += 1
+        let mine = attempt
+        await stopMedia()
+        guard mine == attempt else { return }
+        var next = state
+        next.phase = .reconnecting
+        if next.notice == .stuck { next.notice = nil }
+        // Nothing of the old connection is there any more: the new one publishes again what is asked, below.
+        next.micEnabled = false
+        next.cameraEnabled = false
+        next.cameraBusy = false
+        next.screenShareAvailable = false
+        micOperations = 0
+        micPending = nil
+        micChangedAt = now()
+        cameraRequest += 1
+        cameraOperations = 0
+        cameraWanted = false
+        cameraBeforeBackground = backgroundCamera
+        cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
+        video = VideoWatchdog()
+        state = next
+        await connectRoom(roomId, attempt: mine, kept: kept)
+    }
+
+    /// Asks for a grant, makes the media, connects, and applies what the user wants: shared by a join and a rejoin.
+    private func connectRoom(_ roomId: String, attempt mine: Int, kept: Kept?) async {
         let granted: ChatRoomJoin
         do {
             granted = try await join(roomId)
@@ -481,10 +550,22 @@ public final class RoomCallController {
             await media.disconnect()
             return
         }
-        if state.phase == .joining { state.phase = .connected }
+        if state.phase == .joining || (kept != nil && state.phase == .reconnecting) { state.phase = .connected }
         state.screenShareAvailable = media.canShareScreen
         for (identity, volume) in state.volumes { media.setVolume(volume, identity: identity) }
-        await openMicrophone(attempt: mine)
+        startHealthWatch(attempt: mine)
+        guard let kept else {
+            await openMicrophone(attempt: mine)
+            return
+        }
+        // A rejoin: the new connection knows nothing of what the user had chosen.
+        if state.deafened {
+            media.setDeafened(true)
+            announce(true)
+        }
+        if let watched = state.watching { media.setWatching(identity: watched, true) }
+        if kept.micOpen { await setMic(true, attempt: mine) }
+        if kept.camera, mine == attempt, state.isActive, state.phase == .connected { await openCamera(media: media) }
     }
 
     /// Leaves the room (the user's choice, a sign-out): the state goes back to idle.
@@ -532,6 +613,8 @@ public final class RoomCallController {
 
     private func stopMedia() async {
         dropDeafenAnnouncement()
+        healthTask?.cancel()
+        healthTask = nil
         // A camera that is being started finds another number and closes itself; the disconnection ends the capture too.
         cameraRequest += 1
         cameraBeforeBackground = false
@@ -703,6 +786,60 @@ public final class RoomCallController {
         if let old = state.watching { media?.setWatching(identity: old, false) }
         state.watching = identity
         if let identity { media?.setWatching(identity: identity, true) }
+    }
+
+    // MARK: Repairs
+
+    private func startHealthWatch(attempt mine: Int) {
+        healthTask?.cancel()
+        guard let period = healthPeriod else { return }
+        healthTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(period))
+                guard let self, !Task.isCancelled, mine == self.attempt else { return }
+                await self.healthTick()
+            }
+        }
+    }
+
+    /// One reading of the media statistics, and what the two detectors make of it. Does nothing unless the call really is
+    /// connected: not while joining, reconnecting, in a phone call, without a network, or while the microphone or camera is
+    /// being changed.
+    func healthTick() async {
+        guard let media, state.isActive else { return }
+        let mine = attempt
+        let ms = Int(now().timeIntervalSince1970 * 1000)
+        let eligible = state.phase == .connected && !state.interrupted && micOperations == 0 && !state.cameraBusy && isOnline()
+        let health = eligible ? await media.health() : nil
+        guard mine == attempt, state.isActive, self.media === media else { return }
+        // Read again after the wait: the state may have moved while the statistics were being read.
+        let steady = state.phase == .connected && !state.interrupted && micOperations == 0 && !state.cameraBusy
+        let reading = steady ? health : nil
+        let micOpen = reading.map {
+            $0.micPublished && state.micEnabled && !state.deafened && !state.interrupted && state.me?.isMuted == false
+        } ?? false
+        let verdict = stuck.check(
+            StuckCallDetector.Reading(
+                eligible: reading != nil, micOpen: micOpen, micSent: reading?.micSent ?? 0,
+                remoteTracks: reading?.remoteMics ?? 0, remoteReceived: reading?.remoteReceived ?? 0,
+                serverMuted: serverSaysMuted()),
+            now: ms)
+        switch verdict {
+        case .none: break
+        case .repair:
+            // On its own task: this one is ended by the rejoin, and a cancelled task would cancel the new join with it.
+            Task { [weak self] in await self?.rejoin(byUser: false) }
+            return
+        case .giveUp:
+            state.notice = .stuck
+        }
+        guard let reading else { return }
+        for sample in reading.videos {
+            if case .resubscribe = video.check(sample, now: ms) {
+                await media.resubscribeVideo(key: sample.key)
+            }
+        }
+        video.retain(Set(reading.videos.map(\.key)))
     }
 
     // MARK: Telling the others about the sound
@@ -921,7 +1058,7 @@ public final class RoomCallController {
     private static func isCameraNotice(_ notice: CallNotice) -> Bool {
         switch notice {
         case .cameraDenied, .cameraNotFound, .cameraUnavailable, .cameraFailed: true
-        case .micDenied, .micFailed, .interrupted, .screenShareFailed: false
+        case .micDenied, .micFailed, .interrupted, .screenShareFailed, .stuck: false
         }
     }
 
@@ -1016,6 +1153,8 @@ public final class RoomCallController {
             attempt += 1
             let mine = attempt
             dropDeafenAnnouncement()
+            healthTask?.cancel()
+            healthTask = nil
             let old = media
             media = nil
             eventsTask?.cancel()

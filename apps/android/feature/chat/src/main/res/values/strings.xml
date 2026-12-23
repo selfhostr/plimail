@@ -117,6 +117,10 @@
 
     <string name="chat_edit">Modifier</string>
     <!-- Réponses (specs/api/chat.md, Replies) et « est en train d’écrire » (Typing). -->
+    <string name="chat_post_discard_title">Abandonner les modifications ?</string>
+    <string name="chat_post_discard_body">Le texte modifié sera perdu.</string>
+    <string name="chat_post_discard">Abandonner</string>
+    <string name="chat_post_discard_keep">Continuer à modifier</string>
     <string name="chat_reply">Répondre</string>
     <string name="chat_reply_to">Réponse à</string>
     <string name="chat_reply_cancel">Annuler la réponse</string>

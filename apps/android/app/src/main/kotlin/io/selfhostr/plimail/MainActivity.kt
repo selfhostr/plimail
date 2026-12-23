@@ -80,6 +80,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The icon tapped over a running app that was started by something else (notification, widget, share, mailto).
+        if (savedInstanceState == null && isRedundantLauncherStart(isTaskRoot, intent)) {
+            finish()
+            return
+        }
         // Not on a recreation: the notification's message was opened the first time.
         if (savedInstanceState == null) {
             openFromNotification(intent)

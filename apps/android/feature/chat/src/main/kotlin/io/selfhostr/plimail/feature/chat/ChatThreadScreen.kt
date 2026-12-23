@@ -81,6 +81,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -147,6 +148,8 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun editPost(postId: String) {}
     fun startPostEdit() {}
     fun cancelPostEdit() {}
+    fun askCancelPostEdit() {}
+    fun keepPostEdit() {}
     fun savePostEdit() {}
     fun onPostEditTitle(value: String) {}
     fun onPostEditText(value: String) {}
@@ -248,6 +251,8 @@ internal fun ChatThreadRoute(
                 override fun editPost(postId: String) = onEditPost(postId)
                 override fun startPostEdit() = viewModel.startPostEdit()
                 override fun cancelPostEdit() = viewModel.cancelPostEdit()
+                override fun askCancelPostEdit() = viewModel.askCancelPostEdit()
+                override fun keepPostEdit() = viewModel.keepPostEdit()
                 override fun savePostEdit() = viewModel.savePostEdit()
                 override fun onPostEditTitle(value: String) = viewModel.onPostEditTitle(value)
                 override fun onPostEditText(value: String) = viewModel.onPostEditText(value)
@@ -519,8 +524,22 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
     val listState = rememberLazyListState()
     val today = remember { LocalDate.now() }
     val newest = state.replies.lastOrNull()
+    // A post opens at its start, its replies below (not at the end of a long one); until then nothing follows the newest.
+    val inPost = state.postId != null && state.post != null
+    var positioned by androidx.compose.runtime.saveable.rememberSaveable(state.postId) { mutableStateOf(state.postId == null) }
+    LaunchedEffect(inPost, positioned) {
+        if (!inPost || positioned) return@LaunchedEffect
+        listState.scrollToItem(reversed.size)
+        val info = listState.layoutInfo
+        info.visibleItemsInfo.firstOrNull { it.key == "post-header" }?.let { header ->
+            val viewport = info.viewportEndOffset - info.viewportStartOffset
+            listState.scrollBy(ChatScrollRules.postStartDelta(header.size, viewport))
+        }
+        positioned = true
+    }
     // A message arrives: follow it when the bottom is in view, or when it is the user's own.
     LaunchedEffect(newest?.id) {
+        if (!positioned) return@LaunchedEffect
         if (newest != null && (listState.firstVisibleItemIndex <= 1 || newest.authorId == state.myId)) listState.animateScrollToItem(0)
     }
     // The original of a reply is brought into view and marked for a moment.

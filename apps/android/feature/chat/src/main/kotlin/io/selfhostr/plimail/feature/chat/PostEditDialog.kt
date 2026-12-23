@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 
 /**
@@ -28,8 +29,23 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 internal fun PostEditDialog(edit: PostEdit, actions: ChatThreadActions) {
     val colors = PlimailTheme.colors
     val conflict = edit.newer != null
+    if (edit.confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = actions::keepPostEdit,
+            title = { Text(stringResource(R.string.chat_post_discard_title)) },
+            text = { Text(stringResource(R.string.chat_post_discard_body)) },
+            confirmButton = {
+                TextButton(onClick = actions::cancelPostEdit, modifier = Modifier.testTag("postEditDiscard")) { Text(stringResource(R.string.chat_post_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = actions::keepPostEdit, modifier = Modifier.testTag("postEditKeep")) { Text(stringResource(R.string.chat_post_discard_keep)) }
+            },
+        )
+    }
     AlertDialog(
-        onDismissRequest = { if (!edit.saving) actions.cancelPostEdit() },
+        // Back asks before losing typed text; a tap outside does nothing (it threw the text away).
+        onDismissRequest = { if (!edit.saving) actions.askCancelPostEdit() },
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(R.string.chat_post_edit)) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -73,7 +89,7 @@ internal fun PostEditDialog(edit: PostEdit, actions: ChatThreadActions) {
             if (conflict) {
                 TextButton(onClick = actions::useNewerPost, modifier = Modifier.testTag("postEditNewer")) { Text(stringResource(R.string.chat_post_edit_newer)) }
             } else {
-                TextButton(onClick = actions::cancelPostEdit, enabled = !edit.saving) { Text(stringResource(R.string.chat_cancel)) }
+                TextButton(onClick = actions::askCancelPostEdit, enabled = !edit.saving) { Text(stringResource(R.string.chat_cancel)) }
             }
         },
     )

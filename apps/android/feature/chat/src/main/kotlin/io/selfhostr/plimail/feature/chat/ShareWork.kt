@@ -258,6 +258,8 @@ internal object ShareNotices {
 
     fun cancel(context: Context, id: String) = NotificationManagerCompat.from(context).cancel(tag(id), NOTICE_ID)
 
+    // The permission is checked just below (lint cannot follow the early return) and a refusal in between is caught.
+    @android.annotation.SuppressLint("MissingPermission")
     private fun post(context: Context, id: String, channel: String, icon: Int, text: Int, more: NotificationCompat.Builder.() -> Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

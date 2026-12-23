@@ -71,7 +71,15 @@ data class PostEdit(
     val error: ChatError? = null,
     /** The post as it is now, when someone changed it since the editor opened: the user chooses. */
     val newer: ChatMessage? = null,
-)
+    /** What the editor opened with: Back or Cancel closes at once when nothing differs, and asks first when it does. */
+    val originalTitle: String = title,
+    val originalText: String = text,
+    /** « Abandonner les modifications ? » is on screen. */
+    val confirmDiscard: Boolean = false,
+) {
+    /** The user changed something (the title only counts where it can be edited). */
+    val changed: Boolean get() = text != originalText || (titleEditable && title != originalTitle)
+}
 
 private enum class BotEvent { Bots, Edited }
 
@@ -915,7 +923,21 @@ internal class ChatThreadViewModel @Inject constructor(
 
     fun onPostEditText(value: String) = _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(text = value, problem = null)) } ?: s }
 
+    /** Closes the editor and drops what was typed. */
     fun cancelPostEdit() = _state.update { it.copy(postEdit = null) }
+
+    /** Back or « Annuler »: at once when nothing changed, else the question first (a tap outside does nothing). */
+    fun askCancelPostEdit() = _state.update { s ->
+        val edit = s.postEdit ?: return@update s
+        when {
+            edit.saving -> s
+            edit.changed -> s.copy(postEdit = edit.copy(confirmDiscard = true))
+            else -> s.copy(postEdit = null)
+        }
+    }
+
+    /** « Continuer » : back to the typed text. */
+    fun keepPostEdit() = _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(confirmDiscard = false)) } ?: s }
 
     /** Saves the open post. Nothing typed is lost on a failure: the editor stays with its text and says why. */
     fun savePostEdit() {

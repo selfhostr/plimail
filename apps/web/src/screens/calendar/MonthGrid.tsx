@@ -73,6 +73,7 @@ export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
                         dayDrag={{ weekRows: true, isLast: !b.continuesAfter }}
                         flags={{
                           card: true,
+                          bar: true,
                           ...(over ? { past: true as const } : {}),
                           ...(e.myStatus === 'NEEDS-ACTION' ? { ask: true as const } : {}),
                           ...(b.continuesBefore ? { 'cut-start': true as const } : {}),

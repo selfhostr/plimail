@@ -1,9 +1,9 @@
 // The arithmetic of the views: bars over their days (all-day, and the month's long events), the hours on show, the load of
-// a day, the weeks of the list. Pure, so the screens only draw what it says.
+// a day, the days of the list. Pure, so the screens only draw what it says.
 import type { Occurrence } from '../../app/api.ts';
 import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
 import { allDaySpan, daySegments, type Hours, occurrencesByDay, spanOf } from './layout.ts';
-import { DAY_MINUTES, DAY_MS, startOfWeek, wall } from './zone.ts';
+import { DAY_MINUTES, DAY_MS, wall } from './zone.ts';
 
 /** An occurrence over the columns it covers: `col` from 0, `span` days, stacked on `row`. */
 export type DayBar = {
@@ -150,48 +150,50 @@ export function dayCount(occurrences: Occurrence[], day: Date, zone: string): nu
   return allDay + daySegments(occurrences, day, zone).length;
 }
 
-/** The height of a day's bar for `count` occurrences: a stub for none, then four pixels more for each, to `max`. */
-export function loadHeight(count: number, max = 29): number {
-  return count === 0 ? 10 : Math.min(max, 8 + count * 4);
+/** The days `first` to `last` are more than one, and more than a night: an evening that ends past midnight is not. */
+function lasts(o: Occurrence, first: Date, last: Date): boolean {
+  if (last.getTime() <= first.getTime()) return false;
+  return o.allDay || Date.parse(o.end) - Date.parse(o.start) >= DAY_MS;
 }
 
-/** The first and last day of the list's weeks, from the week that holds `anchor` over `span` days. */
-export function weeksFrom(anchor: Date, span: number, firstDay: number): { first: Date; count: number } {
-  const first = startOfWeek(anchor, firstDay);
-  const lead = Math.round((anchor.getTime() - first.getTime()) / DAY_MS);
-  return { first, count: Math.ceil((lead + span) / 7) * 7 };
-}
+/** What the list draws: what runs over several days on the first one, and each occurrence on the day it begins. */
+export type ListDays = { running: Occurrence[]; byDay: Map<number, Occurrence[]> };
 
-/** `days` cut in weeks, each of up to seven days starting on `firstDay`. */
-export function weekGroups(days: Date[], firstDay: number): Date[][] {
-  const out: Date[][] = [];
-  for (const d of days) {
-    const key = startOfWeek(d, firstDay).getTime();
-    const last = out[out.length - 1];
-    if (last && startOfWeek(last[0] as Date, firstDay).getTime() === key) last.push(d);
-    else out.push([d]);
+/**
+ * Each occurrence once, however long it lasts: the ones that began before the first day, or that last from it,
+ * are `running`; the others are on the day they begin, the all-day ones first, then by start.
+ */
+export function listDays(occurrences: readonly Occurrence[], days: readonly Date[], zone: string): ListDays {
+  const from = days[0]?.getTime() ?? 0;
+  const byDay = new Map<number, Occurrence[]>(days.map((d) => [d.getTime(), []]));
+  const running: { o: Occurrence; first: Date; last: Date }[] = [];
+  for (const o of occurrences) {
+    const { first, last } = spanOf(o, zone);
+    if (last.getTime() < from) continue;
+    if (first.getTime() < from || (o.allDay && first.getTime() === from && lasts(o, first, last)))
+      running.push({ o, first, last });
+    else byDay.get(first.getTime())?.push(o);
   }
-  return out;
+  running.sort((a, b) => a.first.getTime() - b.first.getTime() || a.last.getTime() - b.last.getTime());
+  for (const list of byDay.values())
+    list.sort((a, b) => Number(b.allDay) - Number(a.allDay) || Date.parse(a.start) - Date.parse(b.start));
+  return { running: running.map((r) => r.o), byDay };
 }
 
-/** What the list draws for a run of days: one with its occurrences, or a run of days with nothing. */
-export type ListBlock<T> = { kind: 'day'; day: Date; item: T } | { kind: 'free'; days: Date[] };
+/** The last day of an occurrence that lasts more than its day (a night past midnight does not), else null. */
+export function lastDayOf(o: Occurrence, zone: string): Date | null {
+  const { first, last } = spanOf(o, zone);
+  return lasts(o, first, last) ? last : null;
+}
 
-/** The days of a week from `from` on: the busy ones as they are, the consecutive free ones in one block. */
-export function listBlocks<T>(days: Date[], from: Date, busy: (day: Date) => T | null): ListBlock<T>[] {
-  const out: ListBlock<T>[] = [];
-  for (const day of days) {
-    if (day.getTime() < from.getTime()) continue;
-    const item = busy(day);
-    if (item !== null) {
-      out.push({ kind: 'day', day, item });
-      continue;
-    }
-    const last = out[out.length - 1];
-    if (last?.kind === 'free') last.days.push(day);
-    else out.push({ kind: 'free', days: [day] });
+/** The timed occurrence under way at `now` that began last, if any. */
+export function underWay(occurrences: readonly Occurrence[], now: Date): Occurrence | null {
+  let best: Occurrence | null = null;
+  for (const o of occurrences) {
+    if (o.allDay || Date.parse(o.start) > now.getTime() || Date.parse(o.end) <= now.getTime()) continue;
+    if (!best || Date.parse(o.start) > Date.parse(best.start)) best = o;
   }
-  return out;
+  return best;
 }
 
 /** The minutes until the first timed occurrence of today that starts after `now`, and which it is. */

@@ -631,6 +631,33 @@ describe('what an administrator opens to an external person', () => {
   });
 });
 
+describe('a row that should not be', () => {
+  it('gives an external person neither the management nor the room it says', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    // Written straight in the tables: no route leads there.
+    await q('UPDATE chat_conversations SET created_by = $1 WHERE id = $2', [c.x, c.shared]);
+    await q('UPDATE chat_rooms SET created_by = $1 WHERE id = ANY($2)', [c.x, [c.openRoom, c.lockedRoom]]);
+    await q('INSERT INTO chat_room_members (org_id, room_id, user_id) VALUES ($1, $2, $3), ($1, $4, $3)', [
+      w.org,
+      c.openRoom,
+      c.x,
+      c.lockedRoom,
+    ]);
+    const patch = (path: string) => w.call(c.x, 'PATCH', path, { name: 'Taken' });
+    expect((await patch(`/api/chat/teams/${c.shared}`)).status).toBe(403);
+    expect((await patch(`/api/chat/rooms/${c.lockedRoom}`)).status).toBe(403);
+    expect((await patch(`/api/chat/rooms/${c.openRoom}`)).status).toBe(404);
+    const { rooms } = await w.ok(c.x, 'GET', '/api/chat/rooms');
+    expect(rooms.map((r: Row) => [r.id, r.canManage])).toEqual([[c.lockedRoom, false]]);
+    // A connection to a room open to the organisation is ended as one without access.
+    lk.calls.length = 0;
+    await w.connect(c.openRoom, c.x);
+    await w.deps.rooms?.recheck();
+    expect(lk.calls.filter((x) => x.method === 'RemoveParticipant').map((x) => x.body.identity)).toContain(c.x);
+  });
+});
+
 describe('from member to external and back', () => {
   it('leaves every team, room and call at once, keeps the direct messages, and is told as a member', async () => {
     const w = await world();
@@ -672,6 +699,10 @@ describe('from member to external and back', () => {
     const { members } = await w.ok(w.root, 'GET', `/api/admin/chat/orgs/${w.org}/members`);
     expect(members.find((m: Row) => m.userId === c.stranger).role).toBe('external');
 
+    // An admin changes the room they had made: its creator does not come back into it.
+    await w.ok(c.boss, 'PATCH', `/api/chat/rooms/${c.lockedRoom}`, { memberIds: [c.boss] });
+    expect((await w.ok(c.stranger, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
+
     // Back: a new member, in the bot channel and in no team they were in.
     expect((await w.set(c.stranger, 'member')).status).toBe(200);
     expect(await orgOf(t.db, c.stranger)).toMatchObject({ role: 'member', external: false });
@@ -679,6 +710,11 @@ describe('from member to external and back', () => {
     expect(after.map((x: Row) => x.id).sort()).toEqual([conversation.id, c.botChannel].sort());
     expect((await w.ok(c.stranger, 'GET', '/api/chat/rooms')).rooms.map((r: Row) => r.id)).toContain(
       c.openRoom,
+    );
+    // What they had made is no longer theirs to manage.
+    expect((await w.call(c.stranger, 'PATCH', `/api/chat/teams/${team.id}`, { name: 'Again' })).status).toBe(403);
+    expect((await w.call(c.stranger, 'PATCH', `/api/chat/rooms/${c.openRoom}`, { name: 'Again' })).status).toBe(
+      403,
     );
   });
 

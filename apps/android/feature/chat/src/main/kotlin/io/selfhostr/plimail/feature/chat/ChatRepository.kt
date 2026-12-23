@@ -172,6 +172,18 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
         api.deletePhoto().bodyOrThrow()
     }
 
+    /** Sets what is given (the others stay); the server answers the choices as now stored. */
+    suspend fun setSettings(id: String, notifications: String? = null, hidden: Boolean? = null) {
+        val body = buildJsonObject {
+            notifications?.let { put("notifications", JsonPrimitive(it)) }
+            hidden?.let { put("hidden", JsonPrimitive(it)) }
+        }
+        api.setSettings(id, body).bodyOrThrow()
+    }
+
+    /** The user's own order of the teams and rooms; null when the preferences cannot be read (the list then keeps what it had). */
+    suspend fun chatOrder(): ChatOrder? = softly { ChatOrder.of(api.preferences().bodyOrThrow()["chatOrder"]) }
+
     suspend fun markRead(conversationId: String, seq: String) {
         api.markRead(conversationId, ReadBody(seq)).bodyOrThrow()
     }

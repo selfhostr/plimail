@@ -25,17 +25,23 @@ data class ChatListUiState(
     val rows: List<ConversationRow> = emptyList(),
     /** Unread messages over every conversation, as the server counts them (the tab's badge). */
     val unreadTotal: Int = 0,
+    /** The user's own order of the teams (`chatOrder` of the preferences); empty when never set or unreadable. */
+    val order: ChatOrder = ChatOrder(),
     val presence: Map<String, ChatStatus> = emptyMap(),
     val photos: Map<String, String> = emptyMap(),
     val error: ChatError? = null,
+    /** A failed change of a conversation's settings: said over the list, which stays. */
+    val notice: ChatError? = null,
     /** `chat.me` says `features.rooms`: the list shows the voice rooms section. */
     val roomsEnabled: Boolean = false,
     /** `chat.me` says `createChannels: false` (an external user): no group and no voice room is offered. */
     val canCreateChannels: Boolean = true,
 ) {
-    val teams: List<ConversationRow> get() = rows.filter { it.conversation.isTeam }
-    val directs: List<ConversationRow> get() = rows.filter { !it.conversation.isTeam }
-    val unread: Int get() = rows.sumOf { it.conversation.unread }
+    val sections: ChatSections get() = ChatSections.of(rows, order)
+    val teams: List<ConversationRow> get() = sections.teams
+    val directs: List<ConversationRow> get() = sections.directs
+    val hidden: List<ConversationRow> get() = sections.hidden
+    val unread: Int get() = badgeCount(rows.map { it.conversation })
     val empty: Boolean get() = !loading && error == null && !noOrg && rows.isEmpty()
 }
 
@@ -74,6 +80,7 @@ internal class ChatListViewModel @Inject constructor(
                 }
                 // The direct messages carry their peer's photo and status: one read fills the list.
                 val conversations = repository.conversations()
+                val order = repository.chatOrder()
                 val directory = ChatDirectory.of(conversations.mapNotNull { it.peer })
                 _state.update {
                     it.copy(
@@ -82,6 +89,7 @@ internal class ChatListViewModel @Inject constructor(
                         noOrg = false,
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
+                        order = order ?: it.order,
                         roomsEnabled = seat.features.rooms,
                         canCreateChannels = seat.createChannels,
                         error = null,
@@ -104,6 +112,30 @@ internal class ChatListViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * The conversation's notifications and/or hidden choice, shown at once and sent; the list is read again after, to
+     * take the server's answer (or to go back to what it holds if it refused).
+     */
+    fun setSettings(conversation: ChatConversation, notifications: String? = null, hidden: Boolean? = null) {
+        _state.update { st ->
+            st.copy(
+                rows = st.rows.map { if (it.conversation.id == conversation.id) it.copy(conversation = it.conversation.withSettings(notifications, hidden)) else it },
+            ).let { it.copy(unreadTotal = it.unread) }
+        }
+        viewModelScope.launch {
+            try {
+                repository.setSettings(conversation.id, notifications, hidden)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = ChatError.Settings) }
+            }
+            reload(refreshing = false)
+        }
+    }
+
+    fun noticeShown() = _state.update { it.copy(notice = null) }
 
     private fun previewFor(c: ChatConversation, myId: String): String? =
         c.lastMessage?.let { previewOf(it, myId, withAuthor = c.isTeam, you = strings.you) }

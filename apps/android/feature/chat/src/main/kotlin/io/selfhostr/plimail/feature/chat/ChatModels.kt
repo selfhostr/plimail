@@ -69,6 +69,11 @@ data class ChatConversation(
     val bots: Boolean = false,
     /** v2.6: a posts channel (specs/api/chat.md, Posts channels); absent from an older server. */
     val posts: Boolean = false,
+    /** v2.6 (specs/api/chat.md, Mute and hide): the caller's own choices; absent from an older server (all, shown). */
+    val notifications: String = NOTIFY_ALL,
+    val hidden: Boolean = false,
+    /** Muted or hidden, `unread` is 0 and this says that something is unread in it. */
+    val hasNew: Boolean = false,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 

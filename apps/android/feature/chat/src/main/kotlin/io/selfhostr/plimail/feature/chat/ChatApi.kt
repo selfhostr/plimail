@@ -52,6 +52,14 @@ internal interface ChatApi {
     @POST("api/chat/conversations/{id}/messages")
     suspend fun send(@Path("id") id: String, @Body body: SendBody): Response<MessageResponse>
 
+    /** v2.6: the caller's own notifications and hidden choice for one conversation. */
+    @PATCH("api/chat/conversations/{id}/settings")
+    suspend fun setSettings(@Path("id") id: String, @Body body: JsonObject): Response<JsonObject>
+
+    /** The user's preferences, whole: the app reads `chatOrder` from it (the generated client does not know it yet). */
+    @GET("api/auth/preferences")
+    suspend fun preferences(): Response<JsonObject>
+
     @POST("api/chat/conversations/{id}/read")
     suspend fun markRead(@Path("id") id: String, @Body body: ReadBody): Response<OkBody>
 

@@ -1,7 +1,8 @@
 package io.selfhostr.plimail.feature.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,8 @@ internal interface ChatListActions {
     fun newGroup() {}
     fun refresh() {}
     fun retry() {}
+    fun setSettings(conversation: ChatConversation, notifications: String?, hidden: Boolean?) {}
+    fun noticeShown() {}
 }
 
 @Composable
@@ -105,6 +108,8 @@ internal fun ChatListRoute(
             override fun newGroup() = onNewGroup()
             override fun refresh() = viewModel.refresh()
             override fun retry() = viewModel.retry()
+            override fun setSettings(conversation: ChatConversation, notifications: String?, hidden: Boolean?) = viewModel.setSettings(conversation, notifications, hidden)
+            override fun noticeShown() = viewModel.noticeShown()
         },
         onTab,
         rooms,
@@ -149,6 +154,10 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
                         else -> ConversationList(state, actions, rooms)
                     }
                 }
+                state.notice?.let { n ->
+                    LaunchedEffect(n) { kotlinx.coroutines.delay(4_000); actions.noticeShown() }
+                    ChatNotice(stringResource(n.message), Modifier.align(Alignment.BottomCenter).padding(bottom = FLOATING_CLEARANCE))
+                }
                 if (!state.noOrg) NewChatButton(actions, state.canCreateChannels, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
             }
             MainTabBar(selected = MainTab.Chat, onSelect = onTab)
@@ -160,18 +169,26 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
 private fun ConversationList(state: ChatListUiState, actions: ChatListActions, rooms: RoomsSection?) {
     val listState = rememberLazyListState()
     val today = LocalDate.now()
+    var hiddenOpen by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().reportsScroll(listState), state = listState, contentPadding = PaddingValues(bottom = FLOATING_CLEARANCE)) {
         val teams = state.teams
         val directs = state.directs
         if (teams.isNotEmpty()) {
             item(key = "h:teams") { SectionTitle(stringResource(R.string.chat_teams), first = true) }
-            items(teams, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == teams.last(), state.photos, state.presence) { actions.open(row.conversation) } }
+            items(teams, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == teams.last(), state.photos, state.presence, onSettings = actions::setSettings) { actions.open(row.conversation) } }
         }
         if (directs.isNotEmpty()) {
             item(key = "h:directs") { SectionTitle(stringResource(R.string.chat_directs), first = teams.isEmpty()) }
-            items(directs, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == directs.last(), state.photos, state.presence) { actions.open(row.conversation) } }
+            items(directs, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == directs.last(), state.photos, state.presence, onSettings = actions::setSettings) { actions.open(row.conversation) } }
         }
         if (rooms != null) roomsSection(rooms)
+        val hidden = state.hidden
+        if (hidden.isNotEmpty()) {
+            item(key = "h:hidden") { HiddenHeader(hidden.size, hiddenOpen) { hiddenOpen = !hiddenOpen } }
+            if (hiddenOpen) items(hidden, key = { "x:" + it.conversation.id }) { row ->
+                HiddenRow(row, onOpen = { actions.open(row.conversation) }, onShow = { actions.setSettings(row.conversation, null, false) })
+            }
+        }
     }
 }
 
@@ -186,6 +203,7 @@ private fun SectionTitle(text: String, first: Boolean) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRowView(
     row: ConversationRow,
@@ -193,13 +211,15 @@ private fun ConversationRowView(
     last: Boolean,
     photos: Map<String, String>,
     presence: Map<String, ChatStatus>,
+    onSettings: (ChatConversation, String?, Boolean?) -> Unit = { _, _, _ -> },
     onClick: () -> Unit,
 ) {
+    var menu by remember { mutableStateOf(false) }
     val colors = PlimailTheme.colors
     val c = row.conversation
     // The bot channel is quiet: it shows a count only for a message that mentions the user.
     val quiet = c.bots && !c.mentioned
-    val unread = c.unread > 0 && !quiet
+    val unread = c.unread > 0 && !quiet && !c.silent
     val h24 = uses24Hour()
     val whenText = c.lastMessageAt?.let { whenLabel(it, today, ZoneId.systemDefault()) }?.let {
         when (it) {
@@ -210,7 +230,7 @@ private fun ConversationRowView(
     }
     val unreadText = if (unread) pluralStringResource(R.plurals.chat_unread_description, c.unread, c.unread) else null
     Row(
-        Modifier.fillMaxWidth().background(colors.canvas).clickable(onClick = onClick).padding(start = 16.dp, end = 20.dp)
+        Modifier.fillMaxWidth().background(colors.canvas).combinedClickable(onLongClick = { menu = true }, onClick = onClick).padding(start = 16.dp, end = 20.dp)
             .semantics { if (unreadText != null) stateDescription = unreadText }
             .testTag("conversation-${c.id}"),
         horizontalArrangement = Arrangement.spacedBy(Space.s6),
@@ -231,7 +251,7 @@ private fun ConversationRowView(
                     Text(
                         c.name,
                         style = TextStyle(fontSize = 16.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal),
-                        color = if (c.bots) colors.ink2 else colors.ink,
+                        color = if (c.bots || c.muted) colors.ink2 else colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -248,9 +268,14 @@ private fun ConversationRowView(
                         Text(whenText, style = TextStyle(fontSize = 12.sp), color = if (unread) colors.info else colors.ink3, maxLines = 1)
                     }
                     if (unread) UnreadBadge(c.unread)
+                    else if (c.muted || c.hasNew) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        if (c.hasNew) NewDot()
+                        if (c.muted) MutedBell()
+                    }
                 }
             }
             if (!last) RowDivider(Modifier.align(Alignment.BottomCenter))
+            ConversationSettingsMenu(c, menu, { menu = false }) { n, h -> onSettings(c, n, h) }
         }
     }
 }

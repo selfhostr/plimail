@@ -12,7 +12,7 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   helpIntro: 'Chaque bot répond aux commandes qui commencent par son préfixe.',
   helpNone: 'Aucun bot pour l’instant.',
   helpNoCommands: 'Ce bot n’a pas encore annoncé ses commandes.',
-  helpAdmin: 'Les administrateurs de l’organisation créent les bots depuis « Gérer les bots ».',
+  helpAdmin: 'Les administrateurs de l’organisation créent les bots dans les réglages.',
   prefix: 'Préfixe',
   online: 'En ligne',
   offline: 'Hors ligne',
@@ -29,8 +29,6 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   // Administration of the bots.
   manage: 'Gérer les bots',
   manageTitle: 'Bots de l’organisation',
-  manageIntro:
-    'Un bot est un programme de votre organisation. Il lit et écrit dans le salon des bots, et peut venir jouer du son dans un salon vocal.',
   newBot: 'Nouveau bot',
   name: 'Nom',
   namePlaceholder: 'djsnake',
@@ -68,12 +66,15 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     chat_bot_limit: 'Le nombre maximal de bots est atteint.',
     chat_admin_required: 'Seuls les administrateurs de l’organisation gèrent les bots.',
   },
+  // The menus of the left column and of the room view.
+  menu: {
+    create: 'Nouveau',
+    volume: 'Volume',
+    message: 'Envoyer un message',
+    read: 'Marquer comme lu',
+  },
   // A bot in a voice room.
   room: {
-    remove: 'Retirer',
-    removeLabel: (name: string) => `Retirer ${name} du salon`,
     status: (name: string) => `Ce que fait ${name}`,
-    openLink: (text: string) => `Ouvrir : ${text}`,
-    isBot: 'Bot',
   },
 });

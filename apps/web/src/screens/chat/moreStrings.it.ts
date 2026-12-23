@@ -12,7 +12,7 @@ export const tb: Shape<typeof fr> = {
   helpIntro: 'Ogni bot risponde ai comandi che iniziano con il suo prefisso.',
   helpNone: 'Nessun bot per ora.',
   helpNoCommands: 'Questo bot non ha ancora annunciato i suoi comandi.',
-  helpAdmin: 'Gli amministratori dell’organizzazione creano i bot da «Gestisci i bot».',
+  helpAdmin: 'Gli amministratori dell’organizzazione creano i bot nelle impostazioni.',
   prefix: 'Prefisso',
   online: 'Online',
   offline: 'Offline',
@@ -27,8 +27,6 @@ export const tb: Shape<typeof fr> = {
   sendHere: 'Invia qui comunque',
   manage: 'Gestisci i bot',
   manageTitle: 'Bot dell’organizzazione',
-  manageIntro:
-    'Un bot è un programma della vostra organizzazione. Legge e scrive nel canale dei bot e può riprodurre audio in una stanza vocale.',
   newBot: 'Nuovo bot',
   name: 'Nome',
   namePlaceholder: 'djsnake',
@@ -66,11 +64,14 @@ export const tb: Shape<typeof fr> = {
     chat_bot_limit: 'Il numero massimo di bot è stato raggiunto.',
     chat_admin_required: 'Solo gli amministratori dell’organizzazione gestiscono i bot.',
   },
+  // The menus of the left column and of the room view.
+  menu: {
+    create: 'Nuovo',
+    volume: 'Volume',
+    message: 'Invia un messaggio',
+    read: 'Segna come letto',
+  },
   room: {
-    remove: 'Rimuovi',
-    removeLabel: (name: string) => `Rimuovi ${name} dalla stanza`,
     status: (name: string) => `Cosa sta facendo ${name}`,
-    openLink: (text: string) => `Apri: ${text}`,
-    isBot: 'Bot',
   },
 };

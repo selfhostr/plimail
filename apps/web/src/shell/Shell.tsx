@@ -14,7 +14,7 @@ import { useFirstScreenDrawn } from '../app/firstScreen.ts';
 import {
   AssistantDock,
   CalendarNav,
-  CallBar,
+  CallDock,
   ChatNav,
   ContactsNav,
   OAuthResultNotice,
@@ -242,6 +242,11 @@ export function Shell() {
           )}
         </div>
         <div className={s.hideCompact}>{mailNav && upcomingOn && <Upcoming />}</div>
+        {calling && (
+          <Suspense fallback={null}>
+            <CallDock compact={compact} />
+          </Suspense>
+        )}
         {!narrow && (
           <>
             {/* The only way to fold or unfold with the mouse: drag this edge under SIDEBAR_SNAP to fold, back past it
@@ -304,11 +309,6 @@ export function Shell() {
         <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
-        {calling && (
-          <Suspense fallback={null}>
-            <CallBar />
-          </Suspense>
-        )}
         {oauthBack && (
           <Suspense fallback={null}>
             <OAuthResultNotice />

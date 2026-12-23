@@ -12,6 +12,7 @@ export const ad: Shape<typeof fr> = {
     health: 'Health',
     audit: 'Audit log',
     chat: 'Organisations',
+    bots: 'Bots',
   },
   hints: {
     users: 'The accounts on this instance: roles, two-factor authentication, sessions and deletion.',
@@ -22,6 +23,7 @@ export const ad: Shape<typeof fr> = {
     health: 'The state of every service and mail account. A failing account shows up here, never silently.',
     audit: 'Sign-ins and administrator actions, most recent first.',
     chat: 'The organisations of Chat: their members see each other and can talk together.',
+    bots: 'A bot is a program run by your organisation. It reads and writes in the bot channel, and may play sound in a voice room.',
   },
 
   denied: {

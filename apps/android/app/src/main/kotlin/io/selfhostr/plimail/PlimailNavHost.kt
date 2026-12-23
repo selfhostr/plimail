@@ -20,6 +20,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.feature.rooms.CallBarHost
@@ -167,7 +169,7 @@ fun PlimailNavHost(
         val chat = openingChat ?: return@LaunchedEffect
         if (signedIn) {
             onTab(MainTab.Chat)
-            navController.navigate(ChatThreadDestination(chat.id, chat.name, "")) { launchSingleTop = true }
+            navController.openThread(ChatThreadDestination(chat.id, chat.name, ""))
         }
         app.chatOpened()
     }
@@ -261,4 +263,15 @@ fun PlimailNavHost(
         }
         }
     }
+}
+
+/**
+ * Opens a conversation from outside the Messagerie. Never `launchSingleTop`: with another conversation on top it reuses
+ * that screen and its view model, which keep the first conversation, so a reply would go to the wrong people. The open
+ * one stays below, with what was being typed; nothing moves when it is already the one asked for.
+ */
+internal fun NavController.openThread(target: ChatThreadDestination) {
+    val open = currentBackStackEntry?.takeIf { it.destination.hasRoute(ChatThreadDestination::class) }?.toRoute<ChatThreadDestination>()
+    if (open != null && open.id == target.id) return
+    navigate(target)
 }

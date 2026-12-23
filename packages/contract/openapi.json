@@ -23904,6 +23904,12 @@
                       "items": {
                         "$ref": "#/components/schemas/ChatDecorationEntry"
                       }
+                    },
+                    "taken": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChatDecorationId"
+                      }
                     }
                   },
                   "required": [
@@ -24047,6 +24053,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDecorationTakenBody"
                 }
               }
             }
@@ -49607,6 +49623,37 @@
           "faucheuse",
           "cosmos",
           "mythique"
+        ]
+      },
+      "ChatDecorationTakenBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "const": "decoration_taken"
+          },
+          "takenBy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "takenBy"
         ]
       },
       "ChatEditBody": {

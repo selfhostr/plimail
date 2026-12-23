@@ -152,10 +152,16 @@ for (const light of [false, true]) {
     const grid = page.getByRole('radiogroup', { name: 'Décoration' });
     await expect(grid).toBeVisible();
     await expect(grid.getByRole('radio')).toHaveCount(15);
-    await page.getByRole('radio', { name: /^Mythique/ }).click();
-    await expect(page.getByRole('radio', { name: /^Mythique/ })).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('radio', { name: /^Diamant/ }).click();
-    await expect(page.getByRole('radio', { name: /^Diamant/ })).toHaveAttribute('aria-checked', 'true');
+    // A decoration is unique in an organisation: three are worn by others (greyed, with who wears them), none by me.
+    for (const taken of [/^Mythique/, /^Diamant/, /^Inferno/]) {
+      await expect(page.getByRole('radio', { name: taken })).toHaveAttribute('aria-disabled', 'true');
+      await page.getByRole('radio', { name: taken }).click({ force: true });
+      await expect(page.getByRole('radio', { name: taken })).toHaveAttribute('aria-checked', 'false');
+    }
+    await page.getByRole('radio', { name: /^Cosmos/ }).click();
+    await expect(page.getByRole('radio', { name: /^Cosmos/ })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: /^Phénix/ }).click();
+    await expect(page.getByRole('radio', { name: /^Phénix/ })).toHaveAttribute('aria-checked', 'true');
     await page.waitForLoadState('networkidle');
     await shot(page, `choice-${theme}`);
     for (const cell of await grid.getByRole('radio').all())
@@ -163,7 +169,7 @@ for (const light of [false, true]) {
     await page.keyboard.press('Escape');
     await expect(grid).toBeHidden();
     // Worn at once: the rail and the conversation carry it.
-    await expect(page.locator('[data-decoration="diamant"]').first()).toBeVisible();
+    await expect(page.locator('[data-decoration="phenix"]').first()).toBeVisible();
     await shot(page, `rail-${theme}`);
     await expectDecorationsClear(page, 2);
   });

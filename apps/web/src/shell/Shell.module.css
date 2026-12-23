@@ -207,7 +207,7 @@
   gap: var(--nav-gap);
   width: 100%;
   height: var(--size-account-row);
-  padding: 0 6px 0 var(--nav-pad-l);
+  padding: 0 var(--space-2) 0 var(--nav-pad-l);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -239,6 +239,13 @@
   transform: rotate(-90deg);
 }
 
+/* With the row's padding, 6 px from the edge: where the folders' arrows are (.fold). */
+.account > .chevron,
+.chevronEnd,
+.hiddenGlyph {
+  margin-right: 2px;
+}
+
 .chevronEnd {
   margin-left: auto;
 }
@@ -255,7 +262,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) 6px var(--space-2) var(--nav-pad-l);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--nav-pad-l);
   border: 0;
   background: none;
   color: var(--c-ink-3);
@@ -452,7 +459,7 @@
   gap: var(--space-2);
   width: 100%;
   height: var(--nav-row, var(--size-nav-item));
-  padding: 0 6px 0 var(--nav-pad-l, var(--space-6));
+  padding: 0 var(--space-2) 0 var(--nav-pad-l, var(--space-6));
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;

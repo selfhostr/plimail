@@ -53,7 +53,7 @@ describe('posts channels', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     const rows = within(list)
       .getAllByRole('button')
-      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Supprimer'));
+      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Plus'));
     expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Premier', 'Second']);
     expect(rows[0]?.textContent).toContain('1 réponse');
     expect(rows[1]?.textContent).not.toContain('réponse');

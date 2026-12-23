@@ -86,7 +86,7 @@ export function ChatNav() {
           {tc.newMessage}
         </Button>
         <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
-          <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+          <Menu className={p.menu} aria-label={tb.menu.create} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
             <MenuItem id="message" className={p.item}>
               <IconMessage size={16} />
               {tc.newMessage}

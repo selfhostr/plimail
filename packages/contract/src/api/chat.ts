@@ -1,7 +1,7 @@
 // Team chat of an organisation: teams, direct messages, incoming webhooks, and the instance admin's
 // organisations. Behaviour: specs/api/chat.md.
 import { z } from 'zod';
-import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
+import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
 import { ChatCustomStatus } from './chat-profile.ts';
@@ -56,6 +56,8 @@ export const ChatMember = z.object({
    * server; optional for older servers): no need for chat.profiles to show the list.
    */
   photoUrl: z.string().nullable().optional(),
+  /** The colour of the member's avatar, an index into the palette of `@plimail/tokens` (auth.md#avatar-colour). */
+  avatarColor: AvatarColor,
   /** What the member shows now (chat-presence.md), as chat.presence says it. Since v2.1, like `photoUrl`. */
   status: ChatPresenceStatus.optional(),
   /** The member's current custom status (specs/api/chat-profile.md); null: none or expired. Always sent. */
@@ -263,6 +265,8 @@ export const ChatAdminMember = z.object({
   userId: z.string(),
   username: z.string(),
   displayName: z.string().nullable(),
+  /** The colour of the member's avatar (auth.md#avatar-colour). */
+  avatarColor: AvatarColor,
   role: ChatRole,
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;

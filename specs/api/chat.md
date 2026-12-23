@@ -123,7 +123,8 @@ name (true when never set), for the menu without a chat.presenceSettings call.
 ## chat.members
 
 `GET /api/chat/members`. 200 `{ "members": ChatMember[] }`: every member of the caller's organisation, the
-caller included, sorted by display name then username.
+caller included, sorted by display name then username. Each `ChatMember` carries `avatarColor` (the user's palette
+index, [auth.md#avatar-colour](auth.md#avatar-colour)); `ChatConversation.peer` and `chatAdmin.listMembers` do too.
 
 ## chat.conversations
 

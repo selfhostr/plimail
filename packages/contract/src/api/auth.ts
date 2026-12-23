@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
+import { AvatarColor, CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';
@@ -13,6 +13,12 @@ export const AuthUser = z.object({
   username: z.string(),
   displayName: z.string().nullable(),
   avatar: z.string().nullable(),
+  /**
+   * The colour of the user's round avatar: an index into the palette of `@plimail/tokens` (`avatarColors`), given by
+   * the server when the account is made and never changed (specs/api/auth.md#avatar-colour). Absent from a server
+   * before 0089; an index past the client's palette is shown as no colour.
+   */
+  avatarColor: AvatarColor,
   isAdmin: z.boolean(),
   totpEnabled: z.boolean(),
 });

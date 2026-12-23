@@ -36,6 +36,7 @@ read it, `parseInt` of its text (`1`), not as a 400. A negative `limit` reads as
 | `username`      | string               |                                                                |
 | `created_at`    | ISO string           | snake case, as the old backend sends it                        |
 | `avatar`        | string or `null`     | only a `data:image/(jpeg                                       | png | webp | gif);base64,...`value, anything else is`null` |
+| `avatarColor`   | integer, optional    | palette index of the avatar ([auth.md#avatar-colour](auth.md#avatar-colour)) |
 | `isAdmin`       | boolean              |                                                                |
 | `totpEnabled`   | boolean              |                                                                |
 | `lastSeenAt`    | ISO string or `null` |                                                                |

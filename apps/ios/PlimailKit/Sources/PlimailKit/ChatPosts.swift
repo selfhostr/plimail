@@ -81,18 +81,24 @@ public struct ChatPostSummary: Decodable, Equatable, Sendable, Identifiable {
         status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap(ChatPostStatus.init(rawValue:))
     }
 
-    /// What names the post: the server's heading, else (an older server) the title, the start of the text.
+    /// What names the post: the server's heading (plain already), else (an older server) the title or the start of the text,
+    /// which may carry Markdown marks and go through the chat's plain-text rule, as the preview does.
     public var name: String {
-        for candidate in [heading, title, excerpt] {
-            if let candidate, !candidate.isEmpty { return candidate }
+        if let heading, !heading.isEmpty { return heading }
+        for candidate in [title, excerpt] {
+            if let candidate {
+                let plain = ChatMarkdown.plainText(candidate)
+                if !plain.isEmpty { return plain }
+            }
         }
         return ChatPostWords.noTitle
     }
 
-    /// The grey line under the name: « Author : preview », or the author alone; a deleted post has none.
+    /// The grey line under the name: « Author : preview », or the author alone; a deleted post has none. The preview is
+    /// plain text by contract, but a line that still carries marks (`**Déploiement** terminé`) is shown without them.
     public var previewLine: String {
         if deleted { return "" }
-        let text = (preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = ChatMarkdown.plainText(preview ?? "")
         return text.isEmpty ? authorName : "\(authorName) : \(text)"
     }
 
@@ -139,8 +145,10 @@ public struct ChatPostDetail: Decodable, Equatable, Sendable {
 
     /// The title of the open post: the heading, else the title as written, else « Sans titre ».
     public var title: String {
-        for candidate in [heading, post.title] {
-            if let candidate, !candidate.isEmpty { return candidate }
+        if let heading, !heading.isEmpty { return heading }
+        if let title = post.title {
+            let plain = ChatMarkdown.plainText(title)
+            if !plain.isEmpty { return plain }
         }
         return ChatPostWords.noTitle
     }

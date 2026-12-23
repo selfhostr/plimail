@@ -13,6 +13,8 @@ import {
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
 import { MessageAttachments } from './Attachments.tsx';
@@ -535,7 +537,14 @@ function PostMessage(props: {
   const text = props.bodyStart ? m.text.slice(props.bodyStart).replace(/^\s*\n/, '') : m.text;
   // A post or a reply made only of files has no text to draw: the files are all there is.
   const filesOnly = !m.deletedAt && !m.card && text.trim() === '' && m.attachments.length > 0;
-  const body = filesOnly ? null : m.deletedAt ? (
+  // A reply of emoji alone is drawn large, as in a conversation.
+  const big =
+    !props.first && !m.deletedAt && !m.card && !m.webhook && m.attachments.length === 0
+      ? emojiOnly(m.text)
+      : null;
+  const body = big ? (
+    <BigEmoji emoji={big} fresh={isFresh(m.createdAt)} />
+  ) : filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
   ) : m.card ? (
     <WebhookCard card={m.card} hideHead>

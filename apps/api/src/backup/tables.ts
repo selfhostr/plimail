@@ -458,6 +458,7 @@ export const RECORDS: readonly RecordSpec[] = [
     v: 1,
     key: ['user_id'],
     columns: { user_id: true, worn: true, updated_at: true },
+    dropped: { org_id: 'the organisation of the user, filled by a trigger when the row is written' },
   },
   {
     table: 'calendar_reminder_mutes',
@@ -879,6 +880,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   chat_attachments: CHAT_V1,
   chat_reactions: CHAT_V1,
   chat_message_edits: CHAT_V1,
+  chat_message_replies: CHAT_V1,
   chat_voice_notes: CHAT_V1,
   chat_posts_channels: CHAT_V1,
   chat_post_meta: CHAT_V1,

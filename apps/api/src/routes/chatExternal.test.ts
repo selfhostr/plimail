@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   type ChatMember,
   chatBotRoutes,
+  CHAT_DECORATIONS,
   chatDecorationsRoutes,
   chatPresenceRoutes,
   chatProfileRoutes,
@@ -35,10 +36,11 @@ let n = 0;
 
 let decorations: string;
 beforeAll(async () => {
-  // The decorations are files of the server: two small ones for `or`.
+  // The decorations are files of the server: two small ones for each.
   decorations = mkdtempSync(join(tmpdir(), 'plimail-deco-'));
-  for (const f of ['or.webp', 'or-small.webp'])
-    writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
+  for (const id of CHAT_DECORATIONS)
+    for (const f of [`${id}.webp`, `${id}-small.webp`])
+      writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
   setDecorationsDir(decorations);
   t = await createTestDb();
   lk = new FakeLiveKit();
@@ -220,9 +222,14 @@ async function crowded(w: World) {
   const sharedHook = await w.ok(peer, 'POST', `/api/chat/conversations/${shared}/webhooks`, {
     name: 'hook-secret of the shared team',
   });
-  for (const who of [boss, stranger, peer]) {
+  // A decoration is unique in an organisation: one each.
+  for (const [who, decoration] of [
+    [boss, 'or'],
+    [stranger, 'argent'],
+    [peer, 'cuivre'],
+  ] as const) {
     await w.ok(who, 'PUT', '/api/chat/profile/photo', new Uint8Array(PNG), { 'content-type': 'image/png' });
-    await w.ok(who, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
+    await w.ok(who, 'PUT', '/api/chat/profile/decoration', { decoration });
   }
   return {
     boss,
@@ -360,6 +367,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [
         { path: conv(c.direct, '/messages'), body: { text: 'hi back' }, status: 201 },
         { path: conv(c.shared, '/messages'), body: { text: 'hi', mentions: [c.peer] }, status: 201 },
+        // Answering is sending: what is theirs to read is theirs to answer, and nothing else is.
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.sharedMessage }, status: 201 },
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.secretMessage }, status: 400 },
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.directMessage }, status: 400 },
       ],
       hidden: inConversation('/messages', { text: 'let me in' }),
     },
@@ -510,7 +521,7 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.decorationImage': { mine: [{ path: '/api/chat/decorations/images/or.webp', status: 200 }] },
     'chat.decorationDirectory': { mine: [{ path: '/api/chat/decorations/directory', status: 200 }] },
     'chat.wearDecoration': {
-      mine: [{ path: '/api/chat/profile/decoration', body: { decoration: 'or' }, status: 200 }],
+      mine: [{ path: '/api/chat/profile/decoration', body: { decoration: 'ocean' }, status: 200 }],
     },
     'chat.deletePhoto': { mine: [{ path: '/api/chat/profile/photo', status: 200 }] },
     'chat.bots': { mine: [{ path: '/api/chat/bots', status: 200 }] },
@@ -528,8 +539,14 @@ const matrix = (c: Crowd): Record<string, Line> => {
   };
 };
 
-/** The routes that list people: the members are in them. */
-const PEOPLE = new Set(['chat.members', 'chat.profiles', 'chat.presence', 'chat.decorationDirectory']);
+/** The routes that list people: the members are in them (the organisation admins are in every team). */
+const PEOPLE = new Set([
+  'chat.members',
+  'chat.conversationMembers',
+  'chat.decorationDirectory',
+  'chat.profiles',
+  'chat.presence',
+]);
 
 const SESSION_ROUTES = [
   ...chatRoutes,
@@ -609,9 +626,17 @@ describe('the matrix of an external person', () => {
       [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
     );
     // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
-    await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
+    await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'foudre' });
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
     expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
+    // A decoration worn by someone they do not know of is only « taken »: no name, no photo, and the same on a try.
+    await w.ok(c.other, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
+    const after = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
+    expect(after.entries.map((e: Row) => e.userId)).not.toContain(c.other);
+    expect(after.taken).toContain('mythique');
+    const refused = await w.call(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
+    expect(refused.status).toBe(409);
+    expect(await jsonOf(refused)).toMatchObject({ code: 'decoration_taken', takenBy: null });
     const all = await w.ok(c.boss, 'GET', '/api/chat/decorations/directory');
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),

@@ -85,6 +85,20 @@ export function useScrollView(opts: {
     setNewer(at < 0 ? 0 : all.length - 1 - at);
   }, []);
 
+  /** Whether the view is more than a screen from the end, from what is drawn now. */
+  const updateFar = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const away = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight;
+    if (farRef.current !== away) {
+      farRef.current = away;
+      mark.current = away ? (idsRef.current.at(-1) ?? null) : null;
+      setFar(away);
+    }
+    if (!away) setNewer(0);
+    else count();
+  }, [scroller, count]);
+
   /** Called by the list's scroll event. */
   const onScroll = useCallback(() => {
     const el = scroller.current;
@@ -103,15 +117,8 @@ export function useScrollView(opts: {
       : id && reading
         ? { id, offset: offsetOf(el, reading) }
         : null;
-    const away = gap > el.clientHeight;
-    if (farRef.current !== away) {
-      farRef.current = away;
-      mark.current = away ? (idsRef.current.at(-1) ?? null) : null;
-      setFar(away);
-    }
-    if (!away) setNewer(0);
-    else count();
-  }, [scroller, attr, count]);
+    updateFar();
+  }, [scroller, attr, updateFar]);
 
   // The list changed: older items came in front (the view keeps its item), or items came after.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the ids change, reads the DOM only
@@ -124,6 +131,7 @@ export function useScrollView(opts: {
       if (place(left)) {
         anchor.current = left;
         lastTop.current = el.scrollTop;
+        updateFar();
         return;
       }
       stuck.current = true;
@@ -137,7 +145,7 @@ export function useScrollView(opts: {
       place(anchor.current);
     }
     lastTop.current = el.scrollTop;
-    if (far) count();
+    updateFar();
   }, [ids]);
 
   /** Before an older page is asked for: its items come in front, the view must not move. */
@@ -150,7 +158,8 @@ export function useScrollView(opts: {
   const watch = useCallback(
     (list: HTMLElement | null) => {
       // A child's ref is set before its parent's: the scroller may not be known yet.
-      const root = scroller.current ?? list?.closest<HTMLElement>('[data-scroll]') ?? list?.parentElement ?? null;
+      const root =
+        scroller.current ?? list?.closest<HTMLElement>('[data-scroll]') ?? list?.parentElement ?? null;
       if (!list || !root || typeof ResizeObserver === 'undefined') return;
       const observer = new ResizeObserver(() => {
         const el = scroller.current ?? root;
@@ -163,6 +172,18 @@ export function useScrollView(opts: {
     },
     [scroller, place, opts.startAtTop],
   );
+
+  // What the view says about its distance from the end follows what is drawn, not only the reader's scrolling: a
+  // restored view, a picture that comes in later.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-observes the children when the items change
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => updateFar());
+    for (const child of el.children) observer.observe(child);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ids, scroller, updateFar]);
 
   // Leaving the list keeps where it was.
   const keyRef = useRef(key);

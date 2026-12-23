@@ -147,14 +147,6 @@ describe('the actions on a message', () => {
     ).toEqual(['Ajouter une réaction', 'Répondre', 'Plus']);
   });
 
-  it('quotes the message at the start of the field on Répondre', async () => {
-    const { user, field, m } = await message();
-    await user.click(within(m).getByRole('button', { name: 'Répondre' }));
-    expect(field.value).toBe('> Théo Rossier: Pause café à 15 h ?\n\n');
-    await user.type(field, 'Oui !');
-    expect(field.value).toBe('> Théo Rossier: Pause café à 15 h ?\n\nOui !');
-  });
-
   it('copies the text from Plus', async () => {
     const { user, m } = await message();
     await user.click(within(m).getByRole('button', { name: 'Plus' }));

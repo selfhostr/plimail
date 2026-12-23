@@ -79,6 +79,41 @@ export function tidyText(text: string): string {
     .trim();
 }
 
+const SEGMENTS = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const EMOJI =
+  /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)/u;
+/** The tags a mail of emoji alone may carry: paragraphs and line breaks, nothing that shows or links to anything. */
+const PLAIN_TAGS = /^(?:html|head|body|p|div|span|br|b|i|u|strong|em)$/i;
+
+/**
+ * How large to draw a mail made only of emoji (as the web draws a chat message): `huge` for 1 to 3 emoji, `big` for 4
+ * to 10, null for anything else. Counted by grapheme. An HTML body counts only when it is made of paragraphs and line
+ * breaks and nothing else (no picture, link or table); any other mail is left exactly as it is.
+ */
+export function emojiOnlySize(body: RenderInput): 'huge' | 'big' | null {
+  let text = body.text ?? '';
+  if (body.html !== null && body.html !== '') {
+    const tags = body.html.match(/<\/?([a-z][a-z0-9]*)/gi) ?? [];
+    if (tags.some((t) => !PLAIN_TAGS.test(t.replace(/^<\/?/, '')))) return null;
+    if (/<!--|<!\[/.test(body.html)) return null;
+    text = body.html
+      .replace(/<(?:style|title)[\s\S]*?<\/(?:style|title)>/gi, '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;|&#160;/gi, ' ');
+    if (/&(?!amp;)/.test(text)) return null;
+  }
+  if (text.trim() === '' || text.length > 400) return null;
+  let count = 0;
+  for (const { segment } of SEGMENTS.segment(text)) {
+    if (/^\s+$/u.test(segment)) continue;
+    if (!EMOJI.test(segment)) return null;
+    if (++count > 10) return null;
+  }
+  return count === 0 ? null : count <= 3 ? 'huge' : 'big';
+}
+
+const EMOJI_SIZES = { huge: 48, big: 32 } as const;
+
 /**
  * The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag.
  * A dark request for an email that has colours of its own and no dark design inverts the light page: the
@@ -96,13 +131,17 @@ export function renderDocument(body: RenderInput, requested: RenderTheme, imageR
       : body.text
         ? `<div class="plimail-text">${escapeHtml(tidyText(body.text))}</div>`
         : '';
+  const emoji = emojiOnlySize(body);
   return [
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta name="color-scheme" content="${requested}"><meta name="referrer" content="no-referrer">`,
     `<style>${baseStyle(theme, requested, theme === 'dark')}${inverts ? `\n${INVERTED_PAGE}` : ''}</style>`,
+    emoji
+      ? `<style>body.plimail-emoji-${emoji},body.plimail-emoji-${emoji} *{font-size:${EMOJI_SIZES[emoji]}px!important;line-height:1.3!important}</style>`
+      : '',
     imageRoom ? `<style>${imageRoom}</style>` : '',
     darkCss ? `<style>${darkCss}</style>` : '',
-    `</head><body>${content}</body></html>`,
+    `</head><body${emoji ? ` class="plimail-emoji-${emoji}"` : ''}>${content}</body></html>`,
   ].join('');
 }
 

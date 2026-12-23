@@ -58,10 +58,10 @@ describe('the left columns', () => {
     expect(read('screens/chat/Chat.module.css')).toMatch(/\n\.text \{\s*font-size: var\(--fs-message\)/);
   });
 
-  it('size the people of the chat from the row token, plus the room Discord has', () => {
+  it('size the people of the chat from the row token, plus the room of a decoration', () => {
     const chat = read('screens/chat/ChatNav.module.css');
-    expect(rule(chat, '.people .row')).toContain('calc(var(--size-nav-item) + 8px)');
-    expect(rule(chat, '.people .face > span')).toContain('width: 34px');
+    expect(rule(chat, '.people .row')).toContain('calc(var(--size-nav-item) + 24px)');
+    expect(rule(chat, '.people .face > span')).toContain('width: 36px');
     expect(rule(chat, '.voiceFace > span')).toContain('width: 26px');
   });
 });

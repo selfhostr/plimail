@@ -19,11 +19,43 @@ export function wornOf(r: DecorationRow): ChatDecorationId | null {
   return id && availableIds().has(id) ? id : null;
 }
 
-/** Wears `id` (null: none). The caller has checked the id is one the server has. */
+/** Someone else of the organisation wears the decoration (`holder`: their user id, if it could be read). */
+export class DecorationTakenError extends Error {
+  readonly holder: string | null;
+  constructor(holder: string | null) {
+    super('decoration_taken');
+    this.holder = holder;
+  }
+}
+
+const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === '23505';
+
+/**
+ * Wears `id` (null: none). The caller has checked the id is one the server has. A decoration is unique in an
+ * organisation: the unique index on (organisation, decoration) lets one writer through and refuses the other with
+ * `DecorationTakenError`, the former decoration of the refused one staying as it was (a single statement). Whoever
+ * wore `id` before is never displaced.
+ */
 export async function wear(db: Database, userId: string, id: ChatDecorationId | null): Promise<void> {
-  await sql`
-    INSERT INTO chat_decorations (user_id, worn) VALUES (${userId}::uuid, ${id})
-    ON CONFLICT (user_id) DO UPDATE SET worn = EXCLUDED.worn, updated_at = NOW()`.execute(db);
+  try {
+    await sql`
+      INSERT INTO chat_decorations (user_id, worn) VALUES (${userId}::uuid, ${id})
+      ON CONFLICT (user_id) DO UPDATE SET worn = EXCLUDED.worn, updated_at = NOW()`.execute(db);
+  } catch (err) {
+    if (!isUniqueViolation(err) || id === null) throw err;
+    const { rows } = await sql<{ user_id: string }>`
+      SELECT dc.user_id FROM chat_decorations dc
+      JOIN chat_org_people me ON me.user_id = ${userId}::uuid AND me.org_id = dc.org_id
+      WHERE dc.worn = ${id} AND dc.user_id <> ${userId}::uuid`.execute(db);
+    throw new DecorationTakenError(rows[0]?.user_id ?? null);
+  }
+}
+
+/** Every decoration worn in the viewer's organisation, whoever wears it (the wearers they cannot know of included). */
+export async function takenIn(db: Database, orgId: string): Promise<ChatDecorationId[]> {
+  const { rows } = await sql<{ worn: string }>`
+    SELECT DISTINCT worn FROM chat_decorations WHERE org_id = ${orgId}::uuid AND worn IS NOT NULL`.execute(db);
+  return CHAT_DECORATIONS.filter((id) => availableIds().has(id) && rows.some((r) => r.worn === id));
 }
 
 /**

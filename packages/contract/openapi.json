@@ -23904,6 +23904,12 @@
                       "items": {
                         "$ref": "#/components/schemas/ChatDecorationEntry"
                       }
+                    },
+                    "taken": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChatDecorationId"
+                      }
                     }
                   },
                   "required": [
@@ -24047,6 +24053,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDecorationTakenBody"
                 }
               }
             }
@@ -49615,6 +49631,37 @@
           "mythique"
         ]
       },
+      "ChatDecorationTakenBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "const": "decoration_taken"
+          },
+          "takenBy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "takenBy"
+        ]
+      },
       "ChatEditBody": {
         "type": "object",
         "properties": {
@@ -50096,6 +50143,62 @@
             "items": {
               "$ref": "#/components/schemas/ChatLinkPreview"
             }
+          },
+          "replyTo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "string"
+              },
+              "authorId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authorName": {
+                "type": "string"
+              },
+              "botId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "excerpt": {
+                "type": "string"
+              },
+              "attachment": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "file",
+                  "voice",
+                  null
+                ]
+              },
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "seq",
+              "authorId",
+              "authorName",
+              "botId",
+              "excerpt",
+              "attachment",
+              "deleted"
+            ]
           }
         },
         "required": [
@@ -50629,6 +50732,10 @@
             "maxLength": 200
           },
           "parentId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "replyTo": {
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }

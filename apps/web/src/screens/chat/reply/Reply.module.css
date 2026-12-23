@@ -1,0 +1,84 @@
+/* What a message answers: a small line above it (Chat.module.css ties it to the photo below by a curve). */
+
+.line {
+  min-width: 0;
+}
+
+.original {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  text-align: left;
+}
+
+/* The photo of the original's author, smaller than any other. */
+.original > :first-child {
+  width: 16px;
+  height: 16px;
+  font-size: 9px;
+}
+
+button.original {
+  cursor: pointer;
+}
+
+button.original:hover .start,
+button.original:focus-visible .start {
+  color: var(--c-ink);
+}
+
+.name {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Not the words of the original: what stands for them. */
+.said {
+  font-style: italic;
+}
+
+/* Above the field, while the answer is written. */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 0 0 var(--space-4) var(--space-4);
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.barText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.barStart {
+  margin-left: var(--space-4);
+}

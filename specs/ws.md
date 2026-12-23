@@ -662,7 +662,7 @@ Source: new (#49, 2026-12-03).
 
 ### chat
 
-`{ "type": "chat", "kind": "message" | "read" | "conversations" | "reaction" | "profile" | "presence" | "edit" | "delete", "conversationId"?, "message"?, "seq"?,
+`{ "type": "chat", "kind": "message" | "read" | "conversations" | "reaction" | "profile" | "presence" | "edit" | "delete", "conversationId"?, "message"?, "seq"?, "quote"?,
 "messageId"?, "reactions"?, "userId"?, "presence"?, "reset"? }`
 
 Who: `apps/api` chat routes ([api/chat.md](api/chat.md#websocket)), to the users concerned only: `message` to

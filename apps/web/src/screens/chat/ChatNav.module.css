@@ -113,6 +113,7 @@
   display: flex;
   align-items: center;
   width: 100%;
+  padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -141,20 +142,20 @@
   height: 24px;
 }
 
-/* Under « Personnes » there is room: Discord-sized rows (nav row + 8 px), a 34 px photo, a 16 px name (--fs-person, used nowhere else). */
+/* Under « Personnes » there is room: Discord-sized rows (nav row + 24 px: room for the decoration of the person above and below), a 36 px photo, a 16 px name (--fs-person, used nowhere else). */
 .people .row {
   box-sizing: border-box;
-  height: calc(var(--size-nav-item) + 8px);
+  height: calc(var(--size-nav-item) + 24px);
   font-size: var(--fs-person);
 }
 
 .people .face {
-  margin: 0 var(--space-4) 0 var(--space-2);
+  margin: 0 var(--space-4);
 }
 
 .people .face > span {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   font-size: var(--fs-md);
 }
 

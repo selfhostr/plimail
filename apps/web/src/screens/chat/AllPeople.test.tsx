@@ -103,7 +103,7 @@ describe('the people column', () => {
     const list = await screen.findByRole('list', { name: 'Personnes' });
     await within(list).findByRole('button', { name: /Béa/ });
     expect(within(list).queryByText('Adam Zeller')).toBeNull();
-    await user.type(screen.getByRole('searchbox', { name: 'Rechercher', exact: true }), 'adam');
+    await user.type(screen.getByRole('searchbox', { name: /^Rechercher$/ }), 'adam');
     expect(
       await within(screen.getByRole('list', { name: 'Personnes' })).findByRole('button', { name: /Adam/ }),
     ).toBeTruthy();
@@ -121,9 +121,9 @@ describe('the people column', () => {
     await renderApp('/chat');
     const list = await screen.findByRole('list', { name: 'Personnes' });
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(50));
-    await user.type(screen.getByRole('searchbox', { name: 'Rechercher', exact: true }), 'Gens 11');
+    await user.type(screen.getByRole('searchbox', { name: /^Rechercher$/ }), 'Gens 11');
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(10));
-    await user.clear(screen.getByRole('searchbox', { name: 'Rechercher', exact: true }));
+    await user.clear(screen.getByRole('searchbox', { name: /^Rechercher$/ }));
     await user.click(await screen.findByRole('button', { name: 'Voir tout le monde (120)' }));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(120));
     expect(screen.queryByRole('button', { name: /Voir tout le monde/ })).toBeNull();

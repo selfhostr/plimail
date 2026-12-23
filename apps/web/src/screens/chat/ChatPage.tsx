@@ -669,7 +669,7 @@ function MessageView({
     !message.card &&
     message.attachments.length === 0 &&
     message.gifs.length === 0 &&
-    message.previews.length === 0
+    (message.previews ?? []).length === 0
       ? emojiOnly(shown)
       : null;
   const text = big ? (

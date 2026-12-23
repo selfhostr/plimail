@@ -25,6 +25,7 @@ struct PostEditSheet: View {
     @State private var draft: ChatPostEdit.Draft
     @State private var problem: String?
     @State private var saving = false
+    @State private var confirmingDiscard = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focus: Field?
 
@@ -99,7 +100,7 @@ struct PostEditSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Annuler")) { dismiss() }.disabled(saving)
+                    Button(String(localized: "Annuler")) { cancel() }.disabled(saving)
                         .accessibilityIdentifier("postEditCancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -109,7 +110,23 @@ struct PostEditSheet: View {
             }
             // A swipe down must not throw away what was typed.
             .interactiveDismissDisabled(draft != start || saving)
+            .themedConfirmation(
+                String(localized: "Abandonner les modifications ?"), isPresented: $confirmingDiscard,
+                cancel: String(localized: "Continuer l'écriture")
+            ) {
+                [MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "postEditDiscard") { dismiss() }]
+            }
             .onAppear { focus = draft.canEditTitle ? .title : .content }
+        }
+    }
+
+    /// Closes at once when nothing was changed; otherwise the typed text is only dropped on purpose.
+    private func cancel() {
+        if draft == start {
+            dismiss()
+        } else {
+            focus = nil
+            confirmingDiscard = true
         }
     }
 

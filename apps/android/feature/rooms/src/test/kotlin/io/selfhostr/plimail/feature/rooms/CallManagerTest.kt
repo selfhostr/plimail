@@ -28,9 +28,11 @@ class CallManagerTest {
         val host = FakeHost()
         val online = MutableStateFlow(true)
         val engines = mutableListOf<FakeRoomEngine>()
+        private val roomTicks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+        fun tick() { roomTicks.tryEmit(Unit) }
         val manager = CallManager(
             RoomsRepository(api),
-            noTicks,
+            RoomTicks { roomTicks },
             RoomEngineFactory { FakeRoomEngine().also { engines += it } },
             host,
             auth,
@@ -379,6 +381,25 @@ class CallManagerTest {
         runCurrent()
         assertTrue(r.manager.state.value.canManage)
         assertEquals("Atelier (renommé)", r.manager.state.value.roomName)
+    }
+
+    @Test
+    fun `what a bot says it does comes from the room's participants and follows its changes`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        val dj = { status: BotStatus? -> ChatRoomParticipant("bot:7", "bot", null, "DJ", status = status) }
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(dj(BotStatus("Aria", "https://example.org/a")))))))
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        assertEquals(BotStatus("Aria", "https://example.org/a"), r.manager.state.value.botStatus["bot:7"])
+        // The server says the rooms changed (the bot changed its status): the next read replaces it, and clears it.
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(dj(BotStatus("Sonate", null)))))))
+        r.tick()
+        runCurrent()
+        assertEquals(BotStatus("Sonate", null), r.manager.state.value.botStatus["bot:7"])
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(dj(null))))))
+        r.tick()
+        runCurrent()
+        assertTrue(r.manager.state.value.botStatus.isEmpty())
     }
 
     @Test

@@ -197,7 +197,9 @@ private fun ConversationRowView(
 ) {
     val colors = PlimailTheme.colors
     val c = row.conversation
-    val unread = c.unread > 0
+    // The bot channel is quiet: it shows a count only for a message that mentions the user.
+    val quiet = c.bots && !c.mentioned
+    val unread = c.unread > 0 && !quiet
     val h24 = uses24Hour()
     val whenText = c.lastMessageAt?.let { whenLabel(it, today, ZoneId.systemDefault()) }?.let {
         when (it) {
@@ -219,6 +221,7 @@ private fun ConversationRowView(
             if (c.isTeam) "#" else initialOf(c.name),
             size = 44,
             background = if (c.isTeam) colors.lineStrong else colors.selected,
+            glyph = if (c.bots) BotIcons.Bot else null,
             photoPath = peerId?.let { photos[it] },
             status = peerId?.let { presence[it] },
         )
@@ -228,14 +231,14 @@ private fun ConversationRowView(
                     Text(
                         c.name,
                         style = TextStyle(fontSize = 16.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal),
-                        color = colors.ink,
+                        color = if (c.bots) colors.ink2 else colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         row.preview ?: if (c.lastMessageAt == null) stringResource(R.string.chat_no_message) else "",
                         style = TextStyle(fontSize = 14.sp, fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
-                        color = if (unread) colors.inkBody else colors.ink2,
+                        color = if (unread) colors.inkBody else if (c.bots) colors.ink3 else colors.ink2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

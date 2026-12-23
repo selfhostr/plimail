@@ -35,6 +35,10 @@ internal interface ChatApi {
     @GET("api/chat/conversations")
     suspend fun conversations(): Response<ConversationsResponse>
 
+    /** The bots of the organisation and its bot channel (v2.5; `404` on an older server). Read only here. */
+    @GET("api/chat/bots")
+    suspend fun bots(): Response<ChatBotList>
+
     @POST("api/chat/directs")
     suspend fun openDirect(@Body body: OpenDirectBody): Response<ConversationResponse>
 

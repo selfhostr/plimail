@@ -23,9 +23,14 @@ import javax.inject.Singleton
  * Whether one frame of the server's `/ws` is the chat event `rooms` ("read `chat.rooms` again", specs/api/chat-rooms.md).
  * Any other frame is not: a kind this app does not know, another event, a pong, something that is not JSON.
  */
-internal fun isRoomsEvent(text: String): Boolean {
+internal fun isRoomsEvent(text: String): Boolean = isChatEvent(text, "rooms")
+
+/** The chat event `bots`: the bots or their commands changed, read `chat.bots` again (specs/api/chat-bots.md). */
+internal fun isBotsEvent(text: String): Boolean = isChatEvent(text, "bots")
+
+private fun isChatEvent(text: String, kind: String): Boolean {
     val obj = frame(text) ?: return false
-    return obj.str("type") == "chat" && obj.str("kind") == "rooms"
+    return obj.str("type") == "chat" && obj.str("kind") == kind
 }
 
 /** The first frame of a session the server accepted (specs/ws.md: `{"type":"connected"}`). */
@@ -44,17 +49,27 @@ internal fun interface RoomTicks {
     fun ticks(): Flow<Unit>
 }
 
+/** A tick each time the bots or their commands changed on the server (the chat module reads `chat.bots` again). */
+fun interface BotTicks {
+    fun botTicks(): Flow<Unit>
+}
+
 /**
  * The server's WebSocket, for one thing: a tick each time the rooms changed. The device token goes as the bearer of the
  * upgrade (specs/api/auth.md, "WebSocket binding"), never in the URL. The socket comes back after a loss, with a pause
  * that grows; nothing is replayed, so a tick is also sent at each (re)connection: the caller reads the rooms again.
  */
 @Singleton
-internal class RoomsEvents @Inject constructor(client: OkHttpClient) : RoomTicks {
+internal class RoomsEvents @Inject constructor(client: OkHttpClient) : RoomTicks, BotTicks {
     private val http: OkHttpClient = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
 
     /** Cold: the socket lives while the flow is collected. */
-    override fun ticks(): Flow<Unit> = channelFlow {
+    override fun ticks(): Flow<Unit> = socketTicks(::isRoomsEvent)
+
+    /** Cold, like [ticks]: its own socket while collected. */
+    override fun botTicks(): Flow<Unit> = socketTicks(::isBotsEvent)
+
+    private fun socketTicks(wanted: (String) -> Boolean): Flow<Unit> = channelFlow {
         var pause = FIRST_PAUSE_MS
         while (true) {
             val opened = callbackFlow {
@@ -67,7 +82,7 @@ internal class RoomsEvents @Inject constructor(client: OkHttpClient) : RoomTicks
                         }
 
                         override fun onMessage(webSocket: WebSocket, text: String) {
-                            if (isConnectedFrame(text)) trySend(Frame.Accepted) else if (isRoomsEvent(text)) trySend(Frame.Rooms)
+                            if (isConnectedFrame(text)) trySend(Frame.Accepted) else if (wanted(text)) trySend(Frame.Rooms)
                         }
 
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

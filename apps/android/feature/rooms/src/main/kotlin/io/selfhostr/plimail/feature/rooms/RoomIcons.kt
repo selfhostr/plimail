@@ -92,6 +92,9 @@ internal abstract class CallBindings {
     @Binds
     abstract fun ticks(impl: RoomsEvents): RoomTicks
 
+    @Binds
+    abstract fun botTicks(impl: RoomsEvents): BotTicks
+
     companion object {
         @Provides
         fun engines(@ApplicationContext context: android.content.Context): RoomEngineFactory =

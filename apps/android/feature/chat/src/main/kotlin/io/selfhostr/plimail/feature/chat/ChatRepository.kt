@@ -56,6 +56,9 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     suspend fun conversations(): List<ChatConversation> = api.conversations().bodyOrThrow().conversations
 
+    /** The bots and the bot channel; null on an older server (no such route) and on any failure. */
+    internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
+
     suspend fun members(): List<ChatMember> = api.members().bodyOrThrow().members
 
     suspend fun openDirect(userId: String): ChatConversation = api.openDirect(OpenDirectBody(userId)).bodyOrThrow().conversation

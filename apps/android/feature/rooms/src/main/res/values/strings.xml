@@ -105,6 +105,8 @@
     <string name="rooms_person_actions">Actions pour %1$s</string>
     <string name="rooms_mute_them">Couper son micro</string>
     <string name="rooms_remove_them">Retirer du salon</string>
+    <string name="rooms_bot">Bot</string>
+    <string name="rooms_bot_open">Ouvrir la page de %1$s</string>
     <string name="rooms_volume">Volume de %1$s</string>
     <string name="rooms_participants">Participants</string>
     <string name="rooms_shares">Écrans partagés</string>

@@ -63,6 +63,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
         composable<ChatThreadDestination> {
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
+                onOpenBotChannel = { navController.navigate(ChatThreadDestination(it.id, it.name, KIND_TEAM)) },
                 onGroupInfo = { name ->
                     val id = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()?.id
                     if (id != null) navController.navigate(GroupInfoDestination(id, name)) { launchSingleTop = true }

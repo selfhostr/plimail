@@ -146,6 +146,28 @@ class RoomsScreenshotTest {
     }
 
     @Test
+    fun `a bot's tile has its badge, what it plays as a link, and the manager's removal`() {
+        val state = call { copy(botStatus = mapOf("bot:7" to BotStatus("Aria - Lac", "https://example.org/aria"))) }
+        shot("call_bot") { CallScreen(state, FakeShare, object : CallActions {}) }
+        compose.onNodeWithTag("botBadge-bot:7", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("botStatus-bot:7", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("botBadge-u1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("personMenu-bot:7").performClick()
+        compose.onNodeWithTag("volume-bot:7").assertExists()
+        compose.onNodeWithTag("menu-Retirer du salon").assertExists()
+        compose.onNodeWithTag("menu-Couper son micro").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a bot with no status shows only its badge, and a status that is no https link is plain text`() {
+        val state = call { copy(botStatus = mapOf("bot:7" to BotStatus("Manche 2", "http://example.org"))) }
+        shot("call_bot_plain") { CallScreen(state, FakeShare, object : CallActions {}) }
+        compose.onNodeWithTag("botStatus-bot:7", useUnmergedTree = true).assertExists()
+        assertTrue(BotStatus("Manche 2", "http://example.org").link == null)
+        compose.onNodeWithTag("botBadge-bot:7", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun `the call with a shared screen`() {
         shot("call_share") { CallScreen(call(share = true), FakeShare, object : CallActions {}) }
         compose.onNodeWithTag("share-u1").assertExists()

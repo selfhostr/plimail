@@ -101,7 +101,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import io.selfhostr.plimail.core.designsystem.Chat
 import io.selfhostr.plimail.core.designsystem.MenuAction
+import io.selfhostr.plimail.core.designsystem.ThemedConfirmation
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
 import java.time.LocalDate
 import java.time.ZoneId
@@ -129,10 +131,19 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun cancelEdit() {}
     fun deleteMessage(messageId: String) {}
     fun openGroup() {}
+    fun chooseSuggestion(suggestion: ChatBotSuggestion) {}
+    fun sendHere() {}
+    fun dismissMisplaced() {}
+    fun goToBotChannel() {}
 }
 
 @Composable
-internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> Unit, viewModel: ChatThreadViewModel = hiltViewModel()) {
+internal fun ChatThreadRoute(
+    onBack: () -> Unit,
+    onGroupInfo: (name: String) -> Unit,
+    onOpenBotChannel: (BotChannelTarget) -> Unit = {},
+    viewModel: ChatThreadViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
     val context = LocalContext.current
@@ -143,6 +154,12 @@ internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> 
         NotificationManagerCompat.from(context)
             .cancel(ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
         onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
+    }
+    // "Aller dans #bots": the channel opens with the text typed here.
+    LaunchedEffect(state.openBotChannel) {
+        val target = state.openBotChannel ?: return@LaunchedEffect
+        viewModel.botChannelOpened()
+        onOpenBotChannel(target)
     }
     // A file downloaded for a tap: handed to the app the user picks.
     LaunchedEffect(state.toOpen) {
@@ -174,6 +191,10 @@ internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> 
                 override fun cancelEdit() = viewModel.cancelEdit()
                 override fun deleteMessage(messageId: String) = viewModel.deleteMessage(messageId)
                 override fun openGroup() = onGroupInfo(state.title)
+                override fun chooseSuggestion(suggestion: ChatBotSuggestion) = viewModel.chooseSuggestion(suggestion)
+                override fun sendHere() = viewModel.sendHere()
+                override fun dismissMisplaced() = viewModel.dismissMisplaced()
+                override fun goToBotChannel() = viewModel.goToBotChannel()
                 override fun startRecording() = viewModel.startRecording()
                 override fun stopRecording() = viewModel.stopRecording()
                 override fun cancelRecording() = viewModel.cancelRecording()
@@ -237,8 +258,23 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
             state.notice?.let { ChatNotice(stringResource(it.message)) }
             RecorderNotice(state.recorder, actions)
             if (state.tooLong) ChatNotice(stringResource(R.string.chat_too_long))
+            BotSuggestions(state.suggestions, actions)
             Composer(state, actions)
         }
+    }
+    if (state.misplaced != null) {
+        val here = stringResource(R.string.chat_bots_send_here)
+        val channel = state.botChannelId?.let { stringResource(R.string.chat_bots_go, state.botChannelName) }
+        ThemedConfirmation(
+            title = stringResource(R.string.chat_bots_misplaced, state.botChannelName),
+            message = stringResource(R.string.chat_bots_misplaced_detail),
+            actions = listOfNotNull(
+                channel?.let { MenuAction(it, Symbols.Chat, onClick = actions::goToBotChannel) },
+                MenuAction(here, Symbols.Send, onClick = actions::sendHere),
+            ),
+            cancel = stringResource(R.string.chat_cancel),
+            onDismiss = actions::dismissMisplaced,
+        )
     }
     reacting?.let { id ->
         val message = state.messages.firstOrNull { it.id == id }
@@ -403,20 +439,23 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
             // Others' messages: their photo (or initial) beside the last bubble of a run, the room kept on the others.
             Box(Modifier.width(32.dp).padding(end = 6.dp)) {
                 if (item.showTime) {
-                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] })
+                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null)
                 }
             }
         }
         Column(horizontalAlignment = if (item.mine) Alignment.End else Alignment.Start) {
             if (item.showAuthor) {
-                Text(
-                    message.authorName,
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = colors.ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp, bottom = 3.dp),
-                )
+                Row(Modifier.padding(start = 12.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        message.authorName,
+                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = colors.ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (message.fromBot) BotBadge(Modifier.testTag("botBadge-${message.id}"))
+                }
             }
             Column(
                 Modifier.widthIn(max = 300.dp).clip(shape).background(if (item.mine) colors.primary else colors.surface2)
@@ -449,7 +488,11 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                 if (!message.deleted) message.gifs.forEach { gif -> GifPicture(gif, onView) }
                 if (!message.deleted && (text.isNotEmpty() || message.card != null)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-                        if (text.isNotEmpty()) Text(editedText(text, message.editedAt != null, ink, stringResource(R.string.chat_edited)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                        if (text.isNotEmpty() && message.fromBot) {
+                            Text(linkified(text), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                        } else if (text.isNotEmpty()) {
+                            Text(editedText(text, message.editedAt != null, ink, stringResource(R.string.chat_edited)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                        }
                         message.card?.let { CardBody(it, ink) }
                     }
                 }
@@ -789,7 +832,7 @@ private fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color) {
         card.fields.forEach {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(it.label, style = TextStyle(fontSize = 13.sp), color = ink.copy(alpha = 0.7f))
-                Text(it.value, style = TextStyle(fontSize = 13.sp), color = ink)
+                Text(linkified(it.value), style = TextStyle(fontSize = 13.sp), color = ink)
             }
         }
     }

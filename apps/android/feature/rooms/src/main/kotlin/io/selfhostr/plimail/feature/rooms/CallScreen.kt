@@ -333,7 +333,7 @@ private fun People(state: CallState, shareViews: ShareViews, actions: CallAction
                 Text(stringResource(R.string.rooms_empty), style = TextStyle(fontSize = 14.sp), color = PlimailTheme.colors.ink2, modifier = Modifier.padding(8.dp))
             }
         }
-        items(state.people, key = { it.identity }) { person -> PersonTile(person, state.canManage, actions) }
+        items(state.people, key = { it.identity }) { person -> PersonTile(person, state.canManage, state.botStatus[person.identity], actions) }
     }
 }
 
@@ -368,23 +368,24 @@ private fun ShareCard(share: RoomShare, views: ShareViews, actions: CallActions)
 }
 
 @Composable
-private fun PersonTile(person: RoomPerson, canManage: Boolean, actions: CallActions) {
+private fun PersonTile(person: RoomPerson, canManage: Boolean, status: BotStatus?, actions: CallActions) {
     val colors = PlimailTheme.colors
     var menu by remember { mutableStateOf(false) }
     val speaking = stringResource(R.string.rooms_speaking)
     val muted = stringResource(R.string.rooms_muted)
     val you = stringResource(R.string.rooms_you)
+    val botLabel = stringResource(R.string.rooms_bot)
     val label = if (person.local) "${person.name} ($you)" else person.name
     Box(
         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(colors.surface)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                stateDescription = listOfNotNull(speaking.takeIf { person.speaking }, muted.takeIf { person.muted }).joinToString(", ")
+                stateDescription = listOfNotNull(botLabel.takeIf { person.bot }, status?.text, speaking.takeIf { person.speaking }, muted.takeIf { person.muted }).joinToString(", ")
             }
             .testTag("person-${person.identity}"),
     ) {
         Column(Modifier.align(Alignment.Center).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            RoomAvatar(person.name, size = 72.dp, speaking = person.speaking, bot = person.bot)
+            RoomAvatar(person.name, size = if (person.bot) 56.dp else 72.dp, speaking = person.speaking, bot = person.bot)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     label,
@@ -397,6 +398,7 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, actions: CallActi
                 if (person.sharing) Icon(RoomIcons.ScreenShare, contentDescription = null, tint = colors.info, modifier = Modifier.size(16.dp))
                 if (person.muted) Icon(RoomIcons.MicOff, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(16.dp))
             }
+            if (person.bot) BotLine(person, status)
         }
         if (!person.local) {
             val actionsLabel = stringResource(R.string.rooms_person_actions, person.name)
@@ -408,6 +410,41 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, actions: CallActi
                 ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp)) }
                 PersonMenu(menu, { menu = false }, person, canManage, actions)
             }
+        }
+    }
+}
+
+/** A bot's tile under its name: the "Bot" badge, what it says it does, and its page when that is an https link. */
+@Composable
+internal fun BotLine(person: RoomPerson, status: BotStatus?) {
+    val colors = PlimailTheme.colors
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val link = status?.link
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.rooms_bot),
+            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = colors.ink2,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(colors.selectedLine).padding(horizontal = 6.dp, vertical = 1.dp).testTag("botBadge-${person.identity}"),
+        )
+        if (status != null) {
+            val open = stringResource(R.string.rooms_bot_open, status.text)
+            Text(
+                status.text,
+                style = TextStyle(fontSize = 13.sp, textDecoration = if (link != null) androidx.compose.ui.text.style.TextDecoration.Underline else null),
+                color = if (link != null) colors.info else colors.ink2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.testTag("botStatus-${person.identity}").then(
+                    if (link != null) {
+                        Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClickLabel = open) { runCatching { uri.openUri(link) } }
+                            .semantics { contentDescription = open }
+                    } else {
+                        Modifier
+                    },
+                ),
+            )
         }
     }
 }
@@ -435,7 +472,7 @@ private fun PersonMenu(expanded: Boolean, onDismiss: () -> Unit, person: RoomPer
             )
         }
         if (canManage) {
-            MenuLine(stringResource(R.string.rooms_mute_them), RoomIcons.MicOff, destructive = false) { onDismiss(); actions.mute(person) }
+            if (!person.bot) MenuLine(stringResource(R.string.rooms_mute_them), RoomIcons.MicOff, destructive = false) { onDismiss(); actions.mute(person) }
             MenuLine(stringResource(R.string.rooms_remove_them), Symbols.Close, destructive = true) { onDismiss(); actions.remove(person) }
         }
     }

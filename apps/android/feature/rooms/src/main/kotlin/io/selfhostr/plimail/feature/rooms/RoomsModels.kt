@@ -28,7 +28,21 @@ data class ChatRoomParticipant(
     val joinedAt: String = "",
     val muted: Boolean = false,
     val sharingScreen: Boolean = false,
+    /** What a bot says it does (since v2.5); null or absent for a person and for an older server. */
+    val status: BotStatus? = null,
 )
+
+/** What a bot shows on its tile: the track it plays, and a page to open ([link] only when it is https). */
+@Serializable
+data class BotStatus(val text: String, val url: String? = null) {
+    val link: String? get() = url?.takeIf { isHttpsLink(it) }
+}
+
+/** An address the app opens: https, with a host, no blank. */
+fun isHttpsLink(url: String): Boolean {
+    if (!url.startsWith("https://", ignoreCase = true) || url.any { it.isWhitespace() }) return false
+    return url.substring(8).substringBefore('/').substringBefore('?').substringBefore('#').isNotEmpty()
+}
 
 @Serializable
 data class ChatRoom(

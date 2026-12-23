@@ -41,6 +41,8 @@ data class CallState(
     val canManage: Boolean = false,
     /** The phone's own screen is being shared. */
     val sharing: Boolean = false,
+    /** What each bot of the room says it does, by identity, as `chat.rooms` last said it. */
+    val botStatus: Map<String, BotStatus> = emptyMap(),
 ) {
     /** In a call, or on the way into one. */
     val active: Boolean get() = phase == CallPhase.Joining || phase == CallPhase.Connected || phase == CallPhase.Reconnecting
@@ -498,7 +500,11 @@ internal class CallManager(
             when {
                 s.roomId != id || !s.active -> s
                 room == null -> s
-                else -> s.copy(canManage = room.canManage, roomName = room.name)
+                else -> s.copy(
+                    canManage = room.canManage,
+                    roomName = room.name,
+                    botStatus = room.participants.mapNotNull { p -> p.status?.let { p.identity to it } }.toMap(),
+                )
             }
         }
     }

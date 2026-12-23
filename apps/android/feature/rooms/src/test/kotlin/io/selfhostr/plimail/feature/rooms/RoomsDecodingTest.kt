@@ -87,4 +87,27 @@ class RoomsDecodingTest {
         assertEquals(RoomError.Save, ApiException(500, null).toRoomError(RoomError.Save))
         assertEquals(RoomError.Network, java.io.IOException().toRoomError(RoomError.Save))
     }
+
+    @Test
+    fun `a bot's status is read when there is one, and an older server's participants have none`() {
+        val body = """{"rooms":[{"id":"r1","name":"Atelier","canJoin":true,"participants":[
+          {"identity":"bot:7","kind":"bot","userId":null,"name":"DJ","status":{"text":"Aria - Lac","url":"https://example.org/t/1"}},
+          {"identity":"bot:8","kind":"bot","userId":null,"name":"Quiz","status":{"text":"Manche 2","url":null}},
+          {"identity":"bot:9","kind":"bot","userId":null,"name":"Old","status":null},
+          {"identity":"bot:10","kind":"bot","userId":null,"name":"Sneaky","status":{"text":"x","url":"javascript:alert(1)"}},
+          {"identity":"u1","kind":"member","userId":"u1","name":"Ada"}]}]}"""
+        val people = json.decodeFromString<RoomsResponse>(body).rooms.single().participants
+        assertEquals("Aria - Lac", people[0].status?.text)
+        assertEquals("https://example.org/t/1", people[0].status?.link)
+        assertEquals("Manche 2", people[1].status?.text)
+        assertNull(people[1].status?.link)
+        assertNull(people[2].status)
+        // Whatever the server sent, only an https address is ever offered to open.
+        assertEquals("x", people[3].status?.text)
+        assertNull(people[3].status?.link)
+        assertNull(people[4].status)
+        assertFalse(isHttpsLink("http://example.org"))
+        assertFalse(isHttpsLink("https://"))
+        assertTrue(isHttpsLink("https://example.org/a b".replace(" ", "%20")))
+    }
 }

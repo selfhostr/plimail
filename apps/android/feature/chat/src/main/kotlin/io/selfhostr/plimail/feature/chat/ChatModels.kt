@@ -63,6 +63,8 @@ data class ChatConversation(
     val lastMessage: ChatLastMessage? = null,
     /** A team's creator (null for a direct message): with an organisation admin, the only one who manages it. */
     val createdBy: String? = null,
+    /** v2.5: the organisation's bot channel (specs/api/chat-bots.md); absent from an older server. */
+    val bots: Boolean = false,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 }
@@ -104,8 +106,13 @@ data class ChatMessage(
     /** v2.1: when the author last changed the text, and when they deleted the message (null for neither). */
     val editedAt: String? = null,
     val deletedAt: String? = null,
+    /** v2.5: the bot that wrote it; null for a person, a webhook, a deleted bot and an older server. */
+    val botId: String? = null,
 ) {
     val deleted: Boolean get() = deletedAt != null
+
+    /** Written by a bot: it has no author and is shown with the "Bot" badge. */
+    val fromBot: Boolean get() = botId != null
 
     /** [seq] as a number (at most 18 digits, so a Long), for ordering. */
     val order: Long get() = seq.toLongOrNull() ?: 0L

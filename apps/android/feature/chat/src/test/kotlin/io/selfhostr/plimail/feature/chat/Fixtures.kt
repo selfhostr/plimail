@@ -18,7 +18,8 @@ fun conversation(
     peer: String? = null,
     mentioned: Boolean = false,
     lastMessage: String? = null,
-) = """{"id":"$id","kind":"$kind","name":"$name","peer":${peer ?: "null"},"unread":$unread,"mentioned":$mentioned,
+    bots: Boolean? = null,
+) = """{"id":"$id","kind":"$kind","name":"$name","peer":${peer ?: "null"},"unread":$unread,"mentioned":$mentioned,${bots?.let { "\"bots\":$it," } ?: ""}
   "lastMessageAt":${last?.let { "\"$it\"" } ?: "null"},"lastReadSeq":"0","lastMessage":${lastMessage ?: "null"}}"""
 
 fun lastOf(author: String?, name: String, excerpt: String, seq: Long = 5) =
@@ -42,7 +43,8 @@ fun message(
     gifs: String = "[]",
     editedAt: String? = null,
     deletedAt: String? = null,
-) = """{"id":"$id","seq":"$seq","conversationId":"$conversation","authorId":${author?.let { "\"$it\"" } ?: "null"},"authorName":"$name",
+    botId: String? = null,
+) = """{"id":"$id","seq":"$seq","conversationId":"$conversation",${botId?.let { "\"botId\":\"$it\"," } ?: ""}"authorId":${author?.let { "\"$it\"" } ?: "null"},"authorName":"$name",
   "webhookId":null,"webhook":false,"text":"$text","card":${card ?: "null"},"mentions":[],"createdAt":"$at",
   "attachments":[${attachments.joinToString(",")}],"reactions":$reactions,"gifs":$gifs,
   "editedAt":${editedAt?.let { "\"$it\"" } ?: "null"},"deletedAt":${deletedAt?.let { "\"$it\"" } ?: "null"}}"""

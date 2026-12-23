@@ -107,6 +107,14 @@
     <string name="chat_edit_cancel">Annuler la modification</string>
     <string name="chat_edit_save">Enregistrer la modification</string>
     <string name="chat_edited">modifié</string>
+    <string name="chat_bot">Bot</string>
+    <string name="chat_bots_misplaced">Les commandes se tapent dans #%1$s</string>
+    <string name="chat_bots_misplaced_detail">Les bots ne lisent que ce salon : ici, personne ne répondra.</string>
+    <string name="chat_bots_go">Aller dans #%1$s</string>
+    <string name="chat_bots_send_here">Envoyer ici quand même</string>
+    <string name="chat_bots_commands">Commandes des bots</string>
+    <string name="chat_bots_channel">Salon des bots</string>
+    <string name="chat_open_link">Ouvrir le lien</string>
     <string name="chat_delete">Supprimer</string>
     <string name="chat_delete_title">Supprimer ce message ?</string>
     <string name="chat_delete_body">Il sera remplacé par « Message supprimé » pour tout le monde.</string>

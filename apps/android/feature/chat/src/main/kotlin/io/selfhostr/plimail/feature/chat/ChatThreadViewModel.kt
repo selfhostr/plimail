@@ -8,6 +8,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import io.selfhostr.plimail.feature.rooms.BotTicks
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -49,7 +51,12 @@ data class SummaryProgress(val loading: Boolean = false, val error: ChatError? =
 /** A file downloaded to the cache, for the app that opens it. */
 data class DownloadedFile(val file: File, val mime: String, val name: String)
 
+/** Where "Aller dans #bots" goes: the channel, and the text it takes along. */
+data class BotChannelTarget(val id: String, val name: String)
+
 data class ChatThreadUiState(
+    /** The conversation's id (for [isBotChannel]). */
+    val conversationId: String = "",
     val title: String = "",
     val direct: Boolean = false,
     val myId: String? = null,
@@ -88,7 +95,24 @@ data class ChatThreadUiState(
     val error: ChatError? = null,
     /** A send, or an older page, failed: a line over the composer, the draft kept. */
     val notice: ChatError? = null,
+    /** The bots of the organisation and their commands (empty for an older server or when there are none). */
+    val bots: List<ChatBot> = emptyList(),
+    /** The organisation's bot channel, when the user is in it. */
+    val botChannelId: String? = null,
+    /** Its name (`bots`, or `bots-2`), for "Aller dans #bots". */
+    val botChannelName: String = "bots",
+    /** The command the user typed in a conversation that is not the bot channel: held back until they choose. */
+    val misplaced: ChatBotMatch? = null,
+    /** The bot channel to open with the held-back text, once asked for: the screen goes there and says so. */
+    val openBotChannel: BotChannelTarget? = null,
 ) {
+    /** This conversation is the bot channel: its commands are completed as the user types. */
+    val isBotChannel: Boolean get() = botChannelId != null && botChannelId == conversationId
+
+    /** The completion over the composer: only in the bot channel, never while editing. */
+    val suggestions: List<ChatBotSuggestion>
+        get() = if (isBotChannel && editing == null && attachments.isEmpty()) ChatBotRules.suggestions(draft, bots) else emptyList()
+
     val hasText: Boolean get() = draft.isNotBlank()
     val peer: ChatMember? get() = peerId?.let { people[it] }
     val canSend: Boolean
@@ -128,13 +152,14 @@ internal class ChatThreadViewModel @Inject constructor(
     val media: ChatMedia,
     captureFactory: VoiceCaptureFactory,
     val playback: VoicePlayback,
+    private val botTicks: BotTicks = BotTicks { emptyFlow() },
 ) : ViewModel() {
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
     private val kind: String = handle["kind"] ?: ""
     internal val conversationId: String get() = id
 
-    private val _state = MutableStateFlow(ChatThreadUiState(title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty()))
+    private val _state = MutableStateFlow(ChatThreadUiState(conversationId = id, draft = ChatCarriedDrafts.take(id).orEmpty(), title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty()))
     val state: StateFlow<ChatThreadUiState> = _state.asStateFlow()
     private var load: Job? = null
     private var older: Job? = null
@@ -142,6 +167,7 @@ internal class ChatThreadViewModel @Inject constructor(
     private var markedSeq = 0L
     private var ticks = 0
     private var resolved = false
+    private var botsRead = false
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
@@ -150,6 +176,8 @@ internal class ChatThreadViewModel @Inject constructor(
     init {
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
+        // The bots or their commands changed on the server: read them again (the socket also says so at each connection).
+        viewModelScope.launch { botTicks.botTicks().collect { readBots() } }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
     }
@@ -194,6 +222,7 @@ internal class ChatThreadViewModel @Inject constructor(
                         s.copy(photos = directory.photos, presence = directory.presence, people = directory.people, peerId = peer)
                     }
                 }
+                if (!botsRead) readBots()
                 // Only a conversation opened from a notification does not know its kind.
                 if (!resolved && kind.isEmpty()) resolveConversation()
             } catch (e: CancellationException) {
@@ -203,6 +232,16 @@ internal class ChatThreadViewModel @Inject constructor(
                     it.copy(loading = false, refreshing = false, error = if (it.messages.isEmpty()) e.toChatError(ChatError.Load) else null)
                 }
             }
+        }
+    }
+
+    /** Reads the bots and the bot channel; an older server or a failure leaves what was known. */
+    private fun readBots() {
+        botsRead = true
+        viewModelScope.launch {
+            val list = repository.bots() ?: return@launch
+            val name = list.channelId?.let { id -> runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }?.name }
+            _state.update { it.copy(bots = list.bots, botChannelId = list.channelId, botChannelName = name ?: it.botChannelName) }
         }
     }
 
@@ -246,11 +285,48 @@ internal class ChatThreadViewModel @Inject constructor(
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
-    fun send() {
+    // --- Bots ---
+
+    /** A line of the completion was chosen: the command and a space replace what was typed. */
+    fun chooseSuggestion(suggestion: ChatBotSuggestion) = onDraft(suggestion.insertion)
+
+    /** "Envoyer ici quand même". */
+    fun sendHere() {
+        _state.update { it.copy(misplaced = null) }
+        send(skipBotCheck = true)
+    }
+
+    fun dismissMisplaced() = _state.update { it.copy(misplaced = null) }
+
+    /** "Aller dans #bots": the text goes along to the channel's composer and leaves this one. */
+    fun goToBotChannel() {
+        val s = _state.value
+        val channel = s.botChannelId
+        if (channel == null || s.misplaced == null) return dismissMisplaced()
+        val text = s.draft.trim()
+        run {
+            ChatCarriedDrafts.carry(channel, text)
+            _state.update { it.copy(misplaced = null, draft = "", openBotChannel = BotChannelTarget(channel, it.botChannelName)) }
+        }
+    }
+
+    fun botChannelOpened() = _state.update { it.copy(openBotChannel = null) }
+
+    fun send() = send(skipBotCheck = false)
+
+    private fun send(skipBotCheck: Boolean) {
         val s = _state.value
         if (!s.canSend) return
         if (s.editing != null) return saveEdit(s.editing, s.draft.trim())
         val text = s.draft.trim()
+        // A command of a bot typed anywhere but the bot channel: nobody would answer, so the user is asked first.
+        if (!skipBotCheck && !s.isBotChannel) {
+            val match = ChatBotRules.command(text, s.bots)
+            if (match != null) {
+                _state.update { it.copy(misplaced = match) }
+                return
+            }
+        }
         val ids = s.attachments.mapNotNull { it.uploaded?.id }
         val sentKeys = s.attachments.map { it.key }.toSet()
         _state.update { it.copy(sending = true, notice = null) }

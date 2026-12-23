@@ -35,4 +35,14 @@ class RoomsEventsTest {
         assertFalse(isConnectedFrame("""{"type":"chat","kind":"rooms"}"""))
         assertFalse(isConnectedFrame("not json"))
     }
+
+    @Test
+    fun `the chat event of kind bots is its own tick and never the rooms one`() {
+        assertTrue(isBotsEvent("""{"type":"chat","kind":"bots"}"""))
+        assertFalse(isRoomsEvent("""{"type":"chat","kind":"bots"}"""))
+        assertFalse(isBotsEvent("""{"type":"chat","kind":"rooms"}"""))
+        for (frame in listOf("", "pong", "[]", """{"type":"chat"}""", """{"type":"new_messages","kind":"bots"}""", """{"type":"chat","kind":["bots"]}""")) {
+            assertFalse(isBotsEvent(frame), frame)
+        }
+    }
 }

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import type { Attachment } from './attachmentFiles.ts';
+import type { FileSource } from './AttachmentPreview.tsx';
 
 const Preview = lazy(() => import('./AttachmentPreview.tsx').then((m) => ({ default: m.AttachmentPreview })));
 
@@ -11,6 +12,7 @@ export function AttachmentPreview(props: {
   messageId: string;
   attachment: Attachment | null;
   onClose: () => void;
+  source?: FileSource | undefined;
 }) {
   const [used, setUsed] = useState(false);
   if (props.attachment && !used) setUsed(true);

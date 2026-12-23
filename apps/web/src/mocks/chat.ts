@@ -29,6 +29,7 @@ import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
 import * as fx from './fixtures.ts';
+import { pdfBytes } from './previewFiles.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
 const ORG = { id: fx.id(7000), name: 'Atelier Martin' };
@@ -345,8 +346,9 @@ function seed() {
       'application/pdf',
       1_433_600,
       false,
-      new Uint8Array([37, 80]),
+      pdfBytes(['Plan de l’atelier', 'Page deux']),
     ),
+    file(general, photoMsg, theo, 'devis-favre.pdf', 'application/pdf', 96_256, false, pdfBytes(['Devis Favre'])),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
     gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],

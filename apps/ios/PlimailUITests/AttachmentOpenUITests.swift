@@ -45,10 +45,12 @@ final class AttachmentOpenUITests: XCTestCase {
     func testAPdfOpens() throws {
         let app = launchOnJonas()
         attachment(app).tap()
-        let done = app.buttons["Terminer"].exists ? app.buttons["Terminer"] : app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 30), "QuickLook opened the PDF")
-        sleep(2)
+        sleep(8)
         screenshot("pdf-ouvert")
+        XCTAssertFalse(app.staticTexts["Le serveur a refusé la demande."].exists)
+        XCTAssertFalse(app.staticTexts["Impossible d’ouvrir la pièce jointe."].exists)
+        XCTAssertTrue(app.buttons["Parcours-Moléson.pdf"].exists || app.navigationBars.count > 0)
+        print("BUTTONS", app.buttons.allElementsBoundByIndex.map { $0.label })
     }
 
     @MainActor

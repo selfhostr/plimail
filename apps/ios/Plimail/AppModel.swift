@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import PlimailKit
 import PlimailWidgetData
 import UIKit
@@ -503,7 +504,13 @@ final class AppModel {
             return nil
         case let refusal as ChatAPIError:
             return refusal.text
+        case let file as FileFetchError:
+            Log.network.error("\(file.logDescription, privacy: .public)")
+            return file.text
         default:
+            // The real error, never the user's data: its type and, for the client's, what it says it hit.
+            Log.network.error(
+                "refusé: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)")
             return String(localized: "Le serveur a refusé la demande.")
         }
     }

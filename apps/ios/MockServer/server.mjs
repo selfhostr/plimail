@@ -416,6 +416,13 @@ const postSummary = (m) => {
     ...(m.card?.status ? { status: m.card.status } : {}) };
 };
 
+let fileStatus = 0;
+const MINIMAL_PDF = Buffer.from(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n' +
+    '4 0 obj<</Length 44>>stream\nBT /F1 24 Tf 40 100 Td (Parcours) Tj ET\nendstream endobj\n' +
+    '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%EOF\n',
+);
 const seedPreviews = () => {
   const general = 'b1000000-0000-4000-8000-000000000001';
   const [alex, camille] = chat.people;
@@ -845,7 +852,12 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { offline });
   }
   // The UI tests' fresh start (`setUp`): the fixtures as at launch, no device token or pairing, the network on.
+  if (route === 'GET /__mock/files') {
+    fileStatus = Number(url.searchParams.get('status') ?? 0);
+    return send(res, 200, { ok: true });
+  }
   if (route === 'GET /__mock/reset') {
+    fileStatus = 0;
     load();
     tokens.clear();
     pairings.clear();
@@ -1148,8 +1160,11 @@ const mockServer = createServer(async (req, res) => {
     if (sub[3] === 'read') return send(res, 200, { ok: true, is_read: (await readJson(req)).read === true });
     if (sub[3] === 'star')
       return send(res, 200, { ok: true, is_starred: (await readJson(req)).starred === true });
-    res.writeHead(200, { 'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/octet-stream' });
-    return res.end(sub[3] === 'image' ? PIXEL : Buffer.from('%PDF-1.4\n%mock\n'));
+    // A file answers with its own type, as the real server does (servedAttachmentType), or with the status the
+    // test asked for (`/__mock/files?status=503`).
+    if (fileStatus) return send(res, fileStatus, { error: 'Mock file error' });
+    res.writeHead(200, { 'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/pdf' });
+    return res.end(sub[3] === 'image' ? PIXEL : MINIMAL_PDF);
   }
   if (route === 'POST /api/mail/messages/bulk-archive') {
     const ids = (await readJson(req)).ids ?? [];

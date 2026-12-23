@@ -29,6 +29,10 @@ internal interface ChatApi {
     @GET("api/chat/me")
     suspend fun me(): Response<ChatMe>
 
+    /** Who wears which decoration (specs/api/chat-decorations.md); `404` when the server has none. */
+    @GET("api/chat/decorations/directory")
+    suspend fun decorationDirectory(): Response<DecorationDirectory>
+
     @GET("api/chat/members")
     suspend fun members(): Response<MembersResponse>
 

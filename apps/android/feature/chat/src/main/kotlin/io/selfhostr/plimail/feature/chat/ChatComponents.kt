@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -41,10 +42,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.selfhostr.plimail.core.designsystem.DecorationFrame
 import io.selfhostr.plimail.core.designsystem.OnAccent
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.decoratedPhoto
+import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
 import kotlinx.coroutines.delay
 
 /**
@@ -77,11 +81,14 @@ internal fun ChatAvatar(
     photoPath: String? = null,
     status: ChatStatus? = null,
     glyph: ImageVector? = null,
+    /** The member behind the avatar, to draw the decoration they wear around it; null (a team, a bot) for none. */
+    userId: String? = null,
 ) {
     val colors = PlimailTheme.colors
     val statusText = status?.let { stringResource(it.label) }
+    val decoration = rememberAvatarDecoration(size, userId = userId)
     Box(Modifier.size(size.dp).semantics { if (statusText != null) stateDescription = statusText }) {
-        Box(Modifier.matchParentSize().clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().decoratedPhoto(decoration).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
             if (glyph != null) {
                 Icon(glyph, contentDescription = null, tint = colors.ink2, modifier = Modifier.size((size * 0.58f).dp))
             } else {
@@ -89,11 +96,12 @@ internal fun ChatAvatar(
             }
             if (photoPath != null) ChatImage(photoPath, Modifier.matchParentSize(), maxPx = 256)
         }
+        DecorationFrame(decoration)
         // Offline has no mark at all (not an empty ring); a screen reader still hears it through the state description.
         if (status != null && status.showsDot) {
             val dot = (size * 0.3f).coerceAtLeast(10f)
             Box(
-                Modifier.align(Alignment.BottomEnd).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
+                Modifier.align(Alignment.BottomEnd).offset(-(decoration?.inset ?: 0.dp), -(decoration?.inset ?: 0.dp)).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
                     .background(status.color(colors), CircleShape).testTag("status-${status.wire}"),
             )
         }

@@ -257,6 +257,7 @@ private fun ConversationRowView(
             glyph = if (c.bots) BotIcons.Bot else null,
             photoPath = peerId?.let { photos[it] },
             status = peerId?.let { presence[it] },
+            userId = peerId,
         )
         Box(Modifier.weight(1f).heightIn(min = 68.dp), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {

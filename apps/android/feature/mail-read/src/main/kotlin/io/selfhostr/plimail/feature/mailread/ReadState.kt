@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
 import io.selfhostr.plimail.core.designsystem.LabelOption
+import io.selfhostr.plimail.core.designsystem.SenderAuth
 import java.io.File
 import java.time.Instant
 
@@ -41,6 +42,11 @@ data class ReaderMessage(
     val unsubscribed: Boolean = false,
     /** The name of the mailbox that received it ("Perso"): said in place of the user's own address. */
     val accountName: String = "",
+    /**
+     * The server's authentication result for the sender. The contract does not carry it yet, so it is null: the sender's
+     * decoration is then not drawn (a spoofed sender must never look like a colleague).
+     */
+    val senderAuth: SenderAuth? = null,
 ) {
     /** The message sits in a junk folder: « Pas un spam » puts it back. */
     val inJunk: Boolean

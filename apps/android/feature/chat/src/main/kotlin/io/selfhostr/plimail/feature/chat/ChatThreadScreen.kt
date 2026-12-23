@@ -415,6 +415,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                     background = if (state.direct) colors.selected else colors.lineStrong,
                     photoPath = state.peerId?.let { state.photos[it] },
                     status = state.peerId?.let { state.presence[it] },
+                    userId = state.peerId,
                 )
             }
             Column(Modifier.weight(1f).padding(start = if (state.postId == null) Space.s6 else 4.dp)) {
@@ -560,7 +561,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
             Box(Modifier.width(32.dp).padding(end = 6.dp)) {
                 // Opened from a notification, it may still prove to be a posts channel, which shows nobody's picture: wait.
                 if (item.showTime && state.kindResolved) {
-                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null)
+                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null, userId = message.authorId.takeUnless { message.fromBot })
                 }
             }
         }

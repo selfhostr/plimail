@@ -74,6 +74,10 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var undo: UndoCenter
 
+    /** The decorations around the photos, from the chat module. */
+    @Inject
+    lateinit var decorations: io.selfhostr.plimail.core.designsystem.DecorationSource
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -94,7 +98,9 @@ class MainActivity : FragmentActivity() {
                 // of a transition, a rotation or the keyboard's resize, never a light flash in dark.
                 val canvas = PlimailTheme.colors.canvas
                 SideEffect { window.setBackgroundDrawable(ColorDrawable(canvas.toArgb())) }
-                PlimailApp(undo)
+                val signedIn by app.auth.collectAsStateWithLifecycle()
+                val account = (signedIn as? AuthState.SignedIn)?.session?.let { "${it.serverUrl}|${it.deviceId}|${it.username}" }
+                ProvideDecorations(decorations, account) { PlimailApp(undo) }
             }
         }
     }

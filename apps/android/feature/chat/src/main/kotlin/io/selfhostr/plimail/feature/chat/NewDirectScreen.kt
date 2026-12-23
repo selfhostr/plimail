@@ -127,7 +127,7 @@ private fun PersonRow(member: ChatMember, opening: Boolean, last: Boolean, photo
         horizontalArrangement = Arrangement.spacedBy(Space.s6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 40, photoPath = photo, status = status)
+        ChatAvatar(initialOf(member.label), size = 40, photoPath = photo, status = status, userId = member.id)
         Box(Modifier.weight(1f).heightIn(min = 60.dp), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {

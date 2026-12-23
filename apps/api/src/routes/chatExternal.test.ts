@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import {
   type ChatMember,
   chatBotRoutes,
+  CHAT_DECORATIONS,
   chatDecorationsRoutes,
   chatPresenceRoutes,
   chatProfileRoutes,
@@ -35,10 +36,11 @@ let n = 0;
 
 let decorations: string;
 beforeAll(async () => {
-  // The decorations are files of the server: two small ones for `or`.
+  // The decorations are files of the server: two small ones for each.
   decorations = mkdtempSync(join(tmpdir(), 'plimail-deco-'));
-  for (const f of ['or.webp', 'or-small.webp'])
-    writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
+  for (const id of CHAT_DECORATIONS)
+    for (const f of [`${id}.webp`, `${id}-small.webp`])
+      writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
   setDecorationsDir(decorations);
   t = await createTestDb();
   lk = new FakeLiveKit();

@@ -363,20 +363,24 @@ describe('decorations: unique in an organisation', () => {
     expect((await wearing(w, x, 'mythique')).status).toBe(200);
   });
 
-  it('lets one of two simultaneous choices through, and the other keeps what it had', async () => {
+  it('lets one of several simultaneous choices through, and the others keep what they had', async () => {
     const w = await world();
-    const people = (await w.org('DecoU6', 6)) as string[];
-    const before = people.at(-1) as string;
-    await wearing(w, before, 'cuivre');
-    const results = await Promise.all(people.slice(0, 5).map((p) => wearing(w, p, 'phenix')));
+    const people = (await w.org('DecoU6', 5)) as string[];
+    const had = ['cuivre', 'argent', 'or', 'emeraude', 'amethyste'];
+    for (const [i, p] of people.entries()) await wearing(w, p, had[i] as string);
+    const results = await Promise.all(people.map((p) => wearing(w, p, 'phenix')));
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     expect(results.filter((r) => r.status === 409)).toHaveLength(4);
-    const [a, b] = await Promise.all([wearing(w, before, 'phenix'), wearing(w, people[0] as string, 'inferno')]);
-    // Whoever won 'phenix' keeps it; the loser of the last race wears what it wore.
     const owners = await q("SELECT user_id FROM chat_decorations WHERE worn = 'phenix'");
     expect(owners).toHaveLength(1);
-    expect([a.status, b.status].every((s) => s === 200 || s === 409)).toBe(true);
-    expect(await worn(w, before)).toBe(a.status === 200 ? 'phenix' : 'cuivre');
+    for (const [i, p] of people.entries()) {
+      expect(await worn(w, p), p).toBe(results[i]?.status === 200 ? 'phenix' : had[i]);
+    }
+    // What the winner wore is free again.
+    const winner = results.findIndex((r) => r.status === 200);
+    const [other] = (await w.org('DecoU6b', 1)) as [string];
+    expect((await wearing(w, people[(winner + 1) % 5] as string, had[winner] as string)).status).toBe(200);
+    expect(other).toBeTruthy();
   });
 
   it('lists what is taken in the organisation, the wearers an external person does not know of included', async () => {

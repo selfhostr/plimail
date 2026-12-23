@@ -1906,6 +1906,8 @@ describe('0092_chat_externals', () => {
 
   const FKS = [
     'chat_conversation_members',
+    // The decorations of a user go with their membership (0100).
+    'chat_decorations',
     'chat_profile_details',
     'chat_profile_photos',
     'chat_room_members',

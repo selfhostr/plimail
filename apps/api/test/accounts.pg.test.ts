@@ -330,6 +330,7 @@ describe.skipIf(!url)('postgres', () => {
       ).toBe(200);
       const put = await call('PUT', `/api/accounts/${made.json.id}`, {
         imap_port: 143,
+        auth_pass: 'p@ss',
         auto_bcc_addresses: ['b@x.co'],
         folder_mappings: { sent: 'Sent' },
       });

@@ -36,7 +36,7 @@ import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
   normalizeAddressList,
-  passwordMissingForNewHost,
+  passwordMissingForChange,
   ValidationError,
 } from '../accounts/validation.ts';
 import { clientIp } from '../auth/http.ts';
@@ -164,6 +164,13 @@ async function portMessage(c: Context<AppEnv>, error: z.ZodError): Promise<strin
   );
   return `${key === 'imap_port' ? 'IMAP' : 'SMTP'}: Port ${sent} is not a valid port number`;
 }
+
+/** The refusal of `passwordMissingForChange`. The code is the one the apps know, from when only the host counted. */
+const passwordNeeded = (password: 'imap' | 'smtp') => ({
+  error: `Type the ${password === 'smtp' ? 'SMTP ' : ''}password again to change the connection: the stored one is only sent where it already goes`,
+  code: 'password_required_for_host' as const,
+  password,
+});
 
 /** The host of a URL, a bare host or an origin as typed; null when it reads as none. */
 function hostOf(url: string | null): string | null {
@@ -574,16 +581,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         if ('auth_user' in updates && (!owned.auth_user || !String(updates.auth_user ?? '').trim()))
           delete updates.auth_user;
       }
-      const missing = passwordMissingForNewHost(owned, updates);
-      if (missing) {
-        return c.json(
-          {
-            error: `Type the ${missing === 'smtp' ? 'SMTP ' : ''}password again to change the server: the stored one is not sent to a new host`,
-            code: 'password_required_for_host' as const,
-          },
-          400,
-        );
-      }
+      // A sign-in at Google or Microsoft has no password here.
+      const missing = owned.oauth_provider ? null : passwordMissingForChange(owned, updates);
+      if (missing) return c.json(passwordNeeded(missing), 400);
       if ('name' in updates && hasHeaderInjectionChars(updates.name)) {
         return c.json({ error: 'Name cannot contain control characters' }, 400);
       }
@@ -960,14 +960,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         if (stored && !body.auth_pass && !body.jmap_token) {
           // The stored secret only goes to the host the account already uses (as for IMAP).
           if (typed && hostOf(typed) !== hostOf(saved?.sessionUrl ?? null)) {
-            return c.json(
-              {
-                error:
-                  'Type the password again to test another server: the stored one is not sent to a new host',
-                code: 'password_required_for_host' as const,
-              },
-              400,
-            );
+            return c.json(passwordNeeded('imap'), 400);
           }
           const secret = stored.auth_pass ? decrypt(stored.auth_pass, acc.encryptionKey) : null;
           if (secret) kept = { user: stored.auth_user, secret };
@@ -987,19 +980,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (!imapHost) return c.json({ error: 'IMAP host required' }, 400);
       const smtpHost = (has('smtp_host') ? body.smtp_host : stored?.smtp_host)?.trim() || null;
       if (stored) {
-        // A saved password is never sent to a host the account does not already use (as accounts.update).
+        // A saved password is never sent where the account does not already send it (as accounts.update).
         const changes: Record<string, unknown> = { ...body };
-        if (!smtpHost) delete changes.smtp_host;
-        const missing = passwordMissingForNewHost(stored, changes);
-        if (missing) {
-          return c.json(
-            {
-              error: `Type the ${missing === 'smtp' ? 'SMTP ' : ''}password again to test another server: the stored one is not sent to a new host`,
-              code: 'password_required_for_host' as const,
-            },
-            400,
-          );
-        }
+        // Without an SMTP server only IMAP is tested: nothing of SMTP is sent anywhere.
+        if (!smtpHost)
+          for (const f of ['smtp_host', 'smtp_port', 'smtp_tls', 'smtp_auth_user', 'smtp_auth_pass'])
+            delete changes[f];
+        const missing = passwordMissingForChange(stored, changes);
+        if (missing) return c.json(passwordNeeded(missing), 400);
       }
       const email = (body.email_address ?? stored?.email_address ?? '').trim();
       const imapUser = (has('auth_user') ? body.auth_user : stored?.auth_user) || email;

@@ -3,7 +3,7 @@
 // is not (the rail, the mail list, the contacts...) and draws the decoration of a member (`userId`) or of the person
 // behind a mail address, with nothing at all around an avatar that has none.
 import type { ChatDecorationId } from '@plimail/contract';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import d from './Decoration.module.css';
 import { decorationUrl, useDecorationOf, useDecorationVersion } from './store.ts';
 
@@ -11,8 +11,8 @@ export const decorationRoot = d.root;
 
 /** Below this diameter (px) a frame is a smudge: none is drawn. */
 export const FRAME_MIN_SIZE = 24;
-/** From this diameter (px) the 480 px image is used, else the small one. */
-const BIG_FROM = 56;
+/** The 480 px image is drawn at more than this size (px): the small one is 128 px. */
+const BIG_FROM = 64;
 
 export function Decoration({
   id,
@@ -42,19 +42,22 @@ export function Frame({
   userId,
   address,
   size,
+  bleed,
   children,
 }: {
   userId?: string | null | undefined;
   address?: string | null | undefined;
   size: number;
+  /** How far the frame may go beyond the avatar's box, as a share of it (default 0.12): where the room around is empty. */
+  bleed?: number;
   children: ReactNode;
 }) {
   const id = useDecorationOf({ userId, address });
   if (!id || size < FRAME_MIN_SIZE) return children;
   return (
-    <span className={d.frame}>
+    <span className={d.frame} style={bleed === undefined ? undefined : ({ '--r': bleed } as CSSProperties)}>
       {children}
-      <Decoration id={id} big={size >= BIG_FROM} />
+      <Decoration id={id} big={size * (1 + 2 * (bleed ?? 0.12)) >= BIG_FROM} />
     </span>
   );
 }

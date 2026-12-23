@@ -186,7 +186,7 @@ export function ChatNav() {
                 href={`/chat?c=${c.id}`}
                 icon={
                   <div className={n.face}>
-                    <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />
+                    <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small bleed={0.1} />
                   </div>
                 }
                 isActive={search.c === c.id}
@@ -202,7 +202,7 @@ export function ChatNav() {
             <li key={x.id}>
               <button type="button" className={cx(n.row, n.person)} onClick={() => startDirect(x.id)}>
                 <div className={n.face}>
-                  <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
+                  <Avatar name={nameOf(x)} userId={x.id} online={x.online} small bleed={0.1} />
                 </div>
                 <MarkedName name={nameOf(x)} of={x} />
               </button>

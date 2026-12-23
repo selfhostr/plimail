@@ -36,12 +36,12 @@ describe('the decorations around a photo', () => {
     await renderApp('/chat');
     const people = await screen.findByRole('list', { name: 'Personnes' });
     const claire = await within(people).findByRole('link', { name: /Claire/ });
-    await waitFor(() => expect(claire.querySelector('img[data-decoration="samourai"]')).toBeTruthy());
+    await waitFor(() => expect(claire.querySelector('img[data-decoration="diamant"]')).toBeTruthy());
     // Decoration only: never catches a click, never read out.
     const img = claire.querySelector('img[data-decoration]') as HTMLImageElement;
     expect(img.getAttribute('alt')).toBe('');
     expect(img.getAttribute('aria-hidden')).toBe('true');
-    expect(img.getAttribute('src')).toMatch(/^\/api\/chat\/decorations\/images\/samourai-small\.webp\?v=/);
+    expect(img.getAttribute('src')).toMatch(/^\/api\/chat\/decorations\/images\/diamant-small\.webp\?v=/);
     // The others wear none: no frame without a decoration.
     for (const link of within(people).getAllByRole('link')) {
       if (link !== claire) expect(link.querySelector('img[data-decoration]')).toBeNull();
@@ -129,12 +129,12 @@ describe('the card of an author', () => {
     const open = (await screen.findAllByRole('button', { name: 'Profil de Théo Rossier' }))[0] as HTMLElement;
     await user.click(open);
     const card = await screen.findByRole('dialog', { name: 'Théo Rossier' });
-    expect(card.querySelector('img[data-decoration="foudre"]')).toBeTruthy();
+    expect(card.querySelector('img[data-decoration="inferno"]')).toBeTruthy();
     // The card draws the large picture, not the small one.
     expect(card.querySelector('img[data-decoration]')?.getAttribute('src')).not.toMatch(/-small/);
     await user.click(within(card).getByRole('button', { name: 'Photo de Théo Rossier' }));
     const large = await screen.findByRole('dialog', { name: 'Photo de Théo Rossier' });
-    expect(large.querySelector('img[data-decoration="foudre"]')).toBeTruthy();
+    expect(large.querySelector('img[data-decoration="inferno"]')).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Photo de Théo Rossier' })).toBeNull());
     act(() => {});

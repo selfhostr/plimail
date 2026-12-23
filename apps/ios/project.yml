@@ -17,8 +17,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.34"
-    CURRENT_PROJECT_VERSION: "34"
+    MARKETING_VERSION: "0.1.35"
+    CURRENT_PROJECT_VERSION: "35"
 targets:
   Plimail:
     type: application

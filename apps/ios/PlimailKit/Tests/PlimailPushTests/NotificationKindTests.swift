@@ -15,6 +15,13 @@ import Testing
         #expect(NotificationKind.calendar.soundFile == "notify_calendar.wav")
     }
 
+    @Test func whenIOSHidesPreviewsEachKindStillSaysWhatItIs() {
+        let words = NotificationKind.allCases.map(\.hiddenBody)
+        #expect(words == ["Mail : nouveau message", "Discussion : nouveau message", "Agenda : rappel"])
+        #expect(Set(words).count == 3)
+        for kind in NotificationKind.allCases { #expect(words.contains { $0.hasPrefix(kind.label) }) }
+    }
+
     @Test func theSubtitleIsTheKindThenTheDetail() {
         #expect(NotificationKind.chat.subtitle() == "Discussion")
         #expect(NotificationKind.chat.subtitle(detail: "  ") == "Discussion")

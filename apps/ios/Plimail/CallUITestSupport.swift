@@ -95,6 +95,8 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
 }
 
 extension UITestCallMedia: CallCameraProviding {
+    func setVisibleCameras(_ identities: Set<String>) {}
+
     @MainActor
     func cameraView(identity: String, isLocal: Bool, mirrored: Bool, fit: Bool) -> AnyView? {
         guard isLocal, lock.withLock({ camera }) else { return nil }

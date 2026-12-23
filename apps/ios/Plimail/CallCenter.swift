@@ -55,11 +55,11 @@ final class CallCenter {
                 return try await client.chatJoinRoom(id: id)
             },
             askMicrophone: { await Self.microphonePermission() },
-            askCamera: { await Self.cameraPermission() },
             readRooms: { [weak self] in
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 return try await client.chatRooms()
-            })
+            },
+            askCamera: { await Self.cameraPermission() })
         controller.onChange = { [weak self] in self?.sync() }
         // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)
         // and brings back only a camera that was on in this same call.
@@ -181,6 +181,16 @@ final class CallCenter {
         (media as? CallCameraProviding)?.cameraView(
             identity: person.identity, isLocal: person.isLocal, mirrored: state.cameraFacing == .front, fit: fit)
     }
+
+    /// A tile (or the full screen view) of `identity`'s camera is on screen, or no more: only those pictures are sent down.
+    func cameraSeen(_ identity: String, by source: String, _ seen: Bool) {
+        var sources = seenBy[identity] ?? []
+        if seen { sources.insert(source) } else { sources.remove(source) }
+        seenBy[identity] = sources.isEmpty ? nil : sources
+        (media as? CallCameraProviding)?.setVisibleCameras(Set(seenBy.keys))
+    }
+
+    @ObservationIgnored private var seenBy: [String: Set<String>] = [:]
 
     /// Changes when a camera picture arrives or goes, so that the tiles are drawn again.
     var cameraRevision: Int { (media as? LiveKitCallMedia)?.tracks.revision ?? (media as? UITestCallMedia)?.tracks.revision ?? 0 }

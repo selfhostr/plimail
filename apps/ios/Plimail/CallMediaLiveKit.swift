@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LiveKit
 import Observation
@@ -20,6 +21,8 @@ protocol CallScreenProviding: AnyObject {
 protocol CallCameraProviding: AnyObject {
     /// `fit`: the whole picture inside the frame (full screen); otherwise it covers its tile.
     func cameraView(identity: String, isLocal: Bool, mirrored: Bool, fit: Bool) -> AnyView?
+    /// The people whose picture is on screen: the media sends down those and no other.
+    func setVisibleCameras(_ identities: Set<String>)
 }
 
 /// A change counter the screen view reads, so that it is drawn again when a track arrives or goes.
@@ -51,6 +54,8 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     private var lastShares: Set<String> = []
     private var lastScreens: Set<String> = []
     private var lastCameraTracks: Set<String> = []
+    /// The people whose camera is on screen now (CallCameraTile): the others' pictures are not sent down.
+    private var visibleCameras: Set<String> = []
     let tracks = CallScreenTracks()
 
     /// Makes WebRTC's own audio session code register its observers (the audio device module is created on first use) and
@@ -67,10 +72,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // The app owns the audio session (CallAudioSession): category, mode, routes, interruptions. LiveKit must not
         // change it behind our back, nor deactivate it under the voice notes.
         AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
-        // Adaptive stream: a camera nobody looks at (off screen) is not sent down. Dynacast: the layers nobody asked for are not
-        // encoded. The SDK's own suspension of the camera in the background is off: the call stops and restarts the camera
+        // No adaptive stream: it governs the shared screens too, sizing them by their view in points (blurry) and refusing the
+        // calls that start and stop them. The cameras off screen are stopped by `setVisibleCameras` instead. Dynacast: the
+        // layers nobody asked for are not encoded. The SDK's own suspension of the camera in the background is off: the call stops and restarts the camera
         // itself (RoomCallController.appWentToBackground), so that only a camera that was on comes back.
-        livekit = Room(roomOptions: RoomOptions(adaptiveStream: true, dynacast: true, suspendLocalVideoTracksInBackground: false))
+        livekit = Room(roomOptions: RoomOptions(dynacast: true, suspendLocalVideoTracksInBackground: false))
         super.init()
         livekit.delegates.add(delegate: self)
     }
@@ -117,17 +123,43 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             // Turned off while it was starting: closed again, never left filming.
             if !lock.withLock({ cameraWanted }) { try await endCamera() }
         } else {
+            // First behind a start that may be in flight: the SDK runs publications one at a time, so this returns once that
+            // start is over and the track exists (muted by this). Then it is unpublished, which stops the capture.
+            _ = try? await local.setCamera(enabled: false)
             try await endCamera()
         }
         publishPeers(force: true)
         applyCameras()
     }
 
+    /// The flip restarts the capture (stop, then start) outside the track's own start and stop. A camera turned off, or a
+    /// track replaced, while that ran would be left filming: the capture is stopped again then. When the flip fails the old
+    /// side is taken back, and when even that fails the camera is ended (the caller shows it off).
     func switchCamera(to facing: CameraFacing) async throws {
-        guard let track = cameraPublication()?.track as? LocalVideoTrack, let capturer = track.capturer as? CameraCapturer else {
+        guard lock.withLock({ cameraWanted }), let track = cameraPublication()?.track as? LocalVideoTrack,
+            let capturer = track.capturer as? CameraCapturer
+        else {
             throw LiveKitError(.invalidState, message: "no camera to switch")
         }
-        try await capturer.set(cameraPosition: facing == .front ? .front : .back)
+        let old: AVCaptureDevice.Position = capturer.position == .back ? .back : .front
+        var failure: (any Error)?
+        do {
+            try await capturer.set(cameraPosition: facing == .front ? .front : .back)
+        } catch {
+            failure = error
+            do {
+                try await capturer.set(cameraPosition: old)
+            } catch {
+                try? await endCamera()
+                lock.withLock { cameraWanted = false }
+                throw CallMediaCameraError.closed
+            }
+        }
+        // Off, or another track, while the capture was restarting.
+        if !lock.withLock({ cameraWanted }) || cameraPublication()?.track !== track {
+            _ = try? await capturer.stopCapture()
+        }
+        if let failure { throw failure }
     }
 
     private func cameraPublication() -> LocalTrackPublication? {
@@ -137,6 +169,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     private func endCamera() async throws {
         let local = livekit.localParticipant
         for publication in local.localVideoTracks where publication.source == .camera {
+            // The track first: an unpublish that fails midway has already dropped the publication and not yet stopped the
+            // capture, which would then run with nothing to show for it.
+            try? await publication.track?.stop()
             try await local.unpublish(publication: publication)
         }
     }
@@ -176,7 +211,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         for participant in everyone() {
             for publication in participant.videoTracks
             where publication.source == .camera && !publication.isMuted && publication.track != nil {
-                present.insert(participant.identity?.stringValue ?? "")
+                // The track as well as the person: a camera published again (a reconnection) is a new picture to draw.
+                let track = publication.track.map { String(ObjectIdentifier($0).hashValue) } ?? ""
+                present.insert("\(participant.identity?.stringValue ?? "")|\(publication.sid.stringValue)|\(track)")
             }
         }
         let changed = lock.withLock { () -> Bool in
@@ -184,6 +221,23 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             return lastCameraTracks != present
         }
         if changed { Task { @MainActor in self.tracks.changed() } }
+    }
+
+    /// Only the cameras that are on screen are sent down.
+    func setVisibleCameras(_ identities: Set<String>) {
+        lock.withLock { visibleCameras = identities }
+        applyVisibleCameras()
+    }
+
+    private func applyVisibleCameras() {
+        let wanted = lock.withLock { visibleCameras }
+        for remote in livekit.remoteParticipants.values {
+            let on = wanted.contains(remote.identity?.stringValue ?? "")
+            for publication in remote.videoTracks where publication.source == .camera {
+                guard let remotePublication = publication as? RemoteTrackPublication else { continue }
+                Task { try? await remotePublication.set(enabled: on) }
+            }
+        }
     }
 
     /// A full reconnection can publish the camera again by itself: when the call has it off, it is closed again.
@@ -214,18 +268,29 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         let local = livekit.localParticipant
         guard let publication = local.audioTracks.first(where: { $0.source == .microphone }) as? LocalTrackPublication
         else { return }
-        let wasOpen = !publication.isMuted
-        try await local.unpublish(publication: publication)
-        guard wasOpen else {
+        // Open, and meant to be: a microphone the call has muted or deafened is never opened by this.
+        let wasOpen = !publication.isMuted && lock.withLock({ micWanted })
+        do {
+            // The track first: if the unpublish fails midway the capture would otherwise run on.
+            try? await publication.track?.stop()
+            try await local.unpublish(publication: publication)
+        } catch {
+            lock.withLock { noiseReduction = before }
+            throw error
+        }
+        // A mute, a deafening or a phone call during the unpublish found no microphone to close: it is asked again here.
+        guard wasOpen, lock.withLock({ micWanted }) else {
             publishPeers(force: true)
             return
         }
         do {
             try await local.setMicrophone(enabled: true, captureOptions: captureOptions())
         } catch {
-            // The new setting did not open: the old one, so that the voice is not lost.
+            // The new setting did not open: the old one, so that the voice is not lost (if the call still wants it open).
             lock.withLock { noiseReduction = before }
-            try await local.setMicrophone(enabled: true, captureOptions: captureOptions())
+            if lock.withLock({ micWanted }) {
+                try await local.setMicrophone(enabled: true, captureOptions: captureOptions())
+            }
             publishPeers(force: true)
             throw error
         }
@@ -252,7 +317,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     }
 
     func disconnect() async {
-        lock.withLock { disconnectRequested = true }
+        lock.withLock {
+            disconnectRequested = true
+            cameraWanted = false
+            micWanted = false
+        }
         stopHeartbeat()
         await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
@@ -272,7 +341,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         let sharing = participant.videoTracks.contains { $0.source == .screenShareVideo && !$0.isMuted }
         let camera = participant.videoTracks.first { $0.source == .camera && !$0.isMuted }
         // The picture's shape, once the media knows its size (the tile is 16:9 until then).
-        let shape = camera?.dimensions.flatMap { $0.height > 0 ? Double($0.width) / Double($0.height) : nil } ?? 16.0 / 9.0
+        let shape = (camera?.track?.dimensions ?? camera?.dimensions).flatMap { $0.height > 0 ? Double($0.width) / Double($0.height) : nil } ?? 16.0 / 9.0
         return CallPeer(
             identity: identity, name: name, isLocal: isLocal, isSpeaking: participant.isSpeaking, isMuted: muted,
             isSharingScreen: sharing, hasCamera: camera != nil,
@@ -345,6 +414,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 self.closeUnwantedMicrophone()
                 self.closeUnwantedCamera()
                 self.applyCameras()
+                self.applyVisibleCameras()
                 self.publishPeers(force: true)
                 self.applyAudio()
                 self.applyScreens()
@@ -403,6 +473,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         applyAudio()
         applyScreens()
         applyCameras()
+        applyVisibleCameras()
     }
     func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
         applyCameras()

@@ -16,6 +16,10 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     var switchError: (any Error)?
     /// Held until it returns, for a camera that starts late.
     var cameraGate: (@Sendable () async -> Void)?
+    /// Held while the camera is being stopped, and while a flip or a change of the noise filter runs.
+    var cameraOffGate: (@Sendable () async -> Void)?
+    var switchGate: (@Sendable () async -> Void)?
+    var noiseGate: (@Sendable () async -> Void)?
     /// Held until it returns: an answer that comes late. `disconnectGate` is used once.
     var microphoneGate: (@Sendable () async -> Void)?
     var connectGate: (@Sendable () async -> Void)?
@@ -44,17 +48,20 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
 
     func setNoiseReduction(enabled: Bool) async throws {
         note("noise \(enabled)")
+        if let gate = lock.withLock({ noiseGate }) { await gate() }
         if let noiseReductionError { throw noiseReductionError }
     }
 
     func setCamera(enabled: Bool, facing: CameraFacing) async throws {
         note("camera \(enabled) \(facing)")
         if enabled, let gate = lock.withLock({ cameraGate }) { await gate() }
+        if !enabled, let gate = lock.withLock({ cameraOffGate }) { await gate() }
         if enabled, let cameraError { throw cameraError }
     }
 
     func switchCamera(to facing: CameraFacing) async throws {
         note("switch \(facing)")
+        if let gate = lock.withLock({ switchGate }) { await gate() }
         if let switchError { throw switchError }
     }
 
@@ -461,6 +468,124 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         await settle()
         #expect(!s.controller.state.cameraEnabled)
         #expect(s.controller.state.peers.first?.hasCamera == false)
+    }
+
+    @Test func aCameraNotShownRightAfterAReconnectionIsNotTakenForLostAndIsClosedWhenItIs() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        s.media.send(.reconnecting)
+        s.media.send(.reconnected)
+        await settle()
+        // The media publishes the camera again a moment later: the button keeps saying on meanwhile.
+        s.clock.date.addTimeInterval(5)
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true)]))
+        await settle()
+        #expect(s.controller.state.cameraEnabled)
+        #expect(s.media.calls.last == "camera true front")
+        // It never came back: off, and closed on the media side too.
+        s.clock.date.addTimeInterval(10)
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true)]))
+        await settle()
+        #expect(!s.controller.state.cameraEnabled)
+        #expect(s.media.calls.last == "camera false front")
+    }
+
+    @Test func aCameraThatFilmsWhileTheCallSaysOffIsClosed() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.clock.date.addTimeInterval(5)
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true, hasCamera: true)]))
+        await settle()
+        #expect(!s.controller.state.cameraEnabled && s.media.calls.last == "camera false front")
+    }
+
+    @Test func offDuringAFlipStaysOffAndTheFlipIsDropped() async {
+        let gate = Gate()
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        s.media.switchGate = { await gate.wait() }
+        let flipping = Task { await s.controller.switchCamera() }
+        await settle()
+        #expect(s.controller.state.cameraBusy)
+        await s.controller.toggleCamera()
+        #expect(!s.controller.state.cameraEnabled && !s.controller.state.cameraBusy)
+        gate.open()
+        await flipping.value
+        #expect(!s.controller.state.cameraEnabled && s.controller.state.cameraFacing == .front)
+        #expect(s.media.calls.suffix(2) == ["switch back", "camera false front"])
+    }
+
+    @Test func aFlipThatLostTheCameraShowsItOff() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        s.media.switchError = CallMediaCameraError.closed
+        await s.controller.switchCamera()
+        #expect(!s.controller.state.cameraEnabled && !s.controller.state.cameraBusy)
+        #expect(s.controller.state.notice == .cameraFailed && s.controller.state.cameraFacing == .front)
+    }
+
+    @Test func theButtonStillSaysOnWhileTheCameraIsBeingStopped() async {
+        let gate = Gate()
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        s.media.cameraOffGate = { await gate.wait() }
+        let stopping = Task { await s.controller.toggleCamera() }
+        await settle()
+        #expect(s.controller.state.cameraEnabled && s.controller.state.cameraBusy)
+        gate.open()
+        await stopping.value
+        #expect(!s.controller.state.cameraEnabled && !s.controller.state.cameraBusy)
+    }
+
+    @Test func onOffOnQuicklyEndsOnAndTheFirstStartDoesNotCloseTheSecond() async {
+        let gate = Gate()
+        let s = make()
+        s.media.cameraGate = { await gate.wait() }
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        let first = Task { await s.controller.toggleCamera() }
+        await settle()
+        await s.controller.toggleCamera()
+        let second = Task { await s.controller.toggleCamera() }
+        await settle()
+        gate.open()
+        await first.value
+        await second.value
+        #expect(s.controller.state.cameraEnabled && !s.controller.state.cameraBusy)
+        #expect(s.media.calls.last == "camera true front")
+    }
+
+    @Test func aMuteDuringTheNoiseChangeKeepsTheMicrophoneClosed() async {
+        let gate = Gate()
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.noiseGate = { await gate.wait() }
+        let changing = Task { await s.controller.setNoiseReduction(false) }
+        await settle()
+        await s.controller.toggleMicrophone()
+        #expect(!s.controller.state.micEnabled)
+        gate.open()
+        await changing.value
+        #expect(!s.controller.state.micEnabled && !s.controller.state.noiseReduction)
+        #expect(s.media.calls.filter { $0 == "mic true" }.count == 1)
+    }
+
+    @Test func aDeafeningDuringAFailedNoiseChangeNeverReopensTheMicrophone() async {
+        let gate = Gate()
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.noiseGate = { await gate.wait() }
+        s.media.noiseReductionError = URLError(.unknown)
+        let changing = Task { await s.controller.setNoiseReduction(false) }
+        await settle()
+        await s.controller.toggleDeafened()
+        gate.open()
+        await changing.value
+        #expect(!s.controller.state.micEnabled && s.controller.state.noiseReduction)
+        #expect(s.media.calls.filter { $0 == "mic true" }.count == 1)
     }
 
     @Test func afterARefusalTheButtonAsksAgain() async {

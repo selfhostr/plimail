@@ -108,7 +108,7 @@ final class PushCenter {
             options: [.authenticationRequired])
         return UNNotificationCategory(
             identifier: MailNotification.category, actions: [read], intentIdentifiers: [],
-            hiddenPreviewsBodyPlaceholder: String(localized: "Nouveau message"), options: [])
+            hiddenPreviewsBodyPlaceholder: NotificationKind.mail.hiddenBody, options: [])
     }
 
     /// One category per kind. Chat and agenda have no action; they exist so each kind's hidden-preview placeholder
@@ -116,10 +116,10 @@ final class PushCenter {
     static var categories: Set<UNNotificationCategory> {
         let chat = UNNotificationCategory(
             identifier: ChatMessageNotification.category, actions: [], intentIdentifiers: [],
-            hiddenPreviewsBodyPlaceholder: String(localized: "Nouveau message"), options: [])
+            hiddenPreviewsBodyPlaceholder: NotificationKind.chat.hiddenBody, options: [])
         let calendar = UNNotificationCategory(
             identifier: CalendarReminderNotification.category, actions: [], intentIdentifiers: [],
-            hiddenPreviewsBodyPlaceholder: String(localized: "Rappel"), options: [])
+            hiddenPreviewsBodyPlaceholder: NotificationKind.calendar.hiddenBody, options: [])
         return [mailCategory, chat, calendar]
     }
 

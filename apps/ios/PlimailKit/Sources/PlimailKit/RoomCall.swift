@@ -50,6 +50,8 @@ public enum CallMediaCameraError: Error, Equatable, Sendable {
     case notFound
     /// The media server refuses the camera (an older server: the join token does not allow it).
     case notAllowed
+    /// A switch failed and the old side could not be taken back: the media ended the camera.
+    case closed
 }
 
 /// Why a call is over or could not start.
@@ -289,6 +291,8 @@ public final class RoomCallController {
     private var removalTask: Task<Void, Never>?
     /// Seconds to wait before asking again why a removal happened (as the web does).
     static let explainAgain: [Double] = [0.7, 1.5, 3]
+    /// Seconds after a reconnection during which a camera the media does not show yet is not taken for lost.
+    static let reconnectGrace = 10.0
     /// Waits, for the tests to replace.
     var pause: @MainActor (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     /// Changes of the microphone that were asked of the media and not answered yet.
@@ -309,6 +313,11 @@ public final class RoomCallController {
     private var cameraChangedAt = Date.distantPast
     /// The camera was on when the app went to the background of this same call: it comes back with the app, only then.
     private var cameraBeforeBackground = false
+    /// What the call wants of the camera (on from the tap that starts it, off from the one that stops it).
+    private var cameraWanted = false
+    /// After a full reconnection the media publishes the camera again on its own, a moment later: the picture is not
+    /// taken for lost before this time.
+    private var cameraGraceUntil = Date.distantPast
     /// The time, for the tests.
     public var now: @MainActor () -> Date = { Date() }
 
@@ -352,6 +361,8 @@ public final class RoomCallController {
         cameraRequest += 1
         cameraOperations = 0
         cameraBeforeBackground = false
+        cameraWanted = false
+        cameraGraceUntil = .distantPast
         state = next
 
         let granted: ChatRoomJoin
@@ -438,6 +449,7 @@ public final class RoomCallController {
         // A camera that is being started finds another number and closes itself; the disconnection ends the capture too.
         cameraRequest += 1
         cameraBeforeBackground = false
+        cameraWanted = false
         removalTask?.cancel()
         removalTask = nil
         eventsTask?.cancel()
@@ -603,7 +615,7 @@ public final class RoomCallController {
     /// The camera button. Off to on: asks the permission (iOS answers at once once it was chosen), then starts the capture;
     /// on to off, or a tap while it starts: stops the capture. Independent of the microphone and of deafening.
     public func toggleCamera() async {
-        guard state.isActive, let media else { return }
+        guard state.isActive, state.phase == .connected, let media else { return }
         if state.cameraEnabled || state.cameraBusy {
             await closeCamera(media: media)
         } else {
@@ -615,16 +627,25 @@ public final class RoomCallController {
         mine == attempt && request == cameraRequest && state.isActive
     }
 
+    /// A start that comes back stale (the user turned it off, left, or was removed) closes what it opened, unless a newer
+    /// start of the same call wants the camera on: that one is not to be closed by an older one.
+    private func closeStale(_ media: any CallMedia, attempt mine: Int) async {
+        guard mine != attempt || !cameraWanted else { return }
+        try? await media.setCamera(enabled: false, facing: .front)
+    }
+
     private func openCamera(media: any CallMedia) async {
         cameraRequest += 1
         let request = cameraRequest
         let mine = attempt
+        cameraWanted = true
         if state.notice.map(Self.isCameraNotice) == true { state.notice = nil }
         state.cameraBusy = true
         let allowed = await askCamera()
         // Left, removed, turned off, or the app went to the background meanwhile: nothing is started.
         guard isCurrent(mine, request) else { return }
         guard allowed else {
+            cameraWanted = false
             state.cameraBusy = false
             state.cameraDenied = true
             state.notice = .cameraDenied
@@ -638,9 +659,10 @@ public final class RoomCallController {
         } catch {
             guard isCurrent(mine, request) else {
                 // The failure came after the user turned it off: make sure nothing films.
-                try? await media.setCamera(enabled: false, facing: .front)
+                await closeStale(media, attempt: mine)
                 return
             }
+            cameraWanted = false
             state.cameraBusy = false
             state.cameraEnabled = false
             state.notice = Self.cameraNotice(for: error)
@@ -648,8 +670,7 @@ public final class RoomCallController {
         }
         guard isCurrent(mine, request) else {
             // It started after the user turned it off, left or was removed: closed again, never left filming.
-            try? await media.setCamera(enabled: false, facing: .front)
-            if mine == attempt, request != cameraRequest { cameraChangedAt = now() }
+            await closeStale(media, attempt: mine)
             return
         }
         state.cameraBusy = false
@@ -657,32 +678,38 @@ public final class RoomCallController {
         cameraChangedAt = now()
     }
 
+    /// Stops the camera. The button keeps saying "on" (busy) until the media has answered: it never says off while the
+    /// capture may still run.
     private func closeCamera(media: any CallMedia) async {
         // Invalidates a start in flight (it closes itself when it comes back).
         cameraRequest += 1
         let request = cameraRequest
         let mine = attempt
-        let wasBusy = state.cameraBusy
-        state.cameraBusy = false
+        let wasEnabled = state.cameraEnabled
+        cameraWanted = false
+        state.cameraBusy = true
         cameraOperations += 1
         defer { if mine == attempt { cameraOperations = max(0, cameraOperations - 1) } }
         do {
             try await media.setCamera(enabled: false, facing: state.cameraFacing)
         } catch {
-            guard mine == attempt else { return }
+            guard mine == attempt, request == cameraRequest else { return }
             // It could not be stopped: the button must not say off while it may film.
-            if !wasBusy || state.cameraEnabled {
+            state.cameraBusy = false
+            if wasEnabled {
+                cameraWanted = true
                 state.cameraEnabled = true
                 state.notice = .cameraFailed
             }
             return
         }
         guard mine == attempt, request == cameraRequest else { return }
+        state.cameraBusy = false
         state.cameraEnabled = false
         cameraChangedAt = now()
     }
 
-    /// Front or back. The camera goes on as it was when it cannot.
+    /// Front or back. The camera goes on as it was when it cannot; when it was lost on the way it shows off.
     public func switchCamera() async {
         guard state.isActive, state.cameraEnabled, !state.cameraBusy, let media else { return }
         let mine = attempt
@@ -695,6 +722,12 @@ public final class RoomCallController {
             guard mine == attempt, request == cameraRequest else { return }
             state.cameraBusy = false
             state.notice = .cameraFailed
+            if (error as? CallMediaCameraError) == .closed {
+                // The media could not take the old side back either and ended the camera.
+                cameraWanted = false
+                state.cameraEnabled = false
+                cameraChangedAt = now()
+            }
             return
         }
         guard mine == attempt, request == cameraRequest else { return }
@@ -715,8 +748,14 @@ public final class RoomCallController {
     public func appCameToFront() async {
         guard cameraBeforeBackground else { return }
         cameraBeforeBackground = false
-        guard state.isActive, let media, !state.cameraEnabled, !state.cameraBusy else { return }
+        guard state.isActive, state.phase == .connected, let media, !state.cameraEnabled else { return }
         await openCamera(media: media)
+    }
+
+    private func closeCameraInTheBackground() {
+        guard let media else { return }
+        let facing = state.cameraFacing
+        Task { try? await media.setCamera(enabled: false, facing: facing) }
     }
 
     private static func isCameraNotice(_ notice: CallNotice) -> Bool {
@@ -777,12 +816,22 @@ public final class RoomCallController {
             {
                 state.micEnabled = !me.isMuted
             }
-            // The camera button follows what is true: the picture is gone (a manager, a lost connection) when the media
-            // says so. Never the other way here: a camera the media films while the call says off is closed by the media.
+            // The camera follows what is true, with care: not while it changes, not just after (an older picture of the call
+            // may still be on its way), and not in the moments after a reconnection (the media publishes it again by itself).
             if let me = state.me, state.phase == .connected, cameraOperations == 0, !state.cameraBusy,
-                state.cameraEnabled, !me.hasCamera, now().timeIntervalSince(cameraChangedAt) > 2
+                now().timeIntervalSince(cameraChangedAt) > 2, now() >= cameraGraceUntil
             {
-                state.cameraEnabled = false
+                if state.cameraEnabled, !me.hasCamera {
+                    // The picture is gone (a manager, a lost connection). Closed on the media side too, so that a camera
+                    // that comes back later is not left filming while the button says off.
+                    state.cameraEnabled = false
+                    cameraWanted = false
+                    closeCameraInTheBackground()
+                } else if !state.cameraEnabled, me.hasCamera {
+                    // It films while the call says off: closed.
+                    cameraWanted = false
+                    closeCameraInTheBackground()
+                }
             }
             // A screen that stopped is no longer watched.
             if let watching = state.watching, !state.peers.contains(where: { $0.identity == watching && $0.isSharingScreen }) {
@@ -792,6 +841,7 @@ public final class RoomCallController {
             if state.phase == .connected { state.phase = .reconnecting }
         case .reconnected:
             if state.phase == .reconnecting { state.phase = .connected }
+            cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
         case .disconnected(let cause):
             let reason: CallEndReason
             switch cause {
@@ -815,6 +865,7 @@ public final class RoomCallController {
             state.cameraBusy = false
             cameraRequest += 1
             cameraBeforeBackground = false
+            cameraWanted = false
             state.phase = .ended(reason)
             Task { await old?.disconnect() }
             if reason == .removed, let readRooms, let roomId, let identity {

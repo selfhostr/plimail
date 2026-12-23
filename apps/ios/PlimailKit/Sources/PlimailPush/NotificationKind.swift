@@ -46,6 +46,16 @@ public enum NotificationKind: String, CaseIterable, Sendable {
         }
     }
 
+    /// What the lock screen shows in place of the text when iOS hides previews. The subtitle is hidden then too, so the kind
+    /// is in these words (not `.hiddenPreviewsShowSubtitle`: a chat's subtitle carries the author's name).
+    public var hiddenBody: String {
+        switch self {
+        case .mail: "Mail : nouveau message"
+        case .chat: "Discussion : nouveau message"
+        case .calendar: "Agenda : rappel"
+        }
+    }
+
     /// The subtitle: the kind, then the detail the notification already had there (the author, the count), if any.
     public func subtitle(detail: String = "") -> String {
         let extra = detail.trimmingCharacters(in: .whitespacesAndNewlines)

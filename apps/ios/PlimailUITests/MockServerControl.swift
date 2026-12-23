@@ -85,6 +85,9 @@ enum MockServerControl {
     /// user) and "Plein" (two of two). Without this call the server has none and the chat looks as it always did.
     static func enableRooms() -> Bool { call("chat?rooms=on") }
 
+    /// The server has decorations (`features.decorations`): a ring around the photo of each member, from the directory.
+    static func enableDecorations() -> Bool { call("chat?decorations=on") }
+
     /// The bot channel "bots", the bot djsnake (prefix `!`: play, pause, skip) and its tile in "Café". Call after `enableRooms`.
     static func enableBots() -> Bool { call("chat?bots=on") }
 

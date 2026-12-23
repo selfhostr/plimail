@@ -141,9 +141,13 @@ struct ChatPerson: View {
             }
         }
         .decorated(userId: userId, size: size, active: $hasDecoration)
+        // The ring is wider than the photo's box (the photo takes 75 % of it, the ring's hole 41 % of the image): a decorated
+        // avatar keeps a margin on every side so that the ring is not cut off by the screen's edge, nor over the name or the
+        // row above and below. An avatar without a decoration takes the room it always did.
+        .padding(hasDecoration ? size * 0.2 : 0)
         .overlay(alignment: .bottomTrailing) {
             if showsStatus {
-                let inset: CGFloat = hasDecoration ? CGFloat(ChatDecorations.dotInset(avatarSize: Double(size))) : 0
+                let inset: CGFloat = hasDecoration ? CGFloat(ChatDecorations.dotInset(avatarSize: Double(size))) + size * 0.2 : 0
                 PresenceDot(status: status, size: max(10, size * 0.28)).offset(x: -inset, y: -inset)
             }
         }

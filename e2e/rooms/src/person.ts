@@ -77,14 +77,20 @@ export class Person {
     this.page = page;
   }
 
-  static async open(browser: Browser, m: Member, holdMic = false, denoise = false): Promise<Person> {
+  static async open(
+    browser: Browser,
+    m: Member,
+    holdMic = false,
+    denoise = !!process.env.ROOMS_VOICE_WAV,
+  ): Promise<Person> {
     const context = await browser.newContext({
       baseURL: BASE_URL,
       permissions: ['microphone'],
       locale: 'en-US',
     });
     await context.addInitScript(PC_HOOK);
-    // The fake microphone is a tone, which the noise reduction takes for noise: off unless a test is about it.
+    // The fake microphone is a tone, which the noise reduction takes for noise: off unless a test is about it, or
+    // ROOMS_VOICE_WAV gives a voice instead (playwright.config.ts).
     if (!denoise)
       await context.addInitScript(() => {
         if (!localStorage.getItem('plimail.rooms.prefs'))

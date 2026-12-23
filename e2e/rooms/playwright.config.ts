@@ -11,6 +11,10 @@ const use = {
     args: [
       '--use-fake-device-for-media-stream',
       '--use-fake-ui-for-media-stream',
+      // A recorded voice (PCM WAV) as the microphone of everyone: the scenarios then run with the noise reduction on.
+      ...(process.env.ROOMS_VOICE_WAV
+        ? [`--use-file-for-fake-audio-capture=${process.env.ROOMS_VOICE_WAV}`]
+        : []),
       '--auto-select-desktop-capture-source=Entire screen',
       '--auto-accept-this-tab-capture',
       '--autoplay-policy=no-user-gesture-required',

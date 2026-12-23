@@ -702,7 +702,9 @@ describe('from member to external and back', () => {
     ]);
     // Their open tabs are told to empty what they keep, before anything is read again; the others only to read.
     const reset = { type: 'chat', kind: 'conversations', reset: true };
-    expect(w.eventsOf(c.stranger).find((e) => e.type === 'chat' && e.kind === 'conversations')).toEqual(reset);
+    expect(w.eventsOf(c.stranger).find((e) => e.type === 'chat' && e.kind === 'conversations')).toEqual(
+      reset,
+    );
     expect(w.eventsOf(c.peer)).toContainEqual({ type: 'chat', kind: 'conversations' });
     expect(w.eventsOf(c.peer)).not.toContainEqual(reset);
     const { conversations } = await w.ok(c.stranger, 'GET', '/api/chat/conversations');

@@ -107,11 +107,13 @@ fun decorationFor(book: DecorationBook, userId: String?, address: String?, sizeD
 
 /**
  * The junk folder by its name: true for it, false for another folder, null when the folder is not known (blank).
- * The names are those the reader already knows (`junk`, `spam`, `.junk`, `/junk`).
+ * Any name that contains a junk word counts.
  */
 fun isJunkFolder(folder: String?): Boolean? {
     val f = folder?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-    return f == "junk" || f == "spam" || f.endsWith(".junk") || f.endsWith("/junk") || f.endsWith(".spam") || f.endsWith("/spam")
+    // Providers name it in many ways ("Junk E-mail", "Junk Email", "Spam", "Bulk Mail", "Courrier indésirable"): anything
+    // that looks like one counts, since a wrong yes only hides a frame.
+    return listOf("junk", "spam", "bulk", "indésirable", "indesirable", "pourriel", "unerwünscht").any { it in f }
 }
 
 /** A frame beside a mail's sender: only when [inJunk] is false and [verified] is exactly true; unknown (null) is no. */

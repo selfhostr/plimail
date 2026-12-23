@@ -305,7 +305,7 @@ private fun Avatar(message: ReaderMessage) {
         domain = faviconDomain(message.fromEmail),
         chosen = false,
         address = message.fromEmail,
-        trusted = mayShowSenderDecoration(isJunkFolder(message.folder), message.senderVerified),
+        trusted = message.showsSenderDecoration,
     )
 }
 

@@ -88,6 +88,9 @@ class DecorationLogicTest {
         assertEquals(true, isJunkFolder("Junk"))
         assertEquals(true, isJunkFolder("INBOX.Junk"))
         assertEquals(true, isJunkFolder("[Gmail]/Spam"))
+        assertEquals(true, isJunkFolder("Junk E-mail"))
+        assertEquals(true, isJunkFolder("Bulk Mail"))
+        assertEquals(true, isJunkFolder("Courrier indésirable"))
         assertEquals(false, isJunkFolder("INBOX"))
         assertFalse(mayShowSenderDecoration(inJunk = true, verified = true))
     }

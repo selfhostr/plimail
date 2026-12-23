@@ -699,7 +699,7 @@ internal fun MailRow.toItem(
         senderAddress = if (recipients != null) recipients.firstOrNull()?.email else fromEmail,
         // A frame beside the sender only when the server vouches for them, never for a recipient (the avatar of a
         // mail of the user's own is the first recipient's) and never in junk.
-        senderTrusted = recipients == null && mayShowSenderDecoration(isJunkFolder(folder), senderVerified),
+        senderTrusted = recipients == null && fromEmail?.trim()?.lowercase() !in own && mayShowSenderDecoration(isJunkFolder(folder), senderVerified),
         accountId = accountId,
     )
 }

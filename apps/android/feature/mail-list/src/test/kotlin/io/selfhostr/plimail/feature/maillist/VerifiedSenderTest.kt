@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.api.models.MailAddress
 import io.selfhostr.plimail.api.models.MessageListResponse
+import io.selfhostr.plimail.api.models.SearchResult
+import io.selfhostr.plimail.feature.maillist.data.toRow as searchRow
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.rows
@@ -107,5 +109,31 @@ class VerifiedSenderTest {
         // Marking read or starring a row does not touch the verdict.
         assertEquals(true, after.withRead(true).senderVerified)
         assertEquals(true, after.copy(isStarred = true).senderVerified)
+    }
+
+    private fun found(folder: String, extra: String): MailRow {
+        val json = row("1", "2026-12-03T10:00:00.000Z").replace(""""folder":"INBOX"""", """"folder":"$folder"""").dropLast(1) + extra + "}"
+        return PlimailHttp.json.decodeFromString(SearchResult.serializer(), json).searchRow()
+    }
+
+    @Test
+    fun `a found mail follows the same rule, and one in Junk, even moved there later, has none`() {
+        val yes = ""","sender_verified":true"""
+        assertTrue(trusted(found("INBOX", yes)))
+        assertFalse(trusted(found("INBOX", ""","sender_verified":false""")))
+        assertFalse(trusted(found("INBOX", "")))
+        // The server's search also reads Junk, and a mail moved there keeps its old verdict.
+        assertFalse(trusted(found("Junk", yes)))
+        assertFalse(trusted(found("Junk E-mail", yes)))
+        assertFalse(trusted(found("INBOX.Spam", yes)))
+        assertFalse(trusted(found("Bulk Mail", yes)))
+        assertFalse(trusted(found("", yes)))
+    }
+
+    @Test
+    fun `the user's own mail, even alone in a conversation, has none`() {
+        val ownMail = threaded(""","sender_verified":true""").copy(fromEmail = "NOE@exemple.ch")
+        assertFalse(trusted(ownMail))
+        assertTrue(trusted(ownMail.copy(fromEmail = "camille@exemple.ch")))
     }
 }

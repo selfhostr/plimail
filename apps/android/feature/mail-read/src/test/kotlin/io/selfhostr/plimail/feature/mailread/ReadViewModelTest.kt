@@ -125,6 +125,25 @@ class ReadViewModelTest {
     }
 
     @Test
+    fun `the frame needs a true verdict, a folder outside junk, and a mail that is not the user's own`() = runTest {
+        suspend fun shown(extra: String, folder: String = "INBOX", from: String? = null): Boolean {
+            var json = messageJson(extra = extra).replace(""""folder":"INBOX"""", """"folder":"$folder"""")
+            if (from != null) json = json.replace("camille.rochat@exemple.ch", from)
+            routes["GET /api/mail/messages/$MESSAGE"] = json(200, json)
+            routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson())
+            routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":true}""")
+            return vm().ready().message!!.showsSenderDecoration
+        }
+        val yes = ""","sender_verified":true"""
+        assertTrue(shown(yes))
+        assertFalse(shown(yes, folder = "Junk"))
+        assertFalse(shown(""))
+        assertFalse(shown(""","sender_verified":null"""))
+        // Their own reply in a conversation (the account's address).
+        assertFalse(shown(yes, from = "Moi@exemple.ch"))
+    }
+
+    @Test
     fun `the body says the verdict again and the message follows`() = runTest {
         val body = bodyJson().replace(""""senderEmail":null""", """"senderEmail":null,"senderVerified":true""")
         assertEquals(true, verdictOf(""","sender_verified":null""", body))

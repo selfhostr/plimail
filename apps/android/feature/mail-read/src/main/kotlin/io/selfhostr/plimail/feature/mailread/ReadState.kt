@@ -53,6 +53,15 @@ data class ReaderMessage(
 
     /** The account's own address is among the recipients ("À moi"). */
     val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
+    /**
+     * The sender's decoration may be drawn: the server vouches for them, the mail is known to be outside junk, and it
+     * is not the user's own (a reply of theirs in the conversation).
+     */
+    val showsSenderDecoration: Boolean
+        get() = !fromEmail.equals(accountEmail, ignoreCase = true) &&
+            io.selfhostr.plimail.core.designsystem.mayShowSenderDecoration(
+                io.selfhostr.plimail.core.designsystem.isJunkFolder(folder), senderVerified,
+            )
     val senderLabel: String get() = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()
 }
 

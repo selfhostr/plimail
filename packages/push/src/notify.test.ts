@@ -23,6 +23,8 @@ function setup(
     /** An open page shows the notifications itself. */
     live?: boolean;
     noKeys?: boolean;
+    places?: 'all' | 'computer' | 'phone';
+    devices?: NonNullable<Parameters<typeof createNewMailNotifier>[0]['devices']>;
   } = {},
 ) {
   const sent: Array<{ target: PushTarget; body: Record<string, unknown> }> = [];
@@ -46,6 +48,7 @@ function setup(
             muted: over.muted ?? false,
             enabled: over.enabled ?? true,
             folders: over.folders ?? ['INBOX'],
+            ...(over.places ? { places: over.places } : {}),
           }
         : null,
     unreadCount: async () => {
@@ -57,6 +60,7 @@ function setup(
   const live: Record<string, unknown>[] = [];
   const notifier = createNewMailNotifier({
     store,
+    ...(over.devices ? { devices: over.devices } : {}),
     live: {
       any: () => over.live ?? false,
       send: (_userId, payload) => live.push(payload) && 1,
@@ -555,5 +559,26 @@ describe('an open page that shows the notifications itself', () => {
       await t.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
       expect(t.live).toEqual([]);
     }
+  });
+});
+
+describe('where an account notifies', () => {
+  const phone = {
+    any: async () => true,
+    targets: async () =>
+      [{ id: 'd1', platform: 'ios', endpoint: 'https://relay.test/d1', p256dh: 'k', auth: 'a', previews: false, xwing: null, features: [] }] as never,
+    removeIds: async () => {},
+    touch: async () => {},
+  };
+  it.each([
+    [undefined, ['https://push.test/1', 'https://relay.test/d1'], 1],
+    ['all', ['https://push.test/1', 'https://relay.test/d1'], 1],
+    ['computer', ['https://push.test/1'], 1],
+    ['phone', ['https://relay.test/d1'], 0],
+  ] as const)('%s', async (places, reached, open) => {
+    const t = setup({ subs: 1, live: true, devices: phone, ...(places ? { places } : {}) });
+    await t.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(t.sent.map((s) => s.target.endpoint).sort()).toEqual([...reached]);
+    expect(t.live).toHaveLength(open);
   });
 });

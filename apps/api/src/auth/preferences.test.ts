@@ -335,6 +335,15 @@ describe('calendar preferences', () => {
     });
   });
 
+  it('takes the default of the chat notifications, one of the four', () => {
+    expect(normalizePreferencesPatch({ chatNotifications: 'computer' })).toEqual({
+      set: { chatNotifications: 'computer' },
+    });
+    expect(normalizePreferencesPatch({ chatNotifications: 'fax' })).toEqual({
+      error: 'chatNotifications must be all, computer, phone or none',
+    });
+  });
+
   it('refuses an unknown zone, an offset or another week start', () => {
     for (const calendarTimezone of ['Mars/Olympus', '+01:00', '', 'Europe/../etc', 42]) {
       expect(normalizePreferencesPatch({ calendarTimezone }), String(calendarTimezone)).toEqual({

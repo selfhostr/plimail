@@ -44,6 +44,7 @@ const ACCOUNT_COLUMNS = [
   'enabled',
   'include_in_unified_inbox',
   'notifications_muted',
+  'notification_places',
   'last_sync',
   'sync_error',
   'sync_error_code',

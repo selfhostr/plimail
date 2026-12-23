@@ -30,7 +30,7 @@ for (const theme of ['dark', 'light'] as const)
       const shot = (name: string) => page.screenshot({ path: join(outDir, `${name}-${theme}-${width}.png`) });
       await page.goto('/settings/mail#notifications');
       await expect(page).toHaveURL(/\/settings\/notifications$/);
-      await expect(page.getByRole('switch', { name: 'Notifications de Perso' })).toBeVisible();
+      await expect(page.getByRole('switch', { name: 'Notifications de Perso : Ordinateur' })).toBeVisible();
       await page.getByRole('button', { name: /^Toutes les conversations/ }).click();
       await page.getByRole('switch', { name: 'Notifications de général : Téléphone' }).click();
       await paint();

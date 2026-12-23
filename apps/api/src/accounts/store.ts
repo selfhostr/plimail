@@ -28,6 +28,8 @@ export type AccountRow = {
   enabled: boolean | null;
   include_in_unified_inbox: boolean;
   notifications_muted: boolean;
+  /** Where it notifies while it is not muted. */
+  notification_places: 'all' | 'computer' | 'phone';
   notification_folders: string[];
   last_sync: Date | null;
   sync_error: string | null;
@@ -89,6 +91,7 @@ export type AccountPatch = Partial<
     | 'enabled'
     | 'include_in_unified_inbox'
     | 'notifications_muted'
+    | 'notification_places'
     | 'notification_folders'
     | 'auth_user'
     | 'auth_pass'

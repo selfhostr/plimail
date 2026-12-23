@@ -48,7 +48,12 @@ export type NotifierDeps = {
 };
 
 /** What a push is about, once the account and the user's rules let it through. */
-export type PushSelection = { messages: AlertMessage[]; count: number };
+export type PushSelection = {
+  messages: AlertMessage[];
+  count: number;
+  /** The devices of the account's choice; absent: all. */
+  places?: 'all' | 'computer' | 'phone';
+};
 
 export type NewMailNotifier = {
   /**
@@ -288,7 +293,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       if (!folderNotified && rules.vips.size === 0) return null;
       const at = new Date(now());
       const vipOnly = rules.vips.size > 0 && (!folderNotified || inQuietHours(rules.quietHours, at));
-      return applyNotifyRules({
+      const selection = applyNotifyRules({
         rules,
         messages,
         count: alertCount ?? messages.length,
@@ -298,6 +303,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
         now: at,
         threads: await threadsOf(userId, rules, messages),
       });
+      return selection && { ...selection, ...(state.places ? { places: state.places } : {}) };
     } catch (err) {
       log.error({ err, userId, accountId }, 'push: notification check failed');
       return null;
@@ -308,12 +314,14 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     let list: AlertMessage[] = [];
     let delivered = false;
     try {
-      const { messages } = selection;
+      const { messages, places = 'all' } = selection;
       if (messages.length === 0) return;
-      const subs = send ? await store.list(userId) : [];
+      const onComputer = places !== 'phone';
+      const subs = send && onComputer ? await store.list(userId) : [];
       // A user without a browser subscription or an app install costs no unread count and no dedup entry.
-      const devices = send && deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
-      const live = deps.live?.any(userId) ? deps.live : null;
+      const devices =
+        send && places !== 'computer' && deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+      const live = onComputer && deps.live?.any(userId) ? deps.live : null;
       if (subs.length === 0 && !devices && !live) return;
 
       const total = selection.count;

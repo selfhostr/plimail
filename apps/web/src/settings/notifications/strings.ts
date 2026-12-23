@@ -40,13 +40,13 @@ export const n = defineStrings('settings.notifications.strings.n', {
     mail: 'Courrier',
     chat: 'Messagerie',
     calendar: 'Rappels de l’agenda',
+    usual: 'Par défaut',
     all: (count: number) => `Toutes les conversations (${count})`,
     fewer: 'Seulement celles qui diffèrent',
     cell: (name: string, place: string) => `Notifications de ${name} : ${place}`,
     reminders: (account: string) => `Rappels de ${account}`,
   },
   accountsEmpty: "Aucun compte mail pour l'instant.",
-  muted: (name: string) => `Notifications de ${name}`,
   // Folders of each account
   foldersToggle: (name: string) => `Dossiers qui notifient pour ${name}`,
   foldersSummary: (labels: string[]) =>

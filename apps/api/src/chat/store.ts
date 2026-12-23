@@ -41,7 +41,7 @@ import {
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
-import { comeBack, isSilent, notSilent } from './settings.ts';
+import { comeBack, isSilent, notificationsOf, notSilent } from './settings.ts';
 
 export {
   AdminStaysError,
@@ -306,7 +306,7 @@ export async function listConversations(
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
-      coalesce(cs.notifications, 'all') AS notifications, coalesce(cs.hidden, false) AS hidden,
+      ${notificationsOf('cs', 'mu')} AS notifications, coalesce(cs.hidden, false) AS hidden,
       p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name, pu.avatar_color AS peer_avatar_color,
       CASE WHEN pe.external THEN 'member' ELSE po.role END AS peer_role, pe.external AS peer_external, pph.etag AS peer_photo_etag, ${detailsColumns},
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
@@ -314,6 +314,7 @@ export async function listConversations(
       lm.file_name AS lm_file_name, lm.file_type AS lm_file_type, lm.voice_ms AS lm_voice_ms
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+    JOIN users mu ON mu.id = m.user_id
     LEFT JOIN chat_conversation_settings cs ON cs.conversation_id = m.conversation_id AND cs.user_id = m.user_id
     LEFT JOIN LATERAL (
       SELECT user_id FROM chat_conversation_members o

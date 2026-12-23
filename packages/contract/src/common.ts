@@ -93,3 +93,7 @@ export const queryInt = <T extends z.ZodType>(schema: T) =>
       jsonSchema.type = 'integer';
     },
   });
+
+/** Where something notifies its user: `computer` is a browser, `phone` a native app, `none` nowhere. */
+export const NotificationPlaces = z.enum(['all', 'computer', 'phone', 'none']);
+export type NotificationPlaces = z.infer<typeof NotificationPlaces>;

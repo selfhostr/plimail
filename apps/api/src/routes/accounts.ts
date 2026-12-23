@@ -116,6 +116,7 @@ export function publicAccount(a: AccountRow, verified = false, verification: Ver
     enabled: a.enabled,
     include_in_unified_inbox: a.include_in_unified_inbox,
     notifications_muted: a.notifications_muted,
+    notifications: a.notifications_muted ? ('none' as const) : a.notification_places,
     notificationFolders: a.notification_folders,
     last_sync: iso(a.last_sync),
     sync_error: a.sync_error,
@@ -643,6 +644,17 @@ export const registerAccountRoutes: RouteModule = (api) => {
             400,
           );
         }
+      }
+
+      // The stored column is ours: a client writes `notifications`, or the switch of the older apps.
+      delete updates.notification_places;
+      if (updates.notifications !== undefined) {
+        updates.notifications_muted = updates.notifications === 'none';
+        // Muted, the place is kept for whoever reads the row; unmuted again, the client says where.
+        if (updates.notifications !== 'none') updates.notification_places = updates.notifications;
+      } else if (updates.notifications_muted === false && owned.notifications_muted) {
+        // An app that knows only on and off turns it on: it means here too.
+        updates.notification_places = 'all';
       }
 
       const patch: Record<string, unknown> = {};
@@ -1336,6 +1348,7 @@ const WRITABLE = [
   'enabled',
   'include_in_unified_inbox',
   'notifications_muted',
+  'notification_places',
   'auth_user',
   'auth_pass',
   'sort_order',

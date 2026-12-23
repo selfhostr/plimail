@@ -3,12 +3,18 @@
 // reminders of a calendar account): one value, two places. A source the server switches as a whole has one switch
 // across the columns, and what no setting is behind has no cell.
 import { route } from '@plimail/client';
-import type { ChatNotifications } from '@plimail/contract';
+import type { NotificationPlaces } from '@plimail/contract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { type Account, api, useAccounts, useFolders } from '../../app/api.ts';
-import { type ChatConversation, useChatEnabled, useConversations } from '../../screens/chat/api.ts';
+import {
+  type ChatConversation,
+  conversationsKey,
+  meKey,
+  useChatEnabled,
+  useConversations,
+} from '../../screens/chat/api.ts';
 import { useConversationSettings } from '../../screens/chat/mute.tsx';
 import { folderLabel, folderTree } from '../../shell/folders.ts';
 import { Toggle } from '../Controls.tsx';
@@ -16,12 +22,14 @@ import { accountSwitch, byAccountOf, useCalendars, useUpdateAccount } from '../c
 import { Check, Empty, ErrorText, Group, Loading, Swatch } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import r from './Rules.module.css';
+import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import { notifiedFolders, toggleFolder } from './rules.ts';
 import s from './SourcesTable.module.css';
 import { n } from './strings.ts';
 import { useSetFolders } from './useRules.ts';
 
 const COLUMNS = 3;
+const ACCOUNTS_KEY = ['accounts.list'] as const;
 
 function Source({ lead, name, children }: { lead?: ReactNode; name: string; children?: ReactNode }) {
   return (
@@ -44,6 +52,36 @@ function Both({ label, on, onChange }: { label: string; on: boolean; onChange: (
   );
 }
 
+/** The four choices of an account or a conversation as two switches, and back. */
+export const placesOf = (choice: NotificationPlaces) => ({
+  computer: choice === 'all' || choice === 'computer',
+  phone: choice === 'all' || choice === 'phone',
+});
+export const choiceOf = (places: { computer: boolean; phone: boolean }): NotificationPlaces =>
+  places.computer ? (places.phone ? 'all' : 'computer') : places.phone ? 'phone' : 'none';
+
+/** The computer and the phone of a source, each with its switch. */
+function Places({
+  name,
+  value,
+  onChange,
+}: {
+  name: string;
+  value: NotificationPlaces;
+  onChange: (value: NotificationPlaces) => void;
+}) {
+  const places = placesOf(value);
+  return (['computer', 'phone'] as const).map((place) => (
+    <td key={place}>
+      <Toggle
+        aria-label={n.table.cell(name, n.table[place])}
+        checked={places[place]}
+        onChange={(on) => onChange(choiceOf({ ...places, [place]: on }))}
+      />
+    </td>
+  ));
+}
+
 function GroupLine({ name, children }: { name: string; children?: ReactNode }) {
   return (
     <tr>
@@ -57,30 +95,46 @@ function GroupLine({ name, children }: { name: string; children?: ReactNode }) {
   );
 }
 
-/** Muting an account is the account's own flag: its pushes, its toasts and its sound. */
-function useMuteAccount() {
+/** Where an account notifies is its own (`notifications`): its pushes and its sound. « Nowhere » is the mute. */
+function useAccountPlaces() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; muted: boolean }) =>
-      api.call(route('accounts.update'), { params: { id: v.id }, body: { notifications_muted: v.muted } }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }),
+    mutationFn: ({ id, ...body }: { id: string; notifications: NotificationPlaces }) =>
+      api.call(route('accounts.update'), { params: { id }, body }),
+    onMutate: async ({ id, notifications }) => {
+      await queryClient.cancelQueries({ queryKey: ACCOUNTS_KEY });
+      const previous = queryClient.getQueryData(ACCOUNTS_KEY);
+      queryClient.setQueryData(ACCOUNTS_KEY, (old: Account[] | undefined) =>
+        old?.map((a) =>
+          a.id === id ? { ...a, notifications, notifications_muted: notifications === 'none' } : a,
+        ),
+      );
+      return { previous };
+    },
+    onError: (_err, _v, ctx) => queryClient.setQueryData(ACCOUNTS_KEY, ctx?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY }),
   });
 }
 
+/** An older server knows on and off only. */
+const placesOfAccount = (a: Account): NotificationPlaces =>
+  a.notifications ?? (a.notifications_muted ? 'none' : 'all');
+
 function AccountLine({
   account,
-  onMute,
+  onPlaces,
   onFolders,
 }: {
   account: Account;
-  onMute: (muted: boolean) => void;
+  onPlaces: (value: NotificationPlaces) => void;
   onFolders: (folders: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const folders = useFolders(account.id, true);
   const chosen = notifiedFolders(account);
   const labels = (folders.data ?? []).filter((f) => chosen.includes(f.path)).map(folderLabel);
-  const on = !account.notifications_muted;
+  const value = placesOfAccount(account);
+  const on = value !== 'none';
   const panel = `notify-folders-${account.id}`;
   return (
     <>
@@ -99,7 +153,7 @@ function AccountLine({
             </AriaButton>
           )}
         </Source>
-        <Both label={n.muted(account.name)} on={on} onChange={(v) => onMute(!v)} />
+        <Places name={account.name} value={value} onChange={onPlaces} />
       </tr>
       {on && open && (
         <tr>
@@ -130,7 +184,7 @@ function AccountLine({
 
 function Mail() {
   const accounts = useAccounts();
-  const mute = useMuteAccount();
+  const places = useAccountPlaces();
   const setFolders = useSetFolders();
   return (
     <tbody>
@@ -139,7 +193,7 @@ function Mail() {
         <AccountLine
           key={a.id}
           account={a}
-          onMute={(muted) => mute.mutate({ id: a.id, muted })}
+          onPlaces={(notifications) => places.mutate({ id: a.id, notifications })}
           onFolders={(folders) => setFolders.mutate({ id: a.id, folders })}
         />
       ))}
@@ -150,7 +204,7 @@ function Mail() {
           </td>
         </tr>
       )}
-      {(accounts.isError || mute.isError || setFolders.isError) && (
+      {(accounts.isError || places.isError || setFolders.isError) && (
         <tr>
           <td colSpan={COLUMNS} className={s.error}>
             <ErrorText>{accounts.isError ? k.loadError : k.saveError}</ErrorText>
@@ -161,25 +215,21 @@ function Mail() {
   );
 }
 
-/** The four choices of a conversation as two switches, and back. */
-export const placesOf = (choice: ChatNotifications) => ({
-  computer: choice === 'all' || choice === 'computer',
-  phone: choice === 'all' || choice === 'phone',
-});
-export const choiceOf = (places: { computer: boolean; phone: boolean }): ChatNotifications =>
-  places.computer ? (places.phone ? 'all' : 'computer') : places.phone ? 'phone' : 'none';
-
 /**
- * The conversations that do not notify everywhere; the button of the group shows the others. One changed here stays in
- * sight whatever it becomes: a line that leaves under the pointer cannot be put back.
+ * The default of the whole chat, then the conversations that differ from it; the button of the group shows the others.
+ * One changed here stays in sight whatever it becomes: a line that leaves under the pointer cannot be put back.
  */
 function Chat() {
+  const queryClient = useQueryClient();
   const conversations = useConversations();
   const { mutate } = useConversationSettings();
+  const prefs = usePreferencesQuery().data;
+  const patch = usePatchPreferences();
   const [all, setAll] = useState(false);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const usual = prefs?.chatNotifications ?? 'all';
   const list = (conversations.data?.conversations ?? []).filter((c) => !c.hidden);
-  const own = (c: ChatConversation) => (c.notifications ?? 'all') !== 'all' || touched.has(c.id);
+  const own = (c: ChatConversation) => (c.notifications ?? 'all') !== usual || touched.has(c.id);
   const shown = all ? list : list.filter(own);
   const others = list.length - list.filter(own).length;
   return (
@@ -191,33 +241,45 @@ function Chat() {
           </AriaButton>
         )}
       </GroupLine>
-      {shown.map((c) => {
-        const places = placesOf(c.notifications ?? 'all');
-        const name = c.kind === 'team' ? `# ${c.name}` : c.name;
-        const change = (patch: Partial<typeof places>) => {
-          setTouched((old) => new Set(old).add(c.id));
-          mutate({ id: c.id, notifications: choiceOf({ ...places, ...patch }) });
-        };
-        return (
-          <tr key={c.id}>
-            <Source name={name} />
-            <td>
-              <Toggle
-                aria-label={n.table.cell(c.name, n.table.computer)}
-                checked={places.computer}
-                onChange={(computer) => change({ computer })}
-              />
-            </td>
-            <td>
-              <Toggle
-                aria-label={n.table.cell(c.name, n.table.phone)}
-                checked={places.phone}
-                onChange={(phone) => change({ phone })}
-              />
-            </td>
-          </tr>
-        );
-      })}
+      <tr className={s.own}>
+        <Source name={n.table.usual} />
+        <Places
+          name={n.table.chat}
+          value={usual}
+          onChange={(chatNotifications) =>
+            patch.mutate(
+              { chatNotifications },
+              {
+                // The conversations that follow it change with it, and what they count.
+                onSettled: () => {
+                  void queryClient.invalidateQueries({ queryKey: conversationsKey });
+                  void queryClient.invalidateQueries({ queryKey: meKey });
+                },
+              },
+            )
+          }
+        />
+      </tr>
+      {shown.map((c) => (
+        <tr key={c.id}>
+          <Source name={c.kind === 'team' ? `# ${c.name}` : c.name} />
+          <Places
+            name={c.name}
+            value={c.notifications ?? 'all'}
+            onChange={(notifications) => {
+              setTouched((old) => new Set(old).add(c.id));
+              mutate({ id: c.id, notifications });
+            }}
+          />
+        </tr>
+      ))}
+      {patch.isError && (
+        <tr>
+          <td colSpan={COLUMNS} className={s.error}>
+            <ErrorText>{k.saveError}</ErrorText>
+          </td>
+        </tr>
+      )}
     </tbody>
   );
 }

@@ -91,7 +91,7 @@ export function allSettings(): Setting[] {
       [a.dav.cal.title, 'caldav'],
       [a.dav.card.title, 'carddav'],
     ),
-    ...page({ section: 'accounts', part: 'data' }, [d.dataTitle, 'data']),
+    ...page({ section: 'accounts', part: 'data' }, [d.dataTitle, 'data', d.deleteRow]),
     ...page(
       { section: 'mail', part: 'behaviour' },
       [t.groups.reading, null, [g.undoNotices, 'undo'], [g.afterRemove, 'after'], [t.images.trusted, 'images']],

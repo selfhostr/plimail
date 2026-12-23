@@ -216,23 +216,20 @@ describe('settings notifications, sound', () => {
 });
 
 describe('settings notifications, per account', () => {
-  it('mutes one account and keeps it muted after a reload', async () => {
+  it('silences one account on the computer, then on the phone too: that is the mute, kept after a reload', async () => {
     fakeEnv({ supported: false });
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    const toggle = await screen.findByRole('switch', { name: 'Notifications de Perso' });
-    expect(toggle).toHaveProperty('checked', true);
-    await user.click(toggle);
-    await waitFor(() => expect(notificationsMock.muted.size).toBe(1));
-    expect([...notificationsMock.muted.values()]).toEqual([true]);
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Notifications de Perso' })).toHaveProperty('checked', false),
-    );
-    const table = screen.getByRole('region', { name: 'Par source' });
-    expect(within(table).getByRole('switch', { name: 'Notifications de Gmail' })).toHaveProperty(
-      'checked',
-      true,
-    );
+    const on = (name: string) => (screen.getByRole('switch', { name }) as HTMLInputElement).checked;
+    const [computer, phone] = ['Notifications de Perso : Ordinateur', 'Notifications de Perso : Téléphone'];
+    await user.click(await screen.findByRole('switch', { name: computer }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['phone']));
+    await user.click(screen.getByRole('switch', { name: phone }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['none']));
+    await waitFor(() => expect([on(computer), on(phone)]).toEqual([false, false]));
+    expect(on('Notifications de Gmail : Ordinateur')).toBe(true);
+    await user.click(screen.getByRole('switch', { name: phone }));
+    await waitFor(() => expect([...notificationsMock.places.values()]).toEqual(['phone']));
   });
 });
 

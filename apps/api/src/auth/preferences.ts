@@ -2,7 +2,12 @@
 // (specs/api/auth.md#authpatchpreferences). Pure: returns the object to merge into
 // `users.preferences`, or the 400 message.
 
-import { DEFAULT_EVENT_REMINDER_MINUTES, EVENT_REMINDER_MINUTES, Preferences } from '@plimail/contract';
+import {
+  DEFAULT_EVENT_REMINDER_MINUTES,
+  EVENT_REMINDER_MINUTES,
+  NotificationPlaces,
+  Preferences,
+} from '@plimail/contract';
 import type { z } from 'zod';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -356,6 +361,9 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
     return { error: 'weekStart must be monday, sunday or saturday' };
   }
+  if (body.chatNotifications != null && !NotificationPlaces.safeParse(body.chatNotifications).success) {
+    return { error: 'chatNotifications must be all, computer, phone or none' };
+  }
   // null turns it off as 0 does: an absent key would read as the default again.
   let eventReminderMinutes: number | null = null;
   if (Object.hasOwn(body, 'eventReminderMinutes')) {
@@ -415,6 +423,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
 
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
+  if (body.chatNotifications != null) put('chatNotifications', body.chatNotifications as string);
   put('workingHours', workingHours);
   put('eventReminderMinutes', eventReminderMinutes);
   put('savedSearches', savedSearches);

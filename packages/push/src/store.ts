@@ -3,7 +3,14 @@ import { sql } from 'kysely';
 import { type NotifyRules, notifyRulesOf, type ThreadIds } from './rules.ts';
 
 export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
-export type AccountAlertState = { userId: string; muted: boolean; enabled: boolean; folders: string[] };
+export type AccountAlertState = {
+  userId: string;
+  muted: boolean;
+  enabled: boolean;
+  folders: string[];
+  /** Where it notifies while it is not muted; absent: everywhere. */
+  places?: 'all' | 'computer' | 'phone';
+};
 
 /** The IMAP paths that push, from `account_notification_folders` (no row = INBOX only, the old behaviour). */
 const NOTIFICATION_FOLDERS = sql<
@@ -80,7 +87,7 @@ export class PushStore {
   async accountState(accountId: string): Promise<AccountAlertState | null> {
     const row = await this.db
       .selectFrom('email_accounts')
-      .select(['user_id', 'notifications_muted', 'enabled'])
+      .select(['user_id', 'notifications_muted', 'notification_places', 'enabled'])
       .select(NOTIFICATION_FOLDERS)
       .where('id', '=', accountId)
       .executeTakeFirst();
@@ -90,6 +97,7 @@ export class PushStore {
       muted: row.notifications_muted,
       enabled: row.enabled !== false,
       folders: row.notification_folders,
+      places: row.notification_places as 'all' | 'computer' | 'phone',
     };
   }
 

@@ -913,6 +913,8 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
       // The engine caches the switch per account: the next sync must see the new one.
       if ('categorizationEnabled' in result.set) deps.engine.invalidateCategories(c.get('userId'));
+      // What the conversations count and say changes with it: their tabs and apps read them again.
+      if ('chatNotifications' in result.set) deps.hub.send(userId, { type: 'chat', kind: 'conversations' });
     }
     // The engine reads syncInterval when it connects an account: connect the user's accounts again so
     // the new interval applies now, as the old backend retimed its pollers. folderSyncInterval is read

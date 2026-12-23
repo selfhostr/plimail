@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody, OkBody } from '../common.ts';
+import { ErrorBody, NotificationPlaces, OkBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { AccountErrorCode } from '../ws.ts';
 
@@ -115,6 +115,8 @@ export const Account = z.object({
   enabled: z.boolean().nullable(),
   include_in_unified_inbox: z.boolean(),
   notifications_muted: z.boolean(),
+  /** Where its new mail notifies; `none` when `notifications_muted`. Always sent since v2.8. */
+  notifications: NotificationPlaces.optional(),
   /** IMAP paths whose new mail sends a Web Push; `["INBOX"]` unless set. camelCase on purpose: the web reads this name. */
   notificationFolders: z.array(z.string()).default(['INBOX']),
   last_sync: z.string().nullable(),
@@ -196,7 +198,10 @@ export const UpdateAccountBody = z
     icon: z.string().nullable(),
     enabled: z.boolean(),
     include_in_unified_inbox: z.boolean(),
+    /** Muted for every device, or not. `notifications`, when present, decides instead. */
     notifications_muted: z.boolean(),
+    /** Where its new mail notifies: `none` mutes the account, anything else unmutes it. */
+    notifications: NotificationPlaces,
     auth_user: z.string().nullable(),
     /** Write-only. Required again when `imap_host` changes. */
     auth_pass: z.string(),

@@ -3,6 +3,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetChat } from '../../mocks/chat.ts';
+import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
+import { server } from '../../mocks/server.ts';
+import { calendarHandlers } from '../../mocks/settings/calendar.ts';
 import { conversationsKey } from '../../screens/chat/api.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { choiceOf, placesOf } from './SourcesTable.tsx';
@@ -21,7 +24,7 @@ describe('the notification table', () => {
       expect(choiceOf(placesOf(choice))).toBe(choice);
   });
 
-  it('has a line per account with one switch, and one per calendar account', async () => {
+  it('has a line per account, one for the whole chat, and nothing for what has no setting', async () => {
     await renderApp('/settings/notifications');
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
@@ -29,8 +32,9 @@ describe('the notification table', () => {
       'Ordinateur',
       'Téléphone',
     ]);
-    expect(await within(table).findByRole('switch', { name: 'Notifications de Perso' })).toBeTruthy();
-    expect(await within(table).findByRole('switch', { name: /^Rappels de / })).toBeTruthy();
+    for (const name of ['Perso', 'Messagerie'])
+      for (const place of ['Ordinateur', 'Téléphone'])
+        expect(await within(table).findByRole('switch', { name: `Notifications de ${name} : ${place}` })).toBeTruthy();
     // No setting is behind a call or an invitation: no line for them.
     expect(within(table).queryByText(/Appels|Invitations/)).toBeNull();
   });
@@ -53,6 +57,22 @@ describe('the notification table', () => {
     await waitFor(() => expect(choice()).toBe('all'));
     // Back to normal: still there, so that a slip can be undone.
     expect(checked(phone)).toBe(true);
+  });
+
+  it('has one switch for the reminders of a calendar account', async () => {
+    server.use(...calendarHandlers);
+    await renderApp('/settings/notifications');
+    expect(await screen.findByRole('switch', { name: /^Rappels de / })).toBeTruthy();
+  });
+
+  it('sets the default of the whole chat', async () => {
+    resetPreferences();
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    await user.click(await screen.findByRole('switch', { name: 'Notifications de Messagerie : Téléphone' }));
+    await waitFor(() => expect(preferencePatches).toContainEqual({ chatNotifications: 'computer' }));
+    // What does not follow it now has a line.
+    expect(await screen.findByRole('switch', { name: 'Notifications de général : Téléphone' })).toBeTruthy();
   });
 
   it('is at its own address, which the older one leads to', async () => {

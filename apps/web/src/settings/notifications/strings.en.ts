@@ -40,13 +40,13 @@ export const n: Shape<typeof fr> = {
     mail: 'Mail',
     chat: 'Chat',
     calendar: 'Calendar reminders',
+    usual: 'By default',
     all: (count: number) => `All conversations (${count})`,
     fewer: 'Only the ones that differ',
     cell: (name: string, place: string) => `Notifications of ${name}: ${place}`,
     reminders: (account: string) => `Reminders of ${account}`,
   },
   accountsEmpty: 'No mail account yet.',
-  muted: (name: string) => `Notifications from ${name}`,
   // Folders of each account
   foldersToggle: (name: string) => `Folders that notify for ${name}`,
   foldersSummary: (labels: string[]) =>

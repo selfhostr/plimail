@@ -68,6 +68,10 @@
   left: calc(100% + 4px);
 }
 
+.table .own > .source .name {
+  font-weight: var(--fw-medium);
+}
+
 .table .source {
   height: 48px;
   padding: var(--space-2) var(--space-4) var(--space-2) 16px;
@@ -119,7 +123,7 @@
 
 /* Under the name, past the colour of the account. */
 .folders {
-  margin-left: 18px;
+  margin-left: 20px;
 }
 
 .more[data-hovered],

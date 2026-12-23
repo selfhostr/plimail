@@ -1,7 +1,7 @@
 // Team chat of an organisation: teams, direct messages, incoming webhooks, and the instance admin's
 // organisations. Behaviour: specs/api/chat.md.
 import { z } from 'zod';
-import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
+import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt, NotificationPlaces } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { ChatDecorationId, ChatDecorationsFeature } from './chat-decorations.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
@@ -98,8 +98,8 @@ export type ChatLastMessage = z.infer<typeof ChatLastMessage>;
 export const CHAT_EXCERPT_MAX = 140;
 
 /** Where a conversation notifies its reader (specs/api/chat.md#mute-and-hide): `computer` is a browser, `phone` an app. */
-export const ChatNotifications = z.enum(['all', 'computer', 'phone', 'none']);
-export type ChatNotifications = z.infer<typeof ChatNotifications>;
+export const ChatNotifications = NotificationPlaces;
+export type ChatNotifications = NotificationPlaces;
 
 /** What the caller chose for one conversation. */
 export const ChatConversationSettings = z.object({ notifications: ChatNotifications, hidden: z.boolean() });
@@ -121,7 +121,7 @@ export const ChatConversation = z.object({
   posts: z.boolean().optional(),
   /** The organisation's bot channel (specs/api/chat-bots.md#the-bot-channel). Since v2.5. */
   bots: z.boolean().optional(),
-  /** The caller's own choice (specs/api/chat.md#mute-and-hide). Since v2.6. */
+  /** The caller's own choice, else their default (specs/api/chat.md#mute-and-hide). Since v2.6. */
   notifications: ChatNotifications.optional(),
   /** The caller took it off their list. Since v2.6. */
   hidden: z.boolean().optional(),

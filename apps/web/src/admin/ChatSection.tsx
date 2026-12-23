@@ -1,8 +1,8 @@
 // Administration > Organisations: the organisations of the team chat (specs/api/chat.md#instance-admin). An
-// instance admin creates them by hand, opens one, and adds existing users, each as an organisation admin or a
-// member; the members of an organisation see Discussions and each other, nobody else does.
+// instance admin creates them by hand, opens one, and adds existing users, each as an organisation admin, a member or
+// an external person (#external-people); the members of an organisation see Discussions and each other.
 import { ApiError, route } from '@plimail/client';
-import type { ChatAdminOrg, ChatRole } from '@plimail/contract';
+import type { ChatAdminOrg, ChatAdminRole } from '@plimail/contract';
 import { IconChevronRight } from '@plimail/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -33,6 +33,17 @@ const ORGS = { to: '/settings/admin/$page', params: { page: 'chat' } } as const;
 
 const orgsKey = ['chatAdmin.listOrgs'] as const;
 const membersKey = (id: string) => ['chatAdmin.listMembers', { id }] as const;
+
+type Leaving = { userId: string; name: string; bots: boolean; removed?: boolean };
+
+const roleOptions = () =>
+  (['member', 'admin', 'external'] as const).map((r) => ({ value: r, label: adx.orgs.roles[r] }));
+
+const roleError = (err: unknown) => {
+  const code = err instanceof ApiError ? err.code : undefined;
+  if (code === 'chat_other_org') return adx.orgs.otherOrg;
+  return code === 'chat_last_admin' ? adx.orgs.lastAdmin : adx.orgs.failed;
+};
 
 function useOrgs() {
   return useQuery({
@@ -104,7 +115,7 @@ function AddMemberDialog({
   const all = users.data?.pages.flatMap((p) => p.users) ?? [];
   const free = all.filter((u) => !taken.has(u.id));
   const [userId, setUserId] = useState('');
-  const [role, setRole] = useState<ChatRole>('member');
+  const [role, setRole] = useState<ChatAdminRole>('member');
   const [error, setError] = useState<string | null>(null);
   const picked = userId || free[0]?.id || '';
   const add = useMutation({
@@ -114,8 +125,7 @@ function AddMemberDialog({
       refresh();
       onClose();
     },
-    onError: (err) =>
-      setError(err instanceof ApiError && err.code === 'chat_other_org' ? g.otherOrg : g.failed),
+    onError: (err) => setError(roleError(err)),
   });
   return (
     <FormDialog
@@ -147,12 +157,7 @@ function AddMemberDialog({
           </Row>
           <Row label={g.role}>
             <span className={s.pick}>
-              <Select
-                aria-label={g.role}
-                value={role}
-                options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
-                onChange={setRole}
-              />
+              <Select aria-label={g.role} value={role} options={roleOptions()} onChange={setRole} />
             </span>
           </Row>
         </>
@@ -171,16 +176,18 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  /** The member about to become external, or to be removed with bots of theirs. */
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Another page: the reader starts at its title, as after any navigation.
   useEffect(() => title.current?.focus(), []);
   const change = {
     onMutate: () => setError(null),
     onSuccess: refresh,
-    onError: () => setError(g.failed),
+    onError: (err: unknown) => setError(roleError(err)),
   };
   const setRole = useMutation({
-    mutationFn: (v: { userId: string; role: ChatRole }) =>
+    mutationFn: (v: { userId: string; role: ChatAdminRole }) =>
       api.call(route('chatAdmin.setMember'), {
         params: { id: org.id, userId: v.userId },
         body: { role: v.role },
@@ -237,14 +244,22 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
                       <Select
                         aria-label={g.roleLabel(name)}
                         value={m.role}
-                        options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
-                        onChange={(role) => setRole.mutate({ userId: m.userId, role })}
+                        options={roleOptions()}
+                        onChange={(role) => {
+                          if (role === m.role) return;
+                          if (role === 'external') setLeaving({ userId: m.userId, name, bots: !!m.bots });
+                          else setRole.mutate({ userId: m.userId, role });
+                        }}
                       />
                     </span>
                     <TextButton
                       danger
                       aria-label={g.removeLabel(name)}
-                      onPress={() => remove.mutate(m.userId)}
+                      onPress={() =>
+                        m.bots
+                          ? setLeaving({ userId: m.userId, name, bots: true, removed: true })
+                          : remove.mutate(m.userId)
+                      }
                     >
                       {g.remove}
                     </TextButton>
@@ -263,6 +278,20 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
         />
       )}
       {renaming && <OrgDialog org={org} onClose={() => setRenaming(false)} />}
+      <ConfirmDialog
+        open={!!leaving}
+        title={(leaving?.removed ? g.removeTitle : g.externalTitle)(leaving?.name ?? '')}
+        body={[!leaving?.removed && g.externalText, leaving?.bots && g.botsText].filter(Boolean).join(' ')}
+        confirmLabel={leaving?.removed ? g.remove : g.externalAction}
+        pending={setRole.isPending || remove.isPending}
+        onCancel={() => setLeaving(null)}
+        onConfirm={() => {
+          if (!leaving) return;
+          const done = { onSettled: () => setLeaving(null) };
+          if (leaving.removed) remove.mutate(leaving.userId, done);
+          else setRole.mutate({ userId: leaving.userId, role: 'external' }, done);
+        }}
+      />
       <ConfirmDialog
         open={deleting}
         title={g.delete}

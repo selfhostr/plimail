@@ -9,6 +9,7 @@ import { route } from '@plimail/client';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
+  ChatAdminRole,
   ChatAttachment,
   ChatCard,
   ChatConversation,
@@ -73,7 +74,7 @@ let state: {
   photos: Map<string, number>;
   mySettings: { status: ChatPresenceStatus | null; calendarDnd: boolean };
   people: Person[];
-  roles: Map<string, ChatRole>;
+  roles: Map<string, ChatAdminRole>;
   convs: Conv[];
   messages: ChatMessage[];
   hooks: Hook[];
@@ -448,13 +449,19 @@ function shown(p: Person): ChatPresence {
       : present(p.id, 'online');
 }
 
+/** What the caller, a member, is told: an external person is a member with a mark. */
+const roleOf = (id: string): { role: ChatRole; external?: true } => {
+  const role = db().roles.get(id) ?? 'member';
+  return role === 'external' ? { role: 'member', external: true } : { role };
+};
+
 const member = (p: Person): ChatMember => ({
   id: p.id,
   username: p.username,
   displayName: p.displayName,
   // The server gives each user a palette index; the mock's follow the order of the people (the caller is first).
   avatarColor: Math.max(0, db().people.indexOf(p)),
-  role: db().roles.get(p.id) ?? 'member',
+  ...roleOf(p.id),
   online: shown(p).status !== 'offline',
   photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
   status: shown(p).status,
@@ -931,7 +938,7 @@ export const chatHandlers = [
         }
       : {
           org: ORG,
-          role: db().roles.get(fx.me.id) ?? 'member',
+          role: roleOf(fx.me.id).role,
           userId: fx.me.id,
           features: {
             gifs: !gifsOff(),
@@ -1560,7 +1567,7 @@ export const chatHandlers = [
   }),
   mockRoute(route('chatAdmin.setMember'), async ({ request, params }) => {
     const s = db();
-    const { role } = await body<{ role: ChatRole }>(request);
+    const { role } = await body<{ role: ChatAdminRole }>(request);
     const userId = String(params.userId);
     if (params.id !== ORG.id && s.roles.has(userId))
       return fail(409, 'This user is already in another organisation', { code: 'chat_other_org' });

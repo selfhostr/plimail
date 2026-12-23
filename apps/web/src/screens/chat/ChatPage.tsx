@@ -49,6 +49,7 @@ import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
+import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, textParts } from './model.ts';
@@ -96,8 +97,10 @@ export function ChatPage() {
             <EmptyState
               level={1}
               icon={<IconHash />}
-              title={tc.emptyTitle}
-              description={tc.noConversationDescription}
+              title={me.data.features.createChannels === false ? tb.noConversation : tc.emptyTitle}
+              description={
+                me.data.features.createChannels === false ? undefined : tc.noConversationDescription
+              }
             />
           )}
         </div>
@@ -270,10 +273,12 @@ function Conversation({
   const manager = isAdmin || (conversation.createdBy ?? null) === selfId;
   // A webhook's message is deleted by a manager of its team or by the person who made that webhook: the webhooks
   // are read only where one shows (a posts channel, or a loaded webhook message), and not for a manager.
+  const hasWebhooks = useChatMe().data?.features.createChannels !== false;
   const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
   const showsHooks =
     conversation.kind === 'team' &&
     !inBotChannel &&
+    hasWebhooks &&
     !manager &&
     (!!conversation.posts || messages.some((m) => m.webhook));
   const hooks = useWebhooks(id, showsHooks).data?.webhooks;
@@ -315,6 +320,7 @@ function Conversation({
             </span>
           )}
           <h1 className={s.headTitle}>{conversation.name}</h1>
+          <ExternalTag of={conversation.peer} />
           {inBotChannel && <span className={s.headSub}>{tb.channelSub}</span>}
           {conversation.kind === 'team' && !inBotChannel && !openPost && members.length > 0 && (
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
@@ -343,7 +349,7 @@ function Conversation({
                 onPress={() => setHelpOpen(true)}
               />
             )}
-            {conversation.kind === 'team' && (
+            {conversation.kind === 'team' && hasWebhooks && (
               <IconButton
                 icon={<IconSettings />}
                 aria-label={tc.teamSettings}
@@ -543,6 +549,7 @@ function Conversation({
                     {m.id === selfId ? ` (${tc.you})` : ''}
                   </span>
                 </span>
+                <ExternalTag of={m} />
                 <span className={s.pickUser}>@{m.username}</span>
               </li>
             ))}

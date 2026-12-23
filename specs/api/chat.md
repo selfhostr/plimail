@@ -8,9 +8,9 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
 ## Model
 
 - **Organisation.** Created by hand by an instance admin ([chatAdmin.createOrg](#chatadmincreateorg)), who adds
-  existing Plimail users to it, each as `admin` or `member`. A user belongs to one organisation at most (v1).
-  All members of an organisation see each other. There are no invitations, no links between organisations and
-  nobody from outside.
+  existing Plimail users to it, each as `admin`, `member` or `external`. A user belongs to one organisation at most
+  (v1). All members of an organisation see each other. There are no invitations and no links between
+  organisations; someone from outside is an [external person](#external-people).
 - **Team.** A named group (`support`, `général`, ...) of members of the organisation. Any member may create
   one and pick its members; its creator and the organisation admins may rename it, change its members or delete
   it. One group conversation per team; a team is that conversation.
@@ -30,6 +30,39 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   a member of the conversation stays plain text.
 - **Webhook.** An incoming URL of a team ([Incoming webhooks](#incoming-webhooks)).
 
+## External people
+
+Someone the members may write to who is not of the organisation (`external`, v2.6). Where another section says « a
+member of the organisation », it is not them, except as said here.
+
+- **Storage.** `chat_org_people` (migration `0092_chat_externals`) holds everyone of an organisation;
+  `chat_org_members` its members only. An external person has no row in `chat_org_members`: a query or a route that
+  only knows the members treats them as someone in no organisation. A route is opened to them on purpose
+  (`placeOf` instead of `orgOf`, `apps/api/src/chat/people.ts`).
+- **What they are in.** Nothing by default: no team, voice room or bot channel takes them in by itself. An organisation
+  admin puts them in a team, or in a voice room whose `access` is `members` or `hidden`; there they are like any
+  other member of it, its history included, but for its webhooks: they neither see, make nor revoke any (`404
+  chat_not_found`, as for an unknown team). Anyone else who manages the team or the room may leave them
+  in or take them out, and gets `403 chat_admin_required` for putting one in. They are never in a room of
+  `access: org`.
+- **Whom they know.** Themselves, and the people they share a conversation or a voice room with, now. Anyone else, and
+  every team, room, bot, message, file or photo that is not theirs, answers what an unknown id answers. This holds for
+  `chat.members`, `chat.profiles`, `chat.photo`, `chat.presence`, `chat.openDirect` and the events. `createdBy` of a
+  team or a room, a webhook's `createdBy` and the names of a reaction are left out when they are of someone they do
+  not know (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
+- **What they do not do.** They create no team, room or bot (`404 chat_not_found`; `chat.me` says `features.createChannels:
+  false`) and manage none (`403`, as an ordinary member of it).
+- **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
+  they are in no room, and no answer or event sent to an external person says that someone is external.
+- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they do not
+  know answers, and lists, as an address nobody here has.
+- **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
+- **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
+  ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin
+  may enable one again); their direct messages stay. Their open tabs empty what they keep of the chat (`reset` of the
+  `conversations` event). Becoming a member again is
+  joining: the bot channel, the rooms open to the organisation, and what an admin had put them in.
+
 ## Visibility and security
 
 - Chat exists only for users in an organisation. [chat.me](#chatme) says `org: null` to the others; the web
@@ -37,7 +70,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   `404 { "error": "Not found", "code": "chat_not_found" }`.
 - Every chat table carries `org_id`, and composite foreign keys keep a conversation member, a message and a
   webhook in the organisation of their conversation, and a conversation member a member of that organisation.
-- Every route reads the caller's organisation from `chat_org_members` on each request (never from the session),
+- Every route reads the caller's organisation from `chat_org_people` and `chat_org_members` on each request (never from the session),
   and every query is bounded by it. A conversation the caller is not a member of answers the same `404
   chat_not_found` as one that does not exist, whatever its organisation. A user id of another organisation
   (team members, direct message) is `404 chat_not_found` too.
@@ -65,7 +98,8 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   as [chat.profiles](chat-profile.md#chatprofiles) gives it) and `status: "online" | "away" | "dnd" | "offline"`
   (what they show, as [chat.presence](chat-presence.md#chatpresence) gives it; `online` is `status !==
   "offline"`): the lists and the direct message's `peer` need no other call. Both are optional in the contract
-  for older servers; this server always sets them.
+  for older servers; this server always sets them. Since v2.6 `external: true` for an [external
+  person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null }`. `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
@@ -122,7 +156,8 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
 chat. `features.gifs` is true when GIF search is set up on the server (a Giphy key saved by an admin, else `GIPHY_API_KEY`), and follows a change without a restart;
 `maxAttachmentBytes` is the largest file ([Files](#files)); `voiceTranscription` (v2.2) is true when voice notes
-get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)). `unreadTotal`: the sum of `unread` over the
+get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)); `createChannels` (v2.6) is true when the
+caller may create teams and voice rooms (absent from an older server: they may). `unreadTotal`: the sum of `unread` over the
 conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
 on a `chat` event `message`, `read` or `delete`, the apps read `chat.me` again (or add up the conversations they
@@ -134,6 +169,7 @@ name (true when never set), for the menu without a chat.presenceSettings call.
 `GET /api/chat/members`. 200 `{ "members": ChatMember[] }`: every member of the caller's organisation, the
 caller included, sorted by display name then username. Each `ChatMember` carries `avatarColor` (the user's palette
 index, [auth.md#avatar-colour](auth.md#avatar-colour)); `ChatConversation.peer` and `chatAdmin.listMembers` do too.
+The external people are in it for a member; an external caller gets the people they [know](#external-people).
 
 ## chat.conversations
 
@@ -152,7 +188,8 @@ dropped), "memberIds": uuid[] (0 to 500), "posts"?: boolean }`. `posts: true` ma
 chat_not_found` otherwise). A team with the same name (case-insensitive) answers `409 { "error": "A team with
 this name already exists", "code": "chat_team_exists" }`. A member who is not an organisation admin is always a
 member of the team they create (added when left out); an admin may create a team without being in it. The caller
-is the team's creator (`createdBy`).
+is the team's creator (`createdBy`). An [external person](#external-people) among `memberIds` needs an organisation admin
+(`403 chat_admin_required`), here and in chat.updateTeam unless they are already in the team.
 
 201 `{ "team": ChatTeam }`. Each member is sent a `chat` event `conversations`.
 
@@ -615,19 +652,24 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.listMembers
 
-`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role }[] }`.
+`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role, bots }[] }`; `role` is `admin`,
+`member` or `external`; `bots` counts the enabled bots they made, which removing them or making them external disables.
 
 ## chatAdmin.setMember
 
-`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" }`. Adds the user to the
+`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external" }`. Adds the user to the
 organisation, or changes their role. An unknown user or organisation is 404; a user already in another
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
-200 `{ "ok": true }`; the user gets a `conversations` event.
+`external` for the last organisation admin is `409 { "error": "This is the last organisation admin", "code":
+"chat_last_admin" }`. What becoming [external](#external-people) removes is gone, and their call cut, before the answer.
+200 `{ "ok": true }`; the user gets a `conversations` event (with `reset` when they became external), and so do those who know them when they joined, became
+external or became a member.
 
 ## chatAdmin.removeMember
 
 `DELETE /api/admin/chat/orgs/:id/members/:userId`. Removes the user from the organisation and its
-conversations. 200 `{ "ok": true }`; the user gets a `conversations` event.
+conversations, deletes their webhooks and disables their bots. 200 `{ "ok": true }`; the user gets a `conversations`
+event with `reset`.
 
 ## chatAdmin.getGifs
 

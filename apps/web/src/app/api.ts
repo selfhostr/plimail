@@ -1,5 +1,6 @@
 // The API client of the app and the queries of the shell. Query keys start with the contract route id.
 import {
+  ApiError,
   type CallResult,
   type Client,
   createClient,
@@ -8,7 +9,7 @@ import {
   route,
   SessionExpiredError,
 } from '@plimail/client';
-import { QueryClient, useQuery } from '@tanstack/react-query';
+import { type Query, QueryCache, QueryClient, useQuery } from '@tanstack/react-query';
 import { reportCallError } from '../screens/auth/session.ts';
 import { pushedStale } from './push.ts';
 
@@ -26,8 +27,18 @@ export const api: Client = {
     })) as Client['call'],
 };
 
+/**
+ * A conversation, or the chat itself, that answers « not found » is no longer the user's: what was kept of it goes
+ * (a refetch that fails keeps its data). For a tab that missed the event saying so.
+ */
+function forgetLostChat(err: unknown, query: Query<unknown, unknown>) {
+  if (query.state.data === undefined || !String(query.queryKey[0]).startsWith('chat.')) return;
+  if (err instanceof ApiError && err.status === 404) query.setState({ ...query.state, data: undefined });
+}
+
 export function createQueryClient() {
   return new QueryClient({
+    queryCache: new QueryCache({ onError: forgetLostChat }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

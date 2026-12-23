@@ -25,7 +25,7 @@ import {
   conversationOf,
   directIsOpen,
   messageOf,
-  orgOf,
+  placeOf,
   SEARCH_DEFAULT,
   searchMessages,
 } from '../chat/store.ts';
@@ -65,7 +65,7 @@ export function registerChatV2Routes(api: Api): void {
   const gifFetches = new UserLimiter(GIF_MEDIA_AT_ONCE);
 
   async function inConversation(c: Ctx, id: string) {
-    const seat = await orgOf(db, c.get('userId'));
+    const seat = await placeOf(db, c.get('userId'));
     if (!seat) return null;
     const conversation = await conversationOf(db, seat.orgId, c.get('userId'), id);
     return conversation ? { seat, conversation } : null;
@@ -235,7 +235,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.search'], async (c, { query }) => {
     const userId = c.get('userId');
-    const seat = await orgOf(db, userId);
+    const seat = await placeOf(db, userId);
     if (!seat) return notFound(c);
     if (query.conversationId && !(await conversationOf(db, seat.orgId, userId, query.conversationId))) {
       return notFound(c);
@@ -258,7 +258,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.gifSearch'], async (c, { query }) => {
     const userId = c.get('userId');
-    if (!(await orgOf(db, userId))) return notFound(c);
+    if (!(await placeOf(db, userId))) return notFound(c);
     const { key } = await effectiveGiphyKey(db, deps.config, deps.log);
     if (!key) return c.json({ error: 'GIF search is not set up', code: 'chat_gifs_disabled' }, 404);
     const rate = limiter.consume(`chat-gifs:${userId}`, GIF_SEARCH_PER_MINUTE, 60_000);
@@ -276,7 +276,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.gifMedia'], async (c, { query }) => {
     const userId = c.get('userId');
-    if (!(await orgOf(db, userId))) return notFound(c);
+    if (!(await placeOf(db, userId))) return notFound(c);
     const url = gifMediaUrl(query.u);
     if (!url) return c.json({ error: 'Not a GIF link' }, 400);
     const rate = limiter.consume(`chat-gif-media:${userId}`, GIF_MEDIA_PER_MINUTE, 60_000);

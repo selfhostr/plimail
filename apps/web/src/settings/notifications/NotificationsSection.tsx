@@ -6,7 +6,7 @@ import { HideContent } from '../../pwa/HideContent.tsx';
 import { Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { pt } from './copy.ts';
-import { BRAVE_SETTINGS, CopyBraveAddress, PushProblem } from './PushProblem.tsx';
+import { CopyBraveAddress, PushProblem } from './PushProblem.tsx';
 import { usePushState } from './pushStore.ts';
 import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
 import { SoundGroup } from './Sound.tsx';
@@ -37,7 +37,9 @@ function BrowserPush() {
   return (
     <Group title={n.browserTitle}>
       <Row label={n.pushLabel} info={help}>
-        <Status tone={tone}>{word}</Status>
+        <Status tone={tone} text>
+          {word}
+        </Status>
         {(canEnable || state.kind === 'open') && (
           <PrimaryButton onPress={() => enable()} isDisabled={pending}>
             {pending ? k.pending : failure ? pt.retry : n.enable}
@@ -49,11 +51,10 @@ function BrowserPush() {
           </TextButton>
         )}
       </Row>
-      {failure && <PushProblem failure={failure} open={state.kind === 'open'} alert={error !== null} />}
-      {failure?.cause === 'brave' && (
-        <Row label={BRAVE_SETTINGS}>
-          <CopyBraveAddress />
-        </Row>
+      {failure && (
+        <PushProblem failure={failure} open={state.kind === 'open'} alert={error !== null}>
+          {failure.cause === 'brave' && <CopyBraveAddress />}
+        </PushProblem>
       )}
     </Group>
   );

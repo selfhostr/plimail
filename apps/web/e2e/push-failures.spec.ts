@@ -61,7 +61,7 @@ for (const [theme, width] of [
     expect(await violations(page, '[aria-label="Notifications de la messagerie"]')).toEqual([]);
 
     await page.goto('/settings/notifications');
-    await expect(page.getByText('Tant que Plimail est ouvert')).toBeVisible();
+    await expect(page.getByText('Tant que Plimail est ouvert', { exact: true })).toBeVisible();
     await expect(page.getByText(/Brave coupe son service/)).toBeVisible();
     await paint();
     await shot('settings');

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useUnreadBadge } from './badge.ts';
@@ -15,13 +16,16 @@ export function openPathOf(data: unknown): string | null {
 export function usePwa(): void {
   useUnreadBadge();
   const router = useRouter();
+  const queryClient = useQueryClient();
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     const onMessage = (e: MessageEvent) => {
       const path = openPathOf(e.data);
       if (path) router.history.push(path);
+      if (e.data?.type === 'SOUND')
+        void import('../sounds/alerts.ts').then((m) => m.answerSound(queryClient, e));
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
-  }, [router]);
+  }, [router, queryClient]);
 }

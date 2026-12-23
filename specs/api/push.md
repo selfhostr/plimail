@@ -219,6 +219,12 @@ privacy: the names and the text, which the service worker hides when the user ch
 - No `messageId`: an older service worker reads it as a mail and would offer Mark as read and Archive. Such a
   worker shows `title` and `body` and opens `url`.
 
+In a browser the service worker gives each kind its own look, whatever `icon` and `badge` the push carries: the icon
+(mail dark, chat blue, calendar orange), the one-colour badge and the vibration of Android, and a word at the start of
+the title in the browser's language (`Mail`, `Chat`, `Calendar`), which stays when the content is hidden. A browser
+cannot choose the sound of a notification: for a chat message or a reminder the worker asks an open page of the app to
+play the sound of the kind (`{type: 'SOUND', kind}`), and shows the notification silently when the page did.
+
 ## Post-quantum layer
 
 An install that registered an X-Wing public key (`keys.xwing`, ML-KEM-768 + X25519,

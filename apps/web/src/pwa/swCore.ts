@@ -22,6 +22,10 @@ const SHELL_FILES = new Set([
   '/icon-512.png',
   '/icon-maskable-512.png',
   '/badge-96.png',
+  '/icon-chat-192.png',
+  '/icon-calendar-192.png',
+  '/badge-chat-96.png',
+  '/badge-calendar-96.png',
   '/favicon.svg',
 ]);
 
@@ -166,9 +170,50 @@ export type Card = {
     icon?: string;
     badge?: string;
     tag?: string;
+    vibrate?: number[];
     data: { path: string; messageId?: string };
   };
 };
+
+export type Kind = 'mail' | 'chat' | 'calendar';
+export const kindOf = (data: PushData): Kind =>
+  data.kind === 'chat_message' ? 'chat' : data.kind === 'reminder' ? 'calendar' : 'mail';
+
+/**
+ * What tells the kinds apart at a glance: the icon, its one-colour version for Android's status bar, a vibration, and
+ * the word at the start of the title (macOS and Safari show the icon of the browser, whatever the page asks).
+ */
+const LOOKS: Record<Kind, { icon: string; badge: string; vibrate: number[]; word: Record<string, string> }> =
+  {
+    mail: {
+      icon: '/icon-512.png',
+      badge: '/badge-96.png',
+      vibrate: [200],
+      word: { fr: 'Mail', de: 'E-Mail', it: 'Mail', en: 'Mail' },
+    },
+    chat: {
+      icon: '/icon-chat-192.png',
+      badge: '/badge-chat-96.png',
+      vibrate: [60, 60, 60],
+      word: { fr: 'Discussion', de: 'Chat', it: 'Chat', en: 'Chat' },
+    },
+    calendar: {
+      icon: '/icon-calendar-192.png',
+      badge: '/badge-calendar-96.png',
+      vibrate: [300, 150, 300],
+      word: { fr: 'Agenda', de: 'Kalender', it: 'Agenda', en: 'Calendar' },
+    },
+  };
+
+/** The word alone when the content is hidden, or when the server had no title but the app's name. */
+function look(kind: Kind, title: string | undefined, hidden: boolean, locale = 'fr') {
+  const { word, icon, badge, vibrate } = LOOKS[kind];
+  const said = word[locale.slice(0, 2).toLowerCase()] ?? word.en ?? kind;
+  return {
+    title: hidden || !title || title === 'Plimail' ? said : `${said} · ${title}`,
+    options: { icon, badge, vibrate },
+  };
+}
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
@@ -177,7 +222,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
  * that something arrived. A tag per message means the same message never shows twice.
  */
 export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; locale?: string } = {}): Card {
-  if (data.kind === 'chat_message') return chatCard(data, prefs);
+  if (data.kind === 'chat_message') return chatCard(data, prefs, ctx.locale);
   if (data.kind === 'reminder') return reminderCard(data, prefs, ctx.now ?? new Date(), ctx.locale);
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
@@ -191,12 +236,12 @@ export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; l
   const several = count > 1;
   const manyText = `${count} nouveaux messages`;
   const hidden = prefs.hideContent;
+  const shown = look('mail', str(data.title), hidden, ctx.locale);
   return {
-    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    title: shown.title,
     options: {
+      ...shown.options,
       body: hidden ? (messageId ? 'Nouveau message' : manyText) : several ? manyText : body,
-      icon: str(data.icon),
-      badge: str(data.badge),
       // One message: never shown twice. Several: the newest batch replaces the last one instead of piling up.
       ...(messageId && !several ? { tag: `msg:${messageId}` } : several ? { tag: 'new-mail' } : {}),
       data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
@@ -209,19 +254,19 @@ export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; l
  * start of the text. The tag is `key` (one per conversation, the newest message replaces the last); a click
  * opens `url`. With `hideContent` neither names nor text show, only that a message arrived.
  */
-function chatCard(data: PushData, prefs: NotifyPrefs): Card {
+function chatCard(data: PushData, prefs: NotifyPrefs, locale?: string): Card {
   const key = str(data.key);
   const hidden = prefs.hideContent;
+  const shown = look('chat', str(data.title), hidden, locale);
   return {
-    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    title: shown.title,
     options: {
+      ...shown.options,
       body: hidden
         ? data.mention === true
           ? 'Vous êtes mentionné'
           : 'Nouveau message'
         : (str(data.body) ?? ''),
-      icon: str(data.icon),
-      badge: str(data.badge),
       ...(key ? { tag: key } : {}),
       data: { path: chatTarget(data.url) },
     },
@@ -264,12 +309,12 @@ function reminderCard(data: PushData, prefs: NotifyPrefs, now: Date, locale?: st
   const hidden = prefs.hideContent;
   const when = reminderWhen(data, now, locale) ?? str(data.body) ?? '';
   const where = str(data.location);
+  const shown = look('calendar', str(data.title), hidden, locale);
   return {
-    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    title: shown.title,
     options: {
+      ...shown.options,
       body: hidden ? when : [when, where].filter(Boolean).join(' - '),
-      icon: str(data.icon),
-      badge: str(data.badge),
       ...(key ? { tag: `reminder:${key}` } : {}),
       data: { path: targetPath(data.url) },
     },

@@ -164,6 +164,7 @@ export const tr: Shape<typeof fr> = {
     dismiss: 'Ignora',
     dismissOf: (title: string) => `Ignora il promemoria per ${title}`,
     untitled: 'Senza titolo',
+    kind: 'Agenda',
     offerDesktop: 'Ricevi i promemoria anche come notifica su questo computer',
     offerDesktopButton: 'Attiva',
   },

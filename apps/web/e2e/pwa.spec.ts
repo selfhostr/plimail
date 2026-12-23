@@ -194,25 +194,55 @@ test.describe('PWA', () => {
     await page.waitForTimeout(500);
     expect(await shown()).toEqual([]);
 
+    // A chat message: the open page plays its sound when asked, once the user has touched it.
+    const chat = {
+      kind: 'chat_message',
+      title: 'support',
+      body: 'Ann: hello',
+      key: 'chat:c1',
+      url: '/chat?c=c1',
+    };
+    await page.evaluate(() => {
+      const w = window as unknown as { __tones: number };
+      w.__tones = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (this: OscillatorNode, when?: number) {
+        w.__tones++;
+        start.call(this, when);
+      };
+    });
+    await page.mouse.click(700, 5);
+    await deliver(chat);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __tones: number }).__tones)).toBe(2);
+    expect(await shown()).toEqual([]);
+
     // The app is closed: the sender and the subject, and the page that opens is the message.
     await page.close();
     await deliver(push('m1'));
     await expect
       .poll(shown)
-      .toEqual([{ title: 'Alice', body: 'Facture de mars', tag: 'msg:m1', path: '/mail?m=m1' }]);
+      .toEqual([{ title: 'Mail · Alice', body: 'Facture de mars', tag: 'msg:m1', path: '/mail?m=m1' }]);
     // The count the server sends reaches the icon even when no notification is shown.
     expect(await worker.evaluate(() => (self as unknown as { __badge: unknown[] }).__badge)).toEqual([4, 4]);
+
+    await deliver(chat);
+    await expect
+      .poll(async () => (await shown()).at(1))
+      .toEqual({ title: 'Discussion · support', body: 'Ann: hello', tag: 'chat:c1', path: '/chat?c=c1' });
 
     // With the content hidden, nothing of the mail shows.
     const settings = await context.newPage();
     await stubApi(settings, seen);
     await settings.goto('/settings/notifications');
-    await settings.getByRole('switch', { name: 'Masquer le contenu des notifications' }).check();
+    // The choice is written for the worker first, then shown.
+    const hide = settings.getByRole('switch', { name: 'Masquer le contenu des notifications' });
+    await hide.click();
+    await expect(hide).toBeChecked();
     await settings.waitForTimeout(300);
     await settings.close();
     await deliver(push('m2'));
-    await expect.poll(async () => (await shown()).length).toBe(2);
-    const hidden = JSON.stringify((await shown()).at(1));
+    await expect.poll(async () => (await shown()).length).toBe(3);
+    const hidden = JSON.stringify((await shown()).at(2));
     expect(hidden).toContain('Nouveau message');
     expect(hidden).not.toMatch(/Alice|Facture/);
   });

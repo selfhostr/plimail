@@ -7,6 +7,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type ChatMember, useDeleteTeam, useSaveTeam } from './api.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
+import { useAddable } from './ExternalTag.tsx';
 import { nameOf, PeoplePicker } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
@@ -91,6 +92,7 @@ export function TeamDialog(props: {
   const [posts, setPosts] = useState(props.team?.posts ?? false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const people = useAddable(props.members, props.team?.memberIds ?? []);
   const save = useSaveTeam();
   const remove = useDeleteTeam();
 
@@ -160,7 +162,7 @@ export function TeamDialog(props: {
           <span>{tc.teamMembers}</span>
           <PeoplePicker
             mode="multi"
-            members={props.members}
+            members={people}
             selfId={props.selfId}
             label={tc.teamMembers}
             value={[...picked]}

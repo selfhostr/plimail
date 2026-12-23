@@ -849,6 +849,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   ai_conversation_messages: 'chat history of the assistant: private to each user, not part of a backup',
   chat_orgs: CHAT_V1,
   chat_org_members: CHAT_V1,
+  chat_org_people: CHAT_V1,
   chat_conversations: CHAT_V1,
   chat_conversation_members: CHAT_V1,
   chat_messages: CHAT_V1,

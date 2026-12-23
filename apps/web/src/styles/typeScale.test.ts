@@ -21,7 +21,8 @@ const GLYPHS: Record<string, string[]> = {
   'rooms/Rooms.module.css': ['36px', '26px', '15px'],
   // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
   'shell/Rail.module.css': ['10px'],
-  'screens/chat/Chat.module.css': ['10px'],
+  // The heading of an open post, a notch above the largest text size.
+  'screens/chat/Chat.module.css': ['10px', '22px'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],

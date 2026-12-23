@@ -12,6 +12,7 @@ import {
 } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { holdMaker } from './people.ts';
 
 export const BOT_TOKEN_PREFIX = 'plb_';
 const TOKEN_RE = /^plb_[A-Za-z0-9_-]{43}$/;
@@ -141,6 +142,7 @@ export async function ensureBotChannel(
   return db.transaction().execute(async (trx) => {
     // One at a time per org: two bots reading a missing channel make one channel, not two.
     await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR UPDATE`.execute(trx);
+    if (createdBy) await holdMaker(trx, orgId, createdBy);
     const again = await botChannelOf(trx, orgId);
     if (again) return { id: again, created: false };
     const { rows: taken } = await sql<{ name: string }>`
@@ -200,6 +202,7 @@ export async function createBot(
   try {
     const id = await db.transaction().execute(async (trx) => {
       await lockOrg(trx, orgId);
+      await holdMaker(trx, orgId, createdBy);
       const { rows: n } = await sql<{ n: number }>`
         SELECT count(*)::int AS n FROM chat_bots WHERE org_id = ${orgId}::uuid`.execute(trx);
       if ((n[0]?.n ?? 0) >= CHAT_BOTS_PER_ORG) throw new BotLimitError();

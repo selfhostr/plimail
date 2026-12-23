@@ -13,6 +13,7 @@ import type {
 } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
+import { audiencesOf } from './people.ts';
 
 export const PRESENCE_TICK_MS = 60_000;
 
@@ -282,7 +283,7 @@ export class ChatPresenceTracker {
     if (ids.length === 0) return;
     const { rows } = await sql<SettingsRow>`
       SELECT m.user_id, m.org_id, s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
-      FROM chat_org_members m
+      FROM chat_org_people m
       JOIN users u ON u.id = m.user_id
       LEFT JOIN chat_presence_settings s ON s.user_id = m.user_id
       WHERE m.user_id = ANY(${ids}::uuid[])`.execute(this.db);
@@ -310,8 +311,8 @@ export class ChatPresenceTracker {
   }
 
   /**
-   * Tells the members of each user's organisation what the user shows, when it differs from what was told
-   * last. `orgs`: the organisation of users this process no longer holds (they just left).
+   * Tells whoever may know of each user in their organisation (chat/people.ts) what the user shows, when it differs
+   * from what was told last. `orgs`: the organisation of users this process no longer holds (they just left).
    */
   private async announce(userIds: readonly string[], orgs = new Map<string, string>()): Promise<void> {
     const byOrg = new Map<string, ChatPresence[]>();
@@ -330,12 +331,15 @@ export class ChatPresenceTracker {
       byOrg.set(orgId, [...(byOrg.get(orgId) ?? []), now]);
     }
     for (const [orgId, changes] of byOrg) {
-      const { rows } = await sql<{ user_id: string }>`
-        SELECT user_id FROM chat_org_members WHERE org_id = ${orgId}::uuid`.execute(this.db);
+      const audiences = await audiencesOf(
+        this.db,
+        orgId,
+        changes.map((p) => p.userId),
+      );
       for (const presence of changes) {
-        for (const r of rows) {
+        for (const userId of audiences.get(presence.userId.toLowerCase()) ?? []) {
           try {
-            this.deps.hub.send(r.user_id, { type: 'chat', kind: 'presence', presence });
+            this.deps.hub.send(userId, { type: 'chat', kind: 'presence', presence });
           } catch (err) {
             this.deps.log.warn({ err }, 'chat presence event not sent');
           }

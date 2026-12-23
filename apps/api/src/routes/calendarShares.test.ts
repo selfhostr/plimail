@@ -6,6 +6,7 @@ import { normalizeAddress, PROOF_VALID_MS } from '../accounts/addressVerificatio
 import * as shares from '../calendar/shares.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, ics, type Kit, XRW } from '../calendar/testKit.ts';
+import { adminCreateOrg, adminSetMember, openDirect } from '../chat/store.ts';
 import { loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
 
 let kit: Kit;
@@ -625,5 +626,70 @@ describe('public link sealing', () => {
     expect(again.url).not.toBe(made.url);
     expect((await kit.app.request(new URL(again.url).pathname)).status).toBe(200);
     expect(await json(await kit.call('PUT', path))).toEqual(again);
+  });
+});
+
+describe('shares made by an external person of an organisation', () => {
+  /** Ann is external in Bob's organisation; `meet` puts them in one conversation. */
+  async function external() {
+    const world = await setup();
+    const { db, pool } = kit.pg;
+    const bobId = (await pool.query("SELECT id FROM users WHERE username = 'bob'")).rows[0].id as string;
+    const org = await adminCreateOrg(db, 'Workshop');
+    await adminSetMember(db, org.id, bobId, 'admin');
+    const shares = `/api/calendar/calendars/${world.cal.calendarId}/shares`;
+    const list = async () => (await json(await kit.call('GET', shares))).shares;
+    const targets = async (q: string) =>
+      (await json(await kit.call('GET', `/api/calendar/share-targets?q=${encodeURIComponent(q)}`))).users;
+    const inbox = async () =>
+      (await json(await world.asBob('GET', '/api/calendar/shared-with-me'))).calendars;
+    return {
+      ...world,
+      list,
+      targets,
+      inbox,
+      shares,
+      become: (role: 'external' | 'member') => adminSetMember(db, org.id, kit.userId, role),
+      meet: () => openDirect(db, org.id, bobId, kit.userId),
+    };
+  }
+  const plain = ({ id: _, email: __, ...rest }: Record<string, unknown>) => rest;
+
+  it('answers for someone they do not know as for an unknown address', async () => {
+    const w = await external();
+    await w.become('external');
+    expect(await w.targets('bob@example.org')).toEqual(await w.targets('nobody@example.org'));
+    const bob = await json(await w.share('bob@example.org'));
+    const nobody = await json(await w.share('nobody@example.org'));
+    expect(plain(bob)).toEqual(plain(nobody));
+    expect(plain(bob)).toEqual({ kind: 'email', name: null, permission: 'read', status: 'pending' });
+    // Bob reads his list, which binds the shares waiting for him: not this one.
+    expect(await w.inbox()).toEqual([]);
+    expect((await w.list()).map(plain)).toEqual([plain(nobody), plain(nobody)]);
+    const same = await kit.call('PATCH', `${w.shares}/${bob.id}`, { permission: 'read' });
+    expect(plain(await json(same))).toEqual(plain(nobody));
+
+    // Once they share a conversation, Bob is someone they know, like for anyone.
+    await w.meet();
+    expect(await w.targets('bob@example.org')).toEqual([{ name: 'Bob B.', email: 'bob@example.org' }]);
+    expect(await w.inbox()).toHaveLength(1);
+    expect((await w.list())[0]).toMatchObject({ kind: 'user', name: 'Bob B.' });
+  });
+
+  it('hides who accepted a share made while they were a member', async () => {
+    const w = await external();
+    await w.become('member');
+    const { id } = await json(await w.share('bob@example.org'));
+    await w.asBob('POST', `/api/calendar/shared-with-me/${id}`, { accept: true });
+    expect((await w.list())[0]).toMatchObject({ kind: 'user', name: 'Bob B.', status: 'active' });
+    await w.become('external');
+    expect(plain((await w.list())[0])).toEqual({
+      kind: 'email',
+      name: null,
+      permission: 'read',
+      status: 'pending',
+    });
+    await w.meet();
+    expect((await w.list())[0]).toMatchObject({ kind: 'user', name: 'Bob B.', status: 'active' });
   });
 });

@@ -87,11 +87,14 @@ export function MessageMenu({
   text,
   onEdit,
   onDelete,
+  deleteLabel = tc.deleteMessage,
 }: {
   text: string;
   /** Given for one's own message only. */
   onEdit?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
+  /** The wording of the delete item (a reply of a post is not « le message »). */
+  deleteLabel?: string;
 }) {
   return (
     <MenuTrigger>
@@ -117,11 +120,11 @@ export function MessageMenu({
           {onDelete && (
             <MenuItem
               id="delete"
-              textValue={tc.deleteMessage}
+              textValue={deleteLabel}
               className={cx(s.menuItem, s.menuDanger)}
               onAction={onDelete}
             >
-              <span className={s.menuLabel}>{tc.deleteMessage}</span>
+              <span className={s.menuLabel}>{deleteLabel}</span>
             </MenuItem>
           )}
         </Menu>

@@ -21,6 +21,7 @@ import {
   shareForUser,
   sharesOf,
   sharing,
+  strangersTo,
   syncSharesFor,
   viewShares,
 } from '../calendar/shares.ts';
@@ -81,7 +82,10 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
   api.route(R['calendar.listShares'], async (c, { params }) => {
     const cal = UUID_RE.test(params.id) ? await ownedCalendar(db, c.get('userId'), params.id) : null;
     if (!cal) return notFound(c);
-    return c.json({ shares: await sharesOf(db, cal.id), publicLink: linkView(c, await linkOf(cal.id)) }, 200);
+    return c.json(
+      { shares: await sharesOf(db, c.get('userId'), cal.id), publicLink: linkView(c, await linkOf(cal.id)) },
+      200,
+    );
   });
 
   api.route(R['calendar.addShare'], async (c, { params, body }) => {
@@ -98,7 +102,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     }
     const row = await insertShare(db, userId, { calendarId: cal.id, email, permission: body.permission });
     if (!row) return c.json({ error: 'Already shared with this address', code: 'already_shared' }, 409);
-    const [view] = await viewShares(db, [row]);
+    const [view] = await viewShares(db, c.get('userId'), [row]);
     return c.json(view as NonNullable<typeof view>, 200);
   });
 
@@ -114,7 +118,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       .returning(['id', 'email', 'permission', 'status'])
       .executeTakeFirst();
     if (!row) return notFound(c);
-    const [view] = await viewShares(db, [row]);
+    const [view] = await viewShares(db, c.get('userId'), [row]);
     return c.json(view as NonNullable<typeof view>, 200);
   });
 
@@ -271,8 +275,8 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       // A verified address of this instance, by its whole address only: a fragment or a name would list the
       // instance's people to anyone signed in. An address only typed into an account, or an alias, is never offered.
       if (!FULL_ADDRESS.test(q)) return c.json({ users: [] }, 200);
-      const { rows } = await sql<{ email: string; name: string | null }>`
-        SELECT DISTINCT v.address AS email, u.display_name AS name
+      const { rows } = await sql<{ id: string; email: string; name: string | null }>`
+        SELECT DISTINCT u.id, v.address AS email, u.display_name AS name
         FROM email_accounts e
         JOIN users u ON u.id = e.user_id
         JOIN email_account_verifications v ON v.account_id = e.id AND v.user_id = e.user_id
@@ -280,12 +284,17 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
           AND v.verified_at IS NOT NULL AND v.account_email = e.email_address
           AND v.verified_at > now() - ${PROOF_VALID_MS / 1000}::int * interval '1 second'
           AND v.address = ${q}
-        ORDER BY 1
+        ORDER BY 2
         LIMIT ${MAX_TARGETS * 3}`.execute(db);
+      const strangers = await strangersTo(
+        db,
+        c.get('userId'),
+        rows.map((r) => r.id),
+      );
       const seen = new Set<string>();
       const users = [];
       for (const r of rows) {
-        if (seen.has(r.email)) continue;
+        if (strangers.has(r.id) || seen.has(r.email)) continue;
         seen.add(r.email);
         users.push({ name: r.name, email: r.email });
         if (users.length === MAX_TARGETS) break;

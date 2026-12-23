@@ -2,9 +2,11 @@
 // list of posts, a post with its Markdown and its replies, and the preview of a new post.
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { addWebhookPost, setConversationCreator, setHookMine, setMyChatRole } from '../../mocks/chat.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const SUPPORT = '00000000-0000-4000-8000-000000007101';
@@ -51,42 +53,69 @@ describe('posts channels', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     const rows = within(list)
       .getAllByRole('button')
-      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Supprimer'));
+      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Plus'));
     expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Premier', 'Second']);
-    expect(rows[0]?.textContent).toContain('1 réponse');
-    expect(rows[1]?.textContent).not.toContain('réponse');
+    expect(rows[0]?.getAttribute('aria-label')).toContain('1 réponse');
+    expect(rows[1]?.getAttribute('aria-label')).not.toContain('réponse');
   });
 
-  it('writes a post in Markdown with a preview, then replies to it', async () => {
-    const user = userEvent.setup();
-    const id = await makeChannel('wiki');
-    await renderApp(`/chat?c=${id}`);
-    await user.click(await screen.findByRole('button', { name: 'Nouveau post' }));
-    await user.click(screen.getByRole('button', { name: 'Publier' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Donnez un titre au post.');
-    await user.type(screen.getByLabelText('Titre'), 'Bienvenue');
-    await user.type(
-      screen.getByRole('textbox', { name: 'Texte (Markdown)' }),
-      'Un **gras** et <script>alert(1)</script> [x](javascript:alert(1))',
-    );
-    await user.click(screen.getByRole('button', { name: 'Aperçu' }));
-    const preview = screen.getByLabelText('Aperçu');
-    expect(preview.querySelector('strong')?.textContent).toBe('gras');
-    expect(preview.querySelector('script, a')).toBeNull();
-    expect(preview.textContent).toContain('<script>alert(1)</script>');
-    await user.click(screen.getByRole('button', { name: 'Publier' }));
-    expect(await screen.findByRole('heading', { name: 'Bienvenue' })).toBeTruthy();
-    await user.type(await screen.findByRole('textbox', { name: /Écrire à/ }), 'Merci !{Enter}');
-    const replies = await screen.findByRole('list', { name: '1 réponse' });
-    expect(within(replies).getByText('Merci !')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /Posts/ }));
-    expect((await screen.findByRole('list', { name: 'Posts' })).textContent).toContain('1 réponse');
+  describe('writing a post', () => {
+    const field = () => screen.findByRole('textbox', { name: 'Écrire un post dans wiki' });
+
+    it('is the field of a message: no title line until the user is in it, then one with « Publier »', async () => {
+      const id = await makeChannel('wiki');
+      await renderApp(`/chat?c=${id}`);
+      await field();
+      expect(screen.queryByRole('textbox', { name: 'Titre' })).toBeNull();
+      await userEvent.setup().click(await field());
+      expect(screen.getByRole('textbox', { name: 'Titre' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Publier' }).textContent).toBe('Publier');
+    });
+
+    it('asks for the title when publishing, keeps the text, publishes with Ctrl+Enter and opens the post', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('wiki');
+      await renderApp(`/chat?c=${id}`);
+      await user.click(await field());
+      expect(screen.getByRole('textbox', { name: 'Titre' })).toBeTruthy();
+      await user.type(await field(), 'Un **gras**{Enter}deux');
+      // Enter goes to a new line in a post.
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
+      await user.click(screen.getByRole('button', { name: 'Publier' }));
+      expect((await screen.findByRole('alert')).textContent).toBe('Donnez un titre au post.');
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
+      await user.type(screen.getByRole('textbox', { name: 'Titre' }), 'Bienvenue');
+      await user.keyboard('{Control>}{Enter}{/Control}');
+      expect(await screen.findByRole('heading', { level: 2, name: 'Bienvenue' })).toBeTruthy();
+      // The room's header carries the way back, and the post has its replies field.
+      await user.type(await screen.findByRole('textbox', { name: 'Écrire à wiki' }), 'Merci !{Enter}');
+      const replies = await screen.findByRole('list', { name: '1 réponse' });
+      expect(within(replies).getByText('Merci !')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Posts' }));
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      expect(list.textContent).toContain('1');
+      // Back on the list, the focus is on the row that was open.
+      await waitFor(() => expect(document.activeElement?.getAttribute('data-post')).toBeTruthy());
+    });
+
+    it('the text stays when the post cannot be published', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('wiki');
+      await renderApp(`/chat?c=${id}`);
+      await user.click(await field());
+      await user.type(screen.getByRole('textbox', { name: 'Titre' }), 'T');
+      await user.type(await field(), 'Mon texte');
+      server.use(http.post('/api/chat/conversations/:id/messages', () => HttpResponse.error()));
+      await user.click(screen.getByRole('button', { name: 'Publier' }));
+      expect((await screen.findByRole('alert')).textContent).toBe('Le post n’a pas pu être publié.');
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Mon texte');
+    });
   });
 
   it('a channel that is not a posts channel keeps the message list', async () => {
     await renderApp(`/chat?c=${GENERAL}`);
     await screen.findByRole('heading', { level: 1, name: 'général' });
-    expect(screen.queryByRole('button', { name: 'Nouveau post' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /Écrire un post/ })).toBeNull();
   });
 
   describe('deleting', () => {
@@ -104,7 +133,8 @@ describe('posts channels', () => {
       await send(id, { title: 'Keep', text: 'k' });
       await renderApp(`/chat?c=${id}`);
       await row(/^Disk/);
-      await user.click(screen.getByRole('button', { name: /Supprimer le post : Disk/ }));
+      await user.click(screen.getByRole('button', { name: /Plus : Disk/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le post' }));
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('Le post et sa réponse seront supprimés pour tout le monde');
       await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
@@ -128,7 +158,8 @@ describe('posts channels', () => {
       await send(id, { title: 'Mine', text: 'x' });
       await renderApp(`/chat?c=${id}`);
       await user.click(await row(/^Mine/));
-      await user.click(await screen.findByRole('button', { name: 'Supprimer le post' }));
+      await user.click(await screen.findByRole('button', { name: 'Plus' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le post' }));
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('Le post sera supprimé pour tout le monde');
       await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
@@ -144,7 +175,7 @@ describe('posts channels', () => {
       await renderApp(`/chat?c=${id}`);
       await user.click(await row(/^From CI/));
       await screen.findByRole('heading', { name: 'From CI' });
-      expect(screen.queryByRole('button', { name: 'Supprimer le post' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Plus' })).toBeNull();
     });
   });
 
@@ -199,8 +230,9 @@ describe('posts channels', () => {
     addWebhookPost(id, 'Deploy done', { mine: true });
     addWebhookPost(id, 'Not mine', { mine: false });
     await renderApp(`/chat?c=${id}`);
-    await user.click(await screen.findByRole('button', { name: /Supprimer le post : Deploy done/ }));
-    expect(screen.queryByRole('button', { name: /Supprimer le post : Not mine/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /Plus : Deploy done/ }));
+    expect(screen.queryByRole('button', { name: /Plus : Not mine/ })).toBeNull();
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le post' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('Les réponses des autres restent');
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
@@ -247,6 +279,30 @@ describe('posts channels', () => {
       await screen.findByRole('heading', { level: 2, name: 'Rapport' });
       expect(screen.getAllByText('Rapport')).toHaveLength(1);
       expect(screen.getByText('dev')).toBeTruthy();
+    });
+  });
+
+  describe('the mark before a name', () => {
+    it('shows a leading emoji as the mark and not in the title; no mark and no room without one', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('marques');
+      await send(id, { title: '🔴 Disque plein', text: 'a' });
+      await send(id, { title: '🎉 Version 2', text: 'b' });
+      await send(id, { title: 'Sans rien', text: 'c' });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      const rowOf = (re: RegExp) => within(list).getByRole('button', { name: re });
+      const disk = await within(list).findByRole('button', { name: /^🔴 Disque plein/ });
+      expect(disk.querySelector('[class*="_postTitle_"]')?.textContent).toBe('Disque plein');
+      expect(disk.querySelector('[class*="dot"]')).toBeTruthy();
+      const party = rowOf(/^🎉 Version 2/);
+      expect(party.querySelector('[class*="_postTitle_"]')?.textContent).toBe('Version 2');
+      expect(party.querySelector('[class*="postMark"]')?.textContent).toBe('🎉');
+      const plain = rowOf(/^Sans rien/);
+      expect(plain.querySelector('[class*="postMark"], [class*="dot"]')).toBeNull();
+      expect(plain.querySelector('[class*="postTitleLine"]')?.children).toHaveLength(1);
+      await user.click(party);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Version 2' })).toBeTruthy();
     });
   });
 });

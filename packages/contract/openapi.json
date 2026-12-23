@@ -19162,7 +19162,7 @@
                 "type": "object",
                 "properties": {
                   "role": {
-                    "$ref": "#/components/schemas/ChatRole"
+                    "$ref": "#/components/schemas/ChatAdminRole"
                   }
                 },
                 "required": [
@@ -20885,6 +20885,16 @@
               }
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -21800,6 +21810,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -44200,7 +44220,12 @@
             "$ref": "#/components/schemas/AvatarColor"
           },
           "role": {
-            "$ref": "#/components/schemas/ChatRole"
+            "$ref": "#/components/schemas/ChatAdminRole"
+          },
+          "bots": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -44233,6 +44258,14 @@
           "name",
           "createdAt",
           "memberCount"
+        ]
+      },
+      "ChatAdminRole": {
+        "type": "string",
+        "enum": [
+          "admin",
+          "member",
+          "external"
         ]
       },
       "ChatAttachment": {
@@ -44492,6 +44525,9 @@
                   "string",
                   "null"
                 ]
+              },
+              "external": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -44580,6 +44616,11 @@
       "ChatEditBody": {
         "type": "object",
         "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "text": {
             "type": "string"
           }
@@ -44608,6 +44649,9 @@
             "type": "boolean"
           },
           "rooms": {
+            "type": "boolean"
+          },
+          "createChannels": {
             "type": "boolean"
           }
         },
@@ -44835,6 +44879,9 @@
               "string",
               "null"
             ]
+          },
+          "external": {
+            "type": "boolean"
           }
         },
         "required": [

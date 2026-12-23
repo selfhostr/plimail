@@ -26,9 +26,12 @@ public struct CallCameraLayout: Equatable, Sendable {
         public var isLocal: Bool
         public var isMuted: Bool
         public var isSpeaking: Bool
+        /// Their sound is off (the peers must come from `RoomCallState.shownPeers`): crossed-out headphones, not a microphone.
+        public var isDeafened = false
         /// Width over height, kept between `portrait` and `landscape`.
         public var aspect: Double
         public var id: String { identity }
+        public var voiceMark: VoiceMark { VoiceMark(muted: isMuted, deafened: isDeafened) }
     }
 
     public var arrangement: Arrangement
@@ -49,7 +52,7 @@ public struct CallCameraLayout: Equatable, Sendable {
         let tiles = peers.filter(\.hasCamera).map {
             Tile(
                 identity: $0.identity, name: $0.name, isLocal: $0.isLocal, isMuted: $0.isMuted, isSpeaking: $0.isSpeaking,
-                aspect: clamp($0.cameraAspect))
+                isDeafened: $0.isDeafened, aspect: clamp($0.cameraAspect))
         }
         guard !tiles.isEmpty else { return CallCameraLayout(arrangement: .none, tiles: []) }
         if screenShown { return CallCameraLayout(arrangement: .strip, tiles: tiles) }

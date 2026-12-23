@@ -91,4 +91,12 @@ extension PlimailClient {
     public func chatRemoveRoomParticipant(roomId: String, identity: String) async throws {
         _ = try await manageCall("DELETE", ["chat", "rooms", roomId, "participants", identity], coded: true)
     }
+
+    /// Tells the others that the user turned their sound off (`true`) or on again, in the room they are in
+    /// (`chat.roomPresence`). Per session, in memory on the server: send it again after a reconnection. `ChatAPIError` 404
+    /// when the user is not in that room with this session or the server is older; 429 `rate_limited`.
+    public func chatRoomPresence(roomId: String, deafened: Bool) async throws {
+        struct Input: Encodable, Sendable { var deafened: Bool }
+        _ = try await manageCall("POST", ["chat", "rooms", roomId, "presence"], body: Input(deafened: deafened), coded: true)
+    }
 }

@@ -17,6 +17,9 @@ public struct CallPeer: Equatable, Sendable, Identifiable {
     public var hasCamera: Bool
     /// Width over height of the camera picture, when the media knows it; 16:9 otherwise.
     public var cameraAspect: Double
+    /// Their sound is off. The media does not know it: `RoomCallState.shownPeers` fills it in (the user's own from the
+    /// call, the others' from the room list).
+    public var isDeafened: Bool
 
     public var id: String { identity }
     public var isBot: Bool { identity.hasPrefix("bot:") }
@@ -24,8 +27,9 @@ public struct CallPeer: Equatable, Sendable, Identifiable {
     public init(
         identity: String, name: String, isLocal: Bool = false, isSpeaking: Bool = false, isMuted: Bool = false,
         isSharingScreen: Bool = false, hasCamera: Bool = false,
-        cameraAspect: Double = 16.0 / 9.0
+        cameraAspect: Double = 16.0 / 9.0, isDeafened: Bool = false
     ) {
+        self.isDeafened = isDeafened
         self.identity = identity
         self.name = name
         self.isLocal = isLocal
@@ -35,6 +39,33 @@ public struct CallPeer: Equatable, Sendable, Identifiable {
         self.hasCamera = hasCamera
         self.cameraAspect = cameraAspect
     }
+}
+
+/// What the screens show for someone's voice: crossed-out headphones for a deafened person (they are muted too, and the
+/// headphones stand instead of the microphone), a crossed-out microphone for a muted one, nothing otherwise.
+public enum VoiceMark: Equatable, Sendable {
+    case none, muted, deafened
+
+    public init(muted: Bool, deafened: Bool) {
+        self = deafened ? .deafened : (muted ? .muted : .none)
+    }
+
+    /// Said to the screen reader, nil for nothing.
+    public var spoken: String? {
+        switch self {
+        case .none: nil
+        case .muted: "Micro coupé"
+        case .deafened: "Son coupé"
+        }
+    }
+}
+
+extension CallPeer {
+    public var voiceMark: VoiceMark { VoiceMark(muted: isMuted, deafened: isDeafened) }
+}
+
+extension ChatRoomParticipant {
+    public var voiceMark: VoiceMark { VoiceMark(muted: muted, deafened: deafened) }
 }
 
 /// Which camera of the phone.
@@ -283,6 +314,22 @@ public struct RoomCallState: Equatable, Sendable {
 
     public func volume(of identity: String) -> Double { volumes[identity] ?? 1 }
 
+    /// The people as the screens draw them. Whether someone's sound is off is not in the media: the user's own comes from
+    /// the call at once (before the server has heard of it), the others' from the room as the list knows it. A deafened
+    /// person is muted too.
+    public func shownPeers(room: ChatRoom?) -> [CallPeer] {
+        let listed = room?.id == roomId ? room?.participants ?? [] : []
+        return peers.map { peer in
+            var shown = peer
+            let deaf = peer.isLocal ? deafened : listed.contains { $0.identity == peer.identity && $0.deafened }
+            if deaf {
+                shown.isDeafened = true
+                shown.isMuted = true
+            }
+            return shown
+        }
+    }
+
     /// The user first, then the others by name.
     static func ordered(_ peers: [CallPeer]) -> [CallPeer] {
         peers.sorted {
@@ -307,6 +354,7 @@ public final class RoomCallController {
     private let askMicrophone: @MainActor () async -> Bool
     private let readRooms: (@Sendable () async throws -> [ChatRoom])?
     private let askCamera: @MainActor () async -> Bool
+    private let announceDeafened: (@Sendable (String, Bool) async throws -> Void)?
     private var removalTask: Task<Void, Never>?
     /// Seconds to wait before asking again why a removal happened (as the web does).
     static let explainAgain: [Double] = [0.7, 1.5, 3]
@@ -339,6 +387,16 @@ public final class RoomCallController {
     /// After a full reconnection the media publishes the camera again on its own, a moment later: the picture is not
     /// taken for lost before this time.
     private var cameraGraceUntil = Date.distantPast
+    /// Times a refused (404) announcement is tried, one second apart: the server hears of a new connection a moment after
+    /// the person has it (as the web does). Any other failure is not tried again.
+    static let announceTries = 4
+    /// What the server must be told about the sound (nil: nothing). One worker sends it, one request at a time, so that
+    /// two answers never cross: the last wish is the last one sent.
+    private var deafenWish: Bool?
+    private var deafenWorker: Task<Void, Never>?
+    /// An announcement failed for another reason than a 404: the server may hold an older state, so the next
+    /// reconnection tells it again whatever the state is.
+    private var deafenUnsure = false
     /// The time, for the tests.
     public var now: @MainActor () -> Date = { Date() }
 
@@ -346,13 +404,16 @@ public final class RoomCallController {
     ///   - join: `chat.joinRoom` for a room id.
     ///   - askMicrophone: whether the user lets the app use the microphone (asks the first time).
     ///   - readRooms: `chat.rooms`, to tell why a removal happened.
+    ///   - announceDeafened: `chat.roomPresence` for a room id and whether the sound is off.
     public init(
         volumes: [String: Double] = [:], noiseReduction: Bool = true, makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
         askMicrophone: @escaping @MainActor () async -> Bool,
         readRooms: (@Sendable () async throws -> [ChatRoom])? = nil,
-        askCamera: @escaping @MainActor () async -> Bool = { true }
+        askCamera: @escaping @MainActor () async -> Bool = { true },
+        announceDeafened: (@Sendable (String, Bool) async throws -> Void)? = nil
     ) {
+        self.announceDeafened = announceDeafened
         self.askCamera = askCamera
         self.readRooms = readRooms
         self.makeMedia = makeMedia
@@ -378,6 +439,7 @@ public final class RoomCallController {
         next.roomName = roomName
         micBeforeDeafen = false
         micBeforeInterruption = false
+        dropDeafenAnnouncement()
         micOperations = 0
         micPending = nil
         cameraRequest += 1
@@ -469,6 +531,7 @@ public final class RoomCallController {
     public func dismissNotice() { state.notice = nil }
 
     private func stopMedia() async {
+        dropDeafenAnnouncement()
         // A camera that is being started finds another number and closes itself; the disconnection ends the capture too.
         cameraRequest += 1
         cameraBeforeBackground = false
@@ -608,6 +671,7 @@ public final class RoomCallController {
         let deafen = !state.deafened
         state.deafened = deafen
         media.setDeafened(deafen)
+        announce(deafen)
         if deafen {
             micBeforeDeafen = state.micEnabled || micBeforeInterruption
             micBeforeInterruption = false
@@ -639,6 +703,58 @@ public final class RoomCallController {
         if let old = state.watching { media?.setWatching(identity: old, false) }
         state.watching = identity
         if let identity { media?.setWatching(identity: identity, true) }
+    }
+
+    // MARK: Telling the others about the sound
+
+    /// Nothing more is sent: the person left, the call ended, or another one starts.
+    private func dropDeafenAnnouncement() {
+        deafenWish = nil
+        deafenWorker?.cancel()
+        deafenWorker = nil
+        deafenUnsure = false
+    }
+
+    /// Tells the server that the sound is off or on again. Never waits: the button has already acted. A wish made while one
+    /// is being sent replaces it, and is sent when that request is answered.
+    private func announce(_ deafened: Bool) {
+        guard announceDeafened != nil, state.roomId != nil else { return }
+        deafenWish = deafened
+        guard deafenWorker == nil else { return }
+        let mine = attempt
+        deafenWorker = Task { [weak self] in await self?.sendDeafenWishes(attempt: mine) }
+    }
+
+    private func sendDeafenWishes(attempt mine: Int) async {
+        var refused = 0
+        while mine == attempt, let wish = deafenWish, let roomId = state.roomId, let send = announceDeafened {
+            do {
+                try await send(roomId, wish)
+                guard mine == attempt else { return }
+                refused = 0
+                deafenUnsure = false
+                // A newer wish made meanwhile is still there: the loop sends it.
+                if deafenWish == wish { deafenWish = nil }
+            } catch {
+                guard mine == attempt else { return }
+                let newer = deafenWish != wish
+                if (error as? ChatAPIError)?.status == 404 {
+                    // Not in that room yet for the server, or an older server: tried again a few times, then ignored.
+                    refused = newer ? 0 : refused + 1
+                    if refused >= Self.announceTries {
+                        deafenWish = nil
+                    } else if !newer {
+                        await pause(1)
+                    }
+                } else {
+                    // The server may keep an older state: the next reconnection says it again. A newer wish still goes.
+                    deafenUnsure = true
+                    refused = 0
+                    if !newer { deafenWish = nil }
+                }
+            }
+        }
+        if mine == attempt { deafenWorker = nil }
     }
 
     // MARK: The camera
@@ -885,6 +1001,8 @@ public final class RoomCallController {
             if state.phase == .connected { state.phase = .reconnecting }
         case .reconnected:
             if state.phase == .reconnecting { state.phase = .connected }
+            // A new connection is a new participant for the server: it hears of the sound again.
+            if state.deafened || deafenUnsure { announce(state.deafened) }
             cameraGraceUntil = now().addingTimeInterval(Self.reconnectGrace)
         case .disconnected(let cause):
             let reason: CallEndReason
@@ -897,6 +1015,7 @@ public final class RoomCallController {
             }
             attempt += 1
             let mine = attempt
+            dropDeafenAnnouncement()
             let old = media
             media = nil
             eventsTask?.cancel()

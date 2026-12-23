@@ -40,13 +40,18 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
     public var camera: Bool
     /// What a bot shows on its tile (v2.5); nil: nothing, or an older server.
     public var status: ChatBotStatus?
+    /// Their sound is off (chat.roomPresence); a deafened person is muted too. Absent from the server means false, so an
+    /// older server changes nothing.
+    public var deafened: Bool
 
     public var id: String { identity }
 
     public init(
         identity: String, kind: Kind = .member, userId: String? = nil, name: String, joinedAt: String = "",
-        muted: Bool = false, sharingScreen: Bool = false, camera: Bool = false, status: ChatBotStatus? = nil
+        muted: Bool = false, sharingScreen: Bool = false, camera: Bool = false, status: ChatBotStatus? = nil,
+        deafened: Bool = false
     ) {
+        self.deafened = deafened
         self.camera = camera
         self.status = status
         self.identity = identity
@@ -58,7 +63,7 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         self.sharingScreen = sharingScreen
     }
 
-    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen, camera, status }
+    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen, camera, status, deafened }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -72,6 +77,7 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         camera = (try? c.decodeIfPresent(Bool.self, forKey: .camera)) ?? false
         // A status this app cannot read is no status: the tile stays right.
         status = (try? c.decodeIfPresent(ChatBotStatus.self, forKey: .status)) ?? nil
+        deafened = (try? c.decodeIfPresent(Bool.self, forKey: .deafened)) ?? false
     }
 }
 

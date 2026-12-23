@@ -33,6 +33,7 @@ class Denoise extends AudioWorkletProcessor {
         const gate = new VoiceGate();
         const check = new VoiceCheck();
         const isVoice = () => check.isVoice();
+        let open = false;
         this.stop = () => {
           if (!this.stopped) state.destroy();
           this.stopped = true;
@@ -43,7 +44,13 @@ class Denoise extends AudioWorkletProcessor {
           const voice = state.processFrame(frame);
           for (let i = 0; i < frame.length; i++) frame[i] = (frame[i] as number) / SCALE;
           check.cleaned(frame);
-          return gate.push(frame, voice, isVoice);
+          const out = gate.push(frame, voice, isVoice);
+          // The page shows who speaks: told when it changes, never per frame.
+          if (gate.open !== open) {
+            open = gate.open;
+            this.port.postMessage(open ? 'open' : 'closed');
+          }
+          return out;
         });
         this.port.postMessage('ready');
       },

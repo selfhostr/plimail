@@ -182,6 +182,10 @@ as it is (it takes 8 to 25 dB off a breath), it has a pitch, or it is mostly ove
 judged again once the gate is open, so no sound inside a word is cut. What still goes through: breath right after a word
 (the gate stays open 0.3 s) or under a voice, taken down but not away, and a sigh or a cough with a voice in it.
 
+The ring of who speaks comes from the sound: for oneself the gate (lit means "the others hear me"), for the others the
+level of what this browser plays, before the volume chosen for them. Where the browser cannot measure it, LiveKit's own
+list of speakers is used, which is later.
+
 - It adds about 60 ms of delay and 5 to 10 % of one CPU core, and a file of about 3 MB, fetched once when a room is
   joined.
 - It needs `'wasm-unsafe-eval'` in the `script-src` of the page, which Plimail sends when LiveKit is configured: a

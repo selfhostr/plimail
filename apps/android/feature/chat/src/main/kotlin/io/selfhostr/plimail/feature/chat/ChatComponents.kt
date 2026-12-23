@@ -89,7 +89,8 @@ internal fun ChatAvatar(
             }
             if (photoPath != null) ChatImage(photoPath, Modifier.matchParentSize(), maxPx = 256)
         }
-        if (status != null) {
+        // Offline has no mark at all (not an empty ring); a screen reader still hears it through the state description.
+        if (status != null && status.showsDot) {
             val dot = (size * 0.3f).coerceAtLeast(10f)
             Box(
                 Modifier.align(Alignment.BottomEnd).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
@@ -109,6 +110,9 @@ internal fun ChatStatus.color(colors: io.selfhostr.plimail.core.designsystem.Pli
     ChatStatus.Dnd -> StatusDnd
     ChatStatus.Offline -> colors.ink3
 }
+
+/** Online, away and do-not-disturb keep their dot; someone who is offline has none, as on the web. */
+internal val ChatStatus.showsDot: Boolean get() = this != ChatStatus.Offline
 
 internal val StatusOnline = Color(0xFF3FB950)
 internal val StatusAway = Color(0xFFD29922)

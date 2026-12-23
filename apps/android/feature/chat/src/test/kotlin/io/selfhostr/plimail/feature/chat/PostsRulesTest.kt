@@ -164,3 +164,11 @@ class PostsRulesTest {
         assertNull(prompt(mine.copy(deleted = true)))
     }
 }
+
+class PresenceDotTest {
+    @org.junit.jupiter.api.Test
+    fun `an offline person has no dot, the others keep theirs`() {
+        org.junit.jupiter.api.Assertions.assertFalse(ChatStatus.Offline.showsDot)
+        listOf(ChatStatus.Online, ChatStatus.Away, ChatStatus.Dnd).forEach { org.junit.jupiter.api.Assertions.assertTrue(it.showsDot) }
+    }
+}

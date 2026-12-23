@@ -1685,6 +1685,25 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/mail-sender-verified.md: the name of an account's receiving server is what most of its last INBOX mails
+    // show (one vote per mail), and the rule number of the judging an account's verdicts were made with. Two new
+    // tables of this backend, nothing changed in an old one.
+    name: '0103_sender_server_votes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS sender_server_votes (
+        account_id UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        uid BIGINT NOT NULL,
+        host TEXT NOT NULL,
+        received_at TIMESTAMPTZ NOT NULL,
+        PRIMARY KEY (account_id, uid)
+      )`,
+      `CREATE TABLE IF NOT EXISTS sender_account_state (
+        account_id UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        rule INTEGER NOT NULL
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

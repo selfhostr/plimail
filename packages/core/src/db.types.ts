@@ -659,6 +659,18 @@ export interface Users {
   username: string;
 }
 
+export interface SenderServerVotes {
+  account_id: string;
+  host: string;
+  received_at: Timestamp;
+  uid: string;
+}
+
+export interface SenderAccountState {
+  account_id: string;
+  rule: number;
+}
+
 export interface SentSeals {
   created_at: Generated<Timestamp>;
   digest: string;
@@ -713,6 +725,8 @@ export interface DB {
   secure_messages: SecureMessages;
   signature_images: SignatureImages;
   signatures: Signatures;
+  sender_account_state: SenderAccountState;
+  sender_server_votes: SenderServerVotes;
   sent_seal_claims: SentSealClaims;
   sent_seals: SentSeals;
   snoozed_messages: SnoozedMessages;

@@ -8,6 +8,7 @@ import { sql } from 'kysely';
 import { isProviderRefusal } from '../body/prefetch.ts';
 import { rowFromHeaders } from '../sync/exec/rows.ts';
 import { senderStats } from '../sync/exec/senderStats.ts';
+import { ensureRule, isInbox, learnedServer, recordVotes, VOTE_WINDOW } from '../sync/exec/senderServer.ts';
 import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import {
   SNIPPET_BATCH_SIZE,
@@ -37,6 +38,68 @@ export async function hasSenderBacklog(db: Database, accountId: string): Promise
   return row !== undefined;
 }
 
+const LEARN_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const lastLearn = new Map<string, number>();
+
+/**
+ * The account's server name from the headers of its newest INBOX mails, when the sync has not seen enough of them to
+ * vote. False when no name is known, so nothing is judged: the mails stay as they are, to be looked at again later.
+ */
+async function learnServer(deps: SnippetDeps, accountId: string, at: number): Promise<boolean> {
+  const known = async () =>
+    !!(
+      await deps.db
+        .selectFrom('email_accounts')
+        .select('trusted_authserv_id')
+        .where('id', '=', accountId)
+        .executeTakeFirst()
+    )?.trusted_authserv_id;
+  await deps.db.transaction().execute((tx) => ensureRule(tx, accountId));
+  if (await known()) return true;
+  if (at - (lastLearn.get(accountId) ?? 0) < LEARN_COOLDOWN_MS) return false;
+  lastLearn.set(accountId, at);
+  const inbox = await deps.db
+    .selectFrom('messages')
+    .select(['folder', 'uid'])
+    .where('account_id', '=', accountId)
+    .where(sql<boolean>`upper(folder) = 'INBOX'`)
+    .where((eb) => eb.or([eb('is_deleted', 'is', null), eb('is_deleted', '=', false)]))
+    .orderBy('date', 'desc')
+    .limit(VOTE_WINDOW)
+    .execute();
+  const folder = inbox[0]?.folder;
+  if (!folder || !isInbox(folder)) return false;
+  const found = await deps
+    .withClient(accountId, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        return await client.fetchAll(
+          inbox.map((m) => m.uid).join(','),
+          { uid: true, flags: true, envelope: true, internalDate: true, headers: true },
+          { uid: true },
+        );
+      } finally {
+        lock.release();
+      }
+    })
+    .catch((err) => {
+      deps.log.warn({ accountId, err }, 'sender check: server name not learnt');
+      return [];
+    });
+  const rows = found.flatMap((m) => {
+    try {
+      return [rowFromHeaders(m, false)];
+    } catch {
+      return [];
+    }
+  });
+  await deps.db.transaction().execute(async (tx) => {
+    await recordVotes(tx, accountId, folder, rows);
+    await learnedServer(tx, accountId);
+  });
+  return known();
+}
+
 async function batch(deps: SnippetDeps, accountId: string, folder: string, uids: number[]): Promise<number> {
   const found = await deps.withClient(accountId, async (client) => {
     const lock = await client.getMailboxLock(folder);
@@ -59,6 +122,13 @@ async function batch(deps: SnippetDeps, accountId: string, folder: string, uids:
   });
   return deps.db.transaction().execute(async (tx) => {
     const verdicts = await judgeRows(tx, accountId, folder, rows);
+    // A server not known (any more) says nothing about any mail: nothing is written, false least of all.
+    const known = await tx
+      .selectFrom('email_accounts')
+      .select('trusted_authserv_id')
+      .where('id', '=', accountId)
+      .executeTakeFirst();
+    if (!known?.trusted_authserv_id) return -1;
     let written = 0;
     // The mails the server no longer has, or whose headers it would not give, get false: nothing more can be said.
     const byUid = new Map(rows.map((r, i) => [r.uid, verdicts[i] ?? false]));
@@ -108,6 +178,7 @@ async function run(
   const delay = Math.max(opts.batchDelayMs ?? 0, SNIPPET_MIN_BATCH_DELAY_MS);
   const result: SnippetRunResult = { indexed: 0, attempted: 0, batches: 0, stopped: 'done' };
 
+  if (!(await learnServer(deps, accountId, now()))) return result;
   const folders = await deps.db
     .selectFrom('messages')
     .select('folder')
@@ -140,7 +211,9 @@ async function run(
         if (opts.signal?.aborted) return { ...result, stopped: 'aborted' };
       }
       try {
-        result.indexed += await batch(deps, accountId, folder, uids);
+        const written = await batch(deps, accountId, folder, uids);
+        if (written < 0) return { ...result, stopped: 'done' };
+        result.indexed += written;
         result.attempted += uids.length;
         result.batches++;
         errors = 0;

@@ -898,6 +898,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   chat_link_previews: CHAT_V1,
   sent_seals:
     'fingerprints of the mails sent in the last 30 days: they serve the mail cache, which is not carried',
+  sender_server_votes: 'the name of the receiving server is learnt again from the mail the account syncs',
+  sender_account_state: 'the rule number of the sender checks: they start again with the mail cache',
   sent_seal_claims: 'what a seal gave to a receiving account: as above',
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,

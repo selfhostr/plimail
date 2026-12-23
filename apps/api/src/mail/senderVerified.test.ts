@@ -1,6 +1,6 @@
 // `messages.sender_verified` written by the sync (specs/api/mail-sender-verified.md): the header of the server that
 // received the mail, a seal of this instance, and what a sender can add to a mail of his own.
-import { type MessageRow, upsertMessages } from '@plimail/imap';
+import { type MessageRow, SENDER_RULE, upsertMessages } from '@plimail/imap';
 import { evidenceOf, parseHeadersOnly } from '@plimail/mime';
 import { buildMessage, renderRaw, validateSendInput } from '@plimail/smtp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -153,7 +153,17 @@ describe('sender_verified at sync', () => {
     await q('DELETE FROM sent_seal_claims');
     await q('DELETE FROM sent_seals');
     await q('DELETE FROM folders');
+    await q('DELETE FROM sender_server_votes');
+    await q('DELETE FROM sender_account_state');
     await q('UPDATE email_accounts SET trusted_authserv_id = NULL, folder_mappings = $1', ['{}']);
+    // Both accounts have received enough mail from SERVER for it to be their server (see senderLearn.test.ts for the learning).
+    await q('INSERT INTO sender_account_state (account_id, rule) SELECT id, $1 FROM email_accounts', [SENDER_RULE]);
+    for (const account of [accountId, other])
+      for (let i = 0; i < 5; i++)
+        await q(
+          `INSERT INTO sender_server_votes (account_id, uid, host, received_at) VALUES ($1, $2, $3, now() - make_interval(days => 40))`,
+          [account, 90_000 + i, SERVER],
+        );
   });
   afterAll(async () => {
     await t.close();

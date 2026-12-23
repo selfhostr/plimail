@@ -37,3 +37,4 @@ export type {
   SyncCategories,
   SyncDeps,
 } from './types.ts';
+export { majorityHost, SENDER_RULE } from './senderServer.ts';

@@ -6,6 +6,7 @@
 import type { Database } from '@plimail/core';
 import { addressHash, judgeSender, type SenderReason, sealMessageId } from '@plimail/mime';
 import { sql } from 'kysely';
+import { ensureRule, learnedServer, recordVotes } from './senderServer.ts';
 import { loadFolderRoles } from './folderList.ts';
 import type { MessageRow } from './rows.ts';
 import { senderStats } from './senderStats.ts';
@@ -21,6 +22,17 @@ export async function judgeRows(
   const todo = rows.flatMap((r, i) => (r.senderEvidence ? [i] : []));
   if (todo.length === 0) return out;
 
+  // The name of the receiving server is the one most of the account's last INBOX mails show in their topmost Received
+  // line (senderServer.ts): never the Authentication-Results header, never a single mail.
+  await ensureRule(tx, accountId);
+  await recordVotes(
+    tx,
+    accountId,
+    folder,
+    todo.flatMap((i) => (rows[i] ? [rows[i] as MessageRow] : [])),
+  );
+  const trusted = await learnedServer(tx, accountId);
+
   const decided = await tx
     .selectFrom('messages')
     .select('uid')
@@ -35,24 +47,11 @@ export async function judgeRows(
 
   const account = await tx
     .selectFrom('email_accounts')
-    .select(['email_address', 'trusted_authserv_id'])
+    .select('email_address')
     .where('id', '=', accountId)
     .executeTakeFirst();
   if (!account) return out;
 
-  // The name of the receiving server comes from the topmost Received line, which that server wrote itself, and only
-  // from there: the Authentication-Results header cannot name the server it is judged against.
-  let trusted = account.trusted_authserv_id;
-  if (!trusted) {
-    trusted = pending.map((i) => rows[i]?.senderEvidence?.stamp.receivedBy ?? null).find((h) => h) ?? null;
-    if (trusted)
-      await tx
-        .updateTable('email_accounts')
-        .set({ trusted_authserv_id: trusted })
-        .where('id', '=', accountId)
-        .where('trusted_authserv_id', 'is', null)
-        .execute();
-  }
   const roles = await loadFolderRoles(tx, accountId);
   const junk = roles.spam !== null && roles.spam === folder;
 

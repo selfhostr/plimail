@@ -97,7 +97,7 @@ async function sealed(
     .where('digest', '=', digest)
     .where('created_at', '>', sql<Date>`now() - interval '30 days'`)
     .executeTakeFirst();
-  if (!seal || !seal.recipients.includes(addressHash(accountAddress))) return false;
+  if (!seal?.recipients.includes(addressHash(accountAddress))) return false;
   const claimed = await tx
     .insertInto('sent_seal_claims')
     .values({ message_id: bare, digest, account_id: accountId, verified: true })

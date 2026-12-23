@@ -11,7 +11,8 @@ const emails = (value: unknown): string[] => {
 
 export function sealOf(built: BuiltMessage): { messageId: string; digest: string; recipients: string[] } {
   const { mail } = built;
-  const from = typeof mail.from === 'string' ? (emails(mail.from)[0] ?? '') : (mail.from?.address ?? '');
+  const f = mail.from;
+  const from = typeof f === 'string' ? (emails(f)[0] ?? '') : Array.isArray(f) ? '' : (f?.address ?? '');
   const digest = sealDigest({
     messageId: built.messageId,
     from,

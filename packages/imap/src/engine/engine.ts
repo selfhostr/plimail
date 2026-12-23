@@ -106,6 +106,7 @@ import {
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
 import { IncompleteSyncs } from './incompleteSyncs.ts';
+import { backfillSenders, hasSenderBacklog } from '../readmodel/senderBackfill.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
@@ -346,6 +347,8 @@ export class ImapMailEngine implements MailEngine {
   private readonly freshness: StatusFreshnessWatch;
   private readonly actionLog: ActionLogger;
   private readonly snippets: SnippetScheduler;
+  /** The same scheduler, pacing and back-off, for `messages.sender_verified` of the mail already there. */
+  private readonly senderChecks: SnippetScheduler;
   /** Account error writes and their events, in order per account. */
   private readonly errorOrder = new KeyedMutex();
   /** Per-account categorization switch and social domains, for the sync's classifier. */
@@ -451,6 +454,15 @@ export class ImapMailEngine implements MailEngine {
       },
       ...deps.snippets,
     });
+    this.senderChecks = new SnippetScheduler({
+      db: this.db,
+      log: this.log,
+      withClient: this.withClient,
+      lastUserActivity: () => this.bodies.lastUserActivity(),
+      hostOf: (id) => (!this.pollOnly(id) ? (this.hosts.get(id) ?? null) : null),
+      index: backfillSenders,
+      backlog: hasSenderBacklog,
+    });
     const statusStore = this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log));
     this.scheduler = new StatusScheduler({
       store: statusStore,
@@ -551,6 +563,7 @@ export class ImapMailEngine implements MailEngine {
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
+    this.senderChecks.start(accountId);
     this.startBodyIndex(accountId);
     this.kickBodyBackfill(accountId);
   }
@@ -572,7 +585,11 @@ export class ImapMailEngine implements MailEngine {
     this.staleness.forget(accountId);
     this.freshness.forget(accountId);
     this.scheduler.forget(accountId);
-    return Promise.all([this.snippets.stop(accountId), this.bodyIndexer?.stop(accountId)]).then(() => {});
+    return Promise.all([
+      this.snippets.stop(accountId),
+      this.senderChecks.stop(accountId),
+      this.bodyIndexer?.stop(accountId),
+    ]).then(() => {});
   }
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
@@ -586,6 +603,7 @@ export class ImapMailEngine implements MailEngine {
     await this.freshness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
+    await this.senderChecks.stopAll();
     await this.bodyIndexer?.stopAll();
     // A sync under way (an IDLE tick for new mail) still writes its rows, previews, inbox rules and contacts:
     // closing its connection and then the pool under it loses that work until the next sync, and the rules
@@ -1716,7 +1734,10 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private kickSnippets(accountId: string): void {
-    if (this.started.has(accountId)) void this.snippets.kick(accountId);
+    if (this.started.has(accountId)) {
+      void this.snippets.kick(accountId);
+      void this.senderChecks.kick(accountId);
+    }
   }
 
   private prefetch(accountId: string): void {

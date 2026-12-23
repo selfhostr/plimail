@@ -35,6 +35,7 @@ export {
   type SnippetRunOptions,
   type SnippetRunResult,
 } from './snippets.ts';
+export { backfillSenders, hasSenderBacklog, SENDER_BACKFILL_DAYS } from './senderBackfill.ts';
 export {
   accountLookups,
   applyThreadMerges,

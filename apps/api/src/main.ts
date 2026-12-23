@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus, netMeter } from '@plimail/core';
-import { createMailEngine } from '@plimail/imap';
+import { createMailEngine, senderStats } from '@plimail/imap';
 import { guardedTransport, JmapMailEngine } from '@plimail/jmap';
 import {
   changesMailState,
@@ -599,6 +599,14 @@ const housekeeping = [
   setInterval(
     () => feedWatch.sample(db, log).catch((err) => log.error({ err }, 'sync feed horizon not sampled')),
     60 * 1000,
+  ),
+  // specs/api/mail-sender-verified.md: once a day, per account (an id, no address, no subject), how many senders were
+  // verified, not verified or left unknown, and why. Counted since the last line.
+  setInterval(
+    () => {
+      for (const { accountId, counts } of senderStats.take()) log.info({ accountId, ...counts }, 'sender check, last day');
+    },
+    24 * 60 * 60 * 1000,
   ),
   setInterval(
     () => pruneDeviceTokens(db).catch((err) => log.error({ err }, 'device tokens not pruned')),

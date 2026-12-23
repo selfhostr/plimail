@@ -1,11 +1,12 @@
 import { IconSearch, NavItem } from '@plimail/ui';
-import { type ReactNode, useId, useMemo } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
 import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
 import { avatarStyle } from '../avatarStyle.ts';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
+import { k } from './kit/strings.ts';
 import s from './SettingsPage.module.css';
 import { Icon, type PartId, type SectionId, sectionIcon, sectionIds, sectionName } from './sections.tsx';
 
@@ -27,11 +28,18 @@ export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
   });
 }
 
+const adminGroups: readonly { id: keyof typeof k.adminGroups; pages: readonly AdminSectionId[] }[] = [
+  { id: 'people', pages: ['users', 'signup', 'chat'] },
+  { id: 'services', pages: ['services', 'email', 'bots'] },
+  { id: 'maintenance', pages: ['health', 'backup', 'audit'] },
+];
+
 /** The pages of the administration the search leaves: all of them when it names the group itself. */
 export function filterAdmin(query: string): AdminSectionId[] {
   const q = fold(query.trim());
   if (!q || fold(t.admin.title).includes(q)) return [...adminSectionIds];
-  return adminSectionIds.filter((id) => fold(t.admin.pages[id]).includes(q));
+  const names = (id: AdminSectionId) => t.admin.pages[id] + (id === 'services' ? ` ${k.servicesWords}` : '');
+  return adminSectionIds.filter((id) => fold(names(id)).includes(q));
 }
 
 const adminIcons: Record<AdminSectionId, ReactNode> = {
@@ -39,9 +47,8 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
     <Icon d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 4 5" />
   ),
   signup: <Icon d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M5 8v6M2 11h6" />,
-  backup: <Icon d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
-  ai: (
-    <Icon d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+  services: (
+    <Icon d="M15 14a5 5 0 1 0-4.6-3L3 18.4V21h3.5v-2.5H9V16h2.4l1.7-2.4a5 5 0 0 0 1.9.4zM16.5 8v.01" />
   ),
   chat: (
     <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
@@ -51,6 +58,7 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
   ),
   email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
   health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,
+  backup: <Icon d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
   audit: <Icon d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" />,
 };
 
@@ -74,12 +82,20 @@ export function SettingsNav({
   const accounts = useAccounts().data;
   const isAdmin = me?.isAdmin === true;
   const adminHeading = useId();
+  const nav = useRef<HTMLElement>(null);
   const shown = useMemo(() => filterNav(query), [query]);
   const chatRole = useChatMe().data?.role;
   const adminShown = useMemo(
     () => filterAdmin(query).filter((page) => mayOpen(page, isAdmin, chatRole)),
     [query, isAdmin, chatRole],
   );
+  // The page in force stays in sight, in a low window as in the strip of a phone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another page moves it, and so does the group of the administration when it comes
+  useEffect(() => {
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [section, admin, adminShown.length]);
   const name = me ? (me.displayName ?? me.username) : '';
   return (
     <div className={s.navCol}>
@@ -95,7 +111,7 @@ export function SettingsNav({
           spellCheck={false}
         />
       </label>
-      <nav aria-label={t.settingsPage.nav} className={s.nav}>
+      <nav ref={nav} aria-label={t.settingsPage.nav} className={s.nav}>
         {shown.map(({ id, parts }) => (
           <div key={id} className={s.navGroup}>
             <NavItem
@@ -119,16 +135,28 @@ export function SettingsNav({
             <p id={adminHeading} className={s.navHeading}>
               {t.admin.title}
             </p>
-            {adminShown.map((id) => (
-              <NavItem
-                key={id}
-                href={`/settings/admin/${id}`}
-                icon={adminIcons[id]}
-                isActive={admin === id && !query}
-              >
-                {t.admin.pages[id]}
-              </NavItem>
-            ))}
+            {adminGroups.map(({ id: group, pages }) => {
+              const found = pages.filter((id) => adminShown.includes(id));
+              if (found.length === 0) return null;
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: as above
+                <div key={group} role="group" aria-label={k.adminGroups[group]} className={s.navGroup}>
+                  <p aria-hidden="true" className={s.navSub}>
+                    {k.adminGroups[group]}
+                  </p>
+                  {found.map((id) => (
+                    <NavItem
+                      key={id}
+                      href={`/settings/admin/${id}`}
+                      icon={adminIcons[id]}
+                      isActive={admin === id && !query}
+                    >
+                      {t.admin.pages[id]}
+                    </NavItem>
+                  ))}
+                </div>
+              );
+            })}
           </div>
         )}
         {shown.length === 0 && adminShown.length === 0 && (

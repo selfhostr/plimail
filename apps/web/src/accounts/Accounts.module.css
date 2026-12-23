@@ -101,7 +101,7 @@
   flex-direction: column;
   gap: 0;
   /* 12 px between two accounts, the column's own 2 px gap included. */
-  margin-bottom: 10px;
+  margin-bottom: calc(var(--space-6) - var(--space-1));
 }
 
 .dragging {

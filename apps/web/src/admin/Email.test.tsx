@@ -15,7 +15,7 @@ async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/admin/email');
   await screen.findByRole('heading', { level: 1, name: 'E-mail système' });
-  await screen.findByRole('form', { name: 'Serveur SMTP' });
+  await screen.findByRole('form', { name: 'Compte d’envoi' });
   return user;
 }
 
@@ -33,7 +33,7 @@ describe('admin: system email', () => {
   it('says nothing is configured and offers no test until it is', async () => {
     await open();
     expect(screen.getByText(/Aucun mail système configuré/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Tester la connexion' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Tester' })).toBeNull();
   });
 
   it('asks for the server and the user before saving', async () => {
@@ -63,14 +63,14 @@ describe('admin: system email', () => {
       user: 'plimail@example.org',
       pass: 's3cret-pass',
     });
-    expect(await screen.findByRole('button', { name: 'Tester la connexion' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Tester' })).toBeTruthy();
   });
 
   it('keeps the stored password when the field is left empty', async () => {
     adminMock.systemEmail = { ...stored };
     const user = await open();
     expect(screen.getByLabelText('Mot de passe', { selector: 'input' })).toHaveProperty('value', '');
-    expect(screen.getByText(/laissez vide pour le conserver/)).toBeTruthy();
+    expect(screen.getByText('Enregistré')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
     await screen.findByText('Réglages enregistrés.');
     expect('pass' in (adminMock.systemEmailBodies[0] ?? {})).toBe(false);
@@ -79,11 +79,11 @@ describe('admin: system email', () => {
   it('tests the connection and says no mail was sent, or why it failed', async () => {
     adminMock.systemEmail = { ...stored };
     const user = await open();
-    await user.click(screen.getByRole('button', { name: 'Tester la connexion' }));
+    await user.click(screen.getByRole('button', { name: 'Tester' }));
     expect(await screen.findByText(/Connexion au serveur SMTP réussie/)).toBeTruthy();
     expect(adminMock.systemEmailTests).toBe(1);
     adminMock.systemEmailTestError = 'Invalid login: 535 Authentication failed';
-    await user.click(screen.getByRole('button', { name: 'Tester la connexion' }));
+    await user.click(screen.getByRole('button', { name: 'Tester' }));
     expect(await screen.findByText(/Le test a échoué : Invalid login: 535/)).toBeTruthy();
   });
 

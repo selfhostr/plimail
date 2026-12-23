@@ -2819,3 +2819,77 @@
   justify-content: flex-end;
   gap: var(--space-4);
 }
+
+/* Bigger messages (noe/chat-big): a 40 px photo, name and text one step above the interface's, the time on the small
+   step, more air between the groups, and the whole width (no column in the middle). Last in the file on purpose. */
+
+.group {
+  gap: var(--space-8);
+  padding: var(--space-8) 0 var(--space-2);
+}
+
+.group > .avatar {
+  width: 40px;
+  height: 40px;
+  font-size: var(--fs-md);
+}
+
+.group > .avatar .presence {
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+}
+
+.groupHead {
+  font-size: var(--fs-lg);
+}
+
+.time {
+  font-size: var(--fs-sm);
+}
+
+.message {
+  max-width: none;
+}
+
+.text {
+  font-size: var(--fs-lg);
+}
+
+/* A follow-up message's time: the avatar's column, 40 px + 16 px gap. */
+.hoverTime {
+  width: 56px;
+}
+
+.composerWrap {
+  padding-block: var(--space-6) var(--space-8);
+}
+
+.composerField {
+  min-height: 28px;
+  font-size: var(--fs-lg);
+}
+
+.memberRow {
+  gap: var(--space-6);
+  min-height: 44px;
+  font-size: var(--fs-lg);
+}
+
+.memberRow .avatar {
+  width: 34px;
+  height: 34px;
+  font-size: var(--fs-md);
+}
+
+.memberRow .presence {
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+}
+
+.pickUser {
+  font-size: var(--fs-md);
+}

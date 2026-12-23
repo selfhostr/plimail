@@ -31,7 +31,6 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   manageTitle: 'Bots de l’organisation',
   newBot: 'Nouveau bot',
   name: 'Nom',
-  namePlaceholder: 'djsnake',
   prefixField: 'Préfixe des commandes',
   prefixHint: 'Un ou deux caractères parmi ! ? . $ % & + ~ ; , = -',
   create: 'Créer le bot',

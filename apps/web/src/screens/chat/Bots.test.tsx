@@ -178,38 +178,45 @@ describe('the administration of the bots', () => {
     await user.click(await screen.findByRole('button', { name: 'Gérer les bots' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bots' });
     expect(router.state.location.pathname).toBe('/settings/admin/bots');
-    await user.type(await within(dialog).findByLabelText('Nom'), 'metro');
-    const prefix = within(dialog).getByLabelText(/Préfixe des commandes/);
+    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }));
+    const form = await screen.findByRole('dialog', { name: 'Nouveau bot' });
+    await user.type(within(form).getByLabelText('Nom'), 'metro');
+    const prefix = within(form).getByLabelText('Préfixe des commandes');
     await user.type(prefix, '!');
     // Taken by djsnake.
-    await user.click(within(dialog).getByRole('button', { name: 'Créer le bot' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('déjà pris');
+    await user.click(within(form).getByRole('button', { name: 'Créer le bot' }));
+    expect((await within(form).findByRole('alert')).textContent).toContain('déjà pris');
     await user.clear(prefix);
     await user.type(prefix, '%');
-    await user.click(within(dialog).getByRole('button', { name: 'Créer le bot' }));
+    await user.click(within(form).getByRole('button', { name: 'Créer le bot' }));
     const secret = await within(dialog).findByLabelText('Jeton du bot');
     expect((secret as HTMLInputElement).value).toMatch(/^plb_/);
     expect(within(dialog).getByText(/ne sera plus jamais affiché/)).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Copier' })).toBeTruthy();
+    await user.click(await within(dialog).findByRole('button', { name: 'Copier' }));
     await user.click(within(dialog).getByRole('button', { name: 'J’ai copié le jeton' }));
     expect(within(dialog).queryByLabelText('Jeton du bot')).toBeNull();
     const row = within(dialog).getByText('metro').closest('li') as HTMLElement;
+    const choose = async (name: string) => {
+      await user.click(await within(row).findByRole('button', { name: 'Actions de metro' }));
+      await user.click(await screen.findByRole('menuitem', { name }));
+    };
 
-    await user.click(within(row).getByRole('button', { name: 'Renouveler le jeton' }));
+    await choose('Renouveler le jeton');
     await user.click(await screen.findByRole('button', { name: 'Renouveler' }));
     expect(((await within(dialog).findByLabelText('Jeton du bot')) as HTMLInputElement).value).toMatch(
       /^plb_/,
     );
-    await user.click(within(dialog).getByRole('button', { name: 'J’ai copié le jeton' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'J’ai copié le jeton' }));
 
-    await user.click(within(row).getByRole('button', { name: 'Désactiver' }));
+    await choose('Désactiver');
     await user.click(
       await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Désactiver' }),
     );
-    await waitFor(() => expect(within(row).getByRole('button', { name: 'Activer' })).toBeTruthy());
-    expect(within(row).getByText('Désactivé')).toBeTruthy();
+    expect(await within(row).findByText('Désactivé')).toBeTruthy();
+    await choose('Activer');
+    await waitFor(() => expect(within(row).queryByText('Désactivé')).toBeNull());
 
-    await user.click(within(row).getByRole('button', { name: 'Supprimer' }));
+    await choose('Supprimer');
     await user.click(
       await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Supprimer' }),
     );

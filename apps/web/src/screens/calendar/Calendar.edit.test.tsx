@@ -71,14 +71,16 @@ describe('agenda, day and month views', () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar?week=2026-12-02&view=day');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mercredi 2 décembre 2026');
-    expect(await screen.findByRole('button', { name: /Bascule G4/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Dentiste/ })).toBeNull();
+    // The hours alone: the panel beside them also names the days after.
+    const hours = () => within(document.querySelector('[data-day]') as HTMLElement);
+    expect(await hours().findByRole('button', { name: /Bascule G4/ })).toBeTruthy();
+    expect(hours().queryByRole('button', { name: /Dentiste/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Jour suivant' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-03', view: 'day' });
-    expect(await screen.findByRole('button', { name: /Dentiste/ })).toBeTruthy();
+    expect(await hours().findByRole('button', { name: /Dentiste/ })).toBeTruthy();
   });
 
-  it('asks for the whole week of the day in the zone, for the bars above the hours', async () => {
+  it('asks for the whole week of the day in the zone, and the two weeks after it', async () => {
     const seen: URLSearchParams[] = [];
     server.use(
       http.get(at('calendar.listEvents'), ({ request }) => {
@@ -89,7 +91,7 @@ describe('agenda, day and month views', () => {
     await renderApp('/calendar?week=2026-12-02&view=day');
     await waitFor(() => expect(seen.some((q) => q.get('from') === '2026-11-29T23:00:00.000Z')).toBe(true));
     expect(seen.find((q) => q.get('from') === '2026-11-29T23:00:00.000Z')?.get('to')).toBe(
-      '2026-12-06T23:00:00.000Z',
+      '2026-12-16T23:00:00.000Z',
     );
   });
 

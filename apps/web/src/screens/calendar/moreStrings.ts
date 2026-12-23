@@ -6,10 +6,17 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   listLabel: 'Prochains événements',
   listMore: 'Voir plus loin',
   listFrom: (day: string) => `À partir du ${day}`,
-  freeDay: 'Jour libre',
-  freeDays: (n: number) => `${n} jours libres`,
-  weekFree: (n: number) => (n === 0 ? 'Aucun jour libre' : n === 1 ? '1 jour libre' : `${n} jours libres`),
   tomorrow: 'demain',
+  until: (day: string) => `jusqu’au ${day}`,
+  fromTo: (first: string, last: string) => `${first} au ${last}`,
+  running: 'En ce moment',
+  runningOn: (day: string) => `En cours le ${day}`,
+  dayPanel: 'À suivre',
+  nothingAhead: 'Plus rien aujourd’hui.',
+  firstOf: 'Premier rendez-vous',
+  underWay: 'En cours',
+  join: 'Rejoindre',
+  videoCall: 'Visioconférence',
   soon: (minutes: number) => {
     if (minutes < 60) return `Dans ${minutes} min`;
     const m = minutes % 60;

@@ -55,3 +55,27 @@ export const HOLIDAYS: Seed[] = [
   { cal: 1, title: 'Livraison', start: '2026-12-15T09:00:00+01:00', end: '2026-12-15T10:00:00+01:00' },
   { cal: 0, title: 'Dentiste', start: '2026-12-09T14:00:00+01:00', end: '2026-12-09T15:00:00+01:00' },
 ];
+
+/** The same with a day to live through: a call to join, a long exhibition, and what comes in January. */
+export const BUSY: Seed[] = [
+  ...HOLIDAYS.filter((s) => s.title !== 'Appel fournisseur'),
+  {
+    cal: 1,
+    title: 'Appel fournisseur',
+    start: '2026-12-23T10:30:00+01:00',
+    end: '2026-12-23T11:30:00+01:00',
+    extra: {
+      location: 'https://meet.google.com/abc-defg-hij',
+      attendees: [
+        { name: 'Claire Dubois', email: 'claire@example.com', status: 'ACCEPTED' },
+        { name: 'Julien Favre', email: 'julien@example.com', status: null },
+      ],
+    },
+  },
+  { cal: 1, title: 'Livraison', start: '2026-12-23T08:30:00+01:00', end: '2026-12-23T09:30:00+01:00' },
+  { cal: 0, title: 'Repas', start: '2026-12-25T12:00:00+01:00', end: '2026-12-25T16:00:00+01:00' },
+  { cal: 2, title: 'Repas', start: '2026-12-25T12:00:00+01:00', end: '2026-12-25T16:00:00+01:00' },
+  { cal: 2, title: 'Exposition', start: '2026-12-01', end: '2027-01-11' },
+  { cal: 1, title: 'Bilan', start: '2027-01-05T09:00:00+01:00', end: '2027-01-05T10:00:00+01:00' },
+  { cal: 0, title: 'Ski', start: '2027-01-08', end: '2027-01-11' },
+];

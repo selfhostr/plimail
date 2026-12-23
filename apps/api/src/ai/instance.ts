@@ -8,7 +8,8 @@
 import type { Database, Logger } from '@plimail/core';
 import type { Generated } from 'kysely';
 import type { AiConfig, AiProviderConfig } from './config.ts';
-import type { AiKeyTarget } from './key.ts';
+import { type AiKeyTarget, openAiKey } from './key.ts';
+import type { Target } from './providers.ts';
 
 export const INSTANCE_SETTING = 'ai_instance';
 export const INSTANCE_KEY_NAME = 'ai_instance_key';
@@ -138,6 +139,25 @@ export function instanceKeyTarget(
     provider: provider?.id ?? null,
     baseUrl: provider?.baseUrl ?? eff.baseUrl,
   };
+}
+
+/** The instance's account as a request target, when provider, address, model and (needed) key are there. */
+export function instanceTarget(
+  config: AiConfig,
+  eff: EffectiveInstance,
+  state: InstanceState,
+  encryptionKey: string,
+  log: Pick<Logger, 'error'>,
+): Target | null {
+  const provider = instanceProvider(config, eff);
+  if (!provider) return null;
+  const baseUrl = provider.baseUrl ?? eff.baseUrl;
+  const model = eff.model ?? provider.defaultModel;
+  const apiKey = openAiKey(instanceKeyTarget(provider, eff), state.apiKey, encryptionKey, log);
+  if (!baseUrl || !model || (provider.needsKey && !apiKey)) return null;
+  // An address the admin typed is not the operator's (`trusted` is false without one): it goes through the
+  // outbound guard, as a user's.
+  return { provider, baseUrl, apiKey, model };
 }
 
 /**

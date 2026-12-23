@@ -66,4 +66,8 @@ export default defineFixtures({
     w({ name: 'back to the defaults', body: { baseUrl: null, model: null, apiKey: null } }),
     w({ name: 'not an instance admin', client: asOutsider, body: { model: 'x' }, expectStatus: 403 }),
   ],
+  // Never as the admin: a server with an account would send a real request.
+  'chatAdmin.testTranscription': [
+    w({ name: 'not an instance admin', client: asOutsider, expectStatus: 403 }),
+  ],
 });

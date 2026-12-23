@@ -243,39 +243,6 @@ const base = defineStrings('screens.chat.strings.tc', {
     blocked: 'Notifications bloquées : autorisez-les dans les réglages du site, à gauche de l’adresse.',
     disableFailed: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   },
-  admin: {
-    orgs: 'Organisations',
-    newOrg: 'Nouvelle organisation',
-    orgName: 'Nom de l’organisation',
-    noOrgs:
-      'Aucune organisation. Créez-en une, puis ajoutez-y des utilisateurs : ils verront les Discussions.',
-    memberCount: (n: number) => `${n} membre${n > 1 ? 's' : ''}`,
-    rename: 'Renommer',
-    delete: 'Supprimer l’organisation',
-    deleteConfirm: (name: string) =>
-      `Supprimer « ${name} » ? Toutes ses équipes, ses messages et ses webhooks seront supprimés.`,
-    members: 'Membres',
-    noMembers: 'Aucun membre.',
-    addMember: 'Ajouter un utilisateur',
-    pickUser: 'Utilisateur',
-    role: 'Rôle',
-    roles: { admin: 'Administrateur', member: 'Membre' },
-    remove: 'Retirer',
-    removeLabel: (name: string) => `Retirer ${name}`,
-    roleLabel: (name: string) => `Rôle de ${name}`,
-    otherOrg: 'Cet utilisateur fait déjà partie d’une autre organisation.',
-    nameRequired: 'Donnez un nom à l’organisation.',
-    failed: 'L’action a échoué.',
-    add: 'Ajouter',
-    gifsTitle: 'Recherche de GIF',
-    gifKey: 'Clé API Giphy',
-    gifHelp:
-      'Créez une clé gratuite sur developers.giphy.com (type API). La recherche passe par le serveur ; Giphy ne voit pas vos utilisateurs.',
-    gifOn: 'Configurée',
-    gifEnv: 'Configurée (variable d’environnement GIPHY_API_KEY)',
-    gifOff: 'Non configurée',
-    gifFailed: 'La clé n’a pas pu être enregistrée.',
-  },
 });
 
 /** What the shell needs of the chat lives in shellStrings.ts (the first load carries that, not this file). */

@@ -186,7 +186,7 @@ describe('the edges of the working hours', () => {
   it('are in the day view too, where an event after the hours widens the grid instead', async () => {
     const user = userEvent.setup();
     await renderApp('/calendar?week=2026-12-02&view=day');
-    await screen.findByRole('button', { name: /Bascule G4/ });
+    await screen.findAllByRole('button', { name: /Bascule G4/ });
     expect(toggle('before').textContent).toBe('Avant 08:00');
     await user.click(toggle('after'));
     expect(document.querySelector('[data-print-body]')?.getAttribute('style')).toContain('height: 960px');

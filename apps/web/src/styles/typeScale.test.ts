@@ -53,7 +53,7 @@ const OFF_GRID: Record<string, string[]> = {
     'gap: 10px',
     'padding: 0 5px',
     'padding: 1px 6px',
-    'padding: 0 10px 0 38px',
+    'padding: 0 var(--space-6) 0 42px',
   ],
   'screens/chat/Menus.module.css': [
     'padding: 6px',

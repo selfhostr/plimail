@@ -36,7 +36,7 @@ final class WidgetFeed {
         generation += 1
         let mine = generation
         let store = self.store
-        let background = BackgroundTime()
+        let background = BackgroundTime("Plimail widgets")
         running = Task {
             let previous = store.load()
             let snapshot = await client.widgetSnapshot(previous: previous, hidesContent: hidesContent)
@@ -80,14 +80,14 @@ final class WidgetFeed {
     }
 }
 
-/// A few seconds more to finish writing the snapshot when the app leaves the screen.
+/// A few seconds more to finish something (writing the snapshot, sending a share) when the app leaves the screen.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
-    init() {
+    init(_ name: String) {
         // iOS calls this on the main thread when the time is up.
-        id = UIApplication.shared.beginBackgroundTask(withName: "Plimail widgets") { [weak self] in
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             MainActor.assumeIsolated { BackgroundTime.end(self) }
         }
     }

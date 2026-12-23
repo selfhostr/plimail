@@ -69,6 +69,7 @@ final class AppModel {
             store.save(nil)
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()
+            ShareInbox.shared.signedOut(forget: true)
         }
         Connectivity.shared.onReconnect { [weak self] in
             guard let self else { return }
@@ -122,6 +123,7 @@ final class AppModel {
         } catch PlimailError.unauthorized {
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()
+            ShareInbox.shared.signedOut(forget: false)
             screen = .server
         } catch {
             // No network, or no answer: the mail this phone kept, behind the lock the account had last.
@@ -467,6 +469,7 @@ final class AppModel {
         await client?.logout()
         MailCache.purge(root: MailCache.root)
         WidgetFeed.shared.clear()
+        ShareInbox.shared.signedOut(forget: true)
         unconfirmed = false
         locked = false
         screen = .server
@@ -481,6 +484,7 @@ final class AppModel {
         store.save(nil)
         MailCache.purge(root: MailCache.root)
         WidgetFeed.shared.clear()
+        ShareInbox.shared.signedOut(forget: false)
         unconfirmed = false
         locked = false
         screen = .server

@@ -21,6 +21,7 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The call, if any: its bar over the tabs and its screen over everything.
     private let call = CallCenter.shared
+    @Bindable private var shares = ShareInbox.shared
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
@@ -37,7 +38,13 @@ struct MainView: View {
         }
         .background(Color.canvas.ignoresSafeArea())
         // The call on every screen of the app: where it is, the microphone, the way back and the way out.
-        .safeAreaInset(edge: .top, spacing: 0) { CallBar() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                CallBar()
+                // What was shared from another app and is on its way, or could not go.
+                ShareBar()
+            }
+        }
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
         .overlay {
             VStack(spacing: 0) {
@@ -94,6 +101,13 @@ struct MainView: View {
         .onChange(of: MailtoRoute.shared.pending, initial: true) { deliverMailto() }
         .onChange(of: model.locked) { deliverMailto() }
         .onChange(of: store.compose == nil) { deliverMailto() }
+        // What other apps shared: sent, or opened in the composer, once the app is in front and unlocked.
+        .task(id: scenePhase) { await followShares() }
+        .onChange(of: model.locked) { ShareInbox.shared.pump() }
+        .onChange(of: store.compose == nil) { ShareInbox.shared.sheetClosed() }
+        .onChange(of: chrome.showingProfile) { ShareInbox.shared.sheetClosed() }
+        .onChange(of: model.lockSettings) { Task { await ShareInbox.shared.feed() } }
+        .sheet(item: $shares.choosing) { job in ShareChoiceSheet(job: job).environment(store) }
         #if DEBUG
         .task { UITestLinks.start() }
         #endif
@@ -201,6 +215,26 @@ struct MainView: View {
             }
         } else {
             store.write(draft)
+        }
+    }
+
+    private func followShares() async {
+        guard store.sample == nil else { return }
+        let shares = ShareInbox.shared
+        shares.start(store: store, model: model)
+        switch scenePhase {
+        case .active:
+            let chrome = self.chrome
+            let call = self.call
+            shares.isCovered = { chrome.showingProfile || call.showsScreen }
+            // The lock of a return is put on in the same moment (AppModel.didReturn): nothing opens before it.
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            shares.wake()
+            await shares.feed()
+        case .background:
+            // The conversations read while the app was in front, in their latest order.
+            if store.chat.phase == .ready { await shares.feed() }
+        default: break
         }
     }
 

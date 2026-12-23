@@ -23,10 +23,16 @@ targets:
   Plimail:
     type: application
     platform: iOS
-    sources: [Plimail]
+    sources:
+      - Plimail
+      # The list of channels and people, the same in the share extension and in the app.
+      - path: ShareExtension/SharePlacePicker.swift
+        group: ShareExtension
     dependencies:
       - package: PlimailKit
         product: PlimailKit
+      - package: PlimailKit
+        product: PlimailShare
       - package: PlimailKit
         product: PlimailPush
       - package: PlimailKit
@@ -36,6 +42,7 @@ targets:
       - target: NotificationService
       - target: PlimailWidgets
       - target: PlimailBroadcast
+      - target: ShareExtension
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
       - framework: Vendor/Pgpcore.xcframework
         embed: false
@@ -101,6 +108,22 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Broadcast/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # « Partager » from another app (ShareExtension/ShareViewController.swift says how): it puts the share in the App Group's
+  # container and the app sends it. It links PlimailShare only: no API client, no session. Bundle `<PLIMAIL_BUNDLE_ID>.share`.
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension]
+    dependencies:
+      - package: PlimailKit
+        product: PlimailShare
+    configFiles:
+      Debug: ShareExtension.xcconfig
+      Release: ShareExtension.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: ShareExtension/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

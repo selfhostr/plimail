@@ -1365,6 +1365,35 @@ const APP_MIGRATIONS: Migration[] = [
       END $$`,
     ],
   },
+  {
+    // specs/api/admin.md#admin-user-accounts. Two new tables and a trigger, nothing existing altered: the old
+    // backend ignores them after a rollback.
+    // `user_mfa_exemptions`: a row means « two-factor is not required of this person », while an administrator
+    // prepares their account under `mfa_enforcement = required`. It ends by itself: the trigger removes it when
+    // the person's `totp_enabled` becomes true, whatever wrote it (settings, sign-in enrollment on the web or in
+    // an app). Turning two-factor off again later does not bring the exemption back.
+    // `auth_event_details`: what an administrator's action was about (an account's address and server, never a
+    // secret), beside `auth_events`, whose shape the old backend shares. It goes with the event.
+    name: '0093_admin_user_accounts',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_mfa_exemptions (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE OR REPLACE FUNCTION public.plimail_mfa_exemption_ends() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          DELETE FROM user_mfa_exemptions WHERE user_id = NEW.id;
+          RETURN NULL;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_mfa_exemption_ends
+        AFTER UPDATE OF totp_enabled ON users
+        FOR EACH ROW WHEN (NEW.totp_enabled) EXECUTE FUNCTION public.plimail_mfa_exemption_ends()`,
+      `CREATE TABLE IF NOT EXISTS auth_event_details (
+        event_id  BIGINT PRIMARY KEY REFERENCES auth_events(id) ON DELETE CASCADE,
+        detail    TEXT NOT NULL CHECK (length(detail) BETWEEN 1 AND 500)
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

@@ -31,7 +31,7 @@ import {
 } from '../chat/store.ts';
 import { parseVoiceHeaders } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
-import { contentDisposition, servedAttachmentType } from '../mail/body.ts';
+import { contentDisposition, downloadType } from '../mail/body.ts';
 import { systemOutbound } from '../mail/outbound.ts';
 import type { Api } from '../route.ts';
 import { uploadName, uploadType } from '../send/uploads.ts';
@@ -167,10 +167,9 @@ export function registerChatV2Routes(api: Api): void {
     if (!file) return notFound(c);
     // Only a sniffed raster image is shown in the page; anything else is a download, and a type a browser would
     // run or apply is served as opaque bytes.
-    const type = file.inline ? file.contentType : servedAttachmentType(file.contentType);
     return c.body(new Uint8Array(file.data), 200, {
       ...SAFE_HEADERS,
-      'Content-Type': type,
+      'Content-Type': downloadType(file.contentType, c.req.header('accept')),
       'Content-Length': String(file.data.length),
       'Content-Disposition': contentDisposition(file.filename, file.inline ? 'inline' : 'attachment'),
     });

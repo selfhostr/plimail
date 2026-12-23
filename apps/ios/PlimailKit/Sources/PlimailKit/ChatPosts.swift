@@ -220,23 +220,39 @@ public enum ChatPostMark: Equatable, Sendable {
 }
 
 public enum ChatPostBody {
-    /// `text` from `bodyStart` (UTF-16 units: the server counts as JavaScript does), without the blank line that follows
-    /// the heading.
-    public static func text(_ text: String, bodyStart: Int) -> String {
-        guard bodyStart > 0 else { return text }
-        let units = Array(text.utf16)
-        guard bodyStart < units.count else { return "" }
-        let rest = String(decoding: units[bodyStart...], as: UTF16.self)
-        // JavaScript's `replace(/^\s*\n/, '')`: the leading blank space up to and including its last line break.
+    /// What comes first in `text` once its blank lead is left out: the length, in UTF-16 units, of the leading blank space up
+    /// to and including its last line break, as JavaScript's `/^\s*\n/` matches it (0 when there is none).
+    static func blankLeadLength(_ rest: String) -> Int {
         var lastBreak: String.Index?
         var index = rest.startIndex
         while index < rest.endIndex, rest[index].isWhitespace {
             if rest[index].isNewline { lastBreak = index }
             index = rest.index(after: index)
         }
-        if let lastBreak { return String(rest[rest.index(after: lastBreak)...]) }
-        return rest
+        guard let lastBreak else { return 0 }
+        return rest[...lastBreak].utf16.count
     }
+
+    /// `rest` without its blank lead.
+    static func dropBlankLead(_ rest: String) -> String {
+        let n = blankLeadLength(rest)
+        return n == 0 ? rest : String(decoding: Array(rest.utf16).dropFirst(n), as: UTF16.self)
+    }
+
+    /// The text cut at `bodyStart` (UTF-16 units, as the server counts): the heading line with its blank lead, and the rest.
+    static func split(_ text: String, bodyStart: Int) -> (lead: String, rest: String) {
+        guard bodyStart > 0 else { return ("", text) }
+        let units = Array(text.utf16)
+        guard bodyStart < units.count else { return (text, "") }
+        let head = String(decoding: units[..<bodyStart], as: UTF16.self)
+        let after = String(decoding: units[bodyStart...], as: UTF16.self)
+        let n = blankLeadLength(after)
+        let blank = String(decoding: Array(after.utf16)[..<n], as: UTF16.self)
+        return (head + blank, dropBlankLead(after))
+    }
+
+    /// `text` from `bodyStart`, without the blank line that follows the heading.
+    public static func text(_ text: String, bodyStart: Int) -> String { split(text, bodyStart: bodyStart).rest }
 }
 
 /// One day of the list: the posts whose last activity fell on it, in the order they come.

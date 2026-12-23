@@ -50,11 +50,18 @@ extension PlimailClient {
 
     /// Changes the text of one of the user's own messages (`chat_not_author`, `chat_message_deleted`,
     /// `chat_message_empty` otherwise). Returns the message with its `editedAt`.
-    public func chatEditMessage(conversationId: String, messageId: String, text: String) async throws -> ChatMessage {
-        struct Input: Encodable, Sendable { var text: String }
+    /// `title` renames a post of a posts channel (`chat_not_posts` on anything else); left nil, the title stays.
+    public func chatEditMessage(conversationId: String, messageId: String, text: String, title: String? = nil) async throws
+        -> ChatMessage
+    {
+        struct Input: Encodable, Sendable {
+            var text: String
+            var title: String?
+        }
         struct Body: Decodable { var message: ChatMessage }
         let data = try await manageCall(
-            "PATCH", ["chat", "conversations", conversationId, "messages", messageId], body: Input(text: text), coded: true)
+            "PATCH", ["chat", "conversations", conversationId, "messages", messageId],
+            body: Input(text: text, title: title), coded: true)
         return try ChatCoding.decoder().decode(Body.self, from: data).message
     }
 

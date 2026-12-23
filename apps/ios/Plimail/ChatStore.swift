@@ -534,7 +534,23 @@ final class ChatStore {
             return
         }
         guard let client else { return }
-        replace(try await client.chatEditMessage(conversationId: message.conversationId, messageId: message.id, text: text))
+        let changed = try await client.chatEditMessage(conversationId: message.conversationId, messageId: message.id, text: text)
+        replace(changed)
+        postsLive(changed)
+    }
+
+    /// The post a list row asked to edit (« Modifier » on a row): the post opens with its editor.
+    var pendingEdit: String?
+
+    /// Changes a post's text and, when renamed, its title. The list and the open post are read again: the server names the
+    /// post, so a new title or a new first line changes what the rows say. Nothing is kept on a failure: the caller keeps
+    /// what was typed.
+    func editPost(_ post: ChatMessage, text: String, title: String?) async throws {
+        guard let client, !isSample else { return }
+        let changed = try await client.chatEditMessage(
+            conversationId: post.conversationId, messageId: post.id, text: text, title: title)
+        replace(changed)
+        await reloadPosts(post.conversationId, touching: post.id)
     }
 
     /// Deletes the user's own message: it stays in its place as « Message supprimé ».

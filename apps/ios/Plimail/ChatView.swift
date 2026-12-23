@@ -392,6 +392,7 @@ struct ChatThreadView: View {
     @State private var postTitle = ""
     @State private var deletingRow: ChatPostSummary?
     @State private var deletingOpenPost = false
+    @State private var editingOpenPost = false
     /// A post was opened from the list: the list leaving the screen is not the user leaving the channel.
     @State private var postOpened = false
 
@@ -513,15 +514,8 @@ struct ChatThreadView: View {
                                 postOpened = true
                                 openPost(post.id)
                             }
-                            .themedContextMenu(isEnabled: rowPrompt(post) != nil) {
-                                [
-                                    MenuSection([
-                                        MenuAction(
-                                            title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
-                                            identifier: "postRowDelete"
-                                        ) { deletingRow = post }
-                                    ])
-                                ]
+                            .themedContextMenu(isEnabled: rowPrompt(post) != nil || ChatPostEdit.mayEdit(post, userId: chat.userId)) {
+                                [MenuSection(rowActions(post))]
                             }
                         RowDivider()
                     }
@@ -625,6 +619,36 @@ struct ChatThreadView: View {
             mineWebhooks: chat.mineWebhooks[conversationId] ?? [])
     }
 
+    /// The long press of a row: « Modifier » for its author (the post opens with its editor), then the delete tool.
+    private func rowActions(_ post: ChatPostSummary) -> [MenuAction] {
+        var list: [MenuAction] = []
+        if ChatPostEdit.mayEdit(post, userId: chat.userId) {
+            list.append(
+                MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postRowEdit") {
+                    chat.pendingEdit = post.id
+                    postOpened = true
+                    openPost(post.id)
+                })
+        }
+        if rowPrompt(post) != nil {
+            list.append(
+                MenuAction(
+                    title: ChatPostWords.deletePost, symbol: "trash", role: .destructive, identifier: "postRowDelete"
+                ) { deletingRow = post })
+        }
+        return list
+    }
+
+    /// Saves the editor of the open post; returns what to tell the user when it failed (the sheet stays, nothing is lost).
+    private func savePost(_ post: ChatMessage, text: String, title: String?) async -> String? {
+        do {
+            try await chat.editPost(post, text: text, title: title)
+            return nil
+        } catch {
+            return model.failure(error) ?? ChatPostEdit.failed
+        }
+    }
+
     private func removeRow(_ post: ChatPostSummary) async {
         do {
             try await chat.deletePost(post, in: conversationId)
@@ -654,16 +678,34 @@ struct ChatThreadView: View {
                     }
                 }
             }
-            if mode == .post, let detail, deletePrompt(detail.post) != nil {
+            if mode == .post, let detail, ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
                 ToolbarItem(placement: .topBarTrailing) {
-                    // Room for « Modifier » (title and text) beside it: the web's post menu.
+                    Button { editingOpenPost = true } label: {
+                        Image(systemName: "pencil").plimailFont(18).foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(ChatPostEdit.title)
+                    .accessibilityIdentifier("postEdit")
+                }
+            }
+            if mode == .post, let detail, deletePrompt(detail.post) != nil || ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+                ToolbarItem(placement: .topBarTrailing) {
                     ThemedMenu(actions: {
-                        [
-                            MenuAction(
-                                title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
-                                identifier: "postDelete"
-                            ) { deletingOpenPost = true }
-                        ]
+                        var list: [MenuAction] = []
+                        if ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+                            list.append(
+                                MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
+                                    editingOpenPost = true
+                                })
+                        }
+                        if deletePrompt(detail.post) != nil {
+                            list.append(
+                                MenuAction(
+                                    title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
+                                    identifier: "postDelete"
+                                ) { deletingOpenPost = true })
+                        }
+                        return list
                     }) {
                         Image(systemName: "ellipsis.circle").plimailFont(18).foregroundStyle(Color.ink)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -713,12 +755,15 @@ struct ChatThreadView: View {
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
-            // « Modifier » is for ordinary threads: the title and text of a post are edited elsewhere (later).
-            let mine = isMine(message) && mode == .messages
+            let mine = isMine(message)
             let prompt = deletePrompt(message)
             ChatMessageActions(
                 message: message, isMine: mine, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
-                edit: { startEditing(message) }, delete: { Task { await remove(message) } }
+                // The post itself is edited in its own editor (title and content); a reply, like a message.
+                edit: {
+                    if mode == .post, message.parentId == nil { editingOpenPost = true } else { startEditing(message) }
+                },
+                delete: { Task { await remove(message) } }
             )
             .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine, canDelete: prompt != nil)), .large])
             .presentationDragIndicator(.visible)
@@ -748,6 +793,20 @@ struct ChatThreadView: View {
                     }
                 }
             ]
+        }
+        .sheet(isPresented: $editingOpenPost) {
+            if let detail {
+                PostEditSheet(detail: detail) { text, title in await savePost(detail.post, text: text, title: title) }
+                    .presentationDetents([.large])
+            }
+        }
+        // « Modifier » on a row of the list opens the post with its editor.
+        .onChange(of: detail?.post.id, initial: true) { _, id in
+            guard mode == .post, id != nil, chat.pendingEdit == postId, let detail,
+                ChatPostEdit.mayEdit(detail.post, userId: chat.userId)
+            else { return }
+            chat.pendingEdit = nil
+            editingOpenPost = true
         }
         .sheet(item: $reactionNames) { reaction in
             ChatReactionNames(reaction: reaction, me: chat.userId)

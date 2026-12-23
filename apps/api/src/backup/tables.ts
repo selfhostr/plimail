@@ -832,6 +832,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   recovery_email_changes: 'pending confirmation link',
   invites: 'pending invite links',
   auth_events: 'security log of this instance',
+  auth_event_details: 'security log of this instance',
+  user_mfa_exemptions: 'temporary, while an account is prepared: a restored server asks for two-factor again',
   user_notifications: 'notification feed, not setup',
   folders: 'mail cache: resynced from IMAP',
   messages: 'mail cache: resynced from IMAP',

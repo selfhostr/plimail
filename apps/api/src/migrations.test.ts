@@ -740,6 +740,7 @@ describe('applying to a database in each state', () => {
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
+      'auth_event_details',
       'body_index_skips',
       'caldav_account_reminder_mutes',
       'calendar_event_search',
@@ -806,6 +807,7 @@ describe('applying to a database in each state', () => {
       'sync_changes',
       'totp_recovery_codes',
       'user_ai_settings',
+      'user_mfa_exemptions',
       'user_notifications',
       'user_session_epochs',
       'user_totp_steps',
@@ -1944,6 +1946,48 @@ describe('0092_chat_externals', () => {
     await f.q('DELETE FROM chat_orgs WHERE id = $1', [a]);
     expect(await f.count('chat_org_people')).toBe(0);
     expect(await f.count('chat_conversation_members')).toBe(0);
+  });
+});
+
+describe('0093_admin_user_accounts', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('ends the exemption of a person when their two-factor turns on, and only then', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [ann, bob] = (
+      await q("INSERT INTO users (username) VALUES ('ann'), ('bob') RETURNING id")
+    ).rows.map((r) => r.id);
+    await applyMigrations(t.db);
+    await q('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1), ($2)', [ann, bob]);
+    const exempt = async () =>
+      (await q('SELECT user_id FROM user_mfa_exemptions')).rows.map((r) => r.user_id);
+    await q("UPDATE users SET display_name = 'Ann' WHERE id = $1", [ann]);
+    await q('UPDATE users SET totp_enabled = FALSE WHERE id = $1', [ann]);
+    expect((await exempt()).sort()).toEqual([ann, bob].sort());
+    await q("UPDATE users SET totp_enabled = TRUE, totp_secret = 'x' WHERE id = $1", [ann]);
+    expect(await exempt()).toEqual([bob]);
+    // Off again: the exemption does not come back.
+    await q('UPDATE users SET totp_enabled = FALSE WHERE id = $1', [ann]);
+    expect(await exempt()).toEqual([bob]);
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect(await exempt()).toEqual([]);
+  });
+
+  it('keeps a detail with its event, bounded, and drops it with the event', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = (
+      await q("INSERT INTO auth_events (event_type, success) VALUES ('admin_mail_add', TRUE) RETURNING id")
+    ).rows[0]?.id;
+    await expect(q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, ''])).rejects.toThrow();
+    await expect(
+      q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'x'.repeat(501)]),
+    ).rejects.toThrow();
+    await q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'ann@example.test']);
+    await q('DELETE FROM auth_events WHERE id = $1', [id]);
+    expect((await q('SELECT count(*)::int AS n FROM auth_event_details')).rows[0]?.n).toBe(0);
   });
 });
 

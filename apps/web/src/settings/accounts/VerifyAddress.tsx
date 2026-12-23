@@ -2,18 +2,15 @@
 // through the instance's own email (never the account's SMTP server) and reads it back from the mailbox itself:
 // the account says `checking` meanwhile, and each step comes with an event on `/ws`. Only when the server did
 // not find the code (`code`) is it typed here.
-import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
-import type { Account } from '../../app/api.ts';
-import { api } from '../../app/api.ts';
 import { usePushUp } from '../../app/push.ts';
 import { Field, FormDialog, TextButton } from '../kit/Kit.tsx';
 import { codeOf } from './errors.ts';
+import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 
-const ACCOUNTS = ['accounts.list'] as const;
 /** While the socket is down no event says that the server found the code. */
 const POLL_MS = 5_000;
 
@@ -25,27 +22,32 @@ export function verifyError(err: unknown): string {
 /** Sends a code; resolves once the accounts say what the server does with it. */
 export function useSendCode() {
   const qc = useQueryClient();
+  const { mail } = useAccountsScope();
   return useMutation({
-    mutationFn: (account: Account) =>
-      api.call(route('accounts.sendVerification'), { params: { id: account.id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ACCOUNTS }),
+    mutationFn: (account: MailAccount) => mail.verify(account.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: mail.key }),
   });
 }
 
-/** Reads the accounts again now and then while an address is being verified and the socket is down. */
-export function useVerificationPoll(accounts: readonly Account[] | undefined) {
+/**
+ * Reads the accounts again now and then while an address is being verified and the socket is down. Someone else's
+ * are read again anyway (`poll`).
+ */
+export function useVerificationPoll(accounts: readonly MailAccount[] | undefined) {
   const qc = useQueryClient();
   const pushUp = usePushUp();
-  const busy = !pushUp && (accounts?.some((x) => x.verified === false && x.verification) ?? false);
+  const { own, mail } = useAccountsScope();
+  const [key] = mail.key;
+  const busy = own && !pushUp && (accounts?.some((x) => x.verified === false && x.verification) ?? false);
   useEffect(() => {
     if (!busy) return;
-    const timer = setInterval(() => void qc.invalidateQueries({ queryKey: ACCOUNTS }), POLL_MS);
+    const timer = setInterval(() => void qc.invalidateQueries({ queryKey: [key] }), POLL_MS);
     return () => clearInterval(timer);
-  }, [busy, qc]);
+  }, [busy, key, qc]);
 }
 
 /** `checking`, then `done` when the address was seen unverified on this page; null when there is nothing to say. */
-export function useAddressCheck(account: Account | undefined): 'checking' | 'done' | null {
+export function useAddressCheck(account: MailAccount | undefined): 'checking' | 'done' | null {
   const [wasUnverified, setWasUnverified] = useState(false);
   if (account?.verified === false && !wasUnverified) setWasUnverified(true);
   const state =
@@ -61,16 +63,16 @@ export function useAddressCheck(account: Account | undefined): 'checking' | 'don
 }
 
 /** Types the code the server did not find. Closes by itself if the server finds it after all. */
-export function VerifyAddressDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+export function VerifyAddressDialog({ account, onClose }: { account: MailAccount; onClose: () => void }) {
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const { mail } = useAccountsScope();
   const resend = useSendCode();
   const confirm = useMutation({
-    mutationFn: () =>
-      api.call(route('accounts.confirmVerification'), { params: { id: account.id }, body: { code } }),
+    mutationFn: async () => mail.confirm?.(account.id, code),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ACCOUNTS });
+      void qc.invalidateQueries({ queryKey: mail.key });
       onClose();
     },
     onError: (err) => setError(verifyError(err)),

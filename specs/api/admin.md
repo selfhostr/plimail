@@ -187,7 +187,8 @@ Source: `backend/src/routes/admin.js:309-447`
 (included) and `to` (excluded): ISO date-times. `400` for a value that is none of these.
 
 `200 { "events": AuthEvent[], "total": number }`, newest first; `total` counts what the filter keeps. `AuthEvent` is the raw row:
-`{ id: number | string, event_type, username: string | null, user_id: uuid | null, actor_username: string | null, ip: string | null, success: boolean, created_at: ISO string }`.
+`{ id: number | string, event_type, username: string | null, user_id: uuid | null, actor_username: string | null, ip: string | null, success: boolean, created_at: ISO string, detail: string | null }`.
+`detail`: what an administrator's action on an account was about (admin-user-accounts), else null.
 `id` is a `BIGSERIAL`; node-postgres returns it as a **string**, which the frontend only uses as a key.
 
 Source: `backend/src/routes/admin.js:295-307`
@@ -199,7 +200,7 @@ file (`Content-Disposition: attachment`, `plimail-audit-<date>.<format>`), newes
 at most 50 000, the most recent ones.
 
 - `csv` (default): UTF-8 with a byte order mark, `created_at_utc` (`YYYY-MM-DD hh:mm:ss`), `event_type`, `username`,
-  `actor_username`, `ip`, `success`, `user_id`. Cells are quoted, and one a spreadsheet would run as a formula
+  `actor_username`, `ip`, `success`, `user_id`, `detail`. Cells are quoted, and one a spreadsheet would run as a formula
   (`=`, `+`, `-`, `@`, tab) starts with an apostrophe. `separator`: Excel splits on the semicolon in most European
   settings; default comma.
 - `json`: an array of `AuthEvent`.
@@ -526,6 +527,54 @@ features (secure messages, AI), the OAuth clients of the admin page (entered aga
 mobile change feed (its triggers write it again). The `.env` is never
 included. A test fails, and `admin.backupCheck` answers 500, when a table or a column of the schema is
 neither carried nor excluded.
+
+## admin-user-accounts
+
+New (2026-12-23): `/api/admin/users/:id...` (`adminAccounts.*`), one person's page in the administration and the mail,
+CalDAV and CardDAV accounts an administrator sets up for them.
+
+Who:
+
+- The administrator of the instance only (`users.is_admin`, read again on every request). An administrator of an
+  organization is not one: 403. An API token never reaches these routes; an app signed in with a device token gets
+  403 `browser_only`.
+- Every write (add, change, remove, the two-factor exception) needs a fresh confirmation of the administrator's
+  identity, the one of `admin.backupConfirm` (five minutes): else 403 `reauth_required`. Reading, testing and syncing
+  do not.
+- A person who does not exist, or is deleted while their page is open: 404 `user_gone`, on every route.
+
+How: each route runs the person's own route (`accounts.*`, `calendar.*`, `addressBooks.*`, `dav.discover`) with their
+id. The validation, the SSRF guard, the rate limits (theirs), the sync queue and the caches are the same, and the
+account is theirs from its first row. `accounts_changed` (ws.md) goes to them only.
+
+What differs from the person's own routes:
+
+- Any change of a host, port, encryption, certificate check or username, IMAP or SMTP, needs the password typed again
+  (400 `password_required`), and the account's own SMTP password too when it has one and the SMTP side changes (400
+  `smtp_password_required`). Removing that SMTP password counts as a change. The same holds for a test of a saved
+  account with other values. A CalDAV or CardDAV account keeps its server and username: another one is another account.
+- The email address of a saved account does not change; the fields that are not the connection (signature, copies,
+  folders, notifications) are refused (unknown key: 400).
+- The address of an account the administrator adds is verified like one the person adds: the code goes to the address
+  and the server reads it back from the person's mailbox. `POST …/mail-accounts/:accountId/verification` sends it again
+  (`{ sent: true }`, the refusals of `accounts.sendVerification`; `admin_mail_verify` in the log). A code the server
+  does not find is typed by the person in their own account; there is no route for the administrator to type it.
+- Google and Microsoft: `oauthAvailable` is always false, only the person can sign in there. An existing account can be
+  renamed, disabled, reconnected and removed.
+- Answers hold the configuration and the state only: no password (`smtp_own_password` says there is one), no signature,
+  folder, calendar or address book name, and no server text of a sync: `sync_error_code`, `sync_status`, or
+  `errorReason` (`auth_refused`, `unreachable`, `not_found`, `sync_failed`).
+- Everything but reading is in the security log with the administrator as `actor_username`: `admin_mail_add`,
+  `_update`, `_test`, `_sync`, `_delete`, the same for `admin_caldav_` and `admin_carddav_`, `admin_dav_search`. Its
+  `detail` names the account, its servers and the fields changed, never a value of a password.
+
+## two-factor-of-one-person
+
+`PUT /api/admin/users/:id/mfa-exemption`, body `{ exempt }`. With `mfa_enforcement = required`, an exempted person signs
+in, creates API tokens and uses DAV as if it were `off`, so that an account can be prepared before its owner turns
+two-factor on. The exception ends by itself when they do (a trigger removes the row, migration 0093) and is not put
+back when they turn it off. 409 `mfa_active` when it is already on. In the log: `admin_mfa_exempt`, `admin_mfa_enforce`.
+`GET /api/admin/users/:id` gives `mfaEnforced` (the server's setting) and `mfaExempt`.
 
 ## Not covered here
 

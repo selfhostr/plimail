@@ -6,8 +6,9 @@ import type { Context } from 'hono';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, signInBudgetHit } from '../auth/http.ts';
 import { consumeLoginAttempt, rateLimitAddress } from '../auth/limits.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
-import { passwordLoginDisabled, readSetting, signInBudget } from '../auth/settings.ts';
+import { passwordLoginDisabled, signInBudget } from '../auth/settings.ts';
 import type { AppEnv } from '../env.ts';
 
 export const REALM = 'Basic realm="Plimail CardDAV"';
@@ -79,7 +80,7 @@ export async function authenticate(c: Context<AppEnv>): Promise<string | Respons
   if (user.totp_enabled) {
     return refuse(c, 'Two-factor authentication is enabled. CardDAV requires an app-specific password.');
   }
-  if ((await readSetting(db, 'mfa_enforcement')) === 'required') {
+  if (await mfaRequiredOf(db, user.id)) {
     return refuse(
       c,
       'Two-factor authentication is required on this server. CardDAV requires an app-specific password.',

@@ -327,6 +327,13 @@ with `ok:false` and the joined error text. If a sync of this account is already 
 Side effects: clears the scheduling probe cache for the account. Source: `routes/calendar.js` 232-239;
 `services/caldavSync.js` 118-187.
 
+## calendar.testAccount
+
+`POST /api/calendar/accounts/:id/test`. Body `{ password? }`. Signs in to the account's own server (never another one)
+with that password, or the stored one, and looks for its calendars. Nothing is saved or synced. 200 `{ ok: true }` or
+`{ ok: false, error }`, worded as in `calendar.addAccount`. Unknown or foreign id: 404. More than 10 tests a minute,
+CardDAV ones included: 429 with `Retry-After`.
+
 ## calendar.removeAccount
 
 `DELETE /api/calendar/accounts/:id`. Auth: session. Response 200 `{ "ok": true }`; 404 `Not found`.

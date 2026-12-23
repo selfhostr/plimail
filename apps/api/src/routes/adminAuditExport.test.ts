@@ -79,7 +79,7 @@ describe('admin.exportAuthEvents', () => {
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes).split('\r\n')).toEqual([
-      'created_at_utc;event_type;username;actor_username;ip;success;user_id',
+      'created_at_utc;event_type;username;actor_username;ip;success;user_id;detail',
       '2026-12-03 08:00:00;"admin_user_create";"zoé; ""la"" petite";"noe";"192.0.2.10";"true";""',
       '2026-12-02 08:00:00;"login_failed";"\'=cmd|calc";"";"192.0.2.10";"false";""',
       '2026-12-01 08:00:00;"login";"claire";"";"192.0.2.10";"true";""',

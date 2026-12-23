@@ -59,6 +59,7 @@ const keys = {
   chatBots: ['chat.bots'],
   chatMessages: ['chat.messages', { id: 'c1' }],
   dueReminders: ['calendar.dueReminders', { from: 'a', to: 'b' }],
+  carddav: ['addressBooks.listAccounts'],
 } as const;
 type Name = keyof typeof keys;
 
@@ -149,6 +150,21 @@ const table: Row[] = [
     event: { type: 'account_error', accountId: A, error: 'Authentication failed', code: 'auth_failed' },
     invalidates: ['accounts'],
     accountA: { sync_error: 'Authentication failed', sync_error_code: 'auth_failed' },
+  },
+  {
+    name: 'accounts_changed, a mail account',
+    event: { type: 'accounts_changed', kind: 'mail' },
+    invalidates: ['accounts'],
+  },
+  {
+    name: 'accounts_changed, a CalDAV account',
+    event: { type: 'accounts_changed', kind: 'calendar' },
+    invalidates: ['calendars', 'dueReminders'],
+  },
+  {
+    name: 'accounts_changed, a CardDAV account',
+    event: { type: 'accounts_changed', kind: 'contacts' },
+    invalidates: ['carddav'],
   },
   {
     name: 'folders_synced',

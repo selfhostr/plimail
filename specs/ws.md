@@ -347,6 +347,16 @@ Frontend: sets `sync_error = error` and `sync_error_code = code ?? null` on the 
 Source: `backend/src/services/imapManager.js:213,3772-3808`, `backend/src/services/accountErrorCode.js:1-25`,
 `frontend/src/hooks/useWebSocket.js:209-212`, tests `backend/src/services/imapManager.test.js:3102,3237`.
 
+### accounts_changed
+
+`{ "type": "accounts_changed", "kind": "mail" | "calendar" | "contacts" }`
+
+An account of the user was added, changed or removed by an administrator (admin.md#admin-user-accounts), or the first
+sync of a new CalDAV or CardDAV account ended. Sent to that user only, never to the administrator. It carries nothing
+of the account: the client reads its accounts again (`accounts.*`, `calendar.*` or `addressBooks.*`).
+
+Source: new (2026-12-23).
+
 ### folders_synced
 
 `{ "type": "folders_synced", "accountId": "<uuid>" }`
@@ -672,6 +682,7 @@ Source: new (event reminders, 2026-12-17).
 | `connected`, `pong`                                                                                                                                      | yes                                      | hub                                 |
 | `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                      | engine events, mapped by `apps/api` |
 | `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                      | `apps/api` routes and schedulers    |
+| `accounts_changed`                                                                                                                                       | yes                                      | `apps/api` account routes           |
 | `exists_hint`                                                                                                                                            | optional (the frontend ignores it)       | engine                              |
 | `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |

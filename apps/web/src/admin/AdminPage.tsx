@@ -11,14 +11,14 @@ import { BackupSection } from './BackupSection.tsx';
 import { ChatSection } from './ChatSection.tsx';
 import { EmailSection } from './EmailSection.tsx';
 import { HealthSection } from './HealthSection.tsx';
+import { UsersPage } from './person/UsersPage.tsx';
 import { ServicesSection } from './ServicesSection.tsx';
 import { SignupSection } from './SignupSection.tsx';
 import { type AdminSectionId, mayOpen } from './sections.ts';
 import { ad } from './strings.ts';
-import { UsersSection } from './UsersSection.tsx';
 
 const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>> = {
-  users: UsersSection,
+  users: UsersPage,
   signup: SignupSection,
   chat: ChatSection,
   services: ServicesSection,

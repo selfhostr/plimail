@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, paintsItsOwnColors, renderDocument } from './render.ts';
+import { emojiOnlySize, escapeHtml, paintsItsOwnColors, renderDocument } from './render.ts';
 
 describe('renderDocument', () => {
   it('drops a dark CSS that could close its style tag', () => {
@@ -67,5 +67,33 @@ describe('renderDocument', () => {
 
   it('escapes every markup character of a text body', () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+  });
+});
+
+describe('a mail of emoji alone', () => {
+  const html = (h: string | null, text: string | null = null) => ({ html: h, text, darkCss: null });
+
+  it('is drawn large by count: 1 to 3 huge, 4 to 10 big, by grapheme', () => {
+    expect(emojiOnlySize(html(null, '🎉'))).toBe('huge');
+    expect(emojiOnlySize(html(null, '👨‍👩‍👧 🇨🇭 👍🏽'))).toBe('huge');
+    expect(emojiOnlySize(html(null, '😀😀😀😀'))).toBe('big');
+    expect(emojiOnlySize(html(null, '😀'.repeat(11)))).toBeNull();
+  });
+
+  it('counts an HTML body made of paragraphs and breaks, and nothing richer', () => {
+    expect(emojiOnlySize(html('<p>🎉🎉</p><p><br></p>'))).toBe('huge');
+    expect(emojiOnlySize(html('<div>👍&nbsp;👍</div>'))).toBe('huge');
+    expect(emojiOnlySize(html('<p>🎉</p><img src="cid:x">'))).toBeNull();
+    expect(emojiOnlySize(html('<p>🎉 <a href="https://x.test">x</a></p>'))).toBeNull();
+    expect(emojiOnlySize(html('<table><tr><td>🎉</td></tr></table>'))).toBeNull();
+    expect(emojiOnlySize(html('<p>🎉 bravo</p>'))).toBeNull();
+  });
+
+  it('puts the size in the page, over any size of its own, and leaves other mails alone', () => {
+    const big = renderDocument(html('<p style="font-size:11px">🎉</p>'), 'light');
+    expect(big).toContain('<body class="plimail-emoji-huge">');
+    expect(big).toContain('font-size:48px!important');
+    const plain = renderDocument(html('<p>Bonjour 🎉</p>'), 'light');
+    expect(plain).not.toContain('plimail-emoji');
   });
 });

@@ -49,5 +49,5 @@ export function useReactions(messageId: string) {
     },
     onError: (err) => setNotice({ kind: 'error', text: reactionError(err) }),
   });
-  return { list, send, notice };
+  return { list, send, notice, messageId };
 }

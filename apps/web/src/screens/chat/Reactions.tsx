@@ -5,6 +5,9 @@ import type { ChatReaction } from '@plimail/contract';
 import { cx } from '@plimail/ui';
 import { Button, Dialog, DialogTrigger, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
+import { BurstLazy } from '../../reactions/BurstLazy.tsx';
+import m from '../../reactions/motion.module.css';
+import { useChipMotion } from '../../reactions/motion.ts';
 import s from './Chat.module.css';
 import { IconMore, IconReact } from './icons.tsx';
 import { formatWho, REACTION_PALETTE, reactionWho } from './model.ts';
@@ -27,23 +30,30 @@ export function ReactionChips({
   selfId: string | undefined;
   onToggle: (emoji: string, add: boolean) => void;
 }) {
-  if (reactions.length === 0) return null;
+  // The list is always known here (a message with none draws nothing): what is there at the start does not move.
+  const { rows } = useChipMotion(reactions);
+  if (rows.length === 0) return null;
   return (
     <ul className={s.reactions} aria-label={tc.reactionPalette}>
-      {reactions.map((r) => (
+      {rows.map(({ chip: r, motion }) => (
         <li key={r.emoji}>
           <button
             type="button"
-            className={cx(s.reaction, r.me && s.reactionMine)}
+            className={cx(s.reaction, m.chip, r.me && s.reactionMine)}
+            data-motion={motion}
             aria-pressed={r.me}
             aria-label={tc.reactionChip(r.emoji, r.count, r.me)}
             title={reactionTip(r, selfId)}
+            disabled={motion === 'leaving'}
             onClick={() => onToggle(r.emoji, !r.me)}
           >
-            <span aria-hidden="true">{r.emoji}</span>
-            <span className={s.reactionCount} aria-hidden="true">
+            <span className={m.glyph} aria-hidden="true">
+              {r.emoji}
+            </span>
+            <span className={cx(s.reactionCount, m.count)} aria-hidden="true">
               {r.count}
             </span>
+            <BurstLazy emoji={r.emoji} motion={motion} />
           </button>
         </li>
       ))}

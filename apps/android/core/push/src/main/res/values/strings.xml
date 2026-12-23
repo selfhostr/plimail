@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- French copy of the push notifications (vouvoiement). -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="push_channel_new_mail">Nouveaux messages</string>
-    <string name="push_channel_new_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
-    <string name="push_channel_chat">Messagerie</string>
-    <string name="push_channel_chat_description">Un message de la messagerie de votre organisation.</string>
     <string name="push_mark_read">Marquer comme lu</string>
     <string name="push_archive">Archiver</string>
     <string name="push_new_message">Nouveau message</string>
@@ -14,8 +10,6 @@
         <item quantity="many">%d nouveaux messages</item>
         <item quantity="other">%d nouveaux messages</item>
     </plurals>
-    <string name="push_reminder_channel">Rappels d\'agenda</string>
-    <string name="push_reminder_channel_description">Les rappels des événements de l\'agenda.</string>
     <string name="push_reminder_untitled">Rendez-vous</string>
     <string name="push_reminder_all_day">Toute la journée</string>
     <string name="push_reminder_public">Rappel d\'agenda</string>

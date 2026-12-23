@@ -3,4 +3,14 @@
     <string name="toast_undo">Annuler</string>
     <string name="toast_close">Fermer</string>
     <string name="offline_banner">Hors ligne</string>
+    <!-- The kind of a notification, shown next to the app's name; the same words as the web. -->
+    <string name="notice_kind_mail">Mail</string>
+    <string name="notice_kind_chat">Discussion</string>
+    <string name="notice_kind_calendar">Agenda</string>
+    <string name="notice_channel_mail">Nouveaux messages</string>
+    <string name="notice_channel_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
+    <string name="notice_channel_chat">Messagerie</string>
+    <string name="notice_channel_chat_description">Un message de la messagerie de votre organisation.</string>
+    <string name="notice_channel_calendar">Rappels d\'agenda</string>
+    <string name="notice_channel_calendar_description">Les rappels des événements de l\'agenda.</string>
 </resources>

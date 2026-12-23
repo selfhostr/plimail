@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.core.push
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -13,6 +12,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.selfhostr.plimail.core.ui.ChatFocus
+import io.selfhostr.plimail.core.ui.NoticeKind
+import io.selfhostr.plimail.core.ui.Notices
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -90,7 +91,7 @@ const val EXTRA_OPEN_CHAT_ID = "io.selfhostr.plimail.extra.OPEN_CHAT_ID"
 const val EXTRA_OPEN_CHAT_NAME = "io.selfhostr.plimail.extra.OPEN_CHAT_NAME"
 
 /**
- * Chat messages as Android notifications, in the high-priority « Messagerie » channel: one per conversation (a newer
+ * Chat messages as Android notifications, in the high-priority « Messagerie » channel (its own sound, colour and group): one per conversation (a newer
  * message replaces it, tagged `chat:<id>`), a tap opening the conversation.
  */
 class ChatNotifier(private val context: Context) {
@@ -100,26 +101,36 @@ class ChatNotifier(private val context: Context) {
         ) {
             return
         }
-        ensureChannel()
+        Notices.ensureChannel(context, NoticeKind.Chat)
         val notice = ChatNotice.of(payload, preview)
         val generic = context.getString(R.string.push_new_message)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_mail)
-            .setContentTitle(notice.title ?: generic)
-            .setContentText(notice.text ?: if (notice.title != null) generic else null)
-            .setSubText(notice.author)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        // The kind leads ("Discussion", "Discussion · Léa"): it stays when the preview hides the names and texts.
+        val notification = Notices.style(
+            context,
+            NoticeKind.Chat,
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_chat)
+                .setContentTitle(notice.title ?: generic)
+                .setContentText(notice.text ?: if (notice.title != null) generic else null),
+            detail = notice.author,
+        )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
-                NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_stat_mail).setContentTitle(generic).build(),
+                Notices.style(
+                    context,
+                    NoticeKind.Chat,
+                    NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_stat_chat).setContentTitle(generic),
+                ).build(),
             )
+            .setGroup(NoticeKind.Chat.group)
             .setAutoCancel(true)
             .addExtras(Bundle().apply { putString(EXTRA_SHOWN_MESSAGE, payload.messageId) })
             .setContentIntent(openIntent(payload.conversationId, notice.title.orEmpty()))
             .build()
         try {
             NotificationManagerCompat.from(context).notify(tag(payload.conversationId), ChatFocus.NOTIFICATION_ID, notification)
+            Notices.postSummary(context, NoticeKind.Chat, R.drawable.ic_stat_chat)
         } catch (_: SecurityException) {
             // The permission was taken back between the check and here.
         }
@@ -146,16 +157,8 @@ class ChatNotifier(private val context: Context) {
         )
     }
 
-    private fun ensureChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.push_channel_chat), NotificationManager.IMPORTANCE_HIGH)
-        channel.description = context.getString(R.string.push_channel_chat_description)
-        // Creating it again only updates its name and description: the user's own settings of the channel stay.
-        manager.createNotificationChannel(channel)
-    }
-
     companion object {
-        const val CHANNEL_ID = "chat_messages"
+        val CHANNEL_ID = NoticeKind.Chat.channelId
         private const val EXTRA_SHOWN_MESSAGE = "io.selfhostr.plimail.extra.SHOWN_MESSAGE"
 
         /** The notification's tag: one per conversation. */

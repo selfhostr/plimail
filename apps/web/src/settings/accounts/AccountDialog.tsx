@@ -2,12 +2,14 @@
 import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
+import { helpProviderOf, takesAppPassword } from '../../onboarding/providerHelp.ts';
 import { Segmented, Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
+import { MicrosoftBlockedDialog, MicrosoftCodeDialog } from './MicrosoftSignIn.tsx';
 import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 import { type Draft, type Probe, type Test, useAccountForm, validPort } from './useAccountForm.ts';
@@ -92,7 +94,6 @@ function MailAccountDialog({
     detectError,
     step,
     redirecting,
-    oauthUnavailable,
   } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
   // Adding an IMAP account starts with the address alone: the rest of the form follows the lookup.
@@ -105,6 +106,35 @@ function MailAccountDialog({
         : a.form.submitAdd
       : a.dav.save;
   const email = draft.email.trim();
+  // Asked right under the address, and right under the steps that say where to get it.
+  const known = adding && !jmap && !addressStep ? helpProviderOf(email, discovered?.provider) : null;
+
+  if (step === 'code') return <MicrosoftCodeDialog email={email} onClose={onClose} />;
+  if (step === 'blocked')
+    return (
+      <MicrosoftBlockedDialog
+        email={email}
+        work={discovered?.microsoftAccount !== 'personal'}
+        onManual={f.typeServers}
+        onChangeAddress={f.changeAddress}
+        onClose={onClose}
+      />
+    );
+
+  const password = !oauth && !(jmap && draft.useToken) && (
+    <Field
+      label={known && takesAppPassword(known) ? a.form.appPassword : a.form.password}
+      type="password"
+      value={draft.password}
+      onChange={(v) => {
+        set('password', v);
+        setPasswordError(null);
+      }}
+      autoComplete="new-password"
+      hint={adding ? undefined : a.form.passwordKeep}
+      error={passwordError}
+    />
+  );
 
   return (
     <>
@@ -127,7 +157,7 @@ function MailAccountDialog({
       >
         {test && <TestResult test={test} />}
         <>
-          {adding && (
+          {adding && !known && (
             <Segmented
               legend={a.form.protocol}
               value={draft.protocol}
@@ -184,19 +214,15 @@ function MailAccountDialog({
               {a.form.redirecting(a.mail.oauth(redirecting))}
             </p>
           )}
-          {!addressStep && discovered && !jmap && !redirecting && (
+          {!addressStep && discovered && !jmap && !redirecting && !known && (
             <p role="status" className={s.hintBox}>
               {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
             </p>
           )}
-          {oauthUnavailable && !addressStep && (
-            <p role="status" className={s.hintBox}>
-              {(words?.oauthUnavailable ?? a.form.oauthUnavailable)(a.mail.oauth(oauthUnavailable))}
-            </p>
-          )}
-          {adding && !jmap && !addressStep && <ProviderHelp email={draft.email} />}
+          {known && <ProviderHelp provider={known} />}
           {!addressStep && (
             <>
+              {adding && !jmap && password}
               <div className={s.half}>
                 <Field
                   label={a.form.name}
@@ -238,20 +264,7 @@ function MailAccountDialog({
                   autoComplete="off"
                 />
               )}
-              {!oauth && !(jmap && draft.useToken) && (
-                <Field
-                  label={a.form.password}
-                  type="password"
-                  value={draft.password}
-                  onChange={(v) => {
-                    set('password', v);
-                    setPasswordError(null);
-                  }}
-                  autoComplete="new-password"
-                  hint={adding ? undefined : a.form.passwordKeep}
-                  error={passwordError}
-                />
-              )}
+              {!(adding && !jmap) && password}
               {/* One's own accounts do not say that they have one: it shows once the server asks for it. */}
               {!oauth && (account?.smtp_own_password || f.smtpPasswordError || draft.smtpPassword) && (
                 <Field

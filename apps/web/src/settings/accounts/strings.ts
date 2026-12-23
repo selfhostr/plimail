@@ -18,26 +18,58 @@ export const a = defineStrings('settings.accounts.strings.a', {
     failedTitle: (p: string) => `La connexion avec ${p} n'a pas abouti`,
     reauth: 'Se reconnecter',
     errors: {
-      not_configured: "Ce serveur n'offre pas cette connexion. Demande à son administrateur.",
+      not_configured: "Ce serveur n'offre pas cette connexion. Demandez à son administrateur.",
       locked: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.",
       account_not_found: "Ce compte n'existe plus ou n'utilise pas ce fournisseur.",
       session: 'Votre session a expiré. Reconnectez-vous à Plimail, puis réessayez.',
-      state: 'Cette connexion a expiré ou a déjà servi. Recommence depuis Plimail.',
+      state: 'Cette connexion a expiré ou a déjà servi. Recommencez depuis Plimail.',
       denied: "Vous avez refusé l'accès chez le fournisseur. Rien n'a été ajouté.",
       provider: "Le fournisseur n'a pas accordé l'accès. Réessayez dans un instant.",
-      exchange: 'Le fournisseur a refusé de finaliser la connexion. Recommence depuis Plimail.',
+      exchange: 'Le fournisseur a refusé de finaliser la connexion. Recommencez depuis Plimail.',
       identity: "L'identité renvoyée par le fournisseur n'a pas pu être vérifiée.",
       no_refresh_token:
         "Le fournisseur n'a pas donné d'accès durable. Retirez Plimail des applications autorisées de votre compte, puis recommencez.",
       scope:
-        "L'accès au courrier n'a pas été coché chez le fournisseur. Recommence et accepte l'accès au courrier.",
+        "L'accès au courrier n'a pas été coché chez le fournisseur. Recommencez et acceptez l'accès au courrier.",
       exists:
         'Vous avez déjà ce compte avec un mot de passe. Supprimez-le avant de le reconnecter par le fournisseur.',
       limit: 'Trop de comptes ou trop de tentatives. Réessayez plus tard.',
       failed: "La connexion n'a pas abouti. Réessayez dans un instant.",
       wrongAccount: (signedInAs: string, expected: string) =>
-        `Tu t'es connecté en tant que ${signedInAs}, pas ${expected}. Recommence avec le bon compte.`,
+        `Vous vous êtes connecté avec ${signedInAs}, pas avec ${expected}. Recommencez avec le bon compte.`,
     },
+  },
+  microsoft: {
+    again: (email: string) => `Reconnecter ${email}`,
+    preparing: 'Préparation du code…',
+    how: (email: string) => `Ouvrez la page de Microsoft, saisissez ce code et connectez-vous avec ${email}.`,
+    code: 'Code à saisir chez Microsoft',
+    copy: 'Copier',
+    copied: 'Copié',
+    open: 'Ouvrir la page de Microsoft',
+    waiting: 'En attente de Microsoft… La suite se fait toute seule.',
+    connecting: 'Ouverture de la boîte mail…',
+    newCode: 'Nouveau code',
+    restart: 'Recommencer',
+    retry: 'Réessayer',
+    errors: {
+      expired: 'Ce code n’est plus valable. Demandez-en un nouveau.',
+      denied: 'L’accès a été refusé chez Microsoft.',
+      provider: 'Microsoft ne répond pas. Réessayez dans un instant.',
+      exists:
+        'Ce compte est déjà dans Plimail avec un mot de passe. Supprimez-le d’abord, puis ajoutez-le à nouveau.',
+    },
+    imapOff: 'Outlook.com bloque encore l’accès à cette boîte.',
+    imapHow:
+      'Dans les paramètres d’Outlook.com, ouvrez Courrier, puis Transfert et IMAP. Activez « Laisser les appareils et applications utiliser IMAP », enregistrez, puis réessayez ici.',
+    openOutlook: 'Ouvrir Outlook.com',
+    work: (email: string) =>
+      `${email} est un compte professionnel Microsoft 365. L’administrateur de ce serveur doit d’abord activer Microsoft 365.`,
+    workAdmin: (email: string) =>
+      `${email} est un compte professionnel Microsoft 365. Activez d’abord Microsoft 365 sur ce serveur.`,
+    activate: 'Activer Microsoft 365',
+    personalOff: 'Ce serveur ne peut pas encore connecter les comptes Outlook.com et Hotmail.',
+    manual: 'Saisir un autre serveur',
   },
   mail: {
     readOnly: 'Lecture seule',
@@ -102,7 +134,7 @@ export const a = defineStrings('settings.accounts.strings.a', {
   },
   codes: {
     ms_imap_disabled_personal:
-      "Microsoft a désactivé l'IMAP pour ce compte personnel. Activez-le dans les réglages de votre compte Microsoft.",
+      'Outlook.com bloque l’accès à cette boîte. Dans ses paramètres : Courrier, Transfert et IMAP, puis activez « Laisser les appareils et applications utiliser IMAP ».',
     ms_imap_disabled_work:
       "L'IMAP est désactivé pour ce compte professionnel. Demandez à votre administrateur de l'activer.",
     oauth_reauth: 'La connexion a expiré. Reconnectez-vous avec le fournisseur.',
@@ -141,6 +173,7 @@ export const a = defineStrings('settings.accounts.strings.a', {
     senderName: "Nom d'expéditeur",
     senderHint: 'Affiché à ceux qui reçoivent vos messages.',
     password: 'Mot de passe',
+    appPassword: 'Mot de passe d’application',
     passwordKeep: 'Laissez vide pour garder le mot de passe actuel.',
     passwordAgain: 'Ressaisissez le mot de passe pour changer la connexion.',
     smtpPassword: 'Mot de passe SMTP',
@@ -164,14 +197,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
     skipVerify: 'Ne pas vérifier le certificat du serveur',
     skipVerifyHint: 'À éviter : seulement pour un serveur de test ou un certificat auto-signé.',
     next: 'Continuer',
-    addressHint:
-      "Plimail reconnaît votre fournisseur : Gmail et Outlook s'ouvrent chez eux, sans mot de passe. Les autres comptes demandent un mot de passe.",
+    addressHint: 'Plimail reconnaît votre fournisseur et vous guide.',
     changeAddress: "Changer d'adresse",
     redirecting: (p: string) => `Redirection vers ${p}…`,
-    oauthUnavailable: (p: string) =>
-      p === 'Google'
-        ? `La connexion Google n'est pas disponible sur ce serveur : utilisez un mot de passe d'application.`
-        : `La connexion ${p} n'est pas disponible sur ce serveur : utilisez un mot de passe d'application, si votre compte en accepte.`,
     test: 'Tester la connexion',
     submitAdd: 'Ajouter',
     submitAnyway: 'Ajouter quand même',

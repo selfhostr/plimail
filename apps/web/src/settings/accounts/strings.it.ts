@@ -39,6 +39,37 @@ export const a: Shape<typeof fr> = {
         `Hai effettuato l’accesso come ${signedInAs}, non come ${expected}. Ricomincia con l’account giusto.`,
     },
   },
+  microsoft: {
+    again: (email: string) => `Ricollega ${email}`,
+    preparing: 'Richiesta del codice…',
+    how: (email: string) => `Apri la pagina di Microsoft, inserisci questo codice e accedi con ${email}.`,
+    code: 'Codice da inserire su Microsoft',
+    copy: 'Copia',
+    copied: 'Copiato',
+    open: 'Apri la pagina di Microsoft',
+    waiting: 'In attesa di Microsoft… Il resto avviene da solo.',
+    connecting: 'Apertura della casella…',
+    newCode: 'Nuovo codice',
+    restart: 'Ricomincia',
+    retry: 'Riprova',
+    errors: {
+      expired: 'Questo codice non è più valido. Chiedine uno nuovo.',
+      denied: 'L’accesso è stato rifiutato su Microsoft.',
+      provider: 'Microsoft non risponde. Riprova tra un attimo.',
+      exists: 'Questo account è già in Plimail con una password. Prima rimuovilo, poi aggiungilo di nuovo.',
+    },
+    imapOff: 'Outlook.com blocca ancora l’accesso a questa casella.',
+    imapHow:
+      'Nelle impostazioni di Outlook.com apri Posta, poi Inoltro e IMAP. Attiva «Consenti ai dispositivi e alle app di usare IMAP», salva e riprova qui.',
+    openOutlook: 'Apri Outlook.com',
+    work: (email: string) =>
+      `${email} è un account di lavoro Microsoft 365. L’amministratore di questo server deve prima attivare Microsoft 365.`,
+    workAdmin: (email: string) =>
+      `${email} è un account di lavoro Microsoft 365. Attiva prima Microsoft 365 su questo server.`,
+    activate: 'Attiva Microsoft 365',
+    personalOff: 'Questo server non può ancora collegare gli account Outlook.com e Hotmail.',
+    manual: 'Inserisci un altro server',
+  },
   mail: {
     readOnly: 'Sola lettura',
     readOnlyHint:
@@ -105,7 +136,7 @@ export const a: Shape<typeof fr> = {
   },
   codes: {
     ms_imap_disabled_personal:
-      'Microsoft ha disattivato IMAP per questo account personale. Attivalo nelle impostazioni del tuo account Microsoft.',
+      'Outlook.com blocca l’accesso a questa casella. Nelle impostazioni: Posta, Inoltro e IMAP, poi attiva «Consenti ai dispositivi e alle app di usare IMAP».',
     ms_imap_disabled_work:
       'IMAP è disattivato per questo account di lavoro. Chiedi al tuo amministratore di attivarlo.',
     oauth_reauth: 'La connessione è scaduta. Riconnettiti con il provider.',
@@ -144,6 +175,7 @@ export const a: Shape<typeof fr> = {
     senderName: 'Nome del mittente',
     senderHint: 'Mostrato alle persone che ricevono i tuoi messaggi.',
     password: 'Password',
+    appPassword: 'Password per le app',
     passwordKeep: 'Lascia vuoto per mantenere la password attuale.',
     passwordAgain: 'Reinserisci la password per modificare la connessione.',
     smtpPassword: 'Password SMTP',
@@ -167,14 +199,9 @@ export const a: Shape<typeof fr> = {
     skipVerify: 'Non verificare il certificato del server',
     skipVerifyHint: 'Da evitare: solo per un server di prova o un certificato autofirmato.',
     next: 'Continua',
-    addressHint:
-      'Plimail riconosce il tuo provider: Gmail e Outlook si aprono presso di loro, senza password. Gli altri account chiedono una password.',
+    addressHint: 'Plimail riconosce il tuo provider e ti guida.',
     changeAddress: 'Cambia indirizzo',
     redirecting: (p: string) => `Reindirizzamento a ${p}…`,
-    oauthUnavailable: (p: string) =>
-      p === 'Google'
-        ? `L’accesso con Google non è disponibile su questo server: usa una password per le app.`
-        : `L’accesso con ${p} non è disponibile su questo server: usa una password per le app, se il tuo account la consente.`,
     test: 'Prova la connessione',
     submitAdd: 'Aggiungi',
     submitAnyway: 'Aggiungi comunque',

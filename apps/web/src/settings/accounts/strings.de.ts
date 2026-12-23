@@ -41,6 +41,39 @@ export const a: Shape<typeof fr> = {
         `Sie haben sich als ${signedInAs} angemeldet, nicht als ${expected}. Beginnen Sie erneut mit dem richtigen Konto.`,
     },
   },
+  microsoft: {
+    again: (email: string) => `${email} erneut verbinden`,
+    preparing: 'Code wird angefordert…',
+    how: (email: string) =>
+      `Öffnen Sie die Seite von Microsoft, geben Sie diesen Code ein und melden Sie sich mit ${email} an.`,
+    code: 'Code für die Eingabe bei Microsoft',
+    copy: 'Kopieren',
+    copied: 'Kopiert',
+    open: 'Seite von Microsoft öffnen',
+    waiting: 'Warten auf Microsoft… Danach geht es von selbst weiter.',
+    connecting: 'Postfach wird geöffnet…',
+    newCode: 'Neuer Code',
+    restart: 'Neu beginnen',
+    retry: 'Erneut versuchen',
+    errors: {
+      expired: 'Dieser Code ist nicht mehr gültig. Fordern Sie einen neuen an.',
+      denied: 'Der Zugriff wurde bei Microsoft abgelehnt.',
+      provider: 'Microsoft antwortet nicht. Versuchen Sie es gleich noch einmal.',
+      exists:
+        'Dieses Konto ist bereits mit einem Passwort in Plimail. Entfernen Sie es zuerst und fügen Sie es dann neu hinzu.',
+    },
+    imapOff: 'Outlook.com blockiert den Zugriff auf dieses Postfach noch.',
+    imapHow:
+      'Öffnen Sie in den Einstellungen von Outlook.com E-Mail, dann Weiterleitung und IMAP. Aktivieren Sie «Geräte und Apps können IMAP verwenden», speichern Sie und versuchen Sie es hier erneut.',
+    openOutlook: 'Outlook.com öffnen',
+    work: (email: string) =>
+      `${email} ist ein Geschäftskonto von Microsoft 365. Der Administrator dieses Servers muss Microsoft 365 zuerst aktivieren.`,
+    workAdmin: (email: string) =>
+      `${email} ist ein Geschäftskonto von Microsoft 365. Aktivieren Sie zuerst Microsoft 365 auf diesem Server.`,
+    activate: 'Microsoft 365 aktivieren',
+    personalOff: 'Dieser Server kann Konten von Outlook.com und Hotmail noch nicht verbinden.',
+    manual: 'Anderen Server eingeben',
+  },
   mail: {
     readOnly: 'Nur Lesen',
     readOnlyHint: 'JMAP-Konto: Lesen funktioniert, Aktionen (Senden, Verschieben, Markieren …) folgen bald.',
@@ -105,7 +138,7 @@ export const a: Shape<typeof fr> = {
   },
   codes: {
     ms_imap_disabled_personal:
-      'Microsoft hat IMAP für dieses persönliche Konto deaktiviert. Aktivieren Sie es in den Einstellungen Ihres Microsoft-Kontos.',
+      'Outlook.com blockiert den Zugriff auf dieses Postfach. In den Einstellungen: E-Mail, Weiterleitung und IMAP, dann «Geräte und Apps können IMAP verwenden» aktivieren.',
     ms_imap_disabled_work:
       'IMAP ist für dieses Geschäftskonto deaktiviert. Bitten Sie Ihren Administrator, es zu aktivieren.',
     oauth_reauth: 'Die Verbindung ist abgelaufen. Verbinden Sie sich neu mit dem Anbieter.',
@@ -145,6 +178,7 @@ export const a: Shape<typeof fr> = {
     senderName: 'Absendername',
     senderHint: 'Wird den Empfängern Ihrer Nachrichten angezeigt.',
     password: 'Passwort',
+    appPassword: 'App-Passwort',
     passwordKeep: 'Leer lassen, um das aktuelle Passwort beizubehalten.',
     passwordAgain: 'Geben Sie das Passwort erneut ein, um die Verbindung zu ändern.',
     smtpPassword: 'SMTP-Passwort',
@@ -168,14 +202,9 @@ export const a: Shape<typeof fr> = {
     skipVerify: 'Serverzertifikat nicht prüfen',
     skipVerifyHint: 'Vermeiden: nur für einen Testserver oder ein selbstsigniertes Zertifikat.',
     next: 'Weiter',
-    addressHint:
-      'Plimail erkennt Ihren Anbieter: Gmail und Outlook öffnen ihre eigene Seite, ohne Passwort. Andere Konten verlangen ein Passwort.',
+    addressHint: 'Plimail erkennt Ihren Anbieter und führt Sie weiter.',
     changeAddress: 'Adresse ändern',
     redirecting: (p: string) => `Weiterleitung zu ${p}…`,
-    oauthUnavailable: (p: string) =>
-      p === 'Google'
-        ? `Die Anmeldung mit Google ist auf diesem Server nicht verfügbar: Verwenden Sie ein App-Passwort.`
-        : `Die Anmeldung mit ${p} ist auf diesem Server nicht verfügbar: Verwenden Sie ein App-Passwort, falls Ihr Konto eines erlaubt.`,
     test: 'Verbindung testen',
     submitAdd: 'Hinzufügen',
     submitAnyway: 'Trotzdem hinzufügen',

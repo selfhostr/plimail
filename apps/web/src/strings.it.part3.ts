@@ -410,12 +410,12 @@ export const part3: Pick<
       hint: 'L’autorizzazione concessa a Plimail è scaduta o è stata revocata. Riconnetti l’account.',
     },
     oauth_config: {
-      title: 'App OAuth configurata male',
-      hint: 'L’amministratore del server deve correggere la configurazione OAuth per questo provider.',
+      title: 'Accesso configurato male',
+      hint: 'L’amministratore di questo server deve correggere l’accesso a questo provider.',
     },
     ms_imap: {
-      title: 'IMAP disattivato da Microsoft',
-      hint: 'Microsoft blocca l’accesso IMAP per questo account. Attivalo nelle impostazioni dell’account Microsoft o rivolgiti al suo amministratore.',
+      title: 'Accesso bloccato su Microsoft',
+      hint: 'Nelle impostazioni di Outlook.com: Posta, Inoltro e IMAP, poi attiva «Consenti ai dispositivi e alle app di usare IMAP». Per un account di lavoro, chiedi al suo amministratore.',
     },
     invalid_server: {
       title: 'Impostazioni del server rifiutate',
@@ -434,36 +434,19 @@ export const part3: Pick<
     title: (name: string) => `Aiuto per ${name}`,
     google: {
       name: 'Gmail',
-      intro:
-        'Gmail non accetta la tua password abituale. Devi attivare IMAP, poi creare una password per le app (la verifica in due passaggi deve essere attiva).',
+      intro: 'Gmail richiede una password per le app, non la tua password abituale.',
       links: [
-        ['Attiva IMAP in Gmail', 'https://support.google.com/mail/answer/7126229'],
+        [
+          'Attiva la verifica in due passaggi',
+          'https://myaccount.google.com/signinoptions/two-step-verification',
+        ],
         ['Crea una password per le app', 'https://myaccount.google.com/apppasswords'],
-      ],
-    },
-    microsoft: {
-      name: 'Outlook',
-      intro:
-        'Outlook, Hotmail e Microsoft 365 spesso rifiutano la password abituale. Attiva IMAP e crea una password per le app se la verifica in due passaggi è attiva. Un account di lavoro può essere bloccato dal suo amministratore.',
-      links: [
-        [
-          'Attiva IMAP in Outlook',
-          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
-        ],
-        [
-          'Password per le app Microsoft',
-          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
-        ],
       ],
     },
     icloud: {
       name: 'iCloud',
-      intro:
-        'iCloud richiede una password per le app, mai la tua password Apple. Creala nelle impostazioni del tuo ID Apple, in Accesso e sicurezza.',
-      links: [
-        ['Crea una password per le app Apple', 'https://support.apple.com/fr-fr/102654'],
-        ['Impostazioni IMAP di iCloud', 'https://support.apple.com/fr-fr/102525'],
-      ],
+      intro: 'iCloud richiede una password per le app, non la tua password Apple.',
+      links: [['Crea una password per le app', 'https://support.apple.com/102654']],
     },
     proton: {
       name: 'Proton Mail',
@@ -479,9 +462,8 @@ export const part3: Pick<
     },
     yahoo: {
       name: 'Yahoo',
-      intro:
-        'Yahoo richiede una password per le app. Creala nelle impostazioni di sicurezza del tuo account.',
-      links: [['Password per le app Yahoo', 'https://help.yahoo.com/kb/SLN15241.html']],
+      intro: 'Yahoo richiede una password per le app, non la tua password abituale.',
+      links: [['Crea una password per le app', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },
   portHint: {
@@ -517,6 +499,7 @@ export const part3: Pick<
     lookupFailed: 'La ricerca non è riuscita. Inserisci a mano le impostazioni del server.',
     foundVia: (source: string) => `Impostazioni trovate (${source}).`,
     password: 'Password',
+    appPassword: 'Password per le app',
     passwordHint: 'Crittografata sul server, mai rinviata al browser.',
     server: 'Impostazioni del server (avanzate)',
     username: 'Nome utente',

@@ -22,6 +22,8 @@ import { ago } from '../kit/strings.ts';
 import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
+import { MicrosoftCodeDialog } from './MicrosoftSignIn.tsx';
+import { takeSignIn } from './oauthParams.ts';
 import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 import { syncLines } from './syncStatus.ts';
@@ -102,10 +104,13 @@ export function MailAccounts() {
   const [dialog, setDialog] = useState<MailAccount | 'new' | null>(null);
   const [removing, setRemoving] = useState<MailAccount | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  /** The account a « Reconnecter » link sent here to be signed in again with a code. */
+  const [againId, setAgainId] = useState(() => (own ? takeSignIn() : null));
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
   const verifying = accounts.data?.find((x) => x.id === verifyingId);
+  const again = accounts.data?.find((x) => x.id === againId);
   useVerificationPoll(accounts.data);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
@@ -261,6 +266,13 @@ export function MailAccounts() {
           key={dialog === 'new' ? 'new' : dialog.id}
           account={dialog === 'new' ? null : dialog}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {again && (
+        <MicrosoftCodeDialog
+          email={again.email_address}
+          accountId={again.id}
+          onClose={() => setAgainId(null)}
         />
       )}
       {verifying && (

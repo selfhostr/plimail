@@ -36,8 +36,7 @@ export const adu: Shape<typeof fr> = {
       `${name} (${email}) goes away from Plimail for this person. Their mail stays on the server.`,
     addressHint:
       'Gmail and Outlook without a password: only the person can add them, from their own account.',
-    oauthUnavailable: (provider: string) =>
-      `Only the person can sign in at ${provider}. Here, an app password is needed.`,
+    microsoft: 'Only the person can connect a Microsoft account, from their own settings.',
     fromMail: 'Use one of their mail accounts',
     senderHint: 'Shown to those who receive their messages.',
     codeSent: 'Code sent to this address: the person types it from their account.',

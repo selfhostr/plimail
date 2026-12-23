@@ -597,30 +597,143 @@ describe('add an account', () => {
       expect(calls('accounts.create')).toHaveLength(0);
     });
 
-    it('sends the browser to Microsoft for an Outlook address', async () => {
+    it('sends the browser to Microsoft for a work address, when the server has its own app', async () => {
       oauthOffered.microsoft = true;
       const { user } = await open();
-      await fillAndDetect(user, 'marie@outlook.com');
+      await fillAndDetect(user, 'marie@entreprise.test');
       await waitFor(() =>
-        expect(go).toHaveBeenCalledWith('/oauth/microsoft?email=marie%40outlook.com&from=settings'),
+        expect(go).toHaveBeenCalledWith('/oauth/microsoft?email=marie%40entreprise.test&from=settings'),
       );
     });
 
-    it('falls back to the password form, and says why, when this server has no Google sign-in', async () => {
+    it('asks for an app password, right under its steps, when this server has no Google sign-in', async () => {
       const { user } = await open();
       const dialog = await fillAndDetect(user, 'noe@gmail.com');
-      expect(
-        await within(dialog).findByText(
-          /La connexion Google n'est pas disponible sur ce serveur : utilisez un mot de passe d'application/,
-        ),
-      ).toBeTruthy();
-      expect(within(dialog).getByLabelText('Mot de passe')).toBeTruthy();
-      expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
-        'disabled',
-        true,
+      const field = await within(dialog).findByLabelText('Mot de passe d’application');
+      const steps = within(dialog).getByRole('region', { name: 'Aide pour Gmail' });
+      expect(within(steps).getAllByRole('link')).toHaveLength(2);
+      const next = [...dialog.querySelectorAll('input:not([type=radio])')].find(
+        (x) => steps.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING,
       );
+      expect(next).toBe(field);
+      expect(within(dialog).queryByText(/n'est pas disponible sur ce serveur/)).toBeNull();
       expect(within(dialog).queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: /Google/ })).toBeNull();
       expect(go).not.toHaveBeenCalled();
+      // Pasted as Google shows it.
+      await user.type(field, 'abcd efgh ijkl mnop');
+      await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+      await waitFor(() => expect(calls('accounts.create')).toHaveLength(1));
+      expect(calls('accounts.create')[0]?.body).toMatchObject({ auth_pass: 'abcdefghijklmnop' });
+    });
+
+    describe('Outlook.com and Hotmail: a code', () => {
+      const CODE = 'Code à saisir chez Microsoft';
+      const opened = vi.spyOn(window, 'open');
+      beforeEach(() => opened.mockReset().mockReturnValue(null));
+
+      it('shows the code, opens Microsoft, and closes by itself once the account is there', async () => {
+        const { user } = await open();
+        const dialog = await fillAndDetect(user, 'marie@hotmail.com');
+        expect((await within(document.body).findByLabelText(CODE)).textContent).toBe('KX7PQ2MD');
+        expect(screen.getByText(/connectez-vous avec marie@hotmail\.com/)).toBeTruthy();
+        expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Copier' }));
+        expect(await screen.findByRole('button', { name: 'Copié' })).toBeTruthy();
+        expect(await navigator.clipboard.readText()).toBe('KX7PQ2MD');
+        await user.click(screen.getByRole('button', { name: 'Ouvrir la page de Microsoft' }));
+        expect(opened).toHaveBeenCalledWith('https://www.microsoft.com/link', '_blank', 'noopener');
+        await waitFor(
+          () => expect(screen.queryByRole('dialog', { name: 'Ajouter un compte mail' })).toBeNull(),
+          {
+            timeout: 5_000,
+          },
+        );
+        expect(dialog.isConnected).toBe(false);
+        expect(await screen.findAllByText(/marie@hotmail\.com/)).toBeTruthy();
+        expect(calls('oauth.deviceStart')).toHaveLength(1);
+        expect(calls('oauth.deviceCancel')).toHaveLength(0);
+        expect(calls('accounts.create')).toHaveLength(0);
+      });
+
+      it.each([
+        ['refus@outlook.com', 'L’accès a été refusé chez Microsoft.', 'Recommencer'],
+        ['expire@outlook.com', 'Ce code n’est plus valable. Demandez-en un nouveau.', 'Nouveau code'],
+      ])('%s: says it, and one button takes a new code', async (email, text, action) => {
+        const { user } = await open();
+        await fillAndDetect(user, email);
+        expect((await screen.findByRole('alert', undefined, { timeout: 5_000 })).textContent).toBe(text);
+        await user.click(screen.getByRole('button', { name: action }));
+        expect(await screen.findByLabelText(CODE)).toBeTruthy();
+        expect(calls('oauth.deviceStart')).toHaveLength(2);
+        // The new code given up before the test ends: the next one counts its own.
+        await user.click(screen.getByRole('button', { name: 'Annuler' }));
+        await waitFor(() => expect(calls('oauth.deviceCancel')).toHaveLength(1));
+      });
+
+      it('cancelled: the server is told, and nothing is added', async () => {
+        const { user } = await open();
+        await fillAndDetect(user, 'marie@outlook.com');
+        await screen.findByLabelText(CODE);
+        await user.click(screen.getByRole('button', { name: 'Annuler' }));
+        await waitFor(() => expect(calls('oauth.deviceCancel')).toHaveLength(1));
+        expect(screen.queryByText('marie@outlook.com')).toBeNull();
+      });
+
+      it('IMAP still off at Outlook.com: says where to turn it on, and tries again without a new code', async () => {
+        const { user } = await open();
+        await fillAndDetect(user, 'imap@outlook.com');
+        const alert = await screen.findByRole('alert', undefined, { timeout: 5_000 });
+        expect(alert.textContent).toContain('Outlook.com bloque encore l’accès à cette boîte.');
+        expect(alert.textContent).toContain('Laisser les appareils et applications utiliser IMAP');
+        expect(screen.getByRole('link', { name: 'Ouvrir Outlook.com' })).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+        await waitFor(() =>
+          expect(screen.queryByRole('dialog', { name: 'Ajouter un compte mail' })).toBeNull(),
+        );
+        expect(calls('oauth.deviceStart')).toHaveLength(1);
+      });
+
+      it('a release without its Microsoft app says so, and asks for no password', async () => {
+        oauthOffered.code = false;
+        const { user } = await open();
+        await fillAndDetect(user, 'marie@outlook.com');
+        expect(
+          await screen.findByText(
+            'Ce serveur ne peut pas encore connecter les comptes Outlook.com et Hotmail.',
+          ),
+        ).toBeTruthy();
+        expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
+        await user.click(screen.getByRole('button', { name: "Changer d'adresse" }));
+        expect(await screen.findByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
+          'disabled',
+          false,
+        );
+      });
+    });
+
+    describe('Microsoft 365 without an app of this server', () => {
+      it('leads an administrator to where it is turned on', async () => {
+        const { user } = await open();
+        await fillAndDetect(user, 'marie@entreprise.test');
+        expect(await screen.findByText(/Activez d’abord Microsoft 365 sur ce serveur/)).toBeTruthy();
+        await user.click(screen.getByRole('button', { name: 'Activer Microsoft 365' }));
+        expect(await screen.findByRole('dialog', { name: 'Services et clés' })).toBeTruthy();
+      });
+
+      it('tells anyone else who can turn it on, and still takes another server', async () => {
+        server.use(
+          http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, isAdmin: false } })),
+        );
+        const { user } = await open();
+        await fillAndDetect(user, 'marie@entreprise.test');
+        expect(
+          await screen.findByText(/L’administrateur de ce serveur doit d’abord activer Microsoft 365/),
+        ).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Activer Microsoft 365' })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Saisir un autre serveur' }));
+        expect(((await screen.findByLabelText('Serveur IMAP')) as HTMLInputElement).value).toBe('');
+      });
     });
 
     it('does not send an ordinary address anywhere: it gets the password form', async () => {
@@ -651,6 +764,26 @@ describe('the sign-in links', () => {
     expect(oauthStartHref('microsoft', { email: 'a@b.co', from: 'app' })).toBe(
       '/oauth/microsoft?email=a%40b.co&from=app',
     );
+  });
+});
+
+describe('signing in again with a code', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens from the address the server sends the browser to, for that account, once', async () => {
+    const id = fx.accounts[0]?.id as string;
+    window.history.replaceState(null, '', `/settings/accounts?signin=${id}`);
+    const user = userEvent.setup();
+    // The dialog hides the page behind it.
+    await renderApp(`/settings/accounts?signin=${id}`);
+    const dialog = await screen.findByRole('dialog', {
+      name: `Reconnecter ${fx.accounts[0]?.email_address}`,
+    });
+    expect(await within(dialog).findByLabelText('Code à saisir chez Microsoft')).toBeTruthy();
+    expect(calls('oauth.deviceStart')[0]?.body).toEqual({ accountId: id });
+    expect(window.location.search).toBe('');
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(calls('oauth.deviceCancel')).toHaveLength(1));
   });
 });
 
@@ -699,7 +832,7 @@ describe('OAuth result', () => {
         <OAuthResultNotice />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText(/en tant que x@contoso.example, pas y@contoso.example/)).toBeTruthy();
+    expect(await screen.findByText(/avec x@contoso.example, pas avec y@contoso.example/)).toBeTruthy();
     expect(screen.getByText("La connexion avec Microsoft n'a pas abouti")).toBeTruthy();
   });
 

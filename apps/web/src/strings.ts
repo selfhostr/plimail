@@ -1384,12 +1384,12 @@ export const t = defineStrings('shell', {
       hint: 'L’autorisation donnée à Plimail a expiré ou a été retirée. Reconnectez le compte.',
     },
     oauth_config: {
-      title: 'Application OAuth mal configurée',
-      hint: 'L’administrateur du serveur doit corriger la configuration OAuth de ce fournisseur.',
+      title: 'Connexion mal configurée',
+      hint: 'L’administrateur de ce serveur doit corriger la connexion à ce fournisseur.',
     },
     ms_imap: {
-      title: 'IMAP désactivé chez Microsoft',
-      hint: 'Microsoft bloque l’accès IMAP de ce compte. Activez-le dans les réglages du compte Microsoft ou demandez à son administrateur.',
+      title: 'Accès bloqué chez Microsoft',
+      hint: 'Dans les paramètres d’Outlook.com : Courrier, Transfert et IMAP, puis activez « Laisser les appareils et applications utiliser IMAP ». Pour un compte professionnel, demandez à son administrateur.',
     },
     invalid_server: {
       title: 'Réglages du serveur refusés',
@@ -1408,36 +1408,19 @@ export const t = defineStrings('shell', {
     title: (name: string) => `Aide pour ${name}`,
     google: {
       name: 'Gmail',
-      intro:
-        'Gmail n’accepte pas votre mot de passe habituel. Il faut activer IMAP, puis créer un mot de passe d’application (la validation en deux étapes doit être active).',
+      intro: 'Gmail demande un mot de passe d’application, pas votre mot de passe habituel.',
       links: [
-        ['Activer IMAP dans Gmail', 'https://support.google.com/mail/answer/7126229'],
+        [
+          'Activer la validation en deux étapes',
+          'https://myaccount.google.com/signinoptions/two-step-verification',
+        ],
         ['Créer un mot de passe d’application', 'https://myaccount.google.com/apppasswords'],
-      ],
-    },
-    microsoft: {
-      name: 'Outlook',
-      intro:
-        'Outlook, Hotmail et Microsoft 365 refusent souvent le mot de passe habituel. Activez IMAP, et créez un mot de passe d’application si la validation en deux étapes est active. Un compte professionnel peut être bloqué par son administrateur.',
-      links: [
-        [
-          'Activer IMAP dans Outlook',
-          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
-        ],
-        [
-          'Mot de passe d’application Microsoft',
-          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
-        ],
       ],
     },
     icloud: {
       name: 'iCloud',
-      intro:
-        'iCloud demande un mot de passe d’application, jamais le mot de passe Apple. Créez-le dans les réglages de votre identifiant Apple, rubrique Connexion et sécurité.',
-      links: [
-        ['Créer un mot de passe d’application Apple', 'https://support.apple.com/fr-fr/102654'],
-        ['Réglages IMAP d’iCloud', 'https://support.apple.com/fr-fr/102525'],
-      ],
+      intro: 'iCloud demande un mot de passe d’application, pas votre mot de passe Apple.',
+      links: [['Créer un mot de passe d’application', 'https://support.apple.com/102654']],
     },
     proton: {
       name: 'Proton Mail',
@@ -1453,8 +1436,8 @@ export const t = defineStrings('shell', {
     },
     yahoo: {
       name: 'Yahoo',
-      intro: 'Yahoo demande un mot de passe d’application. Créez-le dans la sécurité de votre compte.',
-      links: [['Mot de passe d’application Yahoo', 'https://help.yahoo.com/kb/SLN15241.html']],
+      intro: 'Yahoo demande un mot de passe d’application, pas votre mot de passe habituel.',
+      links: [['Créer un mot de passe d’application', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },
   portHint: {
@@ -1492,6 +1475,7 @@ export const t = defineStrings('shell', {
     lookupFailed: 'La recherche a échoué. Saisissez les réglages du serveur à la main.',
     foundVia: (source: string) => `Réglages trouvés (${source}).`,
     password: 'Mot de passe',
+    appPassword: 'Mot de passe d’application',
     passwordHint: 'Chiffré sur le serveur, jamais renvoyé au navigateur.',
     server: 'Réglages du serveur (avancé)',
     username: 'Nom d’utilisateur',

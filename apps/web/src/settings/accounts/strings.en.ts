@@ -39,6 +39,37 @@ export const a: Shape<typeof fr> = {
         `You signed in as ${signedInAs}, not ${expected}. Start again with the right account.`,
     },
   },
+  microsoft: {
+    again: (email: string) => `Reconnect ${email}`,
+    preparing: 'Getting the code…',
+    how: (email: string) => `Open the Microsoft page, enter this code and sign in with ${email}.`,
+    code: 'Code to enter at Microsoft',
+    copy: 'Copy',
+    copied: 'Copied',
+    open: 'Open the Microsoft page',
+    waiting: 'Waiting for Microsoft… The rest happens by itself.',
+    connecting: 'Opening the mailbox…',
+    newCode: 'New code',
+    restart: 'Start again',
+    retry: 'Try again',
+    errors: {
+      expired: 'This code is no longer valid. Ask for a new one.',
+      denied: 'Access was refused at Microsoft.',
+      provider: 'Microsoft is not answering. Try again in a moment.',
+      exists: 'This account is already in Plimail with a password. Remove it first, then add it again.',
+    },
+    imapOff: 'Outlook.com still blocks access to this mailbox.',
+    imapHow:
+      'In the Outlook.com settings, open Mail, then Forwarding and IMAP. Turn on “Let devices and apps use IMAP”, save, then try again here.',
+    openOutlook: 'Open Outlook.com',
+    work: (email: string) =>
+      `${email} is a Microsoft 365 work account. The administrator of this server has to turn on Microsoft 365 first.`,
+    workAdmin: (email: string) =>
+      `${email} is a Microsoft 365 work account. Turn on Microsoft 365 on this server first.`,
+    activate: 'Turn on Microsoft 365',
+    personalOff: 'This server cannot connect Outlook.com and Hotmail accounts yet.',
+    manual: 'Enter another server',
+  },
   mail: {
     readOnly: 'Read-only',
     readOnlyHint: 'JMAP account: reading works, actions (send, move, flag…) are coming soon.',
@@ -101,7 +132,7 @@ export const a: Shape<typeof fr> = {
   },
   codes: {
     ms_imap_disabled_personal:
-      'Microsoft has disabled IMAP for this personal account. Enable it in your Microsoft account settings.',
+      'Outlook.com blocks access to this mailbox. In its settings: Mail, Forwarding and IMAP, then turn on “Let devices and apps use IMAP”.',
     ms_imap_disabled_work: 'IMAP is disabled for this work account. Ask your administrator to enable it.',
     oauth_reauth: 'The connection has expired. Reconnect with the provider.',
     oauth_app_config: "The server's sign-in application is misconfigured. Let its administrator know.",
@@ -138,6 +169,7 @@ export const a: Shape<typeof fr> = {
     senderName: 'Sender name',
     senderHint: 'Shown to the people who receive your messages.',
     password: 'Password',
+    appPassword: 'App password',
     passwordKeep: 'Leave empty to keep the current password.',
     passwordAgain: 'Type the password again to change the connection.',
     smtpPassword: 'SMTP password',
@@ -161,14 +193,9 @@ export const a: Shape<typeof fr> = {
     skipVerify: "Don't verify the server certificate",
     skipVerifyHint: 'Avoid: only for a test server or a self-signed certificate.',
     next: 'Continue',
-    addressHint:
-      'Plimail recognizes your provider: Gmail and Outlook open on their own page, no password. Other accounts ask for a password.',
+    addressHint: 'Plimail recognizes your provider and guides you.',
     changeAddress: 'Change address',
     redirecting: (p: string) => `Redirecting to ${p}…`,
-    oauthUnavailable: (p: string) =>
-      p === 'Google'
-        ? `Google sign-in is not available on this server: use an app password.`
-        : `${p} sign-in is not available on this server: use an app password, if your account allows one.`,
     test: 'Test connection',
     submitAdd: 'Add',
     submitAnyway: 'Add anyway',

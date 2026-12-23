@@ -4,9 +4,16 @@
 import { route } from '@plimail/client';
 import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { api } from '../app/api.ts';
 import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
+import {
+  type MicrosoftView,
+  openMicrosoftSettings,
+  useMicrosoftBlocked,
+  useMicrosoftCode,
+} from '../settings/accounts/MicrosoftSignIn.tsx';
 import { OAuthResultNotice } from '../settings/accounts/oauth.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
@@ -23,12 +30,21 @@ import { WelcomeStep } from './WelcomeStep.tsx';
 type Step = 'welcome' | 'address' | 'server' | 'folders' | 'sync' | 'theme';
 const order: readonly Step[] = ['welcome', 'address', 'server', 'folders', 'sync', 'theme'];
 
-export function AddAccountFlow({ onDone }: { onDone: () => void }) {
+export function AddAccountFlow({
+  onDone,
+  onLeave,
+}: {
+  onDone: () => void;
+  /** Another page takes over before an account was added. */
+  onLeave: () => void;
+}) {
   const queryClient = useQueryClient();
   const online = useOnline();
   const [step, setStep] = useState<Step>('welcome');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
+  // Signed in at Microsoft: no password was given that could open a calendar.
+  const [byCode, setByCode] = useState(false);
   const form = useAccountForm(
     null,
     (acc) => {
@@ -47,7 +63,7 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
     detect.mutate(email, {
       onSuccess: (r) => {
         // Google and Microsoft: the browser is already leaving for the provider's own page.
-        if (r.oauth && r.oauthAvailable) return;
+        if (r.signIn === 'redirect') return;
         setManual(false);
         setStep('server');
       },
@@ -68,6 +84,11 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
     setAccountId(null);
     void queryClient.invalidateQueries({ queryKey: ['accounts.list'] });
     setStep('server');
+  };
+
+  const toAddress = () => {
+    form.changeAddress();
+    setStep('address');
   };
 
   const index = order.indexOf(step);
@@ -150,7 +171,30 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
             </div>
           </form>
         )}
-        {step === 'server' && (
+        {step === 'server' && form.step === 'code' && (
+          <MicrosoftCodeStep
+            email={draft.email.trim()}
+            onBack={toAddress}
+            onDone={(id) => {
+              setAccountId(id);
+              setByCode(true);
+              setStep('folders');
+            }}
+          />
+        )}
+        {step === 'server' && form.step === 'blocked' && (
+          <MicrosoftBlockedStep
+            email={draft.email.trim()}
+            work={discovered?.microsoftAccount !== 'personal'}
+            onManual={() => {
+              form.typeServers();
+              setManual(true);
+            }}
+            onChangeAddress={toAddress}
+            onLeave={onLeave}
+          />
+        )}
+        {step === 'server' && form.step === 'details' && (
           <ServerStep
             draft={draft}
             set={set}
@@ -158,23 +202,20 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
             test={test}
             busy={testRunning || save.isPending}
             manual={manual}
+            lookupFailed={manual && form.detectError !== null}
             source={discovered ? (a.form.sources[discovered.source] ?? discovered.source) : null}
-            oauth={
-              form.oauthUnavailable && (
-                <p className={s.notice}>{a.form.oauthUnavailable(a.mail.oauth(form.oauthUnavailable))}</p>
-              )
-            }
+            host={discovered?.provider ?? null}
             onSubmit={() => {
               // A name is needed to save; the address is the default one.
               if (!draft.name.trim()) set('name', draft.email.trim());
               void form.submit();
             }}
-            onBack={() => setStep('address')}
+            onBack={toAddress}
           />
         )}
         {step === 'folders' && accountId && (
           <>
-            <DavOfferSection accountId={accountId} />
+            {!byCode && <DavOfferSection accountId={accountId} />}
             <FoldersStep accountId={accountId} onDone={() => setStep('sync')} />
           </>
         )}
@@ -184,6 +225,56 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
       </main>
     </div>
   );
+}
+
+/** A step of Microsoft's, in the rows of this page. */
+function MicrosoftStep({ view, back }: { view: MicrosoftView; back?: () => void }) {
+  return (
+    <div className={s.microsoft}>
+      {view.body}
+      <div className={s.actions}>
+        {back && <Button onPress={back}>{t.onboarding.back}</Button>}
+        {view.extra}
+        {view.action && (
+          <Button variant="primary" onPress={view.action.run}>
+            {view.action.label}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MicrosoftCodeStep({
+  onBack,
+  ...opts
+}: {
+  email: string;
+  onBack: () => void;
+  onDone: (accountId: string) => void;
+}) {
+  return <MicrosoftStep view={useMicrosoftCode(opts)} back={onBack} />;
+}
+
+function MicrosoftBlockedStep({
+  onLeave,
+  ...opts
+}: {
+  email: string;
+  work: boolean;
+  onManual: () => void;
+  onChangeAddress: () => void;
+  onLeave: () => void;
+}) {
+  const navigate = useNavigate();
+  const view = useMicrosoftBlocked({
+    ...opts,
+    onActivate: () => {
+      onLeave();
+      openMicrosoftSettings(navigate as never);
+    },
+  });
+  return <MicrosoftStep view={view} />;
 }
 
 /** The calendar and contacts of the new account, offered unticked above the folders. */

@@ -127,7 +127,7 @@ export const ts: Shape<typeof fr> = {
       hint: 'Der Anbieter verlangt eine erneute Anmeldung, um Plimail den Zugriff wieder zu erlauben.',
     },
     oauth_app_config: {
-      title: 'OAuth-Anmeldung falsch konfiguriert',
+      title: 'Anmeldung falsch eingerichtet',
       hint: 'Der Anbieter lehnt die auf diesem Plimail-Server konfigurierte Anwendung ab. Den Administrator kontaktieren.',
     },
     ms_imap_disabled_personal: {

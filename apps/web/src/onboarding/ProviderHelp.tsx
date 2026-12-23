@@ -1,16 +1,14 @@
 import { t } from '../strings.ts';
 import s from './Onboarding.module.css';
-import { providerHelpOf } from './providerHelp.ts';
+import type { HelpProvider } from './providerHelp.ts';
 
-/** The help block of a known provider: what to enable, which password, and where to do it. */
-export function ProviderHelp({ email }: { email: string }) {
-  const help = providerHelpOf(email);
-  if (!help) return null;
+/** The steps to the password a provider asks for, one per line, each a link to where it is done. */
+export function ProviderHelp({ provider }: { provider: HelpProvider }) {
+  const help = t.providerHelp[provider];
   return (
     <section className={s.help} aria-label={t.providerHelp.title(help.name)}>
-      <strong className={s.helpTitle}>{t.providerHelp.title(help.name)}</strong>
       <p className={s.helpText}>{help.intro}</p>
-      <ul className={s.helpLinks}>
+      <ol className={s.helpSteps}>
         {help.links.map(([label, href]) => (
           <li key={href}>
             <a className={s.link} href={href} target="_blank" rel="noreferrer noopener">
@@ -18,7 +16,7 @@ export function ProviderHelp({ email }: { email: string }) {
             </a>
           </li>
         ))}
-      </ul>
+      </ol>
     </section>
   );
 }

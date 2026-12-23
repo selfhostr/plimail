@@ -12,6 +12,15 @@ type MailAccount = z.input<typeof AccountWithAliases>;
 type Alias = z.input<typeof AccountAlias>;
 type Cal = z.input<typeof CalendarAccount>;
 
+/**
+ * The sign-in with a code under way. What Microsoft answers follows the address typed before it (`typed`):
+ * `refus@`, `expire@`, `autre@` (signed in with another account) and `imap@` (IMAP still off at Outlook.com, on at the
+ * second try); any other is granted at the second check.
+ */
+let microsoft: { id: string; accountId: string | null; checks: number } | null = null;
+let typed = '';
+const imapAllowed = new Set<string>();
+
 const NOW = '2026-11-30T08:00:00.000Z';
 const uid = (n: number) => fx.id(9000 + n);
 
@@ -22,9 +31,12 @@ let carddav: CarddavAccount[] = [];
 let next = 1;
 /** Ids of the accounts created through the mock, for `createdMailAccounts`. */
 const created = new Set<string>();
+/**
+ * Which provider sign-ins the mock server offers (`accounts.autodiscover` says so). Google and Microsoft 365 are off,
+ * as on a fresh install; the code of the personal Microsoft accounts is part of every release.
+ */
+export const oauthOffered = { google: false, microsoft: false, code: true };
 /** What the mock saw, newest last: tests read the bodies the screen sent. */
-/** Which provider sign-ins the mock server offers (`accounts.autodiscover` says so). Off, as on a fresh install. */
-export const oauthOffered = { google: false, microsoft: false };
 export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
 
 function seed() {
@@ -33,6 +45,10 @@ function seed() {
   accountCalls.length = 0;
   oauthOffered.google = false;
   oauthOffered.microsoft = false;
+  oauthOffered.code = true;
+  microsoft = null;
+  typed = '';
+  imapAllowed.clear();
   mail = fx.accounts.map((acc) => ({ ...acc, aliases: [...acc.aliases] }));
   const proton = mail[3];
   if (proton) {
@@ -183,6 +199,19 @@ export const accountsHandlers: RequestHandler[] = [
       return { ok: true, connection: 'failed', code: 'auth_failed', error: 'Invalid credentials (Failure)' };
     }
     if ((acc.imap_host ?? '').startsWith('slow')) return { ok: true, connection: 'connecting' };
+    if (
+      acc.oauth_provider === 'microsoft' &&
+      acc.email_address.startsWith('imap@') &&
+      !imapAllowed.has(acc.id)
+    ) {
+      imapAllowed.add(acc.id);
+      return {
+        ok: true,
+        connection: 'failed',
+        code: 'ms_imap_disabled_personal',
+        error: 'User is authenticated but not connected.',
+      };
+    }
     acc.sync_error = null;
     acc.sync_error_code = null;
     acc.last_sync = new Date().toISOString();
@@ -236,6 +265,7 @@ export const accountsHandlers: RequestHandler[] = [
   mockRoute(route('accounts.autodiscover'), async ({ request }) => {
     const { email } = await body<{ email: string }>(request);
     accountCalls.push({ route: 'accounts.autodiscover', body: { email } });
+    typed = email;
     const domain = email.split('@')[1]?.toLowerCase() ?? '';
     if (!domain) return fail(400, 'A valid email address is required');
     if (domain === 'limite.test') return fail(429, 'Too many lookups, try again in a minute');
@@ -251,9 +281,13 @@ export const accountsHandlers: RequestHandler[] = [
         oauth: 'google',
         provider: 'google',
         oauthAvailable: oauthOffered.google,
+        signIn: oauthOffered.google ? 'redirect' : 'password',
+        microsoftAccount: null,
         caldavUrl: null,
       };
-    if (domain.includes('outlook'))
+    const personal = /outlook|hotmail/.test(domain);
+    if (personal || domain === 'entreprise.test') {
+      const redirect = !personal && oauthOffered.microsoft;
       return {
         source: 'ispdb',
         domain,
@@ -263,9 +297,12 @@ export const accountsHandlers: RequestHandler[] = [
         smtpUsername: null,
         oauth: 'microsoft',
         provider: 'microsoft',
-        oauthAvailable: oauthOffered.microsoft,
+        oauthAvailable: redirect,
+        signIn: redirect ? 'redirect' : personal && oauthOffered.code ? 'code' : 'unavailable',
+        microsoftAccount: personal ? 'personal' : 'work',
         caldavUrl: null,
       };
+    }
     return {
       source: 'autoconfig',
       domain,
@@ -276,8 +313,69 @@ export const accountsHandlers: RequestHandler[] = [
       oauth: null,
       provider: 'imap',
       oauthAvailable: false,
+      signIn: 'password',
+      microsoftAccount: null,
       caldavUrl: null,
     };
+  }),
+  mockRoute(route('oauth.deviceStart'), async ({ request }) => {
+    const b = await body<{ accountId?: string }>(request);
+    accountCalls.push({ route: 'oauth.deviceStart', body: b });
+    if (!oauthOffered.code) return fail(409, 'Not available', { code: 'not_configured' });
+    const acc = b.accountId ? find(b.accountId) : null;
+    if (acc) typed = acc.email_address;
+    microsoft = { id: `code-${next++}`, accountId: b.accountId ?? null, checks: 0 };
+    return {
+      id: microsoft.id,
+      userCode: 'KX7PQ2MD',
+      verificationUri: 'https://www.microsoft.com/link',
+      expiresIn: 900,
+      interval: 1,
+    };
+  }),
+  mockRoute(route('oauth.deviceCheck'), ({ params }) => {
+    if (!microsoft || params.id !== microsoft.id) return fail(404, 'This code is no longer in use');
+    microsoft.checks += 1;
+    // `__mockMicrosoftWaits`: the person never answers, for a picture of the wait.
+    if (microsoft.checks < 2 || (globalThis as { __mockMicrosoftWaits?: boolean }).__mockMicrosoftWaits)
+      return { status: 'pending', retryAfter: 1 };
+    if (typed.startsWith('refus@')) return { status: 'failed', error: 'denied' };
+    if (typed.startsWith('expire@')) return { status: 'failed', error: 'expired' };
+    const again = microsoft.accountId ? find(microsoft.accountId) : undefined;
+    if (again) {
+      if (typed.startsWith('autre@'))
+        return {
+          status: 'failed',
+          error: 'wrong_account',
+          signedInAs: 'paul@hotmail.com',
+          expected: again.email_address,
+        };
+      Object.assign(again, { sync_error: null, sync_error_code: null });
+      return { status: 'done', accountId: again.id, email: again.email_address, created: false };
+    }
+    const tpl = fx.accounts[0];
+    if (!tpl) throw new Error('no fixture account');
+    const acc: MailAccount = {
+      ...tpl,
+      id: uid(next++),
+      name: typed,
+      email_address: typed,
+      oauth_provider: 'microsoft',
+      imap_host: 'outlook.office365.com',
+      smtp_host: 'smtp-mail.outlook.com',
+      last_sync: null,
+      sort_order: mail.length,
+      aliases: [],
+    };
+    created.add(acc.id);
+    mail = [...mail, acc];
+    return { status: 'done', accountId: acc.id, email: acc.email_address, created: true };
+  }),
+  mockRoute(route('oauth.deviceCancel'), ({ params }) => {
+    accountCalls.push({ route: 'oauth.deviceCancel', id: String(params.id) });
+    if (!microsoft || params.id !== microsoft.id) return fail(404, 'This code is no longer in use');
+    microsoft = null;
+    return { ok: true };
   }),
   // CalDAV/CardDAV discovery after Add account: `cloud.test` has both, `agenda.test` only a calendar,
   // `refuse.test` refuses the password, `srv.test` names a calendar host outside the domain (a suggestion),

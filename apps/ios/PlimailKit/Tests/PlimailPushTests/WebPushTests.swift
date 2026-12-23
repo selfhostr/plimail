@@ -81,7 +81,7 @@ import Testing
             """
         let shown = PushReceiver.notification(userInfo: try userInfo(json, for: keys), keys: keys)
         #expect(shown.title == "Alice Martin")
-        #expect(shown.subtitle == "3 nouveaux messages")
+        #expect(shown.subtitle == "Mail · 3 nouveaux messages")
         #expect(shown.body == "Réunion de jeudi")
         #expect(shown.threadIdentifier == "account:\(Self.account)")
         #expect(shown.badge == 14)
@@ -94,7 +94,7 @@ import Testing
         let json = #"{"v":1,"type":"new_mail","accountId":"\#(Self.account)","folder":"INBOX","count":1,"messageId":"\#(Self.message)"}"#
         let shown = PushReceiver.notification(userInfo: try userInfo(json, for: keys), keys: keys)
         #expect(shown.title == "Nouveau message")
-        #expect(shown.subtitle.isEmpty)
+        #expect(shown.subtitle == "Mail")
         #expect(shown.body.isEmpty)
         #expect(shown.badge == nil)
         #expect(shown.link?.messageId == Self.message)

@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Before the launch ends, or the tap that launched the app is lost.
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories([PushCenter.mailCategory])
+        center.setNotificationCategories(PushCenter.categories)
         return true
     }
 
@@ -109,6 +109,18 @@ final class PushCenter {
         return UNNotificationCategory(
             identifier: MailNotification.category, actions: [read], intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(localized: "Nouveau message"), options: [])
+    }
+
+    /// One category per kind. Chat and agenda have no action; they exist so each kind's hidden-preview placeholder
+    /// says what it is.
+    static var categories: Set<UNNotificationCategory> {
+        let chat = UNNotificationCategory(
+            identifier: ChatMessageNotification.category, actions: [], intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "Nouveau message"), options: [])
+        let calendar = UNNotificationCategory(
+            identifier: CalendarReminderNotification.category, actions: [], intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "Rappel"), options: [])
+        return [mailCategory, chat, calendar]
     }
 
     /// Where the choice of what a notification shows is kept: the App Group's defaults, which the Notification

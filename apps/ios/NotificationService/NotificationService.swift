@@ -36,16 +36,22 @@ final class NotificationService: UNNotificationServiceExtension {
         deliver(.generic)
     }
 
+    /// The kind's own sound (a WAV in the app's bundle), the default one when the kind is unknown.
+    private static func sound(for kind: NotificationKind?) -> UNNotificationSound {
+        guard let kind else { return .default }
+        return UNNotificationSound(named: UNNotificationSoundName(rawValue: kind.soundFile))
+    }
+
     private func deliver(reminder shown: CalendarReminderNotification) {
         guard let contentHandler, let content else { return }
         self.contentHandler = nil
         content.title = shown.title
-        content.subtitle = ""
+        content.subtitle = shown.subtitle
         content.body = shown.body
         content.threadIdentifier = shown.threadIdentifier
         content.categoryIdentifier = shown.categoryIdentifier
         content.targetContentIdentifier = shown.eventId
-        content.sound = .default
+        content.sound = Self.sound(for: .calendar)
         // The phone schedules the reminders it knows too (ReminderCenter): that twin, pending or already shown, goes.
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [shown.localIdentifier])
@@ -67,7 +73,7 @@ final class NotificationService: UNNotificationServiceExtension {
         content.threadIdentifier = shown.threadIdentifier
         content.categoryIdentifier = shown.categoryIdentifier
         content.targetContentIdentifier = shown.conversationId
-        content.sound = .default
+        content.sound = Self.sound(for: .chat)
         var userInfo = content.userInfo
         userInfo.removeValue(forKey: PushReceiver.ciphertextKey)
         for (key, value) in shown.userInfo { userInfo[key] = value }
@@ -83,6 +89,8 @@ final class NotificationService: UNNotificationServiceExtension {
         content.body = shown.body
         content.threadIdentifier = shown.threadIdentifier
         content.categoryIdentifier = MailNotification.category
+        // The generic fallback cannot know its kind: the default sound.
+        content.sound = Self.sound(for: shown.kind)
         if let badge = shown.badge { content.badge = NSNumber(value: badge) }
         // The ciphertext is of no use past here.
         var userInfo = content.userInfo

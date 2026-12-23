@@ -31,6 +31,7 @@ import Testing
         // 13:00 UTC is 14:00 in Paris in December.
         #expect(notification.body == "14:00 · Salle 4")
         #expect(notification.threadIdentifier == "calendar")
+        #expect(notification.subtitle == "Agenda")
         #expect(notification.categoryIdentifier == "calendar_reminder")
         #expect(notification.eventId == Self.event)
     }

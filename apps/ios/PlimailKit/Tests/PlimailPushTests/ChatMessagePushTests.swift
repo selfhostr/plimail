@@ -24,9 +24,9 @@ import Testing
     @Test func theConversationIsTheTitleAndTheExcerptTheBody() throws {
         let notification = try shown(payload())
         #expect(notification.title == "support")
-        #expect(notification.subtitle == "Ann Example")
+        #expect(notification.subtitle == "Discussion · Ann Example")
         #expect(notification.body == "@bob regarde l'alerte")
-        #expect(notification.threadIdentifier == Self.conversation)
+        #expect(notification.threadIdentifier == "chat:" + Self.conversation)
         #expect(notification.categoryIdentifier == "chat_message")
         #expect(notification.conversationId == Self.conversation)
     }
@@ -39,7 +39,7 @@ import Testing
     @Test func aDirectMessageIsTitledByItsAuthorWithoutRepeatingIt() throws {
         let notification = try shown(payload(author: "Camille Roy", conversation: "Camille Roy"))
         #expect(notification.title == "Camille Roy")
-        #expect(notification.subtitle == "")
+        #expect(notification.subtitle == "Discussion")
         // No conversation name at all: the author stands in.
         #expect(try shown(payload(author: "Camille Roy", conversation: "")).title == "Camille Roy")
     }

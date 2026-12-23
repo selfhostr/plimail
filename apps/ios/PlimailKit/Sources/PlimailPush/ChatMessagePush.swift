@@ -30,7 +30,7 @@ public struct ChatMessagePush: Decodable, Equatable, Sendable {
 /// What the notification of a chat message shows and carries.
 public struct ChatMessageNotification: Equatable, Sendable {
     public var title: String
-    /// The author, when the title is the team's name.
+    /// "Discussion", then the author when the title is the team's name.
     public var subtitle: String
     public var body: String
     public var threadIdentifier: String
@@ -39,7 +39,7 @@ public struct ChatMessageNotification: Equatable, Sendable {
     /// What the app reads back on a tap (`conversationId(userInfo:)`).
     public var userInfo: [String: String]
 
-    public static let category = "chat_message"
+    public static let category = NotificationKind.chat.category
     public static let fallbackBody = "Nouveau message"
     /// The key the notification's `userInfo` carries the conversation under.
     public static let conversationKey = "chatConversationId"
@@ -51,10 +51,11 @@ public struct ChatMessageNotification: Equatable, Sendable {
         let author = push.authorName.trimmingCharacters(in: .whitespacesAndNewlines)
         title = name.isEmpty ? author : name
         // A direct message's conversation is the author: no need to say it twice.
-        subtitle = (!name.isEmpty && name != author) ? author : ""
+        subtitle = NotificationKind.chat.subtitle(detail: (!name.isEmpty && name != author) ? author : "")
         let excerpt = push.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         body = excerpt.isEmpty ? Self.fallbackBody : excerpt
-        threadIdentifier = push.conversationId
+        // Prefixed: a chat thread can never be a mail's ("account:...") nor the agenda's.
+        threadIdentifier = NotificationKind.chat.threadPrefix + push.conversationId
         categoryIdentifier = Self.category
         conversationId = push.conversationId
         userInfo = [Self.conversationKey: push.conversationId]

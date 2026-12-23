@@ -56,6 +56,8 @@ public struct CalendarReminderPush: Decodable, Equatable, Sendable {
 /// What the notification of a reminder shows and carries.
 public struct CalendarReminderNotification: Equatable, Sendable {
     public var title: String
+    /// Always "Agenda".
+    public var subtitle: String
     public var body: String
     public var threadIdentifier: String
     public var categoryIdentifier: String
@@ -68,8 +70,10 @@ public struct CalendarReminderNotification: Equatable, Sendable {
     /// phone's own reminders use (`ReminderNotification.link`), so one tap path opens both.
     public var userInfo: [String: String]
 
-    public static let category = "calendar_reminder"
-    public static let thread = "calendar"
+    public static let category = NotificationKind.calendar.category
+    public static let thread = NotificationKind.calendar.threadPrefix
+    /// "Agenda": the kind in words, as the pushed and the phone's own reminders both show it.
+    public static let kindWords = NotificationKind.calendar.subtitle()
     public static let untitled = "Rendez-vous"
     public static let allDay = "Toute la journée"
 
@@ -88,6 +92,7 @@ public struct CalendarReminderNotification: Equatable, Sendable {
             parts.append(time?(start) ?? Self.clock(start, locale: locale, timeZone: timeZone))
         }
         if let place = push.location?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty { parts.append(place) }
+        subtitle = Self.kindWords
         body = parts.joined(separator: " · ")
         threadIdentifier = Self.thread
         categoryIdentifier = Self.category

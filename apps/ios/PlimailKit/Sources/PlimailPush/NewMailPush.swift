@@ -67,9 +67,12 @@ public struct MailNotification: Equatable, Sendable {
     public var link: MailLink?
     /// The folder the mail arrived in, kept in the notification so that a move can be told from a read later.
     public var folder: String?
+    /// The kind's sound and words only for a push that was read; the generic fallback cannot know its kind, so it
+    /// stays neutral: the default sound, no kind in the subtitle.
+    public var kind: NotificationKind? = .mail
 
     /// `UNNotificationCategory` of a new mail: its "Marquer comme lu" action.
-    public static let category = "new_mail"
+    public static let category = NotificationKind.mail.category
     public static let markReadAction = "mark_read"
     public static let markReadTitle = "Marquer comme lu"
     /// What a locked screen shows when the system hides previews.
@@ -78,7 +81,8 @@ public struct MailNotification: Equatable, Sendable {
     /// When the push cannot be read (other keys, damaged, a payload this version does not know): the words of a
     /// new mail, nothing else.
     public static let generic = MailNotification(
-        title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil)
+        title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil,
+        kind: nil)
 
     /// The sender as title when the push carries it, else the count ("Nouveau message", "3 nouveaux messages");
     /// the subject as text, then the start of the message under it. The same choices as the Android app's
@@ -89,14 +93,15 @@ public struct MailNotification: Equatable, Sendable {
         let countTitle = count == 1 ? "Nouveau message" : "\(count) nouveaux messages"
         let sender = preview == .hidden ? nil : push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         title = sender ?? countTitle
-        subtitle = sender != nil && count > 1 ? countTitle : ""
+        // The kind first ("Mail"), then the count when the title is the sender and several mails came.
+        subtitle = NotificationKind.mail.subtitle(detail: sender != nil && count > 1 ? countTitle : "")
         if preview == .full {
             let lines = [push.subject, push.preview].compactMap { $0?.oneLine.nonEmpty }
             body = lines.joined(separator: "\n")
         } else {
             body = ""
         }
-        threadIdentifier = "account:\(push.accountId.lowercased())"
+        threadIdentifier = NotificationKind.mail.threadPrefix + push.accountId.lowercased()
         badge = push.unreadCount.map { max($0, 0) }
         link = MailLink(accountId: push.accountId, messageId: push.messageId)
         folder = push.folder
@@ -104,8 +109,9 @@ public struct MailNotification: Equatable, Sendable {
 
     public init(
         title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?,
-        folder: String? = nil
+        folder: String? = nil, kind: NotificationKind? = .mail
     ) {
+        self.kind = kind
         self.folder = folder
         self.title = title
         self.subtitle = subtitle

@@ -25,21 +25,21 @@ import Testing
     @Test func byDefaultTheSenderTheSubjectAndTheStartOfTheTextShow() throws {
         let shown = MailNotification(try push())
         #expect(shown.title == "Camille Durand")
-        #expect(shown.subtitle.isEmpty)
+        #expect(shown.subtitle == "Mail")
         #expect(shown.body == "Dîner samedi ?\nSalut, on se retrouve à 19 h ?")
     }
 
     @Test func senderOnlyLeavesTheSubjectAndTheTextOut() throws {
         let shown = MailNotification(try push(count: 2), preview: .sender)
         #expect(shown.title == "Camille Durand")
-        #expect(shown.subtitle == "2 nouveaux messages")
+        #expect(shown.subtitle == "Mail · 2 nouveaux messages")
         #expect(shown.body.isEmpty)
     }
 
     @Test func hiddenShowsNothingOfTheMailButStillOpensIt() throws {
         let shown = MailNotification(try push(count: 3), preview: .hidden)
         #expect(shown.title == "3 nouveaux messages")
-        #expect(shown.subtitle.isEmpty)
+        #expect(shown.subtitle == "Mail")
         #expect(shown.body.isEmpty)
         #expect(shown.badge == 3)
         #expect(shown.link?.messageId == Self.message)

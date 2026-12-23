@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PlimailKit
+import PlimailPush
 import PlimailWidgetData
 import UserNotifications
 
@@ -61,8 +62,12 @@ final class ReminderCenter {
             let content = UNMutableNotificationContent()
             content.title = reminder.title
             content.body = reminder.body
-            content.sound = .default
-            content.threadIdentifier = "reminders"
+            // The same words, sound, thread and category as the pushed reminder (NotificationService).
+            content.subtitle = CalendarReminderNotification.kindWords
+            content.sound = UNNotificationSound(
+                named: UNNotificationSoundName(rawValue: NotificationKind.calendar.soundFile))
+            content.threadIdentifier = CalendarReminderNotification.thread
+            content.categoryIdentifier = CalendarReminderNotification.category
             content.userInfo = reminder.userInfo
             let when = Calendar.current.dateComponents(
                 [.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate)

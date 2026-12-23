@@ -50,7 +50,12 @@ for (const [theme, width] of [
     mkdirSync(outDir, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await brave(page);
-    const paint = () => page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+    // Once the page has settled: the theme of the mock server's preferences comes with them.
+    const paint = async () => {
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(300);
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+    };
     const shot = (name: string) => page.screenshot({ path: join(outDir, `${name}-${theme}-${width}.png`) });
     await page.goto('/chat');
     const bar = page.getByRole('region', { name: 'Notifications de la messagerie' });

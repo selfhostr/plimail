@@ -99,8 +99,8 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 const DRAG_TYPE = 'application/x-plimail-account';
 
 /** The arrows of the column are 16 px; an account's is drawn a little thicker than a folder's (user's wish). */
-const ACCOUNT_ARROW_STROKE = 2.2;
-const FOLDER_ARROW_STROKE = 1.5;
+const ACCOUNT_ARROW_STROKE = 2.4;
+const FOLDER_ARROW_STROKE = 1.6;
 
 /** A subfolder steps in by 28 px a level (its icon under its parent's name), 12 px beyond the third. */
 export function indentOf(depth: number): number {

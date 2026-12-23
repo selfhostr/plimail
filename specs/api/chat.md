@@ -209,6 +209,16 @@ uses the title). A post sent without a title (an old client, a webhook) is liste
 post (chat.deleteMessage) loses its title; it stays in the list as deleted only while it has a reply that is not
 deleted, else it leaves the list (it can still be opened by its id, shown as deleted).
 
+### The title of a post
+
+One rule for the list and the open post, computed on the server so that every client shows the same. A post is
+named by, in this order: its title; the title a webhook gave (its card's: in a posts channel the ingress stores it
+as the post's title too, a post made earlier is read from its card); the first non-empty line of its text without
+Markdown (heading, list, quote and rule signs, emphasis and code marks, link targets and tags go; fenced code is
+skipped), cut on a word at about 80 characters with `…`; the name of its first file when it is only files. Never
+« Sans titre » while there is text. A deleted post has no name. The preview is one plain line of what follows the
+name (the rest of a cut line, then the following lines, about 140 characters), never repeating the name.
+
 ### chat.send in a posts channel
 
 `title` starts a post, `parentId` answers one (the post must be a post of this channel: `400 chat_post_invalid`; a
@@ -226,14 +236,17 @@ deleted), excerpt, deleted, webhookId }`. A deleted post with no live reply is n
 author (`authorId` is the caller), to a manager (the team's `createdBy` or an organisation admin, as for
 [chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`) and, for a
 post made by a webhook (`webhookId`), to the person who made it (`mine` in [chat.webhooks](#chatwebhooks)). The
-summary also carries `webhookId` (null when a person wrote the post).
-`excerpt` is the start of the text without its Markdown marks (a link is its words), on one line; `title` is as
-written, and the web shows it without marks too.
+summary also carries `webhookId` (null when a person wrote the post) and, optional in the contract for older
+servers, three fields for the list: `heading` ([the title of a post](#the-title-of-a-post), null when deleted),
+`preview` (one plain line, `""` when nothing follows) and `status` (the card's `ok`, `warn` or `bad`, else null).
+`title` (null when there is none) and `excerpt` stay as they were: `excerpt` is the start of the text without its
+Markdown marks (a link is its words), on one line; `title` is as written, and the web shows it without marks too.
 
 ## chat.post
 
-`GET /api/chat/conversations/:id/posts/:postId`. 200 `{ "post": ChatMessage, "replies": ChatMessage[] }`, the replies
-oldest first (up to 500). A message that is not a post of a conversation of the caller is `404 chat_not_found`.
+`GET /api/chat/conversations/:id/posts/:postId`. 200 `{ "post": ChatMessage, "replies": ChatMessage[], "heading": string | null, "bodyStart": number }`, the replies
+oldest first (up to 500). `heading` is the post's name ([the title of a post](#the-title-of-a-post)); `bodyStart`
+is where `post.text` goes on when the heading is its first line (the client leaves the line out), 0 otherwise. A message that is not a post of a conversation of the caller is `404 chat_not_found`.
 
 ## chat.editMessage
 
@@ -463,8 +476,20 @@ credential). A session cookie plays no part; an `Authorization: Bearer` value is
 }
 ```
 
-- `text`: required, 1 to 4000 characters. `title`: optional, up to 200. `status`: optional, `ok`, `warn` or
+- `text`: required, 1 to 4000 characters. `title`: optional, up to 200 (in a posts channel it is also the post's
+  title). `replyTo`: optional, see below. `status`: optional, `ok`, `warn` or
   `bad`. `fields`: optional, up to 20 rows, `label` 1 to 100 and `value` 1 to 1000 characters.
+- `replyTo`: in a posts channel, the `id` an earlier call of the same webhook returned for a post. The text then
+  becomes a reply of that post, so a long report is one post and its replies. Refused with `400 { "error", "code" }`:
+  `chat_reply_title` (together with `title`), `chat_not_posts` (the channel is not a posts channel),
+  `chat_reply_to_invalid` (not a post of this webhook: another webhook's, a person's, a reply, unknown),
+  `chat_reply_to_deleted`. The same rate limit applies.
+
+```sh
+# A report in two calls: the first gives the post, the second answers it.
+id=$(curl -s -d '{"title":"Weekly report","text":"Part one","status":"ok"}' -H 'content-type: application/json' "$URL" | jq -r .id)
+curl -s -d "{\"text\":\"Part two\",\"replyTo\":\"$id\"}" -H 'content-type: application/json' "$URL"
+```
 - A bad body is `400 { "error": "Invalid body: ..." }`; malformed JSON `400 { "error": "Invalid JSON body" }`.
 - The body is capped at 64 KB (not the 1 MB of other routes): `413 { "error": "Request too large" }`.
 - An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked

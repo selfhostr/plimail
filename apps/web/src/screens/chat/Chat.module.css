@@ -2605,6 +2605,101 @@
 
 .postRowTool {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  top: var(--space-4);
+  right: var(--space-4);
+}
+
+/* The list of posts: a day label, then rows without separators. */
+.postDay {
+  margin: 0 0 var(--space-8);
+}
+
+.postDayLabel {
+  margin: var(--space-6) 0 var(--space-2);
+  padding: 0 var(--space-6);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.postDayRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.postItem .postRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  padding-right: calc(var(--space-6) + 2.25rem);
+  border: 0;
+  border-radius: var(--radius-item);
+}
+
+.postDot {
+  margin-top: var(--space-2);
+}
+
+.dotNone {
+  background: var(--c-ink-4, var(--c-line));
+}
+
+.postText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.postText .postTitle,
+.postPreview1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.postPreview1 {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.postSide {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* A mouse shows the delete tool on hover and focus; touch always has it. */
+@media (hover: hover) {
+  .postRowTool {
+    opacity: 0;
+  }
+
+  .postItem:hover .postRowTool,
+  .postItem:focus-within .postRowTool {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .postsScroll {
+    padding-left: var(--space-4);
+    padding-right: var(--space-4);
+  }
+
+  /* The replies and the hour go under the text, so the heading keeps the width. */
+  .postItem .postRow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .postSide {
+    grid-column: 2;
+    gap: var(--space-6);
+  }
 }

@@ -991,6 +991,9 @@ or an address a CalDAV server lists grants nothing.
   that expired or an account address changed since hides it. A binding to a user who does not prove the
   address (the `0019` backfill bound shares to holders of typed addresses; `0063` removes those bindings, and a share left unbound is pending again) gives way to the one other user who
   proves it, and the share is `pending` again; an address several users prove binds nobody new.
+- To an owner who is external in an organisation of the team chat ([chat.md#external-people](chat.md#external-people)),
+  a user they do not know there is no user: `calendar.shareTargets` leaves them out, a share to their address is not
+  bound, and one bound before reads as `email`, without a name, `pending`.
 - `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
   owner is shown to the recipient by an address the owner proved, else by user name.
   `kind` is `user`

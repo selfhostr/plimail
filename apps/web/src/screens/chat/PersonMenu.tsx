@@ -13,11 +13,13 @@ import {
   type ChatConversation,
   useConversations,
   useMarkRead,
+  useMember,
   useMuteParticipant,
   useOpenDirect,
   useRemoveParticipant,
 } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
+import { ExternalTag } from './ExternalTag.tsx';
 import { IconCheck, IconMessage, IconMicOff, IconOut } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
@@ -68,6 +70,7 @@ function Volume({ identity, name }: { identity: string; name: string }) {
 
 function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint; onClose: () => void }) {
   const { name, userId, room, conversation } = person;
+  const member = useMember(userId ?? undefined);
   const navigate = useNavigate();
   const openDirect = useOpenDirect();
   const markRead = useMarkRead();
@@ -147,6 +150,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
         <div className={m.head}>
           {userId === null ? <BotAvatar small /> : <Avatar name={name} userId={userId} plain small />}
           <span className={m.name}>{name}</span>
+          <ExternalTag of={member} />
         </div>
         {room && <Volume identity={room.identity} name={name} />}
         {items.length > 0 && (

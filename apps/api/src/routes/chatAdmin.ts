@@ -2,6 +2,8 @@
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
+import { linkPreviewsOn, setLinkPreviews } from '../chat/linkPreviewStore.ts';
+import { audiencesOf } from '../chat/people.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,
@@ -11,11 +13,15 @@ import {
   adminRemoveMember,
   adminRenameOrg,
   adminSetMember,
+  LastAdminError,
   OtherOrgError,
-  orgMemberUserIds,
+  orgPeopleIds,
+  type PlaceChange,
+  placeOf,
 } from '../chat/store.ts';
 import type { Api } from '../route.ts';
-import { tellConversations } from './chat.ts';
+import { tellConversations, tellReset } from './chat.ts';
+import { cutBots } from './chatBots.ts';
 
 export function registerChatAdminRoutes(api: Api): void {
   const { deps } = api;
@@ -31,6 +37,8 @@ export function registerChatAdminRoutes(api: Api): void {
     getGifs,
     setGifKey,
     deleteGifKey,
+    getLinkPreviews,
+    putLinkPreviews,
   ] = chatAdminRoutes;
   const admin = { guard: 'admin' as const };
   const notFound = { error: 'Not found' };
@@ -52,7 +60,7 @@ export function registerChatAdminRoutes(api: Api): void {
     async (c, { params, body }) => {
       const org = await adminRenameOrg(db, params.id, body.name);
       if (!org) return c.json(notFound, 404);
-      tellConversations(deps, await orgMemberUserIds(db, org.id));
+      tellConversations(deps, await orgPeopleIds(db, org.id));
       return c.json({ org }, 200);
     },
     admin,
@@ -84,8 +92,13 @@ export function registerChatAdminRoutes(api: Api): void {
     setMember,
     async (c, { params, body }) => {
       if (!(await adminOrgExists(db, params.id))) return c.json(notFound, 404);
+      const userId = params.userId.toLowerCase();
+      const aware = async () => (await audiencesOf(db, params.id, [userId])).get(userId) ?? [];
+      const was = await placeOf(db, userId);
+      const before = await aware();
+      let changed: PlaceChange | null;
       try {
-        if (!(await adminSetMember(db, params.id, params.userId, body.role))) return c.json(notFound, 404);
+        changed = await adminSetMember(db, params.id, userId, body.role);
       } catch (err) {
         if (err instanceof OtherOrgError) {
           return c.json(
@@ -93,9 +106,22 @@ export function registerChatAdminRoutes(api: Api): void {
             409,
           );
         }
+        if (err instanceof LastAdminError) {
+          return c.json({ error: 'This is the last organisation admin', code: 'chat_last_admin' }, 409);
+        }
         throw err;
       }
-      tellConversations(deps, [params.userId]);
+      if (!changed) return c.json(notFound, 404);
+      const external = body.role === 'external';
+      if (external && was && !was.external) {
+        tellReset(deps, userId);
+        await cutBots(deps, params.id, changed.disabledBots);
+        // Out of the voice rooms before the answer; a call that cannot be ended now is retried by the reading.
+        await deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
+      }
+      // The teams and the people others see changed with a member who came, or became external, or the reverse.
+      const told = !was || was.external !== external ? [...before, ...(await aware())] : [];
+      tellConversations(deps, [...(external && was && !was.external ? [] : [userId]), ...told]);
       return c.json({ ok: true as const }, 200);
     },
     admin,
@@ -104,8 +130,10 @@ export function registerChatAdminRoutes(api: Api): void {
   api.route(
     removeMember,
     async (c, { params }) => {
-      if (!(await adminRemoveMember(db, params.id, params.userId))) return c.json(notFound, 404);
-      tellConversations(deps, [params.userId]);
+      const changed = await adminRemoveMember(db, params.id, params.userId);
+      if (!changed) return c.json(notFound, 404);
+      tellReset(deps, params.userId);
+      await cutBots(deps, params.id, changed.disabledBots);
       void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       return c.json({ ok: true as const }, 200);
     },
@@ -142,6 +170,18 @@ export function registerChatAdminRoutes(api: Api): void {
       deps.log.info({ by: c.get('userId') }, 'chat Giphy key deleted');
       c.header('Cache-Control', 'no-store');
       return c.json(await gifState(), 200);
+    },
+    admin,
+  );
+
+  api.route(getLinkPreviews, async (c) => c.json({ enabled: await linkPreviewsOn(db) }, 200), admin);
+
+  api.route(
+    putLinkPreviews,
+    async (c, { body }) => {
+      await setLinkPreviews(db, body.enabled);
+      deps.log.info({ by: c.get('userId'), enabled: body.enabled }, 'chat link previews switched');
+      return c.json({ enabled: body.enabled }, 200);
     },
     admin,
   );

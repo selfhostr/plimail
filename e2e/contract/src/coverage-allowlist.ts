@@ -86,6 +86,12 @@ const justified: readonly Exemption[] = [
     reason:
       'fetches a GIF from Giphy or Tenor: the run has no Internet; apps/api routes/chatV2.test.ts covers it on a fake network',
   },
+  ...(['success', 502] as const).map((want) => ({
+    route: 'chat.previewImage',
+    want,
+    reason:
+      'reads a page and its picture on the Internet: the run has none; apps/api routes/chatLinkPreviews.test.ts covers it on a fake network',
+  })),
   {
     route: 'diagnostics.report',
     want: 429,

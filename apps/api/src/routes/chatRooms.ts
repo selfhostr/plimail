@@ -20,6 +20,7 @@ import {
   createRoomRow,
   createRooms,
   deleteRoomRow,
+  externalsIn,
   listRoomRecords,
   mayEnter,
   mayManageRoom,
@@ -33,10 +34,10 @@ import {
   viewersOf,
 } from '../chat/rooms.ts';
 import { setRoomHidden } from '../chat/settings.ts';
-import { orgMemberIds, orgOf } from '../chat/store.ts';
+import { ExternalRefusedError, knownIds, type OrgSeat, placeOf } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
-import { notFound, tell } from './chat.ts';
+import { adminRequired, notFound, tell, tellConversations } from './chat.ts';
 
 export const ROOMS_UNAVAILABLE = 'chat_rooms_unavailable';
 export const ROOM_MANAGER_REQUIRED = 'chat_room_manager_required';
@@ -88,11 +89,12 @@ export function registerChatRoomRoutes(api: Api): void {
   };
 
   /** The caller's org and the room if they may see it; the answer to send otherwise. */
-  async function seen(c: Ctx, id: string): Promise<{ room: RoomRecord } | Response> {
+  async function seen(c: Ctx, id: string): Promise<{ room: RoomRecord; seat: OrgSeat } | Response> {
     if (!rooms.enabled) return unavailable(c);
-    if (!(await orgOf(db, c.get('userId')))) return notFound(c);
+    const seat = await placeOf(db, c.get('userId'));
+    if (!seat) return notFound(c);
     const room = await roomRecord(db, c.get('userId'), id);
-    return room ? { room } : notFound(c);
+    return room ? { room, seat } : notFound(c);
   }
 
   /** Who was in the room loses it if the change closed it to them; never fails the request. */
@@ -104,8 +106,14 @@ export function registerChatRoomRoutes(api: Api): void {
     }
   }
 
-  const allInOrg = async (orgId: string, ids: readonly string[]) =>
-    (await orgMemberIds(db, orgId, ids)).size === new Set(ids.map((i) => i.toLowerCase())).size;
+  const allKnown = async (seat: OrgSeat, ids: readonly string[]) =>
+    (await knownIds(db, seat, ids)).size === new Set(ids.map((i) => i.toLowerCase())).size;
+
+  /** The external people a change put in a room or took out of it: what they see of the chat is no longer the same. */
+  function tellExternals(before: readonly string[], after: readonly string[]): void {
+    const moved = [...before.filter((i) => !after.includes(i)), ...after.filter((i) => !before.includes(i))];
+    if (moved.length > 0) tellConversations(deps, moved);
+  }
 
   const roomExists = (c: Ctx) =>
     c.json({ error: 'A room with this name already exists', code: 'chat_room_exists' }, 409);
@@ -113,7 +121,7 @@ export function registerChatRoomRoutes(api: Api): void {
   api.route(byId['chat.rooms'], async (c) => {
     if (!rooms.enabled) return unavailable(c);
     const userId = c.get('userId');
-    if (!(await orgOf(db, userId))) return notFound(c);
+    if (!(await placeOf(db, userId))) return notFound(c);
     const list = await listRoomRecords(db, userId);
     return c.json({ rooms: list.map((r) => rooms.present(r, userId)) }, 200);
   });
@@ -121,20 +129,22 @@ export function registerChatRoomRoutes(api: Api): void {
   api.route(byId['chat.createRoom'], async (c, { body }) => {
     if (!rooms.enabled) return unavailable(c);
     const userId = c.get('userId');
-    const seat = await orgOf(db, userId);
-    if (!seat) return notFound(c);
+    const seat = await placeOf(db, userId);
+    if (!seat || seat.external) return notFound(c);
     const ids = body.access === 'org' ? [] : (body.memberIds ?? []).map((i) => i.toLowerCase());
-    if (!(await allInOrg(seat.orgId, ids))) return notFound(c);
+    if (!(await allKnown(seat, ids))) return notFound(c);
     let id: string;
     try {
-      id = await createRoomRow(db, seat.orgId, userId, {
-        name: body.name,
-        access: body.access,
-        memberIds: ids,
-        limit: body.limit ?? null,
-      });
+      id = await createRoomRow(
+        db,
+        seat.orgId,
+        userId,
+        { name: body.name, access: body.access, memberIds: ids, limit: body.limit ?? null },
+        seat.role === 'admin',
+      );
     } catch (err) {
       if (err instanceof RoomNameTakenError) return roomExists(c);
+      if (err instanceof ExternalRefusedError) return adminRequired(c);
       if (err instanceof RoomLimitError) {
         return c.json({ error: 'Too many voice rooms', code: 'chat_room_limit' }, 409);
       }
@@ -143,6 +153,7 @@ export function registerChatRoomRoutes(api: Api): void {
     const room = await roomRecord(db, userId, id);
     if (!room) return notFound(c);
     rooms.changed(seat.orgId, { see: id });
+    tellExternals([], await externalsIn(db, id));
     return c.json({ room: rooms.present(room, userId) }, 201);
   });
 
@@ -153,22 +164,25 @@ export function registerChatRoomRoutes(api: Api): void {
     const { room } = found;
     if (!mayManageRoom(room, userId)) return managerRequired(c);
     const ids = body.memberIds?.map((i) => i.toLowerCase());
-    if (ids && !(await allInOrg(room.orgId, ids))) return notFound(c);
+    if (ids && !(await allKnown(found.seat, ids))) return notFound(c);
     const before = await viewersOf(db, room.id);
+    const externals = await externalsIn(db, room.id);
     try {
-      await updateRoomRow(db, room, {
-        name: body.name,
-        access: body.access,
-        memberIds: ids,
-        limit: body.limit,
-      });
+      await updateRoomRow(
+        db,
+        room,
+        { name: body.name, access: body.access, memberIds: ids, limit: body.limit },
+        found.seat.role === 'admin',
+      );
     } catch (err) {
       if (err instanceof RoomNameTakenError) return roomExists(c);
+      if (err instanceof ExternalRefusedError) return adminRequired(c);
       throw err;
     }
     // Whoever the change shuts out is disconnected before the answer.
     await enforce();
     rooms.changed(room.orgId, { see: room.id, users: before });
+    tellExternals(externals, await externalsIn(db, room.id));
     const after = await roomRecord(db, userId, room.id);
     // A creator who made their own room hidden stays in it; an admin always sees it.
     return after ? c.json({ room: rooms.present(after, userId) }, 200) : notFound(c);
@@ -189,8 +203,10 @@ export function registerChatRoomRoutes(api: Api): void {
     const { room } = found;
     if (!mayManageRoom(room, c.get('userId'))) return managerRequired(c);
     const before = await viewersOf(db, room.id);
+    const externals = await externalsIn(db, room.id);
     if (!(await deleteRoomRow(db, room.orgId, room.id))) return notFound(c);
     await rooms.closeRoom(room.orgId, room.id, before);
+    tellExternals(externals, []);
     return c.json({ ok: true as const }, 200);
   });
 

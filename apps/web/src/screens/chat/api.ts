@@ -381,16 +381,34 @@ export function useReact(conversationId: string) {
 export function useEditMessage(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { messageId: string; text: string }) =>
+    mutationFn: (v: { messageId: string; text: string; title?: string }) =>
       api.call(route('chat.editMessage'), {
         params: { id: conversationId, messageId: v.messageId },
-        body: { text: v.text },
+        body: { text: v.text, ...(v.title !== undefined ? { title: v.title } : {}) },
       }),
     onSuccess: ({ message }) => {
       qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
         replaceChatMessage(old, message),
       );
       void qc.invalidateQueries({ queryKey: conversationsKey });
+      // In a posts channel the list and the open post carry the title and the text too.
+      void qc.invalidateQueries({ queryKey: postsKey(conversationId) });
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
+    },
+  });
+}
+
+/** Takes a link's card off one's own message, for everyone. */
+export function useRemovePreview(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { messageId: string; previewId: string }) =>
+      api.call(route('chat.removePreview'), { params: { id: conversationId, ...v } }),
+    onSuccess: ({ message }) => {
+      qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
+        replaceChatMessage(old, message),
+      );
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
     },
   });
 }

@@ -135,6 +135,15 @@ export default defineFixtures({
     notAdmin(undefined, { apiKey: 'contract-run-key-0000' }),
   ],
   'chatAdmin.deleteGifKey': [w({ name: 'ok' }), notAdmin()],
+  'chatAdmin.getLinkPreviews': [
+    { name: 'ok', legacySkip: NEW },
+    { name: 'not an instance admin', client: asOutsider, expectStatus: 403, legacySkip: NEW },
+  ],
+  'chatAdmin.setLinkPreviews': [
+    w({ name: 'ok', body: { enabled: true } }),
+    w({ name: 'not a boolean', body: { enabled: 'no' }, invalidInput: true, expectStatus: 400 }),
+    notAdmin(undefined, { enabled: true }),
+  ],
   'chatAdmin.setMember': [
     w({
       name: 'the admin as org admin',
@@ -432,6 +441,32 @@ export default defineFixtures({
     w({
       name: 'unknown message',
       params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.removePreview': [
+    malformed(undefined, { messageId: NO_ID, previewId: NO_ID }),
+    w({
+      name: 'already gone',
+      params: async (ctx) => ({ id: teamId(ctx), messageId: await ownMessage(ctx), previewId: NO_ID }),
+    }),
+    w({
+      name: 'not the author',
+      client: asMember,
+      params: async (ctx) => ({ id: teamId(ctx), messageId: await ownMessage(ctx), previewId: NO_ID }),
+      expectStatus: 403,
+    }),
+    w({
+      name: 'unknown message',
+      params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID, previewId: NO_ID }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.previewImage': [
+    malformed(undefined, { messageId: NO_ID, previewId: NO_ID }),
+    w({
+      name: 'no such preview',
+      params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID, previewId: NO_ID }),
       expectStatus: 404,
     }),
   ],

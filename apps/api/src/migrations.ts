@@ -1366,6 +1366,91 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // Link previews of the team chat (specs/api/chat.md#link-previews): what the server read of a page linked in a
+    // message, as plain text. A row the author took off stays with `removed`, so reading the page again never brings
+    // it back.
+    name: '0090_chat_link_previews',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_link_previews (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        message_id       UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        position         SMALLINT NOT NULL,
+        url              TEXT NOT NULL CHECK (length(url) <= 2000),
+        site_name        TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        description      TEXT,
+        video            BOOLEAN NOT NULL DEFAULT FALSE,
+        image_url        TEXT,
+        image_width      INTEGER,
+        image_height     INTEGER,
+        removed          BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (message_id, url),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_link_previews_conversation_idx ON chat_link_previews (org_id, conversation_id)',
+    ],
+  },
+  {
+    // specs/api/chat.md#external-people: people of an organisation who are not its members. `chat_org_people` holds
+    // everyone of an org, one org per user: its members (a row of `chat_org_members` each, written here by a trigger)
+    // and the external people, who are in this table only (`external`).
+    // An external person deliberately has NO row in `chat_org_members`: every query that reads the members of an org
+    // leaves them out without knowing of them, the ones of an older image included. After a rollback that image finds
+    // them in no organisation: chat.me says `org: null`, every other chat route is a 404, their direct messages are
+    // hidden from both sides and kept for the next upgrade. A role or a column on `chat_org_members` would have made
+    // the older image treat them as an ordinary member, with the whole organisation open.
+    // The foreign keys that pointed at `chat_org_members` (conversation members, room members, photos, profile
+    // details) point at `chat_org_people`, so that an external person can be in a conversation. For a member nothing
+    // changes: joining writes the row, leaving deletes it and what hangs on it, whichever image does it. The DO
+    // block finds nothing to do, and takes no lock, once it has run.
+    name: '0092_chat_externals',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_org_people (
+        org_id      UUID NOT NULL REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        user_id     UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        external    BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (org_id, user_id)
+      )`,
+      `CREATE OR REPLACE FUNCTION public.plimail_chat_member_joined() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          INSERT INTO chat_org_people (org_id, user_id) VALUES (NEW.org_id, NEW.user_id)
+          ON CONFLICT (org_id, user_id) DO UPDATE SET external = FALSE;
+          RETURN NULL;
+        END $fn$`,
+      `CREATE OR REPLACE FUNCTION public.plimail_chat_member_left() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          DELETE FROM chat_org_people WHERE org_id = OLD.org_id AND user_id = OLD.user_id AND NOT external;
+          RETURN NULL;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_chat_member_joined
+        AFTER INSERT ON chat_org_members
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_chat_member_joined()`,
+      `CREATE OR REPLACE TRIGGER plimail_chat_member_left
+        AFTER DELETE ON chat_org_members
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_chat_member_left()`,
+      `INSERT INTO chat_org_people (org_id, user_id, created_at)
+        SELECT m.org_id, m.user_id, m.created_at FROM chat_org_members m
+        WHERE NOT EXISTS (SELECT 1 FROM chat_org_people p WHERE p.user_id = m.user_id)`,
+      `DO $$
+      DECLARE k RECORD;
+      BEGIN
+        FOR k IN
+          SELECT c.conname, c.conrelid::regclass AS tab, pg_get_constraintdef(c.oid) AS def
+          FROM pg_constraint c
+          WHERE c.contype = 'f' AND c.confrelid = 'chat_org_members'::regclass
+        LOOP
+          EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', k.tab, k.conname);
+          EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I %s', k.tab, k.conname,
+            replace(k.def, 'chat_org_members(', 'chat_org_people('));
+        END LOOP;
+      END $$`,
+    ],
+  },
+  {
     // specs/api/chat.md#mute-and-hide: what a member chose for one conversation, on which devices it notifies
     // them and whether their list shows it. No row: everything, shown. The row hangs on the membership, so leaving
     // or being taken out of a conversation (or the organisation) clears it. `chat_room_hidden`: the voice rooms a

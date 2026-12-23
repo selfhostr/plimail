@@ -1,6 +1,12 @@
 // The composer at the bottom of a conversation: Enter sends, Shift+Enter goes to a new line, `@` offers the
 // members of the conversation and writes `@username`, which the server reads as a mention.
-import { CHAT_TEXT_MAX, type ChatAttachment, type ChatBot, type ChatMember } from '@plimail/contract';
+import {
+  CHAT_POST_TITLE_MAX,
+  CHAT_TEXT_MAX,
+  type ChatAttachment,
+  type ChatBot,
+  type ChatMember,
+} from '@plimail/contract';
 import { Button, cx, IconClose } from '@plimail/ui';
 import {
   type ClipboardEvent,
@@ -26,6 +32,7 @@ import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
+import { useAutoGrow } from './useAutoGrow.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
 import { canRecord } from './voice.ts';
 
@@ -33,6 +40,8 @@ import { canRecord } from './voice.ts';
 const drafts = new Map<string, string>();
 /** Drafts put there by another conversation (a command carried to the bot channel): focused when it opens. */
 const carried = new Set<string>();
+/** The title of a post being written, kept the same way. */
+const titleDrafts = new Map<string, string>();
 
 /** Writes a draft into a conversation that is not open: its composer shows it, focused, when it opens. */
 export function carryDraft(conversationId: string, text: string) {
@@ -72,10 +81,14 @@ export function Composer(props: {
   reply?: { key: number; text: string } | undefined;
   /** An answer to this post (a posts channel): the message is sent as its reply, in Markdown. */
   parentId?: string;
+  /** The writing of a new post (a posts channel): a title above the text, « Publier » instead of the send button. */
+  post?: { onPublished: (postId: string) => void };
   bots?: ComposerBots | undefined;
 }) {
   const draftKey = props.parentId ? `${props.conversationId}:${props.parentId}` : props.conversationId;
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? '');
+  const [title, setTitleState] = useState(() => titleDrafts.get(draftKey) ?? '');
+  const [inside, setInside] = useState(false);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -99,6 +112,12 @@ export function Composer(props: {
   const listId = useId();
   const cmdListId = useId();
 
+  const setTitle = (value: string) => {
+    setTitleState(value);
+    titleDrafts.set(draftKey, value);
+    setError(null);
+  };
+
   const setText = (value: string) => {
     setTextState(value);
     drafts.set(draftKey, value);
@@ -116,16 +135,13 @@ export function Composer(props: {
     field.current?.focus();
   }, []);
 
-  // The field grows with its text, up to a third of the screen (CSS max-height), then scrolls.
+  // The field grows with its text, up to 40 % of the window (CSS max-height), then scrolls.
+  useAutoGrow(field, text);
   useLayoutEffect(() => {
     const el = field.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-    if (nextCaret.current !== null) {
-      el.setSelectionRange(nextCaret.current, nextCaret.current);
-      nextCaret.current = null;
-    }
+    if (!el || nextCaret.current === null) return;
+    el.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = null;
   });
 
   // A message to answer: its quote goes first and the caret to the end of the field.
@@ -191,11 +207,18 @@ export function Composer(props: {
   // Files still uploading hold the message back: sending now would leave them out.
   const ready = pending.flatMap((p) => (p.status === 'done' && p.attachment ? [p.attachment] : []));
   const uploading = pending.some((p) => p.status === 'uploading');
-  const canSend = (text.trim() !== '' || ready.length > 0) && !uploading && !send.isPending;
+  // A post says what is missing when « Publier » is pressed, so the button stays available.
+  const canSend = props.post
+    ? !uploading && !send.isPending
+    : (text.trim() !== '' || ready.length > 0) && !uploading && !send.isPending;
 
   const submit = (force = false) => {
     const value = text.trim();
     if (!canSend) return;
+    if (props.post) {
+      if (!title.trim()) return setError(tc.posts.titleRequired);
+      if (!value && ready.length === 0) return setError(tc.posts.bodyRequired);
+    }
     if (value.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
     // A known command, anywhere but in the bot channel, is not sent before the user chose.
     if (!force && props.bots && !props.bots.here && props.bots.channel && ready.length === 0) {
@@ -203,15 +226,22 @@ export function Composer(props: {
     }
     setRedirect(null);
     send.mutate(
-      { text: value, attachmentIds: ready.map((a) => a.id), parentId: props.parentId },
       {
-        onSuccess: () => {
+        text: value,
+        attachmentIds: ready.map((a) => a.id),
+        parentId: props.parentId,
+        ...(props.post ? { title: title.trim() } : {}),
+      },
+      {
+        onSuccess: ({ message }) => {
           setText('');
+          setTitle('');
           setCaret(0);
           setPending([]);
           props.onSent();
+          props.post?.onPublished(message.id);
         },
-        onError: () => setError(tc.sendFailed),
+        onError: () => setError(props.post ? tc.posts.failed : tc.sendFailed),
       },
     );
   };
@@ -335,11 +365,25 @@ export function Composer(props: {
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      // A post is a longer text: Enter goes to a new line there, Ctrl or Cmd with Enter publishes.
+      if (props.post ? e.ctrlKey || e.metaKey : !e.shiftKey) {
+        e.preventDefault();
+        submit();
+      }
     }
   };
+
+  const onTitleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) submit();
+    else field.current?.focus();
+  };
+
+  // The title line shows once the user is in the field (or has already written something).
+  const withTitle = !!props.post && (inside || title !== '' || text !== '' || pending.length > 0);
+  const composerLabel = props.post ? tc.posts.composer(props.name) : tc.composer(props.name);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone; the paperclip is the keyboard route
@@ -449,7 +493,24 @@ export function Composer(props: {
           />
         </div>
       ) : (
-        <div className={s.composer}>
+        <div
+          className={s.composer}
+          onFocus={() => setInside(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setInside(false);
+          }}
+        >
+          {withTitle && (
+            <input
+              className={s.composerTitle}
+              value={title}
+              maxLength={CHAT_POST_TITLE_MAX}
+              aria-label={tc.posts.title}
+              placeholder={tc.posts.title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={onTitleKeyDown}
+            />
+          )}
           {pending.length > 0 && (
             <ul className={s.pendingList}>
               {pending.map((p) => (
@@ -497,8 +558,8 @@ export function Composer(props: {
             className={s.composerField}
             rows={1}
             value={text}
-            aria-label={tc.composer(props.name)}
-            placeholder={tc.composer(props.name)}
+            aria-label={composerLabel}
+            placeholder={composerLabel}
             aria-autocomplete="list"
             aria-controls={open ? listId : cmdOpen ? cmdListId : undefined}
             aria-activedescendant={
@@ -538,7 +599,7 @@ export function Composer(props: {
               }}
             />
             <EmojiButton onPick={putEmoji} />
-            {canRecord() && !props.parentId && (
+            {canRecord() && !props.parentId && !props.post && (
               <button
                 type="button"
                 className={s.toolButton}
@@ -548,7 +609,7 @@ export function Composer(props: {
                 <IconMic />
               </button>
             )}
-            {features.gifs && !props.parentId && (
+            {features.gifs && !props.parentId && !props.post && (
               <GifButton
                 onPick={(gif) =>
                   send.mutate(
@@ -572,14 +633,15 @@ export function Composer(props: {
                 </button>
               </>
             )}
+            {/* One button for a post: the send icon until the user is in the field, then « Publier ». */}
             <button
               type="button"
-              className={s.sendButton}
-              aria-label={tc.send}
+              className={props.post && withTitle ? s.publishButton : s.sendButton}
+              aria-label={props.post && withTitle ? undefined : props.post ? tc.posts.publish : tc.send}
               disabled={!canSend}
               onClick={() => submit()}
             >
-              <IconSend />
+              {props.post && withTitle ? tc.posts.publish : <IconSend />}
             </button>
           </div>
         </div>

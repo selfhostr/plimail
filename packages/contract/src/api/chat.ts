@@ -29,6 +29,8 @@ export const CHAT_REACTIONS_PER_USER = 20;
 export const CHAT_REACTIONS_PER_MESSAGE = 50;
 /** GIF links of known hosts shown animated per message. */
 export const CHAT_GIF_LINKS_MAX = 4;
+/** Links of one message shown with a preview. */
+export const CHAT_LINK_PREVIEWS_MAX = 3;
 export const CHAT_SEARCH_MIN = 2;
 export const CHAT_SEARCH_MAX = 200;
 export const CHAT_SEARCH_PAGE_MAX = 50;
@@ -38,6 +40,10 @@ export const CHAT_REACTION_USERS_MAX = 10;
 
 export const ChatRole = z.enum(['admin', 'member']);
 export type ChatRole = z.infer<typeof ChatRole>;
+
+/** What someone is in an organisation, as the instance admin sets it (specs/api/chat.md#external-people). */
+export const ChatAdminRole = z.enum(['admin', 'member', 'external']);
+export type ChatAdminRole = z.infer<typeof ChatAdminRole>;
 
 export const ChatCardStatus = z.enum(['ok', 'warn', 'bad']);
 export type ChatCardStatus = z.infer<typeof ChatCardStatus>;
@@ -64,6 +70,11 @@ export const ChatMember = z.object({
   customStatus: ChatCustomStatus.nullable().optional(),
   /** The member's job title; null: none. Always sent. */
   jobTitle: z.string().nullable().optional(),
+  /**
+   * An external person (specs/api/chat.md#external-people), whose `role` is then `member`. Sent as true to the
+   * members of the organisation only, and left out in every other case. Since v2.6.
+   */
+  external: z.boolean().optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
@@ -171,6 +182,29 @@ export type ChatReaction = z.infer<typeof ChatReaction>;
 export const ChatGifLink = z.object({ url: z.string(), src: z.string() });
 export type ChatGifLink = z.infer<typeof ChatGifLink>;
 
+/**
+ * What the page of a link in the text says about itself (specs/api/chat.md#link-previews), plain text to show as
+ * such. `url`: the address to open. `image.src`: the picture through the server (never the site itself);
+ * `large`: shown across the card, else as a small thumbnail; a `video`'s picture is meant to be cropped to 16:9.
+ */
+export const ChatLinkPreview = z.object({
+  id: z.string(),
+  url: z.string(),
+  siteName: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  video: z.boolean(),
+  image: z
+    .object({
+      src: z.string(),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      large: z.boolean(),
+    })
+    .nullable(),
+});
+export type ChatLinkPreview = z.infer<typeof ChatLinkPreview>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   seq: z.string(),
@@ -199,6 +233,11 @@ export const ChatMessage = z.object({
   parentId: z.string().nullable().optional(),
   /** The bot that wrote it (specs/api/chat-bots.md); null: not a bot, or a deleted one. Since v2.5. */
   botId: z.string().nullable().optional(),
+  /**
+   * Previews of the links of the text, in their order; they come later than the message, with an `edit` event that
+   * leaves `editedAt` as it was. Since v2.6 (always set; optional for older servers).
+   */
+  previews: z.array(ChatLinkPreview).max(CHAT_LINK_PREVIEWS_MAX).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -256,6 +295,8 @@ export const ChatFeatures = z.object({
   voiceTranscription: z.boolean().optional(),
   /** Voice rooms are set up (specs/api/chat-rooms.md). Since v2.4; optional for older servers. */
   rooms: z.boolean().optional(),
+  /** The caller may make teams and voice rooms. Since v2.6; an older server leaves it out, and everyone may. */
+  createChannels: z.boolean().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -295,7 +336,9 @@ export const ChatAdminMember = z.object({
   displayName: z.string().nullable(),
   /** The colour of the member's avatar (auth.md#avatar-colour). */
   avatarColor: AvatarColor,
-  role: ChatRole,
+  role: ChatAdminRole,
+  /** How many enabled bots they made: those are disabled when they become external or leave. */
+  bots: z.number().int().optional(),
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;
 
@@ -349,9 +392,11 @@ export type ChatSendBody = z.infer<typeof ChatSendBody>;
 
 /**
  * chat.editMessage: the new text (surrounding blank lines go; up to CHAT_TEXT_MAX). It may be empty only when the
- * message carries files (the route checks it: `400 chat_message_empty`). Files are not changed by an edit.
+ * message carries files (the route checks it: `400 chat_message_empty`). Files are not changed by an edit. `title`
+ * renames a post of a posts channel (400 `chat_not_posts` on any other message); left out, the title stays.
  */
 export const ChatEditBody = z.object({
+  title: z.string().trim().min(1).max(CHAT_POST_TITLE_MAX).optional(),
   text: z
     .string()
     .transform((s) => s.replace(/^\s*\n/, '').trimEnd())
@@ -391,6 +436,7 @@ const UploadHeaders = z.object({
 const AttachmentParams = z.object({ id: uuid, attachmentId: uuid });
 const ReactionParams = z.object({ id: uuid, messageId: uuid, emoji: ChatEmoji });
 const MessageParams = z.object({ id: uuid, messageId: uuid });
+const PreviewParams = z.object({ id: uuid, messageId: uuid, previewId: uuid });
 const TooLargeBody = CodedErrorBody.extend({ maxBytes: z.number().int() });
 
 const IdParams = z.object({ id: uuid });
@@ -478,6 +524,7 @@ export const chatRoutes = defineRoutes([
       201: z.object({ team: ChatTeam }),
       400: ErrorBody,
       401: ErrorBody,
+      403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
     },
@@ -662,6 +709,37 @@ export const chatRoutes = defineRoutes([
       404: NotFound,
     },
     spec: `${SPEC}#chatdeletemessage`,
+  },
+  {
+    id: 'chat.removePreview',
+    method: 'DELETE',
+    path: '/api/chat/conversations/:id/messages/:messageId/previews/:previewId',
+    auth: 'session',
+    params: PreviewParams,
+    responses: {
+      200: z.object({ message: ChatMessage }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatremovepreview`,
+  },
+  {
+    id: 'chat.previewImage',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/messages/:messageId/previews/:previewId/image',
+    auth: 'session',
+    params: PreviewParams,
+    responses: {
+      200: BinaryBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+      502: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatpreviewimage`,
   },
   {
     id: 'chat.markRead',
@@ -878,6 +956,10 @@ export const ChatGifSettings = z.object({
 });
 export type ChatGifSettings = z.infer<typeof ChatGifSettings>;
 
+/** Whether the server reads the links of the messages to show a preview (on by default). */
+export const ChatLinkPreviewSettings = z.object({ enabled: z.boolean() });
+export type ChatLinkPreviewSettings = z.infer<typeof ChatLinkPreviewSettings>;
+
 export const chatAdminRoutes = defineRoutes([
   {
     id: 'chatAdmin.listOrgs',
@@ -942,7 +1024,7 @@ export const chatAdminRoutes = defineRoutes([
     path: '/api/admin/chat/orgs/:id/members/:userId',
     auth: 'session',
     params: MemberParams,
-    body: z.object({ role: ChatRole }),
+    body: z.object({ role: ChatAdminRole }),
     responses: {
       200: OkBody,
       400: ErrorBody,
@@ -986,5 +1068,22 @@ export const chatAdminRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: ChatGifSettings, 401: ErrorBody, 403: ErrorBody },
     spec: `${SPEC}#chatadmindeletegifkey`,
+  },
+  {
+    id: 'chatAdmin.getLinkPreviews',
+    method: 'GET',
+    path: '/api/admin/chat/link-previews',
+    auth: 'session',
+    responses: { 200: ChatLinkPreviewSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadmingetlinkpreviews`,
+  },
+  {
+    id: 'chatAdmin.setLinkPreviews',
+    method: 'PUT',
+    path: '/api/admin/chat/link-previews',
+    auth: 'session',
+    body: ChatLinkPreviewSettings,
+    responses: { 200: ChatLinkPreviewSettings, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadminsetlinkpreviews`,
   },
 ]);

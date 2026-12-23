@@ -89,7 +89,7 @@ import { clientIp } from '../auth/http.ts';
 import { DEFAULT_WORKING_HOURS, sanitizeWorkingHours } from '../auth/preferences.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import { shownOccurrence } from '../calendar/shown.ts';
-import { conversationMemberIds, conversationOf, orgOf } from '../chat/store.ts';
+import { conversationMemberIds, conversationOf, placeOf } from '../chat/store.ts';
 import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
 import { attachmentsOf, BODY_FETCH_TIMEOUT_MS, bodyRow, withTimeout } from '../mail/body.ts';
@@ -582,7 +582,7 @@ export function registerAiRoutes(api: Api): void {
   api.route(summarizeVoice, async (c, { params }) => {
     const userId = c.get('userId');
     const notFound = () => c.json({ error: 'Not found', code: 'chat_not_found' }, 404);
-    const seat = await orgOf(deps.db, userId);
+    const seat = await placeOf(deps.db, userId);
     if (!seat || !(await conversationOf(deps.db, seat.orgId, userId, params.id))) return notFound();
     const note = await voiceForSummary(deps.db, seat.orgId, params.id, params.attachmentId);
     if (!note) return notFound();

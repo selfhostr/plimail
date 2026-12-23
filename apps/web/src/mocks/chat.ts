@@ -9,12 +9,14 @@ import { route } from '@plimail/client';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
+  ChatAdminRole,
   ChatAttachment,
   ChatCard,
   ChatConversation,
   ChatConversationSettings,
   ChatGif,
   ChatGifSettings,
+  ChatLinkPreview,
   ChatMember,
   ChatMessage,
   ChatPresence,
@@ -75,7 +77,7 @@ let state: {
   photos: Map<string, number>;
   mySettings: { status: ChatPresenceStatus | null; calendarDnd: boolean };
   people: Person[];
-  roles: Map<string, ChatRole>;
+  roles: Map<string, ChatAdminRole>;
   convs: Conv[];
   messages: ChatMessage[];
   hooks: Hook[];
@@ -450,13 +452,19 @@ function shown(p: Person): ChatPresence {
       : present(p.id, 'online');
 }
 
+/** What the caller, a member, is told: an external person is a member with a mark. */
+const roleOf = (id: string): { role: ChatRole; external?: true } => {
+  const role = db().roles.get(id) ?? 'member';
+  return role === 'external' ? { role: 'member', external: true } : { role };
+};
+
 const member = (p: Person): ChatMember => ({
   id: p.id,
   username: p.username,
   displayName: p.displayName,
   // The server gives each user a palette index; the mock's follow the order of the people (the caller is first).
   avatarColor: Math.max(0, db().people.indexOf(p)),
-  role: db().roles.get(p.id) ?? 'member',
+  ...roleOf(p.id),
   online: shown(p).status !== 'offline',
   photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
   status: shown(p).status,
@@ -578,6 +586,65 @@ function queueTranscripts(message: ChatMessage) {
   }
 }
 
+/** The pages the mock server knows: a video, a post, an article with a wide picture, a site with a small one. */
+const PAGES: Record<
+  string,
+  Omit<ChatLinkPreview, 'id' | 'url' | 'image'> & { image?: [number, number, boolean] }
+> = {
+  'https://www.youtube.com/watch?v=aqz-KE-bpKQ': {
+    siteName: 'YouTube',
+    title: 'Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film',
+    description: 'Blender',
+    video: true,
+    image: [480, 360, true],
+  },
+  'https://x.com/atelier/status/123?s=46': {
+    siteName: 'X',
+    title: 'Atelier Martin (@atelier)',
+    description:
+      'Le nouvel atelier ouvre ses portes lundi.\nVenez voir les prototypes, on offre le café et on répond à toutes les questions.',
+    video: false,
+  },
+  'https://example.com/journal/escalier': {
+    siteName: 'Le Journal du bois',
+    title: 'Un escalier sans une seule vis : visite chez les menuisiers qui assemblent tout à la main',
+    description:
+      'Trois générations, un seul établi. Reportage dans un atelier du Jura où chaque marche est ajustée au dixième de millimètre.',
+    video: false,
+    image: [1200, 630, true],
+  },
+  'https://example.com/outil': {
+    siteName: 'example.com',
+    title: 'Rabot n° 4, semelle en fonte',
+    description: 'Livré affûté, avec une lame de rechange.',
+    video: false,
+    image: [400, 400, false],
+  },
+};
+
+/** The previews come after the message, as from the server: an `edit` event that leaves `editedAt` alone. */
+function previewLater(m: ChatMessage) {
+  const found = Object.keys(PAGES).filter((u) => m.text.split(/\s+/).includes(u));
+  if (found.length === 0) return;
+  setTimeout(() => {
+    m.previews = found.map((url) => {
+      seq += 1n;
+      const id = fx.id(6000 + Number(seq));
+      const { image, ...page } = PAGES[url] as (typeof PAGES)[string];
+      const src = `/api/chat/conversations/${m.conversationId}/messages/${m.id}/previews/${id}/image`;
+      return {
+        ...page,
+        id,
+        url,
+        image: image ? { src, width: image[0], height: image[1], large: image[2] } : null,
+      };
+    });
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+    );
+  }, 150);
+}
+
 /** The mock's version of the server's naming of a post: the title, else the first line of the text. */
 function nameOf(p: ChatMessage): { heading: string | null; preview: string } {
   if (p.deletedAt) return { heading: null, preview: '' };
@@ -635,6 +702,7 @@ function post(
     message.attachments.push(f.attachment);
   }
   s.messages.push(message);
+  previewLater(message);
   return message;
 }
 
@@ -694,7 +762,7 @@ if (typeof window !== 'undefined') {
     remove(messageId: string) {
       const m = db().messages.find((x) => x.id === messageId);
       if (!m) return;
-      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [] });
+      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [], previews: [] });
       m.deletedAt = new Date().toISOString();
       db().reactions.delete(m.id);
       broadcast?.(
@@ -841,6 +909,18 @@ export function addWebhookPost(
   return m.id;
 }
 
+/** A post (or a reply) written by another member, not the caller. */
+export function addPersonPost(
+  conversationId: string,
+  text: string,
+  extra: { title?: string; parentId?: string } = {},
+): string {
+  const c = db().convs.find((x) => x.id === conversationId);
+  const author = db().people.find((p) => p.id !== fx.me.id);
+  if (!c || !author) throw new Error('unknown conversation');
+  return post(c, author, text, [], extra).id;
+}
+
 /** Makes someone else the creator of a team (the caller is then a plain member unless an admin). */
 export function setConversationCreator(conversationId: string, userId: string | null) {
   const c = db().convs.find((x) => x.id === conversationId);
@@ -870,7 +950,7 @@ export const chatHandlers = [
         }
       : {
           org: ORG,
-          role: db().roles.get(fx.me.id) ?? 'member',
+          role: roleOf(fx.me.id).role,
           userId: fx.me.id,
           features: {
             gifs: !gifsOff(),
@@ -1006,19 +1086,42 @@ export const chatHandlers = [
     if (m.webhook) return fail(403, 'Not editable', { code: 'chat_message_webhook' });
     if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
     if (m.deletedAt) return fail(409, 'Deleted', { code: 'chat_message_deleted' });
-    const text = (await body<{ text: string }>(request)).text.replace(/^\s*\n/, '').trimEnd();
+    const sent = await body<{ text: string; title?: string }>(request);
+    const text = sent.text.replace(/^\s*\n/, '').trimEnd();
+    if (sent.title !== undefined && (!c.posts || m.parentId))
+      return fail(400, 'Only a post has a title', { code: 'chat_not_posts' });
     if (text === '' && m.attachments.length === 0)
       return fail(400, 'Message is empty', { code: 'chat_message_empty' });
-    if (text !== m.text) {
+    const renamed = sent.title !== undefined && sent.title !== m.title;
+    if (text !== m.text || renamed) {
+      if (renamed) m.title = sent.title;
       m.text = text;
       m.editedAt = new Date().toISOString();
       m.gifs = [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((g) => ({
         url: g[0],
         src: `/api/chat/gifs/media?u=${encodeURIComponent(g[0])}`,
       }));
+      m.previews = [];
+      previewLater(m);
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
     }
     return { message: render(m) };
+  }),
+  mockRoute(route('chat.removePreview'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    m.previews = m.previews?.filter((p) => p.id !== params.previewId);
+    broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
+    return { message: render(m) };
+  }),
+  mockRoute(route('chat.previewImage'), ({ params }) => {
+    const m = db().messages.find((x) => x.id === params.messageId);
+    const p = m?.previews?.find((x) => x.id === params.previewId);
+    if (!p) return notFound();
+    const hue = ([...p.url].reduce((n, ch) => n + ch.charCodeAt(0), 0) * 47) % 360;
+    return new HttpResponse(picture('', hue) as BodyInit, { headers: { 'Content-Type': 'image/svg+xml' } });
   }),
   mockRoute(route('chat.deleteMessage'), ({ params }) => {
     const c = mine(params.id);
@@ -1039,7 +1142,15 @@ export const chatHandlers = [
       : [m];
     for (const x of all) {
       if (x.deletedAt) continue;
-      Object.assign(x, { text: '', card: null, mentions: [], attachments: [], gifs: [], title: undefined });
+      Object.assign(x, {
+        text: '',
+        card: null,
+        mentions: [],
+        attachments: [],
+        gifs: [],
+        previews: [],
+        title: undefined,
+      });
       x.deletedAt = new Date().toISOString();
       db().reactions.delete(x.id);
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x) }));
@@ -1068,6 +1179,10 @@ export const chatHandlers = [
       { title, parentId },
     );
     c.read.set(fx.me.id, BigInt(message.seq));
+    // Its sender is told too, before the answer: a preview's `edit` always finds the message.
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'message', conversationId: c.id, message: render(message) }),
+    );
     queueTranscripts(message);
     if (c.bots) setTimeout(() => chatState.onBotChannelMessage?.(message), 300);
     return HttpResponse.json({ message: render(message) }, { status: 201 });
@@ -1118,7 +1233,8 @@ export const chatHandlers = [
       post: render(post),
       replies: all.filter((m) => m.parentId === post.id).map(render),
       heading: post.deletedAt ? null : heading,
-      bodyStart: 0,
+      // A heading taken from the first line: the text goes on after that line.
+      bodyStart: post.title || post.card?.title ? 0 : (post.text.match(/^\s*[^\n]*\n?/)?.[0].length ?? 0),
     };
   }),
   mockRoute(route('chat.summarizeVoice'), ({ params }) => {
@@ -1414,6 +1530,8 @@ export const chatHandlers = [
   }),
 
   // The Giphy key: only whether one is saved, like the server.
+  mockRoute(route('chatAdmin.getLinkPreviews'), () => ({ enabled: true })),
+  mockRoute(route('chatAdmin.setLinkPreviews'), ({ request }) => body<{ enabled: boolean }>(request)),
   mockRoute(route('chatAdmin.getGifs'), () => gifSettings()),
   mockRoute(route('chatAdmin.setGifKey'), () => {
     db().gifKey = true;
@@ -1469,7 +1587,7 @@ export const chatHandlers = [
   }),
   mockRoute(route('chatAdmin.setMember'), async ({ request, params }) => {
     const s = db();
-    const { role } = await body<{ role: ChatRole }>(request);
+    const { role } = await body<{ role: ChatAdminRole }>(request);
     const userId = String(params.userId);
     if (params.id !== ORG.id && s.roles.has(userId))
       return fail(409, 'This user is already in another organisation', { code: 'chat_other_org' });

@@ -22,6 +22,7 @@ import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
+import { MarkedName } from './ExternalTag.tsx';
 import { HiddenNav } from './HiddenNav.tsx';
 import { IconHash, IconMessage, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
@@ -64,6 +65,9 @@ export function ChatNav() {
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
+  // Someone who makes no team or room is not shown an empty list of them, nor a button that would open nothing.
+  const creates = me.features.createChannels !== false;
+  const teamsShown = creates || conversations.some((c) => c.kind === 'team' && !c.bots);
 
   const typed = query.trim().toLowerCase();
   const match = (text: string) => !typed || text.toLowerCase().includes(typed);
@@ -103,29 +107,33 @@ export function ChatNav() {
 
   return (
     <>
-      <MenuTrigger>
-        <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
-          {tc.newMessage}
-        </Button>
-        <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
-          <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
-            <MenuItem id="message" className={p.item}>
-              <IconMessage size={16} />
-              {tc.newMessage}
-            </MenuItem>
-            <MenuItem id="team" className={p.item}>
-              <IconHash size={16} />
-              {tc.newTeam}
-            </MenuItem>
-            {roomsReady && (
-              <MenuItem id="room" className={p.item}>
-                <IconRoom size={16} />
-                {tc.rooms.newRoom}
+      {(creates || members.length > 1) && (
+        <MenuTrigger>
+          <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
+            {tc.newMessage}
+          </Button>
+          <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
+            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+              <MenuItem id="message" className={p.item}>
+                <IconMessage size={16} />
+                {tc.newMessage}
               </MenuItem>
-            )}
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+              {creates && (
+                <MenuItem id="team" className={p.item}>
+                  <IconHash size={16} />
+                  {tc.newTeam}
+                </MenuItem>
+              )}
+              {creates && roomsReady && (
+                <MenuItem id="room" className={p.item}>
+                  <IconRoom size={16} />
+                  {tc.rooms.newRoom}
+                </MenuItem>
+              )}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      )}
       <search className={n.top}>
         <label className={n.field}>
           <IconSearch size="sm" />
@@ -140,29 +148,33 @@ export function ChatNav() {
         </label>
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
-        <h3 className={n.title} id="chat-teams">
-          {tc.teams}
-        </h3>
-        <ul className={n.list} aria-labelledby="chat-teams">
-          {teams.map((c) => (
-            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-            <li key={c.id} className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
-              <NavItem
-                href={`/chat?c=${c.id}`}
-                icon={<ChannelIcon posts={c.posts} />}
-                isActive={search.c === c.id}
-                count={c.unread}
-                countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-              >
-                {muted(c, c.name)}
-              </NavItem>
-              <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
-            </li>
-          ))}
-        </ul>
-        {teams.length === 0 && (typed || !conversations.some((c) => c.kind === 'team' && !c.bots)) && (
-          <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noTeams}</p>
+        {teamsShown && (
+          <>
+            <h3 className={n.title} id="chat-teams">
+              {tc.teams}
+            </h3>
+            <ul className={n.list} aria-labelledby="chat-teams">
+              {teams.map((c) => (
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+                <li key={c.id} className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
+                  <NavItem
+                    href={`/chat?c=${c.id}`}
+                    icon={<ChannelIcon posts={c.posts} />}
+                    isActive={search.c === c.id}
+                    count={c.unread}
+                    countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                    className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                  >
+                    {muted(c, c.name)}
+                  </NavItem>
+                  <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
+                </li>
+              ))}
+            </ul>
+            {teams.length === 0 && (typed || !conversations.some((c) => c.kind === 'team' && !c.bots)) && (
+              <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noTeams}</p>
+            )}
+          </>
         )}
         <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
         <h3 className={n.title} id="chat-people">
@@ -209,7 +221,7 @@ export function ChatNav() {
                 countLabel={tc.unread}
                 className={cx(n.row, c.unread > 0 && n.unread)}
               >
-                {muted(c, c.name)}
+                {muted(c, <MarkedName name={c.name} of={c.peer} />)}
               </NavItem>
               {c.peer && (
                 <MoreButton
@@ -225,7 +237,7 @@ export function ChatNav() {
                 <div className={n.face}>
                   <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
                 </div>
-                <span className={n.clip}>{nameOf(x)}</span>
+                <MarkedName name={nameOf(x)} of={x} />
               </button>
             </li>
           ))}

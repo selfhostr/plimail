@@ -33,7 +33,7 @@ import {
   SESSION_ATTRIBUTE,
   type WebhookEvent,
 } from './livekit.ts';
-import { orgMemberUserIds } from './store.ts';
+import { admit, holdMaker, holdOrg, holdPeople } from './people.ts';
 
 export const ROOMS_RECONCILE_MS = 30_000;
 /**
@@ -87,6 +87,8 @@ export type RoomRecord = {
   createdBy: string | null;
   /** The caller's role in the room's org. */
   role: ChatRole;
+  /** The caller is an external person (specs/api/chat.md#external-people): never told, decides what they may do. */
+  external: boolean;
   /** The caller is one of the room's members. */
   isMember: boolean;
   /** The caller took it off their list (specs/api/chat.md#mute-and-hide). */
@@ -102,6 +104,7 @@ type Row = {
   max_participants: number | null;
   created_by: string | null;
   role: ChatRole;
+  external: boolean;
   is_member: boolean;
   is_hidden: boolean;
   member_ids: string[] | null;
@@ -115,22 +118,34 @@ const record = (r: Row): RoomRecord => ({
   limit: r.max_participants,
   createdBy: r.created_by,
   role: r.role,
+  external: r.external,
   isMember: r.is_member,
   hidden: r.is_hidden,
   memberIds: r.member_ids ?? [],
 });
 
-/** The caller's rooms of their org: every one for an org admin, else those that are not hidden or that they are in. */
+/**
+ * SQL condition: the person `p` (of `chat_org_people`, with their row `m` of `chat_org_members` or none) sees the room
+ * `r`: a member of the org the ones that are not hidden, an org admin them all, and anyone, an external person too,
+ * those they were put in. An external person is never in a room open to the org.
+ */
+const seesRoom = sql`((m.user_id IS NOT NULL AND (m.role = 'admin' OR r.access <> 'hidden'))
+  OR (r.access <> 'org' AND EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = p.user_id)))`;
+/** The same for entering it: a room open to the org is for its members, any other for those who are in it. */
+const entersRoom = sql`((m.user_id IS NOT NULL AND r.access = 'org')
+  OR (r.access <> 'org' AND EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = p.user_id)))`;
+const PERSON = sql`chat_org_people p LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id`;
+const ROOM_COLUMNS = sql`r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by,
+  coalesce(m.role, 'member') AS role, (m.user_id IS NULL) AS external,
+  EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = p.user_id) AS is_member,
+  EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = p.user_id) AS is_hidden,
+  (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids`;
+
+/** The caller's rooms of their org (`seesRoom`). */
 export async function listRoomRecords(db: Database, userId: string): Promise<RoomRecord[]> {
   const { rows } = await sql<Row>`
-    SELECT r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by, m.role,
-      EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id) AS is_member,
-      EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = m.user_id) AS is_hidden,
-      (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids
-    FROM chat_org_members m JOIN chat_rooms r ON r.org_id = m.org_id
-    WHERE m.user_id = ${userId}::uuid
-      AND (m.role = 'admin' OR r.access <> 'hidden'
-           OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))
+    SELECT ${ROOM_COLUMNS} FROM ${PERSON} JOIN chat_rooms r ON r.org_id = p.org_id
+    WHERE p.user_id = ${userId}::uuid AND ${seesRoom}
     ORDER BY lower(r.name), r.id`.execute(db);
   return rows.map(record);
 }
@@ -138,34 +153,31 @@ export async function listRoomRecords(db: Database, userId: string): Promise<Roo
 /** One room the caller may see (a hidden one is invisible to who is not in it, an org admin apart), or null. */
 export async function roomRecord(db: Database, userId: string, roomId: string): Promise<RoomRecord | null> {
   const { rows } = await sql<Row>`
-    SELECT r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by, m.role,
-      EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id) AS is_member,
-      EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = m.user_id) AS is_hidden,
-      (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids
-    FROM chat_org_members m JOIN chat_rooms r ON r.org_id = m.org_id
-    WHERE m.user_id = ${userId}::uuid AND r.id = ${roomId}::uuid
-      AND (m.role = 'admin' OR r.access <> 'hidden'
-           OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))`.execute(
-    db,
-  );
+    SELECT ${ROOM_COLUMNS} FROM ${PERSON} JOIN chat_rooms r ON r.org_id = p.org_id
+    WHERE p.user_id = ${userId}::uuid AND r.id = ${roomId}::uuid AND ${seesRoom}`.execute(db);
   const r = rows[0];
   return r ? record(r) : null;
 }
 
 /** The caller enters the room: the org's rooms are open to its members, the others to the room's members. */
-export const mayEnter = (r: RoomRecord): boolean => r.access === 'org' || r.isMember;
+export const mayEnter = (r: RoomRecord): boolean => (r.access === 'org' ? !r.external : r.isMember);
 /** The caller manages the room: its creator and the org admins. */
 export const mayManageRoom = (r: RoomRecord, userId: string): boolean =>
-  r.role === 'admin' || (r.createdBy ?? '').toLowerCase() === userId.toLowerCase();
+  !r.external && (r.role === 'admin' || (r.createdBy ?? '').toLowerCase() === userId.toLowerCase());
 
-/** Who sees the room now: its org's members, but for a hidden room only its members and the org admins. */
+/** Who sees the room now (`seesRoom`). */
 export async function viewersOf(db: Database, roomId: string): Promise<string[]> {
   const { rows } = await sql<{ user_id: string }>`
-    SELECT m.user_id FROM chat_rooms r JOIN chat_org_members m ON m.org_id = r.org_id
-    WHERE r.id = ${roomId}::uuid AND (r.access <> 'hidden' OR m.role = 'admin'
-      OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))`.execute(
-    db,
-  );
+    SELECT p.user_id FROM ${PERSON} JOIN chat_rooms r ON r.org_id = p.org_id
+    WHERE r.id = ${roomId}::uuid AND ${seesRoom}`.execute(db);
+  return rows.map((r) => r.user_id);
+}
+
+/** The external people an admin put in the room. */
+export async function externalsIn(db: Database, roomId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT x.user_id FROM chat_room_members x JOIN chat_org_people p ON p.user_id = x.user_id AND p.external
+    WHERE x.room_id = ${roomId}::uuid`.execute(db);
   return rows.map((r) => r.user_id);
 }
 
@@ -174,7 +186,13 @@ export class RoomLimitError extends Error {}
 
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === '23505';
 
-async function setMembers(db: Database, orgId: string, roomId: string, memberIds: readonly string[]) {
+async function setMembers(
+  db: Database,
+  orgId: string,
+  roomId: string,
+  memberIds: readonly string[],
+  externals: boolean,
+) {
   const ids = [...new Set(memberIds.map((i) => i.toLowerCase()))];
   // Who is taken out of the room loses what they chose for it (their list, `chat_room_hidden`).
   await sql`WITH gone AS (
@@ -182,15 +200,28 @@ async function setMembers(db: Database, orgId: string, roomId: string, memberIds
       RETURNING user_id)
     DELETE FROM chat_room_hidden h USING gone
     WHERE h.room_id = ${roomId}::uuid AND h.user_id = gone.user_id`.execute(db);
-  await addMembers(db, orgId, roomId, ids);
+  await addMembers(db, orgId, roomId, ids, externals);
 }
 
-/** Whoever of `ids` is not in the org (a creator who left it) is passed over: the room cannot hold them. */
-async function addMembers(db: Database, orgId: string, roomId: string, ids: readonly string[]) {
-  if (ids.length === 0) return;
+/**
+ * Whoever of `ids` is not in the org (a creator who left it) is passed over: the room cannot hold them. An external
+ * person who is not in it yet needs `externals` (ExternalRefusedError otherwise).
+ */
+async function addMembers(
+  db: Database,
+  orgId: string,
+  roomId: string,
+  ids: readonly string[],
+  externals: boolean,
+) {
+  const those = await admit(db, orgId, ids, externals, async () => {
+    const { rows } = await sql<{ user_id: string }>`
+      SELECT user_id FROM chat_room_members WHERE room_id = ${roomId}::uuid`.execute(db);
+    return rows.map((r) => r.user_id);
+  });
+  if (those.length === 0) return;
   await sql`INSERT INTO chat_room_members (org_id, room_id, user_id)
-    SELECT m.org_id, ${roomId}::uuid, m.user_id FROM chat_org_members m
-    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ANY(${ids}::uuid[])
+    SELECT ${orgId}::uuid, ${roomId}::uuid, u FROM unnest(${those}::uuid[]) AS u
     ON CONFLICT (room_id, user_id) DO NOTHING`.execute(db);
 }
 
@@ -199,11 +230,14 @@ export async function createRoomRow(
   orgId: string,
   createdBy: string,
   input: { name: string; access: ChatRoomAccess; memberIds: readonly string[]; limit: number | null },
+  /** The caller may put external people in it (organisation admins). */
+  externals = false,
 ): Promise<string> {
   try {
     return await db.transaction().execute(async (trx) => {
       // One creation at a time per org: the count below is then the true one.
       await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR UPDATE`.execute(trx);
+      await holdMaker(trx, orgId, createdBy);
       const { rows: n } = await sql<{ n: number }>`
         SELECT count(*)::int AS n FROM chat_rooms WHERE org_id = ${orgId}::uuid`.execute(trx);
       if ((n[0]?.n ?? 0) >= CHAT_ROOMS_PER_ORG) throw new RoomLimitError();
@@ -212,7 +246,9 @@ export async function createRoomRow(
         VALUES (${orgId}::uuid, ${input.name}, ${input.access}, ${input.limit}, ${createdBy}::uuid)
         RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
-      if (input.access !== 'org') await setMembers(trx, orgId, id, [...input.memberIds, createdBy]);
+      if (input.access !== 'org') {
+        await setMembers(trx, orgId, id, [...input.memberIds, createdBy], externals);
+      }
       return id;
     });
   } catch (err) {
@@ -225,13 +261,18 @@ export async function updateRoomRow(
   db: Database,
   room: RoomRecord,
   change: { name?: string; access?: ChatRoomAccess; memberIds?: readonly string[]; limit?: number | null },
+  externals = false,
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
+      await holdOrg(trx, room.orgId);
+      // The people before the room, as everywhere (holdOrg).
+      const creators = room.createdBy ? [room.createdBy] : [];
+      await holdPeople(trx, room.orgId, [...(change.memberIds ?? []), ...creators]);
       // What the change leaves out stays as it is now, not as the request read it: a rename sent while someone
-      // else closes the room must not open it again.
-      const { rows } = await sql<Pick<Row, 'name' | 'access' | 'max_participants'>>`
-        SELECT name, access, max_participants FROM chat_rooms
+      // else closes the room must not open it again. So for its creator: they may have become external meanwhile.
+      const { rows } = await sql<Pick<Row, 'name' | 'access' | 'max_participants' | 'created_by'>>`
+        SELECT name, access, max_participants, created_by FROM chat_rooms
         WHERE id = ${room.id}::uuid AND org_id = ${room.orgId}::uuid FOR UPDATE`.execute(trx);
       const current = rows[0];
       if (!current) return;
@@ -245,19 +286,15 @@ export async function updateRoomRow(
         await sql`DELETE FROM chat_room_members WHERE room_id = ${room.id}::uuid`.execute(trx);
       } else {
         // The creator stays in the room they made.
-        const creator = room.createdBy ? [room.createdBy] : [];
-        if (change.memberIds) await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator]);
-        else if (change.access) await addMembers(trx, room.orgId, room.id, creator);
-        // Nor does a room that no longer exists for someone keep anything of them.
-        if (access === 'hidden') {
-          await sql`DELETE FROM chat_room_hidden h WHERE h.room_id = ${room.id}::uuid
-            AND NOT EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = h.room_id AND x.user_id = h.user_id)
-            AND NOT EXISTS (SELECT 1 FROM chat_org_members a
-              WHERE a.org_id = ${room.orgId}::uuid AND a.user_id = h.user_id AND a.role = 'admin')`.execute(
-            trx,
-          );
-        }
+        const creator = current.created_by ? [current.created_by] : [];
+        if (change.memberIds) {
+          await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator], externals);
+        } else if (change.access) await addMembers(trx, room.orgId, room.id, creator, false);
       }
+      // A room that is no longer there for someone keeps nothing of them.
+      await sql`DELETE FROM chat_room_hidden h WHERE h.room_id = ${room.id}::uuid AND NOT EXISTS (
+        SELECT 1 FROM ${PERSON} JOIN chat_rooms r ON r.org_id = p.org_id
+        WHERE r.id = h.room_id AND p.user_id = h.user_id AND ${seesRoom})`.execute(trx);
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new RoomNameTakenError();
@@ -285,10 +322,8 @@ export async function withoutAccess(db: Database, entries: readonly Entry[]): Pr
                 ${entries.map((e) => e.orgId)}::uuid[]) AS p(room_id, user_id, org_id)
     WHERE NOT EXISTS (
       SELECT 1 FROM chat_rooms r
-      JOIN chat_org_members m ON m.org_id = r.org_id AND m.user_id = p.user_id
-      WHERE r.id = p.room_id AND r.org_id = p.org_id
-        AND (r.access = 'org' OR EXISTS (
-          SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = p.user_id)))`.execute(db);
+      LEFT JOIN chat_org_members m ON m.org_id = r.org_id AND m.user_id = p.user_id
+      WHERE r.id = p.room_id AND r.org_id = p.org_id AND ${entersRoom})`.execute(db);
   return new Set(rows.map((r) => `${r.room_id}:${r.user_id}`));
 }
 
@@ -497,21 +532,18 @@ export function createRooms(deps: RoomsDeps) {
 
   /** The people a `rooms` event goes to: who may enter the rooms that changed who is in them, who sees the others. */
   async function recipients(orgId: string, w: Waiting): Promise<string[]> {
-    if (w.all) return orgMemberUserIds(db, orgId);
     const enter = [...w.enter];
     const see = [...w.see];
     const users = [...w.users];
     const { rows } = await sql<{ user_id: string }>`
-      SELECT DISTINCT m.user_id FROM chat_org_members m
-      WHERE m.org_id = ${orgId}::uuid AND (
-        m.user_id = ANY(${users}::uuid[])
-        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = m.org_id AND r.id = ANY(${enter}::uuid[])
-          AND (r.access = 'org' OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id)))
-        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = m.org_id AND r.id = ANY(${see}::uuid[])
-          AND (r.access <> 'hidden' OR m.role = 'admin'
-               OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))))`.execute(
-      db,
-    );
+      SELECT DISTINCT p.user_id FROM ${PERSON}
+      WHERE p.org_id = ${orgId}::uuid AND (
+        p.user_id = ANY(${users}::uuid[])
+        OR (${w.all}::boolean AND m.user_id IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = p.org_id
+          AND (${w.all}::boolean OR r.id = ANY(${enter}::uuid[])) AND ${entersRoom})
+        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = p.org_id AND r.id = ANY(${see}::uuid[])
+          AND ${seesRoom}))`.execute(db);
     return rows.map((r) => r.user_id);
   }
 
@@ -1340,7 +1372,8 @@ export function createRooms(deps: RoomsDeps) {
         name: r.name,
         access: r.access,
         limit: r.limit,
-        createdBy: r.createdBy,
+        // An external person is not told the id of a creator who is not in the room with them.
+        createdBy: r.external && !r.memberIds.includes(r.createdBy ?? '') ? null : r.createdBy,
         canJoin,
         canManage,
         // A manager sees the members to change them; a caller who may not enter sees no one.

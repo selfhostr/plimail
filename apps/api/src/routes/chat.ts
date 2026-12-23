@@ -9,7 +9,6 @@ import {
   type ChatConversation,
   type ChatMember,
   type ChatMessage,
-  type ChatRole,
   type ChatTeam,
   chatRoutes,
   type WsServerEvent,
@@ -21,7 +20,9 @@ import { rateLimitAddress } from '../auth/limits.ts';
 import { isBotChannel } from '../chat/bots.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
+import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
+import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
   conversationKindOf,
@@ -33,12 +34,14 @@ import {
   deleteMessage,
   deleteTeam,
   directIsOpen,
+  ExternalRefusedError,
   editMessage,
   excerptOf,
   findMentions,
   hookPostState,
   insertMessage,
   isPostOf,
+  knownIds,
   listConversationMembers,
   listConversations,
   listMessages,
@@ -51,12 +54,13 @@ import {
   messageOf,
   type OrgSeat,
   openDirect,
-  orgMemberIds,
-  orgOf,
+  placeOf,
   postWithReplies,
+  removeOwnPreview,
   revokeWebhook,
+  SenderGoneError,
   TeamExistsError,
-  teamOf,
+  teamFor,
   touchWebhook,
   unreadTotal,
   updateTeam,
@@ -81,14 +85,14 @@ export const WEBHOOK_RATE_LIMIT = { max: 30, windowMs: 60 * 1000 };
 type Ctx = Context<AppEnv>;
 
 export const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
-const adminRequired = (c: Ctx) =>
+export const adminRequired = (c: Ctx) =>
   c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
 export const CHAT_TEAM_MANAGER_REQUIRED = 'chat_team_manager_required';
 const managerRequired = (c: Ctx) =>
   c.json({ error: 'Team creator or organisation admin required', code: CHAT_TEAM_MANAGER_REQUIRED }, 403);
 /** A team is managed (renamed, its members changed, deleted) by its creator and the organisation admins. */
-const mayManage = (c: Ctx, role: ChatRole, team: ChatTeam) =>
-  role === 'admin' || (team.createdBy ?? '').toLowerCase() === c.get('userId').toLowerCase();
+const mayManage = (seat: OrgSeat, team: ChatTeam) =>
+  !seat.external && (seat.role === 'admin' || team.createdBy === seat.userId);
 
 /** Sends one event to each user; a failure to send never fails the request. */
 export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
@@ -103,6 +107,11 @@ export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEv
 
 export function tellConversations(deps: AppDeps, userIds: Iterable<string>): void {
   tell(deps, userIds, { type: 'chat', kind: 'conversations' });
+}
+
+/** Someone lost what they saw of the org: their open tabs empty what they keep of the chat before reading again. */
+export function tellReset(deps: AppDeps, userId: string): void {
+  tell(deps, [userId], { type: 'chat', kind: 'conversations', reset: true });
 }
 
 /** The largest chat file (CHAT_ATTACHMENT_MAX_BYTES). */
@@ -155,6 +164,27 @@ export function pushMessage(
     .catch((err: unknown) => deps.log.warn({ err, conversationId: conversation.id }, 'chat push failed'));
 }
 
+/** Tells every member of the conversation the changed message, each with their own reactions. */
+export async function tellChanged(
+  deps: AppDeps,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  kind: 'edit' | 'delete',
+): Promise<void> {
+  for (const userId of await conversationMemberIds(deps.db, orgId, conversationId)) {
+    const message = await messageOf(deps.db, orgId, conversationId, messageId, userId);
+    if (!message) return;
+    tell(
+      deps,
+      [userId],
+      kind === 'edit'
+        ? { type: 'chat', kind, conversationId, message }
+        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
+    );
+  }
+}
+
 export function registerChatRoutes(api: Api): void {
   const { deps } = api;
   const { db } = deps;
@@ -204,7 +234,7 @@ export function registerChatRoutes(api: Api): void {
   const revokeWebhookRoute = byId['chat.revokeWebhook'];
   const ingress = byId['chat.webhookIngress'];
 
-  const seatOf = (c: Ctx): Promise<OrgSeat | null> => orgOf(db, c.get('userId'));
+  const seatOf = (c: Ctx): Promise<OrgSeat | null> => placeOf(db, c.get('userId'));
 
   /** The caller's org and one of their conversations, or null (then the route answers 404). */
   async function inConversation(c: Ctx, id: string) {
@@ -226,7 +256,11 @@ export function registerChatRoutes(api: Api): void {
           gifs,
           maxAttachmentBytes: maxFileBytes(deps),
           voiceTranscription: seat ? (await transcriptionNow(deps)) !== null : false,
-          rooms: deps.config.livekit != null,
+          // No room to show an external person: the chat they see is one without rooms.
+          rooms:
+            deps.config.livekit != null &&
+            (!seat?.external || (await listRoomRecords(db, seat.userId)).length > 0),
+          createChannels: seat !== null && !seat.external,
         },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),
@@ -238,13 +272,13 @@ export function registerChatRoutes(api: Api): void {
   api.route(members, async (c) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    return c.json({ members: await withStatus(await listOrgMembers(db, seat.orgId, online)) }, 200);
+    return c.json({ members: await withStatus(await listOrgMembers(db, seat, online)) }, 200);
   });
 
   api.route(conversations, async (c) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    const list = await listConversations(db, seat.orgId, c.get('userId'), online);
+    const list = await listConversations(db, seat, online);
     return c.json({ conversations: await peersWithStatus(list) }, 200);
   });
 
@@ -255,24 +289,33 @@ export function registerChatRoutes(api: Api): void {
     return c.json({ teams: await listTeams(db, seat.orgId) }, 200);
   });
 
-  /** Every id is a member of the org. */
-  const allInOrg = async (orgId: string, ids: readonly string[]) =>
-    (await orgMemberIds(db, orgId, ids)).size === new Set(ids.map((i) => i.toLowerCase())).size;
+  /** Every id is of someone of the org the caller may know of. */
+  const allKnown = async (seat: OrgSeat, ids: readonly string[]) =>
+    (await knownIds(db, seat, ids)).size === new Set(ids.map((i) => i.toLowerCase())).size;
 
   api.route(createTeamRoute, async (c, { body }) => {
     const seat = await seatOf(c);
-    if (!seat) return notFound(c);
+    if (!seat || seat.external) return notFound(c);
     const ids = body.memberIds.map((i) => i.toLowerCase());
     // A member who is not an admin is always in the team they create (an admin may set one up for others).
     const self = c.get('userId').toLowerCase();
     if (seat.role !== 'admin' && !ids.includes(self)) ids.push(self);
-    if (!(await allInOrg(seat.orgId, ids))) return notFound(c);
+    if (!(await allKnown(seat, ids))) return notFound(c);
     try {
-      const team = await createTeam(db, seat.orgId, c.get('userId'), body.name, ids, body.posts ?? false);
+      const team = await createTeam(
+        db,
+        seat.orgId,
+        c.get('userId'),
+        body.name,
+        ids,
+        body.posts ?? false,
+        seat.role === 'admin',
+      );
       tellConversations(deps, team.memberIds);
       return c.json({ team }, 201);
     } catch (err) {
       if (err instanceof TeamExistsError) return teamExists(c);
+      if (err instanceof ExternalRefusedError) return adminRequired(c);
       throw err;
     }
   });
@@ -283,22 +326,29 @@ export function registerChatRoutes(api: Api): void {
   api.route(updateTeamRoute, async (c, { params, body }) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    const before = await teamOf(db, seat.orgId, params.id);
+    const before = await teamFor(db, seat, params.id);
     if (!before) return notFound(c);
-    if (!mayManage(c, seat.role, before)) return managerRequired(c);
+    if (!mayManage(seat, before)) return managerRequired(c);
     // The bot channel is never a posts channel.
     if (body.posts === true && (await isBotChannel(db, seat.orgId, before.id))) {
       return c.json({ error: 'The bot channel cannot hold posts', code: 'chat_bot_channel_posts' }, 400);
     }
     const ids = body.memberIds?.map((i) => i.toLowerCase());
-    if (ids && !(await allInOrg(seat.orgId, ids))) return notFound(c);
+    if (ids && !(await allKnown(seat, ids))) return notFound(c);
     try {
-      await updateTeam(db, seat.orgId, before.id, { name: body.name, memberIds: ids, posts: body.posts });
+      await updateTeam(
+        db,
+        seat.orgId,
+        before.id,
+        { name: body.name, memberIds: ids, posts: body.posts },
+        seat.role === 'admin',
+      );
     } catch (err) {
       if (err instanceof TeamExistsError) return teamExists(c);
+      if (err instanceof ExternalRefusedError) return adminRequired(c);
       throw err;
     }
-    const team = await teamOf(db, seat.orgId, before.id);
+    const team = await teamFor(db, seat, before.id);
     if (!team) return notFound(c);
     tellConversations(deps, [...before.memberIds, ...team.memberIds]);
     return c.json({ team }, 200);
@@ -307,9 +357,9 @@ export function registerChatRoutes(api: Api): void {
   api.route(deleteTeamRoute, async (c, { params }) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    const team = await teamOf(db, seat.orgId, params.id);
+    const team = await teamFor(db, seat, params.id);
     if (!team) return notFound(c);
-    if (!mayManage(c, seat.role, team)) return managerRequired(c);
+    if (!mayManage(seat, team)) return managerRequired(c);
     if (!(await deleteTeam(db, seat.orgId, team.id))) return notFound(c);
     tellConversations(deps, team.memberIds);
     return c.json({ ok: true as const }, 200);
@@ -323,9 +373,9 @@ export function registerChatRoutes(api: Api): void {
     if (other === userId.toLowerCase()) {
       return c.json({ error: 'Cannot open a conversation with yourself' }, 400);
     }
-    if (!(await allInOrg(seat.orgId, [other]))) return notFound(c);
+    if (!(await allKnown(seat, [other]))) return notFound(c);
     const id = await openDirect(db, seat.orgId, userId, other);
-    const [conversation] = await peersWithStatus(await listConversations(db, seat.orgId, userId, online, id));
+    const [conversation] = await peersWithStatus(await listConversations(db, seat, online, id));
     if (!conversation) return notFound(c);
     tellConversations(deps, [userId, other]);
     return c.json({ conversation }, 200);
@@ -334,7 +384,7 @@ export function registerChatRoutes(api: Api): void {
   api.route(conversationMembers, async (c, { params }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
-    const list = await listConversationMembers(db, found.seat.orgId, params.id, online);
+    const list = await listConversationMembers(db, found.seat, params.id, online);
     return c.json({ members: await withStatus(list) }, 200);
   });
 
@@ -349,6 +399,9 @@ export function registerChatRoutes(api: Api): void {
 
   const changeRefused = (c: Ctx, err: MessageChangeError) => {
     if (err.code === 'chat_message_empty') return c.json({ error: 'Message is empty', code: err.code }, 400);
+    if (err.code === 'chat_not_post') {
+      return c.json({ error: 'Only a post has a title', code: 'chat_not_posts' }, 400);
+    }
     if (err.code === 'chat_message_deleted') {
       return c.json({ error: 'This message was deleted', code: err.code }, 409);
     }
@@ -357,25 +410,9 @@ export function registerChatRoutes(api: Api): void {
     return c.json({ error, code: err.code }, 403);
   };
 
-  /** Tells every member of the conversation the changed message, each with their own reactions. */
-  async function tellChange(
-    orgId: string,
-    conversationId: string,
-    messageId: string,
-    kind: 'edit' | 'delete',
-  ) {
-    for (const userId of await conversationMemberIds(db, orgId, conversationId)) {
-      const message = await messageOf(db, orgId, conversationId, messageId, userId);
-      if (!message) return;
-      tell(
-        deps,
-        [userId],
-        kind === 'edit'
-          ? { type: 'chat', kind, conversationId, message }
-          : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
-      );
-    }
-  }
+  const tellChange = (orgId: string, conversationId: string, messageId: string, kind: 'edit' | 'delete') =>
+    tellChanged(deps, orgId, conversationId, messageId, kind);
+  const links = linkPreviews(deps);
 
   api.route(byId['chat.editMessage'], async (c, { params, body }) => {
     const found = await inConversation(c, params.id);
@@ -393,13 +430,28 @@ export function registerChatRoutes(api: Api): void {
         userId,
         body.text,
         findMentions(body.text, people),
+        body.title,
       );
     } catch (err) {
       if (err instanceof MessageChangeError) return changeRefused(c, err);
       throw err;
     }
     if (!result) return notFound(c);
-    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'edit');
+    if (result.changed) {
+      const readNew = await links.edited(
+        {
+          orgId,
+          conversationId: params.id,
+          messageId: params.messageId,
+          text: body.text,
+          markdown: found.conversation.posts,
+          author: `user:${userId}`,
+        },
+        () => tellChange(orgId, params.id, params.messageId, 'edit'),
+      );
+      await tellChange(orgId, params.id, params.messageId, 'edit');
+      readNew();
+    }
     const message = await messageOf(db, orgId, params.id, params.messageId, userId);
     return message ? c.json({ message }, 200) : notFound(c);
   });
@@ -414,8 +466,8 @@ export function registerChatRoutes(api: Api): void {
     // posts channel they delete any post or reply, in any team a webhook's message. The store decides from the row.
     const { conversation } = found;
     const team =
-      conversation.kind === 'team' && !conversation.bots ? await teamOf(db, orgId, params.id) : null;
-    const manager = team !== null && mayManage(c, found.seat.role, team);
+      conversation.kind === 'team' && !conversation.bots ? await teamFor(db, found.seat, params.id) : null;
+    const manager = team !== null && mayManage(found.seat, team);
     const who = { manager, posts: manager && !!conversation.posts };
     try {
       result = await deleteMessage(db, orgId, params.id, params.messageId, userId, who);
@@ -425,6 +477,24 @@ export function registerChatRoutes(api: Api): void {
     }
     if (!result) return notFound(c);
     for (const id of result.deletedIds) await tellChange(orgId, params.id, id, 'delete');
+    const message = await messageOf(db, orgId, params.id, params.messageId, userId);
+    return message ? c.json({ message }, 200) : notFound(c);
+  });
+
+  api.route(byId['chat.removePreview'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const { orgId } = found.seat;
+    const userId = c.get('userId');
+    let result: { changed: boolean } | null;
+    try {
+      result = await removeOwnPreview(db, orgId, params.id, params.messageId, params.previewId, userId);
+    } catch (err) {
+      if (err instanceof MessageChangeError) return changeRefused(c, err);
+      throw err;
+    }
+    if (!result) return notFound(c);
+    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'edit');
     const message = await messageOf(db, orgId, params.id, params.messageId, userId);
     return message ? c.json({ message }, 200) : notFound(c);
   });
@@ -474,15 +544,28 @@ export function registerChatRoutes(api: Api): void {
       if (err instanceof UnknownAttachmentError) {
         return c.json({ error: 'Unknown attachment', code: 'chat_attachment_invalid' }, 400);
       }
+      if (err instanceof SenderGoneError) return notFound(c);
       throw err;
     }
-    const memberIds = people.map((p) => p.id);
+    // Who is in it now: someone may have left it while the message was written.
+    const memberIds = await conversationMemberIds(db, orgId, params.id);
     // Voice notes: their first transcription status (and the queued jobs) before anyone is told of the message.
     message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
     // The bots waiting on this channel look again (no polling of the database).
     if (found.conversation.bots) deps.botPolls?.wake(orgId);
+    links.posted(
+      {
+        orgId,
+        conversationId: params.id,
+        messageId: message.id,
+        text: body.text,
+        markdown: found.conversation.posts,
+        author: `user:${userId}`,
+      },
+      () => tellChange(orgId, params.id, message.id, 'edit'),
+    );
     return c.json({ message }, 201);
   });
 
@@ -536,10 +619,13 @@ export function registerChatRoutes(api: Api): void {
     return c.json({ settings }, 200);
   });
 
-  /** A team the caller is a member of (webhooks exist for teams only). */
+  /**
+   * A team the caller is a member of (webhooks exist for teams only). An external person has none to see: a
+   * webhook posts under another name, and its creator and address are the organisation's business.
+   */
   async function inTeam(c: Ctx, id: string) {
     const found = await inConversation(c, id);
-    return found?.conversation.kind === 'team' ? found : null;
+    return found?.conversation.kind === 'team' && !found.seat.external ? found : null;
   }
 
   api.route(webhooks, async (c, { params }) => {
@@ -552,13 +638,9 @@ export function registerChatRoutes(api: Api): void {
     const found = await inTeam(c, params.id);
     if (!found) return notFound(c);
     try {
-      const { webhook, token } = await createWebhook(
-        db,
-        found.seat.orgId,
-        params.id,
-        c.get('userId'),
-        body.name,
-      );
+      const made = await createWebhook(db, found.seat.orgId, params.id, c.get('userId'), body.name);
+      if (!made) return notFound(c);
+      const { webhook, token } = made;
       const base = deps.config.appUrl ?? new URL(c.req.url).origin;
       deps.log.info({ webhookId: webhook.id, conversationId: params.id }, 'chat webhook created');
       return c.json({ webhook, url: `${base}/api/chat/hooks/${token}` }, 201);
@@ -629,18 +711,25 @@ export function registerChatRoutes(api: Api): void {
         if (state === 'invalid') return bad('chat_reply_to_invalid', 'Not a post of this webhook');
         parentId = body.replyTo;
       }
-      const message = await insertMessage(db, target.orgId, target.conversationId, {
-        authorId: null,
-        authorName: target.name,
-        webhookId: target.id,
-        text: body.text,
-        card,
-        mentions: [],
-        ...(conversation?.posts && parentId === undefined && body.title !== undefined
-          ? { title: body.title }
-          : {}),
-        ...(parentId !== undefined ? { parentId } : {}),
-      });
+      let message: ChatMessage;
+      try {
+        message = await insertMessage(db, target.orgId, target.conversationId, {
+          authorId: null,
+          authorName: target.name,
+          webhookId: target.id,
+          text: body.text,
+          card,
+          mentions: [],
+          ...(conversation?.posts && parentId === undefined && body.title !== undefined
+            ? { title: body.title }
+            : {}),
+          ...(parentId !== undefined ? { parentId } : {}),
+        });
+      } catch (err) {
+        // Revoked since its token was read.
+        if (err instanceof SenderGoneError) return c.json({ error: 'Not found' }, 404);
+        throw err;
+      }
       await touchWebhook(db, target.id);
       const memberIds = await conversationMemberIds(db, target.orgId, target.conversationId);
       tell(deps, memberIds, {
@@ -650,6 +739,17 @@ export function registerChatRoutes(api: Api): void {
         message,
       });
       if (conversation) pushMessage(deps, conversation, message, memberIds);
+      links.posted(
+        {
+          orgId: target.orgId,
+          conversationId: target.conversationId,
+          messageId: message.id,
+          text: body.text,
+          markdown: conversation?.posts ?? false,
+          author: `webhook:${target.id}`,
+        },
+        () => tellChange(target.orgId, target.conversationId, message.id, 'edit'),
+      );
       return c.json({ ok: true as const, id: message.id }, 201);
     },
     {

@@ -272,17 +272,17 @@ describe('WsHub activity (chat pushes, specs/ws.md#activity)', () => {
     o.ws.close();
   });
 
-  it('the conversation open on a visible page holds its own pushes back 10 minutes, not the others', async () => {
+  it('the conversation open on a visible page is told apart from the others, for 2 minutes', async () => {
     const { url, deps } = await start();
     const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
     await tell(o, { type: 'activity', visible: true, conversationId: CONV });
     const t = Date.now();
-    expect(deps.hub.chatAttention('a', CONV, t + 300_000)).toBe('foreground');
-    expect(deps.hub.chatAttention('a', 'c2', t + 300_000)).toBeNull();
-    expect(deps.hub.chatAttention('a', CONV, t + 601_000)).toBeNull();
+    expect(deps.hub.chatAttention('a', CONV, t + 119_000)).toBe('foreground');
+    expect(deps.hub.chatAttention('a', 'c2', t + 119_000)).toBe('active');
+    expect(deps.hub.chatAttention('a', CONV, t + 121_000)).toBeNull();
     // the conversation closed (another page): back to the plain activity rule
     await tell(o, { type: 'activity', visible: true, conversationId: null });
-    expect(deps.hub.chatAttention('a', CONV, Date.now() + 300_000)).toBeNull();
+    expect(deps.hub.chatAttention('a', CONV)).toBe('active');
     o.ws.close();
   });
 

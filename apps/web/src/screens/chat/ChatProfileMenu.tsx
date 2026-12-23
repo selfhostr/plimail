@@ -292,6 +292,7 @@ export default function ChatProfileMenu(props: {
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
+  color?: number | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {

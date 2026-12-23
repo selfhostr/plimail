@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 /** The error body every route returns on a 4xx or 5xx. */
+/** The palette index of a user's avatar colour (`@plimail/tokens`); absent from a server before 0089. */
+export const AvatarColor = z.number().int().optional();
+
 export const ErrorBody = z.object({ error: z.string() });
 
 /** An error the frontend tells apart by its `code` (`err.code` in `utils/api.js`). */

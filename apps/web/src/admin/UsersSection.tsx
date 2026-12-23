@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMe } from '../app/api.ts';
+import { avatarStyle } from '../avatarStyle.ts';
 import {
   Check,
   ConfirmDialog,
@@ -106,7 +107,7 @@ function UserRow({
     <li>
       <Row
         lead={
-          <span aria-hidden="true" className={s.avatar}>
+          <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
             {user.username.charAt(0).toUpperCase()}
           </span>
         }

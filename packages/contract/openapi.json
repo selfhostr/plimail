@@ -6116,6 +6116,9 @@
                   "search": {
                     "$ref": "#/components/schemas/SseSearch"
                   },
+                  "read": {
+                    "$ref": "#/components/schemas/AiRead"
+                  },
                   "found": {
                     "$ref": "#/components/schemas/SseFound"
                   },
@@ -40692,6 +40695,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "isAdmin": {
             "type": "boolean"
           },
@@ -40826,6 +40832,36 @@
             "required": [
               "messageId"
             ]
+          },
+          "event": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "recurrenceId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "eventId",
+              "recurrenceId"
+            ]
+          },
+          "calendar": {
+            "type": "boolean"
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64
           },
           "search": {
             "type": "boolean"
@@ -40969,6 +41005,49 @@
           "ai_quota",
           "ai_unreachable",
           "ai_provider_error"
+        ]
+      },
+      "AiEventItem": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "recurrenceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "allDay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eventId",
+          "recurrenceId",
+          "summary",
+          "start",
+          "end",
+          "allDay"
         ]
       },
       "AiFoundMessage": {
@@ -41251,6 +41330,38 @@
           "retryAfter"
         ]
       },
+      "AiRead": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/AiFoundMessage"
+          },
+          "calendar": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 10
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "calendarSearch": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "event": {
+            "$ref": "#/components/schemas/AiEventItem"
+          }
+        }
+      },
       "AiResult": {
         "type": "object",
         "properties": {
@@ -41493,6 +41604,23 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AiFoundMessage"
+            }
+          },
+          "event": {
+            "$ref": "#/components/schemas/AiEventItem"
+          },
+          "events": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiEventItem"
+            }
+          },
+          "reads": {
+            "maxItems": 9,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRead"
             }
           }
         },
@@ -42097,6 +42225,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "isAdmin": {
             "type": "boolean"
           },
@@ -42386,6 +42517,11 @@
           "custom",
           "reply"
         ]
+      },
+      "AvatarColor": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
       },
       "BackupConfirmBody": {
         "type": "object",
@@ -43324,6 +43460,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "role": {
             "$ref": "#/components/schemas/ChatRole"
           }
@@ -43577,6 +43716,9 @@
                   "string",
                   "null"
                 ]
+              },
+              "avatarColor": {
+                "$ref": "#/components/schemas/AvatarColor"
               },
               "status": {
                 "$ref": "#/components/schemas/ChatPresenceStatus"
@@ -43841,6 +43983,9 @@
               "string",
               "null"
             ]
+          },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
           },
           "status": {
             "$ref": "#/components/schemas/ChatPresenceStatus"
@@ -49248,6 +49393,9 @@
               "string",
               "null"
             ]
+          },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
           },
           "isAdmin": {
             "type": "boolean"
@@ -55289,6 +55437,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AiFoundMessage"
+            }
+          },
+          "events": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiEventItem"
             }
           }
         },

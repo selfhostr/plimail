@@ -5,6 +5,7 @@ import {
   AI_ASSISTANT_MAX_READS,
   AI_ASSISTANT_MAX_ROUNDS,
   AI_ASSISTANT_READ_MAX_CHARS,
+  AI_CALENDAR_MAX_CALLS,
   AI_SEARCH_MAX_SEARCHES,
   type AiInstanceSettingsData,
   type AiProvider,
@@ -29,6 +30,7 @@ import {
   updateConversation,
 } from '../ai/conversations.ts';
 import { AiFailure } from '../ai/errors.ts';
+import { CALENDAR_TOOLS, CalendarSession, eventText } from '../ai/events.ts';
 import {
   type EffectiveInstance,
   effectiveInstance,
@@ -75,6 +77,8 @@ import {
 } from '../ai/transcription.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
+import { calendarRuntime } from '../calendar/runtime.ts';
+import { shownOccurrence } from '../calendar/shown.ts';
 import { conversationMemberIds, conversationOf, orgOf } from '../chat/store.ts';
 import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
@@ -782,8 +786,10 @@ export function registerAiRoutes(api: Api): void {
             const results: string[] = [];
             for (const call of res.calls) {
               results.push(
-                await session.call(call, (query) =>
-                  stream.writeSSE({ event: 'search', data: JSON.stringify({ query }) }),
+                await session.call(
+                  call,
+                  (query) => stream.writeSSE({ event: 'search', data: JSON.stringify({ query }) }),
+                  (read) => stream.writeSSE({ event: 'read', data: JSON.stringify(read) }),
                 ),
               );
             }
@@ -797,8 +803,10 @@ export function registerAiRoutes(api: Api): void {
             await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
           } else {
             const cited = session.citedBy(text);
-            if (cited.length) {
-              await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: cited }) });
+            const events = session.eventsCitedBy(text);
+            if (cited.length || events.length) {
+              const data = { messages: cited, ...(events.length ? { events } : {}) };
+              await stream.writeSSE({ event: 'found', data: JSON.stringify(data) });
             }
           }
           await stream.writeSSE({ event: 'done', data: '{}' });
@@ -886,7 +894,7 @@ export function registerAiRoutes(api: Api): void {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
       // One mail in context: the one answered while writing, or the one open while reading.
-      const { draft, replyTo, message, search } = body.context;
+      const { draft, replyTo, message, event, calendar, search } = body.context;
       if (draft ? message : replyTo) {
         return bad(
           c,
@@ -897,6 +905,11 @@ export function registerAiRoutes(api: Api): void {
       if (search && (draft || message)) {
         return bad(c, 'invalid_request', 'search goes without a draft and without a message');
       }
+      if ((event && (draft || message || search)) || (calendar && (draft || search))) {
+        return bad(c, 'invalid_request', 'event and calendar go without a draft and without search');
+      }
+      const timeZone = body.context.timeZone ?? 'UTC';
+      if (!isTimeZone(timeZone)) return bad(c, 'invalid_request', 'Unknown time zone');
       const mailRef = draft ? replyTo : (message ?? null);
       const target = targetFor(c, userId, r);
       if (target instanceof Response) return target;
@@ -924,8 +937,19 @@ export function registerAiRoutes(api: Api): void {
         });
       }
       // Read again on every message, from the user's own rows: a message of someone else is a 404.
+      // The same for the event, through what the user's own calendar shows.
       let mail: string | undefined;
+      let open: string | undefined;
       try {
+        if (event) {
+          const occurrence = await shownOccurrence(deps.db, userId, event, timeZone);
+          if (!occurrence) {
+            run.refund();
+            run.done();
+            return c.json({ error: 'Event not found' }, 404);
+          }
+          open = eventText(occurrence, timeZone);
+        }
         if (mailRef) {
           mail = await readThread(userId, mailRef.messageId);
           if (mail === undefined) {
@@ -938,22 +962,41 @@ export function registerAiRoutes(api: Api): void {
         run.done();
         throw err;
       }
-      const plain = buildChatConversation({ messages: body.messages, draft, mail });
+      const plain = buildChatConversation({ messages: body.messages, draft, mail, event: open });
       if (draft) return streamedChat(c, target, services, run, plain);
       return toolChat(c, {
         target,
         services,
         run,
-        chat: buildChatConversation({ messages: body.messages, draft: null, mail, tools: services.now() }),
-        tools: ASSISTANT_TOOLS,
+        chat: buildChatConversation({
+          messages: body.messages,
+          draft: null,
+          mail,
+          event: open,
+          tools: services.now(),
+          ...(calendar ? { calendar: { timeZone } } : {}),
+        }),
+        tools: calendar ? [...ASSISTANT_TOOLS, ...CALENDAR_TOOLS] : ASSISTANT_TOOLS,
         session: new SearchSession({
           db: deps.db,
           log: deps.log,
           userId,
           semantic: deps.semantic,
           read: (id) => readMessage(userId, id),
+          ...(calendar
+            ? {
+                calendar: new CalendarSession({
+                  db: deps.db,
+                  log: deps.log,
+                  userId,
+                  timeZone,
+                  now: services.now(),
+                  addresses: () => calendarRuntime(deps).invites.knownAddresses(userId),
+                }),
+              }
+            : {}),
         }),
-        rounds: AI_ASSISTANT_MAX_ROUNDS,
+        rounds: AI_ASSISTANT_MAX_ROUNDS + (calendar ? AI_CALENDAR_MAX_CALLS : 0),
         action: 'chat',
         found: 'cited',
         fallback: () => streamedChat(c, target, services, run, plain),

@@ -89,21 +89,21 @@ async function world(config: Partial<TestDeps['config']> = {}) {
     if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     return jsonOf(res);
   };
-  /** An org with an admin, two members and a team of all three. */
+  /** An org with an admin, two members, a team of the three, and `out`, a member of the org who is not in it. */
   const org = async (name: string) => {
     const { org: o } = await ok(root, 'POST', '/api/admin/chat/orgs', { name });
     const people: string[] = [];
-    for (const role of ['admin', 'member', 'member']) {
+    for (const role of ['admin', 'member', 'member', 'member']) {
       const id = await user(name);
       await ok(root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${id}`, { role });
       people.push(id);
     }
-    const [admin, m1, m2] = people as [string, string, string];
+    const [admin, m1, m2, out] = people as [string, string, string, string];
     const { team } = await ok(admin, 'POST', '/api/chat/teams', {
       name: `${name}-team`,
       memberIds: [m1, m2],
     });
-    return { id: o.id as string, admin, m1, m2, team: team.id as string };
+    return { id: o.id as string, admin, m1, m2, out, team: team.id as string };
   };
   const upload = (
     who: string,
@@ -151,8 +151,8 @@ describe('chat v2: files', () => {
     expect(got.headers.get('content-security-policy')).toContain('sandbox');
     expect(Buffer.from(await got.arrayBuffer())).toEqual(GIF);
     // A member of another org, a user in no org: the same 404 as an unknown id.
-    // The org admin is not in the team: a member of the org but not of the conversation.
-    for (const who of [a.admin, b.m1, outsider]) {
+    // `out`: a member of the org but not of the conversation.
+    for (const who of [a.out, b.m1, outsider]) {
       const res = await w.call(who, 'GET', attachment.url);
       expect(res.status).toBe(404);
     }
@@ -234,7 +234,7 @@ describe('chat v2: reactions', () => {
     await w.ok(a.m2, 'PUT', path('👍'));
     expect(w.sent.length).toBe(before);
     const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'reaction');
-    expect(new Set(events.map(([u]) => u))).toEqual(new Set([a.m1, a.m2]));
+    expect(new Set(events.map(([u]) => u))).toEqual(new Set([a.admin, a.m1, a.m2]));
     const adminEvent = events.filter(([u]) => u === a.m1).at(-1)?.[1] as Row;
     expect(adminEvent.reactions).toEqual([{ emoji: '👍', count: 2, me: true, users: by(a.m1, a.m2) }]);
     expect((await w.ok(a.m1, 'DELETE', path('👍'))).reactions).toEqual([
@@ -271,11 +271,11 @@ describe('chat v2: reactions', () => {
         )
       ).status,
     ).toBe(404);
-    // The org admin is not in the team.
+    // A member of the org who is not in the team.
     expect(
       (
         await w.call(
-          a.admin,
+          a.out,
           'PUT',
           `/api/chat/conversations/${a.team}/messages/${message.id}/reactions/${e}`,
         )
@@ -332,10 +332,10 @@ describe('chat v2: search', () => {
     const w = await world();
     const a = await w.org('S1');
     const b = await w.org('S2');
-    const { conversation: dm } = await w.ok(a.admin, 'POST', '/api/chat/directs', { userId: a.m2 });
+    const { conversation: dm } = await w.ok(a.out, 'POST', '/api/chat/directs', { userId: a.m2 });
     await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'deploy 50% done' });
     await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'Deploy finished' });
-    await w.ok(a.admin, 'POST', `/api/chat/conversations/${dm.id}/messages`, { text: 'secret deploy key' });
+    await w.ok(a.out, 'POST', `/api/chat/conversations/${dm.id}/messages`, { text: 'secret deploy key' });
     await w.ok(b.m1, 'POST', `/api/chat/conversations/${b.team}/messages`, { text: 'deploy elsewhere' });
     const mine = await w.ok(a.m1, 'GET', '/api/chat/search?q=deploy');
     expect(mine.messages.map((m: Row) => m.text)).toEqual(['Deploy finished', 'deploy 50% done']);
@@ -349,9 +349,12 @@ describe('chat v2: search', () => {
     // A conversation the caller is not in: 404; another org finds nothing of this one.
     expect((await w.call(a.m1, 'GET', `/api/chat/search?q=deploy&conversationId=${dm.id}`)).status).toBe(404);
     expect((await w.ok(b.m1, 'GET', '/api/chat/search?q=finished')).messages).toEqual([]);
-    // The org admin is not in the team: only their own direct message.
+    // Not in the team: only their own direct message. The org admin is in the team, and not in that message.
     expect(
       (await w.ok(a.admin, 'GET', '/api/chat/search?q=deploy')).messages.map((m: Row) => m.text),
+    ).toEqual(['Deploy finished', 'deploy 50% done']);
+    expect(
+      (await w.ok(a.out, 'GET', '/api/chat/search?q=deploy')).messages.map((m: Row) => m.text),
     ).toEqual(['secret deploy key']);
     expect((await w.call(a.m1, 'GET', '/api/chat/search?q=d')).status).toBe(400);
     expect((await w.call(await user('lone'), 'GET', '/api/chat/search?q=deploy')).status).toBe(404);
@@ -564,15 +567,16 @@ describe('chat v2: unreadTotal', () => {
     expect(await total(a.m1)).toBe(0);
     await w.ok(a.m2, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'one' });
     await w.ok(a.m2, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'two' });
-    const { conversation } = await w.ok(a.admin, 'POST', '/api/chat/directs', { userId: a.m1 });
-    const { message } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${conversation.id}/messages`, {
+    const { conversation } = await w.ok(a.out, 'POST', '/api/chat/directs', { userId: a.m1 });
+    const { message } = await w.ok(a.out, 'POST', `/api/chat/conversations/${conversation.id}/messages`, {
       text: 'three',
     });
     await w.ok(b.m1, 'POST', `/api/chat/conversations/${b.team}/messages`, { text: 'elsewhere' });
     expect(await total(a.m1)).toBe(3);
     expect(await total(a.m2)).toBe(0);
-    // The org admin is not in the team: nothing of it counts for them.
-    expect(await total(a.admin)).toBe(0);
+    // Not in the team: nothing of it counts for them. The org admin is in it.
+    expect(await total(a.out)).toBe(0);
+    expect(await total(a.admin)).toBe(2);
     await w.ok(a.m1, 'POST', `/api/chat/conversations/${conversation.id}/read`, { seq: message.seq });
     expect(await total(a.m1)).toBe(2);
   });
@@ -602,7 +606,7 @@ describe('chat v2: lastMessage and push hook', () => {
       authorId: a.m2,
       excerpt: '@x second line',
     });
-    expect(new Set(ids)).toEqual(new Set([a.m1, a.m2]));
+    expect(new Set(ids)).toEqual(new Set([a.admin, a.m1, a.m2]));
     // A webhook message pushes too, with no author.
     const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
     const res = await w.app.request(new URL(url).pathname, {

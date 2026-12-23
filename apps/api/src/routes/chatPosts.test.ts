@@ -71,22 +71,22 @@ async function world() {
     if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     return jsonOf(res);
   };
-  /** An org with an admin (not in the team), two members and a team of the two members. */
+  /** An org with an admin, two members, a team of the three, and `out`, a member of the org who is not in it. */
   const org = async (name: string, posts = true) => {
     const { org: o } = await ok(root, 'POST', '/api/admin/chat/orgs', { name });
     const people: string[] = [];
-    for (const role of ['admin', 'member', 'member']) {
+    for (const role of ['admin', 'member', 'member', 'member']) {
       const id = await user(name);
       await ok(root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${id}`, { role });
       people.push(id);
     }
-    const [admin, m1, m2] = people as [string, string, string];
+    const [admin, m1, m2, out] = people as [string, string, string, string];
     const { team } = await ok(admin, 'POST', '/api/chat/teams', {
       name: `${name}-team`,
       memberIds: [m1, m2],
       posts,
     });
-    return { id: o.id as string, admin, m1, m2, team: team.id as string };
+    return { id: o.id as string, admin, m1, m2, out, team: team.id as string };
   };
   const post = (who: string, conv: string, body: Row) =>
     call(who, 'POST', `/api/chat/conversations/${conv}/messages`, body);
@@ -206,7 +206,7 @@ describe('chat posts', () => {
       expect(v.replies[0]?.deletedAt).toBeNull();
       // One delete event per member for the one message deleted (the reply of another is not touched).
       const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'delete');
-      expect(events).toHaveLength(2);
+      expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
       expect(events.map(([, e]) => (e as { messageId?: string }).messageId)).toEqual([p.id, p.id]);
     });
 
@@ -277,11 +277,9 @@ describe('chat posts', () => {
           }),
         )
       ).message;
-      // Another member may not delete a webhook's post; the team's creator (the admin, not a member here) may
-      // only once a member of the conversation.
+      // Another member may not delete a webhook's post, nor someone who is not in the team; the organisation admin may.
       expect((await del(w, a.m2, a.team, hookPost.id as string)).status).toBe(403);
-      expect((await del(w, a.admin, a.team, hookPost.id as string)).status).toBe(404);
-      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, a.admin] });
+      expect((await del(w, a.out, a.team, hookPost.id as string)).status).toBe(404);
       expect((await del(w, a.admin, a.team, hookPost.id as string)).status).toBe(200);
       const v = await view(w, a.m1, a.team, hookPost.id as string);
       expect([v.post, ...v.replies].every((m) => typeof m.deletedAt === 'string')).toBe(true);
@@ -299,8 +297,8 @@ describe('chat posts', () => {
       expect((await del(w, a.m2, a.team, p.id)).status).toBe(403);
       expect((await del(w, b.admin, a.team, p.id)).status).toBe(404);
       expect((await del(w, b.m1, a.team, p.id)).status).toBe(404);
-      // An organisation admin who is not a member of the channel is refused as today.
-      expect((await del(w, a.admin, a.team, p.id)).status).toBe(404);
+      // Of the organisation, not of the channel.
+      expect((await del(w, a.out, a.team, p.id)).status).toBe(404);
       expect((await del(w, a.m1, a.team, p.id)).status).toBe(200);
     });
 
@@ -592,7 +590,7 @@ describe('editing a post', () => {
     const list = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts`);
     expect(list.posts[0]).toMatchObject({ title: '🚀 Launch day', heading: '🚀 Launch day' });
     const edits = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'edit');
-    expect(edits.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+    expect(edits.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
   });
 
   it('a title alone, or a text alone, is enough; the same values change nothing', async () => {
@@ -647,8 +645,9 @@ describe('editing a post', () => {
     const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'x' }))).message;
     const other = await edit(w, a.m2, a.team, p.id, { title: 'Hijack', text: 'x' });
     expect([other.status, (await jsonOf(other)).code]).toEqual([403, 'chat_not_author']);
-    // The organisation admin, who manages the channel but is not in it, is no author either.
-    expect((await edit(w, a.admin, a.team, p.id, { title: 'Hijack', text: 'x' })).status).toBe(404);
+    // The organisation admin, who manages the channel, is no author either; someone out of it finds nothing.
+    expect((await edit(w, a.admin, a.team, p.id, { title: 'Hijack', text: 'x' })).status).toBe(403);
+    expect((await edit(w, a.out, a.team, p.id, { title: 'Hijack', text: 'x' })).status).toBe(404);
     const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
     const hook = await w.app.request(url as string, {
       method: 'POST',

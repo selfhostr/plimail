@@ -197,6 +197,21 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     suspend fun myProfile(userId: String): ChatProfile? =
         softly { api.profiles().bodyOrThrow().profiles.firstOrNull { it.userId == userId } }
 
+    /** The directory of the decorations (who wears which, and the ones taken); null without the feature or when it cannot be read. */
+    internal suspend fun decorationDirectory(): DecorationDirectory? = softly { api.decorationDirectory().bodyOrThrow() }
+
+    /** Wears [id] (null: none): the one now worn, or who has it already. A server without the feature is an [ApiException] 404. */
+    internal suspend fun wearDecoration(id: String?): DecorationWear {
+        val answer = api.wearDecoration(buildJsonObject { put("decoration", id?.let { JsonPrimitive(it) } ?: JsonNull) })
+        if (answer.isSuccessful) return DecorationWear.Worn(answer.body()?.decoration)
+        if (answer.code() == 409) {
+            val taken = parseDecorationTaken(runCatching { answer.errorBody()?.string() }.getOrNull())
+            if (taken != null) return taken
+        }
+        answer.bodyOrThrow()
+        return DecorationWear.Worn(null)
+    }
+
     suspend fun uploadPhoto(body: RequestBody): ChatProfile = api.uploadPhoto(body).bodyOrThrow().profile
 
     suspend fun deletePhoto() {

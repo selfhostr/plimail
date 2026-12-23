@@ -33,6 +33,10 @@ internal interface ChatApi {
     @GET("api/chat/decorations/directory")
     suspend fun decorationDirectory(): Response<DecorationDirectory>
 
+    /** Wears a decoration (`{"decoration": id | null}`); `409 decoration_taken` when someone else has it, `404 decorations_unavailable` without the feature. */
+    @PUT("api/chat/profile/decoration")
+    suspend fun wearDecoration(@Body body: JsonObject): Response<WornDecoration>
+
     @GET("api/chat/members")
     suspend fun members(): Response<MembersResponse>
 

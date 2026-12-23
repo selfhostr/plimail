@@ -29,8 +29,8 @@ interface DecorationSource {
     /** The image, or null when it cannot be read (unknown id, 404, offline): the photo is then drawn as it is. */
     suspend fun image(id: String, big: Boolean, version: String): ImageBitmap?
 
-    /** Reads the directory again if it is old enough; never throws. */
-    suspend fun refresh()
+    /** Reads the directory again if it is old enough, or at once when [force]; never throws. */
+    suspend fun refresh(force: Boolean = false)
 
     /** Forgets everything (sign-out, another account). */
     fun reset()

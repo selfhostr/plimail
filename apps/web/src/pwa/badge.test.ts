@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyBadge, badgeTotal } from './badge.ts';
+import { applyBadge, badgeTotal, iconTotal } from './badge.ts';
 
 describe('the unread badge', () => {
   it('sets the icon badge', () => {
@@ -40,5 +40,16 @@ describe('the number of the icon', () => {
     expect(badgeTotal(3, 'unknown', { mail: false, chat: true })).toBe(3);
     expect(badgeTotal('unknown', 4, { mail: true, chat: false })).toBe(4);
     expect(badgeTotal('unknown', 'unknown', { mail: true, chat: true })).toBeUndefined();
+  });
+});
+
+describe('the badge switched off', () => {
+  it('shows nothing from the open app, whatever the counts', () => {
+    expect(iconTotal(true, 12)).toBe(0);
+    expect(iconTotal(false, 12)).toBe(12);
+    const nav = { setAppBadge: vi.fn(), clearAppBadge: vi.fn().mockResolvedValue(undefined) };
+    applyBadge(iconTotal(true, 12), nav);
+    expect(nav.setAppBadge).not.toHaveBeenCalled();
+    expect(nav.clearAppBadge).toHaveBeenCalled();
   });
 });

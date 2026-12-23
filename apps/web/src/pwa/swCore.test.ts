@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appIsInForeground,
+  badgeFor,
   type Card,
   cardFor,
   defaultPrefs,
@@ -143,6 +144,17 @@ describe('when to stay quiet', () => {
     expect(unreadCountOf({ badgeCount: -1, unreadCount: 4 })).toBe(4);
     expect(unreadCountOf({ badgeCount: '2' })).toBeNull();
     expect(unreadCountOf({ kind: 'chat_message' })).toBeNull();
+  });
+
+  it('shows nothing from a push when the badge is off, and an absolute number otherwise', () => {
+    expect(badgeFor({ badgeCount: 9, unreadCount: 4 }, { hideContent: false, noBadge: true })).toBe('clear');
+    expect(badgeFor({}, { hideContent: false, noBadge: true })).toBe('clear');
+    // Absolute: the same number as the open app computes, set again, never added to it.
+    expect(badgeFor({ badgeCount: 9, unreadCount: 4 }, { hideContent: false })).toBe(9);
+    expect(badgeFor({ badgeCount: 9 }, { hideContent: false })).toBe(
+      badgeFor({ badgeCount: 9 }, { hideContent: true }),
+    );
+    expect(badgeFor({ title: 'x' }, { hideContent: false })).toBeNull();
   });
 
   it('reads the preferences, with a broken value meaning the default', () => {

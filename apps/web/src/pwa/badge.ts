@@ -43,6 +43,9 @@ export function badgeTotal(
   return undefined;
 }
 
+/** What the open app puts on the icon: nothing at all when the user turned the badge off. */
+export const iconTotal = (off: boolean, total: number): number => (off ? 0 : total);
+
 export function useUnreadBadge(): void {
   const mailQuery = useUnreadCounts();
   const chatQuery = useChatMe();
@@ -61,7 +64,7 @@ export function useUnreadBadge(): void {
     if (shown === undefined && total === undefined) return;
     const off = shown === false;
     if (off || total !== undefined)
-      applyBadge(off ? 0 : (total ?? 0), navigator as unknown as BadgeNavigator);
+      applyBadge(iconTotal(off, total ?? 0), navigator as unknown as BadgeNavigator);
     if (typeof caches === 'undefined') return;
     void readPrefs()
       .then((p) =>

@@ -338,6 +338,15 @@ export function unreadCountOf(data: PushData): number | null {
   return isCount(data.unreadCount) ? data.unreadCount : null;
 }
 
+/**
+ * What a push does to the icon: `'clear'` when the user turned the badge off (nothing shows, whatever the push
+ * says), a number to set (absolute, never added to what the open app shows), or null to leave it alone.
+ */
+export function badgeFor(data: PushData, prefs: NotifyPrefs): 'clear' | number | null {
+  if (prefs.noBadge) return 'clear';
+  return unreadCountOf(data);
+}
+
 export function parsePrefs(text: string | null): NotifyPrefs {
   if (!text) return defaultPrefs;
   try {

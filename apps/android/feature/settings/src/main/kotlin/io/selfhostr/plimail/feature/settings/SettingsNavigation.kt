@@ -82,7 +82,7 @@ fun NavGraphBuilder.settingsGraph(
             SettingsRoute(
                 onBack = back,
                 onOpenAccount = { navController.navigate(AccountEditDestination(it)) },
-                onAddAccount = { navController.navigate(AccountSignInDestination()) },
+                onAddAccount = { navController.navigate(AccountSignInDestination()) { launchSingleTop = true } },
                 onOpen = { entry ->
                     val destination: Any? = when (entry) {
                         SettingsEntry.Signatures -> SignaturesDestination
@@ -107,7 +107,7 @@ fun NavGraphBuilder.settingsGraph(
         }
         composable<AccountEditDestination> { entry ->
             val id = entry.toRoute<AccountEditDestination>().id
-            AccountFormRoute(onDone = back, onSignInAgain = { navController.navigate(AccountSignInDestination(id)) })
+            AccountFormRoute(onDone = back, onSignInAgain = { navController.navigate(AccountSignInDestination(id)) { launchSingleTop = true } })
         }
         composable<AccountSignInDestination> { AccountSignInRoute(onDone = back) }
         composable<RulesDestination> { RulesRoute(onBack = back, onOpen = { navController.navigate(RuleEditDestination(it)) }) }

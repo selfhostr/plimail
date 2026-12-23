@@ -49,6 +49,9 @@ data class AccountForm(
         val smtpOk = smtpHost.isBlank() || smtpPortNumber() != null
         return imapHost.isNotBlank() && imapPortNumber() != null && smtpOk
     }
+
+    /** Never the passwords: a form printed in a log or a crash report must not carry them. */
+    override fun toString(): String = "AccountForm(email=$email, imapHost=$imapHost, smtpHost=$smtpHost)"
 }
 
 internal fun AccountWithAliases.toForm() = AccountForm(

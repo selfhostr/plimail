@@ -18,7 +18,9 @@ import io.selfhostr.plimail.api.models.DeviceSignInStatus
 import io.selfhostr.plimail.api.models.PortInput
 import io.selfhostr.plimail.api.models.ReconnectReport
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.auth.Uptime
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -217,9 +219,19 @@ class AccountSignInViewModel @Inject constructor(
     private val appLock: AppLock,
     private val uptime: Uptime,
     private val changed: AccountsChanged,
+    private val clipboard: SignInClipboard? = null,
 ) : ViewModel() {
     // The field of [AccountSignInDestination], read by name so the JVM tests need no navigation runtime.
     private val accountId: String? = handle["accountId"]
+
+    /** The Plimail session this screen adds an account to, or repairs one of. */
+    private val owner: String? = sessions.session?.owner
+
+    init {
+        // Kept by the system for another user of this phone: neither their address nor their sign-in is this one's.
+        if (handle.get<String>(OWNER) != owner) listOf(EMAIL, FLOW, FLOW_END, LINKED).forEach { handle.remove<Any>(it) }
+        handle[OWNER] = owner
+    }
 
     private val _state = MutableStateFlow(AccountSignInUiState(email = handle[EMAIL] ?: "", repair = accountId != null))
     val state: StateFlow<AccountSignInUiState> = _state.asStateFlow()
@@ -245,6 +257,30 @@ class AccountSignInViewModel @Inject constructor(
             linked != null -> show(SignInStep.ImapOff(linked))
             accountId != null -> load()
         }
+        viewModelScope.launch {
+            sessions.state.collect { auth ->
+                val ended = auth is AuthState.SignedOut || auth is AuthState.SignedIn && auth.session.owner != owner
+                if (ended) sessionEnded()
+            }
+        }
+    }
+
+    /**
+     * The Plimail session changed under this screen, which may outlive it in a tab left aside: what is typed or under
+     * way here is not for the next user's accounts. Nothing is sent, the token at hand is not the one it began with.
+     */
+    private fun sessionEnded() {
+        job?.cancel()
+        forgetFlow()
+        handle.remove<String>(LINKED)
+        addLost = false
+        setEmail("")
+        show(SignInStep.Failed(SignInFailure.SessionEnded))
+    }
+
+    /** The code was copied and is of no use any more. */
+    fun forgetCopiedCode() {
+        clipboard?.forgetCode()
     }
 
     private fun show(step: SignInStep) {
@@ -626,16 +662,21 @@ class AccountSignInViewModel @Inject constructor(
         val step = _state.value.step
         if (addLost || step is SignInStep.Connecting || (step as? SignInStep.Password)?.busy == true) changed.tell()
         cancelFlow()
+        forgetCopiedCode()
         appLock.setSecret(this, false)
     }
 
     private companion object {
+        const val OWNER = "owner"
         const val EMAIL = "email"
         const val FLOW = "flow"
         const val FLOW_END = "flowEnd"
         const val LINKED = "linked"
     }
 }
+
+/** Which sign-in to Plimail: the device's name on its server, the same when its token is renewed. */
+private val StoredSession.owner: String get() = "$deviceId@$serverUrl"
 
 /** Enough is filled to try the servers. */
 internal val SignInStep.Password.ready: Boolean get() = form.valid() && form.password.isNotEmpty()

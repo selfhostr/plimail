@@ -122,6 +122,7 @@ struct ChatPerson: View {
     /// is their initial, whatever photo they have set.
     var showsPhoto = true
     @Environment(MailStore.self) private var store
+    @State private var hasDecoration = false
 
     var body: some View {
         let chat = store.chat
@@ -137,8 +138,12 @@ struct ChatPerson: View {
                     .accessibilityIdentifier("avatarInitial")
             }
         }
+        .decorated(userId: userId, size: size, active: $hasDecoration)
         .overlay(alignment: .bottomTrailing) {
-            if showsStatus { PresenceDot(status: status, size: max(10, size * 0.28)) }
+            if showsStatus {
+                let inset: CGFloat = hasDecoration ? CGFloat(ChatDecorations.dotInset(avatarSize: Double(size))) : 0
+                PresenceDot(status: status, size: max(10, size * 0.28)).offset(x: -inset, y: -inset)
+            }
         }
         .accessibilityHidden(true)
     }

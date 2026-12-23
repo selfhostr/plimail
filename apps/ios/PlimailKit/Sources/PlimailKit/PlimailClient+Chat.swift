@@ -51,17 +51,33 @@ extension PlimailClient {
     /// Changes the text of one of the user's own messages (`chat_not_author`, `chat_message_deleted`,
     /// `chat_message_empty` otherwise). Returns the message with its `editedAt`.
     /// `title` renames a post of a posts channel (`chat_not_posts` on anything else); left nil, the title stays.
-    public func chatEditMessage(conversationId: String, messageId: String, text: String, title: String? = nil) async throws
-        -> ChatMessage
-    {
+    /// `expectedEditedAt` is what the editor opened: `chat_edit_conflict` when the message changed since; nil, no check.
+    public func chatEditMessage(conversationId: String, messageId: String, text: String, title: String? = nil,
+        expectedEditedAt: ChatEditStamp? = nil
+    ) async throws -> ChatMessage {
         struct Input: Encodable, Sendable {
             var text: String
             var title: String?
+            var expected: ChatEditStamp?
+
+            private enum Keys: String, CodingKey { case text, title, expectedEditedAt }
+
+            /// `expectedEditedAt` is left out unless asked, and is `null` for a message never edited.
+            func encode(to encoder: any Encoder) throws {
+                var c = encoder.container(keyedBy: Keys.self)
+                try c.encode(text, forKey: .text)
+                try c.encodeIfPresent(title, forKey: .title)
+                switch expected {
+                case nil: break
+                case .never?: try c.encodeNil(forKey: .expectedEditedAt)
+                case .at(let stamp)?: try c.encode(stamp, forKey: .expectedEditedAt)
+                }
+            }
         }
         struct Body: Decodable { var message: ChatMessage }
         let data = try await manageCall(
             "PATCH", ["chat", "conversations", conversationId, "messages", messageId],
-            body: Input(text: text, title: title), coded: true)
+            body: Input(text: text, title: title, expected: expectedEditedAt), coded: true)
         return try ChatCoding.decoder().decode(Body.self, from: data).message
     }
 

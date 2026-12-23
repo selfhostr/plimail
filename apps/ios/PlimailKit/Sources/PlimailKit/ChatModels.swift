@@ -49,6 +49,10 @@ public struct ChatMe: Codable, Equatable, Sendable {
 
     /// An organisation admin may create groups (`chat.createTeam`, `chat_admin_required` otherwise).
     public var isAdmin: Bool { role == "admin" }
+
+    /// Who is editing, for `ChatEditRights`. The server never says that a person is external: `createChannels: false` is
+    /// what an external person has in common (the web reads it the same way).
+    public var editViewer: ChatEditViewer { ChatEditViewer(userId: userId, orgAdmin: isAdmin, external: !createChannels) }
 }
 
 /// `features` of `chat.me`: GIF search (a provider key is set on the server), the largest file, in bytes, and, since
@@ -63,11 +67,14 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     public var voiceNotes: Bool
     /// Voice rooms are set up on the server (`features.rooms`, specs/api/chat-rooms.md); false when absent.
     public var rooms: Bool
+    /// The server has decorations (`features.decorations` is an object, not null or absent): false otherwise.
+    public var decorations: Bool
 
     public init(
         gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
-        voiceNotes: Bool? = nil, rooms: Bool = false
+        voiceNotes: Bool? = nil, rooms: Bool = false, decorations: Bool = false
     ) {
+        self.decorations = decorations
         self.rooms = rooms
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
@@ -75,7 +82,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         self.voiceNotes = voiceNotes ?? voiceTranscription
     }
 
-    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms }
+    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms, decorations }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -85,6 +92,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         voiceTranscription = transcription ?? false
         voiceNotes = transcription != nil
         rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? false
+        decorations = c.contains(.decorations) && ((try? c.decodeNil(forKey: .decorations)) == false)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -93,6 +101,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
         if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
         if rooms { try c.encode(true, forKey: .rooms) }
+        if decorations { try c.encode(true, forKey: .decorations) }
     }
 }
 
@@ -107,12 +116,15 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     /// What the member shows now, as `chat.presence` says it (v2.1); nil from an older server.
     public var status: ChatPresenceStatus?
     public var jobTitle: String?
+    /// Someone outside the organisation (v2.6, `external: true`); absent for everybody else and for an external caller.
+    public var external: Bool?
 
     public init(
         id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false,
         photoUrl: String? = nil, status: ChatPresenceStatus? = nil,
-        jobTitle: String? = nil
+        jobTitle: String? = nil, external: Bool? = nil
     ) {
+        self.external = external
         self.id = id
         self.username = username
         self.displayName = displayName
@@ -128,6 +140,9 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
         let shown = displayName?.trimmingCharacters(in: .whitespaces) ?? ""
         return shown.isEmpty ? username : shown
     }
+
+    /// Whether the person is external to the organisation (the list marks them).
+    public var isExternal: Bool { external == true }
 
     /// The first letter of `name`, in capitals.
     public var initial: String { name.first.map { String($0).uppercased() } ?? "?" }
@@ -153,15 +168,27 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public var bots: Bool?
     /// A posts channel (absent on an older server): its main view is a list of posts, answered by replies.
     public var posts: Bool?
+    /// The user's own choices for this conversation (v2.6, specs/api/chat.md#mute-and-hide); absent on an older server.
+    public var notifications: ChatNotifications?
+    public var hidden: Bool?
+    /// Something is unread while the conversation is muted or hidden (its `unread` is then 0).
+    public var hasNew: Bool?
 
     public var isPostsChannel: Bool { posts == true }
+
+    /// A team that is a posts channel (not a bot's): the place where members edit each other's posts.
+    public var isPostsTeam: Bool { kind == .team && !isBotChannel && isPostsChannel }
     public var isBotChannel: Bool { bots == true }
 
     public init(
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
         lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
-        createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil
+        createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil, notifications: ChatNotifications? = nil,
+        hidden: Bool? = nil, hasNew: Bool? = nil
     ) {
+        self.notifications = notifications
+        self.hidden = hidden
+        self.hasNew = hasNew
         self.posts = posts
         self.bots = bots
         self.lastMessage = lastMessage
@@ -391,6 +418,17 @@ public struct ChatTeam: Codable, Equatable, Sendable, Identifiable {
     public var createdBy: String?
 }
 
+/// Who last edited a message that is not theirs (`editedBy` of the message).
+public struct ChatEditor: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
 public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     /// The message's place in the instance's order (a decimal string, up to 18 digits).
@@ -405,8 +443,12 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var attachments: [ChatAttachment]
     public var reactions: [ChatReaction]
     public var gifs: [ChatGifLink]
-    /// When the author last changed the text (v2.1), nil if never.
+    /// When the text was last changed (v2.1), nil if never.
     public var editedAt: Date?
+    /// `editedAt` exactly as the server wrote it: what `expectedEditedAt` sends back (a `Date` could lose digits).
+    public var editedStamp: String?
+    /// Who changed it last, when that was not the author (nil: the author, or never edited).
+    public var editedBy: ChatEditor?
     /// When the author deleted it (v2.1): the message keeps its place with an empty text and no files.
     public var deletedAt: Date?
     /// The bot that wrote it (v2.5); nil for a person, a webhook, or a bot since deleted.
@@ -450,7 +492,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, deletedAt, botId, webhookId, parentId, title, previews
+        case editedAt, editedBy, deletedAt, botId, webhookId, parentId, title, previews
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -469,6 +511,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         reactions = try c.decodeIfPresent([ChatReaction].self, forKey: .reactions) ?? []
         gifs = try c.decodeIfPresent([ChatGifLink].self, forKey: .gifs) ?? []
         editedAt = try c.decodeIfPresent(Date.self, forKey: .editedAt)
+        editedStamp = try? c.decodeIfPresent(String.self, forKey: .editedAt)
+        editedBy = (try? c.decodeIfPresent(ChatEditor.self, forKey: .editedBy)) ?? nil
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         botId = try c.decodeIfPresent(String.self, forKey: .botId)
         webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
@@ -483,6 +527,12 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     public var isDeleted: Bool { deletedAt != nil }
     public var isEdited: Bool { editedAt != nil && deletedAt == nil }
+
+    /// The mark under an edited message: « (modifié) », or « (modifié par Name) » when somebody else than the author did.
+    public var editedLabel: String {
+        guard let name = editedBy?.name, !name.isEmpty else { return "(modifié)" }
+        return "(modifié par \(name))"
+    }
 
     /// `seq` as a number, for comparing (the digits fit in an Int64).
     public var order: Int64 { Int64(seq) ?? 0 }
@@ -721,6 +771,7 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "chat_not_author": "Vous ne pouvez modifier ou supprimer que vos propres messages."
         case "chat_message_webhook": "Ce message vient d'un webhook : il ne peut pas être modifié."
         case "chat_message_deleted": "Ce message a été supprimé."
+        case "chat_edit_conflict": "Quelqu’un a modifié ce message entre-temps."
         case "chat_message_empty": "Le message ne peut pas être vide."
         case "chat_voice_invalid": "Cette note vocale n'a pas pu être lue par le serveur."
         case "chat_voice_too_large": "La note vocale est trop volumineuse : 8 Mio au plus."

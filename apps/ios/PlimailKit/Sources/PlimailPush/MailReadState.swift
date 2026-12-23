@@ -37,3 +37,26 @@ public enum MailReadEvent {
         notification.userInfo?[key] as? String
     }
 }
+
+/// The app icon's number: the unread INBOX mail plus the unread chat messages (what the chat tab shows). A part that
+/// could not be read keeps its last known value, so it never blanks the other.
+public enum AppBadge {
+    /// Nil leaves the icon as it is: nothing known yet about the mail.
+    /// - `mail`, `chat`: fresh reads, nil when unreadable. `lastMail`, `lastChat`: the previous known values.
+    /// - `current`: the number on the icon now (a push may have set it). `markedRead`: mail just read here.
+    public static func value(
+        mail: Int?, chat: Int?, lastMail: Int? = nil, lastChat: Int? = nil, current: Int = 0, markedRead: Int = 0
+    ) -> Int? {
+        let mailPart = mail.map { max($0, 0) } ?? lastMail.map { max($0 - max(markedRead, 0), 0) }
+        guard let mailPart else {
+            // Mail never known: a read mail still lowers the icon, else it stays.
+            guard markedRead > 0 else { return nil }
+            return max(current - markedRead, 0)
+        }
+        // Chat unreadable and never known: what the icon holds beyond the mail it was set with (the mail just read
+        // here was still in it).
+        let mailBefore = lastMail ?? mailPart + max(markedRead, 0)
+        let chatPart = chat.map { max($0, 0) } ?? lastChat ?? max(current - mailBefore, 0)
+        return mailPart + chatPart
+    }
+}

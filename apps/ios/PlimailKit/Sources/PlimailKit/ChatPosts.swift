@@ -277,6 +277,34 @@ public enum ChatPostList {
         return days
     }
 
+    /// The same days turned like messages: the oldest day first and, in a day, the oldest post first, so that the newest
+    /// post is the last row, next to the field. The list itself (the server's order) is not changed.
+    public static func chronological(_ posts: [ChatPostSummary], calendar: Calendar = .current) -> [ChatPostDay] {
+        days(posts, calendar: calendar).reversed().map { ChatPostDay(date: $0.date, posts: $0.posts.reversed()) }
+    }
+
+    /// The post to come back to when the channel is entered again: the one at the top of the screen when the user left,
+    /// nil when they were at the newest (then they land there) or when that post is not in the list any more.
+    public static func comeBack(to saved: String?, in posts: [ChatPostSummary]) -> String? {
+        guard let saved, posts.contains(where: { $0.id == saved }) else { return nil }
+        return saved
+    }
+
+    /// What to keep on leaving: nothing when the newest post was on the screen, else the post at the top.
+    public static func position(top: String?, newestVisible: Bool) -> String? { newestVisible ? nil : top }
+
+    /// Whether the end of the list is on the screen, or so near (`slack` points, about one row) that a new post may bring
+    /// the list down to it. `visibleBottom` is the lower edge of the screen in the list's own coordinates.
+    public static func isAtNewest(contentHeight: Double, visibleBottom: Double, slack: Double = 90) -> Bool {
+        contentHeight - visibleBottom <= slack
+    }
+
+    /// The post at the end of the list is one the user has just published (not an older one that a reply moved there).
+    public static func isJustPublished(_ newest: ChatPostSummary?, by me: String?) -> Bool {
+        guard let newest, let me, newest.webhookId == nil, newest.authorId == me else { return false }
+        return newest.replyCount == 0
+    }
+
     private static func order(_ a: ChatPostSummary, _ b: ChatPostSummary) -> Bool {
         a.lastActivityAt != b.lastActivityAt ? a.lastActivityAt > b.lastActivityAt : a.id > b.id
     }

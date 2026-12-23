@@ -74,6 +74,7 @@ final class NotificationService: UNNotificationServiceExtension {
         content.categoryIdentifier = shown.categoryIdentifier
         content.targetContentIdentifier = shown.conversationId
         content.sound = Self.sound(for: .chat)
+        if let badge = shown.badge { content.badge = NSNumber(value: badge) }
         var userInfo = content.userInfo
         userInfo.removeValue(forKey: PushReceiver.ciphertextKey)
         for (key, value) in shown.userInfo { userInfo[key] = value }

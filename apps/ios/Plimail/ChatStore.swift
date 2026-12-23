@@ -52,6 +52,8 @@ final class ChatStore {
     /// The posts of each posts channel, newest activity first, and whether older ones can be read.
     private(set) var postLists: [String: [ChatPostSummary]] = [:]
     private(set) var postsHasMore: [String: Bool] = [:]
+    /// Per posts channel, the post at the top of the screen when the user left it (none: they were at the newest).
+    var postsPosition: [String: String] = [:]
     private(set) var postsLoad: [String: PostsLoad] = [:]
     /// The posts opened on this phone, by post id: the post and its replies.
     private(set) var postDetails: [String: ChatPostDetail] = [:]
@@ -60,6 +62,8 @@ final class ChatStore {
     private var reading: Set<String> = []
     private var readAgain: Set<String> = []
     private(set) var members: [ChatMember] = []
+    /// The order the user gave the groups and the voice rooms (the `chatOrder` preference, read only here).
+    private(set) var order = ChatOrder()
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
     /// the conversations' peers came with, until they are read again.
     private(set) var presence: [String: ChatPresence] = [:]
@@ -96,6 +100,7 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
+        DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }
 
@@ -105,9 +110,13 @@ final class ChatStore {
         phase == .ready ? conversations.reduce(0) { $0 + Self.counted($1) } : (me?.unreadTotal ?? 0)
     }
 
+    /// The tab's number when it is known (nil before `chat.me` or the list was read): what the app icon adds to the mail.
+    var knownUnread: Int? { phase == .ready ? totalUnread : me?.unreadTotal }
+
     /// What a conversation adds to the badge.
     static func counted(_ conversation: ChatConversation) -> Int {
-        conversation.isBotChannel && !conversation.mentioned ? 0 : conversation.unread
+        // A muted or hidden conversation counts nothing (ChatConversation.badgeCount), as the web counts.
+        conversation.badgeCount
     }
 
     var features: ChatFeatures { me?.features ?? ChatFeatures() }
@@ -152,7 +161,9 @@ final class ChatStore {
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
             await refreshRooms()
+            await loadOrder()
             await refreshBots()
+            await DecorationStore.shared.reload(enabled: features.decorations)
         } catch is CancellationError {
             return
         } catch {
@@ -331,6 +342,49 @@ final class ChatStore {
         if let list = try? await client.chatMembers() {
             members = list
             presence = [:]
+        }
+    }
+
+    /// The user's own order; a server without it, or a failure, keeps what is there.
+    func loadOrder() async {
+        guard let client, !isSample else { return }
+        if let read = try? await client.chatOrder() { order = read }
+    }
+
+    /// What the home list shows: groups and rooms in the user's order, what is hidden apart, then the people.
+    var home: ChatHomeList {
+        ChatHomeList(conversations: conversations, rooms: rooms, members: members, me: me?.userId, order: order)
+    }
+
+    // MARK: Mute and hide
+
+    /// Applies a choice at once and tells the server; a refusal puts the list back as the server has it.
+    func setSettings(_ id: String, notifications: ChatNotifications? = nil, hidden: Bool? = nil) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        conversations[index] = conversations[index].applying(notifications: notifications, hidden: hidden)
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatSetConversationSettings(id: id, notifications: notifications, hidden: hidden)
+            // The server counts again what is unread once the choice is lifted.
+            await refresh()
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
+    }
+
+    /// Takes a voice room off the user's list or puts it back.
+    func setRoomHidden(_ id: String, _ hidden: Bool) async -> Bool {
+        if let index = rooms.firstIndex(where: { $0.id == id }) { rooms[index].hidden = hidden }
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatSetRoomSettings(id: id, hidden: hidden)
+            await refreshRooms()
+            return true
+        } catch {
+            await refreshRooms()
+            return false
         }
     }
 
@@ -544,12 +598,19 @@ final class ChatStore {
 
     /// Changes a post's text and, when renamed, its title. The list and the open post are read again: the server names the
     /// post, so a new title or a new first line changes what the rows say. Nothing is kept on a failure: the caller keeps
-    /// what was typed.
-    func editPost(_ post: ChatMessage, text: String, title: String?) async throws {
+    /// what was typed. `expected` is the version the editor opened (nil: no check, a save that replaces what was written
+    /// meanwhile); when the post changed since, the server refuses (`chat_edit_conflict`) and the post is read again, so
+    /// that the editor can show what is there now.
+    func editPost(_ post: ChatMessage, text: String, title: String?, expected: ChatEditStamp?) async throws {
         guard let client, !isSample else { return }
-        let changed = try await client.chatEditMessage(
-            conversationId: post.conversationId, messageId: post.id, text: text, title: title)
-        replace(changed)
+        do {
+            let changed = try await client.chatEditMessage(
+                conversationId: post.conversationId, messageId: post.id, text: text, title: title, expectedEditedAt: expected)
+            replace(changed)
+        } catch {
+            if ChatPostEdit.isConflict(error) { await reloadPosts(post.conversationId, touching: post.id) }
+            throw error
+        }
         await reloadPosts(post.conversationId, touching: post.id)
     }
 
@@ -629,12 +690,15 @@ final class ChatStore {
 
     /// The direct message with `member`, opened (created the first time).
     func openDirect(with member: ChatMember) async throws -> ChatConversation {
-        if let existing = conversations.first(where: { $0.peer?.id == member.id }) { return existing }
+        // A hidden direct message is shown again by opening it: the server does that, so it is asked.
+        if let existing = conversations.first(where: { $0.peer?.id == member.id }), !existing.isHidden { return existing }
         guard let client else {
             return ChatConversation(id: "direct-\(member.id)", kind: .direct, name: member.name, peer: member)
         }
         let conversation = try await client.chatOpenDirect(userId: member.id)
-        if !conversations.contains(where: { $0.id == conversation.id }) {
+        if let index = conversations.firstIndex(where: { $0.id == conversation.id }) {
+            conversations[index].hidden = conversation.hidden
+        } else {
             conversations = Self.sorted(conversations + [conversation])
         }
         return conversation
@@ -648,8 +712,7 @@ final class ChatStore {
         if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
         guard conversation.unread > 0 || ChatThread.isAfter(last, conversation.lastReadSeq) else { return }
-        conversations[index].unread = 0
-        conversations[index].mentioned = false
+        conversations[index].countRead()
         conversations[index].lastReadSeq = last
         guard let client, !isSample else { return }
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
@@ -773,9 +836,20 @@ final class ChatStore {
 
     // MARK: Live
 
+    /// The messages that arrived live in the last seconds (the emoji-only ones animate once, never from the history).
+    @ObservationIgnored private var liveArrivals = LiveArrivals()
+
+    private func noteLiveArrival(_ message: ChatMessage) {
+        let known = threads[message.conversationId]?.contains { $0.id == message.id } ?? false
+        if !known { liveArrivals.note(message.id) }
+    }
+
+    func takeLiveArrival(_ id: String) -> Bool { liveArrivals.take(id) }
+
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
+            noteLiveArrival(message)
             received(message)
             postsLive(message)
         case .read(let id, let seq):
@@ -783,8 +857,7 @@ final class ChatStore {
             if !ChatThread.isAfter(seq, conversations[index].lastReadSeq) { return }
             conversations[index].lastReadSeq = seq
             if let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq, !ChatThread.isAfter(last, seq) {
-                conversations[index].unread = 0
-                conversations[index].mentioned = false
+                conversations[index].countRead()
             }
         case .conversationsChanged:
             Task { await refresh() }
@@ -830,7 +903,7 @@ final class ChatStore {
         if isNew { conversation.lastMessage = ChatLastMessage(message) }
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
-        if isNew && !mine && openId != id && !conversation.isBotChannel { conversation.unread += 1 }
+        if isNew && !mine && openId != id { conversation.countArrival() }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
         if openId == id { markRead(id) }

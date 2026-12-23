@@ -17,28 +17,103 @@ import Testing
         return ChatPostDetail(post: post, replies: [], heading: heading, bodyStart: bodyStart)
     }
 
-    @Test func onlyTheAuthorOfAPersonsPostMayEdit() {
+    private func viewer(_ id: String? = "u2", admin: Bool = false, external: Bool = false) -> ChatEditViewer {
+        ChatEditViewer(userId: id, orgAdmin: admin, external: external)
+    }
+
+    // The cases of the contract's `mayEditChatMessage`.
+    @Test func theAuthorEditsTheirOwnMessageAnywhere() {
+        let m = detail(text: "x").post
+        for posts in [false, true] {
+            #expect(ChatPostEdit.mayEdit(m, viewer: viewer("u1"), inPostsChannel: posts))
+            // An external person too, and the author's id is compared without regard to case.
+            #expect(ChatPostEdit.mayEdit(m, viewer: viewer("U1", external: true), inPostsChannel: posts))
+        }
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer(nil), inPostsChannel: false))
+    }
+
+    @Test func outsideAPostsChannelOnlyTheAuthorEdits() {
+        let m = detail(text: "x").post
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer("u2"), inPostsChannel: false))
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer("u2", admin: true), inPostsChannel: false))
+    }
+
+    @Test func inAPostsChannelEveryMemberEditsAnyPost() {
         var m = detail(text: "x").post
-        #expect(ChatPostEdit.mayEdit(m, userId: "u1"))
-        #expect(!ChatPostEdit.mayEdit(m, userId: "u2") && !ChatPostEdit.mayEdit(m, userId: nil))
-        m.botId = "b"
-        #expect(!ChatPostEdit.mayEdit(m, userId: "u1"))
-        m.botId = nil
+        #expect(ChatPostEdit.mayEdit(m, viewer: viewer("u2"), inPostsChannel: true))
         m.webhook = true
-        #expect(!ChatPostEdit.mayEdit(m, userId: "u1"))
+        m.authorId = nil
+        #expect(ChatPostEdit.mayEdit(m, viewer: viewer("u2"), inPostsChannel: true))
+        // A webhook's message is never its "author's", whatever id it carries.
+        m.authorId = "u2"
+        #expect(ChatPostEdit.mayEdit(m, viewer: viewer("u2"), inPostsChannel: true))
         m.webhook = false
+        m.authorId = nil
+        m.botId = "b"
+        #expect(ChatPostEdit.mayEdit(m, viewer: viewer("u2"), inPostsChannel: true))
+    }
+
+    @Test func anExternalPersonEditsOnlyTheirOwnPost() {
+        let m = detail(text: "x").post
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer("u2", external: true), inPostsChannel: true))
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer("u2", admin: true, external: true), inPostsChannel: true))
+    }
+
+    @Test func aReplyIsEditedByItsAuthorAndTheAdministrators() {
+        var reply = detail(text: "x").post
+        reply.parentId = "p"
+        #expect(ChatPostEdit.mayEdit(reply, viewer: viewer("u1"), inPostsChannel: true))
+        #expect(!ChatPostEdit.mayEdit(reply, viewer: viewer("u2"), inPostsChannel: true))
+        #expect(ChatPostEdit.mayEdit(reply, viewer: viewer("u2", admin: true), inPostsChannel: true))
+        #expect(!ChatPostEdit.mayEdit(reply, viewer: viewer("u2", admin: true, external: true), inPostsChannel: true))
+    }
+
+    @Test func aDeletedMessageIsEditedByNobody() {
+        var m = detail(text: "x").post
         m.deletedAt = Date()
-        #expect(!ChatPostEdit.mayEdit(m, userId: "u1"))
+        #expect(!ChatPostEdit.mayEdit(m, viewer: viewer("u1"), inPostsChannel: true))
     }
 
     @Test func aRowOfTheListFollowsTheSameRule() {
         var row = ChatPostSummary(id: "p", authorId: "u1", authorName: "A", createdAt: Date(), lastActivityAt: Date())
-        #expect(ChatPostEdit.mayEdit(row, userId: "u1") && !ChatPostEdit.mayEdit(row, userId: "boss"))
+        #expect(ChatPostEdit.mayEdit(row, viewer: viewer("u1"), inPostsChannel: true))
+        #expect(ChatPostEdit.mayEdit(row, viewer: viewer("boss"), inPostsChannel: true))
+        #expect(!ChatPostEdit.mayEdit(row, viewer: viewer("boss", external: true), inPostsChannel: true))
         row.webhookId = "w"
-        #expect(!ChatPostEdit.mayEdit(row, userId: "u1"))
-        row.webhookId = nil
+        #expect(ChatPostEdit.mayEdit(row, viewer: viewer("boss"), inPostsChannel: true))
         row.deleted = true
-        #expect(!ChatPostEdit.mayEdit(row, userId: "u1"))
+        #expect(!ChatPostEdit.mayEdit(row, viewer: viewer("u1"), inPostsChannel: true))
+    }
+
+    @Test func theViewerComesFromChatMe() throws {
+        let json = #"{"org":{"id":"o","name":"O"},"role":"admin","userId":"u9","createChannels":false}"#
+        let me = try ChatCoding.decoder().decode(ChatMe.self, from: Data(json.utf8))
+        #expect(me.editViewer == ChatEditViewer(userId: "u9", orgAdmin: true, external: true))
+        let plain = try ChatCoding.decoder().decode(ChatMe.self, from: Data(#"{"role":"member","userId":"u8"}"#.utf8))
+        #expect(plain.editViewer == ChatEditViewer(userId: "u8", orgAdmin: false, external: false))
+    }
+
+    @Test func editedByAndTheOpenedStampAreRead() throws {
+        let json = """
+            {"id":"m","seq":"1","conversationId":"c","authorId":"u1","authorName":"A","text":"x","createdAt":"2026-12-23T10:00:00.000Z",
+             "editedAt":"2026-12-23T11:00:00.123Z","editedBy":{"id":"u2","name":"Bea"}}
+            """
+        let m = try ChatCoding.decoder().decode(ChatMessage.self, from: Data(json.utf8))
+        #expect(m.isEdited && m.editedLabel == "(modifié par Bea)")
+        #expect(ChatPostEdit.opened(m) == .at("2026-12-23T11:00:00.123Z"))
+        var author = m
+        author.editedBy = nil
+        #expect(author.editedLabel == "(modifié)")
+        #expect(ChatPostEdit.opened(detail(text: "x").post) == .never)
+        #expect(ChatPostEdit.draft(for: ChatPostDetail(post: m, replies: [], heading: "T", bodyStart: 0)).opened == .at("2026-12-23T11:00:00.123Z"))
+        // A malformed editedBy is no error.
+        let bad = json.replacingOccurrences(of: #"{"id":"u2","name":"Bea"}"#, with: "7")
+        #expect(try ChatCoding.decoder().decode(ChatMessage.self, from: Data(bad.utf8)).editedBy == nil)
+    }
+
+    @Test func aConflictIsRecognised() {
+        #expect(ChatPostEdit.isConflict(ChatAPIError(status: 409, code: "chat_edit_conflict")))
+        #expect(!ChatPostEdit.isConflict(ChatAPIError(status: 409, code: "chat_message_deleted")))
     }
 
     @Test func theTitleIsOfferedOnlyWhenTheServerNamesThePost() {

@@ -94,6 +94,11 @@ final class PushCenter {
     private let defaults = UserDefaults.standard
     /// The signed-in client, for "Marquer comme lu" while the app runs.
     @ObservationIgnored private var client: PlimailClient?
+    /// The unread chat messages as the chat tab counts them, nil while unknown. Set by the main screen.
+    @ObservationIgnored var chatUnread: @MainActor () -> Int? = { nil }
+    /// The last known parts of the icon's number.
+    @ObservationIgnored private var lastMail: Int?
+    @ObservationIgnored private var lastChat: Int?
 
     /// What is needed to unregister from the relay later.
     private struct Saved: Codable {
@@ -207,6 +212,9 @@ final class PushCenter {
         PushKeyStore.main.delete()
         self.client = nil
         opening = nil
+        lastMail = nil
+        lastChat = nil
+        chatUnread = { nil }
         await ReminderCenter.shared.clear()
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
@@ -308,16 +316,26 @@ final class PushCenter {
         return true
     }
 
-    /// The icon's badge after a read: the unread INBOX count of the API, else one less than shown, never below 0.
-    /// Called after a read in the app too, and when the app comes back to the screen.
+    /// The icon's badge: the unread INBOX mail plus the unread chat (the number of the chat tab). After a read, in the
+    /// app or elsewhere, when the chat count changes, and when the app comes back to the screen. A part that cannot
+    /// be read keeps its last value; with nothing known and nothing read, the icon stays as it is.
     func refreshBadge(client: PlimailClient? = nil, markedRead: Int = 0) async {
         guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return }
-        let total = await client.unreadInboxTotal()
-        let current = UIApplication.shared.applicationIconBadgeNumber
-        // Nothing read and no answer: leave the badge as it is rather than guess.
-        guard total != nil || markedRead > 0 else { return }
-        try? await UNUserNotificationCenter.current().setBadgeCount(
-            MailBadge.value(serverTotal: total, current: current, markedRead: markedRead))
+        let mail = await client.unreadInboxTotal()
+        // The chat tab follows the server only while the app is on screen. For "Marquer comme lu" on a notification its
+        // number is old (or there is none), and would undo what the pushes put on the icon: the server is asked.
+        var chat = chatUnread()
+        if UIApplication.shared.applicationState == .background, let me = try? await client.chatMe() { chat = me.unreadTotal }
+        // After the awaits: signed out meanwhile, the icon was cleared and stays so.
+        guard self.client != nil || AppModel.savedClient() != nil else { return }
+        guard
+            let value = AppBadge.value(
+                mail: mail, chat: chat, lastMail: lastMail, lastChat: lastChat,
+                current: UIApplication.shared.applicationIconBadgeNumber, markedRead: markedRead)
+        else { return }
+        if let mail { lastMail = mail } else if markedRead > 0, let last = lastMail { lastMail = max(last - markedRead, 0) }
+        if let chat { lastChat = chat }
+        try? await UNUserNotificationCenter.current().setBadgeCount(value)
     }
 
     private func apnsToken() async -> Data? {

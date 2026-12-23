@@ -194,33 +194,47 @@ struct ChatView: View {
     }
 
     private var list: some View {
-        let teams = chat.conversations.filter { $0.kind == .team }
-        let directs = chat.conversations.filter { $0.kind == .direct }
+        let home = chat.home
         return List {
-            if !teams.isEmpty {
+            if !home.teams.isEmpty {
                 SectionLabel(text: String(localized: "Salons"), top: 4).listRowStyle()
-                ForEach(teams) { row($0) }
+                ForEach(home.teams) { row($0) }
             }
             // Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
             if chat.roomsEnabled {
                 RoomsHeader { roomSheet = RoomSheet(room: nil) }.listRowStyle()
-                if chat.rooms.isEmpty {
+                if home.rooms.isEmpty {
                     Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
                         .padding(.horizontal, 20).padding(.vertical, 6)
                         .accessibilityIdentifier("roomsEmpty")
                         .listRowStyle()
                 }
-                ForEach(chat.rooms) { room in
+                ForEach(home.rooms) { room in
                     RoomRow(
                         room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
-                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room }
+                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room },
+                        extraSections: ChatHomeMenu.roomSections(room, store: store)
                     )
                     .listRowStyle()
                 }
             }
-            if !directs.isEmpty {
-                SectionLabel(text: String(localized: "Messages directs"), top: teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
-                ForEach(directs) { row($0) }
+            // Every member of the organisation: the conversations the user has first, then the others by name.
+            if !home.people.isEmpty {
+                SectionLabel(text: String(localized: "Personnes"), top: home.teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
+                ForEach(home.people) { entry in
+                    if let conversation = entry.conversation, !conversation.isHidden {
+                        row(conversation)
+                    } else {
+                        ChatPersonRow(member: entry.member) { open(entry.member) }.listRowStyle()
+                    }
+                }
+            }
+            if home.hiddenCount > 0 {
+                ChatHiddenSection(
+                    conversations: home.hiddenConversations, rooms: home.hiddenRooms,
+                    open: { path.append(.conversation($0)) }
+                )
+                .listRowStyle()
             }
             Color.clear.frame(height: 100).listRowStyle()
         }
@@ -230,11 +244,23 @@ struct ChatView: View {
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
         .overlay {
-            if chat.conversations.isEmpty && !chat.roomsEnabled {
+            if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
                 EmptyState(
                     text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
                     symbol: "bubble.left.and.bubble.right")
                 .accessibilityIdentifier("chatEmpty")
+            }
+        }
+    }
+
+    /// A tap on a person with no conversation yet: it is created, as « Nouveau message » does, and opens.
+    private func open(_ member: ChatMember) {
+        Task {
+            do {
+                let conversation = try await chat.openDirect(with: member)
+                path.append(.conversation(conversation.id))
+            } catch {
+                store.show(String(localized: "La conversation n'a pas pu être ouverte."), isError: true)
             }
         }
     }
@@ -246,6 +272,7 @@ struct ChatView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat-\(conversation.name)")
+            .themedContextMenu { ChatHomeMenu.sections(conversation, store: store) }
             .listRowStyle()
     }
 }
@@ -297,8 +324,10 @@ private struct ChatRowView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(conversation.name)
                         .plimailFont(16, weight: unread > 0 ? .semibold : .regular)
-                        .foregroundStyle(quiet && unread == 0 ? Color.ink2 : Color.ink)
+                        .foregroundStyle((quiet || conversation.isMuted) && unread == 0 ? Color.ink2 : Color.ink)
                         .lineLimit(1)
+                    if conversation.peer?.isExternal == true { ExternalTag() }
+                    if conversation.isMuted { MutedMark() }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
@@ -312,7 +341,11 @@ private struct ChatRowView: View {
                         .foregroundStyle(unread > 0 ? Color.inkBody : Color.ink2)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if unread > 0 { UnreadBadge(count: unread) }
+                    if unread > 0 {
+                        UnreadBadge(count: unread)
+                    } else if conversation.hasNewWhileQuiet {
+                        NewDot()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -415,6 +448,9 @@ struct ChatThreadView: View {
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
+    /// The posts list: the row at the top of the screen, and whether its end (the newest post) is on the screen.
+    @State private var postsTop: String?
+    @State private var atNewest = true
     private var detail: ChatPostDetail? { postId.flatMap { chat.postDetails[$0] } }
 
     /// Under a direct message's name: what the person shows.
@@ -501,42 +537,99 @@ struct ChatThreadView: View {
         }
     }
 
-    /// The list of posts: by day of last activity, newest first, a long press for the delete tool.
+    /// The list of posts: by day of last activity, the newest at the bottom next to the field like messages (the API's
+    /// order is turned here), older pages loading at the top without a jump, a long press for the delete tool. Leaving
+    /// and coming back takes up where the user was; a round arrow goes to the newest.
     private var postsContent: some View {
         let list = chat.postLists[conversationId] ?? []
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(ChatPostList.days(list)) { day in
-                    PostDayHeader(date: day.date)
-                    ForEach(day.posts) { post in
-                        PostRowView(post: post, time: timeFormat.time(post.lastActivityAt))
-                            .onTapGesture {
-                                postOpened = true
-                                openPost(post.id)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if chat.postsHasMore[conversationId] == true {
+                        Button {
+                            Task { await loadOlderPosts(proxy) }
+                        } label: {
+                            Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .disabled(loadingOlder)
+                        .accessibilityIdentifier("postsOlderButton")
+                        // Only once the user has scrolled up: the first layout of the list may build this row too, and a
+                        // page read then would move them away from the newest post.
+                        .onAppear { if !atNewest { Task { await loadOlderPosts(proxy) } } }
+                    }
+                    ForEach(ChatPostList.chronological(list)) { day in
+                        PostDayHeader(date: day.date)
+                        ForEach(day.posts) { post in
+                            VStack(spacing: 0) {
+                                PostRowView(post: post, time: timeFormat.time(post.lastActivityAt))
+                                    .onTapGesture {
+                                        postOpened = true
+                                        openPost(post.id)
+                                    }
+                                    .themedContextMenu(isEnabled: rowPrompt(post) != nil || mayEdit(post)) {
+                                        [MenuSection(rowActions(post))]
+                                    }
+                                RowDivider()
                             }
-                            .themedContextMenu(isEnabled: rowPrompt(post) != nil || ChatPostEdit.mayEdit(post, userId: chat.userId)) {
-                                [MenuSection(rowActions(post))]
-                            }
-                        RowDivider()
+                            .id(post.id)
+                        }
                     }
                 }
-                if chat.postsHasMore[conversationId] == true {
+                .scrollTargetLayout()
+                // How far the end of the list is under the screen. Measured rather than told by the last row appearing: rows
+                // also "disappear" when a post is opened over the list, and the newest row changes with every reply.
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard let seen = geometry.bounds(of: .scrollView) else { return true }
+                    return ChatPostList.isAtNewest(contentHeight: geometry.size.height, visibleBottom: seen.maxY)
+                } action: { atNewest = $0 }
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition(id: $postsTop, anchor: .top)
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                if let back = ChatPostList.comeBack(to: chat.postsPosition[conversationId], in: list) { postsTop = back }
+            }
+            .onDisappear {
+                chat.postsPosition[conversationId] = ChatPostList.position(top: postsTop, newestVisible: atNewest)
+            }
+            // A post that arrives while the newest is in view, or the user's own, brings the list down to it.
+            .onChange(of: list.first?.id) { before, id in
+                guard before != nil, let id, atNewest || ChatPostList.isJustPublished(list.first, by: chat.userId) else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atNewest, let newest = list.first?.id {
                     Button {
-                        Task { await chat.loadMorePosts(conversationId) }
+                        withAnimation { proxy.scrollTo(newest, anchor: .bottom) }
                     } label: {
-                        Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        Image(systemName: "arrow.down").plimailFont(16, weight: .semibold).foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44)
+                            .background(Color.surface2, in: Circle())
+                            .overlay(Circle().stroke(Color.line, lineWidth: 1))
                     }
-                    .accessibilityIdentifier("postsOlderButton")
-                    .onAppear { Task { await chat.loadMorePosts(conversationId) } }
+                    .padding(16)
+                    .accessibilityLabel(String(localized: "Aller au dernier post"))
+                    .accessibilityIdentifier("postsToNewest")
+                }
+            }
+            .overlay {
+                postsState(chat.postsLoad[conversationId], empty: list.isEmpty, text: ChatPostWords.none) {
+                    Task { await chat.loadPosts(conversationId) }
                 }
             }
         }
-        .overlay {
-            postsState(chat.postsLoad[conversationId], empty: list.isEmpty, text: ChatPostWords.none) {
-                Task { await chat.loadPosts(conversationId) }
-            }
-        }
+    }
+
+    /// The next page of older posts. The scroll view keeps the row at the top where it is; when that row was the button
+    /// itself or the oldest post, the older ones would take its place, so the oldest post is put back at the top.
+    private func loadOlderPosts(_ proxy: ScrollViewProxy) async {
+        guard !loadingOlder else { return }
+        loadingOlder = true
+        let oldest = chat.postLists[conversationId]?.last?.id
+        await chat.loadMorePosts(conversationId)
+        loadingOlder = false
+        if let oldest, postsTop == nil || postsTop == oldest { proxy.scrollTo(oldest, anchor: .top) }
     }
 
     /// One post: its heading, its body (without the heading line), then its replies, oldest first.
@@ -622,7 +715,7 @@ struct ChatThreadView: View {
     /// The long press of a row: « Modifier » for its author (the post opens with its editor), then the delete tool.
     private func rowActions(_ post: ChatPostSummary) -> [MenuAction] {
         var list: [MenuAction] = []
-        if ChatPostEdit.mayEdit(post, userId: chat.userId) {
+        if mayEdit(post) {
             list.append(
                 MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postRowEdit") {
                     chat.pendingEdit = post.id
@@ -640,12 +733,13 @@ struct ChatThreadView: View {
     }
 
     /// Saves the editor of the open post; returns what to tell the user when it failed (the sheet stays, nothing is lost).
-    private func savePost(_ post: ChatMessage, text: String, title: String?) async -> String? {
+    private func savePost(_ post: ChatMessage, text: String, title: String?, expected: ChatEditStamp?) async -> PostSaveResult {
         do {
-            try await chat.editPost(post, text: text, title: title)
-            return nil
+            try await chat.editPost(post, text: text, title: title, expected: expected)
+            return .saved
         } catch {
-            return model.failure(error) ?? ChatPostEdit.failed
+            if ChatPostEdit.isConflict(error) { return .conflict }
+            return .failed(model.failure(error) ?? ChatPostEdit.failed)
         }
     }
 
@@ -678,7 +772,7 @@ struct ChatThreadView: View {
                     }
                 }
             }
-            if mode == .post, let detail, ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+            if mode == .post, let detail, mayEdit(detail.post) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { editingOpenPost = true } label: {
                         Image(systemName: "pencil").plimailFont(18).foregroundStyle(Color.ink)
@@ -688,11 +782,11 @@ struct ChatThreadView: View {
                     .accessibilityIdentifier("postEdit")
                 }
             }
-            if mode == .post, let detail, deletePrompt(detail.post) != nil || ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+            if mode == .post, let detail, deletePrompt(detail.post) != nil || mayEdit(detail.post) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ThemedMenu(actions: {
                         var list: [MenuAction] = []
-                        if ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+                        if mayEdit(detail.post) {
                             list.append(
                                 MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
                                     editingOpenPost = true
@@ -713,6 +807,9 @@ struct ChatThreadView: View {
                     .accessibilityLabel(String(localized: "Plus d'actions"))
                     .accessibilityIdentifier("postMenu")
                 }
+            }
+            if mode != .post, let conversation {
+                ToolbarItem(placement: .topBarTrailing) { ChatSettingsMenu(conversation: conversation) { leave() } }
             }
             if mode != .post, let conversation, chat.canManage(conversation) {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -755,17 +852,17 @@ struct ChatThreadView: View {
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
-            let mine = isMine(message)
+            let canEdit = mayEdit(message)
             let prompt = deletePrompt(message)
             ChatMessageActions(
-                message: message, isMine: mine, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
+                message: message, canEdit: canEdit, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
                 // The post itself is edited in its own editor (title and content); a reply, like a message.
                 edit: {
                     if mode == .post, message.parentId == nil { editingOpenPost = true } else { startEditing(message) }
                 },
                 delete: { Task { await remove(message) } }
             )
-            .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine, canDelete: prompt != nil)), .large])
+            .presentationDetents([.height(ChatMessageActions.height(for: message, canEdit: canEdit, canDelete: prompt != nil)), .large])
             .presentationDragIndicator(.visible)
         }
         .themedConfirmation(
@@ -796,14 +893,16 @@ struct ChatThreadView: View {
         }
         .sheet(isPresented: $editingOpenPost) {
             if let detail {
-                PostEditSheet(detail: detail) { text, title in await savePost(detail.post, text: text, title: title) }
+                PostEditSheet(detail: detail, current: { self.detail }) { text, title, expected in
+                    await savePost(detail.post, text: text, title: title, expected: expected)
+                }
                     .presentationDetents([.large])
             }
         }
         // « Modifier » on a row of the list opens the post with its editor.
         .onChange(of: detail?.post.id, initial: true) { _, id in
             guard mode == .post, id != nil, chat.pendingEdit == postId, let detail,
-                ChatPostEdit.mayEdit(detail.post, userId: chat.userId)
+                mayEdit(detail.post)
             else { return }
             chat.pendingEdit = nil
             editingOpenPost = true
@@ -981,9 +1080,17 @@ struct ChatThreadView: View {
         }
     }
 
-    private func isMine(_ message: ChatMessage) -> Bool {
-        !message.webhook && !message.isDeleted && message.authorId != nil && message.authorId == chat.userId
+    /// Who edits what (`ChatPostEdit.mayEdit`, the contract's rule): the author, and in a posts channel every member for a
+    /// post, the administrators for a reply. Before the profile is read, only the author.
+    private func mayEdit(_ message: ChatMessage) -> Bool {
+        ChatPostEdit.mayEdit(message, viewer: editViewer, inPostsChannel: conversation?.isPostsTeam == true)
     }
+
+    private func mayEdit(_ post: ChatPostSummary) -> Bool {
+        ChatPostEdit.mayEdit(post, viewer: editViewer, inPostsChannel: conversation?.isPostsTeam == true)
+    }
+
+    private var editViewer: ChatEditViewer { chat.me?.editViewer ?? ChatEditViewer(userId: chat.userId) }
 
     /// What deleting `message` asks, nil when the user may not (see `ChatDeleteRights`).
     private func deletePrompt(_ message: ChatMessage) -> ChatDeletePrompt? {
@@ -1637,14 +1744,14 @@ private struct BubbleRow: View {
                 }
             }
             if !message.shownText.isEmpty {
-                if markdown {
+                if markdown, message.parentId == nil || EmojiOnlySize.of(message.shownText) == nil {
                     PostMarkdownView(text: message.shownText).tint(row.isMine ? Color.onPrimary : Color.info)
                 } else {
-                    Text(message.shownText).plimailFont(16)
+                    ChatMessageText(message: message)
                 }
             }
             if message.isEdited {
-                Text("(modifié)").plimailFont(11)
+                Text(message.editedLabel).plimailFont(11)
                     .foregroundStyle(row.isMine ? Color.onPrimary.opacity(0.7) : Color.ink3)
                     .accessibilityIdentifier("chatEdited")
             }

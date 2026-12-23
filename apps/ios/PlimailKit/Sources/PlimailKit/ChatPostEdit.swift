@@ -12,16 +12,35 @@ public enum ChatPostEdit {
     public static let content = "Contenu"
     public static let tooLong = "Le message dépasse 4000 caractères."
 
-    /// Only the author, and only a message of a person: never a webhook's, a bot's or a deleted one, and never a manager
-    /// for another's.
-    public static func mayEdit(_ message: ChatMessage, userId: String?) -> Bool {
-        !message.isDeleted && !message.webhook && message.botId == nil && message.authorId != nil && message.authorId == userId
+    /// Who may edit what: the contract's `mayEditChatMessage` (packages/contract/src/chatRights.ts), word for word.
+    /// The author, anywhere (never as a webhook's); in a posts channel every member for any post, a webhook's or a bot's
+    /// included, an external person excepted; a reply of a post: its author and the administrators of the organisation.
+    /// A deleted message is edited by nobody.
+    public static func mayEdit(_ message: ChatMessage, viewer: ChatEditViewer, inPostsChannel: Bool) -> Bool {
+        guard !message.isDeleted else { return false }
+        return ChatEditRights.may(
+            authorId: message.authorId, webhook: message.webhook, isReply: message.parentId != nil, viewer: viewer,
+            inPostsChannel: inPostsChannel)
     }
 
-    /// The same for a row of the list.
-    public static func mayEdit(_ post: ChatPostSummary, userId: String?) -> Bool {
-        !post.deleted && post.webhookId == nil && post.authorId != nil && post.authorId == userId
+    /// The same for a row of the list (a post, never a reply).
+    public static func mayEdit(_ post: ChatPostSummary, viewer: ChatEditViewer, inPostsChannel: Bool) -> Bool {
+        guard !post.deleted else { return false }
+        return ChatEditRights.may(
+            authorId: post.authorId, webhook: post.webhookId != nil, isReply: false, viewer: viewer, inPostsChannel: inPostsChannel)
     }
+
+    /// What the editor opened, sent back as `expectedEditedAt`: the server refuses the save when the post changed since.
+    public static func opened(_ message: ChatMessage) -> ChatEditStamp {
+        message.editedStamp.map(ChatEditStamp.at) ?? .never
+    }
+
+    public static let conflict = "Quelqu’un a modifié ce post entre-temps. Votre texte est gardé : enregistrez pour le remplacer."
+    public static let seeCurrent = "Voir la version actuelle"
+    public static let current = "Version actuelle"
+
+    /// What a refused save is: the post changed meanwhile (the typed text stays, a second save replaces), or any failure.
+    public static func isConflict(_ error: any Error) -> Bool { (error as? ChatAPIError)?.code == "chat_edit_conflict" }
 
     /// The title is offered for editing only when the server really names the post (`heading`, which an older server does
     /// not send and which would then ignore or refuse `title`): the text alone is edited otherwise.
@@ -37,6 +56,8 @@ public enum ChatPostEdit {
         public let original: String
         public let canEditTitle: Bool
         public let hasFiles: Bool
+        /// The edit stamp the editor opened, for `expectedEditedAt`.
+        public let opened: ChatEditStamp
     }
 
     /// The fields to start from for the open post.
@@ -48,7 +69,7 @@ public enum ChatPostEdit {
         return Draft(
             title: editable ? (detail.heading ?? post.title ?? "") : "", text: rest, lead: lead,
             heading: editable ? (detail.heading ?? post.title ?? "") : "", original: post.text, canEditTitle: editable,
-            hasFiles: !post.attachments.isEmpty)
+            hasFiles: !post.attachments.isEmpty, opened: opened(post))
     }
 
     public enum Outcome: Equatable, Sendable {
@@ -80,4 +101,34 @@ public enum ChatPostEdit {
         if next == draft.original, !renamed { return .unchanged }
         return .send(text: next, title: renamed ? name : nil)
     }
+}
+
+/// Who edits: the user, whether they administer the organisation, whether they are an external person.
+public struct ChatEditViewer: Equatable, Sendable {
+    public var userId: String?
+    public var orgAdmin: Bool
+    public var external: Bool
+
+    public init(userId: String?, orgAdmin: Bool = false, external: Bool = false) {
+        self.userId = userId
+        self.orgAdmin = orgAdmin
+        self.external = external
+    }
+}
+
+public enum ChatEditRights {
+    /// `mayEditChatMessage`, with the author compared without regard to case as the contract does.
+    public static func may(
+        authorId: String?, webhook: Bool, isReply: Bool, viewer: ChatEditViewer, inPostsChannel: Bool
+    ) -> Bool {
+        if !webhook, let authorId, let me = viewer.userId, authorId.lowercased() == me.lowercased() { return true }
+        if !inPostsChannel || viewer.external { return false }
+        return isReply ? viewer.orgAdmin : true
+    }
+}
+
+/// The `editedAt` an editor opened: `never` is sent as `null`, `at` as the text the server wrote.
+public enum ChatEditStamp: Equatable, Sendable {
+    case never
+    case at(String)
 }

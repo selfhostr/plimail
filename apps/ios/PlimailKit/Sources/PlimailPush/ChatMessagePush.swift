@@ -15,6 +15,10 @@ public struct ChatMessagePush: Decodable, Equatable, Sendable {
     public var conversationName: String
     public var mention: Bool?
     public var excerpt: String?
+    /// The icon's number (unread mail plus unread chat), when the server sends it.
+    public var badgeCount: Int?
+    /// Same as `badgeCount`, if a server ever sends the mail count on a chat push; used when `badgeCount` is absent.
+    public var unreadCount: Int?
 
     public static let type = "chat_message"
 
@@ -36,6 +40,8 @@ public struct ChatMessageNotification: Equatable, Sendable {
     public var threadIdentifier: String
     public var categoryIdentifier: String
     public var conversationId: String
+    /// The icon's number, nil to leave the icon as it is.
+    public var badge: Int?
     /// What the app reads back on a tap (`conversationId(userInfo:)`).
     public var userInfo: [String: String]
 
@@ -60,6 +66,7 @@ public struct ChatMessageNotification: Equatable, Sendable {
         threadIdentifier = NotificationKind.chat.threadPrefix + push.conversationId
         categoryIdentifier = Self.category
         conversationId = push.conversationId
+        badge = (push.badgeCount ?? push.unreadCount).map { max($0, 0) }
         userInfo = [Self.conversationKey: push.conversationId]
         if let messageId = push.messageId, !messageId.isEmpty { userInfo[Self.messageKey] = messageId }
     }

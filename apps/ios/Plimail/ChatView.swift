@@ -419,6 +419,9 @@ struct ChatThreadView: View {
     @State private var takingPhoto = false
     /// The voice recorder, while one is open: it takes the place of the composer's field.
     @State private var recorder: VoiceRecorderModel?
+    /// The message being answered (never in a posts channel), and the one a tap on a reply asked to see.
+    @State private var replying: ChatReplyDraft?
+    @State private var jumpTarget: String?
     @FocusState private var focused: Bool
     @FocusState private var titleFocused: Bool
     /// The title of the post being written (a posts channel's composer).
@@ -489,6 +492,8 @@ struct ChatThreadView: View {
                         if let day = row.dayHeader { DayLabel(date: day) }
                         BubbleRow(
                             row: row, showsName: conversation?.kind == .team,
+                            reply: ChatReplies.shown(for: row.message, among: messages, members: chat.members),
+                            openReply: { reply in Task { await openOriginal(reply) } },
                             openImage: { viewing = ViewedImage(path: $0, title: $1) },
                             openFile: { attachment in Task { await open(attachment) } },
                             voiceTranscription: chat.features.voiceTranscription,
@@ -500,6 +505,20 @@ struct ChatThreadView: View {
                         )
                         .id(row.id)
                     }
+                    if chat.detached.contains(conversationId) {
+                        Button {
+                            chat.backToNewest(conversationId)
+                            Task {
+                                await chat.loadThread(conversationId)
+                                proxy.scrollTo("bottom", anchor: .bottom)
+                            }
+                        } label: {
+                            Text("Revenir aux derniers messages")
+                                .plimailFont(13, weight: .medium).foregroundStyle(Color.info)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .accessibilityIdentifier("chatBackToNewest")
+                    }
                     Color.clear.frame(height: 8).id("bottom")
                 }
                 .padding(.horizontal, 12)
@@ -507,7 +526,14 @@ struct ChatThreadView: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.last?.id) {
+                // A page read around an old message stays where the user was brought.
+                guard !chat.detached.contains(conversationId) else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: jumpTarget) { _, id in
+                guard let id else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                jumpTarget = nil
             }
             .overlay {
                 if chat.threads[conversationId] != nil, messages.isEmpty {
@@ -854,15 +880,20 @@ struct ChatThreadView: View {
         .sheet(item: $actions) { message in
             let canEdit = mayEdit(message)
             let prompt = deletePrompt(message)
+            let canReply = mode == .messages && conversation?.isPostsChannel != true
             ChatMessageActions(
                 message: message, canEdit: canEdit, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
                 // The post itself is edited in its own editor (title and content); a reply, like a message.
                 edit: {
                     if mode == .post, message.parentId == nil { editingOpenPost = true } else { startEditing(message) }
                 },
-                delete: { Task { await remove(message) } }
+                delete: { Task { await remove(message) } },
+                reply: canReply ? { startReplying(to: message) } : nil
             )
-            .presentationDetents([.height(ChatMessageActions.height(for: message, canEdit: canEdit, canDelete: prompt != nil)), .large])
+            .presentationDetents([
+                .height(ChatMessageActions.height(for: message, canEdit: canEdit, canDelete: prompt != nil, canReply: canReply)),
+                .large,
+            ])
             .presentationDragIndicator(.visible)
         }
         .themedConfirmation(
@@ -1065,7 +1096,10 @@ struct ChatThreadView: View {
         recording.sending(true)
         recording.sendError = nil
         do {
-            try await chat.sendVoice(take, in: conversationId)
+            try await chat.sendVoice(
+                take, in: conversationId,
+                replyTo: mode == .messages && chat.knowsReplies(in: conversationId) ? replying?.id : nil)
+            replying = nil
             VoicePlayback.shared.drop("draft")
             try? FileManager.default.removeItem(at: take.url)
             recorder = nil
@@ -1104,7 +1138,42 @@ struct ChatThreadView: View {
             mineWebhooks: chat.mineWebhooks[conversationId] ?? [], loadedReplies: replies)
     }
 
+    /// « Répondre »: the bar above the field says who is answered; the field takes the keyboard once the sheet is gone.
+    private func startReplying(to message: ChatMessage) {
+        if editing != nil { stopEditing() }
+        replying = ChatReplyDraft(id: message.id, to: message.shownAsOriginal)
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            focused = true
+        }
+    }
+
+    /// A tap on the line of a reply: the original, in its place; read around its `seq` when it is not on hand.
+    private func openOriginal(_ reply: ChatShownReply) async {
+        guard let seq = reply.seq else { return }
+        if let here = messages.first(where: { $0.seq == seq }) {
+            jumpTarget = here.id
+            return
+        }
+        guard let id = await chat.loadAround(seq, in: conversationId) else {
+            store.show(String(localized: "Le message d'origine n'a pas pu être chargé."), isError: true)
+            return
+        }
+        // The thread was replaced: the list lays itself out before it is scrolled.
+        try? await Task.sleep(for: .milliseconds(150))
+        jumpTarget = id
+    }
+
+    /// What goes to the server for the answer being written: its `replyTo`, or, for a server that knows no replies, the
+    /// quote in the text as before. Nothing outside an ordinary thread.
+    private func replyParts(for text: String) -> (text: String, replyTo: String?) {
+        guard let replying, mode == .messages else { return (text, nil) }
+        if chat.knowsReplies(in: conversationId) { return (text, replying.id) }
+        return (text.isEmpty ? text : ChatLegacyQuote.written(for: replying.to, text: text), nil)
+    }
+
     private func startEditing(_ message: ChatMessage) {
+        replying = nil
         editing = message
         files = []
         draft = message.text
@@ -1148,6 +1217,9 @@ struct ChatThreadView: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 4)
                 .accessibilityIdentifier("chatEditBanner")
+            }
+            if let replying, editing == nil, mode == .messages {
+                ChatReplyBanner(draft: replying) { self.replying = nil }
             }
             if !botSuggestions.isEmpty { botStrip }
             if !files.isEmpty { draftStrip }
@@ -1420,12 +1492,19 @@ struct ChatThreadView: View {
             sending = false
             progress = nil
         }
+        let parts = replyParts(for: text)
         do {
             try await chat.send(
-                text, files: files, in: conversationId, parentId: postId,
+                parts.text, files: files, in: conversationId, parentId: postId, replyTo: parts.replyTo,
                 progress: { share in Task { @MainActor in progress = share } })
             draft = ""
             files = []
+            replying = nil
+            // The answer is in the newest messages: a thread left on an old page goes back to them.
+            if chat.detached.contains(conversationId) {
+                chat.backToNewest(conversationId)
+                await chat.loadThread(conversationId)
+            }
         } catch {
             // The text and the files stay: nothing is lost on a failed send.
             fail(error)
@@ -1465,7 +1544,10 @@ struct ChatThreadView: View {
 
     private func sendGif(_ gif: ChatGif) async {
         do {
-            try await chat.send(gif.url, in: conversationId)
+            try await chat.send(
+                gif.url, in: conversationId,
+                replyTo: mode == .messages && chat.knowsReplies(in: conversationId) ? replying?.id : nil)
+            replying = nil
         } catch {
             fail(error)
         }
@@ -1483,6 +1565,8 @@ struct ChatThreadView: View {
     }
 
     private func fail(_ error: any Error) {
+        // The message answered is gone: the answer goes as an ordinary message, and the text is kept.
+        if (error as? ChatAPIError)?.code == "chat_reply_to_invalid" { replying = nil }
         if let error = error as? ChatSendError, case .tooLarge(let name, let limit) = error {
             let size = ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file)
             store.show(String(localized: "\(name) dépasse \(size)."), isError: true)
@@ -1550,6 +1634,9 @@ struct BotBadge: View {
 private struct BubbleRow: View {
     let row: ChatRow
     let showsName: Bool
+    /// What it answers (a reply, or an old quote written in the text), and what a tap on that line does.
+    var reply: ChatShownReply?
+    var openReply: (ChatShownReply) -> Void = { _ in }
     let openImage: (String, String) -> Void
     let openFile: (ChatAttachment) -> Void
     let voiceTranscription: Bool
@@ -1563,7 +1650,9 @@ private struct BubbleRow: View {
     var removePreview: ((ChatLinkPreview) -> Void)?
     @Environment(\.timeFormat) private var timeFormat
 
-    private var message: ChatMessage { row.message }
+    /// What is drawn: the text of an old quote is shown by the line above it, not again in the bubble (Markdown screens
+    /// show the text as it is: there `>` is a quote).
+    private var message: ChatMessage { markdown ? row.message : ChatReplies.shownText(of: row.message) }
 
     var body: some View {
         VStack(alignment: row.isMine ? .trailing : .leading, spacing: 2) {
@@ -1579,6 +1668,9 @@ private struct BubbleRow: View {
                 .accessibilityIdentifier("chatAuthor-\(message.authorName)")
             }
             VStack(alignment: row.isMine ? .trailing : .leading, spacing: 4) {
+                if let reply, !markdown, !message.isDeleted {
+                    ChatReplyLine(reply: reply, isMine: row.isMine, open: openReply)
+                }
                 if message.isDeleted { deletedBubble }
                 ForEach(message.attachments) { attachment in
                     if let voice = attachment.voice {

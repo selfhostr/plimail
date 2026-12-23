@@ -81,15 +81,15 @@ Every error body is `{ "error": string }`, sometimes with a `code` string the fr
 
 Every successful sign-in (password, second factor, passkey, registration) answers `{ "user": AuthUser }`:
 
-| Field         | Type             | Notes                           |
-| ------------- | ---------------- | ------------------------------- |
-| `id`          | uuid string      |                                 |
-| `username`    | string           | stored lower case               |
-| `displayName` | string or `null` | `users.display_name`            |
-| `avatar`      | string or `null` | `data:image/...;base64,...` URL |
+| Field         | Type              | Notes                                                               |
+| ------------- | ----------------- | ------------------------------------------------------------------- |
+| `id`          | uuid string       |                                                                     |
+| `username`    | string            | stored lower case                                                   |
+| `displayName` | string or `null`  | `users.display_name`                                                |
+| `avatar`      | string or `null`  | `data:image/...;base64,...` URL                                     |
 | `avatarColor` | integer, optional | the colour of the round avatar, see [Avatar colour](#avatar-colour) |
-| `isAdmin`     | boolean          |                                 |
-| `totpEnabled` | boolean          |                                 |
+| `isAdmin`     | boolean           |                                                                     |
+| `totpEnabled` | boolean           |                                                                     |
 
 `GET /api/auth/me` adds `hasPassword`, `hasLockPin` and `locked` (see [auth.me](#authme)).
 

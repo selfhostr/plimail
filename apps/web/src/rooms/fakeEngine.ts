@@ -121,7 +121,7 @@ export function createFakeEngine(): RoomEngine {
         g.fill();
       }
       if (typeof canvas.captureStream === 'function') el.srcObject = canvas.captureStream(5);
-      void el.play?.().catch(() => {});
+      void el.play?.()?.catch(() => {});
       return () => {
         el.srcObject = null;
       };
@@ -151,7 +151,7 @@ export function createFakeEngine(): RoomEngine {
       draw();
       const canCapture = typeof canvas.captureStream === 'function';
       if (canCapture) el.srcObject = canvas.captureStream(5);
-      void el.play?.().catch(() => {});
+      void el.play?.()?.catch(() => {});
       return () => {
         el.srcObject = null;
       };

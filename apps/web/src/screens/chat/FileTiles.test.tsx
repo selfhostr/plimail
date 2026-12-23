@@ -73,7 +73,10 @@ function show(attachments: ChatAttachment[]) {
   const r = render(ui);
   return { ...r, again: () => r.rerender(ui) };
 }
-const near = () => act(() => observers.forEach((cb) => cb([{ isIntersecting: true }])));
+const near = () =>
+  act(() => {
+    for (const cb of observers) cb([{ isIntersecting: true }]);
+  });
 
 describe('the files of a message', () => {
   it('reads nothing until the message is near the screen, then draws the first page once', async () => {

@@ -186,7 +186,8 @@ describe('editing a post', () => {
     expect(screen.getByRole('button', { name: 'Modifier le post' })).toBeTruthy();
     // The reply is its author's, or an administrator's: a plain member has no menu on it.
     const replies = await screen.findByRole('list', { name: '1 réponse' });
-    expect(within(replies).queryByRole('button', { name: 'Plus' })).toBeNull();
+    await user.click(within(replies).getByRole('button', { name: 'Plus' }));
+    expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
   });
 
   it('an administrator edits the replies of others; the editor named in « modifié par »', async () => {
@@ -200,7 +201,9 @@ describe('editing a post', () => {
     await user.click(within(replies).getByRole('button', { name: 'Plus' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
     await user.type(await screen.findByRole('textbox', { name: 'Modifier la réponse' }), ' !{Enter}');
-    expect(await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('leur réponse !')).toBeTruthy();
+    expect(
+      await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('leur réponse !'),
+    ).toBeTruthy();
     expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
     expect(screen.queryByText('(modifié)')).toBeNull();
   });
@@ -215,7 +218,9 @@ describe('editing a post', () => {
     await user.click(await screen.findByRole('button', { name: /Plus : Mien/ }));
     expect(screen.getByRole('menuitem', { name: 'Modifier' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('button', { name: /Plus : Autre/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /Plus : Autre/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
+    await user.keyboard('{Escape}');
     const list = await screen.findByRole('list', { name: 'Posts' });
     await user.click(within(list).getByRole('button', { name: /^Autre/ }));
     await screen.findByRole('heading', { level: 2, name: 'Autre' });
@@ -239,7 +244,12 @@ describe('editing a post', () => {
     const stored = (await (await fetch(`/api/chat/conversations/${id}/posts/${hook}`)).json()) as {
       post: { card: unknown; text: string; title: string | null; webhook: boolean };
     };
-    expect(stored.post).toMatchObject({ card, text: 'Disque à 91 % (corrigé)', title: 'Disque plein', webhook: true });
+    expect(stored.post).toMatchObject({
+      card,
+      text: 'Disque à 91 % (corrigé)',
+      title: 'Disque plein',
+      webhook: true,
+    });
     expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
   });
 
@@ -275,7 +285,9 @@ describe('editing a post', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     expect(list.querySelector('img, [class*="avatar"]')).toBeNull();
     await user.click(within(list).getByRole('button', { name: /^Plan/ }));
-    const pane = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest('[class*="postsPane"]') as HTMLElement;
+    const pane = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest(
+      '[class*="postsPane"]',
+    ) as HTMLElement;
     await screen.findByRole('list', { name: '1 réponse' });
     expect(pane.querySelector('img, [class*="avatar"]')).toBeNull();
   });

@@ -142,6 +142,63 @@ describe('sign-in page', () => {
     await renderApp('/login');
     expect(await screen.findByRole('link', { name: 'Créer un compte' })).toBeTruthy();
   });
+
+  it('shows no register link when the server takes no new account', async () => {
+    server.use(mock('auth.registrationStatus', () => ({ open: false, internalAuthDisabled: false })));
+    await renderApp('/login');
+    expect(await screen.findByRole('link', { name: 'Mot de passe oublié ?' })).toBeTruthy();
+    // Time for the server's answer to be drawn.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(screen.queryByRole('link', { name: 'Créer un compte' })).toBeNull();
+  });
+
+  it('shows the password and hides it again, without losing it', async () => {
+    await renderApp('/login');
+    const u = user();
+    const field = (await screen.findByLabelText('Mot de passe')) as HTMLInputElement;
+    await u.type(field, 'secret');
+    expect(field.type).toBe('password');
+    await u.click(screen.getByRole('button', { name: 'Afficher le mot de passe' }));
+    expect(field.type).toBe('text');
+    expect(field.value).toBe('secret');
+    await u.click(screen.getByRole('button', { name: 'Masquer le mot de passe' }));
+    expect(field.type).toBe('password');
+  });
+
+  it('has no field when passwords are off, and still says why the phone sign-in failed', async () => {
+    server.use(
+      mock('auth.registrationStatus', () => ({ open: true, internalAuthDisabled: true })),
+      mock('auth.qrLoginCreate', () => ({ error: 'nope' }), 500),
+    );
+    await renderApp('/login');
+    expect(
+      await screen.findByText('La connexion par mot de passe est désactivée sur ce serveur.'),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Mot de passe')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Mot de passe oublié ?' })).toBeNull();
+    await user().click(screen.getByRole('button', { name: 'Connexion par téléphone' }));
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+  });
+
+  it('follows the computer while signed out, and opens in the theme of whoever signs in', async () => {
+    resetMockSession('signedOut');
+    localStorage.setItem('plimail.theme', 'light');
+    server.use(mock('auth.getPreferences', () => ({ ...fx.preferences, theme: 'selfhostr' })));
+    const { router } = await renderApp('/mail');
+    await heading('Connexion');
+    const root = document.documentElement;
+    expect(root.dataset.theme).toBe('system');
+    const seen: (string | undefined)[] = [];
+    const watch = new MutationObserver(() => seen.push(root.dataset.theme));
+    watch.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    await signIn('noe');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
+    await waitFor(() => expect(root.dataset.theme).toBe('dark'));
+    await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
+    watch.disconnect();
+    // Never the light one left by the person before.
+    expect(seen).not.toContain('light');
+  });
 });
 
 describe('a session that expires or locks while the app is open', () => {

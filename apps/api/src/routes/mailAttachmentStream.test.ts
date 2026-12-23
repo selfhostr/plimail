@@ -158,6 +158,34 @@ describe('mail.getAttachment, streamed', () => {
     },
   );
 
+  it('sends the generic type to a client that names only that one, and its own type to anyone else', async () => {
+    const data = new TextEncoder().encode('%PDF-1.4 x');
+    const id = await message([{ data, type: 'application/pdf', filename: 'a.pdf' }]);
+    const url = `/api/mail/messages/${id}/attachments/2`;
+    const typeFor = async (accept?: string) => {
+      const res = await get(url, accept === undefined ? {} : { accept });
+      expect(res.status).toBe(200);
+      expect(await bytes(res)).toEqual(data);
+      expect(res.headers.get('content-disposition')).toContain('a.pdf');
+      return res.headers.get('content-type');
+    };
+    // What the client generated from the contract sends: it refuses a type the contract does not name.
+    expect(await typeFor('application/octet-stream, application/json')).toBe('application/octet-stream');
+    expect(await typeFor('application/octet-stream;q=0.9, application/json')).toBe(
+      'application/octet-stream',
+    );
+    for (const accept of [
+      undefined,
+      '*/*',
+      'application/pdf',
+      'application/octet-stream, application/pdf',
+      'application/octet-stream, application/*',
+      'application/octet-stream, */*;q=0.1',
+    ]) {
+      expect([accept, await typeFor(accept)]).toEqual([accept, 'application/pdf']);
+    }
+  });
+
   it('answers a first range by learning the size, without a second fetch for the next one', async () => {
     const data = new Uint8Array(randomBytes(200_000));
     const id = await message([{ data, type: 'application/octet-stream', filename: 'a.bin' }]);

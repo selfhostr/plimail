@@ -15,10 +15,7 @@ export function BotAvatar({
   online?: boolean;
 }) {
   return (
-    <span
-      className={cx(s.avatar, small && s.avatarSmall, fill && s.avatarFill)}
-      aria-hidden={!online}
-    >
+    <span className={cx(s.avatar, small && s.avatarSmall, fill && s.avatarFill)} aria-hidden={!online}>
       <IconBot size={small ? 14 : fill ? 32 : 18} />
       {online && <Presence status="online" />}
     </span>

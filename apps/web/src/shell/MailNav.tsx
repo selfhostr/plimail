@@ -911,7 +911,10 @@ function FolderDropZone(props: {
       )}
       style={
         props.depth
-          ? ({ paddingLeft: indentOf(props.depth), '--row-lead': `${indentOf(props.depth)}px` } as CSSProperties)
+          ? ({
+              paddingLeft: indentOf(props.depth),
+              '--row-lead': `${indentOf(props.depth)}px`,
+            } as CSSProperties)
           : undefined
       }
       data-indent={props.depth || undefined}

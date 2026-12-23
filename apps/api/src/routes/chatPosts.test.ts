@@ -485,14 +485,15 @@ describe('chat posts', () => {
         ).attachment;
       const one = await upload('un.gif');
       const two = await upload('deux.gif');
-      const post = (await jsonOf(await w.post(a.m1, a.team, { title: 'P', text: 'x', attachmentIds: [one.id] })))
-        .message;
-      await w.post(a.m2, a.team, { parentId: post.id, text: 'r', attachmentIds: [two.id] });
+      const post = (
+        await jsonOf(await w.post(a.m1, a.team, { title: 'P', text: 'x', attachmentIds: [one.id] }))
+      ).message;
+      await w.post(a.m1, a.team, { parentId: post.id, text: 'r', attachmentIds: [two.id] });
       await w.post(a.m1, a.team, { title: 'Sans', text: 'y' });
       const list = await posts(w, a.m2, a.team);
       expect(list.map((p: Row) => [p.title, p.fileCount])).toEqual([
-        ['P', 2],
         ['Sans', 0],
+        ['P', 2],
       ]);
     });
 
@@ -680,7 +681,9 @@ describe('editing a post', () => {
     // A webhook's post has no author: a member of the channel edits it.
     const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
     const hookPost = list.posts.find((x: Row) => x.webhookId != null) as Row;
-    expect((await edit(w, a.m1, a.team, hookPost.id as string, { title: 'Mine now', text: 'x' })).status).toBe(200);
+    expect(
+      (await edit(w, a.m1, a.team, hookPost.id as string, { title: 'Mine now', text: 'x' })).status,
+    ).toBe(200);
     await w.ok(a.m1, 'DELETE', `/api/chat/conversations/${a.team}/messages/${p.id}`);
     const gone = await edit(w, a.m1, a.team, p.id, { title: 'T', text: 'back' });
     expect([gone.status, (await jsonOf(gone)).code]).toEqual([409, 'chat_message_deleted']);
@@ -700,7 +703,8 @@ describe('editing a post', () => {
       await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, guest, boss] });
       const out = await w.org('OUT');
       const post = (await jsonOf(await w.post(a.m1, a.team, { title: 'Plan', text: 'corps' }))).message;
-      const reply = (await jsonOf(await w.post(a.m1, a.team, { parentId: post.id, text: 'réponse' }))).message;
+      const reply = (await jsonOf(await w.post(a.m1, a.team, { parentId: post.id, text: 'réponse' })))
+        .message;
       const guestPost = (await jsonOf(await w.post(guest, a.team, { title: 'Invité', text: 'g' }))).message;
       return { w, a, guest, boss, out, post, reply, guestPost };
     };
@@ -765,7 +769,8 @@ describe('editing a post', () => {
       const text = `salut @${row?.username as string}`;
       const byBoss = (await jsonOf(await edit(s.w, s.boss, s.a.team, s.reply.id, { text }))).message;
       expect(byBoss.mentions).toEqual([]);
-      const byAuthor = (await jsonOf(await edit(s.w, s.a.m1, s.a.team, s.reply.id, { text: `${text} !` }))).message;
+      const byAuthor = (await jsonOf(await edit(s.w, s.a.m1, s.a.team, s.reply.id, { text: `${text} !` })))
+        .message;
       expect(byAuthor.mentions).toEqual([s.a.m2]);
     });
 
@@ -779,13 +784,18 @@ describe('editing a post', () => {
       expect([late.status, (await jsonOf(late)).code]).toEqual([409, 'chat_edit_conflict']);
       const now = await read(s, s.a.m1, s.post.id);
       expect(now.text).toBe('m2');
-      const fine = await edit(s.w, s.a.m1, s.a.team, s.post.id, { text: 'm1', expectedEditedAt: now.editedAt });
+      const fine = await edit(s.w, s.a.m1, s.a.team, s.post.id, {
+        text: 'm1',
+        expectedEditedAt: now.editedAt,
+      });
       expect(fine.status).toBe(200);
     });
 
     it('edits the title and the text of a webhook post; its card stays', async () => {
       const s = await setup();
-      const { url } = await s.w.ok(s.a.m1, 'POST', `/api/chat/conversations/${s.a.team}/webhooks`, { name: 'CI' });
+      const { url } = await s.w.ok(s.a.m1, 'POST', `/api/chat/conversations/${s.a.team}/webhooks`, {
+        name: 'CI',
+      });
       const hook = await s.w.app.request(url as string, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -800,14 +810,18 @@ describe('editing a post', () => {
       const list = await s.w.ok(s.a.m2, 'GET', `/api/chat/conversations/${s.a.team}/posts`);
       const hp = list.posts.find((x: Row) => x.webhookId != null) as Row;
       const before = await read(s, s.a.m2, hp.id as string);
-      const res = await edit(s.w, s.a.m2, s.a.team, hp.id as string, { title: 'CI : unitaires', text: 'Corrigé' });
+      const res = await edit(s.w, s.a.m2, s.a.team, hp.id as string, {
+        title: 'CI : unitaires',
+        text: 'Corrigé',
+      });
       expect(res.status).toBe(200);
       const m = (await jsonOf(res)).message;
       expect(m).toMatchObject({ title: 'CI : unitaires', text: 'Corrigé', webhook: true, authorId: null });
       expect(m.card).toEqual(before.card);
       expect(m.editedBy.id).toBe(s.a.m2);
       // Its replies are for administrators: a member is refused.
-      const reply = (await jsonOf(await s.w.post(s.a.m1, s.a.team, { parentId: hp.id, text: 'ack' }))).message;
+      const reply = (await jsonOf(await s.w.post(s.a.m1, s.a.team, { parentId: hp.id, text: 'ack' })))
+        .message;
       expect(await status(s, s.a.m2, reply.id)).toBe(403);
     });
   });

@@ -420,11 +420,13 @@
 
 /* A decorated avatar: room around the avatar for the whole frame, so that the name below stays clear of it. */
 .tileAvatar:has([data-decoration]) {
-  margin: var(--space-8) 0 var(--space-12);
+  --p: 0.85;
+  margin: 44px 0 52px;
 }
 
 .tileCompact .tileAvatar:has([data-decoration]) {
-  margin: 0 var(--space-6) 0 var(--space-4);
+  --p: 0.8;
+  margin: 0 var(--space-10) 0 var(--space-8);
 }
 
 /* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). It is drawn
@@ -433,9 +435,9 @@
   position: relative;
 }
 
-/* The ring goes around the photo, which a decoration shrinks to 0.408 of (1 + 2r) times the box. */
+/* The ring goes around the photo, which a decoration shrinks to `--p` of the box. */
 .tileSpeaking .tileAvatar:has([data-decoration])::after {
-  inset: 24.7%;
+  inset: calc(50% * (1 - var(--p)));
 }
 
 .tileSpeaking .tileAvatar::after {
@@ -527,6 +529,10 @@
   object-fit: cover;
 }
 
+.cameraContain {
+  object-fit: contain;
+}
+
 .cameraMirrored {
   transform: scaleX(-1);
 }
@@ -556,6 +562,49 @@
   height: 48px;
   overflow: hidden;
   border-radius: var(--radius-item);
+}
+
+/* Something to enlarge: the whole tile (a camera), or the left part of a small one. */
+.tileZoom {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.tileZoom:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* On a filmed tile the person's menu keeps the name bar. */
+.tileFilmed:not(.tileCompact) .tileButton {
+  top: auto;
+  z-index: 1;
+  height: 40px;
+}
+
+.tileCompact .tileZoom {
+  right: auto;
+  z-index: 1;
+  width: 100px;
+}
+
+.stageZoomed {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+
+.stageZoomed:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -4px;
 }
 
 /* Shared screens */

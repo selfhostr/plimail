@@ -45,17 +45,19 @@ member of the organisation », it is not them, except as said here.
   chat_not_found`, as for an unknown team). Anyone else who manages the team or the room may leave them
   in or take them out, and gets `403 chat_admin_required` for putting one in. They are never in a room of
   `access: org`.
-- **Whom they know.** Themselves, and the people they share a conversation or a voice room with, now. Anyone else, and
-  every team, room, bot, message, file or photo that is not theirs, answers what an unknown id answers. This holds for
+- **Whom they know.** Themselves and every member of the organisation, admins included: they see their name, photo, profile and
+  presence, are told when those change, and may write to each of them. Another external person only while they share a conversation or a
+  voice room: two customers do not find out about each other. Such a person, and
+  every team, room, bot, message or file that is not theirs, answers what an unknown id answers. This holds for
   `chat.members`, `chat.profiles`, `chat.photo`, `chat.presence`, `chat.openDirect` and the events. `createdBy` of a
-  team or a room, a webhook's `createdBy` and the names of a reaction are left out when they are of someone they do
-  not know (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
+  team or a room and the names of a reaction are left out when they are of someone who is not in it with
+  them (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
 - **What they do not do.** They create no team, room or bot (`404 chat_not_found`; `chat.me` says `features.createChannels:
   false`) and manage none (`403`, as an ordinary member of it).
 - **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
   they are in no room, and no answer or event sent to an external person says that someone is external.
-- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they do not
-  know answers, and lists, as an address nobody here has.
+- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they
+  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has.
 - **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
 - **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
   ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin
@@ -99,7 +101,7 @@ member of the organisation », it is not them, except as said here.
   (what they show, as [chat.presence](chat-presence.md#chatpresence) gives it; `online` is `status !==
   "offline"`): the lists and the direct message's `peer` need no other call. Both are optional in the contract
   for older servers; this server always sets them. Since v2.6 `external: true` for an [external
-  person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
+person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null,
   notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean }`; the last three are the
@@ -216,7 +218,9 @@ history, already read.
 
 `POST /api/chat/directs`. Body `{ "userId": uuid }`, a member of the organisation other than the caller (the
 caller's own id is `400 { "error": "Cannot open a conversation with yourself" }`). Returns the direct message of
-the pair, creating it the first time (both become members; both get a `conversations` event).
+the pair, creating it the first time (both become members; both get a `conversations` event). While it has no
+message, only the person who opened it last has it in [chat.conversations](#chatconversations): the other finds it with
+the first message, never empty.
 
 200 `{ "conversation": ChatConversation }`.
 
@@ -339,15 +343,16 @@ is where `post.text` goes on when the heading is its first line (the client leav
 message, a reply included; left out, the title stays, and changing only the title sets `editedAt` too.
 
 Who may (one rule, `mayEditChatMessage` of the contract, which the web app also uses to show its pencil):
+
 - the author of a message, anywhere (an external person included);
 - in a posts channel, every member of the organisation who is in the channel, for any post, a webhook's or a bot's
   included; an external person only for their own;
 - the replies of a post: their author, and the administrators of the organisation who are in the channel;
 - an ordinary channel or a direct message: the author only, an administrator too.
-Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
-never changed: its title (a real title overrides the card's in the list) and its text are. A webhook's message with
-a card may have an empty text. A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed
-only when the message carries files or a card, else `400 { "code": "chat_message_empty" }`.
+  Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
+  never changed: its title (a real title overrides the card's in the list) and its text are. A webhook's message with
+  a card may have an empty text. A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed
+  only when the message carries files or a card, else `400 { "code": "chat_message_empty" }`.
 
 `expectedEditedAt` is the `editedAt` the editor opened (`null`: never edited). When the message was changed since, the
 answer is `409 { "code": "chat_edit_conflict" }` and nothing is written; left out (older apps) there is no check.
@@ -365,6 +370,7 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
 
 `DELETE /api/chat/conversations/:id/messages/:messageId`. Who may, decided in the transaction from the message's row
 (the caller must be a member of the conversation, else `404`):
+
 - A person's message: its author. In a posts channel (never the bot channel) also a manager, the team's creator or an
   organisation admin (as for [chat.deleteTeam](#chatdeleteteam)), who may delete any post or reply, and who deletes a
   post's replies with it in the same transaction, with one `delete` event per message really deleted. An author who
@@ -376,10 +382,10 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
   post with it; the creator, if no manager, takes that one message only. Everyone else: `403
   chat_message_webhook`. A webhook's message is still never editable.
 - Anyone else: `403 chat_not_author`.
-The bot channel and direct messages keep the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
-([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
-404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
-(the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
+  The bot channel and direct messages keep the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
+  ([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
+  404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
+  (the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
 
 What stays coherent: a deleted message is not counted in `unread` nor `unreadTotal`, never makes a conversation
 `mentioned`, is never found by [chat.search](#chatsearch) (its text is gone), and `lastMessage` of a conversation is
@@ -702,6 +708,7 @@ credential). A session cookie plays no part; an `Authorization: Bearer` value is
 id=$(curl -s -d '{"title":"Weekly report","text":"Part one","status":"ok"}' -H 'content-type: application/json' "$URL" | jq -r .id)
 curl -s -d "{\"text\":\"Part two\",\"replyTo\":\"$id\"}" -H 'content-type: application/json' "$URL"
 ```
+
 - A bad body is `400 { "error": "Invalid body: ..." }`; malformed JSON `400 { "error": "Invalid JSON body" }`.
 - The body is capped at 64 KB (not the 1 MB of other routes): `413 { "error": "Request too large" }`.
 - An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked

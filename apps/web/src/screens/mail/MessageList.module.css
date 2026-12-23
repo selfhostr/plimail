@@ -42,7 +42,7 @@
 
 .day {
   margin: 0;
-  padding: var(--space-4) var(--space-8) var(--space-2);
+  padding: var(--space-4) var(--space-8) var(--space-4);
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
 }
@@ -52,8 +52,9 @@
   /* Shift click picks a range of rows: it must not also select the text between them. */
   user-select: none;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: var(--space-6);
+  /* The photo's column is 44 px wide for everybody, so that a decoration has room around a 32 px photo. */
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: var(--space-4);
   padding: var(--density-row) var(--space-8);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
@@ -324,6 +325,7 @@
 /* The sender's square doubles as the row's checkbox: a click picks the row for a bulk action. */
 .pick {
   position: relative;
+  justify-self: center;
   z-index: 1;
   display: flex;
   width: 32px;

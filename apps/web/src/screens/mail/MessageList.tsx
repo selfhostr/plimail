@@ -82,7 +82,7 @@ export type ListProps = {
 /** Heights before measuring; rows are then measured as laid out, fractions included. A conversation has a third line. */
 const estimate = (item: Item | undefined) =>
   item?.kind === 'day'
-    ? 29
+    ? 33
     : item?.kind === 'group'
       ? 36
       : item?.kind === 'more'

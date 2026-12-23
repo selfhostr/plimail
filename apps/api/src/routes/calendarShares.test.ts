@@ -655,7 +655,7 @@ describe('shares made by an external person of an organisation', () => {
   }
   const plain = ({ id: _, email: __, ...rest }: Record<string, unknown>) => rest;
 
-  it('answers for someone they do not know as for an unknown address', async () => {
+  it('answers for a member they share no conversation with as for an unknown address', async () => {
     const w = await external();
     await w.become('external');
     expect(await w.targets('bob@example.org')).toEqual(await w.targets('nobody@example.org'));

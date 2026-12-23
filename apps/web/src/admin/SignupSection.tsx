@@ -51,7 +51,7 @@ function Mode({ onForbidden }: { onForbidden: () => void }) {
     .map((m) => ({ value: m, label: g.modes[m] }));
   return (
     <>
-      <Row label={g.mode} info={g.modeHint}>
+      <Row label={g.mode}>
         <Segmented<RegistrationMode>
           legend={g.mode}
           value={shown}
@@ -118,7 +118,6 @@ function Invites() {
     <>
       <Group
         title={g.pending}
-        info={g.invitesHint}
         action={<TextButton onPress={() => setInviting(true)}>{g.newInvite}</TextButton>}
         wide
       >
@@ -178,7 +177,7 @@ function Invites() {
 export function SignupSection({ onForbidden }: { onForbidden: () => void }) {
   return (
     <Grid>
-      <Group title={ad.signup.modeTitle} wide>
+      <Group title={ad.signup.mode} bare wide>
         <Mode onForbidden={onForbidden} />
       </Group>
       <Invites />

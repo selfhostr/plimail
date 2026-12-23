@@ -5,10 +5,10 @@ import { api } from '../../app/api.ts';
 import { createError, isUnavailable } from '../../qr/errors.ts';
 import { type Created, PairDialog } from '../../qr/PairDialog.tsx';
 import { qr } from '../../qr/strings.ts';
-import { Field, FormDialog, Group, PrimaryButton, Row } from '../kit/Kit.tsx';
+import { Field, FormDialog, TextButton } from '../kit/Kit.tsx';
 
-/** Réglages > Sécurité > Appareils: connect a phone by showing a QR code (flow A of QR sign-in). */
-export function PhonesGroup() {
+/** Réglages > Sécurité > Appareils connectés: connect a phone by showing a QR code (flow A of QR sign-in). */
+export function ConnectPhone() {
   const [created, setCreated] = useState<Created | null>(null);
   const [soon, setSoon] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -36,12 +36,10 @@ export function PhonesGroup() {
     create.reset();
   };
   return (
-    <Group title={qr.pair.group} wide>
-      <Row label={qr.pair.row} info={qr.pair.info}>
-        <PrimaryButton isDisabled={soon} onPress={() => setAsking(true)}>
-          {soon ? qr.soon : qr.pair.button}
-        </PrimaryButton>
-      </Row>
+    <>
+      <TextButton isDisabled={soon} onPress={() => setAsking(true)}>
+        {soon ? qr.soon : qr.pair.button}
+      </TextButton>
       {asking && (
         <FormDialog
           open
@@ -65,6 +63,6 @@ export function PhonesGroup() {
         </FormDialog>
       )}
       {created && <PairDialog initial={created} onClose={() => setCreated(null)} />}
-    </Group>
+    </>
   );
 }

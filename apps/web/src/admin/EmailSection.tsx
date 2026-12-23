@@ -101,11 +101,7 @@ function SmtpForm({ config }: { config: Config | null }) {
         <Setting label={e.user} error={userError}>
           {(aria) => <TextInput {...aria} required value={user} onChange={setUser} autoComplete="off" />}
         </Setting>
-        <Setting
-          label={e.pass}
-          hint={hasPassword ? e.passStored : undefined}
-          info={hasPassword ? e.passKept : undefined}
-        >
+        <Setting label={e.pass} hint={hasPassword ? e.passStored : undefined}>
           {(aria) => (
             <TextInput
               {...aria}
@@ -183,7 +179,7 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
   }, [mail.error, onForbidden]);
   return (
     <Grid>
-      <Group title={e.title} info={e.info} wide>
+      <Group title={e.title} bare wide>
         {mail.isPending ? (
           <Loading />
         ) : mail.isError ? (

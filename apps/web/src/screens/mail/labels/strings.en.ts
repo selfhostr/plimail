@@ -27,9 +27,7 @@ export const lb: Shape<typeof fr> = {
         : `The server doesn't accept labels in the folder of ${n} emails: nothing was set there.`,
   },
   settings: {
-    intro:
-      'A label goes on any email, from any account. It is kept on the IMAP server, where your other apps find it too.',
-    group: 'Your labels',
+    group: 'Labels',
     new: 'New label',
     empty: 'No labels yet.',
     list: 'List of labels',
@@ -47,6 +45,5 @@ export const lb: Shape<typeof fr> = {
     deleteBody:
       'It disappears from all your emails in Plimail. On the server, the invisible mark stays on emails already labelled: it no longer shows anywhere.',
     deleteConfirm: 'Delete',
-    note: "Labels are stored as IMAP keywords. In a folder whose server doesn't accept them (it doesn't announce them in PERMANENTFLAGS), the label is refused and Plimail says so.",
   },
 };

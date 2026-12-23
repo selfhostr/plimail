@@ -37,7 +37,7 @@ export const xt: Shape<typeof fr> = {
   muted: 'Stummgeschaltete Unterhaltung',
   blockTitle: (who: string) => `${who} blockieren?`,
   blockBody:
-    'Künftige Nachrichten werden vom Server verworfen. Die Blockierung kann in Einstellungen › Regeln und Filter aufgehoben werden.',
+    'Künftige Nachrichten werden vom Server verworfen. Die Blockierung kann in Einstellungen › Mail aufgehoben werden.',
   blockConfirm: 'Blockieren',
   ruleTitle: 'Regel aus dieser Nachricht erstellen',
   ruleBody:

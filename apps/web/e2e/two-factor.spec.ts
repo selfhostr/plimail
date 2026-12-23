@@ -22,18 +22,13 @@ async function violations(page: Page) {
 for (const theme of ['light', 'dark'] as const) {
   test(`two-factor in Réglages > Sécurité (${theme})`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    const shot = async (name: string, tip = false) => {
+    const shot = async (name: string) => {
       await page.screenshot({ path: join(outDir, `${name}-${theme === 'light' ? 'clair' : 'sombre'}.png`) });
-      // The open (i) is a floating note outside every landmark (axe "region"): the page is checked closed.
-      if (tip) {
-        await page.mouse.move(0, 0);
-        await expect(page.getByRole('note')).toHaveCount(0);
-      }
       expect(await violations(page)).toEqual([]);
     };
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
     await page.goto('/settings/security');
-    const group = page.getByRole('region', { name: 'Double authentification' });
+    const group = page.getByRole('region', { name: 'Connexion' });
     await expect(group).toBeVisible();
     await page.waitForLoadState('networkidle');
     // The mock preferences say dark: set the theme under test once they have been applied.
@@ -51,10 +46,6 @@ for (const theme of ['light', 'dark'] as const) {
       await off.getByRole('button', { name: 'Désactiver' }).click();
       await expect(group.getByText('Désactivée')).toBeVisible();
     }
-    await group.getByRole('button', { name: 'Plus d’informations' }).first().hover();
-    await expect(page.getByRole('note')).toBeVisible();
-    await shot('2-info', true);
-
     await group.getByRole('button', { name: 'Activer', exact: true }).click();
     const setup = page.getByRole('dialog', { name: 'Activer la double authentification' });
     await expect(setup.getByRole('img', { name: /Code QR/ })).toBeVisible();

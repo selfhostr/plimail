@@ -229,26 +229,16 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     unknown: "L'assistant n'a pas pu répondre.",
   },
   settings: {
-    hint: "Résumer, traduire, rédiger. Rien ne part tant qu'il est désactivé.",
     enable: "Activer l'assistant IA",
-    enableHint:
-      'Quand il est actif, ce qu’il lit pour vous répondre (mails, brouillon, agenda, contacts, fichiers, votre nom et vos dossiers) est envoyé au fournisseur choisi. Jamais automatiquement.',
+    enableHint: 'Ce qu’il lit pour vous répondre est envoyé au fournisseur choisi.',
     provider: 'Fournisseur',
     providerLocal: 'sur ce serveur',
     model: 'Modèle',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Modèle par défaut : ${defaultModel}. Remplacez-le pour en utiliser un autre.`
-        : "Obligatoire : ce fournisseur n'a pas de modèle par défaut.",
     baseUrl: 'Adresse du serveur',
-    baseUrlHint:
-      "En https, sur une adresse publique. Pour un service privé (un Ollama voisin), l'administrateur le déclare dans la configuration.",
-    providerKeyWarning:
-      "Changer de fournisseur ou d'adresse efface la clé enregistrée : il faudra en saisir une nouvelle.",
-    modelRequired: 'Nom du modèle',
+    providerKeyWarning: 'En changer efface la clé enregistrée.',
+    modelRequired: 'Obligatoire',
     keyCleared: 'La clé enregistrée a été effacée. Saisissez celle de ce fournisseur.',
     key: 'Clé API',
-    keyHint: "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée.",
     keyStored: 'Une clé est enregistrée.',
     keyNone: 'Aucune clé enregistrée.',
     keyPlaceholder: 'Collez la clé ici',
@@ -259,17 +249,10 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     saved: 'Enregistré.',
     saveError: "L'enregistrement a échoué.",
     loadError: 'Impossible de charger les réglages de l’assistant.',
-    sections: { assistant: 'Assistant', provider: 'Fournisseur', translation: 'Traduction' },
-    adminOff: "Désactivé par l'administrateur",
-    adminOffHint:
-      "L'assistant IA n'est pas proposé à ce compte. Rien n'est envoyé à un fournisseur ; l'administrateur du serveur peut le réactiver.",
+    adminOff: 'L’assistant IA est désactivé par l’administrateur.',
     chooseProvider: 'Choisir…',
-    instanceOption: (label: string) => `Compte de l'instance, ${label}`,
-    instanceModel: "Choisi par l'administrateur pour tous les comptes de l'instance.",
-    instanceOnly:
-      "L'administrateur fait utiliser le compte de l'instance : vous ne pouvez pas brancher le vôtre.",
-    instanceHint:
-      "Le compte de l'instance est celui que l'administrateur a configuré pour tout le monde. Choisissez un fournisseur pour utiliser votre propre compte, avec votre clé et votre modèle.",
+    instanceOption: (label: string) => `Celui du serveur, ${label}`,
+    instanceModel: 'Choisi par l’administrateur',
   },
 } as const);
 

@@ -206,7 +206,6 @@ export function TokensGroup() {
   return (
     <Group
       title={t.title}
-      hint={t.hint}
       action={canCreate ? <TextButton onPress={() => setCreating(true)}>{t.create}</TextButton> : undefined}
     >
       {list.isPending ? (

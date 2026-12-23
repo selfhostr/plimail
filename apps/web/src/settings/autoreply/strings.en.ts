@@ -2,41 +2,31 @@ import type { Shape } from '../../i18n/core.ts';
 import { type at as frAt, type reasons as frReasons, reasonText } from './strings.ts';
 export const at: Shape<typeof frAt> = {
   account: 'Account',
-  accountPick: 'Autoreply account',
-  noAccount: 'No active IMAP account. Add a mail account in Accounts to set up its autoreply.',
+  accountPick: 'Account of the automatic reply',
+  noAccount: 'No compatible mail account.',
 
   reply: 'Automatic reply',
-  replyHint:
-    'Sent once per sender during the period, never to mailing lists, "no-reply" addresses, automated messages or junk mail.',
-  on: 'Autoreply on',
-  onHint: 'When off, it keeps its text for next time.',
+  on: 'On',
   start: 'From',
   end: 'To',
   timeZone: 'Time zone',
   subjectMode: 'Reply subject',
   subjectCustom: 'Custom subject',
-  subjectReply: 'Re: received subject',
+  subjectReply: 'Use the received subject',
   subject: 'Subject',
   subjectPlaceholder: 'Away until January 4',
   body: 'Message',
   bodyPlaceholder: 'Hello, I am away until January 4 and will reply when I am back.',
   html: 'HTML version (optional)',
-  htmlHint: 'Sent in addition to the text. With an HTML version, Plimail replies, not the server.',
-  days: 'Days between two replies to the same sender',
+  days: 'Days before replying to the same person again',
 
   engine: 'Who replies',
-  engineHint:
-    'The mail server replies even when Plimail is stopped. Otherwise, Plimail replies itself to the mail it sees arriving.',
   modeAuto: 'Automatic (the server when possible)',
   modeSieve: 'The mail server (Sieve)',
   modePlimail: 'Plimail',
 
   save: 'Save',
-  saved: 'Autoreply saved.',
-  off: 'Off',
-  onSieve: 'Active on the mail server',
-  onPlimail: 'Active, sent by Plimail',
-  savedOff: 'Saved, turned off.',
+  saved: 'Automatic reply saved.',
   pending: (reason: string) =>
     `Turned off here, but the mail server could not be updated (${reasonText(reason)}): its automatic reply stays active until Plimail succeeds. Retrying every 15 minutes.`,
   retriedOnPassword:
@@ -45,12 +35,12 @@ export const at: Shape<typeof frAt> = {
   why: (reason: string) => `The server does not reply by itself: ${reasonText(reason)}`,
 
   needBody: 'Write the reply message.',
-  needSubject: 'Write the reply subject, or choose "Re: received subject".',
+  needSubject: 'Write the subject of the reply, or choose “Use the received subject”.',
   badDates: 'The end date is before the start date.',
   badDays: 'Enter a number of days from 1 to 30.',
 
   errors: {
-    generic: "Couldn't save the autoreply. Try again in a moment.",
+    generic: 'The automatic reply could not be saved. Try again in a moment.',
     rateLimited: 'Too many saves. Try again in a minute.',
     readOnly: 'Server filters cannot be changed on this instance.',
     conflict:

@@ -10,19 +10,17 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Benutzer',
-    search: 'Benutzer suchen',
+    search: (n: number | null) => (n ? `${n} Benutzer durchsuchen` : 'Benutzer suchen'),
     create: 'Benutzer erstellen',
     invite: 'Einladen',
-    count: (shown: number, total: number) =>
-      shown === total ? `${total} Benutzer` : `${shown} von ${total}`,
     more: 'Mehr anzeigen',
     none: 'Kein Benutzer entspricht dieser Suche.',
     you: 'Sie',
     admin: 'Administrator',
     disabled: 'Deaktiviert',
     active: 'Aktiv',
-    totp: '2FA',
-    noTotp: 'Keine 2FA',
+    totp: 'Zwei-Faktor-Authentifizierung',
+    noTotp: 'Ohne Zwei-Faktor-Authentifizierung',
     lastSeen: (when: string | null) => (when ? `Zuletzt gesehen ${when}` : 'Nie angemeldet'),
     created: (when: string) => `Erstellt ${when}`,
     actions: (name: string) => `Aktionen für ${name}`,
@@ -30,7 +28,7 @@ export const ad: Shape<typeof fr> = {
     removeAdmin: 'Administratorrolle entziehen',
     disable: 'Deaktivieren',
     enable: 'Aktivieren',
-    resetTotp: '2FA zurücksetzen',
+    resetTotp: 'Zwei-Faktor-Authentifizierung zurücksetzen',
     setPassword: 'Passwort festlegen',
     logout: 'Abmeldung erzwingen',
     remove: 'Löschen',
@@ -104,13 +102,9 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    modeTitle: 'Zugang',
-    mode: 'Kontoerstellung',
-    modeHint:
-      'Auf Einladung: nur ein von einem Administrator gesendeter Link erlaubt die Kontoerstellung. Geschlossen: keine Kontoerstellung, auch nicht auf Einladung.',
-    modes: { open: 'Offen', invite: 'Auf Einladung', closed: 'Geschlossen' },
+    mode: 'Wer ein Konto erstellen kann',
+    modes: { open: 'Alle', invite: 'Auf Einladung', closed: 'Niemand' },
     saved: 'Gespeichert.',
-    invitesHint: 'Ein Link für die einmalige Verwendung. Er läuft nach der gewählten Frist ab.',
     newInvite: 'Neue Einladung',
     pending: 'Ausstehende Einladungen',
     history: 'Verwendet oder abgelaufen',
@@ -156,14 +150,12 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Versandkonto',
-    info: 'Dieses Konto versendet nur die E-Mails der Instanz. Die Post der Benutzer geht über ihre eigenen Konten.',
     host: 'SMTP-Server',
     port: 'Port',
-    portHint: '465: implizites TLS. Jeder andere Port: STARTTLS, mit geprüftem Zertifikat.',
+    portHint: '465: TLS. Jeder andere Port: STARTTLS.',
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
-    passKept: 'Passwort gespeichert: leer lassen, um es beizubehalten.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
     fromEmailHint: 'Standardmässig der Benutzername.',
@@ -171,8 +163,7 @@ export const ad: Shape<typeof fr> = {
     saved: 'Einstellungen gespeichert.',
     testOk: 'Verbindung zum SMTP-Server hergestellt: Zugangsdaten akzeptiert. Keine E-Mail gesendet.',
     testFailed: (why: string) => `Der Test ist fehlgeschlagen: ${why}`,
-    notConfigured:
-      'Keine System-E-Mail konfiguriert: Einladungen und Zurücksetzungen werden nicht versendet.',
+    notConfigured: 'Einladungen und Passwort-Zurücksetzungen werden nicht gesendet.',
     remove: 'Konfiguration entfernen',
     removeConfirm: {
       title: 'Konfiguration der System-E-Mail entfernen?',
@@ -186,12 +177,9 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Identität bestätigen',
-    confirmInfo:
-      'Ein Backup enthält die Zugangsdaten aller Konten und eine Wiederherstellung ersetzt die gesamte Instanz: Bestätigen Sie, dass Sie es sind. Die Bestätigung gilt 5 Minuten, in dieser Sitzung.',
     confirmedUntil: (time: string) => `Identität bestätigt bis ${time}.`,
     password: 'Passwort',
     totp: 'Code der Zwei-Faktor-Authentifizierung',
-    totpHint: 'Der 6-stellige Code Ihrer App. Jeder Code kann nur einmal verwendet werden.',
     confirm: 'Bestätigen',
     totpSetup:
       'Die Instanz verlangt die Zwei-Faktor-Authentifizierung und Sie haben sie noch nicht aktiviert. Aktivieren Sie sie unter Einstellungen, Sicherheit, und kehren Sie dann hierher zurück.',
@@ -199,14 +187,11 @@ export const ad: Shape<typeof fr> = {
     needConfirm: 'Bestätigen Sie zuerst Ihre Identität.',
 
     exportTitle: 'Backup herunterladen',
-    exportInfo:
-      'Einstellungen, Benutzer, E-Mail-Konten, Regeln, Kalender und Kontakte. Die E-Mails sind nicht enthalten: Sie werden von den IMAP-Servern neu synchronisiert.',
+    exportInfo: 'E-Mails sind nicht enthalten.',
     secrets: 'Passwörter und Schlüssel einschliessen',
-    secretsHint:
-      'Ohne sie kann sich nach der Wiederherstellung niemand mehr bei den E-Mail-Konten anmelden: Jedes Passwort muss neu eingegeben werden.',
+    secretsHint: 'Ohne sie muss jedes E-Mail-Passwort nach der Wiederherstellung neu eingegeben werden.',
     passphrase: 'Passphrase',
-    passphraseHint:
-      'Mindestens 12 Zeichen. Sie signiert das Backup und verschlüsselt die Geheimnisse. Plimail speichert sie nicht: Geht sie verloren, lässt sich das Backup nicht mehr wiederherstellen.',
+    passphraseHint: 'Geht sie verloren, ist die Sicherung unbrauchbar.',
     passphraseMin: 'Mindestens 12 Zeichen',
     passphraseAgain: 'Passphrase bestätigen',
     tooShort: 'Mindestens 12 Zeichen.',
@@ -221,10 +206,8 @@ export const ad: Shape<typeof fr> = {
     withoutSecrets: 'Ohne Geheimnisse',
 
     restoreTitle: 'Backup wiederherstellen',
-    restoreInfo:
-      'Die Wiederherstellung ersetzt die Benutzer, Konten, Regeln, Kalender und Einstellungen dieser Instanz durch die des Backups. Vor Ihrer letzten Bestätigung wird nichts geschrieben.',
+    restoreInfo: 'Ersetzt alles auf diesem Server.',
     file: 'Backup-Datei',
-    fileHint: '.tar.gz, von einer Plimail-Instanz heruntergeladen.',
     restorePassphrase: 'Passphrase des Backups',
     analyse: 'Analysieren',
     analysing: 'Analyse…',
@@ -302,9 +285,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'KI-Assistent',
-    info: 'Das Konto, das alle Benutzer der Instanz für den Assistenten verwenden, mit seinem Modell: Ein Benutzer kann es nicht ändern. Jeder schaltet den Assistenten weiterhin selbst ein, und solange er aus ist, wird nichts gesendet.',
-    environmentNote:
-      'Diese Werte stammen aus den Umgebungsvariablen (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Ab der ersten hier gespeicherten Änderung gelten die Einstellungen dieser Seite.',
+    environmentNote: 'Aus der Serverkonfiguration gelesen, bis hier etwas geändert wird.',
     missingProvider: 'Kein Anbieter',
     missingAddress: 'Adresse fehlt',
     missingModel: 'Modell fehlt',
@@ -313,23 +294,13 @@ export const ad: Shape<typeof fr> = {
     none: 'Keiner',
     local: 'auf diesem Server',
     address: 'Adresse',
-    addressHint:
-      'Per https, unter einer öffentlichen Adresse. Ein privater Dienst (ein benachbartes Ollama) wird in der Serverumgebung angegeben (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Das Modell aller, die das Konto der Instanz verwenden. Standard: ${defaultModel}.`
-        : 'Das Modell aller, die das Konto der Instanz verwenden. Pflicht: Dieser Anbieter hat keinen Standard.',
-    keyHint:
-      'Verschlüsselt auf dem Server gespeichert. Er wird nie wieder angezeigt, weder hier noch den Benutzern. Ein Wechsel des Anbieters oder der Adresse löscht ihn.',
-    allowPersonal: 'Persönliche Konten',
-    allowPersonalHint:
-      'Jeder Benutzer kann dann in seinen Einstellungen sein eigenes Konto (Anbieter, Schlüssel, Modell) verbinden und statt des Kontos der Instanz verwenden. Ausgeschaltet verwenden alle das Konto der Instanz.',
+    allowPersonal: 'Allen erlauben, ihr eigenes Konto zu nutzen',
     loadError: 'Die Konfiguration des Assistenten konnte nicht gelesen werden.',
   },
 
   health: {
     servicesTitle: 'Dienste',
-    instanceTitle: 'Instanz',
+    instanceTitle: 'Server',
     accountsTitle: 'E-Mail-Konten',
     states: { ok: 'OK', degraded: 'Eingeschränkt', down: 'Ausgefallen', disabled: 'Deaktiviert' },
     services: {

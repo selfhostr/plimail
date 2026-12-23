@@ -13,6 +13,7 @@ export const k = defineStrings('settings.kit.strings.k', {
   remove: 'Supprimer',
   rename: 'Renommer',
   more: (what: string) => `Plus d'actions : ${what}`,
+  advanced: 'Avancé',
   foldShow: (count?: number | null) => (count == null ? 'Afficher' : `Afficher (${count})`),
   foldShowLabel: (what: string, count?: number | null) =>
     count == null ? `Afficher : ${what}` : `Afficher : ${what} (${count})`,
@@ -24,7 +25,6 @@ export const k = defineStrings('settings.kit.strings.k', {
   saveError: "Impossible d'enregistrer. Réessayez dans un instant.",
   unavailable: 'Pas encore disponible sur ce serveur.',
   /** The groups of the administration's pages in the navigation. */
-  adminGroups: { people: 'Personnes', services: 'Services', maintenance: 'Maintenance' },
   /** What « Services et clés » holds, so that the search of the settings finds it by those names. */
   servicesWords: 'Assistant IA, modèle, OpenRouter, transcription, GIF Giphy, clé API',
 });

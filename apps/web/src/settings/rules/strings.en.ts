@@ -3,9 +3,7 @@ import type { rse as rseFr, rt as rtFr } from './strings.ts';
 
 export const rt: Shape<typeof rtFr> = {
   // Plimail rules
-  rules: 'Plimail rules',
-  rulesHint:
-    "They apply to incoming mail, in the order of the list. Plimail applies them itself, without going through your mailbox's server.",
+  rules: 'Rules',
   rulesList: 'Rules',
   newRule: 'New rule',
   runNow: 'Apply now',
@@ -131,14 +129,13 @@ export const rt: Shape<typeof rtFr> = {
   badBlockAddress: 'Enter a full email address.',
 
   // Server filters
-  server: 'Server filters',
-  serverHint: "These filters run on your mailbox's server (Sieve), even when Plimail is closed.",
+  server: 'Mail server filters',
   account2: 'Account',
   accountPick: 'Account for the server filters',
-  noSieveAccount: "No compatible account: OAuth and POP3 accounts don't support server filters.",
+  noSieveAccount: 'None of your accounts supports these filters.',
   notSupported: 'Not supported',
   reasons: {
-    oauth: "This account signs in with OAuth: the server doesn't accept this mode for filters.",
+    oauth: 'This account signs in without a password: its server does not allow that for filters.',
     unreachable: "This account's filter server is not responding.",
     timeout: 'The filter server took too long to respond.',
     no_starttls: "The server doesn't offer an encrypted connection for filters.",

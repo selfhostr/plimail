@@ -1,5 +1,6 @@
-// Réglages > Notifications: the sound of a new message, its volume and a preview.
+// Réglages > Notifications: the sound of a new message, its volume and a preview, then the unread badges.
 import { useEffect, useRef, useState } from 'react';
+import { Badges } from '../../pwa/Badges.tsx';
 import { sn } from '../../sounds/copy.ts';
 import { playSound, SOUND_CHOICES, soundOf, volumeOf } from '../../sounds/sounds.ts';
 import { Select, Toggle } from '../Controls.tsx';
@@ -33,7 +34,7 @@ export function SoundGroup() {
   };
   return (
     <Group title={n.soundTitle}>
-      <Row label={n.soundsLabel} info={n.soundsHint}>
+      <Row label={n.soundsLabel}>
         <Toggle
           aria-label={n.soundsLabel}
           checked={on}
@@ -76,6 +77,7 @@ export function SoundGroup() {
           </TextButton>
         ))}
       </Row>
+      <Badges />
     </Group>
   );
 }

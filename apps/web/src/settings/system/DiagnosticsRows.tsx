@@ -5,12 +5,12 @@ import { api, useAccounts } from '../../app/api.ts';
 import { pageErrors } from '../../app/pageErrors.ts';
 import { WEB_VERSION } from '../../pages/version.ts';
 import { useSyncStatus } from '../../syncstatus/queries.ts';
-import { ErrorText, Group, Loading, PrimaryButton, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, PrimaryButton, Row, TextButton } from '../kit/Kit.tsx';
 import { accountRef, buildReport, newSalt, providerLabel, type ReportAccount } from './diagnostics.ts';
 import { y } from './strings.ts';
 
-/** Réglages > Système: the report to paste into a bug report, built when asked, copyable. */
-export function DiagnosticsGroup() {
+/** The report to paste into a bug report, built when asked, copyable. */
+export function DiagnosticsRows() {
   const accounts = useAccounts();
   const sync = useSyncStatus();
   const version = useQuery({
@@ -79,16 +79,12 @@ export function DiagnosticsGroup() {
   };
 
   return (
-    <Group title={y.diagTitle} info={y.diagInfo} wide>
-      {!ready ? (
-        <Loading />
-      ) : (
-        <div>
-          <TextButton onPress={() => void make()} isDisabled={busy}>
-            {report ? y.diagRefresh : y.diagMake}
-          </TextButton>
-        </div>
-      )}
+    <>
+      <Row label={y.diagTitle} hint={y.diagInfo}>
+        <TextButton onPress={() => void make()} isDisabled={busy || !ready}>
+          {report ? y.diagRefresh : y.diagMake}
+        </TextButton>
+      </Row>
       {report !== null && (
         <>
           <textarea
@@ -106,6 +102,6 @@ export function DiagnosticsGroup() {
           {copied === 'failed' && <ErrorText>{y.diagCopyFailed}</ErrorText>}
         </>
       )}
-    </Group>
+    </>
   );
 }

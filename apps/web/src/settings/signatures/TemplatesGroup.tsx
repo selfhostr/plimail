@@ -29,7 +29,6 @@ export function TemplatesGroup() {
   return (
     <Group
       title={sg.templates}
-      info={sg.templatesInfo}
       action={
         list.length < TEMPLATES_MAX ? (
           <TextButton onPress={() => setDialog({ kind: 'form', template: null })}>

@@ -44,7 +44,7 @@ async function viaSystem(page: Page) {
   await page
     .getByRole('navigation', { name: 'Sections des réglages' })
     // Exact: « E-mail système » of the Administration group matches too otherwise.
-    .getByRole('link', { name: 'Système', exact: true })
+    .getByRole('link', { name: 'Aide et à propos', exact: true })
     .click();
 }
 

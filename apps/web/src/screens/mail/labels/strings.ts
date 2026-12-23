@@ -27,9 +27,7 @@ export const lb = defineStrings('screens.mail.labels.strings.lb', {
         : `Le serveur n'accepte pas les étiquettes dans le dossier de ${n} mails : rien n'y a été posé.`,
   },
   settings: {
-    intro:
-      "Une étiquette se pose sur n'importe quel mail, de n'importe quel compte. Elle est gardée sur le serveur IMAP, où vos autres applications la retrouvent.",
-    group: 'Vos étiquettes',
+    group: 'Étiquettes',
     new: 'Nouvelle étiquette',
     empty: "Aucune étiquette pour l'instant.",
     list: 'Liste des étiquettes',
@@ -47,6 +45,5 @@ export const lb = defineStrings('screens.mail.labels.strings.lb', {
     deleteBody:
       "Elle disparaît de tous vos mails dans Plimail. Sur le serveur, la marque invisible reste sur les mails déjà étiquetés : elle ne s'affiche plus nulle part.",
     deleteConfirm: 'Supprimer',
-    note: "Les étiquettes sont stockées comme des mots-clés IMAP. Dans un dossier dont le serveur n'en accepte pas (il ne l'annonce pas dans PERMANENTFLAGS), l'étiquette est refusée et Plimail le dit.",
   },
 });

@@ -3,41 +3,30 @@ import { type at as frAt, type reasons as frReasons, reasonText } from './string
 export const at: Shape<typeof frAt> = {
   account: 'Account',
   accountPick: 'Account della risposta automatica',
-  noAccount:
-    'Nessun account IMAP attivo. Aggiungi un account di posta in Account per configurare la sua risposta automatica.',
+  noAccount: 'Nessun account di posta compatibile.',
 
   reply: 'Risposta automatica',
-  replyHint:
-    'Inviata una sola volta per mittente durante il periodo, mai a mailing list, indirizzi "no-reply", messaggi automatici o posta indesiderata.',
-  on: 'Risposta automatica attiva',
-  onHint: 'Se disattivata, il testo viene conservato per la prossima volta.',
+  on: 'Attiva',
   start: 'Dal',
   end: 'Al',
   timeZone: 'Fuso orario',
   subjectMode: 'Oggetto della risposta',
   subjectCustom: 'Oggetto personalizzato',
-  subjectReply: 'Re: oggetto ricevuto',
+  subjectReply: 'Usa l’oggetto ricevuto',
   subject: 'Oggetto',
   subjectPlaceholder: 'Assente fino al 4 gennaio',
   body: 'Messaggio',
   bodyPlaceholder: 'Buongiorno, sono assente fino al 4 gennaio e risponderò al mio ritorno.',
   html: 'Versione HTML (facoltativa)',
-  htmlHint: 'Inviata in aggiunta al testo. Con una versione HTML risponde Plimail, non il server.',
-  days: 'Giorni tra due risposte allo stesso mittente',
+  days: 'Giorni prima di rispondere di nuovo alla stessa persona',
 
   engine: 'Chi risponde',
-  engineHint:
-    'Il server di posta risponde anche quando Plimail è fermo. Altrimenti Plimail risponde da solo ai messaggi che vede arrivare.',
   modeAuto: 'Automatico (il server, quando possibile)',
   modeSieve: 'Il server di posta (Sieve)',
   modePlimail: 'Plimail',
 
   save: 'Salva',
   saved: 'Risposta automatica salvata.',
-  off: 'Disattivata',
-  onSieve: 'Attiva sul server di posta',
-  onPlimail: 'Attiva, inviata da Plimail',
-  savedOff: 'Salvata, disattivata.',
   pending: (reason: string) =>
     `Disattivata qui, ma non è stato possibile aggiornare il server di posta (${reasonText(reason)}): la sua risposta automatica resta attiva finché Plimail non riesce. Nuovo tentativo ogni 15 minuti.`,
   retriedOnPassword:
@@ -46,12 +35,12 @@ export const at: Shape<typeof frAt> = {
   why: (reason: string) => `Il server non risponde da solo: ${reasonText(reason)}`,
 
   needBody: 'Scrivi il messaggio di risposta.',
-  needSubject: 'Scrivi l’oggetto della risposta, oppure scegli "Re: oggetto ricevuto".',
+  needSubject: 'Scrivi l’oggetto della risposta o scegli «Usa l’oggetto ricevuto».',
   badDates: 'La data di fine è precedente alla data di inizio.',
   badDays: 'Inserisci un numero di giorni da 1 a 30.',
 
   errors: {
-    generic: 'Impossibile salvare la risposta automatica. Riprova tra un attimo.',
+    generic: 'Impossibile salvare la risposta automatica. Riprova tra poco.',
     rateLimited: 'Troppi salvataggi. Riprova tra un minuto.',
     readOnly: 'I filtri del server non possono essere modificati su questa istanza.',
     conflict:

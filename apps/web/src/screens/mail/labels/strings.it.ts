@@ -29,9 +29,7 @@ export const lb: Shape<typeof fr> = {
         : `Il server non accetta etichette nella cartella di ${n} email: lì non è stato applicato nulla.`,
   },
   settings: {
-    intro:
-      "Un'etichetta si applica a qualsiasi email, di qualsiasi account. Viene salvata sul server IMAP, dove la ritrovano anche le altre app.",
-    group: 'Le tue etichette',
+    group: 'Etichette',
     new: 'Nuova etichetta',
     empty: 'Ancora nessuna etichetta.',
     list: 'Elenco delle etichette',
@@ -49,6 +47,5 @@ export const lb: Shape<typeof fr> = {
     deleteBody:
       'Scompare da tutte le tue email in Plimail. Sul server, il segno invisibile resta sulle email già etichettate: non viene più mostrato da nessuna parte.',
     deleteConfirm: 'Elimina',
-    note: "Le etichette sono salvate come parole chiave IMAP. In una cartella il cui server non le accetta (non le annuncia in PERMANENTFLAGS), l'etichetta viene rifiutata e Plimail lo dice.",
   },
 };

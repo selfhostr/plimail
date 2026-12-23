@@ -9,7 +9,7 @@ export function HideContent() {
   const { prefs, update, error } = useNotifyPrefs();
   return (
     <>
-      <Row label={p.hideContentRow} info={p.hideContentHint}>
+      <Row label={p.hideContentRow}>
         <Toggle
           aria-label={p.hideContentRow}
           checked={prefs.hideContent}

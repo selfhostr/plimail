@@ -2,20 +2,17 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const y = defineStrings('settings.system.strings.y', {
   diagTitle: 'Rapport de diagnostic',
-  diagInfo:
-    'Versions, état du serveur et de la synchronisation de chaque compte, erreurs récentes. Les comptes y sont désignés par un code : aucun mot de passe, jeton, adresse, nom de compte, serveur ni message n’y figure.',
+  diagInfo: 'Aucun mot de passe, adresse ni message n’y figure.',
   diagMake: 'Générer le rapport',
   diagRefresh: 'Générer à nouveau',
   diagCopy: 'Copier le rapport',
   diagCopied: 'Rapport copié.',
   diagCopyFailed: 'Le navigateur a refusé la copie : sélectionnez le texte et copiez-le à la main.',
-  versions: 'Versions',
+  version: 'Version',
   web: 'Application web',
   server: 'Serveur',
-  revision: 'Révision',
   loading: 'Chargement…',
   unavailable: 'Indisponible',
-  links: 'Liens',
   source: 'Code source',
   docs: 'Documentation',
   issues: 'Signaler un problème',

@@ -3,6 +3,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, useMe } from '../../app/api.ts';
+import { t } from '../../strings.ts';
 import { Group, kit, PrimaryButton, Row } from '../kit/Kit.tsx';
 import { a } from './strings.ts';
 
@@ -27,8 +28,8 @@ export function ProfileGroup() {
   if (!me) return null;
   const unchanged = name.trim() === (me.displayName ?? '');
   return (
-    <Group title={a.profile.title}>
-      <Row label={a.profile.label} hint={a.profile.hint}>
+    <Group title={t.sections.accounts} bare>
+      <Row label={a.profile.label}>
         <input
           type="text"
           className={kit.input}

@@ -5,7 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Not available on this server yet.',
   networkError: 'The server isn’t responding. Try again in a moment.',
   exportTitle: 'Export',
-  dataTitle: 'Your data',
+  dataTitle: 'Export or import',
   download: 'Download',
   downloading: 'Preparing…',
   downloadFailed: (what: string) => `Couldn’t export ${what}.`,
@@ -27,8 +27,7 @@ export const d: Shape<typeof fr> = {
   none: 'Nothing to export',
   choose: 'Choose…',
   allTitle: 'Export everything',
-  allHint:
-    'Settings, accounts (without passwords), signatures, rules, contacts and calendars. Your mail stays with your provider: use the .mbox export per folder or your IMAP client. Tasks stay on your CalDAV server.',
+  allHint: 'Without your mail, which stays with your provider: export it folder by folder.',
   allStart: 'Prepare the archive',
   allStarting: 'Starting…',
   allQueued: 'Waiting to start',
@@ -39,8 +38,7 @@ export const d: Shape<typeof fr> = {
   allDownload: 'Download the archive',
   allNew: 'Start over',
   importTitle: 'Import',
-  importHint:
-    'An import never creates duplicates: a message that is already present (same Message-ID) is skipped.',
+  importHint: 'Mail that is already there is not added twice.',
   mailImport: 'Mail (.mbox)',
   pickFile: 'File',
   reading: 'Reading the file…',
@@ -63,19 +61,15 @@ export const d: Shape<typeof fr> = {
   retryFailed: 'Retry the failed ones',
   batchFailed: "The server didn't respond for this batch.",
   icsImport: 'Calendar (.ics)',
-  icsImportHint:
-    'Events are added to the chosen calendar. An event that is already present (same UID) is skipped.',
+  icsImportHint: 'An event that is already there is not added twice.',
   vcfImport: 'Contacts (.vcf)',
-  vcfImportHint:
-    'Contacts are added to the chosen address book. A contact that is already present (same UID) is skipped.',
+  vcfImportHint: 'A contact that is already there is not added twice.',
   davResult: (imported: number, skipped: number, failed: number) =>
     `${imported} imported, ${skipped} skipped${failed ? `, ${failed} failed` : ''}`,
   notIcs: "This file isn't an iCalendar (.ics) calendar.",
   notVcf: "This file isn't a vCard (.vcf).",
   tooBig: 'This file is over 25 MB. Split it or use an mbox import.',
   deleteTitle: 'Delete my Plimail account',
-  deleteHint:
-    'This erases your Plimail account and everything in it: settings, rules, signatures, mail cache, synced calendars and contacts. Your mailboxes at your provider are not touched.',
   deleteRow: 'Delete my account',
   deleteAction: 'Delete…',
   deleteDialogTitle: 'Delete your Plimail account?',
@@ -95,7 +89,6 @@ export const d: Shape<typeof fr> = {
   tooMany: 'Too many attempts. Try again in a few minutes.',
   deleteError: "The deletion couldn't be scheduled.",
   scheduled: (date: string) => `Deletion scheduled for ${date}`,
-  scheduledHint: 'Until then, you can cancel: your account stays intact.',
   cancelDeletion: 'Cancel the deletion',
   cancelError: 'The cancellation failed. Try again.',
 };

@@ -3,7 +3,6 @@ import { defineStrings } from '../i18n/core.ts';
 
 export const adx = defineStrings('admin.extra.adx', {
   notConnected: 'Non connecté',
-  bots: 'Un bot est un programme de votre organisation. Il lit et écrit dans le salon des bots, et peut venir jouer du son dans un salon vocal.',
 
   /** « Organisations »: the list, and an organisation's own page. */
   orgs: {
@@ -12,7 +11,6 @@ export const adx = defineStrings('admin.extra.adx', {
     orgName: 'Nom de l’organisation',
     noOrgs:
       'Aucune organisation. Créez-en une, puis ajoutez-y des utilisateurs : ils verront les Discussions.',
-    orgCount: (n: number) => `${n} organisation${n > 1 ? 's' : ''}`,
     memberCount: (n: number) => `${n} membre${n > 1 ? 's' : ''}`,
     rename: 'Renommer',
     delete: 'Supprimer l’organisation',
@@ -93,30 +91,23 @@ export const adx = defineStrings('admin.extra.adx', {
   },
   transcription: {
     title: 'Transcription des notes vocales',
-    info: 'Le texte affiché sous les notes vocales des Discussions. Sans service, elles s’envoient et s’écoutent, mais restent sans texte.',
     service: 'Service',
     shared: 'Même compte que l’assistant',
-    environment: 'Celui de l’environnement du serveur',
+    environment: 'Celui de la configuration du serveur',
     other: 'Un autre service',
-    serviceInfo:
-      'Le compte de l’assistant suffit s’il transcrit aussi, comme OpenRouter, Mistral ou OpenAI. Un autre service a sa propre adresse et sa propre clé ; revenir au compte de l’assistant les efface.',
     address: 'Adresse',
-    addressInfo: 'Une adresse https publique, au protocole OpenAI : https://api.openai.com/v1 par exemple.',
-    modelInfo:
-      'Les notes arrivent en m4a (iPhone, Safari) ou en webm (Chrome, Firefox). Sur OpenRouter, une note que le modèle ne lit pas est confiée à un autre modèle.',
-    keyInfo: 'Chiffrée sur le serveur, envoyée à cette adresse seulement, jamais réaffichée.',
     none: 'Le compte de l’assistant ne transcrit pas. Choisissez un autre service.',
     incomplete: 'Clé manquante',
     invalidUrl: 'L’adresse doit être une URL https sur un hôte public.',
   },
-  chat: { title: 'Discussions', linkPreviews: 'Aperçus des liens' },
+  chat: { title: 'Messagerie', linkPreviews: 'Aperçus des liens' },
   microsoft: {
     title: 'Microsoft 365',
     guide: 'Guide de Microsoft',
-    purpose: 'Pour ajouter des comptes professionnels. Outlook.com et Hotmail n’en ont pas besoin.',
+    purpose: 'Pour les comptes professionnels',
     needsHttps: 'L’adresse de Plimail doit être en https',
-    environment: 'Réglé dans l’environnement du serveur',
-    returnAddress: 'Adresse de retour',
+    environment: 'Lu dans la configuration du serveur',
+    returnAddress: 'Adresse à donner à Microsoft',
     copy: 'Copier',
     copied: 'Copié',
     clientId: 'ID de l’application',
@@ -125,14 +116,11 @@ export const adx = defineStrings('admin.extra.adx', {
     anyTenant: 'Toutes les organisations',
   },
   gif: {
-    title: 'GIF',
-    key: 'Clé Giphy',
-    info: 'Une clé gratuite de developers.giphy.com (type API). La recherche passe par ce serveur : Giphy ne voit pas vos utilisateurs.',
-    environment: 'Lue dans l’environnement du serveur (GIPHY_API_KEY)',
-    none: 'Sans clé, pas de recherche de GIF dans les Discussions',
+    key: 'Clé Giphy (recherche de GIF)',
+    environment: 'Lue dans la configuration du serveur',
+    none: 'Gratuite sur developers.giphy.com',
   },
   audit: {
-    count: (n: number) => `${n} événement${n > 1 ? 's' : ''}`,
     from: 'Du',
     to: 'au',
     download: 'Télécharger',

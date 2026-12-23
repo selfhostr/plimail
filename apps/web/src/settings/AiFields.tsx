@@ -7,10 +7,11 @@ import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import a from '../screens/ai/Ai.module.css';
-import { isAvailable, providerOf, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
+import { isAvailable, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
+import { t } from '../strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
-import { ErrorText, Grid, Group } from './kit/Kit.tsx';
+import { Empty, ErrorText, Group } from './kit/Kit.tsx';
 
 const st = ta.settings;
 
@@ -27,11 +28,9 @@ export function AiFields() {
   const data = query.data;
   if (!isAvailable(data)) {
     return (
-      <Grid>
-        <Group title={st.adminOff}>
-          <p className={a.ok}>{st.adminOffHint}</p>
-        </Group>
-      </Grid>
+      <Group title={t.sections.ai} bare>
+        <Empty>{st.adminOff}</Empty>
+      </Group>
     );
   }
 
@@ -40,7 +39,6 @@ export function AiFields() {
   const showProvider = !(data.instance && me.data?.user.isAdmin !== true);
   const personal = data.source === 'personal';
   const provider = personal ? (data.providers.find((p) => p.id === data.provider) ?? null) : null;
-  const sendsTo = providerOf(data);
   /** A change of provider or address that wipes the stored key says so once the server answers. */
   const moveAway = (patch: { provider?: string | null; baseUrl?: string | null }) =>
     update.mutate(patch, {
@@ -49,28 +47,16 @@ export function AiFields() {
     });
   return (
     <>
-      <Grid>
-        <Group title={st.sections.assistant}>
-          <Row label={st.enable} info={st.enableHint}>
-            {(aria) => (
-              <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
-            )}
-          </Row>
-        </Group>
+      <Group title={t.sections.ai} bare>
+        <Row label={st.enable} info={st.enableHint}>
+          {(aria) => (
+            <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
+          )}
+        </Row>
 
         {showProvider && (
-          <Group title={st.sections.provider}>
-            <Row
-              label={st.provider}
-              info={data.instance && data.providers.length > 0 ? st.instanceHint : undefined}
-              hint={[
-                sendsTo ? (sendsTo.local ? ta.sendsToLocal(sendsTo.label) : ta.sendsTo(sendsTo.label)) : '',
-                personal && data.hasKey ? st.providerKeyWarning : '',
-                data.providers.length === 0 ? st.instanceOnly : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
+          <>
+            <Row label={st.provider} hint={personal && data.hasKey ? st.providerKeyWarning : undefined}>
               {(aria) =>
                 data.providers.length === 0 && data.instance ? (
                   <span>{st.instanceOption(data.instance.label)}</span>
@@ -104,14 +90,13 @@ export function AiFields() {
                 {provider.needsBaseUrl ? (
                   <TextRow
                     label={st.baseUrl}
-                    info={st.baseUrlHint}
+                    placeholder="https://"
                     value={data.baseUrl ?? ''}
                     onSave={(v) => moveAway({ baseUrl: v || null })}
                   />
                 ) : null}
                 <TextRow
                   label={st.model}
-                  info={st.modelHint(provider.defaultModel)}
                   value={data.model ?? ''}
                   prefill={provider.defaultModel ?? ''}
                   placeholder={provider.defaultModel ? undefined : st.modelRequired}
@@ -128,25 +113,23 @@ export function AiFields() {
                 ) : null}
               </Fragment>
             ) : null}
-          </Group>
+          </>
         )}
 
-        <Group title={st.sections.translation}>
-          <Row label={st.translateTo}>
-            {(aria) => (
-              <Select<string>
-                {...aria}
-                value={data.translateTo}
-                onChange={(translateTo) => update.mutate({ translateTo })}
-                options={languages.map((l) => ({
-                  value: l.tag,
-                  label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
-                }))}
-              />
-            )}
-          </Row>
-        </Group>
-      </Grid>
+        <Row label={st.translateTo}>
+          {(aria) => (
+            <Select<string>
+              {...aria}
+              value={data.translateTo}
+              onChange={(translateTo) => update.mutate({ translateTo })}
+              options={languages.map((l) => ({
+                value: l.tag,
+                label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
+              }))}
+            />
+          )}
+        </Row>
+      </Group>
       {cleared && !data.hasKey ? (
         <p role="status" className={a.ok}>
           {st.keyCleared}
@@ -167,14 +150,12 @@ export function AiFields() {
 /** A text setting saved when the field is left, not on each key. */
 function TextRow({
   label,
-  info,
   value,
   prefill = '',
   placeholder,
   onSave,
 }: {
   label: string;
-  info: string;
   value: string;
   /** Shown when `value` is empty, and not saved while it is left as is. */
   prefill?: string;
@@ -184,7 +165,7 @@ function TextRow({
   const shown = value || prefill;
   const [draft, setDraft] = useState(shown);
   return (
-    <Row label={label} info={info}>
+    <Row label={label}>
       {(aria) => (
         <input
           {...aria}
@@ -206,7 +187,7 @@ function KeyRow({ hasKey, onSave }: { hasKey: boolean; onSave: (key: string | nu
   const [editing, setEditing] = useState(!hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone} info={st.keyHint}>
+    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone}>
       {(aria) =>
         editing || !hasKey ? (
           <form

@@ -3,21 +3,18 @@ import type { y as fr } from './strings.ts';
 
 export const y: Shape<typeof fr> = {
   diagTitle: 'Diagnosebericht',
-  diagInfo:
-    'Versionen, Zustand des Servers und der Synchronisierung jedes Kontos, aktuelle Fehler. Konten erscheinen als Code: Es sind weder Passwörter, Tokens, Adressen, Kontonamen, Server noch Nachrichten enthalten.',
+  diagInfo: 'Er enthält keine Passwörter, Adressen oder Nachrichten.',
   diagMake: 'Bericht erstellen',
   diagRefresh: 'Erneut erstellen',
   diagCopy: 'Bericht kopieren',
   diagCopied: 'Bericht kopiert.',
   diagCopyFailed:
     'Der Browser hat das Kopieren verweigert: Markieren Sie den Text und kopieren Sie ihn von Hand.',
-  versions: 'Versionen',
+  version: 'Version',
   web: 'Web-App',
   server: 'Server',
-  revision: 'Revision',
   loading: 'Wird geladen…',
   unavailable: 'Nicht verfügbar',
-  links: 'Links',
   source: 'Quellcode',
   docs: 'Dokumentation',
   issues: 'Problem melden',

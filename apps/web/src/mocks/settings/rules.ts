@@ -188,7 +188,7 @@ function ruleProblem(b: Record<string, unknown>): string | null {
   return null;
 }
 
-/** The mock server of Réglages > Règles et filtres. */
+/** The mock server of Réglages > Courrier > Règles. */
 export const rulesHandlers: RequestHandler[] = [
   mockRoute(route('rules.list'), () => [...rules].sort((a, b) => a.priority - b.priority)),
   mockRoute(route('rules.create'), async ({ request }) => {

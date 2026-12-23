@@ -1,5 +1,5 @@
 // "Créer une règle à partir de ce mail": what the mail gives the rule form, handed over in memory while the
-// app moves to Réglages › Règles et filtres, which takes it once on opening.
+// app moves to Réglages › Courrier, which takes it once on opening.
 export type RuleSeedCondition = {
   field: 'from' | 'subject' | 'header';
   operator: 'contains';

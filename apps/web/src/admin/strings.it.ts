@@ -10,19 +10,17 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Utenti',
-    search: 'Cerca un utente',
+    search: (n: number | null) => (n ? `Cerca tra ${n} utenti` : 'Cerca un utente'),
     create: 'Crea un utente',
     invite: 'Invita',
-    count: (shown: number, total: number) =>
-      shown === total ? `${total} utent${total === 1 ? 'e' : 'i'}` : `${shown} di ${total}`,
     more: 'Mostra altri',
     none: 'Nessun utente corrisponde alla ricerca.',
     you: 'tu',
     admin: 'Amministratore',
     disabled: 'Disattivato',
     active: 'Attivo',
-    totp: '2FA',
-    noTotp: 'Senza 2FA',
+    totp: 'Autenticazione a due fattori',
+    noTotp: 'Senza autenticazione a due fattori',
     lastSeen: (when: string | null) => (when ? `Visto ${when}` : 'Mai connesso'),
     created: (when: string) => `Creato ${when}`,
     actions: (name: string) => `Azioni per ${name}`,
@@ -30,7 +28,7 @@ export const ad: Shape<typeof fr> = {
     removeAdmin: 'Rimuovi il ruolo di amministratore',
     disable: 'Disattiva',
     enable: 'Attiva',
-    resetTotp: 'Reimposta la 2FA',
+    resetTotp: 'Reimposta l’autenticazione a due fattori',
     setPassword: 'Imposta una password',
     logout: 'Forza la disconnessione',
     remove: 'Elimina',
@@ -103,13 +101,9 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    modeTitle: 'Accesso',
-    mode: 'Creazione di account',
-    modeHint:
-      'Su invito, solo un link inviato da un amministratore permette di creare un account. Chiusa: nessuna creazione di account, nemmeno su invito.',
-    modes: { open: 'Aperta', invite: 'Su invito', closed: 'Chiusa' },
+    mode: 'Chi può creare un account',
+    modes: { open: 'Tutti', invite: 'Su invito', closed: 'Nessuno' },
     saved: 'Salvato.',
-    invitesHint: 'Un link monouso. Scade dopo il periodo scelto.',
     newInvite: 'Nuovo invito',
     pending: 'Inviti in attesa',
     history: 'Usati o scaduti',
@@ -154,14 +148,12 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Account di invio',
-    info: "Questo account invia solo le email dell'istanza. La posta degli utenti parte dai loro account.",
     host: 'Server SMTP',
     port: 'Porta',
-    portHint: '465: TLS implicito. Qualsiasi altra porta: STARTTLS, con certificato verificato.',
+    portHint: '465: TLS. Qualsiasi altra porta: STARTTLS.',
     user: 'Nome utente',
     pass: 'Password',
     passStored: 'Salvata',
-    passKept: 'Password salvata: lascia vuoto per mantenerla.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
     fromEmailHint: 'Per impostazione predefinita, il nome utente.',
@@ -169,7 +161,7 @@ export const ad: Shape<typeof fr> = {
     saved: 'Impostazioni salvate.',
     testOk: 'Connessione al server SMTP riuscita: credenziali accettate. Nessuna email inviata.',
     testFailed: (why: string) => `La verifica non è riuscita: ${why}`,
-    notConfigured: 'Nessuna email di sistema configurata: inviti e reimpostazioni non vengono inviati.',
+    notConfigured: 'Gli inviti e le reimpostazioni della password non partono.',
     remove: 'Rimuovi la configurazione',
     removeConfirm: {
       title: "Rimuovere la configurazione dell'email di sistema?",
@@ -183,12 +175,9 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Conferma la tua identità',
-    confirmInfo:
-      "Un backup contiene le credenziali di tutti gli account e un ripristino sostituisce l'intera istanza: conferma che sei proprio tu. La conferma vale 5 minuti, in questa sessione.",
     confirmedUntil: (time: string) => `Identità confermata fino alle ${time}.`,
     password: 'Password',
     totp: 'Codice di autenticazione a due fattori',
-    totpHint: 'Il codice a 6 cifre della tua app. Ogni codice può essere usato una sola volta.',
     confirm: 'Conferma',
     totpSetup:
       "L'istanza richiede l'autenticazione a due fattori e tu non l'hai ancora attivata. Attivala in Impostazioni, Sicurezza, poi torna qui.",
@@ -196,14 +185,11 @@ export const ad: Shape<typeof fr> = {
     needConfirm: 'Conferma prima la tua identità.',
 
     exportTitle: 'Scarica un backup',
-    exportInfo:
-      'Impostazioni, utenti, account di posta, regole, calendari e contatti. La posta non è inclusa: si risincronizza dai server IMAP.',
+    exportInfo: 'La posta non è inclusa.',
     secrets: 'Includi password e chiavi',
-    secretsHint:
-      'Senza di esse nessuno potrà riconnettersi agli account di posta dopo il ripristino: ogni password va reinserita.',
+    secretsHint: 'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino.',
     passphrase: 'Frase segreta',
-    passphraseHint:
-      'Almeno 12 caratteri. Firma il backup e cifra i segreti. Plimail non la conserva: se la perdi, il backup non si può più ripristinare.',
+    passphraseHint: 'Se la perdi, il backup è inutilizzabile.',
     passphraseMin: 'Almeno 12 caratteri',
     passphraseAgain: 'Conferma la frase segreta',
     tooShort: 'Almeno 12 caratteri.',
@@ -218,10 +204,8 @@ export const ad: Shape<typeof fr> = {
     withoutSecrets: 'Senza i segreti',
 
     restoreTitle: 'Ripristina un backup',
-    restoreInfo:
-      'Il ripristino sostituisce utenti, account, regole, calendari e impostazioni di questa istanza con quelli del backup. Non viene scritto nulla prima della tua ultima conferma.',
+    restoreInfo: 'Sostituisce tutto ciò che è su questo server.',
     file: 'File di backup',
-    fileHint: '.tar.gz scaricato da un’istanza Plimail.',
     restorePassphrase: 'Frase segreta del backup',
     analyse: 'Analizza',
     analysing: 'Analisi…',
@@ -298,9 +282,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'Assistente IA',
-    info: "L'account che tutti gli utenti dell'istanza usano per l'assistente, con il suo modello: un utente non può cambiarlo. Ognuno attiva comunque l'assistente per sé, e nulla viene inviato finché è disattivato.",
-    environmentNote:
-      "Questi valori vengono dalle variabili d'ambiente (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dalla prima modifica salvata qui, contano le impostazioni di questa pagina.",
+    environmentNote: 'Letto dalla configurazione del server, fino alla prima modifica fatta qui.',
     missingProvider: 'Nessun provider',
     missingAddress: 'Indirizzo mancante',
     missingModel: 'Modello mancante',
@@ -309,23 +291,13 @@ export const ad: Shape<typeof fr> = {
     none: 'Nessuno',
     local: 'su questo server',
     address: 'Indirizzo',
-    addressHint:
-      "In https, su un indirizzo pubblico. Un servizio privato (un Ollama vicino) si dichiara nell'ambiente del server (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Il modello di chi usa l'account dell'istanza. Predefinito: ${defaultModel}.`
-        : "Il modello di chi usa l'account dell'istanza. Obbligatorio: questo provider non ne ha uno predefinito.",
-    keyHint:
-      'Salvata sul server, cifrata. Non viene mai più mostrata, né qui né agli utenti. Cambiare provider o indirizzo la cancella.',
-    allowPersonal: 'Account personali',
-    allowPersonalHint:
-      "Ogni utente può allora collegare il proprio account (provider, chiave, modello) nelle sue impostazioni e usarlo al posto di quello dell'istanza. Disattivato, tutti usano l'account dell'istanza.",
+    allowPersonal: 'Consenti a ciascuno di usare il proprio account',
     loadError: "Impossibile leggere la configurazione dell'assistente.",
   },
 
   health: {
     servicesTitle: 'Servizi',
-    instanceTitle: 'Istanza',
+    instanceTitle: 'Server',
     accountsTitle: 'Account di posta',
     states: { ok: 'OK', degraded: 'Degradato', down: 'Non attivo', disabled: 'Disattivato' },
     services: {

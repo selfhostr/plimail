@@ -1,4 +1,4 @@
-// What each settings tab shows under its title: one page, or several stacked under their own titles. Each page
+// What each settings tab shows under its title: one page, or several whose groups follow each other. Each page
 // lives in its own folder.
 import type { ComponentType } from 'react';
 import { AiFields } from './AiFields.tsx';
@@ -20,7 +20,7 @@ import { AboutPart } from './system/AboutPart.tsx';
 
 export type Part = { id: PartId; Content: ComponentType };
 
-/** A tab with one page shows it directly; a tab with several gives each its title and its address. */
+/** A tab with one page shows it directly; a tab with several gives each its address. */
 export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   general: GeneralFields,
   notifications: NotificationsSection,
@@ -30,9 +30,9 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   ],
   mail: [
     { id: 'behaviour', Content: BehaviourPart },
-    { id: 'rules', Content: RulesSection },
-    { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },
+    { id: 'autoreply', Content: AutoreplySection },
+    { id: 'rules', Content: RulesSection },
     { id: 'labels', Content: LabelsSection },
   ],
   calendar: [

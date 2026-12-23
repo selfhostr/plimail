@@ -1,10 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { n as fr } from './strings.ts';
 export const n: Shape<typeof fr> = {
-  soundTitle: 'Töne',
+  soundTitle: 'Töne und Zähler',
   soundsLabel: 'Töne',
-  soundsHint:
-    'Je ein eigener Ton für neue E-Mails, Chat-Nachrichten, Kalendererinnerungen und gesendete Nachrichten, solange die App offen ist.',
   soundLabel: 'Ton für neue E-Mails',
   soundNone: 'Kein Ton',
   volumeLabel: 'Lautstärke',
@@ -12,8 +10,8 @@ export const n: Shape<typeof fr> = {
   previewKinds: { chat: 'Chat', calendar: 'Kalender' },
   preview: 'Anhören',
   previewing: 'Wiedergabe…',
-  browserTitle: 'Dieser Browser',
-  pushLabel: 'Push-Benachrichtigungen',
+  browserTitle: 'Auf diesem Gerät',
+  pushLabel: 'Benachrichtigungen in diesem Browser',
   states: {
     on: 'Ein',
     open: 'Solange Plimail geöffnet ist',
@@ -24,17 +22,10 @@ export const n: Shape<typeof fr> = {
   },
   enable: 'Einschalten',
   disable: 'Ausschalten',
-  offHelp:
-    'Einschalten, um über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert zu werden, auch bei geschlossenem Tab.',
-  onHelp: 'Dieser Browser wird über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert.',
-  openHelp:
-    'Push funktioniert in diesem Browser nicht: Benachrichtigungen kommen nur, solange Plimail in einem Tab geöffnet ist, auch im Hintergrund.',
   deniedHelp:
-    'Dieser Browser blockiert die Benachrichtigungen von Plimail, solange kommt nichts an. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
-  unsupported:
-    'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
+    'Erlauben Sie sie in den Website-Einstellungen links neben der Adresse und laden Sie die Seite neu.',
   table: {
-    title: 'Nach Quelle',
+    title: 'Konten und Unterhaltungen',
     source: 'Quelle',
     computer: 'Computer',
     phone: 'Telefon',
@@ -52,33 +43,25 @@ export const n: Shape<typeof fr> = {
   foldersSummary: (labels: string[]) =>
     labels.length === 0 ? 'Keine Ordner' : labels.length <= 2 ? labels.join(', ') : `${labels.length} Ordner`,
   foldersLabel: (name: string) => `Ordner von ${name}`,
-  foldersHint: 'Neue E-Mails in einem ausgewählten Ordner lösen eine Benachrichtigung aus.',
   foldersError: 'Die Ordner konnten nicht geladen werden.',
   // Important senders
-  vipsTitle: 'Wichtige Absender',
-  vipsHint:
-    'Ihre E-Mails benachrichtigen immer, auch in den Ruhezeiten und ausserhalb der ausgewählten Ordner.',
-  vipsLabel: 'Wichtige Absender',
-  vipsEmpty: 'Noch keine.',
+  vipsTitle: 'Immer benachrichtigen bei',
+  vipsLabel: 'Immer benachrichtigen bei',
+  vipsEmpty: 'Noch niemand.',
   vipAddress: 'Adresse',
   vipPlaceholder: 'name@example.org',
   vipInvalid: 'Das ist keine E-Mail-Adresse.',
   vipRemoveShort: 'Entfernen',
   vipRemove: (address: string) => `${address} entfernen`,
   // Muted threads
-  threadsTitle: 'Stummgeschaltete Unterhaltungen',
-  threadsHint:
-    'Neue E-Mails in diesen Unterhaltungen kommen ohne Benachrichtigung an, auch von einem wichtigen Absender.',
-  threadsLabel: 'Stummgeschaltete Unterhaltungen',
-  threadsEmpty:
-    'Keine stummgeschalteten Unterhaltungen. In einer Nachricht: Menü „…“ › Benachrichtigungen der Unterhaltung stummschalten.',
+  threadsTitle: 'Stumme Unterhaltungen',
+  threadsLabel: 'Stumme Unterhaltungen',
+  threadsEmpty: 'Keine. Um eine hinzuzufügen, öffnen Sie eine E-Mail und dann ihr Menü „…“.',
   threadUnmute: 'Stummschaltung aufheben',
   threadUnmuteLabel: (subject: string) => `Stummschaltung der Benachrichtigungen für „${subject}“ aufheben`,
   noSubject: '(kein Betreff)',
   // Quiet hours
   quietTitle: 'Ruhezeiten',
-  quietHint: (zone: string) =>
-    `Keine Benachrichtigungen während dieser Zeiten, ausser von wichtigen Absendern. Zeitzone: ${zone}.`,
   quietRow: 'Ruhezeiten',
   quietFrom: 'Von',
   quietTo: 'Bis',
@@ -95,5 +78,5 @@ export const n: Shape<typeof fr> = {
   vipDrop: 'Für diesen Absender nicht mehr immer benachrichtigen',
   vipAdded: (address: string) => `E-Mails von ${address} benachrichtigen künftig immer.`,
   saveFailed: 'Die Benachrichtigungseinstellung konnte nicht gespeichert werden.',
-  vipRemoved: (address: string) => `${address} ist kein wichtiger Absender mehr.`,
+  vipRemoved: (address: string) => `E-Mails von ${address} folgen wieder Ihren Einstellungen.`,
 };

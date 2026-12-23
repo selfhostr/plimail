@@ -2,7 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
-import { ConfirmDialog, Empty, ErrorText, Group, List, Loading, Row, RowMenu, Status } from '../kit/Kit.tsx';
+import { ConfirmDialog, ErrorText, List, Loading, Row, RowMenu, Status } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
 import { statusOf } from './errors.ts';
 import { sec } from './strings.ts';
@@ -44,7 +44,7 @@ function RevokeDialog({ device, onClose }: { device: DeviceItem; onClose: () => 
 }
 
 /** The native apps signed in with a device token: name, platform, last use, and « Déconnecter ». */
-export function DevicesGroup() {
+export function DeviceRows() {
   const list = useQuery({
     queryKey: ['auth.listDevices'],
     queryFn: ({ signal }) => api.call(route('auth.listDevices'), {}, { signal }),
@@ -53,14 +53,12 @@ export function DevicesGroup() {
   const [target, setTarget] = useState<DeviceItem | null>(null);
   const devices = list.data?.devices ?? [];
   return (
-    <Group title={t.title} hint={t.hint} wide>
+    <>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
         <ErrorText>{k.loadError}</ErrorText>
-      ) : devices.length === 0 ? (
-        <Empty>{t.empty}</Empty>
-      ) : (
+      ) : devices.length === 0 ? null : (
         <List label={t.listLabel}>
           {devices.map((d) => (
             <li key={d.id}>
@@ -75,7 +73,9 @@ export function DevicesGroup() {
                   .join(' · ')}
               >
                 {d.current ? (
-                  <Status tone="ok">{t.current}</Status>
+                  <Status tone="ok" text>
+                    {t.current}
+                  </Status>
                 ) : (
                   <RowMenu
                     label={k.more(d.name)}
@@ -88,6 +88,6 @@ export function DevicesGroup() {
         </List>
       )}
       {target && <RevokeDialog device={target} onClose={() => setTarget(null)} />}
-    </Group>
+    </>
   );
 }

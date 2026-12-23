@@ -37,7 +37,7 @@ export const xt = defineStrings('screens.mail.actions.strings.xt', {
   muted: 'Fil muet',
   blockTitle: (who: string) => `Bloquer ${who} ?`,
   blockBody:
-    'Ses prochains mails seront écartés par le serveur. Vous pouvez le débloquer dans Réglages › Règles et filtres.',
+    'Ses prochains mails seront écartés par le serveur. Vous pouvez le débloquer dans Réglages › Courrier.',
   blockConfirm: 'Bloquer',
   ruleTitle: 'Créer une règle à partir de ce mail',
   ruleBody:

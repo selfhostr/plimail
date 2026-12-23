@@ -3,14 +3,12 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Non connesso',
-  bots: 'Un bot è un programma della vostra organizzazione. Legge e scrive nel canale dei bot e può riprodurre audio in una stanza vocale.',
 
   orgs: {
     orgs: 'Organizzazioni',
     newOrg: 'Nuova organizzazione',
     orgName: 'Nome dell’organizzazione',
     noOrgs: 'Nessuna organizzazione. Creane una e aggiungi utenti: vedranno la Chat.',
-    orgCount: (n: number) => `${n} organizzazion${n === 1 ? 'e' : 'i'}`,
     memberCount: (n: number) => `${n} membr${n === 1 ? 'o' : 'i'}`,
     rename: 'Rinomina',
     delete: 'Elimina organizzazione',
@@ -91,31 +89,23 @@ export const adx: Shape<typeof fr> = {
   },
   transcription: {
     title: 'Trascrizione delle note vocali',
-    info: 'Il testo sotto le note vocali delle Discussioni. Senza servizio si inviano e si ascoltano, ma restano senza testo.',
     service: 'Servizio',
     shared: "Stesso account dell'assistente",
-    environment: "Quello dell'ambiente del server",
+    environment: 'Quello della configurazione del server',
     other: 'Un altro servizio',
-    serviceInfo:
-      "L'account dell'assistente basta se sa anche trascrivere, come OpenRouter, Mistral o OpenAI. Un altro servizio ha il proprio indirizzo e la propria chiave; tornare all'account dell'assistente li cancella.",
     address: 'Indirizzo',
-    addressInfo:
-      'Un indirizzo https pubblico con il protocollo OpenAI, per esempio https://api.openai.com/v1.',
-    modelInfo:
-      'Le note arrivano in m4a (iPhone, Safari) o in webm (Chrome, Firefox). Su OpenRouter, una nota che il modello non legge passa a un altro modello.',
-    keyInfo: 'Cifrata sul server, inviata solo a questo indirizzo, mai più mostrata.',
     none: "L'account dell'assistente non trascrive. Scegli un altro servizio.",
     incomplete: 'Chiave mancante',
     invalidUrl: "L'indirizzo deve essere un URL https su un host pubblico.",
   },
-  chat: { title: 'Discussioni', linkPreviews: 'Anteprime dei link' },
+  chat: { title: 'Chat', linkPreviews: 'Anteprime dei link' },
   microsoft: {
     title: 'Microsoft 365',
     guide: 'Guida di Microsoft',
-    purpose: 'Per aggiungere account di lavoro. Outlook.com e Hotmail non ne hanno bisogno.',
+    purpose: 'Per gli account di lavoro',
     needsHttps: 'L’indirizzo di Plimail deve essere in https',
-    environment: 'Impostato nell’ambiente del server',
-    returnAddress: 'Indirizzo di reindirizzamento',
+    environment: 'Letto dalla configurazione del server',
+    returnAddress: 'Indirizzo da dare a Microsoft',
     copy: 'Copia',
     copied: 'Copiato',
     clientId: 'ID applicazione',
@@ -124,14 +114,11 @@ export const adx: Shape<typeof fr> = {
     anyTenant: 'Tutte le organizzazioni',
   },
   gif: {
-    title: 'GIF',
-    key: 'Chiave Giphy',
-    info: 'Una chiave gratuita di developers.giphy.com (tipo API). La ricerca passa da questo server: Giphy non vede i tuoi utenti.',
-    environment: "Letta dall'ambiente del server (GIPHY_API_KEY)",
-    none: 'Senza chiave, nessuna ricerca di GIF nelle Discussioni',
+    key: 'Chiave Giphy (ricerca GIF)',
+    environment: 'Letta dalla configurazione del server',
+    none: 'Gratuita su developers.giphy.com',
   },
   audit: {
-    count: (n: number) => `${n} event${n === 1 ? 'o' : 'i'}`,
     from: 'Dal',
     to: 'al',
     download: 'Scarica',

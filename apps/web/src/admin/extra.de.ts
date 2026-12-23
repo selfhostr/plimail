@@ -3,14 +3,12 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Nicht verbunden',
-  bots: 'Ein Bot ist ein Programm Ihrer Organisation. Er liest und schreibt im Bot-Kanal und kann in einem Sprachraum Ton abspielen.',
 
   orgs: {
     orgs: 'Organisationen',
     newOrg: 'Neue Organisation',
     orgName: 'Name der Organisation',
     noOrgs: 'Keine Organisation. Erstellen Sie eine und fügen Sie Benutzer hinzu: Sie sehen dann den Chat.',
-    orgCount: (n: number) => `${n} Organisation${n === 1 ? '' : 'en'}`,
     memberCount: (n: number) => `${n} Mitglied${n === 1 ? '' : 'er'}`,
     rename: 'Umbenennen',
     delete: 'Organisation löschen',
@@ -92,31 +90,23 @@ export const adx: Shape<typeof fr> = {
   },
   transcription: {
     title: 'Transkription der Sprachnotizen',
-    info: 'Der Text unter den Sprachnotizen in den Diskussionen. Ohne Dienst lassen sie sich senden und anhören, bleiben aber ohne Text.',
     service: 'Dienst',
     shared: 'Gleiches Konto wie der Assistent',
-    environment: 'Der aus der Serverumgebung',
+    environment: 'Der aus der Serverkonfiguration',
     other: 'Ein anderer Dienst',
-    serviceInfo:
-      'Das Konto des Assistenten genügt, wenn es auch transkribiert, wie OpenRouter, Mistral oder OpenAI. Ein anderer Dienst hat eine eigene Adresse und einen eigenen Schlüssel; die Rückkehr zum Konto des Assistenten löscht beide.',
     address: 'Adresse',
-    addressInfo:
-      'Eine öffentliche https-Adresse mit dem OpenAI-Protokoll, zum Beispiel https://api.openai.com/v1.',
-    modelInfo:
-      'Notizen kommen als m4a (iPhone, Safari) oder webm (Chrome, Firefox) an. Bei OpenRouter geht eine Notiz, die das Modell nicht lesen kann, an ein anderes Modell.',
-    keyInfo: 'Verschlüsselt auf dem Server, nur an diese Adresse gesendet, nie wieder angezeigt.',
     none: 'Das Konto des Assistenten transkribiert nicht. Wählen Sie einen anderen Dienst.',
     incomplete: 'Schlüssel fehlt',
     invalidUrl: 'Die Adresse muss eine https-URL auf einem öffentlichen Host sein.',
   },
-  chat: { title: 'Diskussionen', linkPreviews: 'Linkvorschauen' },
+  chat: { title: 'Chat', linkPreviews: 'Linkvorschauen' },
   microsoft: {
     title: 'Microsoft 365',
     guide: 'Anleitung von Microsoft',
-    purpose: 'Um Geschäftskonten hinzuzufügen. Outlook.com und Hotmail brauchen es nicht.',
+    purpose: 'Für Geschäftskonten',
     needsHttps: 'Die Adresse von Plimail muss mit https beginnen',
-    environment: 'In der Serverumgebung festgelegt',
-    returnAddress: 'Umleitungsadresse',
+    environment: 'Aus der Serverkonfiguration gelesen',
+    returnAddress: 'Adresse für Microsoft',
     copy: 'Kopieren',
     copied: 'Kopiert',
     clientId: 'Anwendungs-ID',
@@ -125,14 +115,11 @@ export const adx: Shape<typeof fr> = {
     anyTenant: 'Alle Organisationen',
   },
   gif: {
-    title: 'GIFs',
-    key: 'Giphy-Schlüssel',
-    info: 'Ein kostenloser Schlüssel von developers.giphy.com (Typ API). Die Suche läuft über diesen Server: Giphy sieht Ihre Benutzer nicht.',
-    environment: 'Aus der Serverumgebung gelesen (GIPHY_API_KEY)',
-    none: 'Ohne Schlüssel keine GIF-Suche in den Diskussionen',
+    key: 'Giphy-Schlüssel (GIF-Suche)',
+    environment: 'Aus der Serverkonfiguration gelesen',
+    none: 'Kostenlos auf developers.giphy.com',
   },
   audit: {
-    count: (n: number) => `${n} Ereignis${n === 1 ? '' : 'se'}`,
     from: 'Vom',
     to: 'bis',
     download: 'Herunterladen',

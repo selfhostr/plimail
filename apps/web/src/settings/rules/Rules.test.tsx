@@ -28,7 +28,7 @@ type User = ReturnType<typeof userEvent.setup>;
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/rules');
-  const rules = await screen.findByRole('region', { name: 'Règles de Plimail' });
+  const rules = await screen.findByRole('region', { name: 'Règles' });
   await within(rules).findByText('Newsletters');
   return { user, rules };
 }
@@ -43,7 +43,7 @@ const names = (list: HTMLElement) =>
     .getAllByRole('listitem')
     .map((li) => li.querySelector('[class*="lbl"] > span:first-child')?.textContent);
 
-describe('Règles de Plimail', () => {
+describe('Règles', () => {
   it('lists the rules in order with what they do and the account they apply to', async () => {
     const { rules } = await open();
     const list = within(rules).getByRole('list', { name: 'Règles' });
@@ -389,7 +389,7 @@ describe('Adresses bloquées', () => {
 async function openServer(account?: string) {
   const user = userEvent.setup();
   await renderApp('/settings/rules');
-  const group = await screen.findByRole('region', { name: 'Filtres du serveur' });
+  const group = await screen.findByRole('region', { name: 'Filtres du serveur de mail' });
   const pick = await within(group).findByRole('combobox', { name: 'Compte des filtres du serveur' });
   if (account) await user.selectOptions(pick, account);
   return { user, group };

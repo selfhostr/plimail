@@ -57,7 +57,6 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
     <form className={s.rows} onSubmit={submit} aria-label={b.confirmTitle}>
       <Setting
         label={totp ? b.totp : b.password}
-        info={totp ? b.totpHint : undefined}
         hint={until ? b.confirmedUntil(clock(until)) : undefined}
         error={confirm.error ? backupError(confirm.error) : null}
       >
@@ -123,7 +122,7 @@ function Export() {
         <Setting label={b.secrets} hint={secrets ? undefined : b.secretsHint}>
           {(aria) => <Toggle {...aria} checked={secrets} onChange={setSecrets} />}
         </Setting>
-        <Setting label={b.passphrase} info={b.passphraseHint} error={passError}>
+        <Setting label={b.passphrase} hint={b.passphraseHint} error={passError}>
           {(aria) => (
             <TextInput
               {...aria}
@@ -252,7 +251,7 @@ function Restore() {
   return (
     <>
       <form className={s.rows} onSubmit={analyse} aria-label={b.restoreTitle}>
-        <Setting label={b.file} info={b.fileHint}>
+        <Setting label={b.file}>
           {(aria) => (
             <input
               {...aria}
@@ -382,13 +381,13 @@ export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
   const locked = !confirmed;
   return (
     <Grid>
-      <Group title={b.confirmTitle} info={b.confirmInfo} wide>
+      <Group title={b.confirmTitle} wide>
         <Confirm kind={reauth.data.reauth} until={confirmed ? until : null} />
       </Group>
-      <Group title={b.exportTitle} info={b.exportInfo} wide>
+      <Group title={b.exportTitle} hint={b.exportInfo} wide>
         {locked ? <Note>{b.needConfirm}</Note> : <Export />}
       </Group>
-      <Group title={b.restoreTitle} info={b.restoreInfo} wide>
+      <Group title={b.restoreTitle} hint={b.restoreInfo} wide>
         {locked ? <Note>{b.needConfirm}</Note> : <Restore />}
       </Group>
     </Grid>

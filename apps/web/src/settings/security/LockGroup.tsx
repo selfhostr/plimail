@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { autoLockMs } from '../../app/autoLock.ts';
 import { Select } from '../Controls.tsx';
-import { ConfirmDialog, Field, FormDialog, Group, Note, Row, TextButton } from '../kit/Kit.tsx';
+import { ConfirmDialog, Field, FormDialog, Group, Row, TextButton } from '../kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import { statusOf } from './errors.ts';
 import { sec } from './strings.ts';
@@ -133,7 +133,7 @@ export function LockGroup({ hasPin }: { hasPin: boolean }) {
           </TextButton>
         )}
       </Row>
-      <Row label={l.delay}>
+      <Row label={l.delay} hint={hasPin ? undefined : l.needPin}>
         <Select<number>
           aria-label={l.delay}
           value={value}
@@ -141,7 +141,6 @@ export function LockGroup({ hasPin }: { hasPin: boolean }) {
           options={MINUTES.map((m) => ({ value: m, label: m === 0 ? l.never : l.after(m) }))}
         />
       </Row>
-      {!hasPin && <Note>{l.needPin}</Note>}
       {dialog === 'set' && <PinDialog hasPin={hasPin} onClose={() => setDialog(null)} />}
       {dialog === 'remove' && <RemoveDialog onClose={() => setDialog(null)} />}
     </Group>

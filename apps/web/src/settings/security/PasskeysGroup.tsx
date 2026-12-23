@@ -176,13 +176,7 @@ function RemoveDialog({ passkey, onClose }: { passkey: PasskeyItem; onClose: () 
   );
 }
 
-function details(p: PasskeyItem): string {
-  return [
-    t.created(ago(p.createdAt) ?? ''),
-    p.lastUsedAt ? t.lastUsed(ago(p.lastUsedAt) ?? '') : t.neverUsed,
-    p.backedUp ? t.backedUp : t.notBackedUp,
-  ].join(' · ');
-}
+const details = (p: PasskeyItem) => (p.lastUsedAt ? t.lastUsed(ago(p.lastUsedAt) ?? '') : t.neverUsed);
 
 export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
   const status = useQuery({
@@ -210,7 +204,7 @@ export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
   const disabled = !available || !browserOk || !hasPassword;
   return (
     <>
-      <Row label={t.title} info={blocker ?? undefined}>
+      <Row label={t.title} hint={blocker ?? undefined}>
         <TextButton isDisabled={disabled} onPress={() => setDialog({ kind: 'add' })}>
           {t.add}
         </TextButton>

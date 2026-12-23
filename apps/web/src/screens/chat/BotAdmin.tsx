@@ -3,7 +3,6 @@
 import { ApiError } from '@plimail/client';
 import { CHAT_BOT_NAME_MAX, CHAT_BOTS_PER_ORG } from '@plimail/contract';
 import { useState } from 'react';
-import { adx } from '../../admin/extra.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -43,7 +42,7 @@ function failure(err: unknown): string {
 function Token(props: { name: string; token: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Group title={tb.tokenTitle(props.name)} info={tb.tokenUse} wide>
+    <Group title={tb.tokenTitle(props.name)} hint={tb.tokenUse} wide>
       <div role="status" className={b.token}>
         <p className={b.muted}>{tb.tokenOnce}</p>
         <input className={b.secret} value={props.token} readOnly aria-label={tb.tokenSecret} />
@@ -172,7 +171,7 @@ export function BotAdmin() {
       {token && <Token name={token.name} token={token.token} onDone={() => setToken(null)} />}
       <Group
         title={tb.manageTitle}
-        info={adx.bots}
+        bare
         hint={full ? tb.limit(CHAT_BOTS_PER_ORG) : undefined}
         action={
           <TextButton isDisabled={full || !bots.isSuccess} onPress={() => setCreating(true)}>

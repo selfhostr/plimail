@@ -126,7 +126,8 @@ export function AuditSection({ onForbidden }: { onForbidden: () => void }) {
         </span>
       </div>
       <Group
-        title={events.data ? x.count(total) : a.title}
+        title={a.title}
+        bare
         action={
           total > 0 &&
           (download.isPending ? (

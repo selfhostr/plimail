@@ -217,26 +217,16 @@ export const ta: Shape<typeof fr> = {
     unknown: 'The assistant could not answer.',
   },
   settings: {
-    hint: 'Summarize, translate, write. Nothing is sent while it is turned off.',
     enable: 'Turn on the AI assistant',
-    enableHint:
-      'When on, what it reads to answer you (emails, draft, calendar, contacts, files, your name and folders) is sent to the chosen provider. Never automatically.',
+    enableHint: 'What it reads to answer you is sent to the chosen provider.',
     provider: 'Provider',
     providerLocal: 'on this server',
     model: 'Model',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Default model: ${defaultModel}. Replace it to use another one.`
-        : 'Required: this provider has no default model.',
     baseUrl: 'Server address',
-    baseUrlHint:
-      'Over https, on a public address. For a private service (a neighboring Ollama), the administrator declares it in the configuration.',
-    providerKeyWarning:
-      'Changing the provider or the address erases the saved key: you will need to enter a new one.',
-    modelRequired: 'Model name',
+    providerKeyWarning: 'Changing it deletes the saved key.',
+    modelRequired: 'Required',
     keyCleared: 'The saved key was erased. Enter the one for this provider.',
     key: 'API key',
-    keyHint: 'Stored on the server, encrypted. It is never shown again.',
     keyStored: 'A key is saved.',
     keyNone: 'No key saved.',
     keyPlaceholder: 'Paste the key here',
@@ -247,16 +237,10 @@ export const ta: Shape<typeof fr> = {
     saved: 'Saved.',
     saveError: 'Saving failed.',
     loadError: 'Could not load the assistant settings.',
-    sections: { assistant: 'Assistant', provider: 'Provider', translation: 'Translation' },
-    adminOff: 'Turned off by the administrator',
-    adminOffHint:
-      'The AI assistant is not offered to this account. Nothing is sent to a provider; the server administrator can turn it back on.',
+    adminOff: 'The AI assistant is turned off by the administrator.',
     chooseProvider: 'Choose…',
-    instanceOption: (label: string) => `Instance account, ${label}`,
-    instanceModel: 'Chosen by the administrator for every account of the instance.',
-    instanceOnly: 'The administrator has everyone use the instance’s account: you cannot connect your own.',
-    instanceHint:
-      'The instance’s account is the one the administrator set up for everyone. Choose a provider to use your own account, with your key and your model.',
+    instanceOption: (label: string) => `The server’s, ${label}`,
+    instanceModel: 'Chosen by the administrator',
   },
 };
 

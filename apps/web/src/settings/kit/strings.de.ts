@@ -10,6 +10,7 @@ export const k: Shape<typeof frK> = {
   remove: 'Entfernen',
   rename: 'Umbenennen',
   more: (what: string) => `Weitere Aktionen: ${what}`,
+  advanced: 'Erweitert',
   foldShow: (count?: number | null) => (count == null ? 'Anzeigen' : `Anzeigen (${count})`),
   foldShowLabel: (what: string, count?: number | null) =>
     count == null ? `Anzeigen: ${what}` : `Anzeigen: ${what} (${count})`,
@@ -20,7 +21,6 @@ export const k: Shape<typeof frK> = {
   loadError: 'Dieser Bereich konnte nicht geladen werden. Bitte gleich noch einmal versuchen.',
   saveError: 'Speichern fehlgeschlagen. Bitte gleich noch einmal versuchen.',
   unavailable: 'Auf diesem Server noch nicht verfügbar.',
-  adminGroups: { people: 'Personen', services: 'Dienste', maintenance: 'Wartung' },
   servicesWords: 'KI-Assistent, Modell, OpenRouter, Transkription, Giphy GIF, API-Schlüssel',
 };
 

@@ -249,7 +249,7 @@ html[data-text-size="large"] {
   --fs-person: 17px;
 }
 
-/* Réglages > Général > Densité, for the whole app. Controls, navigation rows and chips take their height from
+/* Réglages > Général > Espacement, for the whole app. Controls, navigation rows and chips take their height from
    the --size-* tokens, which move one 4 px step; list rows (mail, tasks, contacts, agenda list, settings rows,
    menus) take their block padding from --density-row; panes, pages and dialogs their padding from
    --density-pane. */

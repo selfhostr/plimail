@@ -1,4 +1,4 @@
-// Réglages > Répondeur: the out-of-office reply of each account, kept in memory. Perso has one that runs on
+// Réglages > Courrier > Réponse automatique: the out-of-office reply of each account, kept in memory. Perso has one that runs on
 // the server; the others have none yet.
 import { route } from '@plimail/client';
 import type { Autoreply } from '@plimail/contract';

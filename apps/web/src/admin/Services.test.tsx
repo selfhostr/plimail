@@ -38,7 +38,7 @@ async function open(path = '/settings/admin/services') {
   await assistant.findByRole('combobox', { name: 'Fournisseur' });
   const notes = await group('Transcription des notes vocales');
   await notes.findByRole('combobox', { name: 'Service' });
-  return { router, assistant, notes, gifs: await group('GIF'), user: userEvent.setup() };
+  return { router, assistant, notes, gifs: await group('Messagerie'), user: userEvent.setup() };
 }
 
 /** The assistant on OpenRouter: one address, one key, for both services. */
@@ -59,10 +59,8 @@ describe('admin: the assistant', () => {
   });
 
   it('starts from the environment, and says what the account lacks', async () => {
-    const { assistant, user } = await open();
-    await user.click(assistant.getAllByRole('button', { name: 'Plus d’informations' })[0] as HTMLElement);
-    expect(await screen.findByText(/viennent des variables d'environnement/)).toBeTruthy();
-    await user.keyboard('{Escape}');
+    const { assistant } = await open();
+    expect(assistant.getByText(/^Lu dans la configuration du serveur/)).toBeTruthy();
     expect((assistant.getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement).value).toBe(
       'mistral',
     );
@@ -93,7 +91,9 @@ describe('admin: the assistant', () => {
     await user.type(model, 'mistralai/a-new-one{Enter}');
     expect(await assistant.findByText('En vigueur : mistralai/a-new-one')).toBeTruthy();
     expect(assistant.getByText('Enregistré, en vigueur')).toBeTruthy();
-    await user.click(assistant.getByRole('switch', { name: 'Comptes personnels' }));
+    await user.click(
+      assistant.getByRole('switch', { name: 'Autoriser chacun à utiliser son propre compte' }),
+    );
     await waitFor(() => expect(puts).toEqual([{ model: 'mistralai/a-new-one' }, { allowPersonal: false }]));
     expect(aiSettings().providers).toEqual([]);
   });
@@ -236,7 +236,7 @@ describe('admin: the link previews', () => {
   it('are on, and turning them off is saved at once and stays off', async () => {
     const { user } = await open();
     const toggle = async () =>
-      within(await screen.findByRole('region', { name: 'Discussions' })).findByRole('switch', {
+      within(await screen.findByRole('region', { name: 'Messagerie' })).findByRole('switch', {
         name: 'Aperçus des liens',
       });
     const state = async () => (await toggle()).getAttribute('aria-checked');
@@ -254,7 +254,7 @@ describe('admin: the link previews', () => {
       http.put('*/api/admin/chat/link-previews', () => HttpResponse.json({ error: 'x' }, { status: 500 })),
     );
     const { user } = await open();
-    const region = within(await screen.findByRole('region', { name: 'Discussions' }));
+    const region = within(await screen.findByRole('region', { name: 'Messagerie' }));
     await user.click(await region.findByRole('switch', { name: 'Aperçus des liens' }));
     expect(await region.findByRole('alert')).toBeTruthy();
     expect((await (await fetch('/api/admin/chat/link-previews')).json()).enabled).toBe(true);
@@ -264,20 +264,20 @@ describe('admin: the link previews', () => {
 describe('admin: the Giphy key', () => {
   it('saves a key as a password field, replaces it and deletes it', async () => {
     const { gifs, user } = await open();
-    expect(await gifs.findByText('Sans clé, pas de recherche de GIF dans les Discussions')).toBeTruthy();
-    const field = gifs.getByLabelText('Clé Giphy') as HTMLInputElement;
+    expect(await gifs.findByText('Gratuite sur developers.giphy.com')).toBeTruthy();
+    const field = gifs.getByLabelText('Clé Giphy (recherche de GIF)') as HTMLInputElement;
     expect(field.type).toBe('password');
     await user.type(field, 'abcdefgh1234');
     await user.click(gifs.getByRole('button', { name: 'Enregistrer la clé' }));
     expect(await gifs.findByText('Enregistrée')).toBeTruthy();
     // The key is gone from the page: nothing to read back.
     expect(screen.queryByDisplayValue('abcdefgh1234')).toBeNull();
-    expect(gifs.queryByLabelText('Clé Giphy')).toBeNull();
+    expect(gifs.queryByLabelText('Clé Giphy (recherche de GIF)')).toBeNull();
     await user.click(gifs.getByRole('button', { name: 'Remplacer' }));
-    await user.type(gifs.getByLabelText('Clé Giphy'), 'zzzzzzzz9999');
+    await user.type(gifs.getByLabelText('Clé Giphy (recherche de GIF)'), 'zzzzzzzz9999');
     await user.click(gifs.getByRole('button', { name: 'Enregistrer la clé' }));
     await user.click(await gifs.findByRole('button', { name: 'Supprimer la clé' }));
-    expect(await gifs.findByText('Sans clé, pas de recherche de GIF dans les Discussions')).toBeTruthy();
+    expect(await gifs.findByText('Gratuite sur developers.giphy.com')).toBeTruthy();
   });
 });
 

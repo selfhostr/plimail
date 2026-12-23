@@ -5,7 +5,6 @@ import type { AdminSectionId } from '../../admin/sections.ts';
 import { ad } from '../../admin/strings.ts';
 import { pgp } from '../../pgp/strings.ts';
 import { p } from '../../pwa/strings.ts';
-import { qr } from '../../qr/strings.ts';
 import { ta } from '../../screens/ai/strings.ts';
 import { tb } from '../../screens/chat/moreStrings.ts';
 import { lb } from '../../screens/mail/labels/strings.ts';
@@ -14,6 +13,7 @@ import { a } from '../accounts/strings.ts';
 import { a as adv } from '../advanced/strings.ts';
 import { at } from '../autoreply/strings.ts';
 import { c } from '../calendar/strings.ts';
+import { t as ct } from '../contacts/strings.ts';
 import { d } from '../data/strings.ts';
 import { n } from '../notifications/strings.ts';
 import { rt } from '../rules/strings.ts';
@@ -34,6 +34,8 @@ export type Setting = {
   group: string;
   topic?: Topic | undefined;
   place: Place;
+  /** Folded under « Avancé » at the foot of its page. */
+  advanced?: boolean;
 };
 
 /** `[title of the group, topic of the group, [name of a row, its topic when it has its own]...]`. */
@@ -56,31 +58,16 @@ export function allSettings(): Setting[] {
   const st = ta.settings;
   const x = adx.setting;
   const list = [
-    ...page(
-      { section: 'general' },
-      [
-        t.groups.display,
-        null,
-        [g.theme, 'theme'],
-        [g.language, 'language'],
-        [g.timeFormat, 'time'],
-        [g.textSize, 'size'],
-        [g.density, 'density'],
-        [g.together, 'threads'],
-        [g.accountColors, 'colors'],
-        [g.sidebarColors, 'colors'],
-        [g.allInboxes, 'inboxes'],
-      ],
-      [
-        t.groups.reading,
-        null,
-        [g.markRead, 'read'],
-        [g.senderAddress, 'sender'],
-        [g.images, 'images'],
-        [g.receipt, 'receipt'],
-      ],
-      [t.groups.sending, null, [g.undo, 'undo'], [g.shortcuts, 'keys']],
-    ),
+    ...page({ section: 'general' }, [
+      t.sections.general,
+      null,
+      [g.theme, 'theme'],
+      [g.language, 'language'],
+      [g.timeFormat, 'time'],
+      [g.textSize, 'size'],
+      [g.density, 'density'],
+      [g.shortcuts, 'keys'],
+    ]),
     ...page(
       { section: 'notifications' },
       [n.table.title, 'sources'],
@@ -92,44 +79,65 @@ export function allSettings(): Setting[] {
         [n.soundLabel, 'sound'],
         [n.volumeLabel, 'sound'],
         [n.previewLabel, 'sound'],
+        [p.badgeRow, 'badge'],
+        [p.tabBadgeRow, 'tab'],
       ],
-      [p.badgeTitle, null, [p.badgeRow, 'badge'], [p.tabBadgeRow, 'tab']],
       [n.quietTitle, 'quiet'],
       [n.vipsTitle, 'vip'],
       [n.threadsTitle, 'muted'],
     ),
     ...page(
       { section: 'accounts', part: 'accounts' },
-      [a.profile.title, null, [a.profile.label, 'profile']],
+      [t.sections.accounts, null, [a.profile.label, 'profile']],
       [a.mail.title, 'accounts'],
       [a.dav.cal.title, 'caldav'],
       [a.dav.card.title, 'carddav'],
     ),
-    ...page({ section: 'accounts', part: 'data' }, [d.dataTitle, 'data', d.deleteRow]),
+    ...page({ section: 'accounts', part: 'data' }, [
+      t.parts.data,
+      null,
+      [d.dataTitle, 'data'],
+      [d.deleteRow, 'leave'],
+    ]),
     ...page(
       { section: 'mail', part: 'behaviour' },
       [
         t.groups.reading,
         null,
+        [g.together, 'threads'],
+        [g.allInboxes, 'inboxes'],
+        [g.accountColors, 'colors'],
+        [g.sidebarColors, 'colors'],
+        [g.senderAddress, 'sender'],
+        [g.images, 'images'],
+        [t.images.trusted, 'images'],
+        [g.markRead, 'read'],
+        [g.receipt, 'receipt'],
         [g.undoNotices, 'undo'],
         [g.afterRemove, 'after'],
-        [t.images.trusted, 'images'],
       ],
-      [t.parts.compose, 'compose', g.composeFont, g.composeSize, g.composeColor, [g.composePlain, 'plain']],
-      [t.parts.shortcuts, 'keys'],
+      [
+        t.parts.compose,
+        'compose',
+        g.composeFont,
+        g.composeSize,
+        g.composeColor,
+        [g.composePlain, 'plain'],
+        [g.undo, 'undo'],
+      ],
     ),
-    ...page(
-      { section: 'mail', part: 'rules' },
-      [rt.rules, 'rules'],
-      [rt.blocked, 'blocked'],
-      [rt.server, 'rules', rt.account],
-    ),
-    ...page({ section: 'mail', part: 'autoreply' }, [at.reply, 'autoreply', at.account, at.on]),
     ...page(
       { section: 'mail', part: 'signatures' },
       [sg.library, 'signature'],
       [sg.assignments, 'signature'],
       [sg.templates, 'templates'],
+    ),
+    ...page({ section: 'mail', part: 'autoreply' }, [at.reply, 'autoreply']),
+    ...page(
+      { section: 'mail', part: 'rules' },
+      [rt.rules, 'rules'],
+      [rt.blocked, 'blocked'],
+      [rt.server, 'rules'],
     ),
     ...page({ section: 'mail', part: 'labels' }, [lb.settings.group, 'labels']),
     ...page(
@@ -139,17 +147,16 @@ export function allSettings(): Setting[] {
         'calendar',
         c.timezone,
         c.weekStart,
-        c.workStart,
-        c.workEnd,
+        c.workHours,
         c.defaultCalendar,
         c.upcoming,
         c.upcomingSource,
       ],
       [c.remindersTitle, 'reminder', c.defaultReminder, c.desktop],
     ),
+    ...page({ section: 'calendar', part: 'contacts' }, [ct.title, 'carddav']),
     ...page(
       { section: 'security' },
-      [qr.pair.group, null, [qr.pair.row, 'phone']],
       [
         sec.login.title,
         null,
@@ -157,40 +164,47 @@ export function allSettings(): Setting[] {
         [sec.totp.label, 'totp'],
         [sec.recovery.label, 'totp'],
         [sec.passkeys.title, 'passkey'],
+        [sec.events.title, 'journal'],
       ],
+      [sec.sessions.title, 'sessions'],
       [sec.lock.title, null, [sec.lock.pin, 'lock'], [sec.lock.delay, 'lock']],
+    ),
+    ...page(
+      { section: 'security' },
       [sec.tokens.title, 'tokens', sec.tokens.allow],
       [pgp.settings.ownTitle, 'pgp'],
       [pgp.settings.ringTitle, 'pgp'],
-      [sec.sessions.title, 'sessions'],
-      [sec.devices.title, 'phone'],
-      [sec.events.title, 'journal'],
-    ),
-    ...page(
-      { section: 'ai' },
-      [st.sections.assistant, null, [st.enable, 'ai']],
-      [st.sections.provider, null, [st.provider, 'ai'], [st.model, 'ai'], [st.key, 'ai']],
-      [st.sections.translation, null, [st.translateTo, 'language']],
-    ),
-    ...page(
-      { section: 'system', part: 'about' },
-      [y.versions, 'about'],
-      [y.links, 'about', y.help],
-      [y.diagTitle, 'about'],
+    ).map((one) => ({ ...one, advanced: true })),
+    ...page({ section: 'ai' }, [
+      t.sections.ai,
+      null,
+      [st.enable, 'ai'],
+      [st.provider, 'ai'],
+      [st.model, 'ai'],
+      [st.key, 'ai'],
+      [st.translateTo, 'language'],
+    ]),
+    ...page({ section: 'system', part: 'about' }, [
+      t.sections.system,
+      null,
+      [y.version, 'about'],
+      [adv.update, 'about'],
+      [y.help, 'about'],
+      [y.docs, 'about'],
+      [y.issues, 'about'],
+      [y.source, 'about'],
       [y.licenses, 'about'],
-    ),
-    ...page(
-      { section: 'system', part: 'advanced' },
-      [adv.versionTitle, null, [adv.update, 'about']],
-      [adv.syncTitle, 'sync', adv.syncAll, adv.syncFolders],
-      [adv.indexTitle, 'sync'],
-    ),
+    ]),
+    ...page({ section: 'system', part: 'advanced' }, [
+      t.parts.advanced,
+      null,
+      [adv.syncAll, 'sync'],
+      [adv.syncFolders, 'sync'],
+      [adv.indexTitle, 'search'],
+      [y.diagTitle, 'report'],
+    ]),
     ...page({ admin: 'users' }, [t.admin.pages.users, 'users']),
-    ...page(
-      { admin: 'signup' },
-      [ad.signup.modeTitle, null, [ad.signup.mode, 'users']],
-      [ad.signup.pending, 'users'],
-    ),
+    ...page({ admin: 'signup' }, [ad.signup.mode, 'users'], [ad.signup.pending, 'users']),
     ...page({ admin: 'chat' }, [t.admin.pages.chat, 'users']),
     ...page(
       { admin: 'services' },
@@ -203,8 +217,7 @@ export function allSettings(): Setting[] {
         ]),
       ],
       [adx.transcription.title, 'voice', x.state, adx.transcription.service, x.model],
-      [adx.gif.title, null, [adx.gif.key, 'links']],
-      [adx.chat.title, null, [adx.chat.linkPreviews, 'links']],
+      [adx.chat.title, null, [adx.gif.key, 'links'], [adx.chat.linkPreviews, 'links']],
       [
         adx.microsoft.title,
         'accounts',
@@ -240,9 +253,7 @@ export function allSettings(): Setting[] {
 /** « Notifications › Pastilles », without saying the same twice. */
 export function whereIs(s: Setting): string {
   const steps =
-    'admin' in s.place
-      ? [t.admin.title, t.admin.pages[s.place.admin]]
-      : [sectionName(s.place.section), ...(s.place.part ? [t.parts[s.place.part]] : [])];
+    'admin' in s.place ? [t.admin.title, t.admin.pages[s.place.admin]] : [sectionName(s.place.section)];
   if (s.group !== s.name) steps.push(s.group);
   return [...new Set(steps)].filter((step) => step !== s.name).join(' › ') || (steps[0] ?? '');
 }

@@ -33,7 +33,6 @@ export function isSectionId(value: string): value is SectionId {
 export type PartId =
   | 'behaviour'
   | 'compose'
-  | 'shortcuts'
   | 'accounts'
   | 'data'
   | 'signatures'

@@ -3,13 +3,27 @@ import { customizable, keyOf, refusal } from '../shortcuts/custom.ts';
 import { t } from '../strings.ts';
 import { Row } from './Controls.tsx';
 import s from './Fields.module.css';
-import { Group } from './kit/Kit.tsx';
+import { Panel, TextButton } from './kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 const c = t.keyChoice;
 
-/** Courrier > Lecture et rédaction, the shortcuts group (folded): the key of each action of the mail list. */
-export function ShortcutsPart() {
+/** Général > Raccourcis clavier: « Personnaliser » opens the key of each action of the mail list. */
+export function ShortcutsButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <TextButton aria-label={`${c.customize} : ${t.general.shortcuts}`} onPress={() => setOpen(true)}>
+        {c.customize}
+      </TextButton>
+      <Panel open={open} title={t.general.shortcuts} onClose={() => setOpen(false)}>
+        <Keys />
+      </Panel>
+    </>
+  );
+}
+
+function Keys() {
   const query = usePreferencesQuery();
   const patch = usePatchPreferences();
   const stored = query.data?.shortcuts ?? {};
@@ -33,13 +47,13 @@ export function ShortcutsPart() {
   const changed = customizable.filter((x) => x.id in stored);
 
   return (
-    <Group title={t.parts.shortcuts} fold={{}} wide>
+    <>
       {customizable.map((x) => {
         const label = c.actions[x.id] ?? x.id;
         const key = keyOf(x.id);
         const custom = key !== x.key;
         return (
-          <Row key={x.id} label={label} info={x.id === 'delete' ? c.info : undefined}>
+          <Row key={x.id} label={label}>
             {() => (
               <div className={s.keyCtl}>
                 {custom && (
@@ -92,6 +106,6 @@ export function ShortcutsPart() {
           {c.resetAll}
         </button>
       )}
-    </Group>
+    </>
   );
 }

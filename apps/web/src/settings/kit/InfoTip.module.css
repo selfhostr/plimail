@@ -46,3 +46,9 @@
   font-size: var(--fs-sm);
   line-height: 1.45;
 }
+
+@media (max-width: 640px) {
+  .text {
+    white-space: normal;
+  }
+}

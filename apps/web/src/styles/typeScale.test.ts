@@ -15,6 +15,8 @@ const GLYPHS: Record<string, string[]> = {
   'screens/auth/Auth.module.css': ['28px', '26px', '26px', '32px'],
   'screens/auth/LockScreen.module.css': ['28px'],
   'screens/contacts/Detail.module.css': ['24px'],
+  // The code to type at Microsoft, read from across a desk.
+  'settings/accounts/Accounts.module.css': ['28px'],
   'screens/mail/ReadingPane.module.css': ['16px'],
   'reactions/Reactions.module.css': ['22px'],
   // An emoji alone in a message is a picture of an emoji, not text: 48 px up to three, 32 px up to ten.

@@ -1,10 +1,8 @@
-// The texts of Réglages > Règles et filtres.
+// The texts of Réglages > Courrier > Règles.
 import { defineStrings } from '../../i18n/core.ts';
 export const rt = defineStrings('settings.rules.strings.rt', {
   // Règles de Plimail
-  rules: 'Règles de Plimail',
-  rulesHint:
-    "Elles s'appliquent au courrier qui arrive, dans l'ordre de la liste. Plimail les applique lui-même, sans passer par le serveur de votre boîte mail.",
+  rules: 'Règles',
   rulesList: 'Règles',
   newRule: 'Nouvelle règle',
   runNow: 'Appliquer maintenant',
@@ -130,14 +128,13 @@ export const rt = defineStrings('settings.rules.strings.rt', {
   badBlockAddress: 'Saisissez une adresse e-mail complète.',
 
   // Filtres du serveur
-  server: 'Filtres du serveur',
-  serverHint: 'Ces filtres tournent sur le serveur de la boîte mail (Sieve), même quand Plimail est fermé.',
+  server: 'Filtres du serveur de mail',
   account2: 'Compte',
   accountPick: 'Compte des filtres du serveur',
-  noSieveAccount: 'Aucun compte compatible : les comptes OAuth et POP3 ne gèrent pas les filtres du serveur.',
+  noSieveAccount: 'Aucun de vos comptes ne gère ces filtres.',
   notSupported: 'Non pris en charge',
   reasons: {
-    oauth: "Ce compte se connecte avec OAuth : le serveur n'accepte pas ce mode pour les filtres.",
+    oauth: 'Ce compte se connecte sans mot de passe : son serveur ne le permet pas pour les filtres.',
     unreachable: 'Le serveur de filtres de ce compte ne répond pas.',
     timeout: 'Le serveur de filtres a mis trop de temps à répondre.',
     no_starttls: "Le serveur n'offre pas de connexion chiffrée pour les filtres.",

@@ -199,7 +199,6 @@ export function PgpGroup() {
         title={t.ownTitle}
         info={t.ownInfo}
         wide
-        fold={{ count: own.data?.length ?? null }}
         action={
           <AddMenu
             onImport={() => setDialog({ kind: 'import', mode: 'any' })}
@@ -229,9 +228,7 @@ export function PgpGroup() {
       </Group>
       <Group
         title={t.ringTitle}
-        info={t.ringInfo}
         wide
-        fold={{ count: ring.data?.length ?? null }}
         action={
           <TextButton onPress={() => setDialog({ kind: 'import', mode: 'public' })}>
             {t.importPublic}

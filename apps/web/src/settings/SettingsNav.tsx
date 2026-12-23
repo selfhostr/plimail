@@ -32,12 +32,6 @@ export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
   });
 }
 
-const adminGroups: readonly { id: keyof typeof k.adminGroups; pages: readonly AdminSectionId[] }[] = [
-  { id: 'people', pages: ['users', 'signup', 'chat'] },
-  { id: 'services', pages: ['services', 'email', 'bots'] },
-  { id: 'maintenance', pages: ['health', 'backup', 'audit'] },
-];
-
 /** The pages of the administration the search leaves: all of them when it names the group itself. */
 export function filterAdmin(query: string): AdminSectionId[] {
   const q = fold(query.trim());
@@ -144,28 +138,16 @@ export function SettingsNav({
             <p id={adminHeading} className={s.navHeading}>
               {t.admin.title}
             </p>
-            {adminGroups.map(({ id: group, pages }) => {
-              const found = pages.filter((id) => adminShown.includes(id));
-              if (found.length === 0) return null;
-              return (
-                // biome-ignore lint/a11y/useSemanticElements: as above
-                <div key={group} role="group" aria-label={k.adminGroups[group]} className={s.navGroup}>
-                  <p aria-hidden="true" className={s.navSub}>
-                    {k.adminGroups[group]}
-                  </p>
-                  {found.map((id) => (
-                    <NavItem
-                      key={id}
-                      href={`/settings/admin/${id}`}
-                      icon={adminIcons[id]}
-                      isActive={admin === id && !query}
-                    >
-                      {t.admin.pages[id]}
-                    </NavItem>
-                  ))}
-                </div>
-              );
-            })}
+            {adminShown.map((id) => (
+              <NavItem
+                key={id}
+                href={`/settings/admin/${id}`}
+                icon={adminIcons[id]}
+                isActive={admin === id && !query}
+              >
+                {t.admin.pages[id]}
+              </NavItem>
+            ))}
           </div>
         )}
         {query.trim() && (

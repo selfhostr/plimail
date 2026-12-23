@@ -3,14 +3,12 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Not connected',
-  bots: 'A bot is a program run by your organisation. It reads and writes in the bot channel, and may play sound in a voice room.',
 
   orgs: {
     orgs: 'Organisations',
     newOrg: 'New organisation',
     orgName: 'Organisation name',
     noOrgs: 'No organisation. Create one, then add users to it: they will see Chat.',
-    orgCount: (n: number) => `${n} organisation${n === 1 ? '' : 's'}`,
     memberCount: (n: number) => `${n} member${n === 1 ? '' : 's'}`,
     rename: 'Rename',
     delete: 'Delete organisation',
@@ -91,31 +89,23 @@ export const adx: Shape<typeof fr> = {
   },
   transcription: {
     title: 'Voice note transcription',
-    info: 'The text shown under voice notes in Discussions. Without a service they can be sent and played, but have no text.',
     service: 'Service',
     shared: 'Same account as the assistant',
-    environment: 'The one of the server environment',
+    environment: 'The one in the server’s configuration',
     other: 'Another service',
-    serviceInfo:
-      'The assistant’s account is enough if it transcribes too, as OpenRouter, Mistral and OpenAI do. Another service has its own address and key; going back to the assistant’s account erases them.',
     address: 'Address',
-    addressInfo:
-      'A public https address that speaks the OpenAI protocol, https://api.openai.com/v1 for example.',
-    modelInfo:
-      'Notes arrive as m4a (iPhone, Safari) or webm (Chrome, Firefox). On OpenRouter, a note the model cannot read goes to another model.',
-    keyInfo: 'Encrypted on the server, sent to this address only, never shown again.',
     none: 'The assistant’s account does not transcribe. Choose another service.',
     incomplete: 'Key missing',
     invalidUrl: 'The address must be an https URL on a public host.',
   },
-  chat: { title: 'Discussions', linkPreviews: 'Link previews' },
+  chat: { title: 'Chat', linkPreviews: 'Link previews' },
   microsoft: {
     title: 'Microsoft 365',
     guide: 'Microsoft’s guide',
-    purpose: 'To add work accounts. Outlook.com and Hotmail do not need it.',
+    purpose: 'For work accounts',
     needsHttps: 'The address of Plimail has to be https',
-    environment: 'Set in the server’s environment',
-    returnAddress: 'Redirect address',
+    environment: 'Read from the server’s configuration',
+    returnAddress: 'Address to give to Microsoft',
     copy: 'Copy',
     copied: 'Copied',
     clientId: 'Application ID',
@@ -124,14 +114,11 @@ export const adx: Shape<typeof fr> = {
     anyTenant: 'Any organization',
   },
   gif: {
-    title: 'GIFs',
-    key: 'Giphy key',
-    info: 'A free key from developers.giphy.com (type API). Searches go through this server: Giphy does not see your users.',
-    environment: 'Read from the server environment (GIPHY_API_KEY)',
-    none: 'Without a key, no GIF search in Discussions',
+    key: 'Giphy key (GIF search)',
+    environment: 'Read from the server’s configuration',
+    none: 'Free on developers.giphy.com',
   },
   audit: {
-    count: (n: number) => `${n} event${n === 1 ? '' : 's'}`,
     from: 'From',
     to: 'to',
     download: 'Download',

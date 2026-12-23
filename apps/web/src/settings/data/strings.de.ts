@@ -5,7 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Auf diesem Server noch nicht verfügbar.',
   networkError: 'Der Server antwortet nicht. Versuchen Sie es gleich noch einmal.',
   exportTitle: 'Exportieren',
-  dataTitle: 'Ihre Daten',
+  dataTitle: 'Exportieren oder importieren',
   download: 'Herunterladen',
   downloading: 'Wird vorbereitet…',
   downloadFailed: (what: string) => `${what} konnte nicht exportiert werden.`,
@@ -27,8 +27,7 @@ export const d: Shape<typeof fr> = {
   none: 'Nichts zu exportieren',
   choose: 'Auswählen…',
   allTitle: 'Alles exportieren',
-  allHint:
-    'Einstellungen, Konten (ohne Passwörter), Signaturen, Regeln, Kontakte und Kalender. Ihre E-Mails bleiben bei Ihrem Anbieter: Nutzen Sie den .mbox-Export pro Ordner oder Ihr IMAP-Programm. Aufgaben bleiben auf Ihrem CalDAV-Server.',
+  allHint: 'Ohne Ihre E-Mails, die bei Ihrem Anbieter bleiben: Exportieren Sie sie Ordner für Ordner.',
   allStart: 'Archiv vorbereiten',
   allStarting: 'Wird gestartet…',
   allQueued: 'Wartet auf den Start',
@@ -39,8 +38,7 @@ export const d: Shape<typeof fr> = {
   allDownload: 'Archiv herunterladen',
   allNew: 'Von vorn beginnen',
   importTitle: 'Importieren',
-  importHint:
-    'Ein Import erzeugt nie Duplikate: Eine bereits vorhandene Nachricht (gleiche Message-ID) wird übersprungen.',
+  importHint: 'Bereits vorhandene E-Mails werden nicht doppelt hinzugefügt.',
   mailImport: 'E-Mails (.mbox)',
   pickFile: 'Datei',
   reading: 'Datei wird gelesen…',
@@ -64,19 +62,15 @@ export const d: Shape<typeof fr> = {
   retryFailed: 'Fehlgeschlagene erneut versuchen',
   batchFailed: 'Der Server hat für diesen Stapel nicht geantwortet.',
   icsImport: 'Kalender (.ics)',
-  icsImportHint:
-    'Termine werden dem gewählten Kalender hinzugefügt. Ein bereits vorhandener Termin (gleiche UID) wird übersprungen.',
+  icsImportHint: 'Bereits vorhandene Termine werden nicht doppelt hinzugefügt.',
   vcfImport: 'Kontakte (.vcf)',
-  vcfImportHint:
-    'Kontakte werden dem gewählten Adressbuch hinzugefügt. Ein bereits vorhandener Kontakt (gleiche UID) wird übersprungen.',
+  vcfImportHint: 'Bereits vorhandene Kontakte werden nicht doppelt hinzugefügt.',
   davResult: (imported: number, skipped: number, failed: number) =>
     `${imported} importiert, ${skipped} übersprungen${failed ? `, ${failed} fehlgeschlagen` : ''}`,
   notIcs: 'Diese Datei ist kein iCalendar-Kalender (.ics).',
   notVcf: 'Diese Datei ist keine vCard (.vcf).',
   tooBig: 'Diese Datei ist grösser als 25 MB. Teilen Sie sie auf oder nutzen Sie einen mbox-Import.',
   deleteTitle: 'Mein Plimail-Konto löschen',
-  deleteHint:
-    'Dadurch werden Ihr Plimail-Konto und alles darin gelöscht: Einstellungen, Regeln, Signaturen, E-Mail-Cache, synchronisierte Kalender und Kontakte. Ihre Postfächer bei Ihrem Anbieter bleiben unberührt.',
   deleteRow: 'Mein Konto löschen',
   deleteAction: 'Löschen…',
   deleteDialogTitle: 'Ihr Plimail-Konto löschen?',
@@ -96,7 +90,6 @@ export const d: Shape<typeof fr> = {
   tooMany: 'Zu viele Versuche. Versuchen Sie es in einigen Minuten erneut.',
   deleteError: 'Die Löschung konnte nicht eingeplant werden.',
   scheduled: (date: string) => `Löschung geplant für ${date}`,
-  scheduledHint: 'Bis dahin können Sie abbrechen: Ihr Konto bleibt unverändert.',
   cancelDeletion: 'Löschung abbrechen',
   cancelError: 'Das Abbrechen ist fehlgeschlagen. Versuchen Sie es erneut.',
 };

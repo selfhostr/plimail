@@ -33,7 +33,7 @@ beforeEach(() => {
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/signatures');
-  const library = await screen.findByRole('region', { name: 'Bibliothèque' });
+  const library = await screen.findByRole('region', { name: 'Signatures' });
   await within(library).findByText('Travail');
   return { user, library };
 }
@@ -60,7 +60,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
   it('shows an error when the library cannot be loaded', async () => {
     server.use(http.get('*/api/signatures', () => HttpResponse.json({ error: 'x' }, { status: 500 })));
     await renderApp('/settings/signatures');
-    const library = await screen.findByRole('region', { name: 'Bibliothèque' });
+    const library = await screen.findByRole('region', { name: 'Signatures' });
     expect((await within(library).findByRole('alert')).textContent).toContain('Impossible de charger');
   });
 
@@ -290,9 +290,10 @@ describe('Réglages > Signatures: par compte et par identité', () => {
       'value',
       signatureAccounts()[0]?.signature_id,
     );
-    expect(
-      within(perso).getByRole('combobox', { name: "Signature de l'identité noe@asso.test" }),
-    ).toHaveProperty('value', '');
+    expect(within(perso).getByRole('combobox', { name: 'Signature de noe@asso.test' })).toHaveProperty(
+      'value',
+      '',
+    );
     expect(screen.getByRole('combobox', { name: 'Signature de Gmail' })).toHaveProperty('value', '');
   });
 
@@ -306,7 +307,7 @@ describe('Réglages > Signatures: par compte et par identité', () => {
 
   it('assigns a signature to an identity, and none to take the account one', async () => {
     const { user } = await open();
-    const select = await screen.findByRole('combobox', { name: "Signature de l'identité noe@asso.test" });
+    const select = await screen.findByRole('combobox', { name: 'Signature de noe@asso.test' });
     expect(within(select).getByRole('option', { name: 'Celle du compte' })).toBeTruthy();
     await user.selectOptions(select, 'Travail');
     await waitFor(() => expect(signatureAccounts()[0]?.aliases[0]?.signature_id).toBe(signatureWorkId));
@@ -325,7 +326,10 @@ describe('Réglages > Signatures: par compte et par identité', () => {
     const { user } = await open();
     const on = await screen.findByRole('switch', { name: 'Ajouter la signature, Perso' });
     expect(on).toHaveProperty('checked', true);
-    const off = screen.getByRole('switch', { name: 'Ajouter la signature, selfhostr' });
+    // An account without a signature has nothing to switch; with one, it has.
+    expect(screen.queryByRole('switch', { name: 'Ajouter la signature, selfhostr' })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Signature de selfhostr' }), 'Travail');
+    const off = await screen.findByRole('switch', { name: 'Ajouter la signature, selfhostr' });
     expect(off).toHaveProperty('checked', false);
     await user.click(off);
     await waitFor(() => expect(signatureAccounts()[1]?.signature_enabled).toBe(true));

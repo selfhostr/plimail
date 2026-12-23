@@ -101,7 +101,7 @@ function Person({ person }: { person: PersonDetail }) {
             {person.username}
             <UserTags user={person} self={self} />
           </h2>
-          <p className={s.facts}>{userFacts(person)}</p>
+          <p className={s.facts}>{userFacts(person, true)}</p>
         </div>
         <UserStatus user={person} />
         <UserMenu user={person} self={self} onAction={actions.act(person)} />

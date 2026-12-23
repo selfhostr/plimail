@@ -95,9 +95,9 @@ describe('pages', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
 
-  it('opens Aide from Réglages > Système', async () => {
+  it('opens Aide from Réglages > Aide et à propos', async () => {
     const { router } = await renderApp('/settings/about');
-    await userEvent.click(await screen.findByRole('button', { name: 'Ouvrir' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ouvrir : Aide' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/help'));
   });
 });

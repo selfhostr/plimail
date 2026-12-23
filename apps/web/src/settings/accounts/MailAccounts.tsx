@@ -183,7 +183,8 @@ export function MailAccounts() {
                   label={acc.name}
                   hint={
                     <>
-                      {acc.email_address} · {server}
+                      {/* The server is for whoever looks after it: its owner finds it under « Modifier ». */}
+                      {own ? acc.email_address : `${acc.email_address} · ${server}`}
                       {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
                       <AddressLine account={acc} />
                       {lines && (

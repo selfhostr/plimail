@@ -48,7 +48,7 @@ export function Vips() {
     patch.mutate({ notifyVips: addVip(vips, address) });
   };
   return (
-    <Group title={n.vipsTitle} info={n.vipsHint}>
+    <Group title={n.vipsTitle}>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && vips.length === 0 && <Empty>{n.vipsEmpty}</Empty>}
@@ -96,7 +96,7 @@ export function MutedThreads() {
   const patch = usePatchRules();
   const threads = rules.data?.mutedThreads ?? [];
   return (
-    <Group title={n.threadsTitle} info={n.threadsHint}>
+    <Group title={n.threadsTitle}>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && threads.length === 0 && <Empty>{n.threadsEmpty}</Empty>}
@@ -143,7 +143,7 @@ export function QuietHoursGroup({ now = new Date() }: { now?: Date }) {
     a.value.localeCompare(b.value),
   );
   return (
-    <Group title={n.quietTitle} info={n.quietHint(q.timezone)}>
+    <Group title={n.quietTitle} bare>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && (

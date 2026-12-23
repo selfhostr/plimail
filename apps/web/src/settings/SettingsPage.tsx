@@ -21,7 +21,8 @@ import { sec } from './security/strings.ts';
  * The settings as a window over the app (900 x 640, centred, the view they were opened from dimmed behind). The
  * address still names the tab and the page (`/settings/about`, or the `#rules` of an older address); closing
  * (the cross, Échap, a click on the dim) goes back to the view the user came from, or to the mail.
- * A tab with several pages stacks them under their own titles; `part` is the one to bring into view.
+ * A tab with several pages stacks their groups, one list of groups with one level of titles; `part` is the page to
+ * bring into view.
  * `admin` names a page of the administration (`/settings/admin/users`), which an admin finds in the same
  * navigation; it shows instead of the tab.
  */
@@ -120,14 +121,9 @@ export function SettingsPage({
                     )}
                     {Single && <Single />}
                     {parts?.map(({ id, Content }) => (
-                      <section key={id} id={`settings-${id}`} aria-label={t.parts[id]} className={s.part}>
-                        {parts.length > 1 && (
-                          <h2 id={`settings-${id}-title`} className={s.partTitle}>
-                            {t.parts[id]}
-                          </h2>
-                        )}
+                      <div key={id} id={`settings-${id}`} className={s.part}>
                         <Content />
-                      </section>
+                      </div>
                     ))}
                   </div>
                 </div>

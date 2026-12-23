@@ -30,12 +30,9 @@ async function openIn(page: Page, path: string, theme: 'dark' | 'light') {
   }, path);
 }
 
-/** Both key groups are folded by default. */
+/** Both key groups are behind « Avancé ». */
 async function unfoldKeys(page: Page) {
-  const own = page.getByRole('button', { name: /^Afficher : Mes clés/ });
-  await expect(own).toHaveAttribute('aria-expanded', 'false');
-  await own.click();
-  await page.getByRole('button', { name: /^Afficher : Clés de vos correspondants/ }).click();
+  await page.getByRole('button', { name: 'Avancé' }).click();
 }
 
 const shot = (page: Page, name: string, theme: string) =>
@@ -55,14 +52,14 @@ for (const theme of ['dark', 'light'] as const) {
       );
       await expect(page.locator('body')).not.toContainText('PRIVATE KEY BLOCK');
       await page
-        .getByRole('heading', { name: 'Mes clés' })
+        .getByRole('heading', { name: 'Mes clés de chiffrement (PGP)' })
         .evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shot(page, 'settings-keys', theme);
       await page
-        .getByRole('region', { name: 'Mes clés' })
+        .getByRole('region', { name: 'Mes clés de chiffrement (PGP)' })
         .getByRole('button', { name: 'Plus d’informations' })
         .hover();
-      await expect(page.getByRole('note')).toContainText('Plimail ne connaît jamais');
+      await expect(page.getByRole('note')).toContainText('personne ne peut lire vos mails chiffrés');
       await shot(page, 'settings-info', theme);
     });
 

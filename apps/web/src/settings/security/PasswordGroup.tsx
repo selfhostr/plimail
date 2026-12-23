@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { Field, FormDialog, Note, Row, TextButton } from '../kit/Kit.tsx';
 import { codeOf, statusOf } from './errors.ts';
-import { StateDot } from './StateDot.tsx';
 import { sec } from './strings.ts';
 
 const p = sec.password;
@@ -33,6 +32,7 @@ function ChangePasswordDialog({ onClose, onDone }: { onClose: () => void; onDone
     <FormDialog
       open
       title={p.dialog}
+      intro={p.hint}
       submitLabel={p.submit}
       pending={change.isPending}
       canSubmit={current !== '' && next !== '' && again === next}
@@ -66,8 +66,8 @@ export function PasswordRows({ hasPassword }: { hasPassword: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <>
-      <Row label={p.label} info={hasPassword ? p.hint : undefined}>
-        {hasPassword ? (
+      <Row label={p.label} hint={hasPassword ? undefined : p.none}>
+        {hasPassword && (
           <TextButton
             onPress={() => {
               setDone(false);
@@ -76,11 +76,11 @@ export function PasswordRows({ hasPassword }: { hasPassword: boolean }) {
           >
             {p.change}
           </TextButton>
-        ) : (
-          <StateDot tone="muted" label={p.none} />
         )}
       </Row>
-      <div role="status">{done && <Note>{p.done}</Note>}</div>
+      <div role="status" className={done ? undefined : 'sr-only'}>
+        {done && <Note>{p.done}</Note>}
+      </div>
       {open && (
         <ChangePasswordDialog
           onClose={() => setOpen(false)}

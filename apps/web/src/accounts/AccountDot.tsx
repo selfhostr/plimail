@@ -32,7 +32,7 @@ export function AccountTag({
   );
 }
 
-/** `color` is null where the user turned the account colours off (Réglages > Général): the name stays. */
+/** `color` is null where the user turned the account colours off (Réglages > Courrier): the name stays. */
 export type AccountMark = { name: string; color: string | null };
 
 /** Id to mark, only when there is more than one account (a single mailbox needs no telling apart). */

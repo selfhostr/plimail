@@ -152,7 +152,7 @@ function DavGroup({
                   label={acc.name}
                   hint={
                     <>
-                      {acc.serverUrl} · {acc.username} · {kind.count(acc)}
+                      {own ? kind.count(acc) : `${acc.serverUrl} · ${acc.username} · ${kind.count(acc)}`}
                       {acc.lastError && <span className={s.errLine}>{a.dav.error(acc.lastError)}</span>}
                     </>
                   }

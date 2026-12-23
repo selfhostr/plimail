@@ -227,26 +227,16 @@ export const ta: Shape<typeof fr> = {
     unknown: 'Der Assistent konnte nicht antworten.',
   },
   settings: {
-    hint: 'Zusammenfassen, übersetzen, schreiben. Solange ausgeschaltet, wird nichts gesendet.',
     enable: 'KI-Assistent einschalten',
-    enableHint:
-      'Wenn eingeschaltet, wird das, was er für die Antwort liest (E-Mails, Entwurf, Kalender, Kontakte, Dateien, Ihr Name und Ihre Ordner), an den gewählten Anbieter gesendet. Niemals automatisch.',
+    enableHint: 'Was er für seine Antwort liest, wird an den gewählten Anbieter gesendet.',
     provider: 'Anbieter',
     providerLocal: 'auf diesem Server',
     model: 'Modell',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Standardmodell: ${defaultModel}. Ersetzen, um ein anderes zu verwenden.`
-        : 'Erforderlich: Dieser Anbieter hat kein Standardmodell.',
     baseUrl: 'Serveradresse',
-    baseUrlHint:
-      'Über https, unter einer öffentlichen Adresse. Für einen privaten Dienst (ein benachbartes Ollama) wird dieser vom Administrator in der Konfiguration deklariert.',
-    providerKeyWarning:
-      'Beim Ändern des Anbieters oder der Adresse wird der gespeicherte Schlüssel gelöscht: Ein neuer muss eingegeben werden.',
-    modelRequired: 'Modellname',
+    providerKeyWarning: 'Ein Wechsel löscht den gespeicherten Schlüssel.',
+    modelRequired: 'Erforderlich',
     keyCleared: 'Der gespeicherte Schlüssel wurde gelöscht. Den Schlüssel für diesen Anbieter eingeben.',
     key: 'API-Schlüssel',
-    keyHint: 'Verschlüsselt auf dem Server gespeichert. Er wird nie wieder angezeigt.',
     keyStored: 'Ein Schlüssel ist gespeichert.',
     keyNone: 'Kein Schlüssel gespeichert.',
     keyPlaceholder: 'Schlüssel hier einfügen',
@@ -257,17 +247,10 @@ export const ta: Shape<typeof fr> = {
     saved: 'Gespeichert.',
     saveError: 'Speichern fehlgeschlagen.',
     loadError: 'Die Assistenten-Einstellungen konnten nicht geladen werden.',
-    sections: { assistant: 'Assistent', provider: 'Anbieter', translation: 'Übersetzung' },
-    adminOff: 'Vom Administrator ausgeschaltet',
-    adminOffHint:
-      'Der KI-Assistent wird für dieses Konto nicht angeboten. Es wird nichts an einen Anbieter gesendet; der Serveradministrator kann ihn wieder einschalten.',
+    adminOff: 'Der KI-Assistent ist vom Administrator deaktiviert.',
     chooseProvider: 'Auswählen…',
-    instanceOption: (label: string) => `Konto der Instanz, ${label}`,
-    instanceModel: 'Vom Administrator für alle Konten der Instanz gewählt.',
-    instanceOnly:
-      'Der Administrator lässt alle das Konto der Instanz verwenden: Sie können kein eigenes verbinden.',
-    instanceHint:
-      'Das Konto der Instanz hat der Administrator für alle eingerichtet. Wählen Sie einen Anbieter, um Ihr eigenes Konto mit Ihrem Schlüssel und Modell zu verwenden.',
+    instanceOption: (label: string) => `Der des Servers, ${label}`,
+    instanceModel: 'Vom Administrator gewählt',
   },
 };
 

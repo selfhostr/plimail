@@ -49,8 +49,8 @@ describe('admin: the page of a person', () => {
     await open(CLAIRE, 'claire');
     const mail = await group('Comptes mail');
     expect(await within(mail).findByText(/claire@asso-riviere\.ch/)).toBeTruthy();
-    expect(within(await group('Agendas CalDAV')).getByText(/Agenda de l’atelier/)).toBeTruthy();
-    const contacts = await group('Carnets CardDAV');
+    expect(within(await group('Agendas')).getByText(/Agenda de l’atelier/)).toBeTruthy();
+    const contacts = await group('Contacts');
     expect(await within(contacts).findByText(/Le serveur ne répond pas\./)).toBeTruthy();
   });
 
@@ -89,7 +89,7 @@ describe('admin: the page of a person', () => {
     await user.click(within(who).getByRole('button', { name: 'Confirmer' }));
     await waitFor(() => expect(personMock.calls).toHaveLength(1));
     expect(personMock.calls[0]).toMatchObject({ route: 'addCarddav', user: JULIEN });
-    expect(within(await group('Carnets CardDAV')).getByText(/https:\/\/dav\.test\//)).toBeTruthy();
+    expect(within(await group('Contacts')).getByText(/https:\/\/dav\.test\//)).toBeTruthy();
     // Nothing went through the administrator's own account routes.
     expect(accountCalls).toEqual([]);
   });

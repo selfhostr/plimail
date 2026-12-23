@@ -37,7 +37,7 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   prefixHint: 'Un ou deux caractères parmi ! ? . $ % & + ~ ; , = -',
   create: 'Créer le bot',
   creating: 'Création…',
-  noBots: 'Aucun bot. Créez le premier.',
+  noBots: 'Aucun bot. Un bot est un programme qui lit et écrit dans son salon.',
   limit: (n: number) => `Une organisation a au plus ${n} bots.`,
   tokenTitle: (name: string) => `Jeton de ${name}`,
   tokenOnce: 'Copiez-le maintenant : il ne sera plus jamais affiché.',

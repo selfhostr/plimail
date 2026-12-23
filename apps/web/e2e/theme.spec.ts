@@ -37,7 +37,7 @@ async function ready(page: Page) {
  * `path` through the app switcher: the mock server keeps the preference only while the page lives. Contacts is
  * not in the switcher since 60485a402: it opens from the profile menu.
  */
-async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Système') {
+async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Aide et à propos') {
   await open(page, '/settings/general');
   await page.getByRole('dialog').locator('label').getByText(theme, { exact: true }).click();
   await page.keyboard.press('Escape');
@@ -82,7 +82,7 @@ for (const path of screens) {
 
 test('system follows prefers-color-scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openWithTheme(page, '/mail', 'Système');
+  await openWithTheme(page, '/mail', 'Aide et à propos');
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
     'rgb(252, 252, 252)',
   );

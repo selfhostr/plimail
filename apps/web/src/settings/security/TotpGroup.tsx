@@ -2,13 +2,12 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
-import { ConfirmDialog, Field, FormDialog, Row, TextButton } from '../kit/Kit.tsx';
+import { ConfirmDialog, Field, FormDialog, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { isMissing, statusOf } from './errors.ts';
 import { InfoDialog } from './InfoDialog.tsx';
 import { CopyButton, RecoveryCodesView } from './RecoveryCodes.tsx';
 import s from './Security.module.css';
-import { StateDot } from './StateDot.tsx';
 import { sec } from './strings.ts';
 
 const t = sec.totp;
@@ -201,8 +200,10 @@ export function TotpRows({ enabled }: { enabled: boolean }) {
   const left = status.data?.remaining;
   return (
     <>
-      <Row label={t.label} info={enabled ? undefined : t.infoOff}>
-        <StateDot tone={enabled ? 'ok' : 'muted'} label={enabled ? t.on : t.off} />
+      <Row label={t.label}>
+        <Status tone={enabled ? 'ok' : 'muted'} text>
+          {enabled ? t.on : t.off}
+        </Status>
         {enabled ? (
           <TextButton danger onPress={() => setDialog('disable')}>
             {t.disable}
@@ -212,9 +213,11 @@ export function TotpRows({ enabled }: { enabled: boolean }) {
         )}
       </Row>
       {enabled && (
-        <Row label={r.label} info={r.info}>
+        <Row label={r.label}>
           {left !== undefined && (
-            <StateDot tone={left === 0 ? 'bad' : left > 2 ? 'ok' : 'warn'} label={r.remaining(left)} />
+            <Status tone={left === 0 ? 'bad' : left > 2 ? 'ok' : 'warn'} text>
+              {r.remaining(left)}
+            </Status>
           )}
           <TextButton onPress={() => setDialog('recovery')}>{r.generate}</TextButton>
         </Row>

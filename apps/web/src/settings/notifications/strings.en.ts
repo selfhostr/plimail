@@ -1,10 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { n as fr } from './strings.ts';
 export const n: Shape<typeof fr> = {
-  soundTitle: 'Sounds',
+  soundTitle: 'Sounds and badges',
   soundsLabel: 'Sounds',
-  soundsHint:
-    'A different sound for new mail, a chat message, a calendar reminder and a sent message, while the app is open.',
   soundLabel: 'New mail sound',
   soundNone: 'No sound',
   volumeLabel: 'Volume',
@@ -12,8 +10,8 @@ export const n: Shape<typeof fr> = {
   previewKinds: { chat: 'Chat', calendar: 'Calendar' },
   preview: 'Listen',
   previewing: 'Playing…',
-  browserTitle: 'This browser',
-  pushLabel: 'Push notifications',
+  browserTitle: 'On this device',
+  pushLabel: 'Notifications in this browser',
   states: {
     on: 'On',
     open: 'While Plimail is open',
@@ -24,16 +22,9 @@ export const n: Shape<typeof fr> = {
   },
   enable: 'Turn on',
   disable: 'Turn off',
-  offHelp:
-    'Turn them on to hear of new mail, calendar reminders and chat messages, even with the tab closed.',
-  onHelp: 'This browser is told of new mail, calendar reminders and chat messages.',
-  openHelp:
-    'Push does not work in this browser: notifications only arrive while Plimail is open in a tab, even in the background.',
-  deniedHelp:
-    'This browser blocks Plimail notifications, so nothing will arrive while they are blocked. Allow them in the site settings (the icon to the left of the address), then reload the page.',
-  unsupported: 'This browser does not support push notifications (service worker or PushManager missing).',
+  deniedHelp: 'Allow them in the site settings, to the left of the address, then reload the page.',
   table: {
-    title: 'By source',
+    title: 'Accounts and conversations',
     source: 'Source',
     computer: 'Computer',
     phone: 'Phone',
@@ -51,30 +42,25 @@ export const n: Shape<typeof fr> = {
   foldersSummary: (labels: string[]) =>
     labels.length === 0 ? 'No folders' : labels.length <= 2 ? labels.join(', ') : `${labels.length} folders`,
   foldersLabel: (name: string) => `Folders of ${name}`,
-  foldersHint: 'New mail in a checked folder sends a notification.',
   foldersError: "Couldn't load the folders.",
   // Important senders
-  vipsTitle: 'Important senders',
-  vipsHint: 'Their mail always notifies, even during quiet hours and outside the checked folders.',
-  vipsLabel: 'Important senders',
-  vipsEmpty: 'None yet.',
+  vipsTitle: 'Always notify me for',
+  vipsLabel: 'Always notify me for',
+  vipsEmpty: 'Nobody yet.',
   vipAddress: 'Address',
   vipPlaceholder: 'name@example.org',
   vipInvalid: 'That is not an email address.',
   vipRemoveShort: 'Remove',
   vipRemove: (address: string) => `Remove ${address}`,
   // Muted threads
-  threadsTitle: 'Muted threads',
-  threadsHint: 'New mail in these threads arrives without a notification, even from an important sender.',
-  threadsLabel: 'Muted threads',
-  threadsEmpty: 'No muted threads. In a message, "…" menu › Mute thread notifications.',
+  threadsTitle: 'Muted conversations',
+  threadsLabel: 'Muted conversations',
+  threadsEmpty: 'None. To add one, open a message, then its “…” menu.',
   threadUnmute: 'Unmute',
   threadUnmuteLabel: (subject: string) => `Unmute notifications for “${subject}”`,
   noSubject: '(no subject)',
   // Quiet hours
   quietTitle: 'Quiet hours',
-  quietHint: (zone: string) =>
-    `No notifications during these hours, except from important senders. Time zone: ${zone}.`,
   quietRow: 'Quiet hours',
   quietFrom: 'From',
   quietTo: 'To',
@@ -83,13 +69,13 @@ export const n: Shape<typeof fr> = {
   quietNotNow: 'Right now: notifications on',
   days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   // From the reading pane
-  muteThread: 'Mute thread notifications',
-  unmuteThread: 'Unmute thread notifications',
-  threadMuted: 'This thread will no longer notify.',
-  threadUnmuted: 'This thread notifies again.',
+  muteThread: 'Mute conversation notifications',
+  unmuteThread: 'Unmute conversation notifications',
+  threadMuted: 'This conversation will no longer notify.',
+  threadUnmuted: 'This conversation notifies again.',
   vipAdd: 'Always notify for this sender',
   vipDrop: 'Stop always notifying for this sender',
   vipAdded: (address: string) => `Mail from ${address} will always notify.`,
   saveFailed: "The notification setting couldn't be saved.",
-  vipRemoved: (address: string) => `${address} is no longer an important sender.`,
+  vipRemoved: (address: string) => `Mail from ${address} follows your settings again.`,
 };

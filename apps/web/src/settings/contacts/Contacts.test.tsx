@@ -20,6 +20,13 @@ describe('settings contacts', () => {
     expect(within(list).getByText('Certificat refusé')).toBeTruthy();
   });
 
+  it('says all of an account with one book on its own line', async () => {
+    contactsMock.books = contactsMock.books.slice(0, 1);
+    await renderApp('/settings/contacts');
+    expect(await screen.findByText(/^120 contacts · /)).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Carnets de Nextcloud' })).toBeNull();
+  });
+
   it('synchronises the account of a book', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/contacts');
@@ -40,7 +47,7 @@ describe('settings contacts', () => {
     contactsMock.accounts = [];
     contactsMock.books = [];
     await renderApp('/settings/contacts');
-    const link = await screen.findByRole('link', { name: 'Réglages > Comptes' });
+    const link = await screen.findByRole('link', { name: 'Comptes' });
     expect(link.getAttribute('href')).toBe('/settings/accounts');
   });
 

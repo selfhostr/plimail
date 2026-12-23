@@ -14,7 +14,7 @@ type EventItem = z.infer<typeof UserAuthEvent>;
 
 const label = (e: EventItem) => t.types[e.type] ?? t.other(e.type);
 
-/** Réglages > Sécurité > Journal de sécurité: the user's own sign-ins and security changes, newest first. */
+/** Réglages > Sécurité > Activité du compte: the user's own sign-ins and security changes, newest first. */
 export function EventsGroup() {
   const list = useInfiniteQuery({
     queryKey: ['auth.events'],
@@ -30,7 +30,7 @@ export function EventsGroup() {
   });
   const events = list.data?.pages.flatMap((p) => p.events) ?? [];
   return (
-    <Group title={t.title} wide>
+    <Group title={t.title} bare wide>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (

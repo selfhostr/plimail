@@ -147,7 +147,6 @@ export function PlimailRules() {
     <Group
       wide
       title={rt.rules}
-      info={rt.rulesHint}
       action={
         <span className={s.line}>
           <TextButton onPress={() => runNow.mutate()} isDisabled={runNow.isPending}>

@@ -15,11 +15,11 @@ const sections = [
   ['signup', 'Inscriptions'],
   ['chat', 'Organisations'],
   ['services', 'Services et clés'],
-  ['email', 'E-mail système'],
+  ['email', 'Mails automatiques'],
   ['bots', 'Bots'],
-  ['health', 'Santé'],
+  ['health', 'État du serveur'],
   ['backup', 'Sauvegarde'],
-  ['audit', "Journal d'audit"],
+  ['audit', 'Journal d’activité'],
 ] as const;
 
 const themes = ['dark', 'light'] as const;
@@ -105,7 +105,7 @@ for (const theme of themes) {
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);
-    await expect(page.getByRole('dialog', { name: "Journal d'audit" })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Journal d’activité' })).toBeVisible();
   });
 
   test(`${theme} admin: a user who is not an admin sees no group and no page`, async ({ page }) => {
@@ -122,9 +122,9 @@ for (const theme of themes) {
   });
 
   test(`${theme} admin audit: the log of the days asked for, as a file`, async ({ page }) => {
-    await open(page, 'audit', "Journal d'audit", theme);
+    await open(page, 'audit', 'Journal d’activité', theme);
     await page.getByText('Actions admin', { exact: true }).click();
-    await expect(page.getByRole('heading', { name: '3 événements' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Événements' }).getByRole('listitem').first()).toBeVisible();
     await page.getByRole('button', { name: 'Télécharger' }).click();
     const file = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'CSV (tableur)' }).click();

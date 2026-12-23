@@ -1,9 +1,7 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const n = defineStrings('settings.notifications.strings.n', {
-  soundTitle: 'Sons',
+  soundTitle: 'Sons et pastilles',
   soundsLabel: 'Sons',
-  soundsHint:
-    'Un son différent pour un nouveau mail, un message de discussion, un rappel de l’agenda et un message envoyé, quand l’application est ouverte.',
   soundLabel: 'Son d’un nouveau mail',
   soundNone: 'Aucun son',
   volumeLabel: 'Volume',
@@ -11,8 +9,8 @@ export const n = defineStrings('settings.notifications.strings.n', {
   previewKinds: { chat: 'Discussion', calendar: 'Agenda' },
   preview: 'Écouter',
   previewing: 'Lecture…',
-  browserTitle: 'Ce navigateur',
-  pushLabel: 'Notifications push',
+  browserTitle: 'Sur cet appareil',
+  pushLabel: 'Notifications dans ce navigateur',
   states: {
     on: 'Activées',
     open: 'Tant que Plimail est ouvert',
@@ -23,17 +21,9 @@ export const n = defineStrings('settings.notifications.strings.n', {
   },
   enable: 'Activer',
   disable: 'Désactiver',
-  offHelp:
-    'Activez-les pour être prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie, même onglet fermé.',
-  onHelp:
-    'Ce navigateur est prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie.',
-  openHelp:
-    'Le push ne marche pas dans ce navigateur : les notifications n’arrivent que tant que Plimail est ouvert dans un onglet, même en arrière-plan.',
-  deniedHelp:
-    "Ce navigateur bloque les notifications de Plimail : rien n'arrivera tant qu'elles sont bloquées. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
-  unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
+  deniedHelp: 'Autorisez-les dans les réglages du site, à gauche de l’adresse, puis rechargez la page.',
   table: {
-    title: 'Par source',
+    title: 'Comptes et conversations',
     source: 'Source',
     computer: 'Ordinateur',
     phone: 'Téléphone',
@@ -55,30 +45,25 @@ export const n = defineStrings('settings.notifications.strings.n', {
         ? labels.join(', ')
         : `${labels.length} dossiers`,
   foldersLabel: (name: string) => `Dossiers de ${name}`,
-  foldersHint: 'Un nouveau mail dans un dossier coché envoie une notification.',
   foldersError: 'Impossible de charger les dossiers.',
   // Important senders
-  vipsTitle: 'Expéditeurs importants',
-  vipsHint: 'Leurs mails notifient toujours, même pendant les heures calmes et hors des dossiers cochés.',
-  vipsLabel: 'Expéditeurs importants',
-  vipsEmpty: "Aucun pour l'instant.",
+  vipsTitle: 'Toujours me prévenir pour',
+  vipsLabel: 'Toujours me prévenir pour',
+  vipsEmpty: 'Personne pour l’instant.',
   vipAddress: 'Adresse',
   vipPlaceholder: 'nom@exemple.org',
   vipInvalid: "Ce n'est pas une adresse mail.",
   vipRemoveShort: 'Retirer',
   vipRemove: (address: string) => `Retirer ${address}`,
   // Muted threads
-  threadsTitle: 'Fils en sourdine',
-  threadsHint: "Les nouveaux mails de ces fils arrivent sans notification, même d'un expéditeur important.",
-  threadsLabel: 'Fils en sourdine',
-  threadsEmpty: 'Aucun fil en sourdine. Dans un mail, menu « … » › Couper les notifications du fil.',
+  threadsTitle: 'Conversations muettes',
+  threadsLabel: 'Conversations muettes',
+  threadsEmpty: 'Aucune. Pour en ajouter une, ouvrez un mail, puis son menu « … ».',
   threadUnmute: 'Réactiver',
   threadUnmuteLabel: (subject: string) => `Réactiver les notifications de « ${subject} »`,
   noSubject: '(sans objet)',
   // Quiet hours
   quietTitle: 'Heures calmes',
-  quietHint: (zone: string) =>
-    `Pas de notification pendant ces heures, sauf des expéditeurs importants. Fuseau : ${zone}.`,
   quietRow: 'Heures calmes',
   quietFrom: 'De',
   quietTo: 'À',
@@ -87,13 +72,13 @@ export const n = defineStrings('settings.notifications.strings.n', {
   quietNotNow: 'En ce moment : notifications actives',
   days: ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],
   // From the reading pane
-  muteThread: 'Couper les notifications du fil',
-  unmuteThread: 'Réactiver les notifications du fil',
-  threadMuted: 'Ce fil ne notifiera plus.',
-  threadUnmuted: 'Ce fil notifie de nouveau.',
+  muteThread: 'Couper les notifications de la conversation',
+  unmuteThread: 'Réactiver les notifications de la conversation',
+  threadMuted: 'Cette conversation ne notifiera plus.',
+  threadUnmuted: 'Cette conversation notifie de nouveau.',
   vipAdd: 'Toujours notifier pour cet expéditeur',
   vipDrop: 'Ne plus toujours notifier pour cet expéditeur',
   vipAdded: (address: string) => `Les mails de ${address} notifieront toujours.`,
   saveFailed: "Le réglage de notification n'a pas pu être enregistré.",
-  vipRemoved: (address: string) => `${address} n'est plus un expéditeur important.`,
+  vipRemoved: (address: string) => `Les mails de ${address} suivent de nouveau vos réglages.`,
 });

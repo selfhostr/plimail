@@ -223,26 +223,16 @@ export const ta: Shape<typeof fr> = {
     unknown: 'L’assistente non ha potuto rispondere.',
   },
   settings: {
-    hint: 'Riassumere, tradurre, scrivere. Finché è disattivato, non viene inviato nulla.',
     enable: 'Attiva l’assistente IA',
-    enableHint:
-      'Se attivo, ciò che legge per risponderti (email, bozza, agenda, contatti, file, il tuo nome e le tue cartelle) viene inviato al provider scelto. Mai in automatico.',
+    enableHint: 'Ciò che legge per risponderti viene inviato al fornitore scelto.',
     provider: 'Provider',
     providerLocal: 'su questo server',
     model: 'Modello',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Modello predefinito: ${defaultModel}. Sostituiscilo per usarne un altro.`
-        : 'Obbligatorio: questo provider non ha un modello predefinito.',
     baseUrl: 'Indirizzo del server',
-    baseUrlHint:
-      'Tramite https, a un indirizzo pubblico. Per un servizio privato (un Ollama vicino), l’amministratore lo dichiara nella configurazione.',
-    providerKeyWarning:
-      'Cambiando il provider o l’indirizzo, la chiave salvata viene cancellata: dovrai inserirne una nuova.',
-    modelRequired: 'Nome del modello',
+    providerKeyWarning: 'Cambiandolo si elimina la chiave salvata.',
+    modelRequired: 'Obbligatorio',
     keyCleared: 'La chiave salvata è stata cancellata. Inserisci quella di questo provider.',
     key: 'Chiave API',
-    keyHint: 'Salvata sul server, cifrata. Non viene mai più mostrata.',
     keyStored: 'Una chiave è salvata.',
     keyNone: 'Nessuna chiave salvata.',
     keyPlaceholder: 'Incolla qui la chiave',
@@ -253,16 +243,10 @@ export const ta: Shape<typeof fr> = {
     saved: 'Salvato.',
     saveError: 'Salvataggio non riuscito.',
     loadError: 'Impossibile caricare le impostazioni dell’assistente.',
-    sections: { assistant: 'Assistente', provider: 'Provider', translation: 'Traduzione' },
-    adminOff: 'Disattivato dall’amministratore',
-    adminOffHint:
-      'L’assistente IA non è offerto a questo account. Non viene inviato nulla a un provider; l’amministratore del server può riattivarlo.',
+    adminOff: 'L’assistente IA è disattivato dall’amministratore.',
     chooseProvider: 'Scegli…',
-    instanceOption: (label: string) => `Account dell'istanza, ${label}`,
-    instanceModel: "Scelto dall'amministratore per tutti gli account dell'istanza.",
-    instanceOnly: "L'amministratore fa usare a tutti l'account dell'istanza: non puoi collegare il tuo.",
-    instanceHint:
-      "L'account dell'istanza è quello che l'amministratore ha configurato per tutti. Scegli un provider per usare il tuo account, con la tua chiave e il tuo modello.",
+    instanceOption: (label: string) => `Quello del server, ${label}`,
+    instanceModel: 'Scelto dall’amministratore',
   },
 };
 

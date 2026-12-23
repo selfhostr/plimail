@@ -121,10 +121,9 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
     test.reset();
     update.mutate(body);
   };
-  const personal = data.providers.filter((p) => data.personalProviders.includes(p.id)).map((p) => p.label);
   const result = test.data;
   return (
-    <Group title={t.title} info={data.fromEnvironment ? `${t.info} ${t.environmentNote}` : t.info} wide>
+    <Group title={t.title} hint={data.fromEnvironment ? t.environmentNote : undefined} wide>
       <StateRow
         tone={data.ready ? 'ok' : 'warn'}
         word={data.ready ? x.active : x.incomplete}
@@ -161,7 +160,6 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
         <TextSetting
           key={`${provider.id}-address`}
           label={t.address}
-          info={t.addressHint}
           value={data.baseUrl ?? ''}
           placeholder="https://"
           onSave={(baseUrl) => save({ baseUrl })}
@@ -171,7 +169,6 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
         <KeySetting
           key={`${provider.id}-key`}
           label={x.key}
-          info={t.keyHint}
           hasKey={data.hasKey}
           onSave={(apiKey) => save({ apiKey })}
         />
@@ -180,7 +177,6 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
         <ModelSetting
           key={`${provider.id}-model`}
           label={x.model}
-          info={t.modelHint(provider.defaultModel)}
           value={model}
           fallback={provider.defaultModel ?? ''}
           choices={choices}
@@ -188,11 +184,7 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
           onSave={(m) => save({ model: m })}
         />
       )}
-      <Setting
-        label={t.allowPersonal}
-        info={t.allowPersonalHint}
-        hint={data.allowPersonal && personal.length ? personal.join(', ') : undefined}
-      >
+      <Setting label={t.allowPersonal}>
         {(aria) => (
           <Toggle
             {...aria}
@@ -262,7 +254,7 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
       )}
       {test.data?.reason && <ErrorText>{reasonText(test.data.reason)}</ErrorText>}
       <TestError error={test.error} />
-      <Setting label={v.service} info={v.serviceInfo}>
+      <Setting label={v.service}>
         {(aria) => (
           <Select<'shared' | 'own'>
             {...aria}
@@ -282,9 +274,8 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
       {own && (
         <TextSetting
           label={v.address}
-          info={v.addressInfo}
           value={data.baseUrl ?? ''}
-          placeholder="https://"
+          placeholder="https://api.openai.com/v1"
           autoFocus={asking && !data.baseUrl}
           error={badUrl ? v.invalidUrl : null}
           // A first address starts from its own default model: the one saved is a name of the other service.
@@ -295,7 +286,6 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
         <KeySetting
           key={`${data.baseUrl}-key`}
           label={x.key}
-          info={v.keyInfo}
           hasKey={data.hasKey}
           onSave={(apiKey) => save({ apiKey })}
         />
@@ -304,7 +294,6 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
         <ModelSetting
           key={`${data.baseUrl}-model`}
           label={x.model}
-          info={v.modelInfo}
           value={model}
           fallback={data.defaultModel}
           choices={choices}
@@ -330,7 +319,6 @@ function Gifs() {
     <>
       <KeySetting
         label={g.key}
-        info={g.info}
         hint={source === 'environment' ? g.environment : source === 'database' ? undefined : g.none}
         hasKey={source === 'database'}
         onSave={(key) => save.mutate(key)}
@@ -373,16 +361,14 @@ export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
   return (
     <Grid>
       {instance.data ? <Assistant data={instance.data} /> : <ErrorText>{t.loadError}</ErrorText>}
-      <Group title={v.title} info={v.info} wide>
+      <Group title={v.title} wide>
         <Transcription
           // The provider and its address: what decides where the shared account sends a note.
           assistantAddress={`${instance.data?.provider} ${instance.data?.baseUrl}`}
         />
       </Group>
-      <Group title={adx.gif.title} wide>
-        <Gifs />
-      </Group>
       <Group title={adx.chat.title} wide>
+        <Gifs />
         <LinkPreviewsSetting />
       </Group>
       <Microsoft365 />

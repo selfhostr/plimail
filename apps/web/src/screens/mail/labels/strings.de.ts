@@ -27,9 +27,7 @@ export const lb: Shape<typeof fr> = {
         : `Der Server akzeptiert im Ordner von ${n} E-Mails keine Labels: Dort wurde nichts gesetzt.`,
   },
   settings: {
-    intro:
-      'Ein Label lässt sich auf jede E-Mail aus jedem Konto setzen. Es wird auf dem IMAP-Server gespeichert, wo Ihre anderen Apps es ebenfalls finden.',
-    group: 'Ihre Labels',
+    group: 'Labels',
     new: 'Neues Label',
     empty: 'Noch keine Labels.',
     list: 'Liste der Labels',
@@ -47,6 +45,5 @@ export const lb: Shape<typeof fr> = {
     deleteBody:
       'Es verschwindet aus allen Ihren E-Mails in Plimail. Auf dem Server bleibt die unsichtbare Markierung auf bereits gelabelten E-Mails: Sie wird nirgends mehr angezeigt.',
     deleteConfirm: 'Löschen',
-    note: 'Labels werden als IMAP-Schlüsselwörter gespeichert. In einem Ordner, dessen Server sie nicht akzeptiert (er kündigt sie nicht in PERMANENTFLAGS an), wird das Label abgelehnt und Plimail sagt es.',
   },
 };

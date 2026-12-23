@@ -92,7 +92,6 @@ export function AliasList({ accountId }: { accountId: string }) {
         <span>{a.aliases.title}</span>
         <TextButton onPress={() => setEditing('new')}>{a.aliases.add}</TextButton>
       </div>
-      <p className={s.hintBox}>{a.aliases.hint}</p>
       {list.isPending && <Loading />}
       {list.isError && <ErrorText>{a.aliases.error}</ErrorText>}
       {list.data && list.data.length === 0 && <Empty>{a.aliases.empty}</Empty>}

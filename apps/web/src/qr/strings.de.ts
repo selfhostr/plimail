@@ -22,9 +22,6 @@ export const qr: Shape<typeof fr> = {
     other: 'Der Code konnte nicht angezeigt werden. Gleich noch einmal versuchen.',
   },
   pair: {
-    group: 'Mobile App verbinden',
-    row: 'Mobile App',
-    info: 'Die Plimail-App auf dem Telefon durch Scannen eines Codes verbinden, ohne das Passwort einzugeben. Der Code ist nur einmal gültig und läuft nach einer Minute ab.',
     button: 'Telefon verbinden',
     passwordTitle: 'Passwort bestätigen',
     passwordIntro:

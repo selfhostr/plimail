@@ -70,29 +70,20 @@ beforeEach(() => {
 });
 afterEach(() => setPushEnv(browserPushEnv));
 
-/** The (i) tips open on hover: hover them one by one until the text shows. */
-async function tipShows(user: ReturnType<typeof userEvent.setup>, text: RegExp) {
-  for (const b of screen.getAllByRole('button', { name: 'Plus d’informations' })) {
-    await user.hover(b);
-    if (screen.queryByText(text)) return true;
-  }
-  return false;
-}
-
 describe('settings notifications, this browser', () => {
   it('explains how to unblock when the permission is denied', async () => {
     fakeEnv({ permission: 'denied' });
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-    expect(await tipShows(userEvent.setup(), /Autorisez-les dans les réglages du site/)).toBe(true);
+    expect(screen.getByText(/^Autorisez-les dans les réglages du site/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
   });
 
   it('says so when the browser has no push', async () => {
     fakeEnv({ supported: false });
     await renderApp('/settings/notifications');
-    await screen.findByText('Indisponibles');
-    expect(await tipShows(userEvent.setup(), /ne gère pas les notifications push/)).toBe(true);
+    expect(await screen.findByText('Indisponibles')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
   });
 
   it('asks the permission, subscribes and sends the subscription to the server', async () => {
@@ -274,7 +265,7 @@ describe('settings notifications, rules', () => {
   it('adds an important sender once it is an address, and removes it', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    const group = await screen.findByRole('region', { name: 'Expéditeurs importants' });
+    const group = await screen.findByRole('region', { name: 'Toujours me prévenir pour' });
     const field = within(group).getByRole('textbox', { name: 'Adresse' });
     await user.type(field, 'pas une adresse');
     await user.click(within(group).getByRole('button', { name: 'Ajouter' }));
@@ -322,7 +313,7 @@ describe('settings notifications, rules', () => {
       ),
     );
     await renderApp('/settings/notifications');
-    const list = await screen.findByRole('list', { name: 'Fils en sourdine' });
+    const list = await screen.findByRole('list', { name: 'Conversations muettes' });
     await user.click(
       within(list).getByRole('button', { name: 'Réactiver les notifications de « Point hebdo »' }),
     );
@@ -340,17 +331,23 @@ describe('notifications from the reading pane', () => {
     await user.click(await within(reading).findByRole('button', { name: "Plus d'actions" }));
     // The rules are read when the message opens; until then the menu offers neither choice.
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Couper les notifications du fil' }, { timeout: 4000 }),
+      await screen.findByRole(
+        'menuitem',
+        { name: 'Couper les notifications de la conversation' },
+        { timeout: 4000 },
+      ),
     );
     await waitFor(() =>
       expect(preferencePatches).toEqual([
         { mutedThreads: [{ id: '<7101@mock.test>', subject: "Calendrier de l'Avent" }] },
       ]),
     );
-    expect(await screen.findByText('Ce fil ne notifiera plus.')).toBeTruthy();
+    expect(await screen.findByText('Cette conversation ne notifiera plus.')).toBeTruthy();
 
     await user.click(within(reading).getByRole('button', { name: "Plus d'actions" }));
-    expect(await screen.findByRole('menuitem', { name: 'Réactiver les notifications du fil' })).toBeTruthy();
+    expect(
+      await screen.findByRole('menuitem', { name: 'Réactiver les notifications de la conversation' }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('menuitem', { name: 'Toujours notifier pour cet expéditeur' }));
     await waitFor(() => expect(preferencePatches.at(-1)).toEqual({ notifyVips: ['info@raiffeisen.ch'] }));
   });

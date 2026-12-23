@@ -1,13 +1,13 @@
-// Réglages > Général > Densité spaces the whole app, not only the mail list: the sidebar, the mail list, the
-// settings rows, the tasks, the contacts and the agenda's controls each get tighter in Compacte and looser in
-// Aérée. The density is picked in Réglages like a user does, then the router moves without a reload (the mock
+// Réglages > Général > Espacement spaces the whole app, not only the mail list: the sidebar, the mail list, the
+// settings rows, the tasks, the contacts and the agenda's controls each get tighter in Compact and looser in
+// Aéré. The density is picked in Réglages like a user does, then the router moves without a reload (the mock
 // server keeps the preference only while the page lives).
 import { expect, type Page, test } from '@playwright/test';
 
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 
 type Density = 'compact' | 'normal' | 'airy';
-const label: Record<Density, string> = { compact: 'Compacte', normal: 'Normale', airy: 'Aérée' };
+const label: Record<Density, string> = { compact: 'Compact', normal: 'Normal', airy: 'Aéré' };
 
 async function go(page: Page, path: string) {
   await page.evaluate((to) => {

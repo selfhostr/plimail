@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { api } from '../app/api.ts';
 import { ErrorText, Group, kit, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
-import s from './Admin.module.css';
 import { adx } from './extra.ts';
 import { errorText, isForbidden } from './queries.ts';
 import { KeySetting, TextSetting } from './Setting.tsx';
@@ -36,7 +35,7 @@ function useMicrosoftApp() {
   return { state, save };
 }
 
-/** The address the app has to know: shown whole, copied in one press. */
+/** Where Microsoft sends people back: shown whole, copied in one press. */
 function ReturnAddress({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -65,14 +64,22 @@ export function Microsoft365() {
       title={m.title}
       wide
       action={
-        <a className={`${kit.textBtn} ${s.guide}`} href={GUIDE} target="_blank" rel="noreferrer noopener">
+        <a className={kit.textBtn} href={GUIDE} target="_blank" rel="noreferrer noopener">
           {m.guide}
         </a>
       }
     >
       <Row
         label={x.state}
-        hint={!redirectUri ? m.needsHttps : source === 'environment' ? m.environment : m.purpose}
+        hint={
+          !redirectUri
+            ? m.needsHttps
+            : source === 'environment'
+              ? m.environment
+              : configured
+                ? undefined
+                : m.purpose
+        }
       >
         <Status tone={configured ? 'ok' : clientId ? 'warn' : 'muted'} text>
           {configured ? x.active : clientId ? x.incomplete : x.off}

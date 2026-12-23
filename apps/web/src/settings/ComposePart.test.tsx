@@ -16,7 +16,7 @@ describe('Courrier › Rédaction', () => {
     const font = screen.getByRole('combobox', { name: 'Police' }) as HTMLSelectElement;
     expect(font.value).toBe('');
     expect([...font.options].map((o) => o.textContent)).toEqual([
-      'Par défaut du client',
+      'Par défaut',
       'Arial',
       'Helvetica',
       'Verdana',
@@ -29,7 +29,7 @@ describe('Courrier › Rédaction', () => {
     await user.selectOptions(font, "'Times New Roman', Times, serif");
     await user.selectOptions(screen.getByRole('combobox', { name: 'Taille' }), '14px');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Couleur du texte' }), '#1a73e8');
-    await user.click(screen.getByRole('switch', { name: 'Envoyer en texte brut' }));
+    await user.click(screen.getByRole('switch', { name: 'Envoyer sans mise en forme' }));
     await waitFor(() => expect(preferencePatches).toHaveLength(4));
     expect(preferencePatches).toEqual([
       { composeFontFamily: "'Times New Roman', Times, serif" },

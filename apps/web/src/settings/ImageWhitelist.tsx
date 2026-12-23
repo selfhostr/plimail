@@ -40,7 +40,7 @@ export function ImageWhitelist() {
   };
   return (
     <>
-      <Row label={t.images.trusted} info={t.images.trustedInfo}>
+      <Row label={t.images.trusted}>
         <TextButton
           aria-label={`${t.images.trusted} (${entries.length})`}
           isDisabled={entries.length === 0}

@@ -107,9 +107,7 @@ describe('settings data: export', () => {
     await renderApp('/settings/data');
     await openItem(user, 'Exporter', 'Tout exporter');
     await user.hover(await screen.findByRole('button', { name: 'Plus d’informations' }));
-    expect(
-      await screen.findByText(/Vos mails restent chez votre fournisseur : utilisez l’export \.mbox/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/^Sans vos mails, qui restent chez votre fournisseur/)).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: "Préparer l'archive" }));
     await waitFor(() => expect(dataMock.exportScopes).toEqual(['settings', 'contacts', 'calendar', 'rules']));
   });

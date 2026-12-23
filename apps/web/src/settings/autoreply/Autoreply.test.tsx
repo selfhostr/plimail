@@ -20,22 +20,25 @@ async function open() {
   return { user, group };
 }
 
-describe('Répondeur', () => {
-  it('shows the reply of the first account, and where it runs', async () => {
-    const { group } = await open();
+describe('Réponse automatique', () => {
+  it('shows the reply of the first account, what few change behind « Avancé »', async () => {
+    const { user, group } = await open();
     expect(screen.getByRole('heading', { level: 1, name: 'Courrier' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Répondeur' })).toBeTruthy();
-    expect(within(group).getByRole('switch', { name: 'Répondeur activé' })).toHaveProperty('checked', true);
-    expect(within(group).getByText('Actif sur le serveur de messagerie')).toBeTruthy();
+    expect(within(group).getByRole('switch', { name: 'Réponse automatique' })).toHaveProperty(
+      'checked',
+      true,
+    );
     expect(within(group).getByRole('textbox', { name: 'Objet' })).toHaveProperty(
       'value',
       'Absent jusqu’au 4 janvier',
     );
+    expect(within(group).queryByRole('combobox', { name: 'Fuseau horaire' })).toBeNull();
+    await user.click(within(group).getByRole('button', { name: 'Avancé' }));
     expect(within(group).getByRole('combobox', { name: 'Fuseau horaire' })).toHaveProperty(
       'value',
       'Europe/Zurich',
     );
-    expect(within(group).getByRole('spinbutton', { name: /Jours entre deux réponses/ })).toHaveProperty(
+    expect(within(group).getByRole('spinbutton', { name: /Jours avant de répondre encore/ })).toHaveProperty(
       'value',
       '5',
     );
@@ -45,21 +48,25 @@ describe('Répondeur', () => {
     const { user, group } = await open();
     const second = fx.accounts[1];
     await user.selectOptions(
-      within(group).getByRole('combobox', { name: 'Compte du répondeur' }),
+      within(group).getByRole('combobox', { name: 'Compte de la réponse automatique' }),
       second?.id ?? '',
     );
     await waitFor(() =>
-      expect(within(group).getByRole('switch', { name: 'Répondeur activé' })).toHaveProperty(
+      expect(within(group).getByRole('switch', { name: 'Réponse automatique' })).toHaveProperty(
         'checked',
         false,
       ),
     );
-    await user.click(within(group).getByRole('switch', { name: 'Répondeur activé' }));
-    await user.click(within(group).getByRole('radio', { name: 'Re : objet reçu' }));
+    // Off, it is its switch and nothing else.
+    expect(within(group).queryByRole('textbox')).toBeNull();
+    expect(within(group).queryByRole('button', { name: 'Enregistrer' })).toBeNull();
+    await user.click(within(group).getByRole('switch', { name: 'Réponse automatique' }));
+    await user.click(within(group).getByRole('radio', { name: 'Reprendre l’objet reçu' }));
     expect(within(group).queryByRole('textbox', { name: 'Objet' })).toBeNull();
     await user.type(within(group).getByRole('textbox', { name: 'Message' }), 'Absent.');
+    await user.click(within(group).getByRole('button', { name: 'Avancé' }));
     await user.type(within(group).getByRole('textbox', { name: /Version HTML/ }), '<p>Absent.</p>');
-    const days = within(group).getByRole('spinbutton', { name: /Jours entre deux réponses/ });
+    const days = within(group).getByRole('spinbutton', { name: /Jours avant de répondre encore/ });
     await user.clear(days);
     await user.type(days, '3');
     await user.selectOptions(within(group).getByRole('combobox', { name: 'Qui répond' }), 'plimail');
@@ -78,7 +85,6 @@ describe('Répondeur', () => {
         endDate: null,
       },
     });
-    expect(await within(group).findByText('Actif, envoyé par Plimail')).toBeTruthy();
   });
 
   it('checks the form before sending', async () => {
@@ -88,7 +94,8 @@ describe('Répondeur', () => {
     await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
     expect(within(group).getByRole('alert').textContent).toContain('Écrivez le message');
     await user.type(body, 'Absent.');
-    const days = within(group).getByRole('spinbutton', { name: /Jours entre deux réponses/ });
+    await user.click(within(group).getByRole('button', { name: 'Avancé' }));
+    const days = within(group).getByRole('spinbutton', { name: /Jours avant de répondre encore/ });
     await user.clear(days);
     await user.type(days, '45');
     await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
@@ -107,6 +114,15 @@ describe('Répondeur', () => {
     await waitFor(() =>
       expect(within(group).getByRole('alert').textContent).toContain('sa réponse actuelle reste active'),
     );
+  });
+
+  it('is turned off by its switch, then saved with what was written kept', async () => {
+    const { user, group } = await open();
+    await user.click(within(group).getByRole('switch', { name: 'Réponse automatique' }));
+    expect(within(group).queryByRole('textbox', { name: 'Message' })).toBeNull();
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(autoreplySaves).toHaveLength(1));
+    expect(autoreplySaves[0]?.body).toMatchObject({ enabled: false, subject: 'Absent jusqu’au 4 janvier' });
   });
 
   it('says when the reply is off here but the server could not be changed yet', async () => {
@@ -131,7 +147,8 @@ describe('Répondeur', () => {
         }),
       ),
     );
-    const { group } = await open();
-    expect(within(group).getByText(/reste active jusqu'à ce que Plimail y parvienne/)).toBeTruthy();
+    await renderApp('/settings/autoreply');
+    const group = await screen.findByRole('region', { name: 'Réponse automatique' });
+    expect(await within(group).findByText(/reste active jusqu'à ce que Plimail y parvienne/)).toBeTruthy();
   });
 });

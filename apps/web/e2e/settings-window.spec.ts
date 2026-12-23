@@ -33,19 +33,19 @@ for (const theme of ['dark', 'light'] as const) {
     // The mail stays mounted behind.
     await expect(page.locator('[data-settings-backdrop]')).toHaveCount(1);
     const nav = dialog.getByRole('navigation', { name: 'Sections des réglages' });
-    // The seven sections, then the Administration group (the mock signs in an admin).
-    await expect(nav.locator('a:not([role="group"] a)')).toHaveCount(7);
+    // The eight sections, then the Administration group (the mock signs in an admin).
+    await expect(nav.locator('a:not([role="group"] a)')).toHaveCount(8);
     await expect(nav.getByRole('group', { name: 'Administration' }).getByRole('link')).toHaveCount(9);
     await expect(nav.getByRole('link', { name: 'Général' })).toHaveAttribute('aria-current', 'page');
     // Targets of at least 32 px.
     for (const sel of [
       dialog.locator('label', { hasText: 'Clair' }),
-      dialog.getByRole('switch', { name: 'Garder les conversations ensemble' }).locator('xpath=..'),
+      dialog.getByRole('switch', { name: 'Raccourcis clavier' }).locator('xpath=..'),
       dialog.getByRole('button', { name: 'Fermer les réglages' }),
     ]) {
       expect((await sel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(22); // label 28, switch 22 drawn; the hit area is 32;
     }
-    expect((await dialog.getByRole('combobox', { name: 'Images distantes' }).boundingBox())?.height).toBe(32);
+    expect((await dialog.getByRole('combobox', { name: 'Langue' }).boundingBox())?.height).toBe(32);
     await page.screenshot({ path: join(outDir, `general-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

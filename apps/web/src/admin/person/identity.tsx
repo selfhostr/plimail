@@ -41,7 +41,7 @@ function IdentityDialog({ onDone, onCancel }: { onDone: () => void; onCancel: ()
           value={secret}
           onChange={setSecret}
           autoComplete={totp ? 'one-time-code' : 'current-password'}
-          {...(totp && { inputMode: 'numeric' as const, hint: b.totpHint })}
+          {...(totp && { inputMode: 'numeric' as const })}
           autoFocus
         />
       ) : (

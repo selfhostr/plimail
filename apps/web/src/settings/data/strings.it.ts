@@ -5,7 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Non ancora disponibile su questo server.',
   networkError: 'Il server non risponde. Riprova tra un attimo.',
   exportTitle: 'Esporta',
-  dataTitle: 'I tuoi dati',
+  dataTitle: 'Esporta o importa',
   download: 'Scarica',
   downloading: 'Preparazione…',
   downloadFailed: (what: string) => `Impossibile esportare ${what}.`,
@@ -27,8 +27,7 @@ export const d: Shape<typeof fr> = {
   none: 'Niente da esportare',
   choose: 'Scegli…',
   allTitle: 'Esporta tutto',
-  allHint:
-    'Impostazioni, account (senza password), firme, regole, contatti e calendari. La posta resta presso il tuo fornitore: usa l’esportazione .mbox per cartella o il tuo client IMAP. Le attività restano sul tuo server CalDAV.',
+  allHint: 'Senza le tue mail, che restano dal tuo fornitore: esportale una cartella alla volta.',
   allStart: 'Prepara l’archivio',
   allStarting: 'Avvio…',
   allQueued: 'In attesa di avvio',
@@ -39,8 +38,7 @@ export const d: Shape<typeof fr> = {
   allDownload: 'Scarica l’archivio',
   allNew: 'Ricomincia',
   importTitle: 'Importa',
-  importHint:
-    'Un’importazione non crea mai duplicati: un messaggio già presente (stesso Message-ID) viene saltato.',
+  importHint: 'Le mail già presenti non vengono aggiunte due volte.',
   mailImport: 'Posta (.mbox)',
   pickFile: 'File',
   reading: 'Lettura del file…',
@@ -64,19 +62,15 @@ export const d: Shape<typeof fr> = {
   retryFailed: 'Riprova quelli non riusciti',
   batchFailed: 'Il server non ha risposto per questo gruppo.',
   icsImport: 'Calendario (.ics)',
-  icsImportHint:
-    'Gli eventi vengono aggiunti al calendario scelto. Un evento già presente (stesso UID) viene saltato.',
+  icsImportHint: 'Gli eventi già presenti non vengono aggiunti due volte.',
   vcfImport: 'Contatti (.vcf)',
-  vcfImportHint:
-    'I contatti vengono aggiunti alla rubrica scelta. Un contatto già presente (stesso UID) viene saltato.',
+  vcfImportHint: 'I contatti già presenti non vengono aggiunti due volte.',
   davResult: (imported: number, skipped: number, failed: number) =>
     `${imported} importati, ${skipped} saltati${failed ? `, ${failed} non riusciti` : ''}`,
   notIcs: 'Questo file non è un calendario iCalendar (.ics).',
   notVcf: 'Questo file non è una vCard (.vcf).',
   tooBig: 'Questo file supera i 25 MB. Dividilo o usa un’importazione mbox.',
   deleteTitle: 'Elimina il mio account Plimail',
-  deleteHint:
-    'Questo cancella il tuo account Plimail e tutto ciò che contiene: impostazioni, regole, firme, cache della posta, calendari e contatti sincronizzati. Le tue caselle presso il tuo provider non vengono toccate.',
   deleteRow: 'Elimina il mio account',
   deleteAction: 'Elimina…',
   deleteDialogTitle: 'Eliminare il tuo account Plimail?',
@@ -96,7 +90,6 @@ export const d: Shape<typeof fr> = {
   tooMany: 'Troppi tentativi. Riprova tra qualche minuto.',
   deleteError: 'Impossibile programmare l’eliminazione.',
   scheduled: (date: string) => `Eliminazione programmata per il ${date}`,
-  scheduledHint: 'Fino ad allora puoi annullare: il tuo account resta intatto.',
   cancelDeletion: 'Annulla l’eliminazione',
   cancelError: 'L’annullamento non è riuscito. Riprova.',
 };

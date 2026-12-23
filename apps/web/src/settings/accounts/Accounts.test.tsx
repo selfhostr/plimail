@@ -939,7 +939,7 @@ describe('edit an account', () => {
 
   it('marks the default identity and changes it', async () => {
     const { user, dialog } = await edit('Perso');
-    const aliases = await within(dialog).findByRole('list', { name: 'Identités du compte' });
+    const aliases = await within(dialog).findByRole('list', { name: 'Autres adresses d’envoi du compte' });
     // Nothing chosen yet: the first account's own address is the default.
     expect(await within(aliases).findByText('Par défaut')).toBeTruthy();
     await user.click(within(aliases).getByRole('button', { name: /noe\+pro@perso.test par défaut/ }));
@@ -953,10 +953,10 @@ describe('edit an account', () => {
 
   it('lists identities and adds one', async () => {
     const { user, dialog } = await edit('Perso');
-    const aliases = await within(dialog).findByRole('list', { name: 'Identités du compte' });
+    const aliases = await within(dialog).findByRole('list', { name: 'Autres adresses d’envoi du compte' });
     expect(within(aliases).getByText('noe+pro@perso.test')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une identité' }));
-    const form = await screen.findByRole('dialog', { name: 'Ajouter une identité' });
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter une adresse' }));
+    const form = await screen.findByRole('dialog', { name: 'Ajouter une adresse' });
     await user.type(within(form).getByLabelText("Nom d'affichage"), 'Noé asso');
     await user.type(within(form).getByLabelText('Adresse'), 'noe@asso.test');
     await user.click(within(form).getByRole('button', { name: 'Enregistrer' }));
@@ -969,13 +969,13 @@ describe('edit an account', () => {
   it('deletes an identity only after confirmation', async () => {
     const { user, dialog } = await edit('Perso');
     await user.click(
-      await within(dialog).findByRole('button', { name: "Supprimer l'identité noe+pro@perso.test" }),
+      await within(dialog).findByRole('button', { name: 'Supprimer l’adresse noe+pro@perso.test' }),
     );
     const confirm = await screen.findByRole('alertdialog', {
-      name: "Supprimer l'identité noe+pro@perso.test ?",
+      name: 'Supprimer l’adresse noe+pro@perso.test ?',
     });
     expect(calls('accounts.deleteAlias')).toHaveLength(0);
-    await user.click(within(confirm).getByRole('button', { name: "Supprimer l'identité" }));
+    await user.click(within(confirm).getByRole('button', { name: 'Supprimer l’adresse' }));
     await waitFor(() => expect(within(dialog).queryByText('noe+pro@perso.test')).toBeNull());
     expect(calls('accounts.deleteAlias')).toHaveLength(1);
   });
@@ -984,12 +984,12 @@ describe('edit an account', () => {
 describe('CalDAV calendars', () => {
   it('lists the account, adds one and deletes one after confirmation', async () => {
     const { user } = await open();
-    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    const list = await screen.findByRole('list', { name: 'Comptes d’agenda' });
     expect(within(list).getByText('Radicale')).toBeTruthy();
     expect(within(list).getByText(/2 agendas/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Ajouter un agenda' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CalDAV' });
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un agenda' });
     await user.type(within(dialog).getByLabelText('Adresse du serveur'), 'https://cal.exemple.ch/dav/');
     await user.type(within(dialog).getByLabelText("Nom d'utilisateur"), 'marie');
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
@@ -999,7 +999,7 @@ describe('CalDAV calendars', () => {
     const row = rowOf(list, 'cal.exemple.ch');
     await pick(user, row, 'cal.exemple.ch', 'Supprimer');
     const confirm = await screen.findByRole('alertdialog', {
-      name: 'Supprimer le compte CalDAV cal.exemple.ch ?',
+      name: 'Supprimer cal.exemple.ch et ses agendas ?',
     });
     await user.click(within(confirm).getByRole('button', { name: 'Annuler' }));
     expect(calls('calendar.removeAccount')).toHaveLength(0);
@@ -1013,9 +1013,9 @@ describe('CalDAV calendars', () => {
 
   it('adds a calendar account from a mail account', async () => {
     const { user } = await open();
-    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    const list = await screen.findByRole('list', { name: 'Comptes d’agenda' });
     await user.click(screen.getByRole('button', { name: 'Ajouter un agenda' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CalDAV' });
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un agenda' });
     await user.click(within(dialog).getByRole('checkbox', { name: 'Utiliser un de mes comptes mail' }));
     await within(dialog).findByRole('option', { name: 'noe@perso.test' });
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
@@ -1025,7 +1025,7 @@ describe('CalDAV calendars', () => {
 
   it('synchronizes an account', async () => {
     const { user } = await open();
-    const list = await screen.findByRole('list', { name: 'Comptes CalDAV' });
+    const list = await screen.findByRole('list', { name: 'Comptes d’agenda' });
     await pick(user, rowOf(list, 'Radicale'), 'Radicale', 'Synchroniser');
     expect(await screen.findByText('Radicale : synchronisé.')).toBeTruthy();
     expect(calls('calendar.syncAccount')).toHaveLength(1);
@@ -1035,12 +1035,12 @@ describe('CalDAV calendars', () => {
 describe('CardDAV address books', () => {
   it('lists the account, adds one and deletes one after confirmation', async () => {
     const { user } = await open();
-    const list = await screen.findByRole('list', { name: 'Comptes CardDAV' });
+    const list = await screen.findByRole('list', { name: 'Comptes de contacts' });
     expect(within(list).getByText('Contacts perso')).toBeTruthy();
     expect(within(list).getByText(/1 carnet, 84 contacts/)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Ajouter un carnet' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte CardDAV' });
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un carnet' });
     await user.type(within(dialog).getByLabelText('Adresse du serveur'), 'https://carnet.exemple.ch/dav/');
     await user.type(within(dialog).getByLabelText("Nom d'utilisateur"), 'marie');
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
@@ -1053,7 +1053,7 @@ describe('CardDAV address books', () => {
 
     await pick(user, rowOf(list, 'carnet.exemple.ch'), 'carnet.exemple.ch', 'Supprimer');
     const confirm = await screen.findByRole('alertdialog', {
-      name: 'Supprimer le compte CardDAV carnet.exemple.ch ?',
+      name: 'Supprimer carnet.exemple.ch et ses contacts ?',
     });
     await user.click(within(confirm).getByRole('button', { name: 'Supprimer' }));
     await waitFor(() => expect(within(list).queryByText('carnet.exemple.ch')).toBeNull());
@@ -1072,8 +1072,8 @@ describe('CardDAV address books', () => {
 describe('Mon profil', () => {
   it('sets the name the others see, and keeps the username as the empty value', async () => {
     const { user } = await open();
-    const group = screen.getByRole('region', { name: 'Mon profil' });
-    const field = within(group).getByRole('textbox', { name: 'Nom affiché' });
+    const group = screen.getByRole('region', { name: 'Comptes' });
+    const field = within(group).getByRole('textbox', { name: 'Mon nom dans la messagerie' });
     expect((field as HTMLInputElement).value).toBe('Noé');
     const save = within(group).getByRole('button', { name: 'Enregistrer' });
     expect((save as HTMLButtonElement).disabled).toBe(true);

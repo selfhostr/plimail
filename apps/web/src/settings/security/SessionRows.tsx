@@ -1,12 +1,11 @@
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { api } from '../../app/api.ts';
 import {
   ConfirmDialog,
   Empty,
   ErrorText,
-  Group,
   List,
   Loading,
   Row,
@@ -16,6 +15,7 @@ import {
 } from '../kit/Kit.tsx';
 import { ago, k } from '../kit/strings.ts';
 import { statusOf } from './errors.ts';
+import css from './Security.module.css';
 import { sec } from './strings.ts';
 import { describeAgent } from './userAgent.ts';
 
@@ -80,7 +80,11 @@ function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function SessionsGroup() {
+const SHOWN = 3;
+
+/** The browsers signed in, this one first; past a few, the others on demand. `children`: the other devices. */
+export function SessionRows({ children }: { children?: ReactNode }) {
+  const [all, setAll] = useState(false);
   const list = useQuery({
     queryKey: ['auth.sessions'],
     queryFn: ({ signal }) => api.call(route('auth.sessions'), {}, { signal }),
@@ -95,18 +99,7 @@ export function SessionsGroup() {
     : [];
   const hasOthers = sessions.some((s) => !s.current);
   return (
-    <Group
-      title={t.title}
-      wide
-      fold={{ count: list.data ? sessions.length : null }}
-      action={
-        list.data && (
-          <TextButton danger isDisabled={!hasOthers} onPress={() => setDialog({ kind: 'others' })}>
-            {t.revokeOthers}
-          </TextButton>
-        )
-      }
-    >
+    <>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
@@ -115,14 +108,16 @@ export function SessionsGroup() {
         <Empty>{t.empty}</Empty>
       ) : (
         <List label={t.listLabel}>
-          {sessions.map((s) => (
+          {(all ? sessions : sessions.slice(0, SHOWN)).map((s) => (
             <li key={s.id}>
               <Row
                 label={name(s)}
                 hint={[s.ip, t.lastSeen(ago(s.lastSeenAt) ?? '')].filter(Boolean).join(' · ')}
               >
                 {s.current ? (
-                  <Status tone="ok">{t.current}</Status>
+                  <Status tone="ok" text>
+                    {t.current}
+                  </Status>
                 ) : (
                   <RowMenu
                     label={k.more(name(s))}
@@ -141,8 +136,21 @@ export function SessionsGroup() {
           ))}
         </List>
       )}
+      {children}
+      {(hasOthers || sessions.length > SHOWN) && (
+        <div className={css.actions}>
+          {!all && sessions.length > SHOWN && (
+            <TextButton onPress={() => setAll(true)}>{t.showAll(sessions.length)}</TextButton>
+          )}
+          {hasOthers && (
+            <TextButton danger onPress={() => setDialog({ kind: 'others' })}>
+              {t.revokeOthers}
+            </TextButton>
+          )}
+        </div>
+      )}
       {dialog?.kind === 'one' && <RevokeDialog session={dialog.session} onClose={close} />}
       {dialog?.kind === 'others' && <RevokeOthersDialog onClose={close} />}
-    </Group>
+    </>
   );
 }

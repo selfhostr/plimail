@@ -1,11 +1,10 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { t as fr } from './strings.ts';
 export const t: Shape<typeof fr> = {
-  title: 'Address books',
-  noAccountBefore: 'No CardDAV account is connected. Add one in ',
-  noAccountLink: 'Settings > Accounts',
+  title: 'Contacts',
+  noAccountBefore: 'No address books. Add one in ',
+  noAccountLink: 'Accounts',
   noAccountAfter: '.',
-  noBooks: 'This account has no address book yet.',
   sync: 'Sync',
   syncing: 'Syncing…',
   syncLabel: (account: string) => `Sync ${account}`,

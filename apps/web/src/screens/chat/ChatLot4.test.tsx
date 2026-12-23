@@ -279,33 +279,21 @@ describe('one push state for the whole page', () => {
   });
 });
 
-/** The (i) tips open on hover: hover them one by one until the text shows. */
-async function tipShows(user: ReturnType<typeof userEvent.setup>, text: RegExp) {
-  for (const b of screen.getAllByRole('button', { name: 'Plus d’informations' })) {
-    await user.hover(b);
-    if (screen.queryByText(text)) return true;
-  }
-  return false;
-}
-
 describe('Réglages > Notifications, the state of this browser', () => {
   it('says not turned on, then on after « Activer »', async () => {
     fakePush('default');
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Non activées')).toBeTruthy();
-    expect(await tipShows(user, /messages de la messagerie, même onglet fermé/)).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Activer' }));
     expect(await screen.findByText('Activées')).toBeTruthy();
-    expect(await tipShows(user, /Ce navigateur est prévenu des nouveaux mails/)).toBe(true);
   });
 
-  it('says blocked by the browser, and why nothing arrives', async () => {
+  it('says blocked by the browser, and how to allow them', async () => {
     fakePush('denied');
-    const user = userEvent.setup();
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-    expect(await tipShows(user, /rien n'arrivera tant qu'elles sont bloquées/)).toBe(true);
+    expect(screen.getByText(/^Autorisez-les dans les réglages du site/)).toBeTruthy();
   });
 });
 

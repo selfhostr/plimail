@@ -2,7 +2,7 @@
 // the texts of the pages (`strings.ts`), which load with the administration's chunk. Their names in the navigation
 // are `t.admin` of the shell's strings.
 
-/** In the order of the navigation: people, services, maintenance (`adminGroups` in SettingsNav.tsx). */
+/** In the order of the navigation: people, services, maintenance (SettingsNav.tsx). */
 export const adminSectionIds = [
   'users',
   'signup',

@@ -2,42 +2,31 @@ import type { Shape } from '../../i18n/core.ts';
 import { type at as frAt, type reasons as frReasons, reasonText } from './strings.ts';
 export const at: Shape<typeof frAt> = {
   account: 'Konto',
-  accountPick: 'Konto für die Abwesenheitsnotiz',
-  noAccount:
-    'Kein aktives IMAP-Konto. Fügen Sie unter Konten ein E-Mail-Konto hinzu, um dessen Abwesenheitsnotiz einzurichten.',
+  accountPick: 'Konto der automatischen Antwort',
+  noAccount: 'Kein kompatibles E-Mail-Konto.',
 
   reply: 'Automatische Antwort',
-  replyHint:
-    'Wird während des Zeitraums einmal pro Absender gesendet, nie an Mailinglisten, „no-reply“-Adressen, automatische Nachrichten oder Junk-Mails.',
-  on: 'Abwesenheitsnotiz aktiv',
-  onHint: 'Wenn deaktiviert, bleibt der Text für das nächste Mal erhalten.',
+  on: 'Aktiviert',
   start: 'Von',
   end: 'Bis',
   timeZone: 'Zeitzone',
   subjectMode: 'Betreff der Antwort',
   subjectCustom: 'Eigener Betreff',
-  subjectReply: 'Re: erhaltener Betreff',
+  subjectReply: 'Betreff übernehmen',
   subject: 'Betreff',
   subjectPlaceholder: 'Abwesend bis 4. Januar',
   body: 'Nachricht',
   bodyPlaceholder: 'Guten Tag, ich bin bis zum 4. Januar abwesend und melde mich nach meiner Rückkehr.',
   html: 'HTML-Version (optional)',
-  htmlHint: 'Wird zusätzlich zum Text gesendet. Mit einer HTML-Version antwortet Plimail, nicht der Server.',
-  days: 'Tage zwischen zwei Antworten an denselben Absender',
+  days: 'Tage bis zur nächsten Antwort an dieselbe Person',
 
   engine: 'Wer antwortet',
-  engineHint:
-    'Der Mailserver antwortet auch, wenn Plimail gestoppt ist. Andernfalls antwortet Plimail selbst auf die eingehenden Nachrichten, die es sieht.',
   modeAuto: 'Automatisch (nach Möglichkeit der Server)',
   modeSieve: 'Der Mailserver (Sieve)',
   modePlimail: 'Plimail',
 
   save: 'Speichern',
-  saved: 'Abwesenheitsnotiz gespeichert.',
-  off: 'Aus',
-  onSieve: 'Auf dem Mailserver aktiv',
-  onPlimail: 'Aktiv, von Plimail gesendet',
-  savedOff: 'Gespeichert, deaktiviert.',
+  saved: 'Automatische Antwort gespeichert.',
   pending: (reason: string) =>
     `Hier deaktiviert, aber der Mailserver konnte nicht aktualisiert werden (${reasonText(reason)}): Seine automatische Antwort bleibt aktiv, bis Plimail erfolgreich ist. Neuer Versuch alle 15 Minuten.`,
   retriedOnPassword:
@@ -47,12 +36,12 @@ export const at: Shape<typeof frAt> = {
   why: (reason: string) => `Der Server antwortet nicht selbst: ${reasonText(reason)}`,
 
   needBody: 'Schreiben Sie die Antwortnachricht.',
-  needSubject: 'Schreiben Sie den Betreff der Antwort oder wählen Sie „Re: erhaltener Betreff“.',
+  needSubject: 'Geben Sie den Betreff der Antwort ein oder wählen Sie „Betreff übernehmen“.',
   badDates: 'Das Enddatum liegt vor dem Startdatum.',
   badDays: 'Geben Sie eine Anzahl Tage von 1 bis 30 ein.',
 
   errors: {
-    generic: 'Die Abwesenheitsnotiz konnte nicht gespeichert werden. Versuchen Sie es gleich noch einmal.',
+    generic: 'Die automatische Antwort konnte nicht gespeichert werden. Versuchen Sie es gleich noch einmal.',
     rateLimited: 'Zu viele Speichervorgänge. Versuchen Sie es in einer Minute erneut.',
     readOnly: 'Serverfilter können auf dieser Instanz nicht geändert werden.',
     conflict:

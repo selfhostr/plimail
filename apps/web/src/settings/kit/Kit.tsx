@@ -1,6 +1,6 @@
 // The shared pieces of the settings sections. Each section composes these; none draws its own rows,
 // buttons, fields, menus or dialogs, so every section reads like Général (apps/web/e2e/mockups/Reglages.dc.html).
-import { Skeleton } from '@plimail/ui';
+import { IconChevronDown, Skeleton } from '@plimail/ui';
 import { type ReactNode, useId, useState } from 'react';
 import {
   Button as AriaButton,
@@ -40,11 +40,38 @@ export function Grid({ children }: { children: ReactNode }) {
 }
 
 /**
+ * What nearly nobody changes, at the foot of a page, behind one button. The search of the settings opens it
+ * (search/reveal.ts).
+ */
+export function Advanced({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <AriaButton
+        className={s.advanced}
+        data-advanced=""
+        aria-expanded={open}
+        aria-controls={id}
+        onPress={() => setOpen((v) => !v)}
+      >
+        {k.advanced}
+        <IconChevronDown size="sm" aria-hidden="true" />
+      </AriaButton>
+      <div id={id} className={s.grid} hidden={!open}>
+        {open && children}
+      </div>
+    </>
+  );
+}
+
+/**
  * One group: a small grey heading (`Affichage`, `Lecture`… on Général), an optional action on the same
  * line (a text button), then rows. `wide` spans the whole width of the grid, for long lists.
  */
 export function Group({
   title,
+  bare = false,
   hint,
   info,
   action,
@@ -53,6 +80,8 @@ export function Group({
   children,
 }: {
   title: string;
+  /** The title names the group without showing: the page has one group, or its only row says the same. */
+  bare?: boolean;
   /** What the group shows under its title: data (a sync time), never an explanation. */
   hint?: ReactNode;
   info?: ReactNode;
@@ -70,12 +99,19 @@ export function Group({
   const [open, setOpen] = useState(!fold);
   const count = fold?.count;
   return (
-    <section aria-labelledby={id} data-setting={title} className={cx(s.group, wide && s.wide)}>
-      <div className={s.groupHead}>
+    <section
+      aria-labelledby={bare ? undefined : id}
+      aria-label={bare ? title : undefined}
+      data-setting={title}
+      className={cx(s.group, wide && s.wide)}
+    >
+      <div className={s.groupHead} hidden={bare && !action && !fold}>
         <span className={s.groupTitleLine}>
-          <h2 id={id} className={s.groupTitle}>
-            {title}
-          </h2>
+          {!bare && (
+            <h2 id={id} className={s.groupTitle}>
+              {title}
+            </h2>
+          )}
           {info && <InfoTip>{info}</InfoTip>}
         </span>
         <span className={s.groupActions}>
@@ -113,6 +149,7 @@ export function Row({
   hintId,
   stacked = false,
   children,
+  setting,
 }: {
   label: ReactNode;
   /** What the row shows under its label: data (an address, a date, a state), never an explanation. */
@@ -124,11 +161,13 @@ export function Row({
   hintId?: string;
   /** The controls go under the label, for a row whose controls would not fit beside it (a file, two pickers). */
   stacked?: boolean;
+  /** The setting it is for the search, when its label only makes sense under the title (« Activée »). */
+  setting?: string;
   children?: ReactNode;
 }) {
   return (
     <div
-      data-setting={typeof label === 'string' ? label : undefined}
+      data-setting={setting ?? (typeof label === 'string' ? label : undefined)}
       className={cx(s.row, stacked && s.stacked)}
     >
       <span className={s.lead}>

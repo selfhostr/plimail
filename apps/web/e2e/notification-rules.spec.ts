@@ -57,7 +57,7 @@ for (const theme of ['dark', 'light'] as const) {
       page.getByRole('button', { name: /Dossiers qui notifient pour Perso : Réception, Archives/ }),
     ).toBeVisible();
 
-    const vips = page.getByRole('region', { name: 'Expéditeurs importants' });
+    const vips = page.getByRole('region', { name: 'Toujours me prévenir pour' });
     await vips.getByRole('textbox', { name: 'Adresse' }).fill('boss@corp.test');
     await vips.getByRole('button', { name: 'Ajouter' }).click();
     await expect(vips.getByText('boss@corp.test')).toBeVisible();
@@ -73,15 +73,17 @@ for (const theme of ['dark', 'light'] as const) {
     await go(page, `/mail?m=${BANK}`);
     const reading = page.getByRole('region', { name: 'Lecture' });
     await reading.getByRole('button', { name: "Plus d'actions" }).click();
-    await expect(page.getByRole('menuitem', { name: 'Couper les notifications du fil' })).toBeVisible();
+    await expect(
+      page.getByRole('menuitem', { name: 'Couper les notifications de la conversation' }),
+    ).toBeVisible();
     await axe(page);
     await shot(page, `${theme}-menu`);
-    await page.getByRole('menuitem', { name: 'Couper les notifications du fil' }).click();
-    await expect(page.getByText('Ce fil ne notifiera plus.')).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Couper les notifications de la conversation' }).click();
+    await expect(page.getByText('Cette conversation ne notifiera plus.')).toBeVisible();
 
     await go(page, '/settings/notifications');
     await expect(
-      page.getByRole('list', { name: 'Fils en sourdine' }).getByText("Calendrier de l'Avent"),
+      page.getByRole('list', { name: 'Conversations muettes' }).getByText("Calendrier de l'Avent"),
     ).toBeVisible();
   });
 }

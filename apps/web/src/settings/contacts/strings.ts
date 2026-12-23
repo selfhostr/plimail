@@ -1,10 +1,9 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const t = defineStrings('settings.contacts.strings.t', {
-  title: "Carnets d'adresses",
-  noAccountBefore: "Aucun compte CardDAV n'est connecté. Ajoutez-en un dans ",
-  noAccountLink: 'Réglages > Comptes',
+  title: 'Contacts',
+  noAccountBefore: 'Aucun carnet de contacts. Ajoutez-en un dans ',
+  noAccountLink: 'Comptes',
   noAccountAfter: '.',
-  noBooks: "Ce compte n'a pas encore de carnet.",
   sync: 'Synchroniser',
   syncing: 'Synchronisation…',
   syncLabel: (account: string) => `Synchroniser ${account}`,

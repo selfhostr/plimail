@@ -269,7 +269,7 @@ test.describe('PWA', () => {
     await stubApi(settings, seen);
     await settings.goto('/settings/notifications');
     // The choice is written for the worker first, then shown.
-    const hide = settings.getByRole('switch', { name: 'Masquer le contenu des notifications' });
+    const hide = settings.getByRole('switch', { name: 'Masquer l’expéditeur et l’objet' });
     await hide.click();
     await expect(hide).toBeChecked();
     await settings.waitForTimeout(300);
@@ -322,7 +322,7 @@ test.describe('PWA', () => {
     await stubApi(page, seen);
     // Notifications are a part of Réglages > Courrier now.
     await page.goto('/settings/notifications');
-    await expect(page.getByRole('switch', { name: 'Masquer le contenu des notifications' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Masquer l’expéditeur et l’objet' })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/notifications.png` });
     await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
     const violations = await page.evaluate(async () => {

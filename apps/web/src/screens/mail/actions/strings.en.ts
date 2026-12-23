@@ -37,7 +37,7 @@ export const xt: Shape<typeof fr> = {
   muted: 'Muted thread',
   blockTitle: (who: string) => `Block ${who}?`,
   blockBody:
-    'Their future messages will be discarded by the server. You can unblock them in Settings › Rules and filters.',
+    'Their future messages will be discarded by the server. You can unblock them in Settings › Mail.',
   blockConfirm: 'Block',
   ruleTitle: 'Create a rule from this message',
   ruleBody: 'Choose what the rule should match. You then choose what it does in Settings.',

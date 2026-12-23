@@ -2,23 +2,16 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
-import {
-  ConfirmDialog,
-  Empty,
-  ErrorText,
-  Grid,
-  Group,
-  List,
-  Loading,
-  Row,
-  Status,
-  TextButton,
-} from '../kit/Kit.tsx';
+import { t } from '../../strings.ts';
+import { Select } from '../Controls.tsx';
+import { ConfirmDialog, ErrorText, Grid, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { DiagnosticsRows } from '../system/DiagnosticsRows.tsx';
 import s from './Advanced.module.css';
 import { a } from './strings.ts';
 
-function Version() {
+/** Whether a newer version is out: a row of the page « À propos ». */
+export function Updates() {
   const update = useQuery({
     queryKey: ['system.update'],
     queryFn: ({ signal }) => api.call(route('system.update'), {}, { signal }),
@@ -27,10 +20,10 @@ function Version() {
   const u = update.data;
   const safeUrl = u?.url?.startsWith('https://') ? u.url : null;
   return (
-    <Group title={a.versionTitle}>
+    <>
       <Row label={a.update}>
         {u && (
-          <Status tone={u.updateAvailable ? 'warn' : u.disabled || u.latest === null ? 'muted' : 'ok'}>
+          <Status tone={u.updateAvailable ? 'warn' : u.disabled || u.latest === null ? 'muted' : 'ok'} text>
             {u.disabled
               ? a.disabled
               : u.updateAvailable
@@ -59,7 +52,7 @@ function Version() {
         </TextButton>
       </Row>
       {update.isError && <ErrorText>{a.updateError}</ErrorText>}
-    </Group>
+    </>
   );
 }
 
@@ -67,7 +60,7 @@ function SyncNow() {
   const all = useMutation({ mutationFn: () => api.call(route('mail.syncNow'), { body: {} }) });
   const folders = useMutation({ mutationFn: () => api.call(route('mail.syncFolders'), { body: {} }) });
   return (
-    <Group title={a.syncTitle}>
+    <>
       <Row label={a.syncAll}>
         {all.isSuccess && (
           <Status tone="ok" live>
@@ -89,17 +82,19 @@ function SyncNow() {
         </TextButton>
       </Row>
       {(all.isError || folders.isError) && <ErrorText>{a.actionError}</ErrorText>}
-    </Group>
+    </>
   );
 }
 
 type Result = Record<string, 'started' | 'running'>;
 
+/** Search misses mail: everything of one account is read again. */
 function SearchIndex() {
   const accounts = useQuery({
     queryKey: ['accounts.list'],
     queryFn: ({ signal }) => api.call(route('accounts.list'), {}, { signal }),
   });
+  const [picked, setPicked] = useState('');
   const [asking, setAsking] = useState<{ id: string; name: string } | null>(null);
   const [results, setResults] = useState<Result>({});
   const reindex = useMutation({
@@ -110,35 +105,38 @@ function SearchIndex() {
     },
   });
 
+  const list = accounts.data ?? [];
+  const acc = list.find((x) => x.id === picked) ?? list[0];
+  const result = acc && results[acc.id];
   return (
-    <Group title={a.indexTitle} wide>
-      {accounts.isPending && <Loading />}
+    <>
+      <Row label={a.indexTitle} hint={accounts.data?.length === 0 ? a.indexEmpty : undefined}>
+        {result && (
+          <Status tone={result === 'running' ? 'busy' : 'ok'} live>
+            {result === 'running' ? a.alreadyRunning : a.rebuildStarted}
+          </Status>
+        )}
+        {acc && list.length > 1 && (
+          <Select
+            aria-label={a.indexAccount}
+            value={acc.id}
+            options={list.map((x) => ({ value: x.id, label: x.name }))}
+            onChange={setPicked}
+          />
+        )}
+        <TextButton
+          aria-label={acc && a.rebuildLabel(acc.name)}
+          isDisabled={!acc}
+          onPress={() => {
+            if (!acc) return;
+            reindex.reset();
+            setAsking({ id: acc.id, name: acc.name });
+          }}
+        >
+          {a.rebuild}
+        </TextButton>
+      </Row>
       {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
-      {accounts.data?.length === 0 && <Empty>{a.indexEmpty}</Empty>}
-      {accounts.data && accounts.data.length > 0 && (
-        <List label={a.listLabel}>
-          {accounts.data.map((acc) => (
-            <li key={acc.id}>
-              <Row label={acc.name} hint={acc.email_address}>
-                {results[acc.id] && (
-                  <Status tone={results[acc.id] === 'running' ? 'busy' : 'ok'}>
-                    {results[acc.id] === 'running' ? a.alreadyRunning : a.rebuildStarted}
-                  </Status>
-                )}
-                <TextButton
-                  aria-label={a.rebuildLabel(acc.name)}
-                  onPress={() => {
-                    reindex.reset();
-                    setAsking({ id: acc.id, name: acc.name });
-                  }}
-                >
-                  {a.rebuild}
-                </TextButton>
-              </Row>
-            </li>
-          ))}
-        </List>
-      )}
       <ConfirmDialog
         open={asking !== null}
         title={a.confirmTitle}
@@ -149,17 +147,19 @@ function SearchIndex() {
         onConfirm={() => asking && reindex.mutate(asking.id)}
         onCancel={() => setAsking(null)}
       />
-    </Group>
+    </>
   );
 }
 
-/** Réglages > Avancé. */
+/** Réglages > Aide et à propos > En cas de problème: what to try when mail is missing, then what to send with a report. */
 export function AdvancedSection() {
   return (
     <Grid>
-      <Version />
-      <SyncNow />
-      <SearchIndex />
+      <Group title={t.parts.advanced}>
+        <SyncNow />
+        <SearchIndex />
+        <DiagnosticsRows />
+      </Group>
     </Grid>
   );
 }

@@ -1,8 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { c as fr } from './strings.ts';
 export const c: Shape<typeof fr> = {
-  calendarsTitle: 'Calendars',
-  empty: 'No calendars yet. Add a CalDAV account in Accounts.',
+  calendarsTitle: 'My calendars',
+  empty: 'No calendars. Add one in Accounts.',
   listLabel: (account: string) => `Calendars of ${account}`,
   visible: (name: string) => `Show ${name}`,
   readOnly: 'Read-only',
@@ -12,9 +12,7 @@ export const c: Shape<typeof fr> = {
   remindersOff: 'Reminders off',
   turnRemindersOn: 'Turn reminders on',
   turnRemindersOff: 'Turn reminders off',
-  remindersOf: (name: string) => `Reminders for ${name}`,
-  accountReminders: (account: string) => `Reminders for the ${account} account`,
-  accountRemindersHint: 'Turns the reminders of every calendar of this account off or on.',
+  accountReminders: (account: string) => `Reminders of ${account}`,
   accountRemindersOff: 'Reminders are off for this account',
   ignored: 'Ignored',
   menu: (name: string) => name,
@@ -31,19 +29,15 @@ export const c: Shape<typeof fr> = {
   weeks: { monday: 'Monday', sunday: 'Sunday', saturday: 'Saturday' },
   workStart: 'Working hours start',
   workEnd: 'Working hours end',
-  workHint: 'Outside these hours and on weekends, the calendar grid is shaded.',
-  defaultCalendar: 'Default calendar',
-  defaultCalendarHint: 'The one for a new event. Otherwise, the last calendar used.',
+  workHours: 'Working hours',
+  defaultCalendar: 'Calendar for new events',
   tasks: 'Show tasks',
-  upcoming: 'Show “Upcoming”',
-  upcomingHint: 'In the mail sidebar, under the folders.',
-  upcomingSource: 'Calendar for “Upcoming”',
+  upcoming: 'Show “Upcoming” in Mail',
+  upcomingSource: 'Calendars in “Upcoming”',
   allCalendars: 'All calendars',
   lastUsed: 'The last used',
   remindersTitle: 'Reminders',
-  defaultReminder: 'Default reminder',
-  defaultReminderHint:
-    'For every event, on top of its own reminders, on the phone and the computer. An all-day event: at 9:00 on the day, or the day before for “1 day”.',
+  defaultReminder: 'Add a reminder to every event',
   reminderChoices: {
     0: 'None',
     5: '5 minutes before',
@@ -55,7 +49,6 @@ export const c: Shape<typeof fr> = {
     1440: '1 day before',
   },
   desktop: 'Notifications on this computer',
-  desktopHint: 'While Plimail is open in a tab, even in the background.',
   desktopStates: {
     granted: 'Allowed',
     denied: 'Blocked by the browser',
@@ -63,6 +56,5 @@ export const c: Shape<typeof fr> = {
     unsupported: 'Not available in this browser',
   },
   desktopAllow: 'Allow',
-  desktopDeniedHelp:
-    'The browser blocks them for this site: allow them in the site settings (the icon left of the address). Reminders still show in Plimail.',
+  desktopDeniedHelp: 'Allow them in the site settings, to the left of the address.',
 };

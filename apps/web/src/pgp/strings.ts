@@ -5,14 +5,11 @@ import { readerStrings } from './readerStrings.ts';
 export const pgp = defineStrings('pgp.strings.pgp', {
   title: 'PGP',
   settings: {
-    ownTitle: 'Mes clés',
-    ownInfo:
-      'Vos clés privées restent chiffrées par leur phrase de passe, sur le serveur comme dans votre navigateur. Plimail ne connaît jamais cette phrase : sans elle, personne ne peut lire vos messages chiffrés, vous non plus.',
+    ownTitle: 'Mes clés de chiffrement (PGP)',
+    ownInfo: 'Sans leur phrase de passe, personne ne peut lire vos mails chiffrés, vous non plus.',
     ownList: 'Mes clés PGP',
     ownEmpty: 'Aucune clé. Importez-en une ou générez une paire.',
-    ringTitle: 'Clés de vos correspondants',
-    ringInfo:
-      'Les clés publiques servent à chiffrer vos messages et à vérifier leurs signatures. Une clé trouvée automatiquement est enregistrée ici ; marquez-la comme vérifiée quand vous avez comparé son empreinte avec son propriétaire.',
+    ringTitle: 'Clés de mes correspondants (PGP)',
     ringList: 'Clés publiques des correspondants',
     ringEmpty: 'Aucune clé de correspondant.',
     add: 'Ajouter',

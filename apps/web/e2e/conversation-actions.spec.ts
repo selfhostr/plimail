@@ -21,12 +21,12 @@ async function go(page: Page, path: string) {
   }, path);
 }
 
-/** « Garder les conversations ensemble » on, as a user does it, once the preferences are in. */
+/** « Regrouper les mails par conversation » on, as a user does it, once the preferences are in. */
 async function together(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto('/settings/general');
   await page.waitForLoadState('networkidle');
-  const keep = page.getByRole('switch', { name: 'Garder les conversations ensemble' });
+  const keep = page.getByRole('switch', { name: 'Regrouper les mails par conversation' });
   await expect(keep).not.toBeChecked();
   await keep.click();
   await expect(keep).toBeChecked();

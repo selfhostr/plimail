@@ -282,7 +282,8 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
         </TextButton>
       </div>
       <Group
-        title={g.memberCount(members.data ? rows.length : org.memberCount)}
+        title={g.members}
+        bare
         action={<TextButton onPress={() => setAdding(true)}>{g.addMember}</TextButton>}
         wide
       >
@@ -378,7 +379,8 @@ function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: str
   useEffect(() => last.current?.focus(), []);
   return (
     <Group
-      title={g.orgCount(orgs.length)}
+      title={g.orgs}
+      bare
       action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>}
       wide
     >

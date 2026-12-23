@@ -9,8 +9,8 @@ import { useSieveAccounts, useSieveStatus } from './sieveApi.tsx';
 import { rt } from './strings.ts';
 
 /**
- * Réglages > Règles et filtres: Plimail's own rules and the block list, then what the mail server runs. The
- * out-of-office reply has its own section (Répondeur), which also writes the server's Sieve vacation.
+ * Réglages > Courrier > Règles: Plimail's own rules and the block list, then what the mail server runs. The
+ * out-of-office reply has its own group (Réponse automatique), which also writes the server's Sieve vacation.
  */
 export function RulesSection() {
   const accounts = useSieveAccounts();
@@ -32,7 +32,7 @@ export function RulesSection() {
       <Grid>
         <PlimailRules />
         <BlockList />
-        <Group title={rt.server} info={rt.serverHint}>
+        <Group title={rt.server}>
           {serverAccounts ?? (
             <>
               <Row label={rt.account2}>

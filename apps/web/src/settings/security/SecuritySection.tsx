@@ -1,16 +1,16 @@
 import { useMe } from '../../app/api.ts';
-import { ErrorText, Grid, Loading } from '../kit/Kit.tsx';
+import { Advanced, ErrorText, Grid, Group, Loading } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { DevicesGroup } from './DevicesGroup.tsx';
-import { JournalGroup } from './JournalGroup.tsx';
+import { ConnectPhone } from './ConnectPhone.tsx';
+import { DeviceRows } from './DeviceRows.tsx';
 import { LockGroup } from './LockGroup.tsx';
 import { LoginGroup } from './LoginGroup.tsx';
 import { PgpGroup } from './PgpGroup.tsx';
-import { PhonesGroup } from './PhonesGroup.tsx';
-import { SessionsGroup } from './SessionsGroup.tsx';
+import { SessionRows } from './SessionRows.tsx';
+import { sec } from './strings.ts';
 import { TokensGroup } from './TokensGroup.tsx';
 
-/** Réglages > Sécurité: password, two-factor, passkeys, active sessions, the mobile apps, OpenPGP keys, the security log and API tokens. */
+/** Réglages > Sécurité: what signs in, where it is signed in, the lock; then API tokens and OpenPGP keys. */
 export function SecuritySection() {
   const me = useMe();
   if (me.isPending) return <Loading />;
@@ -18,14 +18,17 @@ export function SecuritySection() {
   const { hasPassword, totpEnabled, hasLockPin } = me.data.user;
   return (
     <Grid>
-      <PhonesGroup />
       <LoginGroup hasPassword={hasPassword} totpEnabled={totpEnabled} />
+      <Group title={sec.sessions.title} action={<ConnectPhone />}>
+        <SessionRows>
+          <DeviceRows />
+        </SessionRows>
+      </Group>
       <LockGroup hasPin={hasLockPin} />
-      <TokensGroup />
-      <PgpGroup />
-      <SessionsGroup />
-      <DevicesGroup />
-      <JournalGroup />
+      <Advanced>
+        <TokensGroup />
+        <PgpGroup />
+      </Advanced>
     </Grid>
   );
 }

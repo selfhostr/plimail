@@ -1,5 +1,5 @@
 import { route } from '@plimail/client';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -20,30 +20,40 @@ async function openGeneral() {
   return { user };
 }
 
+async function openMail() {
+  const user = userEvent.setup();
+  await renderApp('/settings/mail');
+  await screen.findByRole('heading', { level: 1, name: 'Courrier' });
+  return { user };
+}
+
 describe('settings saving', () => {
-  it('writes the theme, the threads and the images to the preferences route', async () => {
+  it('writes the theme to the preferences route', async () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.click(screen.getByRole('radio', { name: 'Clair' }));
-    await user.click(screen.getByRole('switch', { name: 'Garder les conversations ensemble' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'always');
-    await waitFor(() => expect(bodies).toHaveLength(3));
-    expect(bodies).toEqual([
-      { theme: 'selfhostr-light' },
-      { keepConversationsTogether: true },
-      { remoteImages: 'always' },
-    ]);
+    await waitFor(() => expect(bodies).toEqual([{ theme: 'selfhostr-light' }]));
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
     expect(document.documentElement.dataset.theme).toBe('light');
     // Cached for theme-init.js, so the next load starts light before the preferences arrive.
     expect(localStorage.getItem('plimail.theme')).toBe('light');
   });
 
+  it('writes the threads and the images to the preferences route', async () => {
+    const bodies = preferencePatches;
+    const { user } = await openMail();
+    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Images dans les mails' }), 'always');
+    await waitFor(() =>
+      expect(bodies).toEqual([{ keepConversationsTogether: true }, { remoteImages: 'always' }]),
+    );
+  });
+
   it('writes the undo delay, the images and the mark-as-read choice with the contract keys', async () => {
     const bodies = preferencePatches;
-    const { user } = await openGeneral();
-    await user.selectOptions(screen.getByRole('combobox', { name: "Annuler l'envoi" }), '30');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'never');
+    const { user } = await openMail();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Délai pour annuler un envoi' }), '30');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Images dans les mails' }), 'never');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'delay');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'manual');
     await waitFor(() => expect(bodies).toHaveLength(4));
@@ -53,19 +63,19 @@ describe('settings saving', () => {
       { markReadBehavior: 'delay', markReadDelay: '2' },
       { markReadBehavior: 'manual' },
     ]);
-    expect(screen.getByRole('combobox', { name: 'Images distantes' })).toHaveProperty('value', 'never');
+    expect(screen.getByRole('combobox', { name: 'Images dans les mails' })).toHaveProperty('value', 'never');
   });
 
   it('offers to block unknown senders (the default), every sender, none, or with no way to show them', async () => {
     const bodies = preferencePatches;
-    const { user } = await openGeneral();
-    const images = screen.getByRole('combobox', { name: 'Images distantes' });
+    const { user } = await openMail();
+    const images = screen.getByRole('combobox', { name: 'Images dans les mails' });
     expect(images).toHaveProperty('value', 'unknown');
     expect([...(images as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
-      'Bloquer les expéditeurs inconnus',
-      'Toujours bloquer',
+      'Demander si l’expéditeur est inconnu',
+      'Toujours demander',
       'Toujours afficher',
-      'Bloquer sans possibilité de les afficher',
+      'Ne jamais afficher',
     ]);
     await user.selectOptions(images, 'block');
     await user.selectOptions(images, 'unknown');
@@ -80,7 +90,7 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.click(screen.getByRole('radio', { name: 'Grande' }));
-    await user.click(screen.getByRole('radio', { name: 'Compacte' }));
+    await user.click(screen.getByRole('radio', { name: 'Compact' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies).toEqual([{ fontSize: 'large' }, { layout: 'compact' }]);
     await waitFor(() => expect(document.documentElement.dataset.textSize).toBe('large'));
@@ -97,8 +107,8 @@ describe('settings saving', () => {
     preferencePatches.length = 0;
     const user = userEvent.setup();
     await renderApp('/settings/mail');
-    await user.click(await screen.findByRole('button', { name: 'Expéditeurs de confiance (3)' }));
-    const box = await screen.findByRole('dialog', { name: 'Expéditeurs de confiance' });
+    await user.click(await screen.findByRole('button', { name: 'Toujours afficher les images de (3)' }));
+    const box = await screen.findByRole('dialog', { name: 'Toujours afficher les images de' });
     expect(
       within(box)
         .getAllByRole('button', { name: /^Retirer / })
@@ -116,13 +126,9 @@ describe('settings saving', () => {
     expect(preferencePatches[1]).toEqual({ imageWhitelist: { addresses: [], domains: ['cdn.example'] } });
   });
 
-  it('keeps the trusted senders out of Général, and the button disabled while none is trusted', async () => {
-    await openGeneral();
-    await screen.findByRole('combobox', { name: 'Images distantes' });
-    expect(screen.queryByRole('button', { name: /Expéditeurs de confiance/ })).toBeNull();
-    cleanup();
-    await renderApp('/settings/mail');
-    const button = await screen.findByRole('button', { name: 'Expéditeurs de confiance (0)' });
+  it('keeps the button of the senders whose images always show disabled while there is none', async () => {
+    await openMail();
+    const button = await screen.findByRole('button', { name: 'Toujours afficher les images de (0)' });
     expect(button.hasAttribute('disabled')).toBe(true);
   });
 
@@ -141,7 +147,7 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const user = userEvent.setup();
     await renderApp('/settings/mail');
-    await user.click(await screen.findByRole('switch', { name: "Afficher les notifications d'annulation" }));
+    await user.click(await screen.findByRole('switch', { name: 'Proposer « Annuler » après une action' }));
     await waitFor(() => expect(bodies).toEqual([{ undoNotices: false }]));
     const { holdAction, resetUndo } = await import('../screens/mail/undo.ts');
     let sent = false;
@@ -158,7 +164,7 @@ describe('settings saving', () => {
     resetUndo();
   });
 
-  it('does not let « Garder les conversations ensemble » be switched before the preferences are known', async () => {
+  it('does not let « Regrouper les mails par conversation » be switched before the preferences are known', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -169,8 +175,8 @@ describe('settings saving', () => {
         return HttpResponse.json({ keepConversationsTogether: false });
       }),
     );
-    await openGeneral();
-    const toggle = screen.getByRole('switch', { name: 'Garder les conversations ensemble' });
+    await openMail();
+    const toggle = screen.getByRole('switch', { name: 'Regrouper les mails par conversation' });
     expect(toggle).toHaveProperty('disabled', true);
     release();
     await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
@@ -182,13 +188,13 @@ describe('settings saving', () => {
     server.use(
       http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'non' }, { status: 400 })),
     );
-    const { user } = await openGeneral();
-    await user.click(screen.getByRole('switch', { name: 'Garder les conversations ensemble' }));
+    const { user } = await openMail();
+    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Impossible d'enregistrer ce réglage.",
     );
-    expect(screen.getByRole('switch', { name: 'Garder les conversations ensemble' })).toHaveProperty(
+    expect(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' })).toHaveProperty(
       'checked',
       false,
     );
@@ -210,12 +216,12 @@ describe('settings page', () => {
     ).toEqual([
       'Général',
       'Notifications',
-      'Comptes et identités',
+      'Comptes',
       'Courrier',
       'Agenda et contacts',
       'Sécurité',
       'Assistant IA',
-      'Système',
+      'Aide et à propos',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
   });
@@ -310,18 +316,26 @@ describe('settings page', () => {
     expect(await screen.findByRole('dialog', { name: 'Général' })).toBeTruthy();
   });
 
-  it('shows the settings of Général in three groups', async () => {
-    await renderApp('/settings/general');
+  it('has one level of titles: none in Général, one per group in Courrier', async () => {
+    const { unmount } = await renderApp('/settings/general');
     await screen.findByRole('heading', { level: 1, name: 'Général' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Affichage',
-      'Lecture',
-      'Envoi',
-    ]);
-    for (const name of ['Marquer comme lu', 'Images distantes', "Annuler l'envoi"]) {
-      expect(screen.getByRole('combobox', { name })).toBeTruthy();
-    }
+    expect(screen.queryAllByRole('heading', { level: 2 })).toEqual([]);
     expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
+    unmount();
+    await openMail();
+    expect(screen.getAllByRole('heading').map((h) => `${h.tagName} ${h.textContent}`)).toEqual([
+      'H1 Courrier',
+      'H2 Lecture',
+      'H2 Rédaction',
+      'H2 Signatures',
+      'H2 Signature de chaque compte',
+      'H2 Modèles de réponse',
+      'H2 Réponse automatique',
+      'H2 Règles',
+      'H2 Adresses bloquées',
+      'H2 Filtres du serveur de mail',
+      'H2 Étiquettes',
+    ]);
   });
 
   it('offers the language, and no control that changes nothing (Réponse par défaut)', async () => {
@@ -355,15 +369,14 @@ describe('settings page', () => {
     }
   });
 
-  it('opens À propos as a page of Système', async () => {
+  it('opens À propos in « Aide et à propos »', async () => {
     const { router, unmount } = await renderApp('/settings/about');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Système' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Aide et à propos' })).toBeTruthy();
     expect(router.state.location.pathname).toBe('/settings/about');
-    expect(await screen.findByRole('heading', { level: 2, name: 'À propos' })).toBeTruthy();
     expect(screen.getByTestId('web-version')).toBeTruthy();
     expect(
       within(screen.getByRole('navigation', { name: 'Sections des réglages' }))
-        .getByRole('link', { name: 'Système' })
+        .getByRole('link', { name: 'Aide et à propos' })
         .getAttribute('aria-current'),
     ).toBe('page');
     unmount();

@@ -3,8 +3,6 @@ import type { sg as fr } from './strings.ts';
 
 export const sg: Shape<typeof fr> = {
   templates: 'Antwortvorlagen',
-  templatesInfo:
-    'Fertige Texte, die über die Schaltfläche „Vorlagen“ im Schreibfenster in eine Nachricht eingefügt werden.',
   newTemplate: 'Neue Vorlage',
   editTemplate: 'Vorlage bearbeiten',
   templatesEmpty: 'Noch keine Vorlagen.',
@@ -12,10 +10,10 @@ export const sg: Shape<typeof fr> = {
   templateContent: 'Vorlagentext',
   deleteTemplateTitle: (name: string) => `Vorlage „${name}“ löschen?`,
   deleteTemplateBody: 'Dies kann nicht rückgängig gemacht werden.',
-  library: 'Bibliothek',
+  library: 'Signaturen',
   listLabel: 'Signaturen',
   newSignature: 'Neue Signatur',
-  empty: 'Noch keine Signaturen. Erstelle eine und verknüpfe sie mit einem Konto.',
+  empty: 'Keine Signaturen.',
   emptyPreview: 'Leere Signatur',
   usedBy: (n: number) => `Verwendet von ${n}`,
   unused: 'Nicht verwendet',
@@ -42,16 +40,13 @@ export const sg: Shape<typeof fr> = {
       : 'Kein Konto und keine Identität verwendet sie. Dies kann nicht rückgängig gemacht werden.',
   deleteConfirm: 'Löschen',
 
-  assignments: 'Nach Konto und Identität',
-  assignmentsHint: 'Eine Identität ohne Signatur verwendet die ihres Kontos.',
+  assignments: 'Signatur jedes Kontos',
   none: 'Keine',
   likeAccount: 'Die des Kontos',
   accountSignature: (name: string) => `Signatur für ${name}`,
-  aliasSignature: (email: string) => `Signatur für die Identität ${email}`,
-  identity: 'Identität',
+  aliasSignature: (email: string) => `Signatur von ${email}`,
+  identity: 'Weitere Absenderadresse',
   addSignature: 'Signatur hinzufügen',
-  addSignatureHint:
-    'Wenn deaktiviert, bleibt die Signatur verknüpft, wird aber nicht mehr an Nachrichten angehängt.',
   addSignatureLabel: (name: string) => `Signatur hinzufügen, ${name}`,
   noAccounts: 'Noch keine Konten.',
   assignError: 'Die Signatur konnte nicht geändert werden. Versuche es gleich noch einmal.',

@@ -130,7 +130,6 @@ export function accountSwitch(items: Cal[]): { on: boolean } | null {
 function Calendars() {
   const calendars = useCalendars();
   const update = useUpdate();
-  const updateAccount = useUpdateAccount();
   const [editing, setEditing] = useState<Cal | null>(null);
 
   const byAccount = useMemo(() => byAccountOf(calendars.data ?? []), [calendars.data]);
@@ -156,20 +155,9 @@ function Calendars() {
 
   return (
     <>
-      {byAccount.map(([accountId, g], i) => (
-        <Group key={accountId} title={g.name}>
+      {byAccount.map(([accountId, g]) => (
+        <Group key={accountId} title={byAccount.length > 1 ? g.name : c.calendarsTitle}>
           <List label={c.listLabel(g.name)}>
-            {accountSwitch(g.items) && (
-              <li>
-                <Row label={c.accountReminders(g.name)} info={c.accountRemindersHint}>
-                  <Toggle
-                    aria-label={c.accountReminders(g.name)}
-                    checked={accountSwitch(g.items)?.on ?? true}
-                    onChange={(reminders) => updateAccount.mutate({ id: accountId, reminders })}
-                  />
-                </Row>
-              </li>
-            )}
             {g.items.map((cal) => (
               <li key={cal.id}>
                 <Row
@@ -230,7 +218,7 @@ function Calendars() {
           </List>
         </Group>
       ))}
-      {(update.isError || updateAccount.isError) && <ErrorText>{k.saveError}</ErrorText>}
+      {update.isError && <ErrorText>{k.saveError}</ErrorText>}
       {editing && <EditDialog key={editing.id} cal={editing} onClose={() => setEditing(null)} />}
     </>
   );
@@ -274,27 +262,21 @@ function Display() {
           />
         )}
       </ControlRow>
-      <ControlRow label={c.workStart} info={c.workHint}>
-        {(aria) => (
-          <Select
-            {...aria}
-            value={prefs.workingHours.start}
-            onChange={(start) => save.setWorkingHours({ ...prefs.workingHours, start })}
-            options={hours(0, prefs.workingHours.end - 1)}
-          />
-        )}
-      </ControlRow>
-      <ControlRow label={c.workEnd}>
-        {(aria) => (
-          <Select
-            {...aria}
-            value={prefs.workingHours.end}
-            onChange={(end) => save.setWorkingHours({ ...prefs.workingHours, end })}
-            options={hours(prefs.workingHours.start + 1, 24)}
-          />
-        )}
-      </ControlRow>
-      <ControlRow label={c.defaultCalendar} info={c.defaultCalendarHint}>
+      <Row label={c.workHours}>
+        <Select
+          aria-label={c.workStart}
+          value={prefs.workingHours.start}
+          onChange={(start) => save.setWorkingHours({ ...prefs.workingHours, start })}
+          options={hours(0, prefs.workingHours.end - 1)}
+        />
+        <Select
+          aria-label={c.workEnd}
+          value={prefs.workingHours.end}
+          onChange={(end) => save.setWorkingHours({ ...prefs.workingHours, end })}
+          options={hours(prefs.workingHours.start + 1, 24)}
+        />
+      </Row>
+      <ControlRow label={c.defaultCalendar}>
         {(aria) => (
           <Select
             {...aria}
@@ -307,7 +289,7 @@ function Display() {
           />
         )}
       </ControlRow>
-      <ControlRow label={c.upcoming} info={c.upcomingHint}>
+      <ControlRow label={c.upcoming}>
         {(aria) => <Toggle {...aria} checked={prefs.upcomingEnabled} onChange={save.setUpcoming} />}
       </ControlRow>
       {prefs.upcomingEnabled && (
@@ -339,14 +321,16 @@ const desktopState = (): Desktop => {
   return env.supported() ? env.permission() : 'unsupported';
 };
 
-/** The default reminder of every event, and whether this browser may show them as desktop notifications. */
+/** The default reminder of every event, whether this browser may show them, and the reminders of each account. */
 function Reminders() {
   const prefs = useCalendarPrefs();
   const save = useSetCalendarPref();
   const [desktop, setDesktop] = useState<Desktop>(desktopState);
+  const calendars = useCalendars();
+  const updateAccount = useUpdateAccount();
   return (
     <Group title={c.remindersTitle}>
-      <ControlRow label={c.defaultReminder} info={c.defaultReminderHint}>
+      <ControlRow label={c.defaultReminder}>
         {(aria) => (
           <Select
             {...aria}
@@ -356,8 +340,8 @@ function Reminders() {
           />
         )}
       </ControlRow>
-      <Row label={c.desktop} info={desktop === 'denied' ? c.desktopDeniedHelp : c.desktopHint}>
-        <Status tone={desktop === 'granted' ? 'ok' : desktop === 'denied' ? 'warn' : 'muted'}>
+      <Row label={c.desktop} hint={desktop === 'denied' ? c.desktopDeniedHelp : undefined}>
+        <Status tone={desktop === 'granted' ? 'ok' : desktop === 'denied' ? 'warn' : 'muted'} text>
           {c.desktopStates[desktop]}
         </Status>
         {desktop === 'default' && (
@@ -373,7 +357,21 @@ function Reminders() {
           </PrimaryButton>
         )}
       </Row>
-      {save.error && <ErrorText>{k.saveError}</ErrorText>}
+      {byAccountOf(calendars.data ?? []).map(([id, g]) => {
+        const own = accountSwitch(g.items);
+        return (
+          own && (
+            <Row key={id} label={c.accountReminders(g.name)} setting={c.remindersTitle}>
+              <Toggle
+                aria-label={c.accountReminders(g.name)}
+                checked={own.on}
+                onChange={(reminders) => updateAccount.mutate({ id, reminders })}
+              />
+            </Row>
+          )
+        );
+      })}
+      {(save.error || updateAccount.isError) && <ErrorText>{k.saveError}</ErrorText>}
     </Group>
   );
 }

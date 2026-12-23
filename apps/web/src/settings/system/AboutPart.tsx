@@ -1,13 +1,15 @@
 import { route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { Link } from 'react-aria-components';
 import { api } from '../../app/api.ts';
 import { DOCS_URL, SOURCE_URL } from '../../pages/strings.ts';
 import { WEB_VERSION } from '../../pages/version.ts';
+import { t } from '../../strings.ts';
 import s from '../advanced/Advanced.module.css';
-import { Grid, Group, kit, Row, TextButton } from '../kit/Kit.tsx';
-import { DiagnosticsGroup } from './DiagnosticsGroup.tsx';
+import { Updates } from '../advanced/AdvancedSection.tsx';
+import { Grid, Group, kit, Panel, Row, TextButton } from '../kit/Kit.tsx';
 import { thirdParty, y } from './strings.ts';
 
 function External({ href, name, children }: { href: string; name: string; children: string }) {
@@ -24,9 +26,10 @@ function External({ href, name, children }: { href: string; name: string; childr
   );
 }
 
-/** Réglages > Système > À propos: the versions, the links, the licences. */
+/** Réglages > Aide et à propos: the version, the help and the links, the licences. */
 export function AboutPart() {
   const navigate = useNavigate();
+  const [licences, setLicences] = useState(false);
   const server = useQuery({
     queryKey: ['system.version'],
     queryFn: ({ signal }) => api.call(route('system.version'), {}, { signal }),
@@ -35,32 +38,29 @@ export function AboutPart() {
   const serverText = server.isPending ? y.loading : server.isError ? y.unavailable : server.data.version;
   return (
     <Grid>
-      <Group title={y.versions}>
-        <Row label={y.web}>
+      <Group title={t.sections.system} bare>
+        <Row
+          label={y.version}
+          hint={
+            serverText !== WEB_VERSION && (
+              <>
+                {y.server} : <span data-testid="server-version">{serverText}</span>
+              </>
+            )
+          }
+        >
           <span className={s.mono} data-testid="web-version">
             {WEB_VERSION}
           </span>
         </Row>
-        <Row
-          label={y.server}
-          hint={server.data ? `${y.revision} ${server.data.sha.slice(0, 12)}` : undefined}
-        >
-          <span className={s.mono} data-testid="server-version">
-            {serverText}
-          </span>
-        </Row>
-      </Group>
-      <Group title={y.links}>
+        <Updates />
         <Row label={y.help}>
-          <TextButton onPress={() => void navigate({ to: '/help' })}>{y.open}</TextButton>
+          <TextButton aria-label={`${y.open} : ${y.help}`} onPress={() => void navigate({ to: '/help' })}>
+            {y.open}
+          </TextButton>
         </Row>
         <Row label={y.docs}>
           <External href={DOCS_URL} name={y.docs}>
-            {y.open}
-          </External>
-        </Row>
-        <Row label={y.source}>
-          <External href={SOURCE_URL} name={y.source}>
             {y.open}
           </External>
         </Row>
@@ -69,10 +69,19 @@ export function AboutPart() {
             {y.open}
           </External>
         </Row>
+        <Row label={y.source}>
+          <External href={SOURCE_URL} name={y.source}>
+            {y.open}
+          </External>
+        </Row>
+        <Row label={y.licenses}>
+          <TextButton aria-label={`${y.open} : ${y.licenses}`} onPress={() => setLicences(true)}>
+            {y.open}
+          </TextButton>
+        </Row>
       </Group>
-      <DiagnosticsGroup />
-      <Group title={y.licenses} hint={y.credits} wide fold={{ count: thirdParty.length + 1 }}>
-        <Row label={y.ownLicense}>
+      <Panel open={licences} title={y.licenses} onClose={() => setLicences(false)}>
+        <Row label={y.ownLicense} hint={y.credits}>
           <span className={s.mono}>MIT</span>
         </Row>
         {thirdParty.map((d) => (
@@ -83,7 +92,7 @@ export function AboutPart() {
             </External>
           </Row>
         ))}
-      </Group>
+      </Panel>
     </Grid>
   );
 }

@@ -10,19 +10,17 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Users',
-    search: 'Search for a user',
+    search: (n: number | null) => (n ? `Search ${n} users` : 'Search for a user'),
     create: 'Create a user',
     invite: 'Invite',
-    count: (shown: number, total: number) =>
-      shown === total ? `${total} user${total === 1 ? '' : 's'}` : `${shown} of ${total}`,
     more: 'Show more',
     none: 'No user matches this search.',
     you: 'you',
     admin: 'Administrator',
     disabled: 'Disabled',
     active: 'Active',
-    totp: '2FA',
-    noTotp: 'No 2FA',
+    totp: 'Two-factor authentication',
+    noTotp: 'No two-factor authentication',
     lastSeen: (when: string | null) => (when ? `Seen ${when}` : 'Never signed in'),
     created: (when: string) => `Created ${when}`,
     actions: (name: string) => `Actions for ${name}`,
@@ -30,7 +28,7 @@ export const ad: Shape<typeof fr> = {
     removeAdmin: 'Remove administrator role',
     disable: 'Disable',
     enable: 'Enable',
-    resetTotp: 'Reset 2FA',
+    resetTotp: 'Reset two-factor authentication',
     setPassword: 'Set a password',
     logout: 'Force sign-out',
     remove: 'Delete',
@@ -103,13 +101,9 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    modeTitle: 'Access',
-    mode: 'Account creation',
-    modeHint:
-      'By invitation, only a link sent by an administrator lets someone create an account. Closed: no account creation, even by invitation.',
-    modes: { open: 'Open', invite: 'By invitation', closed: 'Closed' },
+    mode: 'Who can create an account',
+    modes: { open: 'Everyone', invite: 'By invitation', closed: 'Nobody' },
     saved: 'Saved.',
-    invitesHint: 'A single-use link. It expires after the chosen delay.',
     newInvite: 'New invitation',
     pending: 'Pending invitations',
     history: 'Used or expired',
@@ -152,14 +146,12 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Sending account',
-    info: 'This account only sends the instance’s own emails. Users’ mail goes out through their own accounts.',
     host: 'SMTP server',
     port: 'Port',
-    portHint: '465: implicit TLS. Any other port: STARTTLS, with a verified certificate.',
+    portHint: '465: TLS. Any other port: STARTTLS.',
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
-    passKept: 'Password saved: leave empty to keep it.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
     fromEmailHint: 'Defaults to the username.',
@@ -167,7 +159,7 @@ export const ad: Shape<typeof fr> = {
     saved: 'Settings saved.',
     testOk: 'Connected to the SMTP server: credentials accepted. No email sent.',
     testFailed: (why: string) => `The test failed: ${why}`,
-    notConfigured: 'No system mail configured: invitations and password resets will not go out.',
+    notConfigured: 'Invitations and password resets are not sent.',
     remove: 'Remove the configuration',
     removeConfirm: {
       title: 'Remove the system mail configuration?',
@@ -181,12 +173,9 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Confirm your identity',
-    confirmInfo:
-      'A backup contains the credentials of every account and a restore replaces the whole instance: confirm it is really you. The confirmation lasts 5 minutes, in this session.',
     confirmedUntil: (time: string) => `Identity confirmed until ${time}.`,
     password: 'Password',
     totp: 'Two-factor code',
-    totpHint: 'The 6-digit code from your app. Each code can only be used once.',
     confirm: 'Confirm',
     totpSetup:
       'The instance requires two-factor authentication and you have not turned it on yet. Turn it on in Settings, Security, then come back here.',
@@ -194,14 +183,11 @@ export const ad: Shape<typeof fr> = {
     needConfirm: 'Confirm your identity first.',
 
     exportTitle: 'Download a backup',
-    exportInfo:
-      'Settings, users, mail accounts, rules, calendars and contacts. Mail is not included: it syncs again from the IMAP servers.',
+    exportInfo: 'Mail is not included.',
     secrets: 'Include passwords and keys',
-    secretsHint:
-      'Without them, nobody can sign back in to the mail accounts after the restore: every password has to be entered again.',
+    secretsHint: 'Without them, every mail password has to be typed again after the restore.',
     passphrase: 'Passphrase',
-    passphraseHint:
-      'At least 12 characters. It signs the backup and encrypts the secrets. Plimail does not keep it: if lost, the backup can no longer be restored.',
+    passphraseHint: 'If it is lost, the backup is useless.',
     passphraseMin: 'At least 12 characters',
     passphraseAgain: 'Confirm the passphrase',
     tooShort: 'At least 12 characters.',
@@ -215,10 +201,8 @@ export const ad: Shape<typeof fr> = {
     withoutSecrets: 'Without secrets',
 
     restoreTitle: 'Restore a backup',
-    restoreInfo:
-      'A restore replaces this instance’s users, accounts, rules, calendars and settings with those of the backup. Nothing is written before your final confirmation.',
+    restoreInfo: 'Replaces everything on this server.',
     file: 'Backup file',
-    fileHint: '.tar.gz downloaded from a Plimail instance.',
     restorePassphrase: 'Backup passphrase',
     analyse: 'Analyze',
     analysing: 'Analyzing…',
@@ -292,9 +276,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'AI assistant',
-    info: 'The account every user of the instance uses for the assistant, with its model: a user cannot change it. Each user still turns the assistant on for themselves, and nothing is sent while it is off.',
-    environmentNote:
-      'These values come from the environment variables (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). From the first change saved here, the settings of this page are the ones that count.',
+    environmentNote: 'Read from the server’s configuration, until the first change made here.',
     missingProvider: 'No provider',
     missingAddress: 'Address missing',
     missingModel: 'Model missing',
@@ -303,23 +285,13 @@ export const ad: Shape<typeof fr> = {
     none: 'None',
     local: 'on this server',
     address: 'Address',
-    addressHint:
-      'In https, on a public address. A private service (a neighbouring Ollama) is declared in the server environment (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `The model of everyone who uses the instance’s account. Default: ${defaultModel}.`
-        : 'The model of everyone who uses the instance’s account. Required: this provider has no default.',
-    keyHint:
-      'Stored on the server, encrypted. It is never shown again, here or to users. Changing the provider or the address erases it.',
-    allowPersonal: 'Personal accounts',
-    allowPersonalHint:
-      'Each user can then connect their own account (their provider, key and model) in their settings and use it instead of the instance’s. Off, everyone uses the instance’s account.',
+    allowPersonal: 'Let everyone use their own account',
     loadError: 'Could not read the assistant configuration.',
   },
 
   health: {
     servicesTitle: 'Services',
-    instanceTitle: 'Instance',
+    instanceTitle: 'Server',
     accountsTitle: 'Mail accounts',
     states: { ok: 'OK', degraded: 'Degraded', down: 'Down', disabled: 'Disabled' },
     services: {

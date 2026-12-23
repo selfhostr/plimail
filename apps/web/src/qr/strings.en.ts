@@ -22,9 +22,6 @@ export const qr: Shape<typeof fr> = {
     other: 'Couldn’t show the code. Try again in a moment.',
   },
   pair: {
-    group: 'Connect the mobile app',
-    row: 'Mobile app',
-    info: 'Connect the Plimail app on your phone by scanning a code, without typing your password. The code is single-use and expires after one minute.',
     button: 'Connect a phone',
     passwordTitle: 'Confirm your password',
     passwordIntro:

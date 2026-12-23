@@ -10,19 +10,17 @@ export const ad = defineStrings('admin.strings.ad', {
 
   users: {
     list: 'Utilisateurs',
-    search: 'Rechercher un utilisateur',
+    search: (n: number | null) => (n ? `Rechercher parmi ${n} utilisateurs` : 'Rechercher un utilisateur'),
     create: 'Créer un utilisateur',
     invite: 'Inviter',
-    count: (shown: number, total: number) =>
-      shown === total ? `${total} utilisateur${total > 1 ? 's' : ''}` : `${shown} sur ${total}`,
     more: 'Afficher plus',
     none: 'Aucun utilisateur ne correspond à cette recherche.',
     you: 'vous',
     admin: 'Administrateur',
     disabled: 'Désactivé',
     active: 'Actif',
-    totp: '2FA',
-    noTotp: 'Sans 2FA',
+    totp: 'Double authentification',
+    noTotp: 'Sans double authentification',
     lastSeen: (when: string | null) => (when ? `Vu ${when}` : 'Jamais connecté'),
     created: (when: string) => `Créé le ${when}`,
     actions: (name: string) => `Actions pour ${name}`,
@@ -30,7 +28,7 @@ export const ad = defineStrings('admin.strings.ad', {
     removeAdmin: 'Retirer le rôle administrateur',
     disable: 'Désactiver',
     enable: 'Réactiver',
-    resetTotp: 'Réinitialiser la 2FA',
+    resetTotp: 'Réinitialiser la double authentification',
     setPassword: 'Définir un mot de passe',
     logout: 'Forcer la déconnexion',
     remove: 'Supprimer',
@@ -104,13 +102,9 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   signup: {
-    modeTitle: 'Accès',
-    mode: 'Création de compte',
-    modeHint:
-      'Sur invitation, seul un lien envoyé par un administrateur permet de créer un compte. Fermées : aucune création, même par invitation.',
-    modes: { open: 'Ouvertes', invite: 'Sur invitation', closed: 'Fermées' },
+    mode: 'Qui peut créer un compte',
+    modes: { open: 'Tout le monde', invite: 'Sur invitation', closed: 'Personne' },
     saved: 'Enregistré.',
-    invitesHint: 'Un lien à usage unique. Il expire après le délai choisi.',
     newInvite: 'Nouvelle invitation',
     pending: 'Invitations en attente',
     history: 'Utilisées ou expirées',
@@ -156,14 +150,12 @@ export const ad = defineStrings('admin.strings.ad', {
 
   email: {
     title: 'Compte d’envoi',
-    info: "Ce compte n'envoie que les mails de l'instance. Le courrier des utilisateurs part par leurs propres comptes.",
     host: 'Serveur SMTP',
     port: 'Port',
-    portHint: '465 : TLS implicite. Tout autre port : STARTTLS, avec certificat vérifié.',
+    portHint: '465 : TLS. Tout autre port : STARTTLS.',
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
-    passKept: 'Mot de passe enregistré : laissez vide pour le conserver.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
     fromEmailHint: "Par défaut, le nom d'utilisateur.",
@@ -171,7 +163,7 @@ export const ad = defineStrings('admin.strings.ad', {
     saved: 'Réglages enregistrés.',
     testOk: 'Connexion au serveur SMTP réussie : identifiants acceptés. Aucun mail envoyé.',
     testFailed: (why: string) => `Le test a échoué : ${why}`,
-    notConfigured: 'Aucun mail système configuré : invitations et réinitialisations ne partent pas.',
+    notConfigured: 'Les invitations et les réinitialisations de mot de passe ne partent pas.',
     remove: 'Supprimer la configuration',
     removeConfirm: {
       title: 'Supprimer la configuration du mail système ?',
@@ -185,12 +177,9 @@ export const ad = defineStrings('admin.strings.ad', {
 
   backup: {
     confirmTitle: 'Confirmer votre identité',
-    confirmInfo:
-      "Une sauvegarde contient les identifiants de tous les comptes et une restauration remplace toute l'instance : confirmez que c'est bien vous. La confirmation vaut 5 minutes, dans cette session.",
     confirmedUntil: (time: string) => `Identité confirmée jusqu'à ${time}.`,
     password: 'Mot de passe',
     totp: 'Code de double authentification',
-    totpHint: 'Le code à 6 chiffres de votre application. Chaque code ne sert qu’une fois.',
     confirm: 'Confirmer',
     totpSetup:
       "L'instance exige la double authentification et vous ne l'avez pas encore activée. Activez-la dans Réglages, Sécurité, puis revenez ici.",
@@ -198,14 +187,11 @@ export const ad = defineStrings('admin.strings.ad', {
     needConfirm: "Confirmez d'abord votre identité.",
 
     exportTitle: 'Télécharger une sauvegarde',
-    exportInfo:
-      "Réglages, utilisateurs, comptes mail, règles, agendas et contacts. Le courrier n'est pas inclus : il se resynchronise depuis les serveurs IMAP.",
+    exportInfo: 'Le courrier n’est pas inclus.',
     secrets: 'Inclure mots de passe et clés',
-    secretsHint:
-      'Sans eux, personne ne peut se reconnecter aux comptes mail après la restauration : chaque mot de passe est à ressaisir.',
+    secretsHint: 'Sans eux, chaque mot de passe mail sera à ressaisir après la restauration.',
     passphrase: 'Phrase secrète',
-    passphraseHint:
-      '12 caractères au moins. Elle signe la sauvegarde et chiffre les secrets. Plimail ne la garde pas : perdue, la sauvegarde ne se restaure plus.',
+    passphraseHint: 'Perdue, la sauvegarde est inutilisable.',
     passphraseMin: '12 caractères au moins',
     passphraseAgain: 'Confirmer la phrase secrète',
     tooShort: 'Au moins 12 caractères.',
@@ -220,10 +206,8 @@ export const ad = defineStrings('admin.strings.ad', {
     withoutSecrets: 'Sans secrets',
 
     restoreTitle: 'Restaurer une sauvegarde',
-    restoreInfo:
-      "La restauration remplace les utilisateurs, comptes, règles, agendas et réglages de cette instance par ceux de la sauvegarde. Rien n'est écrit avant votre dernière confirmation.",
+    restoreInfo: 'Remplace tout ce qui est sur ce serveur.',
     file: 'Fichier de sauvegarde',
-    fileHint: '.tar.gz téléchargé depuis une instance Plimail.',
     restorePassphrase: 'Phrase secrète de la sauvegarde',
     analyse: 'Analyser',
     analysing: 'Analyse…',
@@ -300,9 +284,7 @@ export const ad = defineStrings('admin.strings.ad', {
 
   ai: {
     title: 'Assistant IA',
-    info: "Le compte que tous les utilisateurs de l'instance utilisent pour l'assistant, avec son modèle : un utilisateur ne peut pas le changer. Chacun active encore l'assistant pour lui-même, et rien n'est envoyé tant qu'il est désactivé.",
-    environmentNote:
-      "Ces valeurs viennent des variables d'environnement (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dès le premier changement enregistré ici, ce sont les réglages de cette page qui comptent.",
+    environmentNote: 'Lu dans la configuration du serveur, jusqu’au premier changement fait ici.',
     missingProvider: 'Aucun fournisseur',
     missingAddress: 'Adresse manquante',
     missingModel: 'Modèle manquant',
@@ -311,23 +293,13 @@ export const ad = defineStrings('admin.strings.ad', {
     none: 'Aucun',
     local: 'sur ce serveur',
     address: 'Adresse',
-    addressHint:
-      "En https, sur une adresse publique. Un service privé (un Ollama voisin) se déclare dans l'environnement du serveur (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
-    modelHint: (defaultModel: string | null) =>
-      defaultModel
-        ? `Le modèle de tous ceux qui utilisent le compte de l'instance. Par défaut : ${defaultModel}.`
-        : "Le modèle de tous ceux qui utilisent le compte de l'instance. Obligatoire : ce fournisseur n'en a pas par défaut.",
-    keyHint:
-      "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée, ni ici ni aux utilisateurs. Changer de fournisseur ou d'adresse l'efface.",
-    allowPersonal: 'Comptes personnels',
-    allowPersonalHint:
-      "Chaque utilisateur peut alors brancher son propre compte (son fournisseur, sa clé, son modèle) dans ses réglages et l'utiliser à la place de celui de l'instance. Désactivé, tout le monde utilise le compte de l'instance.",
+    allowPersonal: 'Autoriser chacun à utiliser son propre compte',
     loadError: "Impossible de lire la configuration de l'assistant.",
   },
 
   health: {
     servicesTitle: 'Services',
-    instanceTitle: 'Instance',
+    instanceTitle: 'Serveur',
     accountsTitle: 'Comptes mail',
     states: { ok: 'OK', degraded: 'Dégradé', down: 'En panne', disabled: 'Désactivé' },
     services: {

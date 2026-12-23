@@ -121,14 +121,6 @@
   font-weight: var(--fw-medium);
 }
 
-/* What a few of those pages have in common. */
-.navSub {
-  margin: var(--space-4) 0 0;
-  padding: 0 12px;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-}
-
 .who {
   display: flex;
   align-items: center;
@@ -228,24 +220,14 @@
   width: 100%;
 }
 
-/* A page stacked in a tab: its own title, a rule above it, then its groups. */
+/* The pages stacked in a tab read as one: the same space between them as between their groups. */
 .part {
   scroll-margin-top: var(--space-4);
-  margin-top: var(--space-10);
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--c-line);
+  margin-top: var(--space-12);
 }
 
-.part:first-of-type {
+.part:first-child {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.partTitle {
-  margin: 0 0 var(--space-2);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
 }
 
 .back {

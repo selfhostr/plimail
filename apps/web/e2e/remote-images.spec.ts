@@ -1,5 +1,5 @@
 // Remote images: the band above the open mail (« Pour votre sécurité… ») with its two choices, then the trusted senders it fills in
-// Réglages > Général, in dark and light. Captures for the PR.
+// Réglages > Courrier, in dark and light. Captures for the PR.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -37,8 +37,9 @@ for (const theme of ['dark', 'light'] as const) {
     );
     await band.getByRole('button', { name: 'Toujours afficher pour cet expéditeur' }).click();
     await expect(band).toBeHidden();
-    await goTo(page, '/settings/general');
-    const box = page.getByRole('region', { name: 'Expéditeurs de confiance' });
+    await goTo(page, '/settings/mail');
+    await page.getByRole('button', { name: 'Toujours afficher les images de (1)' }).click();
+    const box = page.getByRole('dialog', { name: 'Toujours afficher les images de' });
     await expect(box.getByText('hello@recraft.ai')).toBeVisible();
     await page.screenshot({ path: join(outDir, `settings-${theme}.png`) });
     await box.getByRole('button', { name: 'Retirer hello@recraft.ai' }).click();
@@ -48,15 +49,15 @@ for (const theme of ['dark', 'light'] as const) {
 
 test('Réglages: unknown senders blocked by default, every sender or none on request', async ({ page }) => {
   await page.clock.setFixedTime(NOW);
-  await page.goto('/settings/general');
-  const images = page.getByRole('combobox', { name: 'Images distantes' });
+  await page.goto('/settings/mail');
+  const images = page.getByRole('combobox', { name: 'Images dans les mails' });
   await expect(images).toHaveValue('unknown');
-  await expect(images.locator('option:checked')).toHaveText('Bloquer les expéditeurs inconnus');
+  await expect(images.locator('option:checked')).toHaveText('Demander si l’expéditeur est inconnu');
   await expect(images.locator('option')).toHaveText([
-    'Bloquer les expéditeurs inconnus',
-    'Toujours bloquer',
+    'Demander si l’expéditeur est inconnu',
+    'Toujours demander',
     'Toujours afficher',
-    'Bloquer sans possibilité de les afficher',
+    'Ne jamais afficher',
   ]);
   const saved = page.waitForRequest((r) => r.url().endsWith('/api/auth/preferences') && r.method() !== 'GET');
   await images.selectOption('block');
@@ -66,7 +67,7 @@ test('Réglages: unknown senders blocked by default, every sender or none on req
   await expect(
     page.getByRole('region', { name: 'Lecture' }).getByText(/certains contenus|Images masquées/),
   ).toBeVisible();
-  await goTo(page, '/settings/general');
+  await goTo(page, '/settings/mail');
   await expect(images).toHaveValue('block');
   await page.screenshot({ path: join(outDir, 'settings-modes.png') });
 });

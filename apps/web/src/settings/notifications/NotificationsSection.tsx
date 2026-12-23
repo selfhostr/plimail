@@ -1,5 +1,4 @@
 import { useMe } from '../../app/api.ts';
-import { Badges } from '../../pwa/Badges.tsx';
 import { HideContent } from '../../pwa/HideContent.tsx';
 import { Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
@@ -19,18 +18,6 @@ function BrowserPush() {
 
   const tone =
     state.kind === 'on' ? 'ok' : state.kind === 'denied' || state.kind === 'open' ? 'warn' : 'muted';
-  const help =
-    state.kind === 'ask' || state.kind === 'off'
-      ? n.offHelp
-      : state.kind === 'on'
-        ? n.onHelp
-        : state.kind === 'open'
-          ? n.openHelp
-          : state.kind === 'denied'
-            ? n.deniedHelp
-            : state.kind === 'unsupported'
-              ? n.unsupported
-              : undefined;
   const word = state.kind === 'loading' ? k.loading : n.states[state.kind];
 
   const status = (
@@ -42,7 +29,10 @@ function BrowserPush() {
   return (
     <Group title={n.browserTitle}>
       {/* The state with two buttons beside it goes under the label: a narrow window has no room for the three. */}
-      <Row label={n.pushLabel} info={help} hint={state.kind === 'open' ? status : undefined}>
+      <Row
+        label={n.pushLabel}
+        hint={state.kind === 'open' ? status : state.kind === 'denied' ? n.deniedHelp : undefined}
+      >
         {state.kind !== 'open' && status}
         {(canEnable || state.kind === 'open') && (
           <PrimaryButton onPress={() => enable()} isDisabled={pending}>
@@ -72,7 +62,6 @@ export function NotificationsSection() {
       <SourcesTable />
       <BrowserPush />
       <SoundGroup />
-      <Badges />
       <QuietHoursGroup />
       <Vips />
       <MutedThreads />

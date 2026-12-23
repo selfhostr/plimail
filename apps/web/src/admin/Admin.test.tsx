@@ -62,10 +62,10 @@ describe('admin: access', () => {
     notAdmin();
     setMyChatRole('member');
     await renderApp('/settings/system');
-    await screen.findByRole('heading', { level: 1, name: 'Système' });
+    await screen.findByRole('heading', { level: 1, name: 'Aide et à propos' });
     expect(adminGroup()).toBeNull();
     expect(screen.queryByRole('link', { name: 'Utilisateurs' })).toBeNull();
-    expect(screen.queryByRole('link', { name: "Journal d'audit" })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Journal d’activité' })).toBeNull();
   });
 
   it('gives an admin of the organisation who is not one of the instance the bots, and nothing else', async () => {
@@ -112,29 +112,20 @@ describe('admin: access', () => {
       ['Inscriptions', '/settings/admin/signup'],
       ['Organisations', '/settings/admin/chat'],
       ['Services et clés', '/settings/admin/services'],
-      ['E-mail système', '/settings/admin/email'],
+      ['Mails automatiques', '/settings/admin/email'],
       ['Bots', '/settings/admin/bots'],
-      ['Santé', '/settings/admin/health'],
+      ['État du serveur', '/settings/admin/health'],
       ['Sauvegarde', '/settings/admin/backup'],
-      ["Journal d'audit", '/settings/admin/audit'],
+      ['Journal d’activité', '/settings/admin/audit'],
     ]);
-    expect(
-      within(group)
-        .getAllByRole('group')
-        .map((g) => [g.getAttribute('aria-label'), within(g).getAllByRole('link').length]),
-    ).toEqual([
-      ['Personnes', 3],
-      ['Services', 3],
-      ['Maintenance', 3],
-    ]);
-    await user.click(within(group).getByRole('link', { name: 'Santé' }));
-    await screen.findByRole('dialog', { name: 'Santé' });
+    await user.click(within(group).getByRole('link', { name: 'État du serveur' }));
+    await screen.findByRole('dialog', { name: 'État du serveur' });
     expect(router.state.location.pathname).toBe('/settings/admin/health');
     // Another route draws the window again: the group is looked up anew.
     const after = adminGroup();
-    expect(after && within(after).getByRole('link', { name: 'Santé' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
+    expect(
+      after && within(after).getByRole('link', { name: 'État du serveur' }).getAttribute('aria-current'),
+    ).toBe('page');
   });
 
   it('finds « Services et clés » by what it holds', async () => {
@@ -153,7 +144,7 @@ describe('admin: access', () => {
 
   it('no longer has a link out of Réglages in Système', async () => {
     await renderApp('/settings/system');
-    await screen.findByRole('heading', { level: 1, name: 'Système' });
+    await screen.findByRole('heading', { level: 1, name: 'Aide et à propos' });
     expect(screen.queryByRole('link', { name: "Ouvrir l'administration" })).toBeNull();
   });
 
@@ -175,16 +166,16 @@ describe('admin: access', () => {
 describe('admin: users', () => {
   it('lists every user with role, state and 2FA', async () => {
     await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     expect(within(rowOf('noe')).getByText('vous')).toBeTruthy();
     expect(within(rowOf('theo')).getByText('Administrateur')).toBeTruthy();
     expect(within(rowOf('marie')).getByText('Désactivé')).toBeTruthy();
-    expect(within(rowOf('julien')).getByText(/Sans 2FA/)).toBeTruthy();
+    expect(within(rowOf('julien')).getByText(/Sans double authentification/)).toBeTruthy();
   });
 
   it('searches by name or recovery address', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher un utilisateur' }), 'atelier-bois');
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
     expect(rowOf('atelier')).toBeTruthy();
@@ -192,7 +183,7 @@ describe('admin: users', () => {
 
   it('deletes a user only once their name is typed exactly', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await menuAction(user, 'claire', 'Supprimer');
     const d = await screen.findByRole('alertdialog', { name: 'Supprimer claire ?' });
     const confirm = within(d).getByRole('button', { name: 'Supprimer définitivement' });
@@ -210,7 +201,7 @@ describe('admin: users', () => {
 
   it('disables and reactivates a user', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await menuAction(user, 'julien', 'Désactiver');
     const d = await screen.findByRole('alertdialog', { name: 'Désactiver julien ?' });
     await user.click(within(d).getByRole('button', { name: 'Désactiver' }));
@@ -223,8 +214,8 @@ describe('admin: users', () => {
 
   it('resets 2FA, forces a sign-out and changes the role after a confirmation', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
-    await menuAction(user, 'claire', 'Réinitialiser la 2FA');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
+    await menuAction(user, 'claire', 'Réinitialiser la double authentification');
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Réinitialiser' }),
     );
@@ -248,7 +239,7 @@ describe('admin: users', () => {
 
   it('does not offer the destructive actions on your own account', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await user.click(within(rowOf('noe')).getByRole('button', { name: 'Actions pour noe' }));
     const menu = await screen.findByRole('menu');
     for (const name of [/^Supprimer/, /^Désactiver/, /^Forcer la déconnexion/, /^Retirer le rôle/]) {
@@ -258,7 +249,7 @@ describe('admin: users', () => {
 
   it('creates a user and says when the name is taken', async () => {
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await user.click(screen.getByRole('button', { name: 'Créer un utilisateur' }));
     const d = await screen.findByRole('dialog', { name: 'Créer un utilisateur' });
     await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'theo');
@@ -269,7 +260,7 @@ describe('admin: users', () => {
     await user.type(within(d).getByLabelText("Nom d'utilisateur"), 'Lea');
     await user.click(within(d).getByRole('button', { name: 'Créer' }));
     expect(await screen.findByText('lea est créé.')).toBeTruthy();
-    expect(await screen.findByText('8 utilisateurs')).toBeTruthy();
+    expect(await screen.findByPlaceholderText('Rechercher parmi 8 utilisateurs')).toBeTruthy();
   });
 
   it('says a new route is not on this server yet instead of failing silently', async () => {
@@ -280,7 +271,7 @@ describe('admin: users', () => {
       ),
     );
     const { user } = await open();
-    await screen.findByText('7 utilisateurs');
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
     await menuAction(user, 'claire', 'Forcer la déconnexion');
     const d = await screen.findByRole('alertdialog');
     await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
@@ -291,22 +282,24 @@ describe('admin: users', () => {
 describe('admin: sign-up', () => {
   it('switches the mode and sends registration_open with it', async () => {
     const { user } = await open('signup', 'Inscriptions');
-    const open_ = await screen.findByRole('radio', { name: 'Ouvertes' });
+    const open_ = await screen.findByRole('radio', { name: 'Tout le monde' });
     expect((screen.getByRole('radio', { name: 'Sur invitation' }) as HTMLInputElement).checked).toBe(true);
     await user.click(open_);
     await waitFor(() => expect(adminMock.settings.registration_mode).toBe('open'));
     expect(adminMock.settings.registration_open).toBe('true');
-    await user.click(screen.getByRole('radio', { name: 'Fermées' }));
+    await user.click(screen.getByRole('radio', { name: 'Personne' }));
     await waitFor(() => expect(adminMock.settings.registration_mode).toBe('closed'));
     expect(adminMock.settings.registration_open).toBe('false');
     expect(await screen.findByText(/Les inscriptions sont fermées/)).toBeTruthy();
   });
 
-  it('reads the old boolean, and offers no « Fermées », on a server without modes', async () => {
+  it('reads the old boolean, and offers no « Personne », on a server without modes', async () => {
     adminMock.settings = { registration_open: 'true' };
     await open('signup', 'Inscriptions');
-    expect(((await screen.findByRole('radio', { name: 'Ouvertes' })) as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByRole('radio', { name: 'Fermées' })).toBeNull();
+    expect(((await screen.findByRole('radio', { name: 'Tout le monde' })) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.queryByRole('radio', { name: 'Personne' })).toBeNull();
   });
 
   it('splits pending invites from used or expired ones', async () => {
@@ -349,7 +342,7 @@ describe('admin: sign-up', () => {
 
 describe('admin: health', () => {
   it('shows each service and names the failing account with its cause', async () => {
-    await open('health', 'Santé');
+    await open('health', 'État du serveur');
     const services = await screen.findByRole('list', { name: 'Services' });
     expect(within(services).getByText('IDLE (temps réel)')).toBeTruthy();
     expect(within(services).getByText('Dégradé')).toBeTruthy();
@@ -377,7 +370,7 @@ describe('admin: health', () => {
         ],
       })),
     );
-    await open('health', 'Santé');
+    await open('health', 'État du serveur');
     expect(await screen.findByText(/n'expose pas encore le détail/)).toBeTruthy();
     expect(await screen.findByText('not connected')).toBeTruthy();
     expect(screen.getByText('Dégradé')).toBeTruthy();
@@ -385,26 +378,23 @@ describe('admin: health', () => {
 
   it('does not hide an error behind the fallback', async () => {
     server.use(mockRoute(statusRoute, () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
-    await open('health', 'Santé');
+    await open('health', 'État du serveur');
     expect(await screen.findByText("Impossible de lire l'état de l'instance.")).toBeTruthy();
   });
 });
 
 describe('admin: audit log', () => {
   it('lists sign-ins and admin actions, and filters them', async () => {
-    const { user } = await open('audit', "Journal d'audit");
+    const { user } = await open('audit', 'Journal d’activité');
     const list = await screen.findByRole('list', { name: 'Événements' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(11);
     expect(within(list).getByText(/par theo/)).toBeTruthy();
     // What an action on someone's account was about.
     expect(within(list).getByText(/claire@asso-riviere\.ch · auth_pass, imap_host/)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '11 événements' })).toBeTruthy();
-    // The server narrows, so the count is of the whole log and not of the rows loaded.
     await user.click(screen.getByRole('radio', { name: 'Échecs' }));
-    expect(await screen.findByRole('heading', { name: '2 événements' })).toBeTruthy();
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
     await user.click(screen.getByRole('radio', { name: 'Actions admin' }));
-    expect(await screen.findByRole('heading', { name: '4 événements' })).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(4));
   });
 
   it('downloads what is shown, as CSV or JSON, with whole days of dates', async () => {
@@ -418,7 +408,7 @@ describe('admin: audit log', () => {
     ) {
       saved.push(this.download);
     });
-    const { user } = await open('audit', "Journal d'audit");
+    const { user } = await open('audit', 'Journal d’activité');
     await user.click(await screen.findByRole('radio', { name: 'Échecs' }));
     const day = new Date().toLocaleDateString('sv');
     fireEvent.change(screen.getByLabelText('Du'), { target: { value: '2026-01-05' } });

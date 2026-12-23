@@ -36,8 +36,7 @@ export const xt: Shape<typeof fr> = {
   forwarded: 'Inoltrato',
   muted: 'Conversazione silenziata',
   blockTitle: (who: string) => `Bloccare ${who}?`,
-  blockBody:
-    'I suoi futuri messaggi verranno scartati dal server. Puoi sbloccarlo in Impostazioni › Regole e filtri.',
+  blockBody: 'I suoi futuri messaggi verranno scartati dal server. Puoi sbloccarlo in Impostazioni › Posta.',
   blockConfirm: 'Blocca',
   ruleTitle: 'Crea una regola da questo messaggio',
   ruleBody: 'Scegli a cosa deve corrispondere la regola. Cosa fa lo sceglierai poi nelle Impostazioni.',

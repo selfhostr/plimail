@@ -198,7 +198,7 @@ export function ReadingPane(props: Props) {
     if (id) void load(ReadAssistantHost);
   }, [id]);
 
-  // Opening a message marks it read as the user's setting says (Réglages > Général).
+  // Opening a message marks it read as the user's setting says (Réglages > Courrier).
   const { actions } = props;
   useAutoRead(detail, (_id, read) => {
     if (detail) actions.setRead([entryOfDetail(detail)], read);
@@ -1101,7 +1101,7 @@ function MessageContent({
     setImages(true);
   });
 
-  /** The sender's address joins the trusted senders (Réglages > Général), and this view shows the content. */
+  /** The sender's address joins the trusted senders (Réglages > Courrier), and this view shows the content. */
   const always = async (value: string) => {
     try {
       await api.call(route('auth.whitelistAdd'), { body: { type: 'address', value } });

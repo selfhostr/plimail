@@ -132,13 +132,14 @@ export function UserStatus({ user }: { user: AdminUserX }) {
 }
 
 /** « noe@exemple.ch · Vu hier · 2FA · Créé le 2 déc. 2026 ». */
-export function userFacts(user: AdminUserX): string {
+/** Who someone is, for their line; their own `page` also says since when. */
+export function userFacts(user: AdminUserX, page = false): string {
   const u = ad.users;
   return [
     user.recoveryEmail,
     u.lastSeen(ago(user.lastSeenAt)),
-    user.totpEnabled ? u.totp : u.noTotp,
-    u.created(day(user.created_at)),
+    user.totpEnabled ? null : u.noTotp,
+    page ? u.created(day(user.created_at)) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -471,10 +472,10 @@ export function UsersSection({
         <div className={s.search}>
           <TextInput
             type="search"
-            aria-label={u.search}
+            aria-label={u.search(null)}
             value={search}
             onChange={setSearch}
-            placeholder={u.search}
+            placeholder={u.search(q ? null : total)}
             autoComplete="off"
           />
         </div>
@@ -482,7 +483,7 @@ export function UsersSection({
         <PrimaryButton onPress={() => setCreating(true)}>{u.create}</PrimaryButton>
       </div>
       {said}
-      <Group title={list.data ? u.count(users.length, q ? users.length : total) : u.list} wide>
+      <Group title={u.list} bare wide>
         {list.isPending ? (
           <Loading />
         ) : list.isError ? (

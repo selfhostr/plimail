@@ -106,7 +106,6 @@ function useDraft(shown: string, fallback: string, onSave: (v: string | null) =>
 
 export function TextSetting({
   label,
-  info,
   value,
   placeholder,
   error,
@@ -114,7 +113,6 @@ export function TextSetting({
   onSave,
 }: {
   label: string;
-  info?: string;
   value: string;
   placeholder?: string | undefined;
   error?: string | null | undefined;
@@ -123,7 +121,7 @@ export function TextSetting({
 }) {
   const { draft, setDraft, commit, field } = useDraft(value, '', onSave);
   return (
-    <Setting label={label} info={info} error={error}>
+    <Setting label={label} error={error}>
       {(aria) => (
         <TextInput
           {...aria}
@@ -149,7 +147,6 @@ export type ModelChoice = { id: string; price: string };
  */
 export function ModelSetting({
   label,
-  info,
   value,
   fallback,
   choices,
@@ -157,7 +154,6 @@ export function ModelSetting({
   onSave,
 }: {
   label: string;
-  info: string;
   /** The model in force: the one saved, else the default. */
   value: string;
   fallback: string;
@@ -170,7 +166,7 @@ export function ModelSetting({
   const [picked, setPicked] = useState<string | null>(value);
   useEffect(() => setPicked(value), [value]);
   return (
-    <Setting label={label} info={info}>
+    <Setting label={label}>
       {(aria) => (
         <>
           {choices.length === 0 ? (
@@ -234,13 +230,11 @@ export function ModelSetting({
 /** A key is typed, sent and forgotten by the page: the server only says whether one is stored. */
 export function KeySetting({
   label,
-  info,
   hint,
   hasKey,
   onSave,
 }: {
   label: string;
-  info?: string;
   hint?: string | undefined;
   hasKey: boolean;
   onSave: (key: string | null) => void;
@@ -248,7 +242,7 @@ export function KeySetting({
   const [editing, setEditing] = useState(false);
   const [key, setKey] = useState('');
   return (
-    <Setting label={label} info={info} hint={hint ?? (hasKey ? x.keyStored : undefined)}>
+    <Setting label={label} hint={hint ?? (hasKey ? x.keyStored : undefined)}>
       {(aria) =>
         editing || !hasKey ? (
           <form

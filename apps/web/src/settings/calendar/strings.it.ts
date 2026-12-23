@@ -1,8 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { c as fr } from './strings.ts';
 export const c: Shape<typeof fr> = {
-  calendarsTitle: 'Calendari',
-  empty: 'Nessun calendario. Aggiungi un account CalDAV in Account.',
+  calendarsTitle: 'I miei calendari',
+  empty: 'Nessun calendario. Aggiungine uno in Account.',
   listLabel: (account: string) => `Calendari di ${account}`,
   visible: (name: string) => `Mostra ${name}`,
   readOnly: 'Sola lettura',
@@ -13,9 +13,7 @@ export const c: Shape<typeof fr> = {
   remindersOff: 'Promemoria disattivati',
   turnRemindersOn: 'Attiva i promemoria',
   turnRemindersOff: 'Disattiva i promemoria',
-  remindersOf: (name: string) => `Promemoria di ${name}`,
-  accountReminders: (account: string) => `Promemoria dell'account ${account}`,
-  accountRemindersHint: 'Disattiva o riattiva i promemoria di tutti i calendari di questo account.',
+  accountReminders: (account: string) => `Promemoria di ${account}`,
   accountRemindersOff: 'I promemoria sono disattivati per questo account',
   ignored: 'Ignorato',
   menu: (name: string) => name,
@@ -32,19 +30,15 @@ export const c: Shape<typeof fr> = {
   weeks: { monday: 'Lunedì', sunday: 'Domenica', saturday: 'Sabato' },
   workStart: "Inizio dell'orario di lavoro",
   workEnd: "Fine dell'orario di lavoro",
-  workHint: 'Fuori da queste ore e nel fine settimana la griglia del calendario è più scura.',
-  defaultCalendar: 'Calendario predefinito',
-  defaultCalendarHint: 'Quello per un nuovo evento. Altrimenti, l’ultimo calendario usato.',
+  workHours: 'Orario di lavoro',
+  defaultCalendar: 'Calendario per i nuovi eventi',
   tasks: 'Mostra le attività',
-  upcoming: 'Mostra «In arrivo»',
-  upcomingHint: 'Nella barra laterale della posta, sotto le cartelle.',
-  upcomingSource: 'Calendario di «In arrivo»',
+  upcoming: 'Mostra «In arrivo» nella Posta',
+  upcomingSource: 'Calendari in «In arrivo»',
   allCalendars: 'Tutti i calendari',
   lastUsed: 'L’ultimo usato',
   remindersTitle: 'Promemoria',
-  defaultReminder: 'Promemoria predefinito',
-  defaultReminderHint:
-    'Per ogni evento, oltre ai suoi promemoria, sul telefono e sul computer. Un evento di tutto il giorno: alle 9 del giorno stesso, o il giorno prima per «1 giorno».',
+  defaultReminder: 'Aggiungi un promemoria a ogni evento',
   reminderChoices: {
     0: 'Nessuno',
     5: '5 minuti prima',
@@ -56,7 +50,6 @@ export const c: Shape<typeof fr> = {
     1440: '1 giorno prima',
   },
   desktop: 'Notifiche su questo computer',
-  desktopHint: 'Quando Plimail è aperto in una scheda, anche in secondo piano.',
   desktopStates: {
     granted: 'Consentite',
     denied: 'Bloccate dal browser',
@@ -64,6 +57,5 @@ export const c: Shape<typeof fr> = {
     unsupported: 'Non disponibili in questo browser',
   },
   desktopAllow: 'Consenti',
-  desktopDeniedHelp:
-    'Il browser le blocca per questo sito: consentile nelle impostazioni del sito (icona a sinistra dell’indirizzo). I promemoria restano visibili in Plimail.',
+  desktopDeniedHelp: 'Consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
 };

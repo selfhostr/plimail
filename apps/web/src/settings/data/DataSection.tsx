@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { kit, MenuButton, Panel, Row } from '../kit/Kit.tsx';
+import { t } from '../../strings.ts';
+import { Grid, Group, MenuButton, Panel, Row } from '../kit/Kit.tsx';
 import { DeleteAccount } from './Accounts.tsx';
 import { CalendarExport, ContactsExport, MailExport, SettingsExport } from './Export.tsx';
 import { FullExport } from './FullExport.tsx';
@@ -29,8 +30,8 @@ export function DataSection() {
     open?.kind === 'export' ? exports[open.id] : open?.kind === 'import' ? imports[open.id] : null;
   const Body = current?.Body;
   return (
-    <div style={{ display: 'grid', gap: 'var(--space-8)' }}>
-      <div className={kit.card}>
+    <Grid>
+      <Group title={t.parts.data}>
         <Row label={d.dataTitle}>
           <MenuButton
             label={d.exportTitle}
@@ -49,11 +50,11 @@ export function DataSection() {
             }))}
           />
         </Row>
-      </div>
-      <DeleteAccount />
+        <DeleteAccount />
+      </Group>
       <Panel open={current != null} title={current?.label ?? ''} onClose={() => setOpen(null)}>
         {Body && <Body />}
       </Panel>
-    </div>
+    </Grid>
   );
 }

@@ -37,7 +37,6 @@ export function LabelsSection() {
       <Grid>
         <Group
           title={lb.settings.group}
-          info={`${lb.settings.intro} ${lb.settings.note}`}
           action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{lb.settings.new}</TextButton>}
         >
           {labels.isPending ? (

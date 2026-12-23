@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 /** Rows named after what the user has, not settings: a signature per account, a state, a preview. */
 const NOT_SETTINGS = new Set([
-  // The accounts and identities of « Par compte et par identité ».
+  // The accounts and identities of « Signature de chaque compte ».
   'Perso',
   'selfhostr',
   'Gmail',
@@ -20,6 +20,8 @@ const NOT_SETTINGS = new Set([
   'Association',
   'Factures',
   'Ajouter la signature',
+  // The account the filters or the automatic reply below are of.
+  'Compte',
 ]);
 
 const all = () => true;
@@ -56,19 +58,28 @@ describe('the index of the settings', () => {
     ['pastille', 'Pastille sur l’icône de l’app'],
     ['icone', 'Pastille sur l’icône de l’app'],
     ['son', 'Sons'],
-    ['push', 'Notifications push'],
-    ['alerte', 'Notifications push'],
-    ['notification', 'Notifications push'],
+    ['push', 'Notifications dans ce navigateur'],
+    ['alerte', 'Notifications dans ce navigateur'],
+    ['notification', 'Notifications dans ce navigateur'],
     ['mot de passe', 'Mot de passe'],
-    ['signature', 'Bibliothèque'],
-    ['notificatoin', 'Notifications push'],
+    // The names these settings had: what someone remembers still finds them.
+    ['images distantes', 'Images dans les mails'],
+    ['densité', 'Espacement'],
+    ['caldav', 'Agendas'],
+    ['répondeur', 'Réponse automatique'],
+    ['sessions actives', 'Appareils connectés'],
+    ['jetons', "Jetons d'API"],
+    ['index', 'Réparer la recherche'],
+    ['mail pas reçu', 'Vérifier les nouveaux mails'],
+    ['signature', 'Signatures'],
+    ['notificatoin', 'Notifications dans ce navigateur'],
   ])('finds %s', (query, name) => {
     expect(names(query)).toContain(name);
   });
 
   it('says where each one is, never twice the same step', () => {
     const badge = findSettings('badge', all).find((s) => s.name.startsWith('Pastille sur'));
-    expect(badge && whereIs(badge)).toBe('Notifications › Pastilles');
+    expect(badge && whereIs(badge)).toBe('Notifications › Sons et pastilles');
     for (const s of allSettings()) {
       const steps = whereIs(s).split(' › ');
       expect(new Set(steps).size, s.name).toBe(steps.length);
@@ -90,7 +101,7 @@ describe('the search of the settings', () => {
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'badge');
     const results = await screen.findByRole('list', { name: 'Réglages trouvés' });
     const link = within(results).getByRole('link', { name: /Pastille sur l’icône de l’app/ });
-    expect(link.textContent).toContain('Notifications › Pastilles');
+    expect(link.textContent).toContain('Notifications › Sons et pastilles');
     await user.click(link);
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/notifications'));
     const toggle = await screen.findByRole('switch', { name: 'Pastille sur l’icône de l’app' });
@@ -98,5 +109,17 @@ describe('the search of the settings', () => {
     await waitFor(() =>
       expect(document.activeElement?.closest('[data-setting]')).toBe(toggle.closest('[data-setting]')),
     );
+  });
+
+  it('opens « Avancé » for a setting that is folded there', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/general');
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'pgp');
+    const results = await screen.findByRole('list', { name: 'Réglages trouvés' });
+    await user.click(within(results).getByRole('link', { name: /Mes clés de chiffrement/ }));
+    const group = await screen.findByRole('region', { name: 'Mes clés de chiffrement (PGP)' });
+    await waitFor(() => expect(group.hasAttribute('data-found')).toBe(true));
+    expect(screen.getByRole('button', { name: 'Avancé' }).getAttribute('aria-expanded')).toBe('true');
   });
 });

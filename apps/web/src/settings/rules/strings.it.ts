@@ -3,9 +3,7 @@ import type { rse as rseFr, rt as rtFr } from './strings.ts';
 
 export const rt: Shape<typeof rtFr> = {
   // Plimail rules
-  rules: 'Regole di Plimail',
-  rulesHint:
-    'Si applicano alla posta in arrivo, nell’ordine dell’elenco. Plimail le applica da sé, senza passare dal server della tua casella.',
+  rules: 'Regole',
   rulesList: 'Regole',
   newRule: 'Nuova regola',
   runNow: 'Applica ora',
@@ -131,15 +129,13 @@ export const rt: Shape<typeof rtFr> = {
   badBlockAddress: 'Inserisci un indirizzo email completo.',
 
   // Server filters
-  server: 'Filtri del server',
-  serverHint:
-    'Questi filtri vengono eseguiti sul server della tua casella (Sieve), anche quando Plimail è chiuso.',
+  server: 'Filtri del server di posta',
   account2: 'Account',
   accountPick: 'Account per i filtri del server',
-  noSieveAccount: 'Nessun account compatibile: gli account OAuth e POP3 non supportano i filtri del server.',
+  noSieveAccount: 'Nessuno dei tuoi account supporta questi filtri.',
   notSupported: 'Non supportato',
   reasons: {
-    oauth: 'Questo account accede con OAuth: il server non accetta questa modalità per i filtri.',
+    oauth: 'Questo account accede senza password: il suo server non lo consente per i filtri.',
     unreachable: 'Il server dei filtri di questo account non risponde.',
     timeout: 'Il server dei filtri ha impiegato troppo tempo a rispondere.',
     no_starttls: 'Il server non offre una connessione cifrata per i filtri.',

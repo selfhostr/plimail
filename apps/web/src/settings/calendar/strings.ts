@@ -1,7 +1,7 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const c = defineStrings('settings.calendar.strings.c', {
-  calendarsTitle: 'Agendas',
-  empty: "Aucun agenda pour l'instant. Ajoutez un compte CalDAV dans Comptes.",
+  calendarsTitle: 'Mes agendas',
+  empty: 'Aucun agenda. Ajoutez-en un dans Comptes.',
   listLabel: (account: string) => `Agendas de ${account}`,
   visible: (name: string) => `Afficher ${name}`,
   readOnly: 'Lecture seule',
@@ -12,9 +12,7 @@ export const c = defineStrings('settings.calendar.strings.c', {
   remindersOff: 'Rappels coupés',
   turnRemindersOn: 'Activer les rappels',
   turnRemindersOff: 'Couper les rappels',
-  remindersOf: (name: string) => `Rappels de ${name}`,
-  accountReminders: (account: string) => `Rappels du compte ${account}`,
-  accountRemindersHint: 'Coupe ou rétablit les rappels de tous les agendas de ce compte.',
+  accountReminders: (account: string) => `Rappels de ${account}`,
   accountRemindersOff: 'Rappels coupés pour ce compte',
   ignored: 'Ignoré',
   menu: (name: string) => name,
@@ -31,19 +29,15 @@ export const c = defineStrings('settings.calendar.strings.c', {
   weeks: { monday: 'Lundi', sunday: 'Dimanche', saturday: 'Samedi' },
   workStart: 'Début des heures de travail',
   workEnd: 'Fin des heures de travail',
-  workHint: "Hors de ces heures et le week-end, la grille de l'agenda est teintée.",
-  defaultCalendar: 'Agenda par défaut',
-  defaultCalendarHint: "Celui d'un nouvel événement. Sinon, le dernier agenda utilisé.",
+  workHours: 'Heures de travail',
+  defaultCalendar: 'Agenda des nouveaux événements',
   tasks: 'Afficher les tâches',
-  upcoming: 'Afficher « À venir »',
-  upcomingHint: 'Dans la barre latérale de la messagerie, sous les dossiers.',
-  upcomingSource: 'Agenda de « À venir »',
+  upcoming: 'Afficher « À venir » dans le Courrier',
+  upcomingSource: 'Agendas dans « À venir »',
   allCalendars: 'Tous les agendas',
   lastUsed: 'Le dernier utilisé',
   remindersTitle: 'Rappels',
-  defaultReminder: 'Rappel par défaut',
-  defaultReminderHint:
-    "Pour chaque événement, en plus de ses propres rappels, sur le téléphone et l'ordinateur. Un événement d'une journée entière : à 9 h le jour même, ou la veille pour « 1 jour ».",
+  defaultReminder: 'Ajouter un rappel à chaque événement',
   reminderChoices: {
     0: 'Aucun',
     5: '5 minutes avant',
@@ -55,7 +49,6 @@ export const c = defineStrings('settings.calendar.strings.c', {
     1440: '1 jour avant',
   } as Record<number, string>,
   desktop: 'Notifications sur cet ordinateur',
-  desktopHint: 'Quand Plimail est ouvert dans un onglet, même en arrière-plan.',
   desktopStates: {
     granted: 'Autorisées',
     denied: 'Bloquées par le navigateur',
@@ -63,6 +56,5 @@ export const c = defineStrings('settings.calendar.strings.c', {
     unsupported: 'Non disponibles dans ce navigateur',
   },
   desktopAllow: 'Autoriser',
-  desktopDeniedHelp:
-    'Le navigateur les bloque pour ce site : autorisez-les dans les réglages du site (icône à gauche de l’adresse). Les rappels restent affichés dans Plimail.',
+  desktopDeniedHelp: 'Autorisez-les dans les réglages du site, à gauche de l’adresse.',
 });

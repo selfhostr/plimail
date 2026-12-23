@@ -17,10 +17,9 @@ afterEach(() => vi.restoreAllMocks());
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
-  // Both key groups are folded by default.
+  const advanced = await screen.findByRole('button', { name: 'Avancé' });
   expect(screen.queryByRole('list', { name: 'Mes clés PGP' })).toBeNull();
-  await user.click(await screen.findByRole('button', { name: /^Afficher : Mes clés/ }));
-  await user.click(await screen.findByRole('button', { name: /^Afficher : Clés de vos correspondants/ }));
+  await user.click(advanced);
   await screen.findByRole('list', { name: 'Mes clés PGP' });
   return user;
 }
@@ -44,13 +43,16 @@ describe('Sécurité > PGP', () => {
 
   it('explains the keys in an (i), on a click, and not in a line under the title', async () => {
     const user = await open();
-    expect(screen.queryByText(/Plimail ne connaît jamais/)).toBeNull();
-    const first = within(screen.getByRole('region', { name: 'Mes clés' })).getByRole('button', {
-      name: 'Plus d’informations',
-    });
+    expect(screen.queryByText(/personne ne peut lire vos mails chiffrés/)).toBeNull();
+    const first = within(screen.getByRole('region', { name: 'Mes clés de chiffrement (PGP)' })).getByRole(
+      'button',
+      {
+        name: 'Plus d’informations',
+      },
+    );
     await user.click(first);
     await user.unhover(first);
-    expect(await screen.findByText(/Plimail ne connaît jamais/)).toBeTruthy();
+    expect(await screen.findByText(/personne ne peut lire vos mails chiffrés/)).toBeTruthy();
   });
 
   it('marks a correspondent’s key as verified, then removes it after asking', async () => {

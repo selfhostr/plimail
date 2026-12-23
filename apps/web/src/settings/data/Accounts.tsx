@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useMe } from '../../app/api.ts';
 import { formatDate } from '../../i18n/core.ts';
-import { ErrorText, Field, FormDialog, kit, Row, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, Field, FormDialog, Row, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { d } from './strings.ts';
 
@@ -66,11 +66,8 @@ export function DeleteAccount() {
   };
 
   return (
-    <div className={kit.card}>
-      <Row
-        label={scheduledFor ? d.scheduled(dateOf(scheduledFor)) : d.deleteRow}
-        info={scheduledFor ? d.scheduledHint : d.deleteHint}
-      >
+    <>
+      <Row label={scheduledFor ? d.scheduled(dateOf(scheduledFor)) : d.deleteRow}>
         {scheduledFor ? (
           <TextButton isDisabled={cancel.isPending} onPress={() => cancel.mutate()}>
             {cancel.isPending ? k.pending : d.cancelDeletion}
@@ -107,6 +104,6 @@ export function DeleteAccount() {
         {totp && <Field label={d.codeLabel} value={code} onChange={setCode} autoComplete="one-time-code" />}
         <Field label={d.typeLabel} value={word} onChange={setWord} autoComplete="off" />
       </FormDialog>
-    </div>
+    </>
   );
 }

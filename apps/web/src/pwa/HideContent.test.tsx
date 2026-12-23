@@ -17,7 +17,7 @@ beforeEach(() => {
 describe('HideContent', () => {
   it('saves the choice where the worker reads it', async () => {
     render(<HideContent />);
-    const toggle = await screen.findByRole('switch', { name: 'Masquer le contenu des notifications' });
+    const toggle = await screen.findByRole('switch', { name: 'Masquer l’expéditeur et l’objet' });
     expect(toggle).toHaveProperty('checked', false);
     await userEvent.click(toggle);
     await waitFor(async () => expect(await readPrefs()).toEqual({ hideContent: true }));

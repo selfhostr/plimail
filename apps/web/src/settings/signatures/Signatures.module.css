@@ -15,10 +15,11 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--c-line);
 }
 
-.account:last-of-type {
+/* The last row of the card has no line under it, wherever it is nested. */
+.account:last-of-type > :last-child,
+.account:last-of-type > .alias:last-child > :last-child {
   border-bottom: 0;
 }
 

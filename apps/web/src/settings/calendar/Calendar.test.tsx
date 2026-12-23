@@ -15,15 +15,6 @@ beforeEach(() => {
   resetPreferences();
 });
 
-/** The (i) tips open on hover: hover them one by one until the text shows. */
-async function tipShows(user: ReturnType<typeof userEvent.setup>, text: RegExp) {
-  for (const b of screen.getAllByRole('button', { name: 'Plus d’informations' })) {
-    await user.hover(b);
-    if (screen.queryByText(text)) return true;
-  }
-  return false;
-}
-
 describe('settings calendar', () => {
   it('lists the calendars grouped by account, with the read only mark', async () => {
     await renderApp('/settings/calendar');
@@ -65,14 +56,14 @@ describe('settings calendar', () => {
   it('switches the reminders of a whole account, and shows its calendars as off', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    await user.click(await screen.findByRole('switch', { name: 'Rappels du compte Radicale' }));
+    await user.click(await screen.findByRole('switch', { name: 'Rappels de Radicale' }));
     await waitFor(() =>
       expect(calendarMock.accountPatches).toEqual([{ id: expect.any(String), reminders: false }]),
     );
     await waitFor(() => expect(screen.getAllByText('Rappels coupés pour ce compte')).toHaveLength(2));
     // The other account keeps its own reminders.
     expect(screen.getAllByText('Rappels activés').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('switch', { name: 'Rappels du compte Radicale' }));
+    await user.click(screen.getByRole('switch', { name: 'Rappels de Radicale' }));
     await waitFor(() => expect(screen.queryAllByText('Rappels coupés pour ce compte')).toHaveLength(0));
   });
 
@@ -90,7 +81,7 @@ describe('settings calendar', () => {
     await renderApp('/settings/calendar');
     await screen.findByRole('list', { name: 'Agendas de Feed' });
     expect(screen.queryByRole('switch', { name: 'Rappels de Holidays' })).toBeNull();
-    expect(screen.queryByRole('switch', { name: 'Rappels du compte Feed' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Rappels de Feed' })).toBeNull();
   });
 
   it('renames a calendar', async () => {
@@ -143,7 +134,7 @@ describe('settings calendar', () => {
   it('turns the « À venir » tile of the mail sidebar off, on by default', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const toggle = await screen.findByRole('switch', { name: 'Afficher « À venir »' });
+    const toggle = await screen.findByRole('switch', { name: 'Afficher « À venir » dans le Courrier' });
     expect((toggle as HTMLInputElement).checked).toBe(true);
     await user.click(toggle);
     await waitFor(() => expect(preferencePatches).toEqual([{ upcomingEnabled: false }]));
@@ -152,7 +143,7 @@ describe('settings calendar', () => {
   it('chooses the calendar that feeds « À venir », « Tous » writing an empty id', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Agenda de « À venir »' });
+    const select = await screen.findByRole('combobox', { name: 'Agendas dans « À venir »' });
     expect(within(select).getAllByRole('option')[0]?.textContent).toBe('Tous les agendas');
     const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
     await user.selectOptions(select, first.value);
@@ -165,7 +156,7 @@ describe('settings calendar', () => {
   it('writes the default calendar to the preferences, and an empty one for « le dernier utilisé »', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Agenda par défaut' });
+    const select = await screen.findByRole('combobox', { name: 'Agenda des nouveaux événements' });
     const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
     await user.selectOptions(select, first.value);
     await user.selectOptions(select, '');
@@ -190,7 +181,7 @@ describe('settings calendar', () => {
   it('writes the default reminder of every event, an hour until chosen, « Aucun » turning it off', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const select = await screen.findByRole('combobox', { name: 'Rappel par défaut' });
+    const select = await screen.findByRole('combobox', { name: 'Ajouter un rappel à chaque événement' });
     expect((select as HTMLSelectElement).value).toBe('60');
     expect(
       within(select)
@@ -230,7 +221,7 @@ describe('settings calendar', () => {
       expect(await screen.findByText('Pas encore autorisées')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Autoriser' }));
       expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-      expect(await tipShows(user, /autorisez-les dans les réglages du site/)).toBe(true);
+      expect(screen.getByText(/Autorisez-les dans les réglages du site/)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
     } finally {
       setNotifyEnv(browserNotifyEnv);

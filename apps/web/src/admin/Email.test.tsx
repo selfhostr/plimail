@@ -14,7 +14,7 @@ beforeEach(() => {
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/admin/email');
-  await screen.findByRole('heading', { level: 1, name: 'E-mail système' });
+  await screen.findByRole('heading', { level: 1, name: 'Mails automatiques' });
   await screen.findByRole('form', { name: 'Compte d’envoi' });
   return user;
 }
@@ -32,7 +32,7 @@ const stored = {
 describe('admin: system email', () => {
   it('says nothing is configured and offers no test until it is', async () => {
     await open();
-    expect(screen.getByText(/Aucun mail système configuré/)).toBeTruthy();
+    expect(screen.getByText(/réinitialisations de mot de passe ne partent pas/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Tester' })).toBeNull();
   });
 
@@ -99,6 +99,6 @@ describe('admin: system email', () => {
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }),
     );
     await waitFor(() => expect(adminMock.systemEmail).toBeNull());
-    expect(await screen.findByText(/Aucun mail système configuré/)).toBeTruthy();
+    expect(await screen.findByText(/réinitialisations de mot de passe ne partent pas/)).toBeTruthy();
   });
 });

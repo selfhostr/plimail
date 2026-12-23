@@ -11,6 +11,7 @@ import {
   FormDialog,
   Grid,
   Group,
+  kit,
   List,
   Loading,
   Note,
@@ -234,7 +235,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
   ];
 
   return (
-    <Group title={sg.assignments} info={sg.assignmentsHint}>
+    <Group title={sg.assignments}>
       {accounts.isPending ? (
         <Loading />
       ) : accounts.isError ? (
@@ -243,7 +244,7 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
         <Empty>{sg.noAccounts}</Empty>
       ) : (
         accounts.data.map((a) => (
-          <fieldset key={a.id} aria-label={a.name} className={s.account}>
+          <fieldset key={a.id} aria-label={a.name} className={`${kit.flush} ${s.account}`}>
             <Row label={a.name} hint={a.email_address} lead={<Swatch color={a.color} />}>
               <Select
                 aria-label={sg.accountSignature(a.name)}
@@ -252,13 +253,16 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
                 onChange={(v) => assign.mutate({ accountId: a.id, signatureId: v || null })}
               />
             </Row>
-            <Row label={sg.addSignature} info={sg.addSignatureHint}>
-              <Toggle
-                aria-label={sg.addSignatureLabel(a.name)}
-                checked={a.signature_enabled}
-                onChange={(enabled) => toggle.mutate({ id: a.id, enabled })}
-              />
-            </Row>
+            {/* Nothing to switch while the account has no signature. */}
+            {(a.signature_id || a.aliases.some((al) => al.signature_id)) && (
+              <Row label={sg.addSignature}>
+                <Toggle
+                  aria-label={sg.addSignatureLabel(a.name)}
+                  checked={a.signature_enabled}
+                  onChange={(enabled) => toggle.mutate({ id: a.id, enabled })}
+                />
+              </Row>
+            )}
             {a.aliases.map((al) => (
               <div key={al.id} className={s.alias}>
                 <Row label={al.email} hint={sg.identity}>

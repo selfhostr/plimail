@@ -4,14 +4,11 @@ import type { pgp as fr } from './strings.ts';
 export const pgp: Shape<typeof fr> = {
   title: 'PGP',
   settings: {
-    ownTitle: 'Le mie chiavi',
-    ownInfo:
-      'Le tue chiavi private restano cifrate dalla loro passphrase, sul server come nel browser. Plimail non conosce mai questa passphrase: senza di essa nessuno può leggere i tuoi messaggi cifrati, nemmeno tu.',
+    ownTitle: 'Le mie chiavi di cifratura (PGP)',
+    ownInfo: 'Senza la loro passphrase nessuno può leggere le tue mail cifrate, nemmeno tu.',
     ownList: 'Le mie chiavi PGP',
     ownEmpty: 'Nessuna chiave. Importane una o genera una coppia di chiavi.',
-    ringTitle: 'Chiavi dei tuoi contatti',
-    ringInfo:
-      'Le chiavi pubbliche servono a cifrare i tuoi messaggi e a verificarne le firme. Una chiave trovata automaticamente viene salvata qui; segnala come verificata dopo aver confrontato la sua impronta con il proprietario.',
+    ringTitle: 'Chiavi dei miei corrispondenti (PGP)',
     ringList: 'Chiavi pubbliche dei contatti',
     ringEmpty: 'Nessuna chiave dei contatti.',
     add: 'Aggiungi',

@@ -2,7 +2,9 @@ import { composeStyleOf, FONT_SIZES, FONT_STACKS, TEXT_COLORS } from '../screens
 import { t } from '../strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
 import { Group, Row as KitRow } from './kit/Kit.tsx';
-import { usePatchPreferences, usePreferencesQuery } from './prefs.ts';
+import { useGeneral, usePatchPreferences, usePreferencesQuery } from './prefs.ts';
+
+const undoValues = [10, 5, 30, 0] as const;
 
 /** The options of a select with `''` for the default, plus the stored value when the list does not know it. */
 function withStored(
@@ -14,10 +16,11 @@ function withStored(
     : [...base, { value: stored, label: stored }];
 }
 
-/** Courrier > Lecture et rédaction, the writing group: what every new message, reply and forward starts with. */
+/** Courrier > Rédaction: what every new message, reply and forward starts with. */
 export function ComposePart() {
   const prefs = usePreferencesQuery().data;
   const patch = usePatchPreferences();
+  const { undoDelay } = useGeneral().general;
   const family = prefs?.composeFontFamily ?? '';
   const size = prefs?.composeFontSize ?? '';
   const color = prefs?.composeFontColor ?? '';
@@ -28,7 +31,7 @@ export function ComposePart() {
   });
   return (
     <Group title={t.parts.compose}>
-      <Row label={t.general.composeFont} info={t.general.composeFontInfo}>
+      <Row label={t.general.composeFont}>
         {(aria) => (
           <Select<string>
             {...aria}
@@ -82,12 +85,22 @@ export function ComposePart() {
           {t.general.composePreviewText}
         </div>
       </KitRow>
-      <Row label={t.general.composePlain} info={t.general.composePlainHint}>
+      <Row label={t.general.composePlain}>
         {(aria) => (
           <Toggle
             {...aria}
             checked={prefs?.plaintextEmail === true}
             onChange={(plaintextEmail) => patch.mutate({ plaintextEmail })}
+          />
+        )}
+      </Row>
+      <Row label={t.general.undo}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={undoDelay}
+            onChange={(value) => patch.mutate({ undoSendDelay: value })}
+            options={undoValues.map((value) => ({ value, label: t.general.undoDelays[value] }))}
           />
         )}
       </Row>

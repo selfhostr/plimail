@@ -35,7 +35,7 @@ export const tb: Shape<typeof fr> = {
   prefixHint: 'One or two characters among ! ? . $ % & + ~ ; , = -',
   create: 'Create the bot',
   creating: 'Creating…',
-  noBots: 'No bot. Create the first one.',
+  noBots: 'No bots. A bot is a program that reads and writes in its channel.',
   limit: (n: number) => `An organisation has at most ${n} bots.`,
   tokenTitle: (name: string) => `Token of ${name}`,
   tokenOnce: 'Copy it now: it will never be shown again.',

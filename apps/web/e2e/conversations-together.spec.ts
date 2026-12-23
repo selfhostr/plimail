@@ -1,4 +1,4 @@
-// Conversations kept together (« Garder les conversations ensemble »), in a real browser on the MSW mailbox: a frame per
+// Conversations kept together (« Regrouper les mails par conversation »), in a real browser on the MSW mailbox: a frame per
 // conversation, a row per mail, the open mail expanded in place in the pane, one mail archived alone, the setting off,
 // a long conversation. Captures in both themes go to test-results/conversations-together.
 import { mkdirSync } from 'node:fs';
@@ -51,8 +51,12 @@ async function prepare(page: Page, theme: 'dark' | 'light', together = true) {
     await page.getByText('Clair', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
+  await page
+    .getByRole('navigation', { name: 'Sections des réglages' })
+    .getByRole('link', { name: 'Courrier' })
+    .click();
   // The mockup's preferences keep the conversations apart: switching it on is what a user does.
-  const keep = page.getByRole('switch', { name: 'Garder les conversations ensemble' });
+  const keep = page.getByRole('switch', { name: 'Regrouper les mails par conversation' });
   await page.waitForLoadState('networkidle');
   // The switch shows « on » until the preferences have arrived: clicking before would switch it off.
   await expect(keep).not.toBeChecked();

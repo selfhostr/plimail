@@ -13,8 +13,8 @@ beforeEach(() => {
 describe('Réglages > Raccourcis clavier', () => {
   it('saves the key pressed for an action, refuses one that is taken, and puts the default back', async () => {
     const user = userEvent.setup();
-    await renderApp('/settings/mail');
-    await user.click(await screen.findByRole('button', { name: /^Afficher : Raccourcis clavier/ }));
+    await renderApp('/settings/general');
+    await user.click(await screen.findByRole('button', { name: 'Personnaliser : Raccourcis clavier' }));
     await user.click(await screen.findByRole('button', { name: 'Répondre : touche r, modifier' }));
     await user.keyboard('p');
     await waitFor(() => expect(preferencePatches.at(-1)).toEqual({ shortcuts: { reply: 'p' } }));

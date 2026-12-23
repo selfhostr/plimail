@@ -1,4 +1,4 @@
-// Conversations kept together (« Garder les conversations ensemble »): a frame per conversation in the list, a row per
+// Conversations kept together (« Regrouper les mails par conversation »): a frame per conversation in the list, a row per
 // mail, and every action started from a mail row touches that mail only.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -408,8 +408,8 @@ describe('with the setting off', () => {
     const { preferencePatches } = await import('../../mocks/handlers.ts');
     const { keepConversationsTogether: _k, ...unset } = preferences;
     server.use(http.get('*/api/auth/preferences', () => HttpResponse.json(unset)));
-    await renderApp('/settings/general');
-    const toggle = await screen.findByRole('switch', { name: 'Garder les conversations ensemble' });
+    await renderApp('/settings/mail');
+    const toggle = await screen.findByRole('switch', { name: 'Regrouper les mails par conversation' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     await userEvent.click(toggle);
     await waitFor(() => expect(preferencePatches).toContainEqual({ keepConversationsTogether: false }));

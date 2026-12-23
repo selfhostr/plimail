@@ -52,34 +52,29 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await page.evaluate(() => (window as unknown as { __navAnim: number }).__navAnim)).toBe(0);
     });
 
-    test('Sécurité: the phone block first, keys and sessions folded, the log on its own page', async ({
+    test('Sécurité: three groups, the rest behind « Avancé », the activity on its own page', async ({
       page,
     }) => {
       await page.goto('/settings/security');
       const dialog = page.getByRole('dialog', { name: 'Sécurité' });
-      await expect(dialog.getByRole('heading', { level: 2 }).first()).toHaveText(
-        'Connecter l’application mobile',
-      );
-      for (const name of ['Mes clés', 'Clés de vos correspondants', 'Sessions actives']) {
-        await expect(dialog.getByRole('button', { name: new RegExp(`^Afficher : ${name}`) })).toHaveAttribute(
-          'aria-expanded',
-          'false',
-        );
-      }
-      await expect(
-        dialog.getByRole('button', { name: /^Afficher : Sessions actives \(\d+\)/ }),
-      ).toBeVisible();
+      const titles = dialog.getByRole('heading', { level: 2 });
+      await expect(titles).toHaveText(['Connexion', 'Appareils connectés', 'Verrouillage']);
+      // The theme of the preferences comes after the page: axe would read the colours halfway.
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(300);
+      await expect(dialog.getByRole('list', { name: 'Navigateurs connectés' })).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await dialog.getByRole('button', { name: /^Afficher : Sessions actives/ }).click();
-      await expect(dialog.getByRole('list', { name: 'Sessions actives' })).toBeVisible();
-      await expect(dialog.getByRole('list', { name: 'Journal de sécurité' })).toHaveCount(0);
-      await dialog.getByRole('button', { name: 'Ouvrir le journal de sécurité' }).click();
+      await dialog.getByRole('button', { name: 'Avancé' }).click();
+      await expect(titles).toHaveCount(6);
+      expect(await violations(page)).toEqual([]);
+      await expect(dialog.getByRole('list', { name: 'Activité du compte' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Afficher : Activité du compte' }).click();
       await expect(page).toHaveURL(/\/settings\/security\/journal$/);
-      await expect(dialog.getByRole('list', { name: 'Journal de sécurité' })).toBeVisible();
+      await expect(page.getByRole('list', { name: 'Activité du compte' })).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await dialog.getByRole('link', { name: 'Retour à la sécurité' }).click();
+      await page.getByRole('link', { name: 'Retour à la sécurité' }).click();
       await expect(page).toHaveURL(/\/settings\/security$/);
-      await expect(dialog.getByRole('button', { name: 'Ouvrir le journal de sécurité' })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Afficher : Activité du compte' })).toBeVisible();
     });
 
     test('a signature with a data: logo shows it in the editor', async ({ page }) => {

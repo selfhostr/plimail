@@ -14,7 +14,7 @@ async function openAccounts(page: Page) {
     ];
   });
   await page.goto('/settings/accounts');
-  await expect(page.getByRole('heading', { level: 1, name: 'Comptes et identités' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Comptes' })).toBeVisible();
 }
 
 const row = (page: Page, email: string) => page.getByRole('listitem').filter({ hasText: email });

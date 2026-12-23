@@ -1,10 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { n as fr } from './strings.ts';
 export const n: Shape<typeof fr> = {
-  soundTitle: 'Suoni',
+  soundTitle: 'Suoni e badge',
   soundsLabel: 'Suoni',
-  soundsHint:
-    'Un suono diverso per la nuova posta, un messaggio di chat, un promemoria dell’agenda e un messaggio inviato, mentre l’app è aperta.',
   soundLabel: 'Suono per nuova posta',
   soundNone: 'Nessun suono',
   volumeLabel: 'Volume',
@@ -12,8 +10,8 @@ export const n: Shape<typeof fr> = {
   previewKinds: { chat: 'Chat', calendar: 'Agenda' },
   preview: 'Ascolta',
   previewing: 'Riproduzione…',
-  browserTitle: 'Questo browser',
-  pushLabel: 'Notifiche push',
+  browserTitle: 'Su questo dispositivo',
+  pushLabel: 'Notifiche in questo browser',
   states: {
     on: 'Attive',
     open: 'Finché Plimail è aperto',
@@ -24,16 +22,9 @@ export const n: Shape<typeof fr> = {
   },
   enable: 'Attiva',
   disable: 'Disattiva',
-  offHelp:
-    'Attivale per essere avvisato di nuove mail, promemoria del calendario e messaggi della chat, anche a scheda chiusa.',
-  onHelp: 'Questo browser è avvisato di nuove mail, promemoria del calendario e messaggi della chat.',
-  openHelp:
-    'Il push non funziona in questo browser: le notifiche arrivano solo finché Plimail è aperto in una scheda, anche in secondo piano.',
-  deniedHelp:
-    "Questo browser blocca le notifiche di Plimail, quindi non arriverà nulla finché restano bloccate. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
-  unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',
+  deniedHelp: 'Consentile nelle impostazioni del sito, a sinistra dell’indirizzo, poi ricarica la pagina.',
   table: {
-    title: 'Per origine',
+    title: 'Account e conversazioni',
     source: 'Origine',
     computer: 'Computer',
     phone: 'Telefono',
@@ -55,14 +46,11 @@ export const n: Shape<typeof fr> = {
         ? labels.join(', ')
         : `${labels.length} cartelle`,
   foldersLabel: (name: string) => `Cartelle di ${name}`,
-  foldersHint: 'La nuova posta in una cartella selezionata invia una notifica.',
   foldersError: 'Impossibile caricare le cartelle.',
   // Important senders
-  vipsTitle: 'Mittenti importanti',
-  vipsHint:
-    'La loro posta notifica sempre, anche durante le ore di silenzio e fuori dalle cartelle selezionate.',
-  vipsLabel: 'Mittenti importanti',
-  vipsEmpty: 'Nessuno per ora.',
+  vipsTitle: 'Avvisami sempre per',
+  vipsLabel: 'Avvisami sempre per',
+  vipsEmpty: 'Ancora nessuno.',
   vipAddress: 'Indirizzo',
   vipPlaceholder: 'name@example.org',
   vipInvalid: 'Non è un indirizzo email.',
@@ -70,18 +58,13 @@ export const n: Shape<typeof fr> = {
   vipRemove: (address: string) => `Rimuovi ${address}`,
   // Muted threads
   threadsTitle: 'Conversazioni silenziate',
-  threadsHint:
-    'La nuova posta in queste conversazioni arriva senza notifica, anche da un mittente importante.',
   threadsLabel: 'Conversazioni silenziate',
-  threadsEmpty:
-    'Nessuna conversazione silenziata. In un messaggio, menu “…” › Silenzia le notifiche della conversazione.',
+  threadsEmpty: 'Nessuna. Per aggiungerne una, apri un messaggio, poi il suo menu «…».',
   threadUnmute: 'Riattiva',
   threadUnmuteLabel: (subject: string) => `Riattiva le notifiche per “${subject}”`,
   noSubject: '(nessun oggetto)',
   // Quiet hours
   quietTitle: 'Ore di silenzio',
-  quietHint: (zone: string) =>
-    `Nessuna notifica in queste ore, tranne dai mittenti importanti. Fuso orario: ${zone}.`,
   quietRow: 'Ore di silenzio',
   quietFrom: 'Dalle',
   quietTo: 'Alle',
@@ -98,5 +81,5 @@ export const n: Shape<typeof fr> = {
   vipDrop: 'Non notificare più sempre per questo mittente',
   vipAdded: (address: string) => `La posta da ${address} notificherà sempre.`,
   saveFailed: "Impossibile salvare l'impostazione delle notifiche.",
-  vipRemoved: (address: string) => `${address} non è più un mittente importante.`,
+  vipRemoved: (address: string) => `Le mail di ${address} seguono di nuovo le tue impostazioni.`,
 };

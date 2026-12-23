@@ -1,8 +1,8 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { c as fr } from './strings.ts';
 export const c: Shape<typeof fr> = {
-  calendarsTitle: 'Kalender',
-  empty: 'Noch keine Kalender. Unter Konten ein CalDAV-Konto hinzufügen.',
+  calendarsTitle: 'Meine Kalender',
+  empty: 'Keine Kalender. Fügen Sie einen unter Konten hinzu.',
   listLabel: (account: string) => `Kalender von ${account}`,
   visible: (name: string) => `${name} anzeigen`,
   readOnly: 'Schreibgeschützt',
@@ -13,9 +13,7 @@ export const c: Shape<typeof fr> = {
   remindersOff: 'Erinnerungen aus',
   turnRemindersOn: 'Erinnerungen einschalten',
   turnRemindersOff: 'Erinnerungen ausschalten',
-  remindersOf: (name: string) => `Erinnerungen für ${name}`,
-  accountReminders: (account: string) => `Erinnerungen des Kontos ${account}`,
-  accountRemindersHint: 'Schaltet die Erinnerungen aller Kalender dieses Kontos aus oder ein.',
+  accountReminders: (account: string) => `Erinnerungen von ${account}`,
   accountRemindersOff: 'Erinnerungen sind für dieses Konto aus',
   ignored: 'Ignoriert',
   menu: (name: string) => name,
@@ -32,19 +30,15 @@ export const c: Shape<typeof fr> = {
   weeks: { monday: 'Montag', sunday: 'Sonntag', saturday: 'Samstag' },
   workStart: 'Beginn der Arbeitszeit',
   workEnd: 'Ende der Arbeitszeit',
-  workHint: 'Außerhalb dieser Zeiten und am Wochenende ist das Kalenderraster abgetönt.',
-  defaultCalendar: 'Standardkalender',
-  defaultCalendarHint: 'Der Kalender für einen neuen Termin. Sonst der zuletzt verwendete.',
+  workHours: 'Arbeitszeit',
+  defaultCalendar: 'Kalender für neue Termine',
   tasks: 'Aufgaben anzeigen',
-  upcoming: '„Demnächst“ anzeigen',
-  upcomingHint: 'In der Seitenleiste der Mail, unter den Ordnern.',
-  upcomingSource: 'Kalender für „Demnächst“',
+  upcoming: '„Demnächst“ in der E-Mail-Ansicht anzeigen',
+  upcomingSource: 'Kalender in „Demnächst“',
   allCalendars: 'Alle Kalender',
   lastUsed: 'Der zuletzt verwendete',
   remindersTitle: 'Erinnerungen',
-  defaultReminder: 'Standard-Erinnerung',
-  defaultReminderHint:
-    'Für jeden Termin, zusätzlich zu seinen eigenen Erinnerungen, auf dem Telefon und dem Computer. Ganztägige Termine: um 9 Uhr am Tag selbst, oder am Vortag bei „1 Tag“.',
+  defaultReminder: 'Jedem Termin eine Erinnerung hinzufügen',
   reminderChoices: {
     0: 'Keine',
     5: '5 Minuten vorher',
@@ -56,7 +50,6 @@ export const c: Shape<typeof fr> = {
     1440: '1 Tag vorher',
   },
   desktop: 'Mitteilungen auf diesem Computer',
-  desktopHint: 'Solange Plimail in einem Tab offen ist, auch im Hintergrund.',
   desktopStates: {
     granted: 'Erlaubt',
     denied: 'Vom Browser blockiert',
@@ -64,6 +57,5 @@ export const c: Shape<typeof fr> = {
     unsupported: 'In diesem Browser nicht verfügbar',
   },
   desktopAllow: 'Erlauben',
-  desktopDeniedHelp:
-    'Der Browser blockiert sie für diese Seite: Erlauben Sie sie in den Website-Einstellungen (Symbol links der Adresse). Erinnerungen erscheinen weiterhin in Plimail.',
+  desktopDeniedHelp: 'Erlauben Sie sie in den Website-Einstellungen links neben der Adresse.',
 };

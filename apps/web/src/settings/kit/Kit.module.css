@@ -37,8 +37,53 @@
   font-weight: var(--fw-medium);
 }
 
+.groupHead[hidden] {
+  display: none;
+}
+
+/* « Avancé »: a quiet button under the last group. */
+.advanced {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.advanced[data-hovered] {
+  color: var(--c-ink);
+}
+
+.advanced[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.advanced svg {
+  transition: transform var(--motion-fast) var(--motion-standard);
+}
+
+.advanced[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.grid[hidden] {
+  display: none;
+}
+
+.groupHead:has(+ .groupHint) {
+  margin-bottom: var(--space-2);
+}
+
 .groupHint {
-  margin: var(--space-2) 0 0;
+  margin: 0 0 var(--space-4);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
   line-height: 1.45;
@@ -108,6 +153,11 @@
 .card > .row:last-child,
 .list > li:last-child > .row {
   border-bottom: 0;
+}
+
+/* A list with rows after it is parted from them as they are from each other. */
+.list:has(+ .row, + .list) > li:last-child > .row {
+  border-bottom: 1px solid var(--c-line);
 }
 
 .list {
@@ -242,6 +292,7 @@
   background: transparent;
   color: var(--c-ink);
   font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -548,4 +599,33 @@
 .row[data-found],
 .group[data-found] > .card {
   background: var(--c-selected);
+}
+
+/* On a phone a label is read whole: it wraps, and a choice that does not fit beside it goes under it. */
+@media (max-width: 640px) {
+  .lbl > span:first-child:not([data-info]) {
+    white-space: normal;
+  }
+
+  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    padding-block: var(--space-4);
+  }
+
+  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) > .lead {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) > .trail {
+    max-width: 100%;
+    margin-left: auto;
+  }
+
+  .trail > select {
+    min-width: 0;
+    max-width: 100%;
+  }
 }

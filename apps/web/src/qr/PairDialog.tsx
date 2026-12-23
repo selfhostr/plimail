@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { api } from '../app/api.ts';
 import { formatDate } from '../i18n/core.ts';
-import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { kit, PrimaryButton, TextButton } from '../settings/kit/Kit.tsx';
 import { createError } from './errors.ts';
 import s from './Qr.module.css';
@@ -254,7 +253,6 @@ export function PairDialog({ initial, onClose }: { initial: Created; onClose: ()
         <Dialog className={kit.dialog}>
           <Heading slot="title" className={kit.dialogTitle}>
             {title}
-            {status === 'waiting' && <InfoTip>{t.info}</InfoTip>}
           </Heading>
           {body}
           <div className={kit.formActions}>

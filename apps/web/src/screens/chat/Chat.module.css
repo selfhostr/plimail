@@ -2896,7 +2896,8 @@
   justify-self: end;
   box-sizing: border-box;
   width: calc(50% + 1px + var(--space-8) - var(--space-2));
-  height: 11px;
+  height: 17px;
+  margin-bottom: calc(-1 * var(--space-3));
   margin-right: calc(var(--space-2) - var(--space-8));
   border-top: 2px solid var(--c-line-strong);
   border-left: 2px solid var(--c-line-strong);
@@ -2906,6 +2907,11 @@
 
 .groupReply > :first-child {
   grid-area: 1 / 2;
+}
+
+/* A little lower, so that a tall frame around the photo leaves the curve in sight. */
+.groupReply > :nth-child(2) {
+  margin-top: var(--space-3);
 }
 
 .groupHead {

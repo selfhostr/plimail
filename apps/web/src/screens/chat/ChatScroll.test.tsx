@@ -106,3 +106,35 @@ describe('messages', () => {
     expect(screen.queryAllByRole('button', { name: /Revenir au dernier message/ }).length).toBe(0);
   });
 });
+
+describe('a view at the end', () => {
+  it('stays there when the field below grows (the bar of a reply) or a picture loads', async () => {
+    const Real = globalThis.ResizeObserver;
+    const seen: { run: () => void; on: Element[] }[] = [];
+    globalThis.ResizeObserver = class {
+      private readonly me: { run: () => void; on: Element[] };
+      constructor(run: () => void) {
+        this.me = { run, on: [] };
+        seen.push(this.me);
+      }
+      observe(el: Element) {
+        this.me.on.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      await renderApp('/chat?c=00000000-0000-4000-8000-000000007102');
+      const list = await screen.findByRole('list', { name: '#général' });
+      const view = list.parentElement as HTMLElement;
+      const sizes = { height: 2000, client: 400, top: 1560 };
+      measure(view, sizes);
+      const watching = seen.filter((o) => o.on.includes(view) && o.on.includes(list));
+      expect(watching).toHaveLength(1);
+      watching[0]?.run();
+      expect(sizes.top).toBe(2000);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
+  });
+});

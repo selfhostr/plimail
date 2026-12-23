@@ -170,9 +170,10 @@ describe('the original changes', () => {
     expect(quotes()[0]).toMatchObject(gone);
     expect((await w.last(w.cat, w.main)).replyTo).toMatchObject(gone);
     // Whatever the row still holds: a deleted message says nothing.
-    await q('UPDATE chat_messages SET body = \'secret plan\', card = \'{"title":"secret","status":null,"fields":[]}\' WHERE id = $1', [
-      first.id,
-    ]);
+    await q(
+      'UPDATE chat_messages SET body = \'secret plan\', card = \'{"title":"secret","status":null,"fields":[]}\' WHERE id = $1',
+      [first.id],
+    );
     expect(JSON.stringify(await w.last(w.cat, w.main))).not.toContain('secret');
   });
 

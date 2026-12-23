@@ -149,7 +149,8 @@ export function useScrollView(opts: {
   // What grows after it is drawn (a picture, the card of a link) or a composer that resizes the view.
   const watch = useCallback(
     (list: HTMLElement | null) => {
-      const el = scroller.current;
+      // The view is the list's parent: when both are mounted at once, `scroller` is not set yet.
+      const el = list?.parentElement;
       if (!list || !el || typeof ResizeObserver === 'undefined') return;
       const observer = new ResizeObserver(() => {
         if (stuck.current && !opts.startAtTop) el.scrollTop = el.scrollHeight;
@@ -159,7 +160,7 @@ export function useScrollView(opts: {
       observer.observe(el);
       return () => observer.disconnect();
     },
-    [scroller, place, opts.startAtTop],
+    [place, opts.startAtTop],
   );
 
   // Leaving the list keeps where it was.

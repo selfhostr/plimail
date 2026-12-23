@@ -1,13 +1,12 @@
 package io.selfhostr.plimail
 
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -30,14 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewModelScope
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.ui.share.ShareStore
-import io.selfhostr.plimail.core.ui.share.SkipReason
-import io.selfhostr.plimail.feature.chat.ShareWork
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -46,12 +38,20 @@ import kotlinx.coroutines.launch
  * shows only that it is copying: no conversation, no account.
  */
 class ShareEntryActivity : ComponentActivity() {
-    private val copy: ShareEntryViewModel by viewModels()
+    private val model: ShareEntryViewModel by viewModels()
+    private lateinit var copy: ShareCopying
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        copy.start(applicationContext, intent, savedInstanceState?.getString(COPY_ID))
-        setContent { PlimailTheme(dark = isSystemInDarkTheme()) { CopyingCard(onCancel = ::finish) } }
+        copy = model.copying(applicationContext) { it.start(intent, savedInstanceState?.getString(COPY_ID)) }
+        val cancel = {
+            copy.cancel()
+            finish()
+        }
+        setContent {
+            BackHandler(onBack = cancel)
+            PlimailTheme(dark = isSystemInDarkTheme()) { CopyingCard(onCancel = cancel) }
+        }
         lifecycleScope.launch {
             // Started only: from the background the system would not let it open the app.
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -65,6 +65,7 @@ class ShareEntryActivity : ComponentActivity() {
                         }
                         is ShareCopy.Nothing -> {
                             Toast.makeText(this@ShareEntryActivity, state.message, Toast.LENGTH_LONG).show()
+                            copy.handedOver()
                             finish()
                         }
                     }
@@ -84,74 +85,19 @@ class ShareEntryActivity : ComponentActivity() {
     }
 }
 
-internal sealed interface ShareCopy {
-    data object Copying : ShareCopy
-    data class Ready(val id: String) : ShareCopy
-    data class Nothing(@param:StringRes val message: Int) : ShareCopy
-}
-
-/** The copy itself: it goes on through a rotation, and stops with the activity. */
+/** Keeps the copy through a rotation. */
 internal class ShareEntryViewModel : ViewModel() {
-    private var store: ShareStore? = null
-    private val _state = MutableStateFlow<ShareCopy>(ShareCopy.Copying)
-    val state: StateFlow<ShareCopy> = _state.asStateFlow()
-    private var started = false
-    private var ready: String? = null
-    val readyId: String? get() = ready
+    private var copying: ShareCopying? = null
 
-    /** [madeBefore]: the copy a killed instance of the activity had made. */
-    fun start(app: Context, intent: Intent?, madeBefore: String? = null) {
-        if (started) return
-        started = true
-        val store = ShareStore.of(app)
-        this.store = store
-        if (madeBefore != null) {
-            // Gone or shown since: the app itself opens then, without a second copy.
-            ready = madeBefore
-            _state.value = ShareCopy.Ready(madeBefore)
-            return
-        }
-        val request = ShareRequest.parse(intent)
-        if (request == null) {
-            _state.value = ShareCopy.Nothing(R.string.share_nothing)
-            return
-        }
-        viewModelScope.launch {
-            val copied = try {
-                ShareImport(app, store).run(request)
-            } catch (_: java.io.IOException) {
-                ShareCopied.Nothing(SkipReason.NoSpace)
-            }
-            _state.value = when (copied) {
-                is ShareCopied.Item -> {
-                    ready = copied.id
-                    ShareWork.expireLater(app, copied.id)
-                    ShareCopy.Ready(copied.id)
-                }
-                is ShareCopied.Nothing -> ShareCopy.Nothing(copied.reason.message)
-            }
-        }
+    fun copying(app: Context, start: (ShareCopying) -> Unit): ShareCopying = copying ?: ShareCopying(app).also {
+        copying = it
+        start(it)
     }
 
-    fun handedOver() {
-        ready = null
-    }
-
-    /** Left before the hand-off: the copy goes, unless Plimail was opened by its icon meanwhile and showed it. */
     override fun onCleared() {
-        ready?.let { store?.deleteUnopened(it) }
+        copying?.leave()
     }
 }
-
-@get:StringRes
-private val SkipReason?.message: Int
-    get() = when (this) {
-        SkipReason.StoreFull -> R.string.share_full
-        SkipReason.Timeout -> R.string.share_timeout
-        SkipReason.NoSpace -> R.string.share_no_space
-        SkipReason.TooLarge -> R.string.share_too_heavy
-        else -> R.string.share_nothing
-    }
 
 @Composable
 private fun CopyingCard(onCancel: () -> Unit) {

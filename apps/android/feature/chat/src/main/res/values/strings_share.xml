@@ -18,6 +18,9 @@
     <string name="share_skipped_full">%1$s n’a pas été repris : vos partages en attente occupent déjà toute la place prévue (1 Go).</string>
     <string name="share_skipped_timeout">%1$s n’a pas pu être lu : l’application d’origine ne répond pas.</string>
     <string name="share_failed_slow">Non envoyé à %1$s : le fichier est trop lourd pour cette connexion. Réessayez en Wi-Fi.</string>
+    <string name="share_notice_ready">Votre partage est prêt : choisissez à qui l’envoyer</string>
+    <string name="share_lost">Un partage n’a pas pu être repris. Recommencez depuis l’application d’origine.</string>
+    <string name="share_offline">Hors ligne : votre partage partira au retour du réseau.</string>
     <string name="share_notice_held">Un partage n’a pas été envoyé. Il est gardé 24 heures : reconnectez-vous au même compte.</string>
     <string name="share_sign_in">Connectez-vous pour envoyer ce que vous avez partagé. Le téléphone le garde 24 heures.</string>
     <string name="share_sending">Envoi à %1$s</string>

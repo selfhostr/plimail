@@ -33,6 +33,13 @@ class ShareStoreTest {
         assertEquals(listOf(id), again.items.value.map { it.id })
         assertEquals("abc", again.file(id, "f0").readText())
         assertFalse(File(dir, half).exists())
+        // Said until the user saw it, across restarts.
+        assertFalse(first.lost.value)
+        assertTrue(again.lost.value)
+        assertTrue(store().lost.value)
+        again.lostSeen()
+        assertFalse(store().lost.value)
+        assertEquals(1, store().items.value.size)
     }
 
     @Test

@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.Lifecycle
@@ -54,6 +55,7 @@ import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import io.selfhostr.plimail.feature.chat.MyProfileViewModel
 import io.selfhostr.plimail.feature.chat.ProfileDestination
 import io.selfhostr.plimail.feature.chat.ShareDestination
+import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.chat.ShareOutboxHost
 import io.selfhostr.plimail.feature.chat.SharePendingBanner
 import io.selfhostr.plimail.feature.chat.rememberSharesPending
@@ -172,12 +174,16 @@ fun PlimailNavHost(
     }
 
     // What another app shared: its screen, over whatever is open (a draft under it stays as it is), one at a time.
+    val context = LocalContext.current
     val pendingShares by app.pendingShares.collectAsStateWithLifecycle()
     val top = navController.currentBackStackEntryAsState().value?.id
     LaunchedEffect(pendingShares, signedIn, locked, top) {
         val id = pendingShares.firstOrNull() ?: return@LaunchedEffect
         if (!canDeliverShare(signedIn, locked) || !navController.canOpenShare()) return@LaunchedEffect
-        if (app.takeShare(id)) navController.navigate(ShareDestination(id))
+        if (app.takeShare(id)) {
+            ShareWork.shown(context, id)
+            navController.navigate(ShareDestination(id))
+        }
     }
 
     // A tapped agenda widget: the Agenda tab.

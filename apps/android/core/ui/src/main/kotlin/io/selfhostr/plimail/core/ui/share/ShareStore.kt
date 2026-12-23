@@ -94,6 +94,25 @@ class ShareStore(private val dir: File, private val maxBytes: Long = MAX_BYTES, 
     /** Every item, the oldest first. */
     val items: StateFlow<List<SharedItem>> = _items.asStateFlow()
 
+    private val lostMark = File(dir, "lost")
+    private val _lost = MutableStateFlow(lostMark.exists())
+
+    /** A share ended without its copy and nobody was told: true, across restarts, until [lostSeen]. */
+    val lost: StateFlow<Boolean> = _lost.asStateFlow()
+
+    fun lose() {
+        runCatching {
+            dir.mkdirs()
+            lostMark.createNewFile()
+        }
+        _lost.value = true
+    }
+
+    fun lostSeen() {
+        lostMark.delete()
+        _lost.value = false
+    }
+
     /** Bytes of the copies being made, by item: they count before the item exists. */
     private val copying = mutableMapOf<String, Long>()
 
@@ -101,9 +120,14 @@ class ShareStore(private val dir: File, private val maxBytes: Long = MAX_BYTES, 
     private var current: String? = null
 
     init {
-        val read = dir.listFiles().orEmpty().mapNotNull { folder ->
-            // No readable item: a copy the app was killed in the middle of.
-            read(folder).also { if (it == null) folder.deleteRecursively() }
+        val read = dir.listFiles { file -> file.isDirectory }.orEmpty().mapNotNull { folder ->
+            read(folder).also {
+                // No readable item: a copy the app was killed in the middle of.
+                if (it == null) {
+                    folder.deleteRecursively()
+                    lose()
+                }
+            }
         }
         _items.value = read.sortedBy { it.createdAt }
     }

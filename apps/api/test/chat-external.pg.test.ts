@@ -33,7 +33,7 @@ async function world() {
   const org = (await adminCreateOrg(t.db, `Org ${++n}`)).id;
   const [boss, x, peer] = [await user('boss'), await user('x'), await user('peer')];
   await adminSetMember(t.db, org, boss, 'admin');
-  await adminSetMember(t.db, org, x, 'admin');
+  await adminSetMember(t.db, org, x, 'member');
   await adminSetMember(t.db, org, peer, 'member');
   const team = (await createTeam(t.db, org, boss, 'Team', [boss, x, peer])).id;
   const own = (await createTeam(t.db, org, x, 'Own', [x])).id;
@@ -96,11 +96,11 @@ describe.runIf(url)('someone becoming external at the same moment', () => {
 
   it('is not kept in a team or a room by a member who still lists them', async () => {
     for (const change of [
-      (w: World) => updateTeam(t.db, w.org, w.team, { memberIds: [w.x, w.peer] }, false),
+      (w: World) => updateTeam(t.db, w.org, w.team, { memberIds: [w.boss, w.x, w.peer] }, false),
       async (w: World) => {
         const room = await roomRecord(t.db, w.peer, w.roomId);
         if (!room) throw new Error('no room');
-        await updateRoomRow(t.db, room, { memberIds: [w.x, w.peer] }, false);
+        await updateRoomRow(t.db, room, { memberIds: [w.boss, w.x, w.peer] }, false);
       },
     ]) {
       const w = await world();
@@ -226,11 +226,13 @@ describe.runIf(url)('someone becoming external at the same moment', () => {
           t.db,
           w.org,
           w.team,
-          { name: `Team ${i}`, memberIds: i % 2 ? [w.x, w.peer] : [w.peer] },
+          { name: `Team ${i}`, memberIds: i % 2 ? [w.boss, w.x, w.peer] : [w.boss, w.peer] },
           true,
         ),
       ),
-      loop((i) => updateRoomRow(t.db, room, { memberIds: i % 2 ? [w.x, w.peer] : [w.peer] }, i % 3 > 0)),
+      loop((i) =>
+        updateRoomRow(t.db, room, { memberIds: i % 2 ? [w.boss, w.x, w.peer] : [w.boss, w.peer] }, i % 3 > 0),
+      ),
       loop(() => insertMessage(t.db, w.org, w.team, { ...said, authorId: w.x })),
       loop(async (i) => {
         await createWebhook(t.db, w.org, w.team, w.x, `hook ${i}`);

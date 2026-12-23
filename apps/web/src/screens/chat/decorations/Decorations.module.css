@@ -29,7 +29,7 @@ div.pickerModal {
 }
 
 .cell:hover:not([aria-disabled="true"]) {
-  background: var(--c-surface-hover, var(--c-line));
+  background: var(--c-line);
 }
 
 .cell:focus-visible {

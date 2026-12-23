@@ -29,13 +29,23 @@ import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { previewsOf, removePreview } from './linkPreviewStore.ts';
 import { setMemberAddress } from './memberAddress.ts';
-import { admit, holdMaker, holdOrg, knownTo, type Viewer } from './people.ts';
+import {
+  admit,
+  enterEverywhere,
+  holdMaker,
+  holdOrg,
+  knownTo,
+  orgAdminIds,
+  type Viewer,
+  withAdmins,
+} from './people.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
 import { comeBack, isSilent, notSilent } from './settings.ts';
 
 export {
+  AdminStaysError,
   ExternalRefusedError,
   knownIds,
   type OrgSeat,
@@ -444,6 +454,7 @@ export async function teamFor(db: Database, viewer: Viewer, teamId: string): Pro
   return team && (!viewer.external || team.memberIds.includes(viewer.userId)) ? team : null;
 }
 
+/** A new team: its creator and the organisation admins are in it, whatever `memberIds` says. */
 export async function createTeam(
   db: Database,
   orgId: string,
@@ -462,8 +473,8 @@ export async function createTeam(
         VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
       if (posts) await setPostsChannel(trx, orgId, id, true);
-      await setTeamMembers(trx, orgId, id, memberIds, externals);
-      return { id, name, memberIds: [...new Set(memberIds)].sort(), createdBy, posts };
+      const inside = await setTeamMembers(trx, orgId, id, [...memberIds, createdBy], externals);
+      return { id, name, memberIds: inside.sort(), createdBy, posts };
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new TeamExistsError();
@@ -484,14 +495,16 @@ async function setPostsChannel(db: Database, orgId: string, teamId: string, post
   }
 }
 
+/** Replaces the members of a team; the organisation admins stay in it (AdminStaysError). Returns who is in it. */
 async function setTeamMembers(
   db: Database,
   orgId: string,
   teamId: string,
   memberIds: readonly string[],
   externals: boolean,
-) {
-  const ids = [...new Set(memberIds)];
+): Promise<string[]> {
+  const admins = await orgAdminIds(db, orgId);
+  const ids = withAdmins(memberIds, admins, await conversationMemberIds(db, orgId, teamId));
   await admit(db, orgId, ids, externals, () => conversationMemberIds(db, orgId, teamId));
   await sql`
     DELETE FROM chat_conversation_members
@@ -503,7 +516,7 @@ async function setTeamMembers(
     DELETE FROM chat_webhooks
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
       AND created_by IS NOT NULL AND NOT (created_by = ANY(${ids}::uuid[]))`.execute(db);
-  if (ids.length === 0) return;
+  if (ids.length === 0) return ids;
   // New members start with everything read: they see the history without a wall of unread.
   await sql`
     INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
@@ -511,6 +524,7 @@ async function setTeamMembers(
       coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = ${teamId}::uuid), 0)
     FROM unnest(${ids}::uuid[]) AS u
     ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(db);
+  return ids;
 }
 
 export async function updateTeam(
@@ -1740,7 +1754,8 @@ export class LastAdminError extends Error {}
 export type PlaceChange = { disabledBots: string[] };
 
 /**
- * Adds the user to the org or changes their role. Null when the user does not exist. `external` takes a member out
+ * Adds the user to the org or changes their role. Null when the user does not exist. `admin` puts them in every team
+ * and closed voice room; an admin made a member again stays in them. `external` takes a member out
  * of every team and voice room, with the webhooks they made, and disables the bots they made (they know their
  * tokens); their direct messages stay. The org's row is held, so that a bot channel made at the same time does not
  * take them in.
@@ -1776,6 +1791,7 @@ export async function adminSetMember(
           FROM chat_bot_channels bc WHERE bc.org_id = ${orgId}::uuid
           ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
       }
+      if (role === 'admin') await enterEverywhere(trx, orgId, userId);
       return { disabledBots: [] };
     });
   } catch (err) {

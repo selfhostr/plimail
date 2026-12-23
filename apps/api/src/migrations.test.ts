@@ -2055,6 +2055,88 @@ describe('0095_chat_mute', () => {
   });
 });
 
+describe('0097_chat_admins_everywhere', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('puts the admins in every team and closed room of their org, all read, and nobody anywhere else', async () => {
+    t = await createTestDb();
+    const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
+    const id = async (text: string, values: unknown[]) => (await q(`${text} RETURNING id`, values))[0]?.id;
+    const org = (name: string) => id('INSERT INTO chat_orgs (name) VALUES ($1)', [name]);
+    const user = (name: string) => id('INSERT INTO users (username) VALUES ($1)', [name]);
+    const [a, b] = [await org('A'), await org('B')];
+    const [boss, ann, eve, other] = [
+      await user('boss'),
+      await user('ann'),
+      await user('eve'),
+      await user('o'),
+    ];
+    for (const [o, u, role] of [
+      [a, boss, 'admin'],
+      [a, ann, 'member'],
+      [b, other, 'admin'],
+    ])
+      await q('INSERT INTO chat_org_members (org_id, user_id, role) VALUES ($1, $2, $3)', [o, u, role]);
+    await q('INSERT INTO chat_org_people (org_id, user_id, external) VALUES ($1, $2, TRUE)', [a, eve]);
+    const conv = (kind: string, name: string | null, key: string | null) =>
+      id('INSERT INTO chat_conversations (org_id, kind, name, direct_key) VALUES ($1, $2, $3, $4)', [
+        a,
+        kind,
+        name,
+        key,
+      ]);
+    const [empty, pair, direct] = [
+      await conv('team', 'empty', null),
+      await conv('team', 'pair', null),
+      await conv('direct', null, 'x:y'),
+    ];
+    const enter = (c: string, u: string) =>
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        a,
+        c,
+        u,
+      ]);
+    for (const c of [pair, direct]) for (const u of [ann, eve]) await enter(c, u);
+    for (const c of [pair, direct])
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'b')",
+        [a, c],
+      );
+    const room = (name: string, access: string) =>
+      id('INSERT INTO chat_rooms (org_id, name, access) VALUES ($1, $2, $3)', [a, name, access]);
+    const [open, closed, hidden] = [
+      await room('open', 'org'),
+      await room('closed', 'members'),
+      await room('hidden', 'hidden'),
+    ];
+    const members = async (table: string, column: string, of: string) =>
+      (await q(`SELECT user_id FROM ${table} WHERE ${column} = $1`, [of])).map((r) => r.user_id).sort();
+    const inConv = (c: string) => members('chat_conversation_members', 'conversation_id', c);
+    const inRoom = (r: string) => members('chat_room_members', 'room_id', r);
+
+    for (let run = 0; run < 2; run++) {
+      await applyMigrations(t.db);
+      expect(await inConv(empty)).toEqual([boss]);
+      expect(await inConv(pair)).toEqual([ann, boss, eve].sort());
+      expect(await inConv(direct)).toEqual([ann, eve].sort());
+      expect([await inRoom(open), await inRoom(closed), await inRoom(hidden)]).toEqual([[], [boss], [boss]]);
+    }
+    // Everything read for the admin put in; the others' marks are as they were.
+    const [seen] = await q(
+      `SELECT last_read_seq = (SELECT max(seq) FROM chat_messages WHERE conversation_id = $1) AS all_read
+       FROM chat_conversation_members WHERE conversation_id = $1 AND user_id = $2`,
+      [pair, boss],
+    );
+    expect(seen?.all_read).toBe(true);
+    expect(
+      (
+        await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])
+      ).map((r) => r.n),
+    ).toEqual([0, 0]);
+  });
+});
+
 describe('0099_chat_replies', () => {
   let t: TestDb;
   afterEach(() => t?.close());

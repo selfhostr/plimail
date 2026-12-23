@@ -26,6 +26,7 @@ import { presenceTracker } from '../chat/presence.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
+  AdminStaysError,
   conversationKindOf,
   conversationMemberIds,
   conversationOf,
@@ -77,6 +78,7 @@ import type { Api } from '../route.ts';
 
 export const CHAT_NOT_FOUND = 'chat_not_found';
 export const CHAT_ADMIN_REQUIRED = 'chat_admin_required';
+export const CHAT_ADMIN_STAYS = 'chat_admin_stays';
 export const MESSAGES_DEFAULT = 50;
 export const MESSAGES_MAX = 100;
 export const POSTS_DEFAULT = 30;
@@ -90,6 +92,9 @@ type Ctx = Context<AppEnv>;
 export const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
 export const adminRequired = (c: Ctx) =>
   c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
+/** An organisation admin is in every team and closed voice room: a list that takes one out is refused. */
+export const adminStays = (c: Ctx) =>
+  c.json({ error: 'Organisation admins stay in every channel', code: CHAT_ADMIN_STAYS }, 409);
 export const CHAT_TEAM_MANAGER_REQUIRED = 'chat_team_manager_required';
 const managerRequired = (c: Ctx) =>
   c.json({ error: 'Team creator or organisation admin required', code: CHAT_TEAM_MANAGER_REQUIRED }, 403);
@@ -302,9 +307,6 @@ export function registerChatRoutes(api: Api): void {
     const seat = await seatOf(c);
     if (!seat || seat.external) return notFound(c);
     const ids = body.memberIds.map((i) => i.toLowerCase());
-    // A member who is not an admin is always in the team they create (an admin may set one up for others).
-    const self = c.get('userId').toLowerCase();
-    if (seat.role !== 'admin' && !ids.includes(self)) ids.push(self);
     if (!(await allKnown(seat, ids))) return notFound(c);
     try {
       const team = await createTeam(
@@ -351,6 +353,7 @@ export function registerChatRoutes(api: Api): void {
     } catch (err) {
       if (err instanceof TeamExistsError) return teamExists(c);
       if (err instanceof ExternalRefusedError) return adminRequired(c);
+      if (err instanceof AdminStaysError) return adminStays(c);
       throw err;
     }
     const team = await teamFor(db, seat, before.id);

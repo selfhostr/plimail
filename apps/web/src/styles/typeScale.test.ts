@@ -17,6 +17,8 @@ const GLYPHS: Record<string, string[]> = {
   'screens/contacts/Detail.module.css': ['24px'],
   'screens/mail/ReadingPane.module.css': ['16px'],
   'reactions/Reactions.module.css': ['22px'],
+  // The initials on the tiles of a voice room, sized to the avatar (88, 64 and 36 px).
+  'rooms/Rooms.module.css': ['36px', '26px', '15px'],
   // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
   'shell/Rail.module.css': ['10px'],
   'screens/chat/Chat.module.css': ['10px'],
@@ -42,6 +44,8 @@ const OFF_GRID: Record<string, string[]> = {
   'shell/Rail.module.css': ['gap: 6px', 'padding: 14px 0', 'padding: 5px 9px'],
   'pages/ProfileMenu.module.css': ['padding: 6px', 'padding: 8px 10px 6px'],
   'pages/ThemeSwitch.module.css': ['padding: 3px'],
+  // The call panel and the head of a room, to the pixel of the validated mockup.
+  'rooms/Rooms.module.css': ['gap: 10px'],
   'screens/calendar/DayBars.module.css': ['gap: 5px'],
   'screens/calendar/ListView.module.css': [
     'padding: 7px var(--space-6) 7px var(--space-8)',

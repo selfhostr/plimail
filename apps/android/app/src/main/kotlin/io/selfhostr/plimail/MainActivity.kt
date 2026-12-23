@@ -48,7 +48,6 @@ import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.EventToOpen
-import io.selfhostr.plimail.feature.compose.MailtoLink
 import io.selfhostr.plimail.feature.lock.LockGate
 import io.selfhostr.plimail.feature.rooms.EXTRA_OPEN_CALL
 import io.selfhostr.plimail.feature.lock.LockRoute
@@ -111,23 +110,9 @@ class MainActivity : FragmentActivity() {
         openMailto(intent)
     }
 
-    /**
-     * A mailto: link (ACTION_SENDTO or ACTION_VIEW): the composer, once the app can show it. The extras of a
-     * SENDTO come along. Not an intent replayed from the recents list, and not a rotation (see onCreate).
-     */
+    /** A link parsed by [MailtoEntryActivity]: only that hand-off is read, never an outside app's own intent. */
     private fun openMailto(intent: Intent?) {
-        intent ?: return
-        if (intent.action != Intent.ACTION_SENDTO && intent.action != Intent.ACTION_VIEW) return
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val link = MailtoLink.of(
-            data = intent.dataString,
-            email = intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList().orEmpty(),
-            cc = intent.getStringArrayExtra(Intent.EXTRA_CC)?.toList().orEmpty(),
-            bcc = intent.getStringArrayExtra(Intent.EXTRA_BCC)?.toList().orEmpty(),
-            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
-            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
-        ) ?: return
-        app.openMailto(link)
+        MailtoHandOff.read(intent)?.let(app::openMailto)
     }
 
     private fun openFromNotification(intent: Intent?) {

@@ -72,7 +72,8 @@ describe('admin: access', () => {
     notAdmin();
     await renderApp('/settings/admin/bots');
     await screen.findByRole('dialog', { name: 'Bots' });
-    expect(await screen.findByRole('button', { name: 'Nouveau bot' })).toBeTruthy();
+    // The page of the bots is a chunk of its own: its first load takes longer than a render.
+    expect(await screen.findByRole('button', { name: 'Nouveau bot' }, { timeout: 5000 })).toBeTruthy();
     const group = await waitFor(() => {
       const g = adminGroup();
       if (!g) throw new Error('no Administration group yet');

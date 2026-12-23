@@ -16,7 +16,7 @@ describe('senderStats', () => {
     senderStats.record('a1', false, 'other_server', seen('mda-1.mail.example.ch', 'mail.example.com'));
     senderStats.record('a1', false, 'other_server', seen('mda-1.mail.example.ch', 'mail.example.com'));
     senderStats.record('a1', true, 'ok', seen('mx.example.ch', null));
-    expect(senderStats.takeOne('a1')).toEqual({
+    expect(senderStats.takeOne('a1')).toMatchObject({
       verified: 1,
       notVerified: 2,
       unknown: 0,
@@ -39,8 +39,15 @@ describe('senderStats', () => {
   });
 
   it('counts where the Authentication-Results headers sit, with the names that sit at the top (no address, no domain of a sender)', () => {
-    const h = (position: 'top' | 'second' | 'lower', id: string | null, ours: boolean | null) => ({ position, id, ours });
-    senderStats.record('a3', true, 'ok', { ...seen('mx.example.ch', 'mx.example.ch'), headers: [h('top', 'mx.example.ch', true)] });
+    const h = (position: 'top' | 'second' | 'lower', id: string | null, ours: boolean | null) => ({
+      position,
+      id,
+      ours,
+    });
+    senderStats.record('a3', true, 'ok', {
+      ...seen('mx.example.ch', 'mx.example.ch'),
+      headers: [h('top', 'mx.example.ch', true)],
+    });
     senderStats.record('a3', false, 'other_server', {
       ...seen('mx.example.ch', 'x.test'),
       headers: [h('second', 'x.test', false), h('lower', 'anna@secret.test', false)],

@@ -84,16 +84,26 @@ describe('the headers the servers we know write', () => {
 });
 
 describe('Infomaniak, as seen in production on 2026-12-23 (names only)', () => {
-  const received = 'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mda-3-0422.mail.infomaniak.ch with ESMTPS id 4';
-  const ar = 'Authentication-Results: mx.infomaniak.com; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
+  const received =
+    'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mda-3-0422.mail.infomaniak.ch with ESMTPS id 4';
+  const ar =
+    'Authentication-Results: mx.infomaniak.com; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
   const trusted = 'mda-3-0422.mail.infomaniak.ch';
 
-  it('the header named mx.infomaniak.com is the server\'s own, above the Received line', () => {
-    expect(judge(block(ar, received), 'anna@sender.com', trusted)).toMatchObject({ verified: true, reason: 'ok' });
+  it("the header named mx.infomaniak.com is the server's own, above the Received line", () => {
+    expect(judge(block(ar, received), 'anna@sender.com', trusted)).toMatchObject({
+      verified: true,
+      reason: 'ok',
+    });
   });
 
   it('attack: the listed alias is exact, a look-alike domain is not one', () => {
-    for (const id of ['mx.infomaniak.com.evil.test', 'mx.evil-infomaniak.com', 'mx.infomaniak.net', 'infomaniak.co.uk']) {
+    for (const id of [
+      'mx.infomaniak.com.evil.test',
+      'mx.evil-infomaniak.com',
+      'mx.infomaniak.net',
+      'infomaniak.co.uk',
+    ]) {
       const forged = ar.replace('mx.infomaniak.com', id);
       expect(judge(block(forged, received), 'anna@sender.com', trusted)).toMatchObject({
         verified: false,
@@ -107,7 +117,7 @@ describe('Infomaniak, as seen in production on 2026-12-23 (names only)', () => {
     expect(judge(block(ar, received, forged), 'ceo@bank.com', trusted).verified).toBe(false);
   });
 
-  it('the server names alone do not make two hosts one: another provider\'s host is not Infomaniak', () => {
+  it("the server names alone do not make two hosts one: another provider's host is not Infomaniak", () => {
     expect(sameServer('mda-3-0422.mail.infomaniak.ch', 'mx.infomaniak.com')).toBe(true);
     expect(sameServer('mx.infomaniak.com', 'mx.google.com')).toBe(false);
   });

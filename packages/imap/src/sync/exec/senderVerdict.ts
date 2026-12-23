@@ -4,7 +4,7 @@
 // again, and a verdict never changes by itself.
 
 import type { Database } from '@plimail/core';
-import { addressHash, judgeSender, sameServer, type SenderReason, sealMessageId } from '@plimail/mime';
+import { addressHash, judgeSender, type SenderReason, sameServer, sealMessageId } from '@plimail/mime';
 import { sql } from 'kysely';
 import { loadFolderRoles } from './folderList.ts';
 import type { MessageRow } from './rows.ts';

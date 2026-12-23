@@ -15,13 +15,13 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
+import { MessageAttachments } from './Attachments.tsx';
 import { AuthorName } from './AuthorCard.tsx';
 import { useDeleteMessage, useEditMessage, usePost, usePosts } from './api.ts';
 import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
-import { MessageAttachments } from './Attachments.tsx';
 import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
@@ -280,84 +280,86 @@ function PostList(props: {
   useEffect(() => {
     if (restored.current || !props.restore || list.length === 0) return;
     restored.current = true;
-    pane.current?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)?.focus({ preventScroll: true });
+    pane.current
+      ?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)
+      ?.focus({ preventScroll: true });
   }, [list.length]);
   return (
     <div className={s.postsPane} ref={pane}>
       <div className={s.scrollFrame}>
-      <div
-        className={s.postsScroll}
-        ref={scroller}
-        onScroll={(e) => {
-          view.onScroll();
-          if (e.currentTarget.scrollTop < 120) older();
-        }}
-      >
-        {posts.hasNextPage && (
-          <button type="button" className={s.older} disabled={posts.isFetchingNextPage} onClick={older}>
-            {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
-          </button>
-        )}
-        {posts.isPending && <p className={s.note}>{tc.loading}</p>}
-        {posts.isError && (
-          <p className={s.note}>
-            {tc.loadError}{' '}
-            <button type="button" className={s.linkButton} onClick={() => void posts.refetch()}>
-              {tc.retry}
+        <div
+          className={s.postsScroll}
+          ref={scroller}
+          onScroll={(e) => {
+            view.onScroll();
+            if (e.currentTarget.scrollTop < 120) older();
+          }}
+        >
+          {posts.hasNextPage && (
+            <button type="button" className={s.older} disabled={posts.isFetchingNextPage} onClick={older}>
+              {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
             </button>
-          </p>
-        )}
-        {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
-        <ul ref={view.watch} className={s.postList} aria-label={tc.posts.list}>
-          {byDay(list).map(([day, rows]) => (
-            <li key={day} className={s.postDay}>
-              <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
-              <ul className={s.postDayRows}>
-                {rows.map((p) => (
-                  <li key={p.id} className={s.postItem}>
-                    <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
-                    {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
-                    {!p.deleted &&
-                      (props.manager ||
-                        p.authorId === props.selfId ||
-                        mayEditPost(p, props.viewer) ||
-                        (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
-                        <span className={s.postRowTool}>
-                          <MenuTrigger>
-                            <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
-                            <Popover placement="bottom end" offset={6} className={menus.popover}>
-                              <Menu
-                                aria-label={tc.more}
-                                className={pop.menu}
-                                onAction={(key) =>
-                                  key === 'edit'
-                                    ? props.onEditPost(p.id)
-                                    : setDeleting({ id: p.id, post: true, replies: p.replyCount })
-                                }
-                              >
-                                {mayEditPost(p, props.viewer) && (
-                                  <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
-                                    <IconEdit size={16} />
-                                    {tc.edit}
+          )}
+          {posts.isPending && <p className={s.note}>{tc.loading}</p>}
+          {posts.isError && (
+            <p className={s.note}>
+              {tc.loadError}{' '}
+              <button type="button" className={s.linkButton} onClick={() => void posts.refetch()}>
+                {tc.retry}
+              </button>
+            </p>
+          )}
+          {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
+          <ul ref={view.watch} className={s.postList} aria-label={tc.posts.list}>
+            {byDay(list).map(([day, rows]) => (
+              <li key={day} className={s.postDay}>
+                <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
+                <ul className={s.postDayRows}>
+                  {rows.map((p) => (
+                    <li key={p.id} className={s.postItem}>
+                      <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
+                      {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
+                      {!p.deleted &&
+                        (props.manager ||
+                          p.authorId === props.selfId ||
+                          mayEditPost(p, props.viewer) ||
+                          (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
+                          <span className={s.postRowTool}>
+                            <MenuTrigger>
+                              <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
+                              <Popover placement="bottom end" offset={6} className={menus.popover}>
+                                <Menu
+                                  aria-label={tc.more}
+                                  className={pop.menu}
+                                  onAction={(key) =>
+                                    key === 'edit'
+                                      ? props.onEditPost(p.id)
+                                      : setDeleting({ id: p.id, post: true, replies: p.replyCount })
+                                  }
+                                >
+                                  {mayEditPost(p, props.viewer) && (
+                                    <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
+                                      <IconEdit size={16} />
+                                      {tc.edit}
+                                    </MenuItem>
+                                  )}
+                                  <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
+                                    <IconTrash size="md" />
+                                    {tb.postDelete.deletePost}
                                   </MenuItem>
-                                )}
-                                <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
-                                  <IconTrash size="md" />
-                                  {tb.postDelete.deletePost}
-                                </MenuItem>
-                              </Menu>
-                            </Popover>
-                          </MenuTrigger>
-                        </span>
-                      )}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {view.far && <ToLatest label={tc.toLastPost} count={view.newer} onPress={() => view.toEnd(true)} />}
+                                </Menu>
+                              </Popover>
+                            </MenuTrigger>
+                          </span>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {view.far && <ToLatest label={tc.toLastPost} count={view.newer} onPress={() => view.toEnd(true)} />}
       </div>
       {/* Writing a post: the field of a message; the title line and « Publier » show once the user is in it. */}
       <Composer
@@ -420,78 +422,80 @@ function PostView(props: {
   return (
     <div className={s.postsPane}>
       <div className={s.scrollFrame}>
-      <div className={s.postsScroll} ref={scroller} onScroll={scroll.onScroll}>
-      <div ref={scroll.watch}>
-        {view.isPending && <p className={s.note}>{tc.loading}</p>}
-        {view.isError && (
-          <p className={s.note}>
-            {tc.loadError}{' '}
-            <button type="button" className={s.linkButton} onClick={() => void view.refetch()}>
-              {tc.retry}
-            </button>
-          </p>
-        )}
-        {post && (
-          <article className={s.postFull} aria-label={title} data-item={post.id}>
-            {editingPost ? (
-              <PostEditor
-                conversationId={props.conversationId}
-                message={post}
-                heading={view.data?.heading ?? post.title ?? ''}
-                bodyStart={view.data?.bodyStart ?? 0}
-                onDone={() => props.onEditing(null)}
-              />
-            ) : (
-              <>
-                {!post.deletedAt && (
-                  <div className={s.postHeadingRow}>
-                    {named.mark && <Mark mark={named.mark} />}
-                    <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
-                      {named.title}
-                    </h2>
-                    {status && <span className={s.postStatus}>{tc.status[status]}</span>}
-                  </div>
-                )}
-                <PostMessage
-                  message={post}
-                  viewer={props.viewer}
-                  first
-                  bodyStart={view.data?.bodyStart ?? 0}
-                />
-              </>
+        <div className={s.postsScroll} ref={scroller} onScroll={scroll.onScroll}>
+          <div ref={scroll.watch}>
+            {view.isPending && <p className={s.note}>{tc.loading}</p>}
+            {view.isError && (
+              <p className={s.note}>
+                {tc.loadError}{' '}
+                <button type="button" className={s.linkButton} onClick={() => void view.refetch()}>
+                  {tc.retry}
+                </button>
+              </p>
             )}
-          </article>
-        )}
-        {post && replies.length > 0 && (
-          <h3 className={s.replyCount} id="post-replies">
-            {tc.posts.replies(replies.length)}
-          </h3>
-        )}
-        {post && (
-          <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
-            {replies.map((r) => (
-              <li key={r.id} className={s.reply} data-item={r.id}>
-                {props.editing === r.id && mayEditMessage(r, props.viewer) ? (
+            {post && (
+              <article className={s.postFull} aria-label={title} data-item={post.id}>
+                {editingPost ? (
                   <PostEditor
                     conversationId={props.conversationId}
-                    message={r}
+                    message={post}
+                    heading={view.data?.heading ?? post.title ?? ''}
+                    bodyStart={view.data?.bodyStart ?? 0}
                     onDone={() => props.onEditing(null)}
                   />
                 ) : (
-                  <PostMessage
-                    message={r}
-                    viewer={props.viewer}
-                    onEdit={mayEditMessage(r, props.viewer) ? () => props.onEditing(r.id) : undefined}
-                    onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
-                  />
+                  <>
+                    {!post.deletedAt && (
+                      <div className={s.postHeadingRow}>
+                        {named.mark && <Mark mark={named.mark} />}
+                        <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
+                          {named.title}
+                        </h2>
+                        {status && <span className={s.postStatus}>{tc.status[status]}</span>}
+                      </div>
+                    )}
+                    <PostMessage
+                      message={post}
+                      viewer={props.viewer}
+                      first
+                      bodyStart={view.data?.bodyStart ?? 0}
+                    />
+                  </>
                 )}
-              </li>
-            ))}
-          </ol>
+              </article>
+            )}
+            {post && replies.length > 0 && (
+              <h3 className={s.replyCount} id="post-replies">
+                {tc.posts.replies(replies.length)}
+              </h3>
+            )}
+            {post && (
+              <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
+                {replies.map((r) => (
+                  <li key={r.id} className={s.reply} data-item={r.id}>
+                    {props.editing === r.id && mayEditMessage(r, props.viewer) ? (
+                      <PostEditor
+                        conversationId={props.conversationId}
+                        message={r}
+                        onDone={() => props.onEditing(null)}
+                      />
+                    ) : (
+                      <PostMessage
+                        message={r}
+                        viewer={props.viewer}
+                        onEdit={mayEditMessage(r, props.viewer) ? () => props.onEditing(r.id) : undefined}
+                        onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+        {scroll.far && (
+          <ToLatest label={tc.toLastMessage} count={scroll.newer} onPress={() => scroll.toEnd(true)} />
         )}
-      </div>
-      </div>
-      {scroll.far && <ToLatest label={tc.toLastMessage} count={scroll.newer} onPress={() => scroll.toEnd(true)} />}
       </div>
       {post && !post.deletedAt && (
         <Composer
@@ -670,7 +674,9 @@ function PostEditor(props: {
             setConflict(true);
             return setError(tc.posts.conflict);
           }
-          setError(err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed);
+          setError(
+            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+          );
         },
       },
     );
@@ -722,7 +728,11 @@ function PostEditor(props: {
         onKeyDown={onKeyDown}
       />
       {/* Editing the text leaves the files where they are: they stay under the field. */}
-      <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} author={m.authorName} />
+      <MessageAttachments
+        attachments={m.attachments}
+        conversationId={m.conversationId}
+        author={m.authorName}
+      />
       {error && (
         <p className={s.error} role="alert">
           {error}

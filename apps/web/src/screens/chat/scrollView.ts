@@ -21,7 +21,7 @@ export function forgetScrollMemory() {
 const NEAR_END = 80;
 
 const itemOf = (root: HTMLElement, attr: string, id: string) =>
-  root.querySelector<HTMLElement>(`[${attr}="${CSS.escape(id)}"]`);
+  [...root.querySelectorAll<HTMLElement>(`[${attr}]`)].find((x) => x.getAttribute(attr) === id) ?? null;
 
 /** How far below the top of the view an item starts. */
 const offsetOf = (root: HTMLElement, item: HTMLElement) =>
@@ -98,7 +98,11 @@ export function useScrollView(opts: {
       (x) => x.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 1,
     );
     const id = reading?.getAttribute(attr) ?? null;
-    anchor.current = stuck.current ? { id: null, offset: 0 } : id && reading ? { id, offset: offsetOf(el, reading) } : null;
+    anchor.current = stuck.current
+      ? { id: null, offset: 0 }
+      : id && reading
+        ? { id, offset: offsetOf(el, reading) }
+        : null;
     const away = gap > el.clientHeight;
     if (farRef.current !== away) {
       farRef.current = away;
@@ -176,7 +180,8 @@ export function useScrollView(opts: {
       const el = scroller.current;
       if (!el) return;
       stuck.current = true;
-      if (smooth && typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      if (smooth && typeof el.scrollTo === 'function')
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
       else el.scrollTop = el.scrollHeight;
     },
     [scroller],

@@ -7,16 +7,7 @@ import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  type KeyboardEvent,
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -56,9 +47,9 @@ import { PostMenu, PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
+import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
-import { useScrollView } from './scrollView.ts';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { WebhookCard } from './WebhookCard.tsx';
 import { Webhooks } from './Webhooks.tsx';
@@ -229,7 +220,7 @@ function Conversation({
     el?.scrollIntoView?.({ block: 'center' });
     setFlash(found.seq);
     void navigate({ to: '/chat', search: { c: id }, replace: true });
-  }, [target, found, id, navigate]);
+  }, [target, found, id, navigate, stick]);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 2500);
@@ -362,134 +353,137 @@ function Conversation({
         ) : (
           <>
             <div className={s.scrollFrame}>
-            <div
-              ref={scroller}
-              className={s.scroller}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                view.onScroll();
-                if (el.scrollTop < 120) loadOlder();
-                if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
-              }}
-            >
-              {missing && !found && (
-                <p className={s.note} role="status">
-                  {tc.searchMissing}
-                </p>
-              )}
-              {history.isPending && <p className={s.note}>{tc.loading}</p>}
-              {history.isError && (
-                <p className={s.note}>
-                  {tc.loadError}{' '}
-                  <button type="button" className={s.linkButton} onClick={() => void history.refetch()}>
-                    {tc.retry}
-                  </button>
-                </p>
-              )}
-              {history.hasNextPage ? (
-                <button
-                  type="button"
-                  className={s.older}
-                  onClick={loadOlder}
-                  disabled={history.isFetchingNextPage}
-                >
-                  {history.isFetchingNextPage ? tc.loading : tc.older}
-                </button>
-              ) : (
-                history.isSuccess &&
-                (messages.length > 0 ? (
-                  <p className={s.note}>{tc.start}</p>
-                ) : (
-                  <div className={s.emptyConversation}>
-                    {inBotChannel ? (
-                      <BotAvatar />
-                    ) : (
-                      <Avatar name={conversation.name} userId={conversation.peer?.id} plain />
-                    )}
-                    <h2 className={s.emptyTitle}>
-                      {inBotChannel ? tb.emptyTitle : tc.emptyConversationTitle}
-                    </h2>
-                    <p className={s.emptyText}>
-                      {inBotChannel
-                        ? tb.emptyText
-                        : conversation.kind === 'team'
-                          ? tc.emptyTeam(conversation.name)
-                          : tc.emptyDirect(conversation.name)}
-                    </p>
-                  </div>
-                ))
-              )}
-              <ol ref={keepAtEnd} className={s.days} aria-label={title}>
-                {days.map((d) => (
-                  <li key={d.day} className={s.day}>
-                    <h2 className={s.dayLabel}>
-                      <span>{dayLabel(d.day)}</span>
-                    </h2>
-                    {d.groups.map((g) => (
-                      <article
-                        key={g.key}
-                        className={s.group}
-                        aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
-                      >
-                        {g.bot ? (
-                          <BotAvatar />
-                        ) : (
-                          <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
-                        )}
-                        <div className={s.groupBody}>
-                          <div className={s.groupHead}>
-                            {g.bot ? (
-                              <span className={s.author}>{g.authorName}</span>
-                            ) : (
-                              <AuthorName name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
-                            )}
-                            {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
-                            {g.bot && <span className={b.badge}>{tb.badge}</span>}
-                            <time className={s.time} dateTime={g.messages[0]?.createdAt}>
-                              {timeOf(g.messages[0]?.createdAt ?? '')}
-                            </time>
-                          </div>
-                          {g.messages.map((m, i) => (
-                            <MessageView
-                              key={m.id}
-                              message={m}
-                              usernames={usernames}
-                              self={self}
-                              selfId={selfId}
-                              conversationId={id}
-                              bot={g.bot}
-                              showTime={i > 0}
-                              flash={flash === m.seq}
-                              editing={editingId === m.id}
-                              onEdit={() => setEditingId(m.id)}
-                              onEditDone={() => setEditingId(null)}
-                              canDelete={mayDeleteHook(m)}
-                              onDelete={() => setDeleting(m)}
-                              onReact={toggleReaction}
-                              onReply={(m) =>
-                                setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })
-                              }
-                            />
-                          ))}
-                        </div>
-                      </article>
-                    ))}
-                  </li>
-                ))}
-              </ol>
-            </div>
-            {(view.far || around) && (
-              <ToLatest
-                label={tc.toLastMessage}
-                count={view.newer}
-                onPress={() => {
-                  if (around) {
-                    setHeld(undefined);
-                    stick.current = true;
-                  } else view.toEnd(true);
+              <div
+                ref={scroller}
+                className={s.scroller}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  view.onScroll();
+                  if (el.scrollTop < 120) loadOlder();
+                  if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
                 }}
-              />
-            )}
+              >
+                {missing && !found && (
+                  <p className={s.note} role="status">
+                    {tc.searchMissing}
+                  </p>
+                )}
+                {history.isPending && <p className={s.note}>{tc.loading}</p>}
+                {history.isError && (
+                  <p className={s.note}>
+                    {tc.loadError}{' '}
+                    <button type="button" className={s.linkButton} onClick={() => void history.refetch()}>
+                      {tc.retry}
+                    </button>
+                  </p>
+                )}
+                {history.hasNextPage ? (
+                  <button
+                    type="button"
+                    className={s.older}
+                    onClick={loadOlder}
+                    disabled={history.isFetchingNextPage}
+                  >
+                    {history.isFetchingNextPage ? tc.loading : tc.older}
+                  </button>
+                ) : (
+                  history.isSuccess &&
+                  (messages.length > 0 ? (
+                    <p className={s.note}>{tc.start}</p>
+                  ) : (
+                    <div className={s.emptyConversation}>
+                      {inBotChannel ? (
+                        <BotAvatar />
+                      ) : (
+                        <Avatar name={conversation.name} userId={conversation.peer?.id} plain />
+                      )}
+                      <h2 className={s.emptyTitle}>
+                        {inBotChannel ? tb.emptyTitle : tc.emptyConversationTitle}
+                      </h2>
+                      <p className={s.emptyText}>
+                        {inBotChannel
+                          ? tb.emptyText
+                          : conversation.kind === 'team'
+                            ? tc.emptyTeam(conversation.name)
+                            : tc.emptyDirect(conversation.name)}
+                      </p>
+                    </div>
+                  ))
+                )}
+                <ol ref={keepAtEnd} className={s.days} aria-label={title}>
+                  {days.map((d) => (
+                    <li key={d.day} className={s.day}>
+                      <h2 className={s.dayLabel}>
+                        <span>{dayLabel(d.day)}</span>
+                      </h2>
+                      {d.groups.map((g) => (
+                        <article
+                          key={g.key}
+                          className={s.group}
+                          aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
+                        >
+                          {g.bot ? (
+                            <BotAvatar />
+                          ) : (
+                            <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                          )}
+                          <div className={s.groupBody}>
+                            <div className={s.groupHead}>
+                              {g.bot ? (
+                                <span className={s.author}>{g.authorName}</span>
+                              ) : (
+                                <AuthorName
+                                  name={g.authorName}
+                                  userId={g.messages[0]?.authorId ?? undefined}
+                                />
+                              )}
+                              {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
+                              {g.bot && <span className={b.badge}>{tb.badge}</span>}
+                              <time className={s.time} dateTime={g.messages[0]?.createdAt}>
+                                {timeOf(g.messages[0]?.createdAt ?? '')}
+                              </time>
+                            </div>
+                            {g.messages.map((m, i) => (
+                              <MessageView
+                                key={m.id}
+                                message={m}
+                                usernames={usernames}
+                                self={self}
+                                selfId={selfId}
+                                conversationId={id}
+                                bot={g.bot}
+                                showTime={i > 0}
+                                flash={flash === m.seq}
+                                editing={editingId === m.id}
+                                onEdit={() => setEditingId(m.id)}
+                                onEditDone={() => setEditingId(null)}
+                                canDelete={mayDeleteHook(m)}
+                                onDelete={() => setDeleting(m)}
+                                onReact={toggleReaction}
+                                onReply={(m) =>
+                                  setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </article>
+                      ))}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              {(view.far || around) && (
+                <ToLatest
+                  label={tc.toLastMessage}
+                  count={view.newer}
+                  onPress={() => {
+                    if (around) {
+                      setHeld(undefined);
+                      stick.current = true;
+                    } else view.toEnd(true);
+                  }}
+                />
+              )}
             </div>
             {reactError && (
               <p className={cx(s.note, s.error)} role="alert">

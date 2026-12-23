@@ -485,6 +485,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
             if (reversed.isNotEmpty() && last >= reversed.lastIndex - 2) actions.loadOlder()
         }
     }
+    ProvideLiveArrivals(newest?.id) {
     LazyColumn(
         Modifier.fillMaxSize().testTag("chatMessages"),
         state = listState,
@@ -507,6 +508,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
                 }
             }
         }
+    }
     }
 }
 
@@ -604,8 +606,12 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                 if (!message.deleted) message.gifs.forEach { gif -> GifPicture(gif, onView) }
                 if (!message.deleted && (text.isNotEmpty() || message.card != null)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                        val emojiSize = if (message.fromBot || message.card != null) EmojiSize.Ordinary else emojiSizeOf(text)
                         if (text.isNotEmpty() && message.fromBot) {
                             Text(linkified(text), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                        } else if (emojiSize != EmojiSize.Ordinary) {
+                            EmojiOnlyText(text, emojiSize, message.id, message.reactions.sumOf { it.count }, onLongClick = { onReact(message.id) })
+                            if (message.editedAt != null) Text(editedLabel(message), style = TextStyle(fontSize = 11.sp), color = ink.copy(alpha = 0.7f))
                         } else if (text.isNotEmpty() && state.postId != null) {
                             // The replies of a post are Markdown, as the post is; an ordinary thread is plain text.
                             MarkdownView(text, ink, linkInk = if (item.mine) ink else colors.info)

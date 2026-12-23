@@ -49,6 +49,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     noTitle: 'Ohne Titel',
     back: 'Beiträge',
     replies: (n: number) => (n === 0 ? 'Keine Antworten' : `${n} ${n > 1 ? 'Antworten' : 'Antwort'}`),
+    files: (n: number) => `${n} ${n > 1 ? 'Dateien' : 'Datei'}`,
     lastActivity: (when: string) => `letzte Aktivität ${when}`,
     more: 'Ältere Beiträge',
     titleRequired: 'Geben Sie dem Beitrag einen Titel.',

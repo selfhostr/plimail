@@ -21,7 +21,8 @@ import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
-import { IconEdit, IconMore, IconReplies } from './icons.tsx';
+import { MessageAttachments } from './Attachments.tsx';
+import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
 import { Markdown } from './markdown.tsx';
@@ -205,6 +206,7 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
     p.authorName,
     status ? tc.status[status] : null,
     p.replyCount > 0 ? tc.posts.replies(p.replyCount) : null,
+    p.fileCount ? tc.posts.files(p.fileCount) : null,
     hour(p.lastActivityAt),
   ]
     .filter(Boolean)
@@ -221,10 +223,20 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
         {preview && <span className={s.postPreview1}>{preview}</span>}
       </span>
       <span className={s.postSide}>
-        {p.replyCount > 0 ? (
-          <span className={s.postReplies}>
-            <IconReplies />
-            <span aria-hidden="true">{p.replyCount}</span>
+        {p.replyCount > 0 || p.fileCount ? (
+          <span className={s.postCounts}>
+            {p.fileCount ? (
+              <span className={s.postReplies}>
+                <IconPaperclip />
+                <span aria-hidden="true">{p.fileCount}</span>
+              </span>
+            ) : null}
+            {p.replyCount > 0 ? (
+              <span className={s.postReplies}>
+                <IconReplies />
+                <span aria-hidden="true">{p.replyCount}</span>
+              </span>
+            ) : null}
           </span>
         ) : (
           <span />
@@ -486,7 +498,9 @@ function PostMessage(props: {
 }) {
   const m = props.message;
   const text = props.bodyStart ? m.text.slice(props.bodyStart).replace(/^\s*\n/, '') : m.text;
-  const body = m.deletedAt ? (
+  // A post or a reply made only of files has no text to draw: the files are all there is.
+  const filesOnly = !m.deletedAt && !m.card && text.trim() === '' && m.attachments.length > 0;
+  const body = filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
   ) : m.card ? (
     <WebhookCard card={m.card} hideHead>
@@ -502,6 +516,9 @@ function PostMessage(props: {
       messageId={m.id}
       own={mayEditMessage(m, props.viewer)}
     />
+  );
+  const files = !m.deletedAt && (
+    <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} author={m.authorName} />
   );
   const edited = m.editedAt && !m.deletedAt && (
     <span className={s.edited}>{m.editedBy ? tc.editedBy(m.editedBy.name) : tc.edited}</span>
@@ -521,6 +538,7 @@ function PostMessage(props: {
         <div className={s.postText1}>
           {body}
           {previews}
+          {files}
         </div>
       </div>
     );
@@ -538,6 +556,7 @@ function PostMessage(props: {
         <div className={s.replyText}>
           {body}
           {previews}
+          {files}
         </div>
       </div>
       {(props.onDelete || props.onEdit) && (
@@ -671,6 +690,8 @@ function PostEditor(props: {
         }}
         onKeyDown={onKeyDown}
       />
+      {/* Editing the text leaves the files where they are: they stay under the field. */}
+      <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} author={m.authorName} />
       {error && (
         <p className={s.error} role="alert">
           {error}

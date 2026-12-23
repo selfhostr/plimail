@@ -1233,6 +1233,7 @@ export const chatHandlers = [
           createdAt: p.createdAt,
           lastActivityAt: last,
           replyCount: replies.filter((r) => !r.deletedAt).length,
+          fileCount: [p, ...replies].reduce((n, m) => n + m.attachments.length, 0),
           excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
           deleted: !!p.deletedAt,
           webhookId: p.webhookId ?? null,

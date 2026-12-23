@@ -2691,11 +2691,18 @@
 /* The replies and the hour in two columns of fixed width, so they line up from one row to the next. */
 .postSide {
   display: grid;
-  grid-template-columns: 3.25rem 3.25rem;
+  grid-template-columns: 5.5rem 3.25rem;
   align-items: center;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+.postCounts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
 }
 
 .postReplies {

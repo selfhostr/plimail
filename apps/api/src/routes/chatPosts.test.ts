@@ -471,6 +471,31 @@ describe('chat posts', () => {
       expect(p).toMatchObject({ heading: 'plan.gif', preview: '' });
     });
 
+    it('counts the files of a post and of its replies in the list', async () => {
+      const w = await world();
+      const a = await w.org('N2b');
+      const upload = async (name: string) =>
+        (
+          await jsonOf(
+            await w.call(a.m1, 'POST', `/api/chat/conversations/${a.team}/attachments`, GIF, {
+              'x-filename': name,
+              'content-type': 'image/gif',
+            }),
+          )
+        ).attachment;
+      const one = await upload('un.gif');
+      const two = await upload('deux.gif');
+      const post = (await jsonOf(await w.post(a.m1, a.team, { title: 'P', text: 'x', attachmentIds: [one.id] })))
+        .message;
+      await w.post(a.m2, a.team, { parentId: post.id, text: 'r', attachmentIds: [two.id] });
+      await w.post(a.m1, a.team, { title: 'Sans', text: 'y' });
+      const list = await posts(w, a.m2, a.team);
+      expect(list.map((p: Row) => [p.title, p.fileCount])).toEqual([
+        ['P', 2],
+        ['Sans', 0],
+      ]);
+    });
+
     it('replyTo makes a reply of an earlier post of the same webhook', async () => {
       const w = await world();
       const a = await w.org('N3');

@@ -50,6 +50,7 @@ const base = defineStrings('screens.chat.strings.tc', {
     noTitle: 'Sans titre',
     back: 'Posts',
     replies: (n: number) => (n === 0 ? 'Aucune réponse' : `${n} réponse${n > 1 ? 's' : ''}`),
+    files: (n: number) => `${n} fichier${n > 1 ? 's' : ''}`,
     lastActivity: (when: string) => `dernière activité ${when}`,
     more: 'Posts plus anciens',
     titleRequired: 'Donnez un titre au post.',

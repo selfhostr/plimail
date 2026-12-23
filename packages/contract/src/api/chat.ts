@@ -265,6 +265,8 @@ export const ChatPostSummary = z.object({
   /** The newest reply's date, else the post's own. */
   lastActivityAt: IsoInstant,
   replyCount: z.number().int().nonnegative(),
+  /** The files of the post and of its replies, together (a paperclip in the list). Optional for older servers; always set here. */
+  fileCount: z.number().int().nonnegative().optional(),
   /** The start of the body as plain text, a few words. */
   excerpt: z.string(),
   deleted: z.boolean(),

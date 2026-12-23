@@ -280,7 +280,7 @@ that is not a posts channel both are `400 { "code": "chat_not_posts" }` and noth
 (`400 chat_not_posts` otherwise), the newest activity first (the newest reply, else the post). `before` is the
 `lastActivityAt` of the last post of the previous page. 200 `{ "posts": ChatPostSummary[], "hasMore": boolean }`,
 a summary being `{ id, title | null, authorId, authorName, createdAt, lastActivityAt, replyCount (replies not
-deleted), excerpt, deleted, webhookId }`. A deleted post with no live reply is not listed (and does not count for `before` and
+deleted), fileCount (the files of the post and of its replies, together), excerpt, deleted, webhookId }`. A deleted post with no live reply is not listed (and does not count for `before` and
 `hasMore`); one with live replies is, with `deleted: true`. A client offers the delete tool on a row to the post's
 author (`authorId` is the caller), to a manager (the team's `createdBy` or an organisation admin, as for
 [chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`) and, for a

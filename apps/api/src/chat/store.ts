@@ -933,10 +933,13 @@ export async function listPosts(
     webhook_id: string | null;
     card: ChatCard | null;
     first_file: string | null;
+    files: number;
   }>`
     SELECT * FROM (
       SELECT p.id, p.webhook_id, p.card,
-        (SELECT a.filename FROM chat_attachments a WHERE a.message_id = p.id ORDER BY a.created_at, a.id LIMIT 1) AS first_file, pm.title, p.author_id, p.author_name, p.body, p.created_at,
+        (SELECT a.filename FROM chat_attachments a WHERE a.message_id = p.id ORDER BY a.created_at, a.id LIMIT 1) AS first_file,
+        (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = p.id
+           OR a.message_id IN (SELECT rm2.message_id FROM chat_post_meta rm2 WHERE rm2.parent_id = p.id)) AS files, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
@@ -971,6 +974,7 @@ export async function listPosts(
         createdAt: iso(r.created_at) as string,
         lastActivityAt: iso(r.last_activity) as string,
         replyCount: r.replies,
+        fileCount: r.files,
         excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
         deleted: r.deleted,
         webhookId: r.webhook_id,

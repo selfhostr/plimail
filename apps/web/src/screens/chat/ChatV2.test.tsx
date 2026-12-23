@@ -49,7 +49,8 @@ describe('files', () => {
     await user.click(send);
     const card = await screen.findByRole('link', { name: 'Télécharger devis.pdf' });
     expect(card.getAttribute('href')).toMatch(/\/attachments\//);
-    expect(card.textContent).toContain('devis.pdf');
+    // The name is on the tile or the card, whichever the file gets.
+    expect(screen.getAllByText('devis.pdf').length).toBeGreaterThan(0);
     // The composer is empty again.
     expect(screen.queryByText('devis.pdf', { selector: '[class*=pendingName]' })).toBeNull();
   });

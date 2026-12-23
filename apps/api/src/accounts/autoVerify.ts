@@ -113,9 +113,9 @@ export class AddressVerifier {
     return pending ? 'code' : null;
   }
 
-  /** Makes the open pages read the accounts again. Only for a connected account: it also clears a shown error. */
+  /** Makes the open pages read the accounts again. Never `account_connected`: that one takes a shown error away. */
   private changed(account: Pick<AccountRow, 'id' | 'user_id'>): void {
-    this.deps.hub.send(account.user_id, { type: 'account_connected', accountId: account.id });
+    this.deps.hub.send(account.user_id, { type: 'accounts_changed', kind: 'mail' });
   }
 
   private track<T>(run: Promise<T>): Promise<T> {

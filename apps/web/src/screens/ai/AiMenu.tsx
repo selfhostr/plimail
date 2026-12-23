@@ -1,12 +1,12 @@
-// The sparkle button and its menu, as `aiOpen` draws it in apps/web/e2e/mockups/Main.dc.html: a field to ask
+// The assistant's button and its menu, as `aiOpen` draws it in apps/web/e2e/mockups/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import { shortcutLabel } from '../../shortcuts/platform.ts';
 import s from './Ai.module.css';
+import { IconAssistant } from './AssistantIcon.tsx';
 import { noteOpener } from './dock.ts';
-import { IconSparkle } from './icons.tsx';
 import { isAvailable, isConfigured, providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
 
@@ -63,7 +63,7 @@ export function AiMenu({
           aria-label={label}
           aria-expanded={open}
           className={[s.trigger, className].filter(Boolean).join(' ')}
-          icon={<IconSparkle />}
+          icon={<IconAssistant px={18} />}
         />
       )}
       <Popover

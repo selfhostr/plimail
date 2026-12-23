@@ -3,7 +3,7 @@
 import { Button, IconButton, IconClose } from '@plimail/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import s from './Ai.module.css';
-import { IconSparkle } from './icons.tsx';
+import { IconAssistant } from './AssistantIcon.tsx';
 import { countdown, errorMessage, type RunState } from './queries.ts';
 import { AiRunError } from './run.ts';
 import { ta } from './strings.ts';
@@ -38,7 +38,7 @@ export function ResultPanel({
     <section className={s.panel} aria-label={title} aria-busy={running}>
       <div className={s.panelHead}>
         <span className={s.panelIcon}>
-          <IconSparkle size="sm" />
+          <IconAssistant px={16} />
         </span>
         <h3 className={s.panelTitle}>{title}</h3>
         {headExtra}

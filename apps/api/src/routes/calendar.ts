@@ -34,7 +34,8 @@ import { InvitationService } from '../calendar/invitations.ts';
 import { remindersOnSql, setAccountReminders, setCalendarReminders } from '../calendar/reminderMutes.ts';
 import { defaultReach, reminderSettings } from '../calendar/reminderSettings.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
-import { acceptedCalendarIds, isPrivateEvent, sharedWithUser } from '../calendar/shares.ts';
+import { sharedWithUser } from '../calendar/shares.ts';
+import { shownEventRows } from '../calendar/shown.ts';
 import {
   type CalendarForWrite,
   findOwnedMailAccount,
@@ -56,7 +57,6 @@ import {
   refreshSubscription,
   removeSubscription,
   subscriptionDeps,
-  subscriptionEventsBetween,
   updateSubscription,
 } from '../calendar/subscriptions.ts';
 import {
@@ -608,36 +608,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         return bad(c, 'Invalid date range');
       if (toMs - fromMs > MAX_WINDOW_MS) return bad(c, 'Date range too large');
       const floatingTz = typeof query.tz === 'string' && query.tz.length < 100 ? query.tz : null;
-      const rows = await db
-        .selectFrom('calendar_events as e')
-        .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
-        .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
-        .where('e.user_id', '=', userId)
-        .where('c.visible', '=', true)
-        .where('c.ignored', '=', false)
-        .where('e.range_start', '<', new Date(toMs))
-        .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
-        .execute();
-      rows.push(...(await subscriptionEventsBetween(db, userId, fromMs, toMs)));
-      // Accepted shares: the owner's rows, shown read-only (the owner's own visibility choice does not apply).
-      const sharedIds = await acceptedCalendarIds(db, userId);
-      if (sharedIds.length) {
-        rows.push(
-          ...(
-            await db
-              .selectFrom('calendar_events as e')
-              .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
-              .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
-              .where('e.calendar_id', 'in', sharedIds)
-              .where('c.ignored', '=', false)
-              .where('e.range_start', '<', new Date(toMs))
-              .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
-              .execute()
-          )
-            .filter((r) => !isPrivateEvent(r.ical))
-            .map((r) => ({ ...r, read_only: true })),
-        );
-      }
+      const rows = await shownEventRows(db, userId, { fromMs, toMs });
       const mine = new Set(await rt.invites.knownAddresses(userId));
       const events = [];
       // This process also runs the mail engine: a large calendar or a long series must not hold it up.

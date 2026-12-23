@@ -460,7 +460,7 @@ describe('ai.chat search mode: reading the candidates', () => {
       return openaiText(res, 'Voici le devis.');
     };
     const evs = await events(await chat(w, searchBody('le devis de Marc')));
-    expect(evs.map((e) => e.event)).toEqual(['search', 'delta', 'found', 'done']);
+    expect(evs.map((e) => e.event)).toEqual(['search', 'read', 'delta', 'found', 'done']);
     const names = (bodyOf(fake.requests[0]).tools ?? []).map(
       (x: { function: { name: string } }) => x.function.name,
     );

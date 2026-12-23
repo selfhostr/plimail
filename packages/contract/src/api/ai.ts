@@ -223,6 +223,11 @@ export const AiChatMessage = z.object({
 export type AiChatMessage = z.infer<typeof AiChatMessage>;
 
 const AiChatMessageRef = z.object({ messageId: z.string().max(100) });
+/** One occurrence of an event, as `calendar.listEvents` names it: `recurrenceId` null outside a series. */
+const AiChatEventRef = z.object({
+  eventId: z.string().max(100),
+  recurrenceId: z.string().max(40).nullable(),
+});
 
 export const AiChatContext = z.object({
   /**
@@ -240,6 +245,19 @@ export const AiChatContext = z.object({
   replyTo: AiChatMessageRef.nullable(),
   /** The message open in the reading pane (without a `draft` only): read by the server like `replyTo`. */
   message: AiChatMessageRef.nullable().optional(),
+  /**
+   * The calendar event open on the screen (without a `draft`, a `message` and `search` only): read by the
+   * server among the events the user's calendar shows, given to the model as data like a mail.
+   */
+  event: AiChatEventRef.nullable().optional(),
+  /**
+   * The model may also look into the user's calendar (read-only tools: `list_events`, `search_events`,
+   * `read_event`), without a `draft` and without `search` only. Off when absent, so a client that cannot show what was read does not
+   * get it.
+   */
+  calendar: z.boolean().optional(),
+  /** IANA name: the zone the times of the calendar are given in. UTC when absent. */
+  timeZone: z.string().max(64).optional(),
   /**
    * "Chercher dans mes mails": the model may search the user's own mail (a tool the server runs with the
    * user's search) and gets headers and short snippets of what it finds, never a body. Without a `draft` and
@@ -275,6 +293,14 @@ export const AI_SEARCH_MAX_SHOWN = 20;
 export const AI_ASSISTANT_MAX_READS = 3;
 /** Characters of the text of one message `read_mail` gives the model, at most. */
 export const AI_ASSISTANT_READ_MAX_CHARS = 8_000;
+/** Calls of the calendar tools (periods, searches and events read) for one message of the user, at most. */
+export const AI_CALENDAR_MAX_CALLS = 6;
+/** Days of one period at most. */
+export const AI_CALENDAR_MAX_DAYS = 62;
+/** Events of one period the model gets, at most (the earliest first). */
+export const AI_CALENDAR_MAX_EVENTS = 100;
+/** Characters of the text of the open event given to the model, at most. */
+export const AI_EVENT_MAX_CHARS = 10_000;
 /** Calls of the model for one message of the user, at most (with tools; the last one answers in text). */
 export const AI_ASSISTANT_MAX_ROUNDS = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
 
@@ -300,13 +326,46 @@ export const AiFoundMessage = z.object({
 });
 export type AiFoundMessage = z.infer<typeof AiFoundMessage>;
 
+/** A calendar event the assistant was asked about or cites, from the user's own calendars. */
+export const AiEventItem = z.object({
+  /** The ref (`e1`, ...) the answer wrote as `[e1]`, in this request; absent on the event asked about. */
+  ref: z.string().max(10).optional(),
+  eventId: z.string().max(100),
+  recurrenceId: z.string().max(40).nullable(),
+  summary: z.string().max(AI_EVENT_MAX_CHARS),
+  /** As in `calendar.listEvents`: UTC instants, or plain dates with an exclusive end when `allDay`. */
+  start: z.string().max(40),
+  end: z.string().max(40),
+  allDay: z.boolean(),
+});
+export type AiEventItem = z.infer<typeof AiEventItem>;
+
+/** What the assistant read by itself during an answer: one of these fields. */
+export const AiRead = z.object({
+  /** A mail it found (`read_mail`). */
+  message: AiFoundMessage.optional(),
+  /** A period of the calendar (`list_events`): its first and last day, `YYYY-MM-DD`. */
+  calendar: z.object({ from: z.string().max(10), to: z.string().max(10) }).optional(),
+  /** Words looked for in the calendar (`search_events`). */
+  calendarSearch: z.string().max(AI_SEARCH_MAX_FIELD).optional(),
+  /** An event read whole (`read_event`). */
+  event: AiEventItem.optional(),
+});
+export type AiRead = z.infer<typeof AiRead>;
+
 /** `data` of an `event: search` (search mode): the model runs this search, in the search language. */
 export const SseSearch = z.object({ query: z.string() });
 /**
  * `data` of the one `event: found`, just before `done`: possibly empty. Search mode: the messages to list.
  * The Assistant of Courrier: the messages its text cites by their `ref` (`[m1]`), in order of appearance.
  */
-export const SseFound = z.object({ messages: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN) });
+export const SseFound = z.object({
+  messages: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN),
+  /** With `context.calendar` only: the events the text cites by their `ref` (`[e1]`), when it cites any. */
+  events: z.array(AiEventItem).max(AI_SEARCH_MAX_SHOWN).optional(),
+});
+/** `data` of an `event: read`: what the model reads (`read_mail`, the calendar tools), as it does. */
+export const SseRead = AiRead;
 
 /** `data` of the chat stream's last `event: done`. */
 export const SseDone = z.object({});
@@ -317,8 +376,8 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
  * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. In search mode, `event: search`
  * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. Without a
  * draft (the Assistant of Courrier), `event: search` for each search the model runs, and one `event: found` with
- * the messages its answer cites, when it cites any. This schema is
- * the raw text.
+ * the messages (and events) its answer cites, when it cites any. Both send `event: read` (`SseRead`) for each
+ * mail the model reads and each look into the calendar. This schema is the raw text.
  */
 export const AiChatStream = z.string();
 
@@ -340,6 +399,15 @@ export const AiStoredMessage = z.object({
     .max(AI_SEARCH_MAX_SEARCHES)
     .optional(),
   found: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN).optional(),
+  /** Of a question: the calendar event it was about. */
+  event: AiEventItem.optional(),
+  /** Of an answer: the events it cites. */
+  events: z.array(AiEventItem).max(AI_SEARCH_MAX_SHOWN).optional(),
+  /** Of an answer: what the assistant read for it. */
+  reads: z
+    .array(AiRead)
+    .max(AI_ASSISTANT_MAX_READS + AI_CALENDAR_MAX_CALLS)
+    .optional(),
 });
 export type AiStoredMessage = z.infer<typeof AiStoredMessage>;
 
@@ -433,7 +501,14 @@ export const aiRoutes = defineRoutes([
       502: AiUpstreamError,
     },
     stream: {
-      events: { delta: SseDelta, search: SseSearch, found: SseFound, done: SseDone, error: SseChatError },
+      events: {
+        delta: SseDelta,
+        search: SseSearch,
+        read: SseRead,
+        found: SseFound,
+        done: SseDone,
+        error: SseChatError,
+      },
     },
     spec: 'specs/api/ai.md#aichat',
   },

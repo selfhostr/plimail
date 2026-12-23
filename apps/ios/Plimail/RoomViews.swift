@@ -89,7 +89,7 @@ struct RoomRow: View {
                 if room.canJoin {
                     ForEach(room.participants.prefix(Self.shown)) { person in
                         HStack(spacing: 6) {
-                            InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 20)
+                            RoomPersonAvatar(identity: person.identity, userId: person.userId, name: person.name, size: 20)
                             Text(person.name).plimailFont(14).foregroundStyle(Color.inkBody).lineLimit(1)
                             if person.muted {
                                 Image(systemName: "mic.slash.fill").plimailFont(11).foregroundStyle(Color.ink3)

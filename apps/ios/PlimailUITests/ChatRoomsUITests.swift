@@ -61,6 +61,25 @@ final class ChatRoomsUITests: XCTestCase {
 
     // MARK: The list
 
+    /// The people of a room wear their chat photo, in the list (without entering) and in the call; the initial otherwise.
+    @MainActor
+    func testThePeopleOfARoomWearTheirPhoto() throws {
+        let app = launchSignedIn(extra: ["-appearance", "light"])
+        openChat(app)
+        let cafe = element(app, "room-Café")
+        XCTAssertTrue(cafe.waitForExistence(timeout: 20))
+        XCTAssertTrue(cafe.descendants(matching: .any)["avatarPhoto"].waitForExistence(timeout: 15), "Camille's photo in the list")
+        XCTAssertTrue(cafe.descendants(matching: .any)["avatarInitial"].exists, "marc has none: his initial")
+        screenshot("rooms-list-photos")
+        join(app, "Café")
+        XCTAssertTrue(app.staticTexts["Alex Martin (vous)"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            element(app, "callPerson-Camille Roy").descendants(matching: .any)["avatarPhoto"].waitForExistence(timeout: 15),
+            "Camille's photo in the call")
+        XCTAssertTrue(element(app, "callPerson-marc").descendants(matching: .any)["avatarInitial"].exists)
+        screenshot("call-photos")
+    }
+
     @MainActor
     func testWithoutRoomsOnTheServerNothingChanges() throws {
         let app = launchSignedIn(rooms: false)

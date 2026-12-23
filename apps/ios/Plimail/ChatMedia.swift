@@ -144,6 +144,27 @@ struct ChatPerson: View {
     }
 }
 
+/// A person of a voice room: their chat photo (the Messagerie's own component and cache), the initial when they have none
+/// or are a bot. A member's media identity is their user id, as on the web; `userId` wins when the server gives it.
+struct RoomPersonAvatar: View {
+    let identity: String
+    var userId: String?
+    let name: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        ChatPerson(
+            initial: String(name.first ?? "?").uppercased(), userId: Self.memberId(identity: identity, userId: userId),
+            size: size, showsStatus: false)
+    }
+
+    /// The user behind a media identity: nil for a bot.
+    static func memberId(identity: String, userId: String?) -> String? {
+        if let userId { return userId }
+        return identity.hasPrefix("bot:") ? nil : identity
+    }
+}
+
 /// The status of a member: green online, orange away, red do-not-disturb; nothing when offline.
 struct PresenceDot: View {
     let status: ChatPresenceStatus

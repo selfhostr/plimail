@@ -12,7 +12,28 @@ import kotlinx.serialization.Serializable
  * body with (the reply the assistant wrote).
  */
 @Serializable
-data class ComposeDestination(val mode: String = ComposeMode.New.arg, val sourceId: String? = null, val initialText: String? = null)
+data class ComposeDestination(
+    val mode: String = ComposeMode.New.arg,
+    val sourceId: String? = null,
+    val initialText: String? = null,
+    /** A `mailto:` link's addresses, one per line (an address has no line break), and its subject. */
+    val to: String? = null,
+    val cc: String? = null,
+    val bcc: String? = null,
+    val subject: String? = null,
+)
+
+/** A new message from a `mailto:` link: its addresses and subject fill the fields, its body the text. Nothing is sent. */
+fun NavController.navigateToCompose(link: MailtoLink) = navigate(
+    ComposeDestination(
+        ComposeMode.New.arg,
+        initialText = link.body.takeIf { it.isNotBlank() },
+        to = link.to.joinToString("\n").takeIf { it.isNotEmpty() },
+        cc = link.cc.joinToString("\n").takeIf { it.isNotEmpty() },
+        bcc = link.bcc.joinToString("\n").takeIf { it.isNotEmpty() },
+        subject = link.subject.takeIf { it.isNotEmpty() },
+    ),
+)
 
 /** Opens the composer, e.g. `navController.navigateToCompose(ComposeMode.Reply, message.id)`. */
 fun NavController.navigateToCompose(mode: ComposeMode = ComposeMode.New, sourceId: String? = null, initialText: String? = null) =
@@ -25,6 +46,12 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
             mode = ComposeMode.of(destination.mode),
             sourceId = destination.sourceId,
             initialText = destination.initialText,
+            link = MailtoLink(
+                to = destination.to?.lines().orEmpty().filter { it.isNotBlank() },
+                cc = destination.cc?.lines().orEmpty().filter { it.isNotBlank() },
+                bcc = destination.bcc?.lines().orEmpty().filter { it.isNotBlank() },
+                subject = destination.subject.orEmpty(),
+            ),
             onClose = { navController.popBackStack() },
         )
     }

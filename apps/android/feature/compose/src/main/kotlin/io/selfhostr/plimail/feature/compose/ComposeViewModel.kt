@@ -66,6 +66,9 @@ class ComposeViewModel @Inject constructor(
 
     /** Text the composer opens with (the assistant's reply), put in the body. */
     private var initialText: String? = null
+
+    /** The addresses and subject of a `mailto:` link the composer opened for (a new message only). */
+    private var link: MailtoLink? = null
     private var started = false
     private var undoSeconds = ComposeRepository.DEFAULT_UNDO_SECONDS
     private var noSubjectConfirmed = false
@@ -89,9 +92,10 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null) {
         if (started) return
         started = true
+        this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
         this.mode = mode
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
@@ -128,7 +132,7 @@ class ComposeViewModel @Inject constructor(
                     }
                     withServerQuote(startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities), id)
                 } else {
-                    StartingDraft()
+                    link?.let { StartingDraft(to = it.to.asRecipients(), cc = it.cc.asRecipients(), subject = it.subject) } ?: StartingDraft()
                 }
                 val resumed = if (id != null && (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll)) resumeOf(id, identities) else null
                 if (resumed != null) return@launch resume(resumed, identities)
@@ -140,7 +144,8 @@ class ComposeViewModel @Inject constructor(
                         from = from,
                         to = start.to,
                         cc = start.cc,
-                        showCcBcc = start.cc.isNotEmpty(),
+                        bcc = link?.bcc?.asRecipients().orEmpty(),
+                        showCcBcc = start.cc.isNotEmpty() || link?.bcc.orEmpty().isNotEmpty(),
                         subject = start.subject,
                         body = initialText?.let { text -> TextFieldValue(text, TextRange(text.length)) } ?: it.body,
                         quote = start.quote,

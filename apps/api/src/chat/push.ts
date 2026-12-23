@@ -13,6 +13,7 @@ import type { Logger } from '@plimail/core';
 import {
   fanOutToDevices,
   inQuietHours,
+  type LivePush,
   type MobileFanoutDeps,
   type NotifyRules,
   type PushDeviceTarget,
@@ -59,6 +60,8 @@ export type ChatPushDeps = {
   fanout?: MobileFanoutDeps;
   /** The browser subscriptions (`auth.pushSubscribe`), by Web Push; absent without VAPID keys. */
   web?: { store: Pick<PushStore, 'list' | 'removeIds'>; send: PushSender };
+  /** The open pages that show the notifications themselves (specs/api/push.md#without-web-push): a browser like another. */
+  live?: LivePush;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /**
    * Whether the user can see a new message of the conversation now (the hub's `chatAttention`, from the
@@ -72,6 +75,11 @@ export type ChatPushDeps = {
   settings?: (conversationId: string) => Promise<ReadonlyMap<string, ChatConversationSettings>>;
   /** Do-not-disturb of chat presence (mathieu/chat-presence implements it); absent: nobody is. */
   isDoNotDisturb?: (userId: string) => boolean | Promise<boolean>;
+  /**
+   * What the app icon shows for the user: unread mail plus unread chat (`unreadTotal`, the message announced
+   * included). Read once per user and push; a failure or a missing function leaves `badgeCount` out.
+   */
+  badge?: (userId: string) => Promise<number>;
   now?: () => number;
   env?: NodeJS.ProcessEnv;
 };
@@ -100,7 +108,12 @@ export type ChatPusher = {
 };
 
 /** The decrypted JSON of one install (push.md#chat-message); `excerpt` only with previews. */
-export function chatPushBody(message: ChatPushMessage, userId: string, device: PushDeviceTarget): string {
+export function chatPushBody(
+  message: ChatPushMessage,
+  userId: string,
+  device: PushDeviceTarget,
+  badgeCount?: number | null,
+): string {
   const payload: Record<string, unknown> = {
     v: 1,
     type: 'chat_message',
@@ -111,6 +124,7 @@ export function chatPushBody(message: ChatPushMessage, userId: string, device: P
     conversationName: truncateGraphemes(message.teamName ?? message.authorName, NAME_BYTES),
     mention: message.mentions.includes(userId),
   };
+  if (badgeCount != null) payload.badgeCount = badgeCount;
   if (device.previews && message.excerpt) payload.excerpt = truncateGraphemes(message.excerpt, EXCERPT_BYTES);
   return JSON.stringify(payload);
 }
@@ -127,11 +141,15 @@ export function chatReadBody(conversationId: string, messageId: string): string 
 }
 
 /** The Web Push to a browser (push.md#in-a-browser): the shape of the new mail push, `kind` set, no `messageId`. */
-export function chatWebPushBody(message: ChatPushMessage, userId: string): string {
+function chatWebPushPayload(
+  message: ChatPushMessage,
+  userId: string,
+  badgeCount?: number | null,
+): Record<string, unknown> {
   const author = truncateGraphemes(message.authorName, NAME_BYTES);
   const excerpt = message.excerpt ? truncateGraphemes(message.excerpt, EXCERPT_BYTES) : '';
   const team = message.teamName !== null;
-  return JSON.stringify({
+  return {
     kind: 'chat_message',
     title: truncateGraphemes(message.teamName ?? message.authorName, NAME_BYTES),
     body: excerpt ? (team ? `${author}: ${excerpt}` : excerpt) : author,
@@ -142,8 +160,15 @@ export function chatWebPushBody(message: ChatPushMessage, userId: string): strin
     conversationId: message.conversationId,
     chatMessageId: message.messageId,
     mention: message.mentions.includes(userId),
-  });
+    ...(badgeCount != null ? { badgeCount } : {}),
+  };
 }
+
+export const chatWebPushBody = (
+  message: ChatPushMessage,
+  userId: string,
+  badgeCount?: number | null,
+): string => JSON.stringify(chatWebPushPayload(message, userId, badgeCount));
 
 /** Cuts an endpoint to its origin: its path is a capability, so logs never carry it. */
 function originOf(endpoint: string): string {
@@ -226,9 +251,10 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       deps.log.warn({ err, userId, conversationId: message.conversationId, way }, 'chat push failed');
       return 0;
     };
+    const badge = await badgeOf(userId);
     const [apps, web] = await Promise.all([
-      chosen?.notifications === 'computer' ? 0 : toApps(message, userId).catch(failed('apps')),
-      seen || chosen?.notifications === 'phone' ? 0 : toBrowsers(message, userId).catch(failed('web')),
+      chosen?.notifications === 'computer' ? 0 : toApps(message, userId, badge).catch(failed('apps')),
+      seen || chosen?.notifications === 'phone' ? 0 : toBrowsers(message, userId, badge).catch(failed('web')),
     ]);
     if (apps > 0) {
       shown.delete(key); // reinsert last, so the cap evicts the oldest
@@ -238,24 +264,36 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     return { outcome: apps + web > 0 ? 'sent' : (seen ?? 'none'), apps, web };
   }
 
+  /** The icon's number, read once per user and push; null (left out of the payload) when it cannot be read. */
+  async function badgeOf(userId: string): Promise<number | null> {
+    if (!deps.badge) return null;
+    try {
+      const n = await deps.badge(userId);
+      return Number.isInteger(n) && n >= 0 ? n : null;
+    } catch (err) {
+      deps.log.warn({ err, userId }, 'chat push: icon count unavailable, sending without it');
+      return null;
+    }
+  }
+
   /** Only the installs that declared `chat`: an install without the feature never gets a chat push. */
-  async function toApps(message: ChatPushMessage, userId: string): Promise<number> {
+  async function toApps(message: ChatPushMessage, userId: string, badge: number | null): Promise<number> {
     if (!deps.fanout) return 0;
-    return fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d), {
+    return fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d, badge), {
       feature: CHAT_PUSH_FEATURE,
       send: { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'high' },
     });
   }
 
-  /** Every browser subscription; an expired one (404, 410) is removed. */
-  async function toBrowsers(message: ChatPushMessage, userId: string): Promise<number> {
+  /** The pages that show it themselves, then every browser subscription; an expired one (404, 410) is removed. */
+  async function toBrowsers(message: ChatPushMessage, userId: string, badge: number | null): Promise<number> {
+    let reached = deps.live?.send(userId, chatWebPushPayload(message, userId, badge)) ?? 0;
     const web = deps.web;
-    if (!web) return 0;
+    if (!web) return reached;
     const subs = await web.store.list(userId);
-    if (subs.length === 0) return 0;
-    const body = chatWebPushBody(message, userId);
+    if (subs.length === 0) return reached;
+    const body = chatWebPushBody(message, userId, badge);
     const stale: number[] = [];
-    let reached = 0;
     await Promise.all(
       subs.map(async (sub) => {
         try {

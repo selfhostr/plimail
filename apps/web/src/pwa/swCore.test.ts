@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appIsInForeground,
+  badgeFor,
   type Card,
   cardFor,
   defaultPrefs,
+  firstTime,
   INLINE_CACHE,
   inlineImageKey,
   parsePrefs,
@@ -134,6 +136,26 @@ describe('when to stay quiet', () => {
     expect(unreadCountOf({})).toBeNull();
     expect(unreadCountOf({ unreadCount: -1 })).toBeNull();
     expect(unreadCountOf({ unreadCount: '3' })).toBeNull();
+  });
+
+  it('prefers the badge count (mail and chat) and falls back to the mail count', () => {
+    expect(unreadCountOf({ badgeCount: 9, unreadCount: 4 })).toBe(9);
+    expect(unreadCountOf({ badgeCount: 0, unreadCount: 4 })).toBe(0);
+    expect(unreadCountOf({ badgeCount: 5 })).toBe(5);
+    expect(unreadCountOf({ badgeCount: -1, unreadCount: 4 })).toBe(4);
+    expect(unreadCountOf({ badgeCount: '2' })).toBeNull();
+    expect(unreadCountOf({ kind: 'chat_message' })).toBeNull();
+  });
+
+  it('shows nothing from a push when the badge is off, and an absolute number otherwise', () => {
+    expect(badgeFor({ badgeCount: 9, unreadCount: 4 }, { hideContent: false, noBadge: true })).toBe('clear');
+    expect(badgeFor({}, { hideContent: false, noBadge: true })).toBe('clear');
+    // Absolute: the same number as the open app computes, set again, never added to it.
+    expect(badgeFor({ badgeCount: 9, unreadCount: 4 }, { hideContent: false })).toBe(9);
+    expect(badgeFor({ badgeCount: 9 }, { hideContent: false })).toBe(
+      badgeFor({ badgeCount: 9 }, { hideContent: true }),
+    );
+    expect(badgeFor({ title: 'x' }, { hideContent: false })).toBeNull();
   });
 
   it('reads the preferences, with a broken value meaning the default', () => {
@@ -356,5 +378,15 @@ describe('the pictures of saved pages', () => {
   it('live in the cache the page writes (a worker cannot import page modules)', async () => {
     const { INLINE_CACHE: page } = await import('../offline/inlineImages.ts');
     expect(INLINE_CACHE).toBe(page);
+  });
+});
+
+describe('a push handed over by several tabs', () => {
+  it('counts the first time only, and forgets the oldest', () => {
+    const seen = new Set<string>();
+    expect([firstTime(seen, 'a', 2), firstTime(seen, 'a', 2)]).toEqual([true, false]);
+    firstTime(seen, 'b', 2);
+    firstTime(seen, 'c', 2);
+    expect(firstTime(seen, 'a', 2)).toBe(true);
   });
 });

@@ -27,6 +27,11 @@ const base = defineStrings('screens.chat.strings.tc', {
   yesterday: 'Hier',
   you: 'vous',
   composer: (name: string) => `Écrire à ${name}`,
+  typing: {
+    one: (name: string) => `${name} est en train d’écrire`,
+    two: (a: string, b: string) => `${a} et ${b} sont en train d’écrire`,
+    many: 'Plusieurs personnes sont en train d’écrire',
+  },
   composerHint: 'Entrée pour envoyer, Maj+Entrée pour aller à la ligne',
   send: 'Envoyer',
   sendFailed: 'Le message n’a pas pu être envoyé.',
@@ -246,12 +251,7 @@ const base = defineStrings('screens.chat.strings.tc', {
     banner: 'Recevoir les notifications de la messagerie sur cet ordinateur',
     enable: 'Activer',
     later: 'Pas maintenant',
-    failed: 'Impossible d’activer les notifications. Réessayez dans un instant.',
-    notConfigured:
-      'Le push n’est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.',
     menu: 'Notifications sur cet ordinateur',
-    blocked: 'Notifications bloquées : autorisez-les dans les réglages du site, à gauche de l’adresse.',
-    disableFailed: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   },
 });
 

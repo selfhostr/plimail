@@ -2,10 +2,11 @@
 // latest, and the place kept when going elsewhere and back. jsdom does not lay out: the sizes are given to the scroller.
 import { fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { forgetScrollMemory } from './scrollView.ts';
+import { tc } from './strings.ts';
 
 async function makeChannel(name: string, posts: boolean): Promise<string> {
   const res = await fetch('/api/chat/teams', {
@@ -85,8 +86,11 @@ describe('messages', () => {
     await renderApp(`/chat?c=${id}`);
     await screen.findByText('un');
     const scroller = screen.getByRole('list', { name: /general2/ }).parentElement as HTMLElement;
-    const o = { height: 3000, client: 600, top: 400 };
+    const o = { height: 3000, client: 600, top: 2400 };
     measure(scroller, o);
+    fireEvent.scroll(scroller);
+    // Going up from the end.
+    o.top = 400;
     fireEvent.scroll(scroller);
     const arrow = await screen.findByRole('button', { name: 'Revenir au dernier message' });
     expect(arrow).toBeTruthy();
@@ -104,5 +108,97 @@ describe('messages', () => {
     await renderApp(`/chat?c=${id}`);
     await screen.findByText('un');
     expect(screen.queryAllByRole('button', { name: /Revenir au dernier message/ }).length).toBe(0);
+  });
+});
+
+describe('coming back to a list left far from its end', () => {
+  const tops = new WeakMap<object, number>();
+  const saved = ['scrollHeight', 'clientHeight', 'scrollTop'].map(
+    (k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const,
+  );
+  const rect = Element.prototype.getBoundingClientRect;
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = rect;
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(Element.prototype, k, d);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[k];
+    }
+  });
+
+  it('shows the arrow at once, without a scroll, for posts and for messages', async () => {
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => 3000 });
+    Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get() {
+        return tops.get(this) ?? 0;
+      },
+      set(v: number) {
+        tops.set(this, v);
+      },
+    });
+    // jsdom draws nothing: every item sits on the top of the view, which is enough to name the one read.
+    Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    const user = userEvent.setup();
+    const wiki = await makeChannel('wiki', true);
+    const chat = await makeChannel('salon', false);
+    await send(wiki, { title: 'Premier', text: 'a' });
+    await send(chat, { text: 'un' });
+    await renderApp(`/chat?c=${wiki}`);
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await within(list).findByRole('button', { name: /^Premier/ });
+    const posts = list.closest('[class*="postsScroll"]') as HTMLElement;
+    posts.scrollTop = 2400;
+    fireEvent.scroll(posts);
+    posts.scrollTop = 900;
+    fireEvent.scroll(posts);
+    await screen.findByRole('button', { name: 'Revenir au dernier post' });
+    await user.click(within(await screen.findByRole('navigation', { name: tc.nav })).getByText('salon'));
+    await screen.findByText('un');
+    expect(screen.queryByRole('button', { name: 'Revenir au dernier post' })).toBeNull();
+    const msgs = screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement;
+    msgs.scrollTop = 2400;
+    fireEvent.scroll(msgs);
+    msgs.scrollTop = 900;
+    fireEvent.scroll(msgs);
+    await screen.findByRole('button', { name: 'Revenir au dernier message' });
+    // Back to the posts: the arrow is there before anybody touches the wheel.
+    await user.click(within(screen.getByRole('navigation', { name: tc.nav })).getByText('wiki'));
+    await within(await screen.findByRole('list', { name: 'Posts' })).findByRole('button', {
+      name: /^Premier/,
+    });
+    expect(screen.getByRole('button', { name: 'Revenir au dernier post' })).toBeTruthy();
+  });
+});
+
+describe('a view at the end', () => {
+  it('stays there when the field below grows (the bar of a reply) or a picture loads', async () => {
+    const Real = globalThis.ResizeObserver;
+    const seen: { run: () => void; on: Element[] }[] = [];
+    globalThis.ResizeObserver = class {
+      private readonly me: { run: () => void; on: Element[] };
+      constructor(run: () => void) {
+        this.me = { run, on: [] };
+        seen.push(this.me);
+      }
+      observe(el: Element) {
+        this.me.on.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      await renderApp('/chat?c=00000000-0000-4000-8000-000000007102');
+      const list = await screen.findByRole('list', { name: '#général' });
+      const view = list.parentElement as HTMLElement;
+      const sizes = { height: 2000, client: 400, top: 1560 };
+      measure(view, sizes);
+      const watching = seen.filter((o) => o.on.includes(view) && o.on.includes(list));
+      expect(watching.length).toBeGreaterThan(0);
+      for (const o of watching) o.run();
+      expect(sizes.top).toBe(2000);
+    } finally {
+      globalThis.ResizeObserver = Real;
+    }
   });
 });

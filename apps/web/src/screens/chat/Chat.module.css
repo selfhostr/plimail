@@ -919,6 +919,24 @@
 
 /* The foot of the left column: who I am and the status I show */
 
+/* What the notifications met, when the chat's bar is not there to say it. */
+.selfPush {
+  position: fixed;
+  z-index: 5;
+  bottom: var(--space-4);
+  left: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: min(420px, calc(100vw - 2 * var(--space-6)));
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
 .selfError {
   position: fixed;
   bottom: var(--space-4);
@@ -1947,15 +1965,17 @@
 
 .pushActions {
   display: flex;
+  align-items: center;
   gap: var(--space-4);
   margin-left: auto;
 }
 
-.pushError {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--c-warning-ink);
-  font-size: var(--fs-sm);
+.pushActions > button {
+  height: var(--size-app-button);
+}
+
+.pushBar > :first-child {
+  flex: 1 1 320px;
 }
 
 /* The profile dialog: job title, custom status and when it ends */
@@ -2882,6 +2902,38 @@
   height: 12px;
 }
 
+/* A reply: what it answers on a line above, over the text; a curve ties it to the middle of the photo below, whatever
+   the size of that photo. */
+.group.groupReply {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: var(--space-1);
+}
+
+.group.groupReply::before {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  box-sizing: border-box;
+  width: calc(50% + 1px + var(--space-8) - var(--space-2));
+  height: 15px;
+  margin-bottom: calc(-1 * var(--space-2));
+  margin-right: calc(var(--space-2) - var(--space-8));
+  border-top: 2px solid var(--c-line-strong);
+  border-left: 2px solid var(--c-line-strong);
+  border-top-left-radius: var(--radius-item);
+  content: "";
+}
+
+.groupReply > :first-child {
+  grid-area: 1 / 2;
+}
+
+/* A little lower, so that a tall frame around the photo leaves the curve in sight. */
+.groupReply > :nth-child(2) {
+  margin-top: var(--space-2);
+}
+
 .groupHead {
   font-size: var(--fs-message);
 }
@@ -2905,6 +2957,11 @@
 
 .composerWrap {
   padding-block: var(--space-6) var(--space-8);
+}
+
+/* The place of « … est en train d’écrire » (Typing.module.css), kept whether someone types or not. */
+.typingRoom {
+  padding-top: var(--space-12);
 }
 
 .composerField {

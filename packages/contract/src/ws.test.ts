@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { WsClientMessage, WsEventsNotSentInV1, WsServerEvent, type WsServerEventType } from './ws.ts';
+import { WsEventsNotSentInV1, WsServerEvent, type WsServerEventType } from './ws.ts';
+import { WsClientMessage } from './wsClient.ts';
 
 const spec = readFileSync(new URL('../../../specs/ws.md', import.meta.url), 'utf8');
 
@@ -218,6 +219,27 @@ const examples: Record<WsServerEventType, unknown[]> = {
       presence: { userId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', status: 'dnd', source: 'calendar' },
     },
   ],
+  push: [
+    {
+      type: 'push',
+      id: 'p1',
+      payload: { title: 'Ann', body: 'Lunch?', url: '/?m=m1', messageId: 'm1', count: 1 },
+    },
+    {
+      type: 'push',
+      id: 'p2',
+      payload: { kind: 'chat_message', title: 'support', key: 'chat:c1', mention: true },
+    },
+  ],
+  chat_typing: [
+    {
+      type: 'chat_typing',
+      conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+      parentId: null,
+      userId: '7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+      name: 'Claire',
+    },
+  ],
   calendar_reminder: [
     {
       type: 'calendar_reminder',
@@ -308,6 +330,14 @@ describe('WsClientMessage', () => {
     );
   });
 
+  it('lets a page say that it shows the notifications itself', () => {
+    expect(WsClientMessage.parse({ type: 'activity', visible: false, notify: true })).toEqual({
+      type: 'activity',
+      visible: false,
+      notify: true,
+    });
+  });
+
   it('rejects an activity without visible or with a too long conversation id', () => {
     expect(WsClientMessage.safeParse({ type: 'activity' }).success).toBe(false);
     expect(
@@ -316,6 +346,12 @@ describe('WsClientMessage', () => {
   });
 
   it('rejects anything else, which the server ignores', () => {
+    const id = '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f';
+    expect(WsClientMessage.safeParse({ type: 'typing', conversationId: id }).success).toBe(true);
+    expect(WsClientMessage.safeParse({ type: 'typing', conversationId: id, parentId: id }).success).toBe(
+      true,
+    );
+    expect(WsClientMessage.safeParse({ type: 'typing', conversationId: 'c1' }).success).toBe(false);
     expect(WsClientMessage.safeParse({ type: 'subscribe' }).success).toBe(false);
   });
 });

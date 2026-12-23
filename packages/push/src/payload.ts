@@ -15,7 +15,10 @@ export type PushPayload = {
   messageId?: string;
   /** Number of messages the push is about; the body says "N new messages" in English, the service worker localizes it from this. */
   count?: number;
+  /** Unread INBOX mail only: Android adds the counts of its notifications up, so it keeps this meaning. */
   unreadCount?: number;
+  /** What the app icon shows: unread mail plus unread chat messages. Left out when either could not be read. */
+  badgeCount?: number;
 };
 
 /** aes128gcm record: 86-byte header (salt, record size, key id length, 65-byte key id), 16-byte tag, 1 padding delimiter. */
@@ -63,13 +66,14 @@ export function newMailPayload(alertMessages: AlertMessage[], alertCount: number
   if (alertCount === 1 && latest.id) payload.messageId = latest.id;
 
   // The sender and subject are free text of any length; keep the encrypted body inside the relay's cap.
-  // The unread count is added later, so room is reserved for its widest value (and the count's).
+  // The unread counts are added later, so room is reserved for their widest values (and the count's).
   const frame = JSON.stringify({
     ...payload,
     title: '',
     body: '',
     count: Number.MAX_SAFE_INTEGER,
     unreadCount: Number.MAX_SAFE_INTEGER,
+    badgeCount: Number.MAX_SAFE_INTEGER,
   });
   const room = MAX_PAYLOAD_JSON_BYTES - encoder.encode(frame).length;
   payload.title = truncateGraphemes(payload.title, Math.min(MAX_TITLE_JSON_BYTES, room));

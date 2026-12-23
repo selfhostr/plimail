@@ -43,6 +43,11 @@ function setup(opts: {
   failing?: Record<string, number>;
   /** What each user chose for the conversation; an error: it cannot be read. */
   settings?: Record<string, ChatConversationSettings> | Error;
+  /** Users with an open page that shows the notifications itself. */
+  live?: string[];
+  /** The icon count per user; an Error fails the read; absent: no count wired. */
+  badge?: Record<string, number | Error>;
+  badgeReads?: string[];
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
@@ -56,7 +61,16 @@ function setup(opts: {
   let n = 0;
   for (const [u, list] of Object.entries(opts.browsers || {}))
     for (const e of list) subs.set(++n, { userId: u, endpoint: e });
+  const live: Array<{ userId: string; json: Record<string, unknown> }> = [];
   const pusher = createChatPusher({
+    live: {
+      any: (userId) => opts.live?.includes(userId) ?? false,
+      send: (userId, json) => {
+        if (!opts.live?.includes(userId)) return 0;
+        live.push({ userId, json });
+        return 1;
+      },
+    },
     ...(opts.browsers === false
       ? {}
       : {
@@ -118,6 +132,17 @@ function setup(opts: {
           },
         }
       : {}),
+    ...(opts.badge
+      ? {
+          badge: async (u: string) => {
+            opts.badgeReads?.push(u);
+            const n = opts.badge?.[u];
+            if (n instanceof Error) throw n;
+            if (n === undefined) throw new Error('no count');
+            return n;
+          },
+        }
+      : {}),
     isDoNotDisturb: (u) => (opts.dnd ?? []).includes(u),
     rules: async (u) => ({
       quietHours: (opts.quiet ?? []).includes(u)
@@ -127,7 +152,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, options, web, removed, logs, tick: (ms: number) => (clock += ms) };
+  return { pusher, bodies, options, web, live, removed, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -171,6 +196,32 @@ describe('chat push', () => {
     const s = setup({ devices: { [BOB]: [device('d-b', { previews: true })] } });
     await s.pusher.notify(msg({ kind: 'direct', teamName: null }), [BOB]);
     expect(s.bodies[0]?.json).toMatchObject({ excerpt: 'the disk is full', conversationName: 'Ann' });
+  });
+
+  it('carries the icon count to the apps and the browsers, read once per member', async () => {
+    const reads: string[] = [];
+    const s = setup({
+      devices: { [BOB]: [device('d-b1'), device('d-b2')] },
+      browsers: { [BOB]: ['https://push.example/b'] },
+      badge: { [BOB]: 8 },
+      badgeReads: reads,
+    });
+    await s.pusher.notify(msg(), [AUTHOR, BOB]);
+    expect(s.bodies.map((b) => b.json.badgeCount)).toEqual([8, 8]);
+    expect(s.web[0]?.json.badgeCount).toBe(8);
+    expect(reads).toEqual([BOB]);
+  });
+
+  it('sends without the icon count when it cannot be read, and with 0', async () => {
+    const s = setup({
+      devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
+      badge: { [BOB]: new Error('db down'), [CAROL]: 0 },
+    });
+    const out = await s.pusher.notify(msg(), [BOB, CAROL]);
+    expect(out.get(BOB)).toBe('sent');
+    const of = (u: string) => s.bodies.find((b) => b.userId === u)?.json;
+    expect(of(BOB)).not.toHaveProperty('badgeCount');
+    expect(of(CAROL)?.badgeCount).toBe(0);
   });
 
   it('only to installs that declared the feature chat', async () => {
@@ -471,5 +522,50 @@ describe('chat read push', () => {
     await s.pusher.notify(msg(), [BOB]);
     await s.pusher.notify(msg({ authorId: BOB, seq: '11' }), [AUTHOR, BOB]);
     expect(reads(s)).toHaveLength(2);
+  });
+});
+
+describe('an open page that shows the notifications itself', () => {
+  const quiet = { devices: {}, noRelay: true, live: [BOB] };
+
+  it('gets the payload of a browser, without VAPID keys too', async () => {
+    const s = setup({ ...quiet, browsers: false });
+    expect((await s.pusher.notify(msg({ mentions: [BOB] }), [AUTHOR, BOB])).get(BOB)).toBe('sent');
+    expect(s.live).toEqual([
+      { userId: BOB, json: JSON.parse(chatWebPushBody(msg({ mentions: [BOB] }), BOB)) },
+    ]);
+    const both = setup({ ...quiet, browsers: { [BOB]: ['wb'] } });
+    await both.pusher.notify(msg(), [BOB]);
+    expect([both.live.length, both.web.length]).toEqual([1, 1]);
+  });
+
+  it('carries the number of the app icon, as a browser push does', async () => {
+    const s = setup({ ...quiet, browsers: false, badge: { [BOB]: 8 } });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(s.live[0]?.json.badgeCount).toBe(8);
+  });
+
+  it('is held back by everything that holds back a browser', async () => {
+    const muted = { notifications: 'none', hidden: false } as const;
+    const phone = { notifications: 'phone', hidden: false } as const;
+    for (const over of [
+      { dnd: [BOB] },
+      { quiet: [BOB] },
+      { attention: { [BOB]: 'active' as const } },
+      { attention: { [BOB]: 'foreground' as const } },
+      { settings: { [BOB]: muted } },
+      { settings: { [BOB]: phone } },
+    ]) {
+      const s = setup({ ...quiet, ...over });
+      await s.pusher.notify(msg(), [BOB]);
+      expect(s.live, JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it('still gets a conversation kept for the computer', async () => {
+    const computer = { notifications: 'computer', hidden: false } as const;
+    const s = setup({ ...quiet, settings: { [BOB]: computer } });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(s.live).toHaveLength(1);
   });
 });

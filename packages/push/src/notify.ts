@@ -11,6 +11,16 @@ import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type Thread
 import { PushEndpointRefused, type PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
 
+/**
+ * The user's open pages that show the notifications themselves, because Web Push does not work in their browser
+ * (specs/api/push.md#without-web-push): `any` before the costlier reads, `send` the browser payload, answering how
+ * many browsers it reached.
+ */
+export type LivePush = {
+  any(userId: string): boolean;
+  send(userId: string, payload: Record<string, unknown>): number;
+};
+
 export type NotifierDeps = {
   /**
    * `notifyRules` and `threadIds` apply the user's notification rules (important senders, muted threads,
@@ -19,13 +29,20 @@ export type NotifierDeps = {
    */
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
     Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse' | 'snippet'>>;
-  send: PushSender;
+  /** Null without VAPID keys: no browser subscription is pushed to, only the open pages (`live`). */
+  send: PushSender | null;
+  live?: LivePush;
   log: Pick<Logger, 'warn' | 'error'>;
   /**
    * The native app installs (`push_devices`). They get the same pushes, after the same mute, folder and
    * dedup checks, with the minimal payload of `mobileNewMailPayload`, through the relay.
    */
   devices?: MobileFanoutDeps['devices'];
+  /**
+   * Unread chat messages of the user (`unreadTotal` of chat.me: the same rules, never a second version of
+   * them). Without it, or when it fails, the push carries no `badgeCount` and a client keeps its icon as it is.
+   */
+  chatUnread?: (userId: string) => Promise<number>;
   /** Retries of a native app send (tests pass no delays). */
   retry?: RetryOptions;
   /** Retries of a browser push on 429 and 5xx (tests pass a sleep that returns at once). */
@@ -298,10 +315,11 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     try {
       const { messages } = selection;
       if (messages.length === 0) return;
-      const subs = await store.list(userId);
+      const subs = send ? await store.list(userId) : [];
       // A user without a browser subscription or an app install costs no unread count and no dedup entry.
-      const devices = deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
-      if (subs.length === 0 && !devices) return;
+      const devices = send && deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+      const live = deps.live?.any(userId) ? deps.live : null;
+      if (subs.length === 0 && !devices && !live) return;
 
       const total = selection.count;
       list = claim(messages);
@@ -309,11 +327,30 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const count = Math.max(list.length, total - (messages.length - list.length));
       const payload = newMailPayload(list, count);
       // Without the unread count the push still goes out: a notification is never dropped for a badge.
-      try {
-        payload.unreadCount = await store.unreadCount(userId);
-      } catch (err) {
-        log.warn({ err, userId }, 'push: unread count unavailable, sending without badge');
-      }
+      // Both counts are read once per user and send, together; a failing one leaves its field out.
+      const [mail, chat] = await Promise.all([
+        store.unreadCount(userId).then(
+          (n) => n,
+          (err) => {
+            log.warn({ err, userId }, 'push: unread count unavailable, sending without badge');
+            return null;
+          },
+        ),
+        deps.chatUnread
+          ? deps.chatUnread(userId).then(
+              (n) => n,
+              (err) => {
+                log.warn(
+                  { err, userId },
+                  'push: chat unread count unavailable, sending without the icon count',
+                );
+                return null;
+              },
+            )
+          : Promise.resolve(null),
+      ]);
+      if (mail !== null) payload.unreadCount = mail;
+      if (mail !== null && chat !== null) payload.badgeCount = mail + chat;
       const body = JSON.stringify(payload);
       // The start of the text, for the apps that show previews; the push goes out without it on an error.
       const snippet =
@@ -325,9 +362,10 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
           : null;
 
       const dead: number[] = [];
-      let reached = 0;
+      let reached = live?.send(userId, payload) ?? 0;
       const browsers = Promise.allSettled(
         subs.map(async (s) => {
+          if (!send) return;
           try {
             await sendBrowserWithRetry(send, s, body, deps.browserRetry);
             reached++;
@@ -349,22 +387,27 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
         }),
       );
       const claimed = list;
-      const apps = devices
-        ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
-            JSON.stringify(
-              mobileNewMailPayload(
-                accountId,
-                folder,
-                claimed,
-                count,
-                d.previews,
-                payload.unreadCount,
-                snippet,
-                payloadBudget(d),
-              ),
-            ),
-          )
-        : Promise.resolve(0);
+      const apps =
+        send && devices
+          ? fanOutToDevices(
+              { devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) },
+              userId,
+              (d) =>
+                JSON.stringify(
+                  mobileNewMailPayload(
+                    accountId,
+                    folder,
+                    claimed,
+                    count,
+                    d.previews,
+                    payload.unreadCount,
+                    snippet,
+                    payloadBudget(d),
+                    payload.badgeCount,
+                  ),
+                ),
+            )
+          : Promise.resolve(0);
       const [, appsReached] = await Promise.all([browsers, apps]);
       delivered = reached + appsReached > 0;
       if (dead.length > 0) {

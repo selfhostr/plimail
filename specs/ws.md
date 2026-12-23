@@ -114,7 +114,19 @@ message, not merely while a socket is open somewhere (a background tab, another 
 - What it holds back, over all the user's sockets on this process: with an activity less than 2 min old
   (`WS_ACTIVITY_WINDOW_MS`) on a visible socket, every push of the conversation it shows, and the browser pushes of
   the other conversations. The phones still ring for those: Plimail open on a computer does not silence them.
+- `notify: true`: this page shows the notifications of the computer itself, because Web Push does not work in its
+  browser (Brave with Google's push service off, a private window, a server without VAPID keys) while the user turned
+  the notifications on there. The server then sends this socket [push](#push). Absent or false: nothing; the last
+  `activity` of the socket decides.
 - A frame that does not match `WsActivity` (missing `visible`, a longer id) is ignored like any other.
+
+## Typing
+
+Client to server: `{"type":"typing","conversationId":uuid,"parentId"?:uuid|null}` (`WsTyping`). No answer. The user is
+writing in this chat conversation, or a reply to the post `parentId` of a posts channel. When to send it, what the
+server checks and what it passes on ([chat_typing](#chat_typing)): [api/chat.md#typing](api/chat.md#typing). A frame
+that does not match is ignored like any other. A frame rather than a route: the signal lives and dies with the socket,
+leaves no line in the access log, and only the clients that hold a socket could show it.
 
 ## Heartbeat
 
@@ -199,6 +211,14 @@ Who: the hub, once per socket, right after authentication. Frontend: no handler;
 activity for the heartbeat.
 
 Source: `backend/src/services/websocket.js:102`.
+
+### push
+
+`{ "type": "push", "id": string, "payload": object }`
+
+Who: the new mail, chat and scheduled send pushes, only to the sockets whose last `activity` said `notify: true`
+([push.md#without-web-push](api/push.md#without-web-push)). `payload` is the JSON of the Web Push. Every tab of the
+browser gets it, with the same `id`: they show it once between them. Nothing is kept for a page that is not connected.
 
 ### pong
 
@@ -642,7 +662,7 @@ Source: new (#49, 2026-12-03).
 
 ### chat
 
-`{ "type": "chat", "kind": "message" | "read" | "conversations" | "reaction" | "profile" | "presence" | "edit" | "delete", "conversationId"?, "message"?, "seq"?,
+`{ "type": "chat", "kind": "message" | "read" | "conversations" | "reaction" | "profile" | "presence" | "edit" | "delete", "conversationId"?, "message"?, "seq"?, "quote"?,
 "messageId"?, "reactions"?, "userId"?, "presence"?, "reset"? }`
 
 Who: `apps/api` chat routes ([api/chat.md](api/chat.md#websocket)), to the users concerned only: `message` to
@@ -655,10 +675,21 @@ saw of the organisation: empty everything kept of the chat first), `profile` to 
 the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and
 `delete` to every member of the conversation when the author edits or deletes `message` (`messageId` and `seq`
-its own on `delete`). The socket stays push-only:
+its own on `delete`). A client sends nothing of the chat but [typing](#typing):
 sending goes through REST. New in the rewrite; the old frontend ignores it.
 
 Source: new (team chat v1, 2026-12-17; `reaction` and the files of `message` in v2; `edit` and `delete` in v2.1).
+
+### chat_typing
+
+`{ "type": "chat_typing", "conversationId", "parentId": string | null, "userId", "name" }`
+
+Who: the hub's `typing` frames ([Typing](#typing)), checked and passed on by `apps/api`
+([api/chat.md#typing](api/chat.md#typing)), to the other members of the conversation, never to `userId`. Nothing says
+that someone stopped: the client forgets it 7 s after the last one, or when a message of `userId` arrives there. Not
+replayed after a reconnection. A client that does not know this type ignores it.
+
+Source: new (typing indicator, asked by Noé, 2026-12-23).
 
 ### calendar_reminder
 

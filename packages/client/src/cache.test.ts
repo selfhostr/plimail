@@ -119,6 +119,12 @@ const stamped = { last_sync: new Date(NOW).toISOString() };
 const table: Row[] = [
   { name: 'connected', event: { type: 'connected' }, invalidates: [] },
   { name: 'pong', event: { type: 'pong' }, invalidates: [] },
+  {
+    name: 'chat_typing',
+    event: { type: 'chat_typing', conversationId: 'c1', parentId: null, userId: 'u1', name: 'Claire' },
+    invalidates: [],
+  },
+  { name: 'push', event: { type: 'push', id: 'p1', payload: { title: 'Ann' } }, invalidates: [] },
   { name: 'exists_hint', event: { type: 'exists_hint', accountId: A, delta: 1 }, invalidates: [] },
   {
     name: 'new_messages',
@@ -821,6 +827,42 @@ describe('chat edit and delete', () => {
     expect(texts(qc, ['chat.messages', { id: 'c1', around: '1' }])).toEqual(['après', 'autre']);
     expect(texts(qc, ['chat.messages', { id: 'c2' }])).toEqual(['avant', 'autre']);
     expect(qc.getQueryState(['chat.conversations'])?.isInvalidated).toBe(true);
+  });
+
+  it('brings what the replies show of an edited or deleted message up to date, and of that one only', async () => {
+    const quote = (id: string, excerpt: string, deleted = false) => ({
+      id,
+      seq: '1',
+      authorId: 'u1',
+      authorName: 'Ann',
+      botId: null,
+      excerpt,
+      attachment: null,
+      deleted,
+    });
+    const qc = new QueryClient();
+    const page = [
+      stored('avant'),
+      { ...stored('oui'), id: 'm2', seq: '2', replyTo: quote('m1', 'avant') },
+      { ...stored('non'), id: 'm3', seq: '3', replyTo: quote('m2', 'oui') },
+    ];
+    qc.setQueryData(['chat.messages', { id: 'c1' }], {
+      pages: [{ messages: page, hasMore: false }],
+      pageParams: [''],
+    });
+    const shown = () =>
+      qc
+        .getQueryData<{ pages: { messages: { replyTo?: object | null }[] }[] }>([
+          'chat.messages',
+          { id: 'c1' },
+        ])
+        ?.pages[0]?.messages.map((m) => m.replyTo ?? null);
+    const change = (kind: string, message: object, q: object) =>
+      applyEvent(qc, WsServerEvent.parse({ type: 'chat', kind, conversationId: 'c1', message, quote: q }));
+    await change('edit', stored('après', { editedAt: '2026-12-17T10:05:00.000Z' }), quote('m1', 'après'));
+    expect(shown()).toEqual([null, quote('m1', 'après'), quote('m2', 'oui')]);
+    await change('delete', stored('', { deletedAt: '2026-12-17T10:06:00.000Z' }), quote('m1', '', true));
+    expect(shown()).toEqual([null, quote('m1', '', true), quote('m2', 'oui')]);
   });
 
   it('puts the deleted message in its place and reads the counters again', async () => {

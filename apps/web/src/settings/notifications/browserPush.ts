@@ -3,7 +3,17 @@
 // subscribe and tell the server the same way (`auth.pushSubscribe`).
 import { route } from '@plimail/client';
 import { api } from '../../app/api.ts';
+import { pushChoice, pushWanted, setPushChoice } from './pushChoice.ts';
 import { pushEnv } from './pushEnv.ts';
+import {
+  type PushFailure,
+  pushCannotWork,
+  pushFailureOf,
+  rememberPushFailure,
+  SubscribeError,
+} from './pushFailure.ts';
+
+export { pushChoice, setPushChoice };
 
 export type BrowserPushState =
   | { kind: 'loading' }
@@ -11,75 +21,70 @@ export type BrowserPushState =
   | { kind: 'denied' }
   | { kind: 'ask' }
   | { kind: 'off' }
+  /** Allowed, but Web Push does not work here: Plimail notifies by itself while a page is open. */
+  | { kind: 'open' }
   | { kind: 'on'; endpoint: string };
-
-// Who turned it on in this browser, per user: a subscription belongs to the person who chose it, so another user
-// signing in here neither sees it as on nor gets it registered, and « off » stays off.
-const CHOICES = 'plimail.push.choices';
-type Choice = 'on' | 'off';
-
-function choices(): Record<string, Choice> {
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(CHOICES) ?? '{}') as unknown;
-    return raw && typeof raw === 'object' ? (raw as Record<string, Choice>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function pushChoice(userId: string): Choice | undefined {
-  return choices()[userId];
-}
-
-export function setPushChoice(userId: string, choice: Choice | null) {
-  const all = choices();
-  if (choice) all[userId] = choice;
-  else delete all[userId];
-  try {
-    window.localStorage.setItem(CHOICES, JSON.stringify(all));
-  } catch {
-    // Private mode: the choice lasts until the page is closed, no longer.
-  }
-}
 
 /** What this browser says, for this user: on only if they turned it on here and the browser still holds it. */
 export async function readBrowserPush(userId: string): Promise<BrowserPushState> {
   const env = pushEnv();
-  if (!env.supported()) return { kind: 'unsupported' };
+  if (!env.notifications()) return { kind: 'unsupported' };
   const perm = env.permission();
   if (perm === 'denied') return { kind: 'denied' };
   if (perm === 'default') return { kind: 'ask' };
-  const sub = await env.current();
+  if (pushChoice(userId) === 'open') return { kind: 'open' };
+  const sub = env.supported() ? await env.current() : null;
   return sub && pushChoice(userId) === 'on' ? { kind: 'on', endpoint: sub.endpoint } : { kind: 'off' };
 }
 
-/** Why turning it on failed: the server has no VAPID keys (503), or anything else. */
-export const pushFailure = (e: unknown): 'not_configured' | 'other' =>
-  e instanceof Error && 'status' in e && e.status === 503 ? 'not_configured' : 'other';
+async function holdsSubscription(): Promise<boolean> {
+  const env = pushEnv();
+  return env.supported() && (await env.current().catch(() => null)) !== null;
+}
 
 /**
- * Asks the permission, subscribes this browser with the server's key and registers the subscription. Answers
- * `false` when the user did not allow it (the browser then keeps the choice: Réglages explains how to change it).
+ * Subscribes this browser and tells the server; null when it worked. When Web Push cannot work here, the page notifies
+ * by itself from now on (`open`). What failed is remembered, and its name goes to the console.
  */
-export async function enableBrowserPush(userId: string): Promise<boolean> {
-  const env = pushEnv();
-  const perm = await env.requestPermission();
-  if (perm !== 'granted') return false;
-  await registerBrowserPush();
-  setPushChoice(userId, 'on');
-  return true;
+export async function subscribeBrowser(userId: string): Promise<PushFailure | null> {
+  try {
+    await registerBrowserPush();
+    setPushChoice(userId, 'on');
+    rememberPushFailure(userId, null);
+    return null;
+  } catch (err) {
+    const failure = await pushFailureOf(err);
+    console.warn('push: not enabled', failure.cause, failure.detail);
+    // A subscription the browser still holds goes on working: a failed renewal does not add a second way beside it.
+    const held = failure.cause !== 'not_configured' && (await holdsSubscription());
+    if (pushCannotWork(failure) && !held) setPushChoice(userId, 'open');
+    rememberPushFailure(userId, failure);
+    return failure;
+  }
+}
+
+/** Asks the permission, then subscribes. A refusal is the browser's to remember: Réglages explains how to change it. */
+export async function enableBrowserPush(userId: string): Promise<PushFailure | null> {
+  const perm = await pushEnv().requestPermission();
+  if (perm !== 'granted') return { cause: perm === 'denied' ? 'blocked' : 'dismissed', detail: null };
+  return subscribeBrowser(userId);
 }
 
 /** Subscribes with the server's current key (a subscription made with another key is replaced) and tells the server. */
 export async function registerBrowserPush(): Promise<void> {
+  const env = pushEnv();
+  if (!env.supported()) throw new SubscribeError({ name: 'NotSupportedError' });
   const { publicKey } = await api.call(route('auth.pushVapidKey'), {});
-  const sub = await pushEnv().subscribe(publicKey);
+  const sub = await env.subscribe(publicKey).catch((err: unknown) => {
+    throw new SubscribeError(err);
+  });
   await api.call(route('auth.pushSubscribe'), { body: { endpoint: sub.endpoint, keys: sub.keys } });
 }
 
 /** Turns it off for this user: remembered first, so nothing registers it again, then the browser, then the server. */
 export async function disableBrowserPush(userId: string): Promise<void> {
   setPushChoice(userId, 'off');
+  rememberPushFailure(userId, null);
   const env = pushEnv();
   const sub = await env.current();
   await env.unsubscribe();
@@ -91,12 +96,14 @@ export async function disableBrowserPush(userId: string): Promise<void> {
  * it on here. The browser subscription goes too unless another user of this browser still wants it.
  */
 export async function leaveBrowserPush(userId: string): Promise<string | undefined> {
-  if (pushChoice(userId) !== 'on') return undefined;
+  const choice = pushChoice(userId);
+  if (choice !== 'on' && choice !== 'open') return undefined;
   setPushChoice(userId, null);
+  rememberPushFailure(userId, null);
   const env = pushEnv();
   if (!env.supported()) return undefined;
   const sub = await env.current();
   if (!sub) return undefined;
-  if (!Object.values(choices()).includes('on')) await env.unsubscribe();
+  if (!pushWanted()) await env.unsubscribe();
   return sub.endpoint;
 }

@@ -10,7 +10,9 @@ import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
 import { soundForEvent } from '../sounds/useSound.ts';
 import { createActivityReporter } from './activity.ts';
 import { createEventBatcher } from './eventBatch.ts';
-import { reminderNotify } from './lazy.ts';
+import { whenFirstScreenReady } from './firstScreen.ts';
+import { desktopPush, reminderNotify } from './lazy.ts';
+import { liveTap } from './liveTap.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -48,8 +50,15 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
             .then((m) => m.notifyReminder(event, (url) => open.current(url)))
             .catch((err) => console.warn('reminder: not shown', err));
         }
+        if (event.type === 'push') {
+          void desktopPush()
+            .then((m) => m.showPush(event, (url) => open.current(url)))
+            .catch((err) => console.warn('push: not shown', err));
+          return;
+        }
         closeForEvent(event);
         soundForEvent(queryClient, event);
+        liveTap.onEvent?.(event);
         batcher.push(event);
       },
       invalidateAll: () => {
@@ -66,13 +75,28 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       if (document.visibilityState === 'visible') manager.revive();
     };
     activity = createActivityReporter({ send: (message) => manager.send(message) });
+    liveTap.send = manager.send;
+    // The notifications of this browser are looked after once the first screen is drawn, not with it.
+    let stopped = false;
+    let unwatch: (() => void) | undefined;
+    if (userId)
+      void whenFirstScreenReady()
+        .then(desktopPush)
+        .then((m) => {
+          if (!stopped) unwatch = m.watchPush(userId, (own) => activity?.setNotify(own));
+        })
+        .catch((err) => console.warn('push: not checked', err));
     manager.start();
     document.addEventListener('visibilitychange', revive);
     window.addEventListener('online', revive);
     return () => {
+      stopped = true;
+      unwatch?.();
       document.removeEventListener('visibilitychange', revive);
       window.removeEventListener('online', revive);
       activity?.stop();
+      liveTap.send = undefined;
+      liveTap.onEvent?.(null);
       manager.stop();
       batcher.stop();
       setPushUp(false);

@@ -25,7 +25,7 @@ import type {
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
-import { editedByOther, mayEditChatMessage } from '@plimail/contract';
+import { type ChatReplyTo, editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
@@ -500,6 +500,26 @@ const settingsOf = () => ({
 });
 
 /** A message as the caller sees it: its reactions counted, with whether they are one of them. */
+/** What a reply shows of the message it answers, read from it each time as the server does. */
+function quoteOf(id: string): ChatReplyTo | null {
+  const o = db().messages.find((x) => x.id === id);
+  if (!o) return null;
+  const text = splitLegacyChatQuote(o.text)?.text ?? o.text;
+  const said = o.gifs.reduce((t, g) => t.replace(g.url, ''), text).replace(/\s+/g, ' ');
+  const excerpt = o.deletedAt ? '' : said.trim() || (o.gifs.length > 0 ? 'GIF' : '') || (o.card?.title ?? '');
+  const file = o.attachments[0];
+  return {
+    id: o.id,
+    seq: o.seq,
+    authorId: o.authorId,
+    authorName: o.authorName,
+    botId: o.botId ?? null,
+    excerpt: excerpt.length > 140 ? `${excerpt.slice(0, 139)}…` : excerpt,
+    attachment: o.deletedAt || excerpt || !file ? null : file.voice ? 'voice' : 'file',
+    deleted: !!o.deletedAt,
+  };
+}
+
 function render(m: ChatMessage): ChatMessage {
   const byEmoji = db().reactions.get(m.id);
   const reactions: ChatReaction[] = byEmoji
@@ -515,7 +535,8 @@ function render(m: ChatMessage): ChatMessage {
           }),
         }))
     : [];
-  return { ...m, reactions, previews: db().linkPreviews ? (m.previews ?? []) : [] };
+  const replyTo = m.replyTo && !m.deletedAt ? quoteOf(m.replyTo.id) : null;
+  return { ...m, reactions, replyTo, previews: db().linkPreviews ? (m.previews ?? []) : [] };
 }
 
 const excerptOf = (m: ChatMessage) => {
@@ -657,7 +678,13 @@ function previewLater(m: ChatMessage) {
       };
     });
     broadcast?.(
-      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: m.conversationId,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
     );
   }, 150);
 }
@@ -677,7 +704,7 @@ function post(
   author: Person | null,
   text: string,
   attachmentIds: string[] = [],
-  extra: { title?: string; parentId?: string } = {},
+  extra: { title?: string; parentId?: string; replyTo?: string } = {},
 ): ChatMessage {
   const s = db();
   seq += 1n;
@@ -689,6 +716,9 @@ function post(
         c.members.has(p.id) && new RegExp(`(^|\\s)@${p.username}(?![\\p{L}\\p{N}._@+-])`, 'iu').test(text),
     )
     .map((p) => p.id);
+  const answered = extra.replyTo ? quoteOf(extra.replyTo) : null;
+  if (answered?.authorId && answered.authorId !== author?.id && !answered.deleted)
+    mentions.push(answered.authorId);
   const message: ChatMessage = {
     id: fx.id(9000 + Number(seq)),
     seq: String(seq),
@@ -707,6 +737,7 @@ function post(
     deletedAt: null,
     title: extra.title ?? null,
     parentId: extra.parentId ?? null,
+    replyTo: answered,
     gifs: [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((m) => ({
       url: m[0],
       src: `/api/chat/gifs/media?u=${encodeURIComponent(m[0])}`,
@@ -733,14 +764,21 @@ if (typeof window !== 'undefined') {
       db().convs = [];
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
     },
-    incoming(conversationId: string, text: string, username = 'theo') {
+    incoming(conversationId: string, text: string, username = 'theo', replyTo?: string) {
       const c = db().convs.find((x) => x.id === conversationId);
       const author = db().people.find((p) => p.username === username) ?? null;
       if (!c) return;
-      const message = post(c, author, text);
+      const message = post(c, author, text, [], { replyTo });
       broadcast?.(
         JSON.stringify({ type: 'chat', kind: 'message', conversationId, message: render(message) }),
       );
+    },
+    /** Someone else types in a conversation, or a reply to the post `parentId`: the `chat_typing` event. */
+    typing(conversationId: string, username = 'theo', parentId: string | null = null) {
+      const p = db().people.find((x) => x.username === username);
+      if (!p) return;
+      const name = p.displayName ?? p.username;
+      broadcast?.(JSON.stringify({ type: 'chat_typing', conversationId, parentId, userId: p.id, name }));
     },
     /** Someone else changed what they show: the `presence` event. */
     presence(username: string, status: ChatPresenceStatus, source: ChatPresence['source'] = 'manual') {
@@ -778,7 +816,13 @@ if (typeof window !== 'undefined') {
       m.text = text;
       m.editedAt = new Date().toISOString();
       broadcast?.(
-        JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+        JSON.stringify({
+          type: 'chat',
+          kind: 'edit',
+          conversationId: m.conversationId,
+          message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
+        }),
       );
     },
     /** Someone else deleted one of their messages: the `delete` event. */
@@ -794,6 +838,7 @@ if (typeof window !== 'undefined') {
           kind: 'delete',
           conversationId: m.conversationId,
           message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
         }),
       );
     },
@@ -892,7 +937,13 @@ export const chatState = {
     m.text = text;
     m.card = card;
     broadcast?.(
-      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: m.conversationId,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
     );
     return m;
   },
@@ -1144,7 +1195,15 @@ export const chatHandlers = [
       }));
       m.previews = [];
       previewLater(m);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'edit',
+          conversationId: c.id,
+          message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
+        }),
+      );
     }
     return { message: render(m) };
   }),
@@ -1154,7 +1213,15 @@ export const chatHandlers = [
     if (!c || !m) return notFound();
     if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
     m.previews = m.previews?.filter((p) => p.id !== params.previewId);
-    broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
+    broadcast?.(
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: c.id,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
+    );
     return { message: render(m) };
   }),
   mockRoute(route('chat.previewImage'), ({ params }) => {
@@ -1194,7 +1261,15 @@ export const chatHandlers = [
       });
       x.deletedAt = new Date().toISOString();
       db().reactions.delete(x.id);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x) }));
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'delete',
+          conversationId: c.id,
+          message: render(x),
+          quote: quoteOf(x.id) ?? undefined,
+        }),
+      );
     }
     return { message: render(m) };
   }),
@@ -1206,18 +1281,28 @@ export const chatHandlers = [
       attachmentIds = [],
       title,
       parentId,
-    } = await body<{ text?: string; attachmentIds?: string[]; title?: string; parentId?: string }>(request);
+      replyTo,
+    } = await body<{
+      text?: string;
+      attachmentIds?: string[];
+      title?: string;
+      parentId?: string;
+      replyTo?: string;
+    }>(request);
     if (text.trim() === '' && attachmentIds.length === 0) return fail(400, 'Message is empty');
     if ((title !== undefined || parentId !== undefined) && !c.posts)
       return fail(400, 'This channel has no posts', { code: 'chat_not_posts' });
     if (parentId && !db().messages.some((m) => m.id === parentId && m.conversationId === c.id && !m.parentId))
       return fail(400, 'Unknown post', { code: 'chat_post_invalid' });
+    if (replyTo && c.posts) return fail(400, 'Here a reply answers a post', { code: 'chat_reply_in_posts' });
+    if (replyTo && !db().messages.some((m) => m.id === replyTo && m.conversationId === c.id))
+      return fail(400, 'Not a message of this conversation', { code: 'chat_reply_to_invalid' });
     const message = post(
       c,
       db().people.find((p) => p.id === fx.me.id) ?? null,
       text.replace(/^\s*\n/, '').trimEnd(),
       attachmentIds,
-      { title, parentId },
+      { title, parentId, replyTo },
     );
     c.read.set(fx.me.id, BigInt(message.seq));
     // Its sender is told too, before the answer: a preview's `edit` always finds the message.

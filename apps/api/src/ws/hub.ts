@@ -1,5 +1,6 @@
 // The `/ws` hub (specs/ws.md, INV-22): authenticates the upgrade with the session cookie, pushes
 // per-user events, answers pings, and closes the sockets of a session that ends or locks.
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import {
@@ -10,6 +11,7 @@ import {
   WsCloseCode,
   WsCloseReason,
   type WsServerEvent,
+  WsTyping,
 } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -111,6 +113,8 @@ type Client = {
   seenAt: number;
   /** The last `activity` with `visible: true` (specs/ws.md#activity); absent while hidden or never told. */
   activity?: { at: number; conversationId: string | null };
+  /** The page shows the notifications itself: Web Push does not work in its browser (`activity.notify`). */
+  notify?: boolean;
 };
 
 /** Why a user can see a chat message now: active on a visible page, or the conversation open on one. */
@@ -134,11 +138,13 @@ export class WsHub {
   private unsubscribe: (() => void) | null = null;
   private recheckTimer: NodeJS.Timeout | null = null;
   private readonly presenceListeners = new Set<PresenceListener>();
+  /** What a `typing` frame of a socket does (chat/typing.ts), set by the chat; ignored until then. */
+  onTyping: ((userId: string, signal: WsTyping) => void) | null = null;
 
   constructor(opts: WsHubOptions) {
     this.opts = opts;
     this.allowedOrigin = parseOrigin(opts.appUrl);
-    // The client only ever sends a ping or an activity, in one frame; anything bigger or fragmented closes the socket.
+    // The client only ever sends a ping, an activity or a typing signal, in one frame; anything bigger or fragmented closes the socket.
     this.wss = new WebSocketServer({
       noServer: true,
       maxPayload: WS_MAX_CLIENT_FRAME_BYTES,
@@ -258,6 +264,29 @@ export class WsHub {
     for (const c of this.clients) {
       if (c.userId === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(frame);
     }
+  }
+
+  /** Whether one of the user's open pages shows the notifications itself (`sendPush`). */
+  wantsPush(userId: string): boolean {
+    for (const c of this.clients)
+      if (c.userId === userId && c.notify && c.ws.readyState === c.ws.OPEN) return true;
+    return false;
+  }
+
+  /**
+   * The Web Push payload `payload` to the user's pages that show the notifications themselves (specs/ws.md#push), and
+   * to no other socket. Returns how many browsers (sessions) it reached.
+   */
+  sendPush(userId: string, payload: Record<string, unknown>): number {
+    const sessions = new Set<string>();
+    const event: WsServerEvent = { type: 'push', id: randomUUID(), payload };
+    const frame = JSON.stringify(event);
+    for (const c of this.clients) {
+      if (c.userId !== userId || !c.notify || c.ws.readyState !== c.ws.OPEN) continue;
+      c.ws.send(frame);
+      sessions.add(c.sessionId);
+    }
+    return sessions.size;
   }
 
   /** Whether the user holds an open socket on this process (the chat's presence dot). */
@@ -461,9 +490,13 @@ export class WsHub {
           // In memory, per socket: no answer and no database write (specs/ws.md#activity).
           const parsed = WsActivity.safeParse(msg);
           if (!parsed.success) return;
+          client.notify = parsed.data.notify === true;
           if (parsed.data.visible) {
             client.activity = { at: client.seenAt, conversationId: parsed.data.conversationId ?? null };
           } else delete client.activity;
+        } else if (msg?.type === 'typing') {
+          const parsed = WsTyping.safeParse(msg);
+          if (parsed.success) this.onTyping?.(userId, parsed.data);
         }
       } catch {
         // anything that is not JSON is ignored

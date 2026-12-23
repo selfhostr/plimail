@@ -127,7 +127,10 @@ export type PushData = {
   badge?: unknown;
   url?: unknown;
   messageId?: unknown;
+  /** Unread INBOX mail only. */
   unreadCount?: unknown;
+  /** What the icon shows: unread mail plus unread chat; absent when either was unknown. */
+  badgeCount?: unknown;
   /** Messages the push is about (#275); older servers only said it in `body` ("3 new messages"). */
   count?: unknown;
   /** `'reminder'` for a calendar reminder (apps/api/src/push/reminderPush.ts); anything else is new mail. */
@@ -321,6 +324,14 @@ function reminderCard(data: PushData, prefs: NotifyPrefs, now: Date, locale?: st
   };
 }
 
+/** Remembers the last ids it was given: true the first time, so the tabs that all hand over one push show it once. */
+export function firstTime(seen: Set<string>, id: string, keep = 100): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  if (seen.size > keep) seen.delete(seen.values().next().value as string);
+  return true;
+}
+
 /** Chrome lets a push go unshown only when the user is looking at the app; then the page already shows the mail. */
 export function appIsInForeground(
   clients: readonly { visibilityState?: string; focused?: boolean }[],
@@ -328,9 +339,20 @@ export function appIsInForeground(
   return clients.some((c) => c.visibilityState === 'visible' && c.focused !== false);
 }
 
+/** The number for the icon: `badgeCount` (mail and chat), else `unreadCount` (mail) of an older server, else null. */
 export function unreadCountOf(data: PushData): number | null {
-  const n = data.unreadCount;
-  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+  const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  if (isCount(data.badgeCount)) return data.badgeCount;
+  return isCount(data.unreadCount) ? data.unreadCount : null;
+}
+
+/**
+ * What a push does to the icon: `'clear'` when the user turned the badge off (nothing shows, whatever the push
+ * says), a number to set (absolute, never added to what the open app shows), or null to leave it alone.
+ */
+export function badgeFor(data: PushData, prefs: NotifyPrefs): 'clear' | number | null {
+  if (prefs.noBadge) return 'clear';
+  return unreadCountOf(data);
 }
 
 export function parsePrefs(text: string | null): NotifyPrefs {

@@ -16,6 +16,7 @@ export const n: Shape<typeof fr> = {
   pushLabel: 'Push-Benachrichtigungen',
   states: {
     on: 'Ein',
+    open: 'Solange Plimail geöffnet ist',
     off: 'Aus',
     ask: 'Nicht eingeschaltet',
     denied: 'Vom Browser blockiert',
@@ -26,15 +27,12 @@ export const n: Shape<typeof fr> = {
   offHelp:
     'Einschalten, um über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert zu werden, auch bei geschlossenem Tab.',
   onHelp: 'Dieser Browser wird über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert.',
+  openHelp:
+    'Push funktioniert in diesem Browser nicht: Benachrichtigungen kommen nur, solange Plimail in einem Tab geöffnet ist, auch im Hintergrund.',
   deniedHelp:
     'Dieser Browser blockiert die Benachrichtigungen von Plimail, solange kommt nichts an. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
   unsupported:
     'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
-  notConfigured:
-    'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
-  enableError: 'Benachrichtigungen konnten nicht eingeschaltet werden. In einem Moment erneut versuchen.',
-  blocked: 'Benachrichtigungen sind blockiert: in den Website-Einstellungen links der Adresse erlauben.',
-  disableError: 'Benachrichtigungen konnten nicht ausgeschaltet werden. In einem Moment erneut versuchen.',
   accountsTitle: 'Nach Konto',
   accountsLabel: 'Konten mit Benachrichtigung',
   accountsEmpty: 'Noch kein E-Mail-Konto.',

@@ -58,6 +58,8 @@ import {
   openDirect,
   placeOf,
   postWithReplies,
+  quoteOf,
+  ReplyTargetError,
   removeOwnPreview,
   revokeWebhook,
   SenderGoneError,
@@ -69,6 +71,7 @@ import {
   WebhookLimitError,
   webhookByToken,
 } from '../chat/store.ts';
+import { ChatTyping } from '../chat/typing.ts';
 import { queueVoiceNotes, transcriptionNow } from '../chat/voiceJobs.ts';
 import { CHAT_ATTACHMENT_MAX_BYTES_DEFAULT } from '../config.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
@@ -178,6 +181,7 @@ export async function tellChanged(
   messageId: string,
   kind: 'edit' | 'delete',
 ): Promise<void> {
+  const quote = (await quoteOf(deps.db, orgId, conversationId, messageId)) ?? undefined;
   for (const userId of await conversationMemberIds(deps.db, orgId, conversationId)) {
     const message = await messageOf(deps.db, orgId, conversationId, messageId, userId);
     if (!message) return;
@@ -185,8 +189,8 @@ export async function tellChanged(
       deps,
       [userId],
       kind === 'edit'
-        ? { type: 'chat', kind, conversationId, message }
-        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
+        ? { type: 'chat', kind, conversationId, message, quote }
+        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
     );
   }
 }
@@ -197,6 +201,13 @@ export function registerChatRoutes(api: Api): void {
   // `ChatMember.online`: connected and not appearing offline (specs/api/chat-presence.md).
   const presence = presenceTracker({ db: () => deps.db, hub: deps.hub, log: deps.log });
   const online = (userId: string) => presence.visible(userId);
+  const typing = new ChatTyping({
+    db: () => deps.db,
+    hub: deps.hub,
+    log: deps.log,
+    visible: async (userId) => (await presence.presenceOf([userId]))[0]?.status !== 'offline',
+  });
+  deps.hub.onTyping = (userId, signal) => void typing.signal(userId, signal);
   /** `status` of each member (and `online` from the same reading), the connected ones loaded first. */
   async function withStatus(list: ChatMember[]): Promise<ChatMember[]> {
     const shown = new Map(
@@ -531,6 +542,9 @@ export function registerChatRoutes(api: Api): void {
         return c.json({ error: 'Unknown post', code: 'chat_post_invalid' }, 400);
       }
     }
+    if (body.replyTo !== undefined && found.conversation.posts) {
+      return c.json({ error: 'Here a reply answers a post (parentId)', code: 'chat_reply_in_posts' }, 400);
+    }
     const people = await conversationUsernames(db, orgId, params.id);
     const self = await deps.db
       .selectFrom('users')
@@ -549,10 +563,14 @@ export function registerChatRoutes(api: Api): void {
         attachmentIds: body.attachmentIds ?? [],
         title: body.title ?? null,
         parentId: body.parentId ?? null,
+        replyTo: body.replyTo ?? null,
       });
     } catch (err) {
       if (err instanceof UnknownAttachmentError) {
         return c.json({ error: 'Unknown attachment', code: 'chat_attachment_invalid' }, 400);
+      }
+      if (err instanceof ReplyTargetError) {
+        return c.json({ error: 'Not a message of this conversation', code: 'chat_reply_to_invalid' }, 400);
       }
       if (err instanceof SenderGoneError) return notFound(c);
       throw err;
@@ -561,6 +579,7 @@ export function registerChatRoutes(api: Api): void {
     const memberIds = await conversationMemberIds(db, orgId, params.id);
     // Voice notes: their first transcription status (and the queued jobs) before anyone is told of the message.
     message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
+    typing.posted(userId, params.id, body.parentId);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
     // The bots waiting on this channel look again (no polling of the database).

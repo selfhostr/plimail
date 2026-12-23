@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { type ChatDecorationId, chatDecorationsRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { availableIds, decorationsFeature, imageFile } from '../chat/decorationFiles.ts';
-import { directoryOf, wear } from '../chat/decorations.ts';
+import { DecorationTakenError, directoryOf, takenIn, wear } from '../chat/decorations.ts';
 import { placeOf } from '../chat/people.ts';
 import { tellProfile } from '../chat/profile.ts';
 import type { AppEnv } from '../env.ts';
@@ -57,7 +57,11 @@ export function registerChatDecorationRoutes(api: Api): void {
     const found = await placeOf(deps.db, c.get('userId'));
     if (!found) return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
     return c.json(
-      { version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, found) },
+      {
+        version: decorationsFeature()?.version ?? '',
+        entries: await directoryOf(deps.db, found),
+        taken: await takenIn(deps.db, found.orgId),
+      },
       200,
     );
   });
@@ -66,7 +70,22 @@ export function registerChatDecorationRoutes(api: Api): void {
     const refused = await gate(c);
     if (refused) return refused;
     if (body.decoration !== null && !availableIds().has(body.decoration)) return c.json(off(), 404);
-    await wear(deps.db, c.get('userId'), body.decoration);
+    try {
+      await wear(deps.db, c.get('userId'), body.decoration);
+    } catch (err) {
+      if (!(err instanceof DecorationTakenError)) throw err;
+      // The name is the client's to find in the people it knows of: an external person is told no more than « taken ».
+      const me = await placeOf(deps.db, c.get('userId'));
+      const known = me && err.holder ? (await directoryOf(deps.db, me)).some((e) => e.userId === err.holder) : false;
+      return c.json(
+        {
+          error: 'This decoration is worn by someone else',
+          code: 'decoration_taken' as const,
+          takenBy: known && err.holder ? { userId: err.holder } : null,
+        },
+        409,
+      );
+    }
     await tellProfile(deps, c.get('userId'));
     return c.json({ decoration: body.decoration }, 200);
   });

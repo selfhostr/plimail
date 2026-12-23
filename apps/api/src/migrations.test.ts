@@ -645,7 +645,10 @@ describe('MIGRATIONS', () => {
     // 0089 adds a nullable column to `users`, a trigger that fills it on insert and the backfill of the existing
     // rows: the old backend never names the column, so it still inserts and reads users after a rollback.
     // 0098 adds a nullable column to chat_message_edits, a table of this backend: an older image ignores it.
-    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095).
+    // 0100 adds a nullable column to chat_decorations, a table of this backend (0091), a trigger that fills it, a
+    // data fix (the duplicates of a decoration in one organisation lose it) and a unique index: the previous image
+    // writes `(user_id, worn)` as before, the trigger gives the row its organisation, and only its second wearer of
+    // the same decoration is refused.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -654,8 +657,9 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
+    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095).
     for (const m of MIGRATIONS.filter(
-      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0101)_/.test(x.name),
+      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101)_/.test(x.name),
     )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
@@ -772,6 +776,7 @@ describe('applying to a database in each state', () => {
       'chat_link_previews',
       'chat_member_addresses',
       'chat_message_edits',
+      'chat_message_replies',
       'chat_messages',
       'chat_org_members',
       'chat_org_people',
@@ -1800,6 +1805,67 @@ describe('0091_chat_decorations', () => {
   });
 });
 
+describe('0100_chat_decoration_unique', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps the first to have chosen a decoration of each organisation, and is repeatable', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    // The database of the first release: no index yet, so that several people may wear the same decoration.
+    await q('DROP INDEX chat_decorations_org_worn');
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [ann, bob, cy, dee, eve] = [
+      await user('ann'),
+      await user('bob'),
+      await user('cy'),
+      await user('dee'),
+      await user('eve'),
+    ];
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2), ($1, $3), ($1, $4), ($5, $6)', [
+      a,
+      ann,
+      bob,
+      cy,
+      b,
+      dee,
+    ]);
+    // The first release let several wear the same one: bob chose it first, then ann, and cy has another. In the
+    // other organisation dee has it too (it is not shared), and eve is in none.
+    const wear = (who: unknown, worn: string, at: string) =>
+      q('INSERT INTO chat_decorations (user_id, worn, updated_at) VALUES ($1, $2, $3)', [who, worn, at]);
+    await wear(ann, 'or', '2026-12-02T10:00:00Z');
+    await wear(bob, 'or', '2026-12-01T10:00:00Z');
+    await wear(cy, 'argent', '2026-12-03T10:00:00Z');
+    await wear(dee, 'or', '2026-12-04T10:00:00Z');
+    await wear(eve, 'or', '2026-12-05T10:00:00Z');
+    await applyMigrations(t.db);
+    const worn = async () =>
+      Object.fromEntries(
+        (await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')).rows.map(
+          (r) => [r.username, r.worn],
+        ),
+      );
+    const expected = { ann: null, bob: 'or', cy: 'argent', dee: 'or', eve: 'or' };
+    expect(await worn()).toEqual(expected);
+    // Run again (the migrations run at every start): nothing left to change.
+    await applyMigrations(t.db);
+    expect(await worn()).toEqual(expected);
+    // The index refuses a second one, the organisation follows the user, the row goes with the membership.
+    await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann])).rejects.toThrow();
+    await q("UPDATE chat_decorations SET worn = 'cosmos' WHERE user_id = $1", [ann]);
+    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(a);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    await q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n).toBe(0);
+  });
+});
+
 describe('0090_chat_link_previews', () => {
   let t: TestDb;
   afterEach(() => t?.close());
@@ -1907,7 +1973,10 @@ describe('0092_chat_externals', () => {
       { org_id: org, user_id: ann, external: false },
     ]);
     expect(await pointingAt('chat_org_members')).toEqual([]);
-    expect(await pointingAt('chat_org_people')).toEqual(FKS);
+    // 0100: the decoration of a person goes with their membership.
+    expect(await pointingAt('chat_org_people')).toEqual(
+      [...FKS, 'chat_decorations'].sort((a, b) => a.localeCompare(b)),
+    );
     expect(await f.count('chat_conversation_members')).toBe(1);
   });
 
@@ -2137,6 +2206,48 @@ describe('0097_chat_admins_everywhere', () => {
         await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])
       ).map((r) => r.n),
     ).toEqual([0, 0]);
+  });
+});
+
+describe('0099_chat_replies', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps which message a reply answers, runs again without error, and goes with either of them', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values)).rows[0]?.id as string;
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id");
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    const say = (text: string) =>
+      id(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'Ann', $3) RETURNING id",
+        [org, team, text],
+      );
+    const [first, second, third] = [await say('one'), await say('two'), await say('three')];
+    const reply = (message: string, to: string | null) =>
+      q(
+        'INSERT INTO chat_message_replies (message_id, org_id, conversation_id, reply_to) VALUES ($1, $2, $3, $4)',
+        [message, org, team, to],
+      );
+    await expect(reply(second, null)).rejects.toThrow();
+    await expect(reply(second, second)).rejects.toThrow();
+    await reply(second, first);
+    await reply(third, second);
+    await expect(reply(third, first)).rejects.toThrow();
+    await applyMigrations(t.db);
+    const left = async () =>
+      (await q('SELECT message_id FROM chat_message_replies ORDER BY message_id')).rows.map(
+        (r) => r.message_id,
+      );
+    expect(await left()).toEqual([second, third].sort());
+    await q('DELETE FROM chat_messages WHERE id = $1', [first]);
+    expect(await left()).toEqual([third]);
+    await q('DELETE FROM chat_messages WHERE id = $1', [third]);
+    expect(await left()).toEqual([]);
   });
 });
 

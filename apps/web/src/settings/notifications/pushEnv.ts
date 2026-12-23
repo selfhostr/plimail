@@ -4,7 +4,12 @@
 export type PushSub = { endpoint: string; keys: { p256dh: string; auth: string } };
 
 export type PushEnv = {
+  /** Web Push: a service worker and a push manager. */
   supported(): boolean;
+  /** The browser can show a notification of a page, with or without Web Push. */
+  notifications(): boolean;
+  /** Brave, which looks like Chrome but ships with Google's push service turned off. */
+  brave(): Promise<boolean>;
   permission(): NotificationPermission;
   requestPermission(): Promise<NotificationPermission>;
   /** The subscription of this browser for this app, or null. */
@@ -53,9 +58,15 @@ export const browserPushEnv: PushEnv = {
     'Notification' in window &&
     'serviceWorker' in navigator &&
     'PushManager' in window,
+  notifications: () => typeof window !== 'undefined' && 'Notification' in window,
+  async brave() {
+    const brave = (navigator as { brave?: { isBrave?: () => Promise<boolean> } }).brave;
+    return (await brave?.isBrave?.().catch(() => false)) === true;
+  },
   permission: () => Notification.permission,
   requestPermission: () => Notification.requestPermission(),
   async current() {
+    if (!('serviceWorker' in navigator)) return null;
     const reg = await existing();
     const sub = await reg?.pushManager.getSubscription();
     return sub ? toSub(sub) : null;
@@ -72,6 +83,7 @@ export const browserPushEnv: PushEnv = {
     return toSub(sub);
   },
   async unsubscribe() {
+    if (!('serviceWorker' in navigator)) return;
     const reg = await existing();
     const sub = await reg?.pushManager.getSubscription();
     await sub?.unsubscribe();

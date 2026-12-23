@@ -64,13 +64,19 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   "folder": "INBOX",
   "count": 2,
   "messageId": "uuid",
-  "unreadCount": 14
+  "unreadCount": 14,
+  "badgeCount": 17
 }
 ```
 
 - No mail content by default: the app fetches the message (`messageId`, the latest of the `count` new
   ones) over its authenticated connection. `unreadCount` (unread INBOX mail over the enabled accounts, the
-  badge) is left out when it could not be read.
+  badge) is left out when it could not be read. `badgeCount` is what the app icon shows: `unreadCount` plus the unread
+  chat messages (`unreadTotal` of `chat.me`, the very same count: muted and hidden conversations are left out, the message
+  announced is in). It is left out when either part could not be read, so a wrong number never replaces a right one; a
+  client uses `badgeCount`, else `unreadCount`, else leaves its icon alone. `unreadCount` keeps meaning mail only (Android
+  adds the counts of its notifications up). The chat pushes, browser and native, carry `badgeCount` too, under the same rule.
+  With the icon switched off in the settings, a client shows nothing.
 - `from` (sender name, else address), `subject` and `preview` (the start of the text: the message's
   snippet, on one line, at most 600 JSON bytes; left out while the sync has not read it, which providers
   without the snippet index never do) are added only when the install registered with `previews: true`,
@@ -224,6 +230,22 @@ In a browser the service worker gives each kind its own look, whatever `icon` an
 the title in the browser's language (`Mail`, `Chat`, `Calendar`), which stays when the content is hidden. A browser
 cannot choose the sound of a notification: for a chat message or a reminder the worker asks an open page of the app to
 play the sound of the kind (`{type: 'SOUND', kind}`), and shows the notification silently when the page did.
+
+### Without Web Push
+
+A browser can refuse the subscription although the user allowed the notifications: Brave ships with Google's push
+service turned off, a private window has none, a network blocks it; or the server has no VAPID keys. A page of such a
+browser says `notify: true` in its `activity` ([ws.md#activity](../ws.md#activity)), and gets on `/ws`, as the event
+[`push`](../ws.md#push), what the browser subscription would have got: new mail, chat messages and mentions, a
+scheduled send that failed. It counts as one more browser of the user, after the same decisions (mute, folders, muted
+threads, quiet hours, do-not-disturb, « computer only », activity, dedup, budget), and `PUSH_DISABLED` stops it too.
+
+- It only works while Plimail is open in a tab, even in the background. The settings say so.
+- The page hands it to the service worker, which shows it as a push: once for all the tabs, nothing while the user looks
+  at Plimail, with the same tag, so a browser that gets both would show one.
+- Calendar reminders have their own event (`calendar_reminder`), which already does this.
+- Voice rooms send no push, so nothing here either.
+- When Web Push works again, the page subscribes at its next load and stops saying `notify`.
 
 ## Post-quantum layer
 

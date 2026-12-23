@@ -11,7 +11,16 @@ tables).
 
 - **The fifteen**, in the order the picker shows them: `cuivre`, `argent`, `or`, `emeraude`, `amethyste`, `diamant`,
   `ocean`, `foudre`, `inferno`, `phenix`, `cyber`, `samourai`, `faucheuse`, `cosmos`, `mythique`. Nothing is unlocked
-  or reserved: everyone chooses freely among them, or none (`null`), in their profile customisation, next to the photo.
+  or reserved: everyone chooses among them, or none (`null`), in their profile customisation, next to the photo.
+- **Unique in an organisation.** A decoration is worn by one person of an organisation at a time, first come first
+  served, for all fifteen, Mythique included, in every organisation. It is freed as soon as that person wears another
+  one, takes it off, leaves the organisation (the row goes with the membership) or their account is deleted. Nobody
+  can take it from them, an administrator included. The guarantee is the database's, not a check before the write: a
+  unique index on `(org_id, worn)` of `chat_decorations` (migration `0100_chat_decoration_unique`; `org_id` is the
+  organisation of the user, filled by a trigger, so that any writer gets it). Two people choosing the same one at the
+  same moment: one gets it, the other is refused with `409 decoration_taken` and keeps the one they wore. Changing
+  decoration is one statement, hence one transaction. Where several people already wore the same one when the rule
+  came, the migration keeps it to the one who chose it first (`updated_at`), the others have none; it can run again.
 - **Images are files of the server, not of the code or of the Docker image** (their licence does not allow
   republishing them): `<id>.webp` (480 px, transparent) and `<id>-small.webp` (about 128 px), in the folder
   `PLIMAIL_DECORATIONS_DIR` (default `/data/decorations`). The hole for the photo has a radius of 480 / 4.9 pixels, so
@@ -64,14 +73,22 @@ and the photo's other headers; `If-None-Match` naming the ETag answers `304`.
 
 ## chat.decorationDirectory
 
-`GET /api/chat/decorations/directory`. 200 `{ "version": string, "entries": [{ "userId", "address": string | null, "decoration": id }] }` (`version`: that of the images, for their URLs):
-the members of the caller's organisation who wear a decoration the server has, with the address an admin gave them.
+`GET /api/chat/decorations/directory`. 200 `{ "version": string, "entries": [{ "userId", "address": string | null, "decoration": id }], "taken"?: [id] }` (`version`: that of the images, for their URLs):
+the members of the caller's organisation who wear a decoration the server has, with the address an admin gave them,
+and `taken`, every decoration worn in the organisation, the wearers the caller does not know of included (an external
+person knows only some people, see [chat.md](chat.md#external-people)): the picker greys those as « already taken »,
+with no name and no photo. The picker shows a decoration worn by someone the caller knows of greyed, with that
+person's photo (or initials) inside and their name under it, from `chat.members` (`decoration`); the caller's own stays
+selected.
 The clients load it once per session and read it again on the `profile` event; there is no request per mail.
 
 ## chat.wearDecoration
 
 `PUT /api/chat/profile/decoration`. Body `{ "decoration": id | null }`, null for none; `400` for an id outside the
-fifteen. 200 `{ "decoration": id | null }`; every member of the organisation gets a `profile` event.
+fifteen. 200 `{ "decoration": id | null }`; everyone who may know of the caller gets a `profile` event (so that an open
+picker follows who takes and frees a decoration). `409 { "error", "code": "decoration_taken", "takenBy": { "userId" } | null }`:
+someone else wears it; `takenBy` is that person when the caller may know of them (an external person otherwise gets
+null), and the caller keeps the decoration they wore. The client says « <name> just took it. »
 
 ## WebSocket
 

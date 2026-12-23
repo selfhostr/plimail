@@ -23,7 +23,7 @@ async function open() {
 }
 
 describe('the bar of tools', () => {
-  it('holds the paperclip, emoji and GIF, then Corriger, then the hint and Envoyer, in that order', async () => {
+  it('holds the paperclip, emoji and GIF, then Corriger and Envoyer, in that order', async () => {
     await open();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Corriger' })).toBeTruthy());
     const labels = [
@@ -36,7 +36,6 @@ describe('the bar of tools', () => {
       'Insérer un emoji',
       'Rechercher un GIF',
       'Corriger',
-      'Entrée pour envoyer',
       'Envoyer',
     ]);
   });

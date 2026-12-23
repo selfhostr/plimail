@@ -195,6 +195,10 @@ describe('decorations: the directory and the address of a member', () => {
     expect((await jsonOf(bad)).code).toBe('chat_email_invalid');
     // The refused changes left both as they were.
     expect(await emails(w, orgId)).toMatchObject({ [a]: 'a@example.test', [b]: null });
+    // A change of role alone tells nobody about a profile: nothing about one changed.
+    w.sent.length = 0;
+    await w.call(w.root, 'PUT', `/api/admin/chat/orgs/${orgId}/members/${b}`, { role: 'admin' });
+    expect(w.sent.some(([, e]) => e.type === 'chat' && e.kind === 'profile')).toBe(false);
     // A change of role leaves the address; an empty one clears it, and frees it.
     await w.call(w.root, 'PUT', `/api/admin/chat/orgs/${orgId}/members/${a}`, { role: 'admin' });
     expect((await emails(w, orgId))[a]).toBe('a@example.test');

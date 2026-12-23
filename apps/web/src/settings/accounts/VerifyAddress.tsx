@@ -1,92 +1,120 @@
-// Réglages > Comptes: prove that the user receives mail at an account's address. The server mails a code
-// through the instance's own email (never the account's SMTP server); the user types it back here.
+// Réglages > Comptes: the proof that the user receives mail at an account's address. The server mails a code
+// through the instance's own email (never the account's SMTP server) and reads it back from the mailbox itself:
+// the account says `checking` meanwhile, and each step comes with an event on `/ws`. Only when the server did
+// not find the code (`code`) is it typed here.
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useAnnounce } from '../../a11y/announce.ts';
 import type { Account } from '../../app/api.ts';
 import { api } from '../../app/api.ts';
+import { usePushUp } from '../../app/push.ts';
 import { Field, FormDialog, TextButton } from '../kit/Kit.tsx';
 import { codeOf } from './errors.ts';
 import { a } from './strings.ts';
 
-function sendError(err: unknown): string {
+const ACCOUNTS = ['accounts.list'] as const;
+/** While the socket is down no event says that the server found the code. */
+const POLL_MS = 5_000;
+
+export function verifyError(err: unknown): string {
   const code = codeOf(err);
   return (code && a.verify.errors[code]) || a.verify.errors.default || '';
 }
 
+/** Sends a code; resolves once the accounts say what the server does with it. */
+export function useSendCode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (account: Account) =>
+      api.call(route('accounts.sendVerification'), { params: { id: account.id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ACCOUNTS }),
+  });
+}
+
+/** Reads the accounts again now and then while an address is being verified and the socket is down. */
+export function useVerificationPoll(accounts: readonly Account[] | undefined) {
+  const qc = useQueryClient();
+  const pushUp = usePushUp();
+  const busy = !pushUp && (accounts?.some((x) => x.verified === false && x.verification) ?? false);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => void qc.invalidateQueries({ queryKey: ACCOUNTS }), POLL_MS);
+    return () => clearInterval(timer);
+  }, [busy, qc]);
+}
+
+/** `checking`, then `done` when the address was seen unverified on this page; null when there is nothing to say. */
+export function useAddressCheck(account: Account | undefined): 'checking' | 'done' | null {
+  const [wasUnverified, setWasUnverified] = useState(false);
+  if (account?.verified === false && !wasUnverified) setWasUnverified(true);
+  const state =
+    account?.verified === false
+      ? account.verification === 'checking'
+        ? 'checking'
+        : null
+      : account?.verified && wasUnverified
+        ? 'done'
+        : null;
+  useAnnounce(state && a.verify[state]);
+  return state;
+}
+
+/** Types the code the server did not find. Closes by itself if the server finds it after all. */
 export function VerifyAddressDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const send = useMutation({
-    mutationFn: () => api.call(route('accounts.sendVerification'), { params: { id: account.id } }),
-    onSuccess: () => {
-      setSent(true);
-      setError(null);
-    },
-    onError: (err) => setError(sendError(err)),
-  });
+  const resend = useSendCode();
   const confirm = useMutation({
     mutationFn: () =>
       api.call(route('accounts.confirmVerification'), { params: { id: account.id }, body: { code } }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['accounts.list'] });
+      void qc.invalidateQueries({ queryKey: ACCOUNTS });
       onClose();
     },
-    onError: (err) => {
-      if (codeOf(err) === 'verification_not_pending' || codeOf(err) === 'verification_attempts')
-        setSent(false);
-      setError(sendError(err));
-    },
+    onError: (err) => setError(verifyError(err)),
   });
-
-  // The server may read the code from the mailbox itself: once the address is verified, the dialog closes.
+  const over = account.verified === true || account.verification === 'checking';
   useEffect(() => {
-    if (!sent) return;
-    const timer = setInterval(() => {
-      api
-        .call(route('accounts.list'), {})
-        .then((list) => {
-          if (list.find((x) => x.id === account.id)?.verified) {
-            void qc.invalidateQueries({ queryKey: ['accounts.list'] });
-            onClose();
-          }
-        })
-        .catch(() => {});
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [sent, account.id, qc, onClose]);
+    if (over) onClose();
+  }, [over, onClose]);
 
   return (
     <FormDialog
       open
       title={a.verify.title(account.email_address)}
-      intro={sent ? a.verify.sent(account.email_address) : a.verify.intro(account.email_address)}
-      submitLabel={sent ? a.verify.confirm : a.verify.send}
-      pending={send.isPending || confirm.isPending}
-      canSubmit={!sent || code.trim().length > 0}
+      submitLabel={a.verify.confirm}
+      pending={resend.isPending || confirm.isPending}
+      canSubmit={code.trim().length > 0}
       error={error}
-      onSubmit={() => (sent ? confirm.mutate() : send.mutate())}
+      onSubmit={() => confirm.mutate()}
       onClose={onClose}
       extraAction={
-        sent ? (
-          <TextButton onPress={() => send.mutate()} isDisabled={send.isPending}>
-            {a.verify.resend}
-          </TextButton>
-        ) : undefined
+        <TextButton
+          onPress={() =>
+            resend.mutate(account, {
+              onSuccess: () => {
+                setCode('');
+                setError(null);
+              },
+              onError: (err) => setError(verifyError(err)),
+            })
+          }
+          isDisabled={resend.isPending}
+        >
+          {a.verify.resend}
+        </TextButton>
       }
     >
-      {sent && (
-        <Field
-          label={a.verify.code}
-          value={code}
-          onChange={setCode}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          autoFocus
-        />
-      )}
+      <Field
+        label={a.verify.code}
+        value={code}
+        onChange={setCode}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus
+      />
     </FormDialog>
   );
 }

@@ -1,6 +1,8 @@
 import { Button } from '@plimail/ui';
 import { useAccounts } from '../app/api.ts';
 import { useSyncState } from '../app/sync.ts';
+import { a } from '../settings/accounts/strings.ts';
+import { useAddressCheck, useVerificationPoll } from '../settings/accounts/VerifyAddress.tsx';
 import { useReconnect } from '../status/AccountIssues.tsx';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { t } from '../strings.ts';
@@ -17,7 +19,10 @@ export function SyncStep({
   onOpen: () => void;
   onRestart: () => void;
 }) {
-  const account = useAccounts().data?.find((a) => a.id === accountId);
+  const accounts = useAccounts().data;
+  const account = accounts?.find((x) => x.id === accountId);
+  const check = useAddressCheck(account);
+  useVerificationPoll(accounts);
   const sync = useSyncState().accounts[accountId];
   const reconnect = useReconnect(accountId);
   const error = sync?.error ?? null;
@@ -71,6 +76,7 @@ export function SyncStep({
           <p role="status" className={s.progressText}>
             {status}
           </p>
+          {check && <p className={s.progressText}>{`${account?.email_address} · ${a.verify[check]}`}</p>}
           {!done && <p className={s.notice}>{t.onboarding.syncBackground}</p>}
         </>
       )}

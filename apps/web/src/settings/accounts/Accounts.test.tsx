@@ -1,8 +1,12 @@
+import { applyEvent } from '@plimail/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setPushUp } from '../../app/push.ts';
+import { syncStoreFor } from '../../app/sync.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
@@ -12,7 +16,7 @@ import {
   oauthOffered,
   resetAccountsMocks,
 } from '../../mocks/settings/accounts.ts';
-import { findNestedDialog, nestedDialog } from '../../test/dialogs.ts';
+import { nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { OAuthResultNotice } from './oauth.tsx';
 import { navigation, oauthStartHref } from './oauthParams.ts';
@@ -95,21 +99,133 @@ describe('mail accounts list', () => {
     expect(within(old).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
   });
 
-  it('flags an unverified address in one short line and verifies from the row menu only', async () => {
-    const first = fx.accounts[0];
-    if (!first) throw new Error('fixture');
-    server.use(
-      http.get('*/api/accounts', () =>
-        HttpResponse.json(fx.accounts.map((acc, i) => ({ ...acc, aliases: [], verified: i !== 0 }))),
-      ),
-    );
-    const { user, list } = await open();
-    const row = rowOf(list, first.name);
-    expect(within(row).getByText("Adresse non vérifiée : partage d'agendas désactivé.")).toBeTruthy();
-    expect(within(rowOf(list, fx.accounts[1]?.name ?? '')).queryByText(/non vérifiée/)).toBeNull();
-    expect(within(row).queryByRole('button', { name: /^Vérifier l'adresse / })).toBeNull();
-    await pick(user, row, first.name, "Vérifier l'adresse");
-    expect(await screen.findByRole('dialog', { name: `Vérifier ${first.email_address}` })).toBeTruthy();
+  describe('address verification', () => {
+    type Check = { verified: boolean; verification: 'checking' | 'code' | null };
+    const first = fx.accounts[0] as (typeof fx.accounts)[number];
+    /** What the server says of the first account, and the codes it was asked for. */
+    function serve(start: Check) {
+      const state = { now: start, sends: 0, typed: [] as unknown[] };
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json(
+            fx.accounts.map((acc, i) => ({
+              ...acc,
+              aliases: [],
+              verified: true,
+              ...(i === 0 ? state.now : {}),
+            })),
+          ),
+        ),
+        http.post('*/api/accounts/:id/verification', () => {
+          state.sends++;
+          state.now = { verified: false, verification: 'checking' };
+          return HttpResponse.json({ sent: true, expires_at: '2027-01-01T00:00:00.000Z' });
+        }),
+        http.post('*/api/accounts/:id/verification/confirm', async ({ request }) => {
+          state.typed.push(await request.json());
+          state.now = { verified: true, verification: null };
+          return HttpResponse.json({ verified: true });
+        }),
+      );
+      return state;
+    }
+    async function show() {
+      const user = userEvent.setup();
+      const { queryClient } = await renderApp('/settings/accounts');
+      const list = await screen.findByRole('list', { name: 'Comptes mail' });
+      await within(list).findByText(first.name);
+      const row = () => rowOf(screen.getByRole('list', { name: 'Comptes mail' }), first.name);
+      const event = () => applyEvent(queryClient, { type: 'account_connected', accountId: first.id });
+      return { user, list, row, event, queryClient };
+    }
+
+    it('flags an unverified address in one short line, and says nothing of the others', async () => {
+      serve({ verified: false, verification: null });
+      const { list, row } = await show();
+      expect(within(row()).getByText("Adresse non vérifiée : partage d'agendas désactivé.")).toBeTruthy();
+      const other = rowOf(list, fx.accounts[1]?.name ?? '');
+      expect(within(other).queryByText(/vérifié/i)).toBeNull();
+    });
+
+    it('verifies from the row menu with nothing to type, and shows each step live', async () => {
+      const state = serve({ verified: false, verification: null });
+      const { user, row, event } = await show();
+      await pick(user, row(), first.name, "Vérifier l'adresse");
+      expect(await within(row()).findByText('Vérification…')).toBeTruthy();
+      expect(state.sends).toBe(1);
+      expect(screen.queryByRole('dialog', { name: /^Vérifier / })).toBeNull();
+      expect(screen.queryByLabelText('Code reçu')).toBeNull();
+      expect(within(row()).queryByRole('button', { name: 'Saisir le code' })).toBeNull();
+      state.now = { verified: true, verification: null };
+      event();
+      expect(await within(row()).findByText('Vérifié')).toBeTruthy();
+      expect(within(row()).queryByText(/non vérifiée/)).toBeNull();
+    });
+
+    // The cause of "it does not verify by itself": each progress event of a first sync drew the page again, which
+    // restarted the timer that asked whether the address was verified. It never went off.
+    it('sees the address verified during a first sync, even without the socket', async () => {
+      const state = serve({ verified: false, verification: 'checking' });
+      const { row, queryClient } = await show();
+      act(() => setPushUp(false));
+      let synced = 0;
+      const progress = setInterval(
+        () =>
+          act(() =>
+            syncStoreFor(queryClient).dispatch({
+              type: 'backfill_progress',
+              accountId: first.id,
+              synced: ++synced,
+              total: 5000,
+            }),
+          ),
+        1000,
+      );
+      try {
+        state.now = { verified: true, verification: null };
+        expect(await within(row()).findByText('Vérifié', {}, { timeout: 12_000 })).toBeTruthy();
+        expect(synced).toBeGreaterThan(2);
+      } finally {
+        clearInterval(progress);
+      }
+    }, 30_000);
+
+    it('takes the code only when the server did not find it', async () => {
+      const state = serve({ verified: false, verification: 'checking' });
+      const { user, row, event } = await show();
+      expect(within(row()).queryByRole('button', { name: 'Saisir le code' })).toBeNull();
+      state.now = { verified: false, verification: 'code' };
+      event();
+      await user.click(await within(row()).findByRole('button', { name: 'Saisir le code' }));
+      const dialog = await screen.findByRole('dialog', { name: `Vérifier ${first.email_address}` });
+      await user.type(within(dialog).getByLabelText('Code reçu'), '12345678');
+      await user.click(within(dialog).getByRole('button', { name: 'Vérifier' }));
+      await waitFor(() => expect(screen.queryByLabelText('Code reçu')).toBeNull());
+      expect(state.typed).toEqual([{ code: '12345678' }]);
+      expect(await within(row()).findByText('Vérifié')).toBeTruthy();
+    });
+
+    it('closes the code dialog when the late mail verified the address', async () => {
+      const state = serve({ verified: false, verification: 'code' });
+      const { user, row, event } = await show();
+      await user.click(await within(row()).findByRole('button', { name: 'Saisir le code' }));
+      await screen.findByLabelText('Code reçu');
+      state.now = { verified: true, verification: null };
+      event();
+      await waitFor(() => expect(screen.queryByLabelText('Code reçu')).toBeNull());
+    });
+
+    it('says why no code could be sent', async () => {
+      serve({ verified: false, verification: null });
+      server.use(
+        http.post('*/api/accounts/:id/verification', () =>
+          HttpResponse.json({ error: 'x', code: 'system_email_unavailable' }, { status: 503 }),
+        ),
+      );
+      const { user, row } = await show();
+      await pick(user, row(), first.name, "Vérifier l'adresse");
+      expect((await screen.findByRole('alert')).textContent).toMatch(/L'envoi de mails du serveur/);
+    });
   });
 
   it('reconnects an account and shows the result', async () => {

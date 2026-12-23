@@ -109,6 +109,14 @@ async function expectDecorationsClear(page: Page, min = 1) {
   expect(report.problems).toEqual([]);
 }
 
+/** The conversation opens scrolled to its last message: show its beginning, where the first photo is whole. */
+async function toTop(page: Page) {
+  await page.locator('img[data-decoration]').first().waitFor();
+  await page.locator('[class*="_scroller_"]').first().evaluate((e) => {
+    e.scrollTop = 0;
+  });
+}
+
 async function shot(page: Page, name: string) {
   mkdirSync(shots, { recursive: true });
   await page.mouse.move(0, 0);
@@ -121,6 +129,7 @@ for (const light of [false, true]) {
   test(`in the conversation, the list, the card and the large photo (${theme})`, async ({ page }) => {
     await start(page, light, 'mythique');
     await page.goto('/chat');
+    await toTop(page);
     const people = page.getByRole('list', { name: 'Personnes' });
     await expect(people.getByText(/Claire/).first()).toBeVisible();
     await expect(page.locator('img[data-decoration]').first()).toBeVisible();
@@ -147,6 +156,7 @@ for (const light of [false, true]) {
   test(`the picker of the profile menu (${theme})`, async ({ page }) => {
     await start(page, light);
     await page.goto('/chat');
+    await toTop(page);
     await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
     await page.getByRole('menuitem', { name: /Décoration/ }).click();
     const grid = page.getByRole('radiogroup', { name: 'Décoration' });

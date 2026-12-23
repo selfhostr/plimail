@@ -84,6 +84,8 @@ dependencies {
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.roborazzi.junit.rule)
     testImplementation(libs.compose.ui.test.junit4)
+    // The tests start WorkManager themselves: Robolectric does not run the start-up provider.
+    testImplementation(libs.work.runtime)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

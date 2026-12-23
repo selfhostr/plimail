@@ -1,0 +1,199 @@
+package io.selfhostr.plimail.core.ui.share
+
+import android.content.Context
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Singleton
+
+/** One file another app shared, copied into private storage under [key]; [attachmentId] once the chat's server has it. */
+@Serializable
+data class SharedFile(val key: String, val name: String, val type: String, val size: Long, val attachmentId: String? = null)
+
+/** Why a shared file was left out. */
+@Serializable
+enum class SkipReason { TooLarge, TooMany, Unreadable, Empty, Refused, NoSpace }
+
+@Serializable
+data class SkippedFile(val name: String, val reason: SkipReason)
+
+/** Why a share to a conversation will not go without the user: said on screen, with « Réessayer » and « Supprimer ». */
+@Serializable
+enum class ShareFailure { TooLarge, StorageFull, Closed, Gone, Refused, Unknown }
+
+/**
+ * A message that was handed to the server without an answer yet: [afterSeq] is the newest message just before it, so a
+ * later try can look for it among the messages that came since.
+ */
+@Serializable
+data class SendAttempt(val afterSeq: String, val at: Long)
+
+/** Where a share goes: a conversation, or a person ([peerId]) whose conversation is made on the way. */
+@Serializable
+data class Outgoing(
+    val name: String,
+    val conversationId: String? = null,
+    val peerId: String? = null,
+    val attempt: SendAttempt? = null,
+    /** The files went up a second time (the server had dropped them): only once. */
+    val uploadedAgain: Boolean = false,
+    /** The last try did not reach the server; another one comes by itself. */
+    val waiting: Boolean = false,
+    val failure: ShareFailure? = null,
+)
+
+/**
+ * What another app shared, from the copy to the send. [owner] is the session it belongs to, null until the app opened
+ * it; [toOpen] is true until the user saw the screen (they may have to unlock or sign in first).
+ */
+@Serializable
+data class SharedItem(
+    val id: String,
+    val createdAt: Long,
+    val text: String = "",
+    val subject: String = "",
+    val files: List<SharedFile> = emptyList(),
+    val skipped: List<SkippedFile> = emptyList(),
+    /** The conversation tapped in the system's share sheet; only a proposal, the user still sends. */
+    val target: String? = null,
+    val owner: String? = null,
+    val toOpen: Boolean = true,
+    val outgoing: Outgoing? = null,
+) {
+    val empty: Boolean get() = text.isBlank() && subject.isBlank() && files.isEmpty()
+}
+
+/**
+ * The shared items, each a folder of private storage with its copies and an `item.json`. Everything is deleted after
+ * the send, a cancel, a sign-out, or [LIFE_MS] at most.
+ */
+class ShareStore(private val dir: File, private val now: () -> Long = System::currentTimeMillis) {
+    private val lock = Any()
+    private val _items = MutableStateFlow<List<SharedItem>>(emptyList())
+
+    /** Every item, the oldest first. */
+    val items: StateFlow<List<SharedItem>> = _items.asStateFlow()
+
+    init {
+        val read = dir.listFiles().orEmpty().mapNotNull { folder ->
+            // No readable item: a copy the app was killed in the middle of.
+            read(folder).also { if (it == null) folder.deleteRecursively() }
+        }
+        _items.value = read.sortedBy { it.createdAt }
+    }
+
+    fun item(id: String): SharedItem? = _items.value.firstOrNull { it.id == id }
+
+    /** The folder of a new item; the item exists once [save]d. */
+    fun newId(): String {
+        val id = UUID.randomUUID().toString()
+        if (!folder(id).mkdirs()) throw IOException("no folder for a share")
+        return id
+    }
+
+    fun file(id: String, key: String): File = File(folder(id), key.also { require(KEY.matches(it)) })
+
+    fun save(item: SharedItem) = synchronized(lock) {
+        write(item)
+        _items.value = (_items.value.filterNot { it.id == item.id } + item).sortedBy { it.createdAt }
+    }
+
+    /** Changes an item on disk, then in [items]; null when it is gone (cancelled, signed out). */
+    fun update(id: String, change: (SharedItem) -> SharedItem): SharedItem? = synchronized(lock) {
+        val next = change(item(id) ?: return null)
+        save(next)
+        next
+    }
+
+    /** [update] for a change that can be lost: null too when the phone has no room to write it. */
+    fun tryUpdate(id: String, change: (SharedItem) -> SharedItem): SharedItem? = try {
+        update(id, change)
+    } catch (_: IOException) {
+        null
+    }
+
+    fun delete(id: String): Unit = synchronized(lock) {
+        if (!ID.matches(id)) return
+        _items.value = _items.value.filterNot { it.id == id }
+        folder(id).deleteRecursively()
+    }
+
+    fun removeFile(id: String, key: String) {
+        tryUpdate(id) { item -> item.copy(files = item.files.filterNot { it.key == key }) }
+        file(id, key).delete()
+    }
+
+    /** The item now belongs to [owner]; false (and it is deleted) when it is someone else's. */
+    fun claim(id: String, owner: String): Boolean {
+        val item = item(id) ?: return false
+        if (item.owner != null && item.owner != owner) {
+            delete(id)
+            return false
+        }
+        return item.owner != null || tryUpdate(id) { it.copy(owner = owner) } != null
+    }
+
+    /** Only what belongs to [owner] stays, and what nobody opened yet; null: signed out. */
+    fun keepOnly(owner: String?) = _items.value.filter { it.owner != null && it.owner != owner }.forEach { delete(it.id) }
+
+    fun expired(item: SharedItem): Boolean = now() - item.createdAt >= LIFE_MS || item.createdAt - now() > LIFE_MS
+
+    /** Deletes what is older than [LIFE_MS]; answers the ones that were on their way to a conversation. */
+    fun sweep(): List<SharedItem> {
+        val old = _items.value.filter(::expired)
+        old.forEach { delete(it.id) }
+        return old.filter { it.outgoing != null }
+    }
+
+    private fun folder(id: String): File = File(dir, id.also { require(ID.matches(it)) })
+
+    private fun read(folder: File): SharedItem? =
+        runCatching { json.decodeFromString<SharedItem>(File(folder, ITEM).readText()) }.getOrNull()?.takeIf { it.id == folder.name && ID.matches(it.id) }
+
+    private fun write(item: SharedItem) {
+        val folder = folder(item.id)
+        val draft = File(folder, "$ITEM.tmp")
+        draft.outputStream().use { out ->
+            out.write(json.encodeToString(SharedItem.serializer(), item).encodeToByteArray())
+            // On the disk before the network: a send tried twice is told apart by what is written here.
+            out.fd.sync()
+        }
+        if (!draft.renameTo(File(folder, ITEM))) throw IOException("share not saved")
+    }
+
+    companion object {
+        const val LIFE_MS = 24 * 60 * 60 * 1000L
+        private const val ITEM = "item.json"
+        private val ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+        private val KEY = Regex("^f[0-9]{1,3}$")
+        private val json = Json { ignoreUnknownKeys = true }
+        private val stores = ConcurrentHashMap<String, ShareStore>()
+
+        fun validId(id: String?): Boolean = id != null && ID.matches(id)
+
+        /** The app's one store: the entry activity, the screens and the worker see the same items. */
+        fun of(context: Context): ShareStore {
+            val dir = File(context.noBackupFilesDir, "shares")
+            return stores.computeIfAbsent(dir.path) { ShareStore(dir) }
+        }
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object ShareStoreModule {
+    @Provides
+    @Singleton
+    fun shareStore(@ApplicationContext context: Context): ShareStore = ShareStore.of(context)
+}

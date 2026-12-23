@@ -56,6 +56,11 @@ import io.selfhostr.plimail.feature.chat.ChatGraph
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import io.selfhostr.plimail.feature.chat.MyProfileViewModel
 import io.selfhostr.plimail.feature.chat.ProfileDestination
+import io.selfhostr.plimail.feature.chat.ShareDestination
+import io.selfhostr.plimail.feature.chat.ShareOutboxHost
+import io.selfhostr.plimail.feature.chat.SharePendingBanner
+import io.selfhostr.plimail.feature.chat.rememberSharesPending
+import io.selfhostr.plimail.feature.chat.shareGraph
 import io.selfhostr.plimail.feature.chat.chatGraph
 import io.selfhostr.plimail.feature.chat.profileGraph
 import io.selfhostr.plimail.feature.chat.rememberProfileEntry
@@ -185,6 +190,14 @@ fun PlimailNavHost(
         navController.navigateToCompose(link)
     }
 
+    // What another app shared: its screen, over whatever is open (a draft under it stays as it is).
+    val pendingShares by app.pendingShares.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingShares, signedIn, locked) {
+        val id = pendingShares.firstOrNull() ?: return@LaunchedEffect
+        if (!canDeliverShare(signedIn, locked)) return@LaunchedEffect
+        if (app.takeShare(id)) navController.navigate(ShareDestination(id))
+    }
+
     // A tapped agenda widget: the Agenda tab.
     val openingAgenda by app.openAgenda.collectAsStateWithLifecycle()
     LaunchedEffect(openingAgenda, signedIn) {
@@ -214,7 +227,13 @@ fun PlimailNavHost(
         val callBar = signedIn && rememberCallActive() && !onCallScreen
         Column(Modifier.fillMaxSize()) {
         if (signedIn) CallBarHost(hidden = onCallScreen, onOpen = { navController.navigateToCall(it) })
-        Box(Modifier.weight(1f).then(if (callBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+        // Under the call bar, what was shared: on its way to a conversation, or waiting for the sign-in.
+        val waitsForSignIn = auth is AuthState.SignedOut && pendingShares.isNotEmpty()
+        val shareBar = waitsForSignIn || (signedIn && rememberSharesPending())
+        Box(if (callBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier) {
+            if (waitsForSignIn) SharePendingBanner() else if (signedIn) ShareOutboxHost()
+        }
+        Box(Modifier.weight(1f).then(if (callBar || shareBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
         NavHost(
             navController = navController,
             startDestination = start,
@@ -241,6 +260,22 @@ fun PlimailNavHost(
             agendaGraph(onTab = onTab)
             contactsGraph(navController, onTab = onTab)
             chatGraph(navController, onTab = onTab)
+            shareGraph(
+                navController,
+                // A new composer over the open one, if any: that draft is found again under it.
+                onMail = { id ->
+                    navController.navigate(ComposeDestination(sharedId = id)) { popUpTo<ShareDestination> { inclusive = true } }
+                },
+                onSent = { chat ->
+                    navController.popBackStack<ShareDestination>(inclusive = true)
+                    // Changing tab would close a draft being written: then only the bar above says how the share goes.
+                    val writing = runCatching { navController.getBackStackEntry<ComposeDestination>() }.isSuccess
+                    if (!writing) {
+                        onTab(MainTab.Chat)
+                        if (chat != null) navController.navigate(chat) { launchSingleTop = true }
+                    }
+                },
+            )
             // Réglages opens from Profil, which the avatar of every tab leads to.
             profileGraph(
                 navController,

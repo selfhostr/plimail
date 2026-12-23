@@ -11,6 +11,8 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.chat.RecentChats
+import io.selfhostr.plimail.feature.chat.ShareWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,9 @@ class PlimailApplication : Application() {
     @Inject
     lateinit var undo: UndoCenter
 
+    @Inject
+    lateinit var recentChats: RecentChats
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -45,6 +50,9 @@ class PlimailApplication : Application() {
         sessions.restore()
         // The agenda widgets: emptied at sign-out, read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
+        // What other apps shared: deleted at a sign-out, never sent by the next user; and the direct share.
+        ShareWork.follow(this, sessions.state, scope)
+        ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
         // The whole app (not one screen, not a rotation) going to the background and back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
@@ -59,6 +67,7 @@ class PlimailApplication : Application() {
                     scope.launch { runCatching { push.refresh() } }
                     // What the app may have changed in the agenda, on the home screen.
                     AgendaWidgets.refresh(this@PlimailApplication)
+                    ShareWork.resume(this@PlimailApplication)
                 }
 
                 override fun onStop(owner: LifecycleOwner) {

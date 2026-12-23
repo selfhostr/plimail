@@ -84,6 +84,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             openFromNotification(intent)
             openMailto(intent)
+            openShare(intent)
         }
         // No mail in screenshots or the recents thumbnail once a PIN is set, nor while locked; set before the
         // first frame, then followed (a PIN set or removed, the lock showing).
@@ -108,6 +109,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         openFromNotification(intent)
         openMailto(intent)
+        openShare(intent)
+    }
+
+    /** A copy made by [ShareEntryActivity]: only its id is read. */
+    private fun openShare(intent: Intent?) {
+        ShareHandOff.read(intent)?.let(app::openShare)
     }
 
     /** A link parsed by [MailtoEntryActivity]: only that hand-off is read, never an outside app's own intent. */

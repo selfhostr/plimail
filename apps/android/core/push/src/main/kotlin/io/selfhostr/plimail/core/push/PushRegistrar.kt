@@ -6,6 +6,9 @@ import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -75,6 +78,11 @@ class PushRegistrar @Inject constructor(
     private val app: PushAppInfo,
 ) {
     private val mutex = Mutex()
+
+    private val _previewChoice = MutableStateFlow<NotificationPreview?>(null)
+
+    /** The preview setting as it changes, null until it was read once: what else shows names outside the app follows it. */
+    val previewChoice: StateFlow<NotificationPreview?> = _previewChoice.asStateFlow()
 
     /** False in a build without a Firebase project. */
     val available: Boolean get() = fcm.available
@@ -225,7 +233,15 @@ class PushRegistrar @Inject constructor(
         null
     }
 
-    private suspend fun <T> locked(block: suspend () -> T): T = io { mutex.withLock { block() } }
+    private suspend fun <T> locked(block: suspend () -> T): T = io {
+        mutex.withLock {
+            try {
+                block()
+            } finally {
+                _previewChoice.value = preview()
+            }
+        }
+    }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 

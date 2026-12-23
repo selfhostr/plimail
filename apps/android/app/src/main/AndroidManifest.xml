@@ -27,6 +27,10 @@
                 <!-- « Open the mail app » buttons of other apps find it. -->
                 <category android:name="android.intent.category.APP_EMAIL" />
             </intent-filter>
+            <!-- The conversations proposed by the system's share sheet (ShareShortcuts). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/share_targets" />
         </activity>
 
         <!-- A mailto: link from any app: this activity has no screen. It parses the link and hands only the parsed link
@@ -49,6 +53,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mailto" />
+            </intent-filter>
+        </activity>
+
+        <!-- « Partager » from any app: this activity copies what is shared into private storage while the system lets it
+             read it, then hands only the copy's id to MainActivity (see ShareEntryActivity). It keeps its history: a
+             copy of several files goes on while the user looks elsewhere. -->
+        <activity
+            android:name=".ShareEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

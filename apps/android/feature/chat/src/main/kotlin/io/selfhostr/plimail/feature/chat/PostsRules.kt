@@ -172,7 +172,7 @@ internal fun ChatDeleteRights.promptForRow(
 internal fun editProblem(title: String, titleEditable: Boolean, text: String, hasFilesOrCard: Boolean): PublishProblem? = when {
     titleEditable && title.isBlank() -> PublishProblem.TitleRequired
     titleEditable && title.trim().length > POST_TITLE_MAX -> PublishProblem.TitleTooLong
-    text.trim().length > ChatThreadViewModel.TEXT_MAX -> PublishProblem.BodyTooLong
+    text.trim().length > ChatThreadUiState.TEXT_MAX -> PublishProblem.BodyTooLong
     text.isBlank() && !hasFilesOrCard -> PublishProblem.BodyRequired
     else -> null
 }

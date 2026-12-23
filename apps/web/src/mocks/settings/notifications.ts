@@ -24,16 +24,16 @@ const placesOf = (id: string) => {
 export const notificationsHandlers: RequestHandler[] = [
   ...notifyRulesHandlers,
   mockRoute(route('accounts.list'), () =>
-    withNotificationFolders(
-      fx.accounts.map((a) => ({ ...a, ...placesOf(a.id) })),
-    ),
+    withNotificationFolders(fx.accounts.map((a) => ({ ...a, ...placesOf(a.id) }))),
   ),
   mockRoute(route('accounts.update'), async ({ params, request }) => {
     const id = String(params.id);
     const account = fx.accounts.find((a) => a.id === id);
     if (!account) return fail(404, 'Account not found');
     const patch = await body<{ notifications_muted?: boolean; notifications?: NotificationPlaces }>(request);
-    const next = patch.notifications ?? (patch.notifications_muted === undefined ? undefined : patch.notifications_muted ? 'none' : 'all');
+    const next =
+      patch.notifications ??
+      (patch.notifications_muted === undefined ? undefined : patch.notifications_muted ? 'none' : 'all');
     if (next) notificationsMock.places.set(id, next);
     return { ...account, ...placesOf(id) };
   }),

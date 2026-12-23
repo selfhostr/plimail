@@ -33,7 +33,9 @@ describe('the index of the settings', () => {
       const dialog = await screen.findByRole('dialog');
       const content = dialog.querySelector('[data-settings-content]') as HTMLElement;
       await waitFor(() => expect(content.querySelector('[data-setting]')).toBeTruthy(), { timeout: 10_000 });
-      await waitFor(() => expect(content.querySelector('[aria-busy="true"]')).toBeNull(), { timeout: 10_000 });
+      await waitFor(() => expect(content.querySelector('[aria-busy="true"]')).toBeNull(), {
+        timeout: 10_000,
+      });
       const known = new Set(
         allSettings()
           .filter((s) => hrefOf(s).split('#')[0] === `/settings/${page}`)
@@ -93,6 +95,8 @@ describe('the search of the settings', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/notifications'));
     const toggle = await screen.findByRole('switch', { name: 'Pastille sur l’icône de l’app' });
     await waitFor(() => expect(toggle.closest('[data-setting]')?.hasAttribute('data-found')).toBe(true));
-    await waitFor(() => expect(document.activeElement?.closest('[data-setting]')).toBe(toggle.closest('[data-setting]')));
+    await waitFor(() =>
+      expect(document.activeElement?.closest('[data-setting]')).toBe(toggle.closest('[data-setting]')),
+    );
   });
 });

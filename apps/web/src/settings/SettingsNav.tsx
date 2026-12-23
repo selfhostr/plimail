@@ -93,10 +93,7 @@ export function SettingsNav({
     (page: AdminSectionId) => mayOpen(page, isAdmin, chatRole),
     [isAdmin, chatRole],
   );
-  const adminShown = useMemo(
-    () => filterAdmin(query).filter(allowed),
-    [query, allowed],
-  );
+  const adminShown = useMemo(() => filterAdmin(query).filter(allowed), [query, allowed]);
   // The page in force stays in sight, in a low window as in the strip of a phone.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page moves it, and so does the group of the administration when it comes
   useEffect(() => {
@@ -119,7 +116,11 @@ export function SettingsNav({
           spellCheck={false}
         />
       </label>
-      <nav ref={nav} aria-label={t.settingsPage.nav} className={query.trim() ? `${s.nav} ${s.searching}` : s.nav}>
+      <nav
+        ref={nav}
+        aria-label={t.settingsPage.nav}
+        className={query.trim() ? `${s.nav} ${s.searching}` : s.nav}
+      >
         {shown.map(({ id, parts }) => (
           <div key={id} className={s.navGroup}>
             <NavItem

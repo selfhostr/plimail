@@ -2,7 +2,7 @@
 // service worker when it can, never while the user looks at Plimail.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPushChoice } from '../settings/notifications/pushChoice.ts';
-import { type DesktopEnv, pageCard, showPush, watchPush, type WsPush } from './desktopPush.ts';
+import { type DesktopEnv, pageCard, showPush, type WsPush, watchPush } from './desktopPush.ts';
 
 const chat: WsPush = {
   type: 'push',

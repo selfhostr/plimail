@@ -11,7 +11,8 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'settings-notific
 async function violations(page: Page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async () => {
-    const axe = (window as unknown as { axe: { run: (c: string) => Promise<{ violations: unknown[] }> } }).axe;
+    const axe = (window as unknown as { axe: { run: (c: string) => Promise<{ violations: unknown[] }> } })
+      .axe;
     return (await axe.run('[data-settings-window]')).violations;
   });
 }

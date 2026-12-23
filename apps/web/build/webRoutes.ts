@@ -21,7 +21,8 @@ export function routeGroups(contractSrc: string): string[] {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
       else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
-        for (const m of readFileSync(path, 'utf8').matchAll(/^export const (\w+Routes)\b/gm)) out.push(m[1] as string);
+        for (const m of readFileSync(path, 'utf8').matchAll(/^export const (\w+Routes)\b/gm))
+          out.push(m[1] as string);
       }
     }
   };
@@ -32,7 +33,9 @@ export function routeGroups(contractSrc: string): string[] {
 /** `routes.ts` of the client, its namespace import replaced by the named groups. */
 export function namedRegistry(code: string, groups: readonly string[]): string {
   if (!code.includes(NAMESPACE_IMPORT)) {
-    throw new Error('packages/client/src/routes.ts changed: apps/web/build/webRoutes.ts no longer finds its import');
+    throw new Error(
+      'packages/client/src/routes.ts changed: apps/web/build/webRoutes.ts no longer finds its import',
+    );
   }
   const kept = groups.filter((g) => !UNCALLED_GROUPS.includes(g));
   const named = `import { ${kept.join(', ')} } from '@plimail/contract';\nconst contract: Record<string, unknown> = { ${kept.join(', ')} };`;

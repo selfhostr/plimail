@@ -4,7 +4,15 @@ import type { ReactNode } from 'react';
 import { t } from '../strings.ts';
 
 /** The tabs of the settings, in the order of the left column. */
-export type SectionId = 'general' | 'notifications' | 'accounts' | 'mail' | 'calendar' | 'security' | 'ai' | 'system';
+export type SectionId =
+  | 'general'
+  | 'notifications'
+  | 'accounts'
+  | 'mail'
+  | 'calendar'
+  | 'security'
+  | 'ai'
+  | 'system';
 
 export const sectionIds: readonly SectionId[] = [
   'general',

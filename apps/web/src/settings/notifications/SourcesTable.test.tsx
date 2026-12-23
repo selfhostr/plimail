@@ -27,14 +27,16 @@ describe('the notification table', () => {
   it('has a line per account, one for the whole chat, and nothing for what has no setting', async () => {
     await renderApp('/settings/notifications');
     const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Source',
-      'Ordinateur',
-      'Téléphone',
-    ]);
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Source', 'Ordinateur', 'Téléphone']);
     for (const name of ['Perso', 'Messagerie'])
       for (const place of ['Ordinateur', 'Téléphone'])
-        expect(await within(table).findByRole('switch', { name: `Notifications de ${name} : ${place}` })).toBeTruthy();
+        expect(
+          await within(table).findByRole('switch', { name: `Notifications de ${name} : ${place}` }),
+        ).toBeTruthy();
     // No setting is behind a call or an invitation: no line for them.
     expect(within(table).queryByText(/Appels|Invitations/)).toBeNull();
   });

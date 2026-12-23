@@ -171,7 +171,8 @@ describe('muting a conversation', () => {
     const pair = await w.direct(a.bob, a.ann);
     await w.say(a.bob, pair);
     await w.set(a.ann, team, { notifications: 'phone' });
-    const usual = (chatNotifications: string) => w.ok(a.ann, 'PATCH', '/api/auth/preferences', { chatNotifications });
+    const usual = (chatNotifications: string) =>
+      w.ok(a.ann, 'PATCH', '/api/auth/preferences', { chatNotifications });
     const where = async (id: string) => (await w.seen(a.ann, id))?.notifications;
     w.sent.length = 0;
     await usual('none');
@@ -181,7 +182,9 @@ describe('muting a conversation', () => {
     // Muted by the default is muted: no count, no push. The others are as they were.
     expect(await w.seen(a.ann, pair)).toMatchObject({ unread: 0, hasNew: true });
     expect(await w.pushesOf(() => w.say(a.bob, pair))).toEqual([]);
-    expect(await w.pushesOf(() => w.say(a.bob, team))).toEqual([`app:${a.ann}`, `app:${a.admin}`, `web:${a.admin}`].sort());
+    expect(await w.pushesOf(() => w.say(a.bob, team))).toEqual(
+      [`app:${a.ann}`, `app:${a.admin}`, `web:${a.admin}`].sort(),
+    );
     expect(await w.total(a.ann)).toBe(1);
 
     // « Everywhere » is an exception to that default, and is kept when something else changes.

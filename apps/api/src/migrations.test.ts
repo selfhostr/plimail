@@ -2174,7 +2174,9 @@ describe('0101_notification_places', () => {
 
     await applyMigrations(t.db);
     const accounts = () =>
-      q('SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name');
+      q(
+        'SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name',
+      );
     expect(await accounts()).toEqual([
       { name: 'loud', muted: false, places: 'all' },
       { name: 'muted', muted: true, places: 'all' },

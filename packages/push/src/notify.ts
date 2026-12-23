@@ -320,7 +320,9 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const subs = send && onComputer ? await store.list(userId) : [];
       // A user without a browser subscription or an app install costs no unread count and no dedup entry.
       const devices =
-        send && places !== 'computer' && deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+        send && places !== 'computer' && deps.devices && (await deps.devices.any(userId))
+          ? deps.devices
+          : null;
       const live = onComputer && deps.live?.any(userId) ? deps.live : null;
       if (subs.length === 0 && !devices && !live) return;
 

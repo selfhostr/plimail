@@ -14,7 +14,8 @@ describe('finding a setting', () => {
   });
 
   it('forgives one slip in a word of four letters, two in a long one', () => {
-    for (const typed of ['bagde', 'badg', 'pastile', 'icnoe', 'comptuer']) expect(score(typed, badge), typed).not.toBeNull();
+    for (const typed of ['bagde', 'badg', 'pastile', 'icnoe', 'comptuer'])
+      expect(score(typed, badge), typed).not.toBeNull();
     expect(score('xyz', badge)).toBeNull();
     expect(near('ton', 'son', 0)).toBe(false);
     expect(score('ton', { name: 'Son', group: 'Sons', words: '' })).toBeNull();

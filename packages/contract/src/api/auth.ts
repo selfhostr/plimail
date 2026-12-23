@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { AvatarColor, CodedErrorBody, ErrorBody, NotificationPlaces, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
+import {
+  AvatarColor,
+  CodedErrorBody,
+  ErrorBody,
+  NotificationPlaces,
+  OkBody,
+  queryInt,
+  SmtpDisabledBody,
+} from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/auth.md';

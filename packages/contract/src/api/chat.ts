@@ -1,7 +1,15 @@
 // Team chat of an organisation: teams, direct messages, incoming webhooks, and the instance admin's
 // organisations. Behaviour: specs/api/chat.md.
 import { z } from 'zod';
-import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt, NotificationPlaces } from '../common.ts';
+import {
+  AvatarColor,
+  BinaryBody,
+  CodedErrorBody,
+  ErrorBody,
+  NotificationPlaces,
+  OkBody,
+  queryInt,
+} from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { ChatDecorationId, ChatDecorationsFeature } from './chat-decorations.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';

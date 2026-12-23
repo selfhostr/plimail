@@ -566,7 +566,18 @@ describe('where an account notifies', () => {
   const phone = {
     any: async () => true,
     targets: async () =>
-      [{ id: 'd1', platform: 'ios', endpoint: 'https://relay.test/d1', p256dh: 'k', auth: 'a', previews: false, xwing: null, features: [] }] as never,
+      [
+        {
+          id: 'd1',
+          platform: 'ios',
+          endpoint: 'https://relay.test/d1',
+          p256dh: 'k',
+          auth: 'a',
+          previews: false,
+          xwing: null,
+          features: [],
+        },
+      ] as never,
     removeIds: async () => {},
     touch: async () => {},
   };

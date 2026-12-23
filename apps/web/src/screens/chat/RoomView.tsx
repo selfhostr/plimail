@@ -59,11 +59,24 @@ type Tile = {
 };
 
 /** What a bot's tile says: its text, as a link when it gives a page (https only). */
-function BotStatus({ name, status }: { name: string; status: { text: string; url: string | null } | null }) {
+function BotStatus({
+  name,
+  status,
+  compact,
+}: {
+  name: string;
+  status: { text: string; url: string | null } | null;
+  compact: boolean;
+}) {
   if (!status) return null;
   const href = safeStatusUrl(status.url);
   return (
-    <span className={b.tileStatus} role="status" aria-label={tb.room.status(name)}>
+    <span
+      className={cx(b.tileStatus, compact && b.tileStatusCompact)}
+      role="status"
+      aria-label={tb.room.status(name)}
+      title={status.text}
+    >
       {href ? (
         <a className={b.tileLink} href={href} target="_blank" rel="noopener noreferrer">
           {status.text}
@@ -274,7 +287,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, onZoo
           {...menuOn(menu)}
         />
       )}
-      {tile.bot && <BotStatus name={tile.name} status={tile.bot.status} />}
+      {tile.bot && <BotStatus name={tile.name} status={tile.bot.status} compact={compact} />}
     </li>
   );
 }, sameTile);

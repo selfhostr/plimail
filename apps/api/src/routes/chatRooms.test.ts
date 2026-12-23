@@ -215,7 +215,7 @@ describe('access', () => {
     const asM1 = await w.list(o.m1);
     expect(idsOf(asM1)).toEqual(['Locked', 'Open', 'Secret']);
     expect(asM1.map((r) => r.canJoin)).toEqual([true, true, true]);
-    expect(room(asM1, 'Locked')?.memberIds.sort()).toEqual([o.creator, o.m1].sort());
+    expect(room(asM1, 'Locked')?.memberIds.sort()).toEqual([o.admin, o.creator, o.m1].sort());
     // an org member outside the rooms: the hidden one does not exist, the locked one shows its name only
     const asM2 = await w.list(o.m2);
     expect(idsOf(asM2)).toEqual(['Locked', 'Open']);
@@ -228,13 +228,13 @@ describe('access', () => {
       [true, true],
       [true, true],
     ]);
-    // an org admin sees all of them, manages all, and enters only those their membership opens
+    // an org admin is in all of them, and manages them
     const asAdmin = await w.list(o.admin);
     expect(idsOf(asAdmin)).toEqual(['Locked', 'Open', 'Secret']);
     expect(asAdmin.map((r) => [r.canJoin, r.canManage])).toEqual([
-      [false, true],
       [true, true],
-      [false, true],
+      [true, true],
+      [true, true],
     ]);
     // another org and no org
     expect(await w.list(other.m1)).toEqual([]);
@@ -249,7 +249,7 @@ describe('access', () => {
     expect(await join(o.m2, 'Locked')).toBe(403);
     expect(await join(o.m2, 'Secret')).toBe(404);
     expect(await join(o.m1, 'Secret')).toBe(200);
-    expect(await join(o.admin, 'Secret')).toBe(403);
+    expect(await join(o.admin, 'Secret')).toBe(200);
     expect(await join(o.admin, 'Open')).toBe(200);
     expect(await join(other.m1, 'Open')).toBe(404);
     expect(await join(lone, 'Open')).toBe(404);
@@ -637,7 +637,7 @@ describe('access lost', () => {
     expect(removed(o.m1, name)).toBe(false);
     expect((await w.list(o.creator))[0]?.participants.map((p) => p.identity)).toEqual([o.m1]);
     // the member list shrinks to hide the room from m1
-    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { access: 'hidden', memberIds: [] });
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { access: 'hidden', memberIds: [o.admin] });
     expect(removed(o.m1, name)).toBe(true);
     // a limit alone changes nobody
     lk.calls.length = 0;
@@ -777,6 +777,8 @@ describe('websocket', () => {
       const other = await w.org('events-other');
       w.sent.length = 0;
       const events = () => w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
+      // Making the organisation told its people of its admins: the window of that event is over.
+      skew += windowMs;
       const members = [o.admin, o.creator, o.m1, o.m2].sort();
       const told = () =>
         events()
@@ -895,10 +897,11 @@ describe('changing a room', () => {
     const r = await w.make(o.creator, { name: 'Talk', access: 'members', memberIds: [o.m1] });
     await w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${o.id}/members/${o.creator}`);
     const path = `/api/chat/rooms/${r.id}`;
-    expect((await w.ok(o.admin, 'PATCH', path, { memberIds: [o.m2] })).room.memberIds).toEqual([o.m2]);
+    const left = [o.admin, o.m2].sort();
+    expect((await w.ok(o.admin, 'PATCH', path, { memberIds: left })).room.memberIds).toEqual(left);
     expect((await w.ok(o.admin, 'PATCH', path, { access: 'hidden' })).room).toMatchObject({
       access: 'hidden',
-      memberIds: [o.m2],
+      memberIds: left,
     });
   });
 
@@ -916,7 +919,7 @@ describe('changing a room', () => {
     await updateRoomRow(t.db, stale, { name: 'Renamed' });
     const now = await roomRecord(t.db, o.creator, r.id);
     expect(now).toMatchObject({ name: 'Renamed', access: 'hidden', limit: 3 });
-    expect([...(now?.memberIds ?? [])].sort()).toEqual([o.creator, o.m1].sort());
+    expect([...(now?.memberIds ?? [])].sort()).toEqual([o.admin, o.creator, o.m1].sort());
     expect(await roomRecord(t.db, o.m2, r.id)).toBeNull();
   });
 });
@@ -1125,7 +1128,7 @@ describe('the rooms event goes to those whose view changes', () => {
     w.sent.length = 0;
     await w.connect(o.id, r.id, o.m1);
     await quiet();
-    expect([...rooms(w)].sort()).toEqual([o.creator, o.m1].sort());
+    expect([...rooms(w)].sort()).toEqual([o.admin, o.creator, o.m1].sort());
     // opened to the org: those who saw it before and everyone who sees it now
     w.sent.length = 0;
     await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { access: 'org' });

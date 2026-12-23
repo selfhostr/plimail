@@ -211,9 +211,9 @@ describe('chat: teams, messages, unread, mentions', () => {
     await w.ok(m1, 'POST', `/api/chat/conversations/${team.id}/messages`, { text: 'before' });
     const { team: edited } = await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, {
       name: 'ops2',
-      memberIds: [m2],
+      memberIds: [a.admin, m2],
     });
-    expect(edited).toMatchObject({ name: 'ops2', memberIds: [m2] });
+    expect(edited).toMatchObject({ name: 'ops2', memberIds: [a.admin, m2].sort() });
     expect((await w.call(m1, 'GET', `/api/chat/conversations/${team.id}/messages`)).status).toBe(404);
     // A new member starts with the history read.
     expect((await w.ok(m2, 'GET', '/api/chat/conversations')).conversations[0]).toMatchObject({ unread: 0 });
@@ -573,7 +573,7 @@ describe('chat: review fixes', () => {
     const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 't', memberIds: [bob, ann] });
     const mine = await w.ok(bob, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Bob' });
     const hers = await w.ok(ann, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Ann' });
-    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [ann] });
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [a.admin, ann] });
     expect((await post(w, mine.url, '{"text":"after"}')).status).toBe(404);
     expect((await post(w, hers.url, '{"text":"still"}')).status).toBe(201);
   });
@@ -684,11 +684,11 @@ describe('chat: teams any member creates', () => {
     expect(team).toEqual({
       id: team.id,
       name: 'projet',
-      memberIds: [m1, m2].sort(),
+      memberIds: [a.admin, m1, m2].sort(),
       createdBy: m1,
       posts: false,
     });
-    expect(new Set(w.sent.map(([to]) => to))).toEqual(new Set([m1, m2]));
+    expect(new Set(w.sent.map(([to]) => to))).toEqual(new Set([a.admin, m1, m2]));
     const [conv] = (await w.ok(m2, 'GET', '/api/chat/conversations')).conversations;
     expect(conv).toMatchObject({ id: team.id, kind: 'team', createdBy: m1 });
 
@@ -712,26 +712,30 @@ describe('chat: teams any member creates', () => {
     // The creator renames it and changes its members.
     const { team: renamed } = await w.ok(m1, 'PATCH', `/api/chat/teams/${team.id}`, {
       name: 'projet-x',
-      memberIds: [m1, m3],
+      memberIds: [a.admin, m1, m3],
     });
-    expect(renamed).toMatchObject({ name: 'projet-x', memberIds: [m1, m3].sort(), createdBy: m1 });
+    expect(renamed).toMatchObject({
+      name: 'projet-x',
+      memberIds: [a.admin, m1, m3].sort(),
+      createdBy: m1,
+    });
     // An admin does too, and stays able to after the creator is out of it.
-    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [m3] });
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [a.admin, m3] });
     expect(await w.ok(m1, 'DELETE', `/api/chat/teams/${team.id}`)).toEqual({ ok: true });
     const { team: other } = await w.ok(m2, 'POST', '/api/chat/teams', { name: 'autre', memberIds: [] });
-    expect(other.memberIds).toEqual([m2]);
+    expect(other.memberIds).toEqual([a.admin, m2].sort());
     expect(await w.ok(a.admin, 'DELETE', `/api/chat/teams/${other.id}`)).toEqual({ ok: true });
     expect((await w.ok(a.admin, 'GET', '/api/chat/teams')).teams).toEqual([]);
   });
 
-  it('an admin may create a team without being in it; another org sees and manages nothing', async () => {
+  it('an admin is in the team they create without naming themselves; another org sees and manages nothing', async () => {
     const w = await world();
     const a = await w.org('OpenA', 1);
     const b = await w.org('OpenB', 1);
     const [a1] = a.members as [string];
     const [b1] = b.members as [string];
     const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 'ops', memberIds: [a1] });
-    expect(team.memberIds).toEqual([a1]);
+    expect(team.memberIds).toEqual([a.admin, a1].sort());
     expect(team.createdBy).toBe(a.admin);
     const { team: mine } = await w.ok(a1, 'POST', '/api/chat/teams', { name: 'mine', memberIds: [] });
     // A member of another org: the team does not exist for them, even its creator's id in it is unknown.

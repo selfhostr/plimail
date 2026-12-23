@@ -111,7 +111,18 @@ async function learnServer(deps: SnippetDeps, accountId: string, at: number): Pr
     await recordVotes(tx, accountId, folder, rows);
     await learnedServer(tx, accountId);
   });
-  return known();
+  if (await known()) return true;
+  // No name stands out: the names seen go to the log at the end of the run, which is the case an administrator needs.
+  for (const r of rows) {
+    const stamp = r.senderEvidence?.stamp;
+    if (stamp)
+      senderStats.record(accountId, null, 'unknown_server', {
+        receivedBy: stamp.receivedBy,
+        authservId: stamp.entries[0]?.id ?? null,
+        trusted: null,
+      });
+  }
+  return false;
 }
 
 async function batch(deps: SnippetDeps, accountId: string, folder: string, uids: number[]): Promise<number> {

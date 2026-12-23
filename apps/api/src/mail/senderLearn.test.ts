@@ -256,7 +256,18 @@ describe('the server name an account is judged against', () => {
         [2, headerOf(B, 2)],
         [3, headerOf('mx.c.example', 3)],
       ]);
-      await backfillSenders(deps(headers) as never, accountId);
+      const logged: Record<string, unknown>[] = [];
+      const d = deps(headers);
+      d.log.info = ((o: Record<string, unknown>) => logged.push(o)) as never;
+      await backfillSenders(d as never, accountId);
+      // The names seen are logged all the same: this is the case somebody has to look into.
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({
+        reasons: { unknown_server: 3 },
+        receivedBy: { [A]: 1, [B]: 1, 'mx.c.example': 1 },
+        authservId: { [A]: 1, [B]: 1, 'mx.c.example': 1 },
+      });
+      expect(JSON.stringify(logged)).not.toContain('sender.com');
       expect(await trusted()).toBeNull();
       expect(await verdicts()).toEqual([null, null, null]);
     });

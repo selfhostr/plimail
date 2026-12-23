@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 beforeEach(async () => {
-  await t.pool.query('TRUNCATE auth_events');
+  await t.pool.query('TRUNCATE auth_events CASCADE');
   const deps = createTestDeps();
   deps.db = t.db;
   const cookies: Record<string, string> = {};

@@ -133,23 +133,27 @@ function AddMemberDialog({
       ) : (
         <>
           <Row label={g.pickUser}>
-            <Select
-              aria-label={g.pickUser}
-              value={picked}
-              options={free.map((u) => ({ value: u.id, label: u.username }))}
-              onChange={(v) => {
-                setUserId(v);
-                setError(null);
-              }}
-            />
+            <span className={s.pick}>
+              <Select
+                aria-label={g.pickUser}
+                value={picked}
+                options={free.map((u) => ({ value: u.id, label: u.username }))}
+                onChange={(v) => {
+                  setUserId(v);
+                  setError(null);
+                }}
+              />
+            </span>
           </Row>
           <Row label={g.role}>
-            <Select
-              aria-label={g.role}
-              value={role}
-              options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
-              onChange={setRole}
-            />
+            <span className={s.pick}>
+              <Select
+                aria-label={g.role}
+                value={role}
+                options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
+                onChange={setRole}
+              />
+            </span>
           </Row>
         </>
       )}
@@ -229,12 +233,14 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
               return (
                 <li key={m.userId}>
                   <Row label={name} hint={`@${m.username}`}>
-                    <Select
-                      aria-label={g.roleLabel(name)}
-                      value={m.role}
-                      options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
-                      onChange={(role) => setRole.mutate({ userId: m.userId, role })}
-                    />
+                    <span className={s.pick}>
+                      <Select
+                        aria-label={g.roleLabel(name)}
+                        value={m.role}
+                        options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
+                        onChange={(role) => setRole.mutate({ userId: m.userId, role })}
+                      />
+                    </span>
                     <TextButton
                       danger
                       aria-label={g.removeLabel(name)}

@@ -52,18 +52,20 @@
 }
 
 /* A choice looks like the field above it: the same inset, the same corner, the arrow of the model's list. */
-.ctl:has(> select) {
+.ctl:has(> select),
+.pick {
   position: relative;
 }
 
-.ctl > select {
+:is(.ctl, .pick) > select {
   appearance: none;
   padding: 0 36px 0 12px;
   border-radius: var(--radius-item);
   text-overflow: ellipsis;
 }
 
-.ctl:has(> select)::after {
+.ctl:has(> select)::after,
+.pick::after {
   position: absolute;
   top: calc(var(--size-control) / 2 - 8px);
   right: 9px;

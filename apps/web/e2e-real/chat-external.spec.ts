@@ -126,9 +126,9 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   await shot(root, '03-admin-role-externe');
 
   // Her open page follows by itself: no team, no list of them, nothing that says why.
-  await expect(s.page.getByRole('heading', { level: 1, name: 'Aucune conversation' })).toBeVisible();
+  await expect(s.page.getByRole('heading', { level: 1, name: 'Aucune discussion ouverte' })).toBeVisible();
   await expect(nav(s.page).getByText('Salons')).toHaveCount(0);
-  await expect(s.page.locator('[data-create]')).toHaveCount(0);
+  await expect(s.page.locator('[data-create]')).toBeVisible();
   await shot(s.page, '04-sophie-externe-vide');
 
   // Léa finds her in the people, with the mark, and writes to her.
@@ -147,20 +147,20 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   ).toBeVisible();
   await expect(nav(l.page).getByText('Externe')).toBeVisible();
 
-  // It reaches her without a reload; she answers, and may only write to Léa.
+  // It reaches her without a reload; she answers, and may write to any member.
   await expect(s.page.getByRole('article').getByText('voici le devis')).toBeVisible();
   await say(s.page, 'Merci Léa, je regarde.');
   await shot(s.page, '06-sophie-conversation');
   await s.page.locator('[data-create]').click();
   await expect(s.page.getByRole('menuitem')).toHaveText(['Nouveau message']);
   await s.page.getByRole('menuitem', { name: 'Nouveau message' }).click();
-  await expect(s.page.getByRole('option')).toHaveCount(1);
-  await expect(s.page.getByRole('option')).toContainText('lea');
+  await expect(s.page.getByRole('option')).toHaveCount(3);
+  for (const name of [/lea/, /marc/]) await expect(s.page.getByRole('option', { name })).toBeVisible();
   await shot(s.page, '07-sophie-nouveau-message');
   await s.page.getByRole('button', { name: 'Fermer' }).click();
   await s.page.reload();
   await expect(s.page.getByRole('article').getByText('je regarde')).toBeVisible();
-  expect(await s.page.locator('body').innerText()).not.toMatch(/extern|Salons|direction|chantier|marc/i);
+  expect(await s.page.locator('body').innerText()).not.toMatch(/extern|Salons|direction|chantier/i);
 
   await l.page.getByRole('button', { name: 'sophie', exact: true }).first().click();
   await expect(l.page.getByRole('dialog', { name: 'sophie' })).toContainText('Externe');
@@ -170,8 +170,7 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   // Everything her browser was told while she was external and in no team.
   const alone = s.told.join('\n');
   expect(alone.length).toBeGreaterThan(0);
-  expect(alone).not.toMatch(/external|direction|chantier|general|marc/i);
-  for (const id of [marc, rootId]) expect(alone).not.toContain(id);
+  expect(alone).not.toMatch(/external|direction|chantier|general/i);
 
   // The administrator puts her in one team: it comes to her by itself, and only that one.
   await root.goto('/chat');
@@ -197,8 +196,7 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   await expect(nav(s.page).getByRole('link', { name: /direction|general/ })).toHaveCount(0);
   await shot(s.page, '10-sophie-dans-le-salon');
   const all = s.told.join('\n');
-  expect(all).not.toMatch(/external|direction|general|marc/i);
-  expect(all).not.toContain(marc);
+  expect(all).not.toMatch(/external|direction|general/i);
   await nav(l.page)
     .getByRole('link', { name: /chantier/ })
     .click();

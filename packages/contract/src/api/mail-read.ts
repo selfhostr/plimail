@@ -66,6 +66,11 @@ export const MessageRowBase = z.object({
   account_color: z.string(),
   delivery_addresses: z.array(z.string()).nullable(),
   /**
+   * Whether the server that received the mail vouches for the sender (specs/api/mail-sender-verified.md). True: it does.
+   * False, null or absent: nothing may be drawn that depends on it. In a conversation row it is the opener's.
+   */
+  sender_verified: z.boolean().nullable().optional(),
+  /**
    * New backend only: ids of the user's labels on the message (`labels.list`), the labels whose IMAP keyword
    * the message carries. Absent from the old backend: a client reads absent as none.
    */
@@ -125,6 +130,8 @@ export const ThreadListItem = MessageRowBase.extend({
   thread_id: z.string(),
   reply_from_name: z.string().nullable(),
   reply_from_email: z.string().nullable(),
+  /** `sender_verified` of the newest message (`reply_from_email`); the row's own is the opener's. */
+  reply_sender_verified: z.boolean().nullable().optional(),
   reply_subject: z.string().nullable(),
   category: StoredCategory,
   ...Unsubscribe,
@@ -388,6 +395,8 @@ export const MessageBody = z.object({
    * Optional for older servers.
    */
   trackersBlockedByKind: z.object({ pixels: z.int().min(0), links: z.int().min(0) }).optional(),
+  /** As `sender_verified` of the rows, for the message read. Absent: unknown. */
+  senderVerified: z.boolean().nullable().optional(),
   senderEmail: z.string().nullable(),
   senderName: z.string().nullable(),
   forwardedFromEmail: z.string().nullable(),

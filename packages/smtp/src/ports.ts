@@ -1,6 +1,8 @@
 // What this package needs from the outside, injected by apps/api. Nothing here depends on packages/imap:
 // the mailbox calls are declared locally and listed in the PR for the MailEngine freeze (issue #3).
 
+import type { BuiltMessage } from './compose.ts';
+
 /** A message on the server, as the UID and Message-ID checks of the engineering rules need it. */
 /** `messageId` null: the engine checks date, sender and subject of the row instead (INV-01). */
 export type MailboxRef = { accountId: string; folder: string; uid: number; messageId: string | null };
@@ -61,6 +63,12 @@ export interface SendBookkeeping {
     userId: string,
     handled: { messageId: string; kind: 'reply' | 'replyAll' | 'forward' },
   ): Promise<void>;
+  /**
+   * Written BEFORE the message goes out, so that a copy that reaches another account of this instance within seconds
+   * finds it: the fingerprint of the headers and the hashed envelope recipients. Failures are logged and never stop
+   * the send.
+   */
+  recordSeal?(userId: string, built: BuiltMessage): Promise<void>;
 }
 
 /** Runs `fn` after `ms` without keeping the process alive; errors are the caller's to catch. */

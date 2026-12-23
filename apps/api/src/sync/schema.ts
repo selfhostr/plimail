@@ -40,6 +40,7 @@ const MESSAGE_COLUMNS = [
   'is_deleted',
   'has_attachments',
   'delivery_addresses',
+  'sender_verified',
   'category',
   'list_unsubscribe',
   'list_unsubscribe_post',

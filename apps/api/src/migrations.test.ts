@@ -649,6 +649,8 @@ describe('MIGRATIONS', () => {
     // data fix (the duplicates of a decoration in one organisation lose it) and a unique index: the previous image
     // writes `(user_id, worn)` as before, the trigger gives the row its organisation, and only its second wearer of
     // the same decoration is refused.
+    // 0102 adds a nullable column to `messages` and to `email_accounts`, tables of the old backend, and three tables
+    // of this one: the old backend never names the columns (its inserts list theirs), so it still runs after a rollback.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -657,9 +659,9 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095).
+    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
-      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101)_/.test(x.name),
+      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102)_/.test(x.name),
     )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
@@ -812,6 +814,8 @@ describe('applying to a database in each state', () => {
       'push_devices',
       'recovery_email_changes',
       'send_idempotency',
+      'sent_seal_claims',
+      'sent_seals',
       'sessions',
       'sync_change_horizons',
       'sync_changes',

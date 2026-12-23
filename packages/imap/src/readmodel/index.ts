@@ -25,6 +25,7 @@
 
 export { autoContactVCard, collectAutoContacts, type InboundSender, isContactWorthy } from './contacts.ts';
 export { deliveryAddresses, distinctSender, MAX_DELIVERY_ADDRESSES } from './derive.ts';
+export { backfillSenders, hasSenderBacklog, SENDER_BACKFILL_DAYS } from './senderBackfill.ts';
 export {
   hasSnippetBacklog,
   indexSnippets,

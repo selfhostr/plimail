@@ -46,8 +46,9 @@ no address `400 chat_email_invalid`. The address goes with the membership.
 
 It serves **only** to draw: when it appears as the sender or a recipient of a mail, the members of the same organisation
 see that person's decoration. It proves nothing about who sent the mail and opens no access. A sender can be spoofed,
-so a client shows no decoration for a mail classed as junk, or whose authentication (SPF, DKIM, DMARC) failed, when it
-knows either. The server does not say yet whether a mail was authenticated, so the web app draws none in the mails.
+so a client draws the decoration of the sender of a mail only when the server says the sender is verified
+(`sender_verified` is true, [mail-sender-verified.md](mail-sender-verified.md)): never for junk, never for a mail whose
+authentication failed or is not known. A recipient's decoration is not drawn in a mail at all.
 
 ## Visibility and security
 

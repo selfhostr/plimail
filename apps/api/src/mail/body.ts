@@ -75,6 +75,7 @@ export type BodyRow = {
   attachments: unknown;
   bcc_addresses: unknown;
   sender_email: string | null;
+  sender_verified?: boolean | null;
   sender_name: string | null;
   forwarded_from_email: string | null;
   forwarded_from_name: string | null;
@@ -116,6 +117,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.attachments',
       'm.bcc_addresses',
       'm.sender_email',
+      'm.sender_verified',
       'm.sender_name',
       'm.forwarded_from_email',
       'm.forwarded_from_name',
@@ -651,6 +653,7 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     remoteImagesProxied: !blocked,
     trackersBlocked: pixels + links,
     trackersBlockedByKind: { pixels, links },
+    senderVerified: row.sender_verified ?? null,
     senderEmail: sender ? row.sender_email : null,
     senderName: sender ? row.sender_name : null,
     forwardedFromEmail: row.forwarded_from_email,

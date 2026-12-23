@@ -31,6 +31,10 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   string }` (`name` is `""` when the header had none). The columns are nullable, so `null` is possible
   on old rows; the default is `[]`. `delivery_addresses` is an array of lowercase address strings, or
   `null` for rows synced before it existed.
+- **Sender verified.** `sender_verified` says whether the server that received the mail vouches for its sender
+  ([mail-sender-verified.md](mail-sender-verified.md)); in a conversation row it is the opener's, and
+  `reply_sender_verified` is the newest message's (`reply_from_email`). `mail.getBody` repeats it as `senderVerified`.
+  Only `true` means yes: `false`, `null` and absent are all no, and nothing may be drawn that depends on it.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
 - **Category.** `category` is `messages.category` as stored: `null` (not chosen yet, shown as
@@ -72,6 +76,7 @@ columns. Each route returns a different subset; the table says which. `L` = flat
 | `unsubscribed_at`                                      | ISO string or null                 |                   |            | x   | x   | x   |     |
 | `is_pinned`, `is_muted`                                | boolean (optional, absent = false) | x                 | x          | x   | x   | x   |     |
 | `delivery_addresses`                                   | string[] or null                   | x                 | x          | x   | x   | x   | x   |
+| `sender_verified`, `reply_sender_verified`             | boolean or null (optional)         | x                 | x          | x   | x   | x   | x   |
 | `is_bulk`                                              | boolean or null                    | x                 | x          | x   |     |     |     |
 | `reaction_emoji`                                       | string or null                     | x                 | x          | x   |     |     |     |
 | `has_contact_photo`                                    | boolean                            | x                 | x          |     |     |     |     |

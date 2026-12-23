@@ -162,6 +162,12 @@ export class MemorySendStore implements SendTables {
     if (m) this.messages.delete(m.id);
   }
 
+  readonly seals: { userId: string; messageId: string; digest: string; recipients: string[] }[] = [];
+
+  async recordSeal(userId: string, seal: { messageId: string; digest: string; recipients: string[] }) {
+    this.seals.push({ userId, ...seal });
+  }
+
   async learnRecipients(userId: string, addresses: string[], at: Date) {
     for (const a of addresses) {
       // `Name <addr>` as the user wrote it, or a bare address.

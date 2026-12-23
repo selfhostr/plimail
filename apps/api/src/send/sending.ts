@@ -52,6 +52,7 @@ import { sniffImage } from './images.ts';
 import { PgIdempotencyKeys } from './pgIdempotency.ts';
 import { renderPgpMime } from './pgpMime.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
+import { sealOf } from './seal.ts';
 
 export const MAILER = 'Plimail';
 
@@ -588,6 +589,7 @@ export function sendBookkeeping(
     writeSentRow: (accountId, folder, uid, meta) => store.writeSentRow(accountId, folder, uid, meta),
     deleteSentDraft: (userId, draft) => deleteSentDraft(store, mailbox, push, log, userId, draft),
     learnRecipients: (userId, addresses, at) => store.learnRecipients(userId, addresses, at),
+    recordSeal: (userId, built) => store.recordSeal(userId, sealOf(built)),
     markHandled: (userId, handled) => markHandled(store, mailbox, push, log, userId, handled),
   };
 }

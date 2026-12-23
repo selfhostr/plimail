@@ -7,6 +7,7 @@ import { applyThreadMerges, assignThreadIds } from '../../readmodel/threading.ts
 import type { CachedFolder, CachedMessage, FlagUpdate, SyncCheckpointState } from '../plan.ts';
 import type { Uid } from '../uidSet.ts';
 import type { MessageRow } from './rows.ts';
+import { judgeRows } from './senderVerdict.ts';
 
 /** A local read/star change younger than this is not overwritten by the server's value. */
 export const LOCAL_WINS_SECONDS = 30;
@@ -314,6 +315,7 @@ export async function upsertMessagesIn(
   // Rows that waited for one of these messages, and threads one of them links, join first.
   await applyThreadMerges(tx, accountId, merges);
 
+  const verdicts = await judgeRows(tx, accountId, folder, rows);
   const values = rows.map((r, i) => ({
     account_id: accountId,
     uid: r.uid,
@@ -341,6 +343,7 @@ export async function upsertMessagesIn(
     sender_email: r.senderEmail,
     delivery_addresses: JSON.stringify(r.deliveryAddresses),
     category: r.category ?? null,
+    sender_verified: verdicts[i] ?? null,
     synced_at: sql<Date>`now()`,
   }));
 
@@ -381,6 +384,8 @@ export async function upsertMessagesIn(
         delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,
         sender_name: sql`COALESCE(excluded.sender_name, messages.sender_name)`,
         sender_email: sql`COALESCE(excluded.sender_email, messages.sender_email)`,
+        // Decided once: a later sync of the same mail never changes it.
+        sender_verified: sql`COALESCE(messages.sender_verified, excluded.sender_verified)`,
         synced_at: sql`now()`,
       }),
     )

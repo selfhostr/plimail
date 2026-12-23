@@ -23,6 +23,7 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
+import { SenderFrame } from './SenderFrame.tsx';
 import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
 import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
 import { IconCheck, IconConversation } from './icons.tsx';
@@ -385,6 +386,7 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
               : rowTime(item.row.date, shared.now)
           }
           email={rowEmail(item.row, shared.ownAddresses)}
+          verified={rowVerified(item.row, shared.ownAddresses)}
           unread={item.unread}
           attachments={item.row.has_attachments}
           handled={handledOf(item.row)}
@@ -515,6 +517,18 @@ function rowEmail(row: Row, own: ReadonlySet<string>): string | null {
   return avatarEmail(sender, row.to_addresses, own);
 }
 
+/**
+ * Whether the server vouches for the sender whose avatar the row draws (specs/api/mail-sender-verified.md): the
+ * decoration is drawn only then, and never on the avatar of a recipient (the Sent folder).
+ */
+function rowVerified(row: Row, own: ReadonlySet<string>): boolean {
+  const reply = 'reply_from_email' in row && row.reply_from_email ? row : null;
+  const sender = reply ? reply.reply_from_email : row.from_email;
+  const shown = rowEmail(row, own);
+  if (!shown || !sender || shown.toLowerCase() !== sender.toLowerCase()) return false;
+  return (reply ? reply.reply_sender_verified : row.sender_verified) === true;
+}
+
 function rowSubject(row: Row): string {
   const reply = 'reply_subject' in row ? row.reply_subject : null;
   return (reply ?? row.subject)?.trim() || t.messages.noSubject;
@@ -546,6 +560,8 @@ function MessageRow(
     date: string | null;
     time: string;
     email: string | null;
+    /** The server vouches for this sender: the decoration of the person is drawn around the avatar. */
+    verified: boolean;
     unread: boolean;
     /** The message, or for a thread row any message of the thread, has files attached. */
     attachments: boolean;
@@ -650,8 +666,10 @@ function MessageRow(
             <IconCheck size="sm" />
           </span>
         ) : (
-          // No decoration: nothing here says that the sender is who the address claims (specs/api/chat-decorations.md).
-          <Favicon email={props.email} />
+          // A decoration only on a sender the receiving server vouches for: an address alone says nothing.
+          <SenderFrame verified={props.verified} email={props.email} size={32}>
+            <Favicon email={props.email} />
+          </SenderFrame>
         )}
       </button>
       <span className={s.text}>

@@ -1,3 +1,5 @@
+export * from './auth/registrableDomain.ts';
+export * from './auth/senderAuth.ts';
 export * from './images/imageSize.ts';
 export * from './images/shownSize.ts';
 export * from './images/sniffImageType.ts';

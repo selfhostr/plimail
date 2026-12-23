@@ -117,6 +117,8 @@ export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAcco
     reaction?: { emoji: string },
   ): Promise<void>;
   learnRecipients(userId: string, addresses: string[], at: Date): Promise<void>;
+  /** The fingerprint of a mail about to be sent and the hashed addresses of its envelope (specs/api/mail-sender-verified.md). */
+  recordSeal(userId: string, seal: { messageId: string; digest: string; recipients: string[] }): Promise<void>;
   /** Reactions already sent from `own` addresses in reply to `inReplyTo`: distinct emojis, and whether `emoji` is one. */
   reactionsSent(
     accountId: string,

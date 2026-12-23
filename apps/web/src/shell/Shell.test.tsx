@@ -108,11 +108,10 @@ describe('mail sidebar', () => {
     await renderApp(`/mail/${asso}/INBOX`);
     const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
     expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
-    // The arrow is part of its folder's row, after the name (at the right): the row's background takes it in.
+    // The arrow is part of its folder's row (drawn at the right, out of the flow): the row's background takes it in.
     const projets = fold.closest('[data-folder-drop]') as HTMLElement;
     expect(projets.dataset.folderDrop).toBe('Projets');
-    expect(fold.previousElementSibling?.textContent).toContain('Projets');
-    expect(projets.firstElementChild).not.toBe(fold);
+    expect(fold.nextElementSibling?.textContent).toContain('Projets');
     await user.click(fold);
     expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
     expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([

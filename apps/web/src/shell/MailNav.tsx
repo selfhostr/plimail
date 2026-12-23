@@ -733,6 +733,22 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             : undefined
         }
       >
+        {expandable ? (
+          <AriaButton
+            className={s.fold}
+            aria-expanded={!folded}
+            aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
+            onPress={() => toggle(key(f.path))}
+          >
+            <IconChevronDown
+              aria-hidden="true"
+              width={16}
+              height={16}
+              strokeWidth={FOLDER_ARROW_STROKE}
+              className={cx(s.chevron, folded && s.chevronClosed)}
+            />
+          </AriaButton>
+        ) : null}
         {f.no_select ? (
           <AriaButton
             className={s.noselect}
@@ -767,22 +783,6 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             reorder={reorder}
           />
         )}
-        {expandable ? (
-          <AriaButton
-            className={s.fold}
-            aria-expanded={!folded}
-            aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
-            onPress={() => toggle(key(f.path))}
-          >
-            <IconChevronDown
-              aria-hidden="true"
-              width={16}
-              height={16}
-              strokeWidth={FOLDER_ARROW_STROKE}
-              className={cx(s.chevron, folded && s.chevronClosed)}
-            />
-          </AriaButton>
-        ) : null}
       </FolderDropZone>
     );
   });

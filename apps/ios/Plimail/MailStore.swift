@@ -188,14 +188,27 @@ final class MailStore {
         accounts = kept
     }
 
+    /// The folders of each account as last read, to tell the mail that sits in Junk.
+    private(set) var folders: [String: [Mailbox]] = [:]
+
+    /// Reads the folders of the accounts of `ids` that are not known yet.
+    func learnFolders(of ids: some Sequence<String>) async {
+        guard sample == nil else { return }
+        for id in Set(ids) where folders[id] == nil { _ = try? await mailboxes(accountId: id) }
+    }
+
     /// The account's mailboxes from the server, else (offline) those this phone kept.
     func mailboxes(accountId: String) async throws -> [Mailbox] {
         do {
             let boxes = try await client.mailboxes(accountId: accountId)
             remember { await $0.save(mailboxes: boxes, accountId: accountId) }
+            if folders[accountId] != boxes { folders[accountId] = boxes }
             return boxes
         } catch {
-            if let kept = await cache?.mailboxes(accountId: accountId) { return kept }
+            if let kept = await cache?.mailboxes(accountId: accountId) {
+                if folders[accountId] == nil { folders[accountId] = kept }
+                return kept
+            }
             throw error
         }
     }

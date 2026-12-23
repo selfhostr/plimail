@@ -71,6 +71,17 @@ final class ChatStore {
     /// Where the conversations without a choice of their own notify (the `chatNotifications` preference): the menus say
     /// which choice is the default, and Réglages › Notifications changes it.
     private(set) var usualNotifications = ChatNotifications.all
+    /// Whether the server has that default: false on an older one, which would say yes to a change and drop it; nil when
+    /// nothing tells yet.
+    private(set) var knowsUsual: Bool?
+    /// The writes of the choices (places, hidden), one at a time, and how many times the choices moved here: a read of the
+    /// list that started before the last move is older than what is on screen.
+    private let choices = ChoiceQueue()
+    @ObservationIgnored private var choiceMoves = 0
+    /// For a refusal: the choices before the first of the writes under way, and the ones that did go through since.
+    @ObservationIgnored private var beforeChoices: (conversations: [ChatConversation], usual: ChatNotifications)?
+    @ObservationIgnored private var acceptedChoices: [@MainActor () -> Void] = []
+    @ObservationIgnored private var choiceRefused = false
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
     /// the conversations' peers came with, until they are read again.
     private(set) var presence: [String: ChatPresence] = [:]
@@ -155,6 +166,7 @@ final class ChatStore {
     func refresh() async {
         guard let client, !isSample else { return }
         if phase == .idle { phase = .loading }
+        let moves = choiceMoves
         do {
             let me = try await client.chatMe()
             self.me = me
@@ -164,8 +176,13 @@ final class ChatStore {
                 return
             }
             let list = try await client.chatConversations()
-            conversations = Self.sorted(list)
+            // A choice moved meanwhile: this list may not have it, and the change ends with a read of its own.
+            if phase != .ready || moves == choiceMoves {
+                conversations = Self.sorted(list)
+            }
             phase = .ready
+            // With the list, not after it: which conversations differ from the default depends on both.
+            await loadOrder()
             // The thread of a tapped notification can be there before this first list: what is on screen is read.
             if let openId, let shown = threads[openId]?.last?.seq, let last = conversation(openId)?.lastMessage?.seq,
                 !ChatThread.isAfter(last, shown)
@@ -175,7 +192,6 @@ final class ChatStore {
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
             await refreshRooms()
-            await loadOrder()
             await refreshBots()
             await DecorationStore.shared.reload(enabled: features.decorations)
         } catch is CancellationError {
@@ -392,9 +408,18 @@ final class ChatStore {
     /// is there.
     func loadOrder() async {
         guard let client, !isSample else { return }
-        if let read = try? await client.chatHomePreferences() {
+        let moves = choiceMoves
+        if let read = try? await client.chatHomePreferences(knowsUsual: knowsUsual) {
             order = read.order
-            usualNotifications = read.usual
+            if let knows = read.knowsUsual { knowsUsual = knows }
+            if moves == choiceMoves { usualNotifications = read.usual }
+        }
+    }
+
+    /// The accounts were read (Réglages › Notifications): they tell whether the server has the default.
+    func learn(from accounts: [AccountNotification]) {
+        if knowsUsual != true, let knows = ChatNotificationSources.knowsUsual(preferences: nil, accounts: accounts) {
+            knowsUsual = knows
         }
     }
 
@@ -407,58 +432,84 @@ final class ChatStore {
 
     /// Applies a choice at once and tells the server; a refusal puts the list back as the server has it.
     func setSettings(_ id: String, notifications: ChatNotifications? = nil, hidden: Bool? = nil) async -> Bool {
-        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
-        conversations[index] = conversations[index].applying(notifications: notifications, hidden: hidden)
-        guard let client, !isSample else { return true }
-        do {
+        guard conversation(id) != nil else { return false }
+        return await change {
+            self.update(conversation: id) { $0.applying(notifications: notifications, hidden: hidden) }
+        } write: { client in
             try await client.chatSetConversationSettings(id: id, notifications: notifications, hidden: hidden)
-            // The server counts again what is unread once the choice is lifted.
-            await refresh()
-            return true
-        } catch {
-            await refresh()
-            return false
         }
     }
 
-    /// Sets the phone's switch or the computer's of a conversation. The other one is taken from what the server holds now,
-    /// not from what this phone last read: the computer may have changed it meanwhile.
+    /// Sets the phone's switch or the computer's of a conversation; the other one stays as the server holds it.
     func setPlace(_ id: String, phone: Bool? = nil, computer: Bool? = nil) async -> Bool {
-        var current = conversation(id)?.notificationChoice
-        if let client, !isSample {
-            guard let fresh = try? await client.chatConversations().first(where: { $0.id == id }) else { return false }
-            current = fresh.notificationChoice
+        guard conversation(id) != nil else { return false }
+        return await change {
+            self.update(conversation: id) {
+                let now = $0.notificationChoice
+                return $0.applying(
+                    notifications: ChatNotifications(computer: computer ?? now.computer, phone: phone ?? now.phone))
+            }
+        } write: { client in
+            try await client.chatSetPlace(id: id, phone: phone, computer: computer)
         }
-        guard let current else { return false }
-        let next = current.setting(phone: phone ?? current.phone).setting(computer: computer ?? current.computer)
-        return await setSettings(id, notifications: next)
     }
 
     /// Sets the phone's switch or the computer's of the default of the whole chat, on the same terms. The conversations
     /// that follow it change with it, here at once and then as the server counts them.
     func setUsualPlace(phone: Bool? = nil, computer: Bool? = nil) async -> Bool {
-        let before = usualNotifications
-        func apply(_ next: ChatNotifications) {
-            for index in conversations.indices where conversations[index].followsDefault(before) {
-                conversations[index] = conversations[index].applying(notifications: next)
+        await change {
+            let before = self.usualNotifications
+            let next = ChatNotifications(computer: computer ?? before.computer, phone: phone ?? before.phone)
+            for index in self.conversations.indices where self.conversations[index].followsDefault(before) {
+                self.conversations[index] = self.conversations[index].applying(notifications: next)
             }
-            usualNotifications = next
-        }
-        guard let client, !isSample else {
-            apply(before.setting(phone: phone ?? before.phone).setting(computer: computer ?? before.computer))
-            return true
-        }
-        do {
-            let current = try await client.chatDefaultNotifications()
-            let next = current.setting(phone: phone ?? current.phone).setting(computer: computer ?? current.computer)
-            apply(next)
+            self.usualNotifications = next
+        } write: { client in
             try await client.setChatDefaultNotifications(phone: phone, computer: computer)
-            await refresh()
-            return true
-        } catch {
-            await refresh()
-            return false
         }
+    }
+
+    private func update(conversation id: String, _ next: (ChatConversation) -> ChatConversation) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index] = next(conversations[index])
+    }
+
+    /// Shows a change at once, then writes it after the ones before it. The list is read again once the last one is done
+    /// (the server counts again what is unread), so that a quick second tap is not undone by the answer to the first.
+    private func change(
+        _ show: @escaping @MainActor () -> Void, write: @escaping @MainActor @Sendable (PlimailClient) async throws -> Void
+    ) async -> Bool {
+        guard let client, !isSample else {
+            show()
+            return true
+        }
+        if choices.pending == 0 {
+            beforeChoices = (conversations, usualNotifications)
+            acceptedChoices = []
+            choiceRefused = false
+        }
+        choiceMoves += 1
+        show()
+        let refusal = await choices.run { try await write(client) }
+        if let refusal {
+            choiceRefused = true
+            if (refusal as? PlimailError) == .rejected(PlimailClient.usualUnknown, message: nil) { knowsUsual = false }
+        } else {
+            acceptedChoices.append(show)
+        }
+        guard choices.pending == 0 else { return refusal == nil }
+        choiceMoves += 1
+        if choiceRefused, let before = beforeChoices {
+            // Back at once, whether or not the server can be read, with what did go through.
+            let old = Dictionary(before.conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            conversations = conversations.map { now in old[now.id].map { now.restoringChoices(of: $0) } ?? now }
+            usualNotifications = before.usual
+            for show in acceptedChoices { show() }
+        }
+        beforeChoices = nil
+        acceptedChoices = []
+        await refresh()
+        return refusal == nil
     }
 
     /// Takes a voice room off the user's list or puts it back.

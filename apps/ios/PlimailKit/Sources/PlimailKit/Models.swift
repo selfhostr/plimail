@@ -132,13 +132,16 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     /// specs/api/mail-sender-verified.md). Only `true` allows anything to be drawn for the sender; nil from a server
     /// that does not say, from a mail not looked at yet, and in a row kept before the field existed.
     public var senderVerified: Bool?
+    /// The IMAP path of the folder it sits in: a search spans every folder, Junk too. Nil in a row kept before the field.
+    public var folder: String?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
         snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
         labels: [String]? = nil, conversation: ConversationInfo? = nil, replyMarks: ReplyMarks? = nil,
-        senderVerified: Bool? = nil
+        senderVerified: Bool? = nil, folder: String? = nil
     ) {
+        self.folder = folder
         self.senderVerified = senderVerified
         self.replyMarks = replyMarks
         self.to = to

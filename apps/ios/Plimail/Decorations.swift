@@ -83,7 +83,15 @@ private struct DecorationModifier: ViewModifier {
     var dimmed = false
     let size: CGFloat
     @Binding var active: Bool
-    @State private var loaded: UIImage?
+    /// The image read last and its path: an avatar that changes person (a mail opened in place of another) never wears the
+    /// ring of the one before, not even while its own is read.
+    @State private var loaded: Loaded?
+
+    private struct Loaded {
+        var path: String
+        var image: UIImage
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var found: (id: String, path: String)? {
@@ -94,7 +102,7 @@ private struct DecorationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let found = self.found
-        let shown = found != nil ? loaded : nil
+        let shown = loaded.flatMap { $0.path == found?.path ? $0.image : nil }
         content
             .scaleEffect(shown != nil ? CGFloat(ChatDecorations.photoShare) : CGFloat(1))
             .overlay {
@@ -128,12 +136,13 @@ private struct DecorationModifier: ViewModifier {
             return
         }
         if let hit = ChatMedia.shared.cached(path) {
-            loaded = hit
+            loaded = Loaded(path: path, image: hit)
             return
         }
         loaded = nil
         if let image = await ChatMedia.shared.image(path) {
-            loaded = image
+            // Asked for a path that is not shown any more: the read of the new one is already under way.
+            if !Task.isCancelled { loaded = Loaded(path: path, image: image) }
         } else if !Task.isCancelled {
             DecorationStore.shared.markMissing(path)
         }

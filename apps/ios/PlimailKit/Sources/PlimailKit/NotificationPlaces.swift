@@ -100,8 +100,69 @@ extension ChatConversation {
     public func followsDefault(_ usual: ChatNotifications) -> Bool { notificationChoice == usual }
 }
 
+/// The writes of switches, one after the other in the order of the taps: each reads what the server holds, then writes, so
+/// two at once would both start from the same choice and the second undo the first.
+@MainActor
+public final class ChoiceQueue {
+    private var last: Task<Void, Never>?
+    /// The writes asked for and not done yet: while there are some, what is on screen is newer than any answer.
+    public private(set) var pending = 0
+
+    public nonisolated init() {}
+
+    /// Runs `write` after the ones asked for before; what it threw, or nil.
+    public func run(_ write: @escaping @MainActor @Sendable () async throws -> Void) async -> (any Error)? {
+        pending += 1
+        let before = last
+        let task = Task { @MainActor () -> (any Error)? in
+            await before?.value
+            do {
+                try await write()
+                return nil
+            } catch {
+                return error
+            }
+        }
+        last = Task { _ = await task.value }
+        let failure = await task.value
+        pending -= 1
+        return failure
+    }
+}
+
+extension ChatConversation {
+    /// This conversation with the choices it had in `old`, for a change that was refused while the server cannot be read:
+    /// what it counted then comes back with them.
+    public func restoringChoices(of old: ChatConversation) -> ChatConversation {
+        var next = self
+        next.notifications = old.notifications
+        next.hidden = old.hidden
+        if isMuted || isHidden, !(old.isMuted || old.isHidden) {
+            next.unread = max(unread, old.unread)
+            next.mentioned = mentioned || old.mentioned
+            next.hasNew = old.hasNew
+        }
+        return next
+    }
+}
+
 /// The Messagerie's default and the conversations that differ from it.
 public enum ChatNotificationSources {
+    /// Whether the server has the default. An older one answers « ok » to `chatNotifications` and drops it, so its answer to
+    /// a write proves nothing: it knows the default when the preferences hold one, or when the accounts say their places
+    /// (both came together, migration 0101_notification_places). Nil without either sign: a new server where nothing was
+    /// chosen, for somebody without a mail account.
+    public static func knowsUsual(preferences data: Data?, accounts: [AccountNotification]) -> Bool? {
+        if hasUsual(preferences: data) { return true }
+        return accounts.isEmpty ? nil : accounts.contains(where: \.knowsPlaces)
+    }
+
+    /// The preferences hold a default.
+    public static func hasUsual(preferences data: Data?) -> Bool {
+        guard let data, let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return root["chatNotifications"] is String
+    }
+
     /// `chatNotifications` of the preferences (the whole object); `all` when absent, null or unknown.
     public static func usual(preferences data: Data?) -> ChatNotifications {
         guard let data, let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .all }

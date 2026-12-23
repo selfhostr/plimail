@@ -840,6 +840,6 @@ extension MessageSummary {
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
             date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
             hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses), labels: row.labels,
-            senderVerified: row.senderVerified)
+            senderVerified: row.senderVerified, folder: row.folder)
     }
 }

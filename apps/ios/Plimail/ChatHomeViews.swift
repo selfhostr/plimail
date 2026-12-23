@@ -20,14 +20,14 @@ enum ChatHomeMenu {
     /// Where it notifies, then « Masquer » (the bot channel is only muted, as on the web).
     static func sections(_ conversation: ChatConversation, store: MailStore, onHidden: @escaping () -> Void = {}) -> [MenuSection] {
         let id = conversation.id
-        let usual = store.chat.usualNotifications
+        let usual = store.chat.knowsUsual == true ? store.chat.usualNotifications : nil
         var result = [
             MenuSection(
                 String(localized: "Notifications"),
                 ChatNotifications.allCases.map { choice in
                     MenuAction(
                         title: title(choice),
-                        // The choice the whole Messagerie has (Réglages › Notifications › Par défaut) says so, as the web's table.
+                        // The choice the whole Messagerie has (Réglages › Notifications › Par défaut) says so.
                         subtitle: choice == usual ? String(localized: "Par défaut") : nil,
                         checked: conversation.notificationChoice == choice,
                         identifier: "chatNotify-\(choice.rawValue)"

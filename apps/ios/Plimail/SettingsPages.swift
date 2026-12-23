@@ -258,6 +258,10 @@ struct NotificationsView: View {
     /// Where each account notifies, the computer and the phone apart (`notifications`; on an older server only on or off,
     /// `notifications_muted`, shared with the web).
     @State private var places: [String: AccountNotification] = [:]
+    /// The same as the server last said: what the switches go back to after a refusal.
+    @State private var heldPlaces: [String: AccountNotification] = [:]
+    @State private var placeWrites = ChoiceQueue()
+    @State private var placeRefused = false
     @State private var mutedLoaded = false
 
     var body: some View {
@@ -316,9 +320,7 @@ struct NotificationsView: View {
                     }
                 }
                 .disabled(!mutedLoaded)
-                Footnote(
-                    text: String(
-                        localized: "Chaque compte notifie sur l'ordinateur, sur l'iPhone ou sur les deux. Sans aucun des deux, il ne notifie plus. Un nouveau compte notifie partout."))
+                Footnote(text: accountsNote)
             }
             if store.chat.phase == .ready { ChatPlacesSection() }
             Card {
@@ -342,6 +344,18 @@ struct NotificationsView: View {
         }
         .task { await load() }
         .task { await loadMuted() }
+        // The Messagerie was not opened yet in this session: its conversations are read for their switches.
+        .task { if store.chat.phase != .ready { await store.chat.refresh() } }
+    }
+
+    /// An older server turns an account on or off everywhere.
+    private var accountsNote: String {
+        if places.values.contains(where: { $0.knowsPlaces }) {
+            return String(
+                localized: "Chaque compte notifie sur l'ordinateur, sur l'iPhone ou sur les deux. Sans aucun des deux, il ne notifie plus. Un nouveau compte notifie partout.")
+        }
+        return String(
+            localized: "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie.")
     }
 
     static func label(_ preview: NotificationPreview) -> String {
@@ -436,12 +450,19 @@ struct NotificationsView: View {
             return
         }
         do {
-            places = Dictionary(
-                try await store.client.accountNotifications().map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            try await readPlaces()
             mutedLoaded = true
         } catch {
             failure = model.failure(error)
         }
+    }
+
+    private func readPlaces() async throws {
+        let list = try await store.client.accountNotifications()
+        store.chat.learn(from: list)
+        heldPlaces = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        // A switch moved meanwhile is newer than this answer; it shows what is held once written.
+        if placeWrites.pending == 0 { places = heldPlaces }
     }
 
     /// The one switch of an older server, on or off.
@@ -451,28 +472,30 @@ struct NotificationsView: View {
             set: { on in Task { await setPlace(id, phone: on, computer: nil) } })
     }
 
-    /// Sets one place of an account. The other one is read from the server just before the write, so that what the computer
-    /// changed meanwhile stays; the switches then show what the server holds.
+    /// Sets one place of an account: shown at once, then written after the taps before it. The other place is read from the
+    /// server just before the write, so that what the computer changed meanwhile stays. Once the last write is done the
+    /// switches show what the server holds: a refused one goes back.
     private func setPlace(_ id: String, phone: Bool?, computer: Bool?) async {
         let store = self.store
         let model = self.model
-        let before = places[id] ?? AccountNotification(id: id, choice: .all, knowsPlaces: false)
-        places[id] = before.applying(phone: phone, computer: computer)
+        let shown = places[id] ?? AccountNotification(id: id, choice: .all, knowsPlaces: false)
+        places[id] = shown.applying(phone: phone, computer: computer)
         guard store.sample == nil else { return }
-        do {
-            if let stored = try await store.client.setAccountNotifications(id: id, phone: phone, computer: computer) {
-                places[id] = stored
-            }
+        if placeWrites.pending == 0 {
+            placeRefused = false
             failure = nil
-        } catch {
-            // The switches go back to what the server holds.
-            if let list = try? await store.client.accountNotifications() {
-                places = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            } else {
-                places[id] = before
-            }
-            failure = model.failure(error)
         }
+        let refusal = await placeWrites.run {
+            heldPlaces[id] = try await store.client.setAccountNotifications(id: id, phone: phone, computer: computer)
+        }
+        if let refusal {
+            placeRefused = true
+            failure = model.failure(refusal)
+        }
+        guard placeWrites.pending == 0 else { return }
+        places = heldPlaces
+        // What the server holds now, when it can be read; else what it last said, shown already.
+        if placeRefused { try? await readPlaces() }
     }
 
     private func save() async {

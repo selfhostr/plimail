@@ -565,7 +565,7 @@ struct InboxView: View {
             MessageRow(
                 message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
                 chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
-                decorationAddress: message.decorationAddress(inJunk: inJunk, namesRecipients: namesRecipients),
+                decorationAddress: message.decorationAddress(inJunk: mayBeJunk(message), namesRecipients: namesRecipients),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
         }
@@ -580,7 +580,8 @@ struct InboxView: View {
             ConversationMemberRow(
                 message: message, name: name, part: part, chosen: chosen, client: store.client,
                 labels: store.labels(of: message.labels),
-                decorationAddress: message.decorationAddress(inJunk: inJunk, namesRecipients: false),
+                decorationAddress: message.decorationAddress(
+                    inJunk: mayBeJunk(message), namesRecipients: message.listRecipients(ownAddresses: store.ownAddresses) != nil),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
             .inFrame(part)
@@ -726,6 +727,15 @@ struct InboxView: View {
     private var inJunk: Bool {
         if case .mailbox(let mailbox) = scope { return mailbox.role == .junk }
         return false
+    }
+
+    /// For the sender's decoration: a search reads every folder, Junk too, so a found mail wears one only once its folder
+    /// is known not to be Junk.
+    private func mayBeJunk(_ message: MessageSummary) -> Bool {
+        if inJunk { return true }
+        guard searching || results != nil else { return false }
+        guard let folder = message.folder else { return true }
+        return FolderRules.isJunk(folder, in: store.folders[message.accountId]) != false
     }
 
     // MARK: Selection
@@ -1206,7 +1216,9 @@ struct InboxView: View {
         guard store.sample == nil else { return }
         do {
             try await Task.sleep(for: .milliseconds(350))
-            results = try await store.client.search(text, in: place)
+            let found = try await store.client.search(text, in: place)
+            results = found
+            await store.learnFolders(of: found.map(\.accountId))
         } catch is CancellationError {
             return
         } catch PlimailError.rejected(let reason, _) where reason == "tooManyRequests" {
@@ -1259,7 +1271,8 @@ struct InboxView: View {
                 MessageSummary(
                     id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
                     fromEmail: detail.from?.email, date: detail.date, snippet: nil, isRead: detail.isRead,
-                    isStarred: detail.isStarred, replyMarks: detail.replyMarks)
+                    isStarred: detail.isStarred, replyMarks: detail.replyMarks, senderVerified: detail.senderVerified,
+                    folder: detail.folder)
             ]
         } catch is CancellationError {
             return

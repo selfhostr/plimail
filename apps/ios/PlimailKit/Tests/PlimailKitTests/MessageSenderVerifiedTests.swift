@@ -89,3 +89,34 @@ private func row(
         #expect(try JSONDecoder().decode(MessageDetail.self, from: JSONEncoder().encode(detail)).senderVerified == true)
     }
 }
+
+/// A search reads Junk too: the folder decides before the verdict, which a mail moved to Junk afterwards keeps.
+@Suite struct SenderVerifiedFolder {
+    private func box(_ path: String, _ role: Mailbox.Role) -> Mailbox {
+        Mailbox(id: path, accountId: "a", path: path, name: path, role: role, unreadCount: 0, totalCount: 0)
+    }
+
+    @Test func junkIsToldByRoleThenByName() {
+        let boxes = [box("INBOX", .inbox), box("Work", .other), box("Weg", .junk)]
+        #expect(FolderRules.isJunk("inbox", in: nil) == false)
+        #expect(FolderRules.isJunk("Weg", in: boxes) == true)
+        #expect(FolderRules.isJunk("Work", in: boxes) == false)
+        for name in ["[Gmail]/Spam", "INBOX.Junk", "Courrier indésirable", "Junk E-mail", "Posta indesiderata"] {
+            #expect(FolderRules.isJunk(name, in: nil) == true, "\(name)")
+        }
+    }
+
+    @Test func aFolderNobodyDescribedIsNotKnownToBeSafe() {
+        #expect(FolderRules.isJunk("Weg", in: nil) == nil)
+        #expect(FolderRules.isJunk("Weg", in: [box("INBOX", .inbox)]) == nil)
+    }
+
+    @Test func theFolderIsKeptWithTheRowAndARowWithoutOneStillDecodes() throws {
+        var mail = row(true)
+        mail.folder = "Junk"
+        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(mail)) as? [String: Any])
+        #expect(json["folder"] as? String == "Junk")
+        json.removeValue(forKey: "folder")
+        #expect(try JSONDecoder().decode(MessageSummary.self, from: JSONSerialization.data(withJSONObject: json)).folder == nil)
+    }
+}

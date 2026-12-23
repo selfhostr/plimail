@@ -195,5 +195,7 @@ private func parse(_ json: String, _ operation: String) -> ServerSignals {
         })
         let found = try await client.search("Dîner")
         #expect(found.first { $0.id == camille }?.senderVerified == true)
+        // A search spans every folder: the row says which one, so that a mail in Junk is told from the others.
+        #expect(found.first { $0.id == camille }?.folder == "INBOX")
     }
 }

@@ -131,3 +131,71 @@ extension NotificationPlacesTests {
         #expect(AccountNotification(id: "a", choice: .off, knowsPlaces: false).applying(phone: true).choice == .all)
     }
 }
+
+// MARK: Whether the server has the default
+
+extension NotificationPlacesTests {
+    @Test func onlyAStoredDefaultOrTheAccountsPlacesTellThatTheServerHasIt() {
+        let new = accounts(#"[{"id":"a","notifications":"all"}]"#)
+        let old = accounts(#"[{"id":"a","notifications_muted":false}]"#)
+        let none = Data("{}".utf8)
+        let stored = Data(#"{"chatNotifications":"none"}"#.utf8)
+        #expect(ChatNotificationSources.knowsUsual(preferences: none, accounts: new) == true)
+        // An older server says « ok » to the preference and drops it.
+        #expect(ChatNotificationSources.knowsUsual(preferences: none, accounts: old) == false)
+        #expect(ChatNotificationSources.knowsUsual(preferences: stored, accounts: []) == true)
+        // Nothing chosen, no mail account: nothing says.
+        #expect(ChatNotificationSources.knowsUsual(preferences: none, accounts: []) == nil)
+        #expect(!ChatNotificationSources.hasUsual(preferences: Data(#"{"chatNotifications":null}"#.utf8)))
+        #expect(!ChatNotificationSources.hasUsual(preferences: nil))
+    }
+
+    // MARK: A refusal
+
+    @Test func aRefusedMuteComesBackWithItsCount() {
+        let before = ChatConversation(id: "a", kind: .team, name: "a", unread: 4, notifications: .computer)
+        let quiet = before.applying(notifications: .off)
+        #expect(quiet.badgeCount == 0)
+        let back = quiet.restoringChoices(of: before)
+        #expect(back.notificationChoice == .computer && back.badgeCount == 4 && !back.isMuted)
+        // Read meanwhile while it stayed loud: the old count does not come back.
+        var read = before.applying(notifications: .all)
+        read.countRead()
+        #expect(read.restoringChoices(of: before).unread == 0)
+        #expect(before.applying(hidden: true).restoringChoices(of: before).isHidden == false)
+    }
+}
+
+// MARK: Two quick taps
+
+@MainActor @Suite struct ChoiceQueueTests {
+    @MainActor private final class Server {
+        var held = ChatNotifications.all
+        var writes: [ChatNotifications] = []
+        /// Reads, takes its time, then writes: two at once would lose one.
+        func set(phone: Bool? = nil, computer: Bool? = nil) async {
+            let current = held
+            for _ in 0..<5 { await Task.yield() }
+            held = ChatNotifications(computer: computer ?? current.computer, phone: phone ?? current.phone)
+            writes.append(held)
+        }
+    }
+
+    @Test func theSecondTapStartsFromWhatTheFirstOneWrote() async {
+        let (queue, server) = (ChoiceQueue(), Server())
+        let first = Task { await queue.run { await server.set(phone: false) } }
+        let second = Task { await queue.run { await server.set(computer: false) } }
+        _ = await (first.value, second.value)
+        #expect(server.writes.count == 2 && server.held == .off)
+        #expect(queue.pending == 0)
+    }
+
+    @Test func aRefusalDoesNotStopTheNextWrite() async {
+        let (queue, server) = (ChoiceQueue(), Server())
+        let first = Task { await queue.run { throw PlimailError.rejected("status500", message: nil) } }
+        let second = Task { await queue.run { await server.set(phone: false) } }
+        #expect(await first.value as? PlimailError == .rejected("status500", message: nil))
+        #expect(await second.value == nil)
+        #expect(server.held == .computer)
+    }
+}

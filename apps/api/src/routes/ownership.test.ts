@@ -164,6 +164,9 @@ type Owned = {
   botMessageId: string;
   /** The user's message in a discussion channel of the organisation. */
   teamMessageId: string;
+  teamId: string;
+  /** A link preview of `teamMessageId`. */
+  previewId: string;
 };
 
 type World = {
@@ -443,6 +446,19 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     teamSaid: pick(teamSaid.message, 'id'),
   }))
     if (!v) throw new Error(`bot fixture ${k} for ${name}`);
+  // As the background reading stores it; the server refuses to read the address of its picture.
+  const previewId = await insert('chat_link_previews', {
+    message_id: pick(teamSaid.message, 'id'),
+    org_id: orgId,
+    conversation_id: pick(team.team, 'id'),
+    position: 0,
+    url: 'https://example.org/',
+    site_name: 'Example',
+    title: 'A page',
+    image_url: 'https://127.0.0.1/a.png',
+    image_width: 600,
+    image_height: 300,
+  });
   deps.engine.calls.length = 0;
   return {
     botId: pick(made.bot, 'id'),
@@ -451,6 +467,8 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     commandMessageId: pick(command.message, 'id'),
     botMessageId: pick(botSaid.message, 'id'),
     teamMessageId: pick(teamSaid.message, 'id'),
+    teamId: pick(team.team, 'id'),
+    previewId,
     pgpKeyId: ownKey.id,
     pgpPrivate: keys.own.privateKey,
     pgpFingerprint: keys.ring.fingerprint,
@@ -583,6 +601,18 @@ const CASES: Record<string, Case> = {
   'chat.updateBot': { req: (v) => patch(`/api/chat/bots/${v.botId}`, { enabled: false }) },
   'chat.renewBotToken': { req: (v) => post(`/api/chat/bots/${v.botId}/token`) },
   'chat.deleteBot': { req: (v) => del(`/api/chat/bots/${v.botId}`) },
+  // Link previews: the message is in a conversation of the victim's organisation. The owner's own requests get 200,
+  // and 502 for the picture (its address is refused), never the 404.
+  'chat.removePreview': {
+    error: 'Not found',
+    req: (v) =>
+      del(`/api/chat/conversations/${v.teamId}/messages/${v.teamMessageId}/previews/${v.previewId}`),
+  },
+  'chat.previewImage': {
+    error: 'Not found',
+    req: (v) =>
+      get(`/api/chat/conversations/${v.teamId}/messages/${v.teamMessageId}/previews/${v.previewId}/image`),
+  },
   // A bot edits only its own messages: another organisation's bot message is not found.
   'botApi.editMessage': {
     req: (v) => asBot(patch(`/api/bot/messages/${v.botMessageId}`, { text: 'hijacked' })),
@@ -1319,6 +1349,8 @@ const CASES: Record<string, Case> = {
       }),
   },
 
+  'ai.deleteFile': { error: 'File not found', req: (v) => del(`/api/ai/files/${v.uploadId}`) },
+
   // Out-of-office reply: reading and saving a reply that is off never connect to the mail server
   // (specs/api/autoreply.md).
   'autoreply.get': { error: 'Not found', req: (v) => get(`/api/autoreply/${v.accountId}`) },
@@ -1357,6 +1389,23 @@ const VARIANTS: Record<string, Case> = {
     noControl:
       'a message of a discussion channel is no command for its own organisation either: the same 404 (chatBots.test.ts)',
     req: (v) => asBot(post('/api/bot/voice/join', { messageId: v.teamMessageId })),
+  },
+  // What else the assistant may be given: an event goes without a mail, so each has a request of its own.
+  'ai.chat?event': {
+    error: EVENT,
+    req: (v) =>
+      post('/api/ai/chat', {
+        messages: [{ role: 'user', content: 'Who comes?' }],
+        context: { draft: null, replyTo: null, event: { eventId: v.eventId, recurrenceId: null } },
+      }),
+  },
+  'ai.chat?files': {
+    error: 'File not found',
+    req: (v) =>
+      post('/api/ai/chat', {
+        messages: [{ role: 'user', content: 'Summary?' }],
+        context: { draft: null, replyTo: null, files: [v.uploadId] },
+      }),
   },
   // The preview's type checks come after ownership: another user's PDF or image is not found, not 415.
   'mail.getAttachment?inline=1': {
@@ -1919,12 +1968,17 @@ describe('every id field of a request is exercised with another user’s id (INV
       if (id in EXEMPT || isAdminOnly(id)) continue;
       const paths = requestIdPaths(r);
       if (paths.length === 0) continue;
-      const base = CASES[id] ? requestValues(CASES[id].req(w.bob)) : undefined;
+      const sent = [
+        ...(CASES[id] ? [CASES[id]] : []),
+        ...Object.entries(VARIANTS).flatMap(([label, c]) => (label.split('?')[0] === id ? [c] : [])),
+      ].map((c) => requestValues(c.req(w.bob)));
       const nested = NESTED[id] ? new Set(Object.keys(declaredPaths(NESTED[id]))) : new Set<string>();
       for (const p of paths) {
         const [kind, ...rest] = p.split('.');
         const path = rest.join('.');
-        const hit = base && valuesAt(base[kind as 'body' | 'query'], path).some((v) => bob.has(v as string));
+        const hit = sent.some((s) =>
+          valuesAt(s[kind as 'body' | 'query'], path).some((v) => bob.has(v as string)),
+        );
         if (!hit && !nested.has(p)) missing.push(`${id} ${p}`);
       }
     }

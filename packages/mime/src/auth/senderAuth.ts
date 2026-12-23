@@ -18,6 +18,12 @@ export type ArEntry = {
   dmarc: { result: string; from: string | null }[];
   dkim: { result: string; domain: string | null }[];
   spf: string | null;
+  /** `smtp.mailfrom` of the first SPF result, lower case (null when it gave none, `?` when it gave it twice). */
+  spfMailfrom: string | null;
+  /** Every SMTP AUTH result (RFC 8601 section 2.7.4) with its `smtp.auth`, the identity the client authenticated as. */
+  auth: { result: string; user: string | null }[];
+  /** Every `method=result` pair, at most 16: only for the log (names of methods and results, nothing a sender wrote). */
+  pairs: string[];
   /** The `by` host of every Received line above this header, top first; '' for a `by` that is no host name. */
   above: string[];
   /** The `by` host of the first Received line below this header ('' for no host name, null when none). */
@@ -151,6 +157,9 @@ function entryOf(value: string, above: string[]): ArEntry {
     dmarc: [],
     dkim: [],
     spf: null,
+    spfMailfrom: null,
+    auth: [],
+    pairs: [],
     above,
     belowBy: null,
   };
@@ -169,6 +178,7 @@ function entryOf(value: string, above: string[]): ArEntry {
     if (!head?.[1] || !head[2]) continue;
     const method = head[1].toLowerCase();
     const result = head[2].toLowerCase();
+    if (entry.pairs.length < 16) entry.pairs.push(`${method}=${result}`);
     if (method === 'dmarc') {
       if (entry.dmarc.length < 4) entry.dmarc.push({ result, from: prop(part, 'header', 'from') });
     } else if (method === 'dkim') {
@@ -176,7 +186,12 @@ function entryOf(value: string, above: string[]): ArEntry {
       const domain =
         prop(part, 'header', 'd') ?? (identity ? identity.slice(identity.lastIndexOf('@') + 1) : null);
       if (entry.dkim.length < 8) entry.dkim.push({ result, domain: domain || null });
-    } else if (method === 'spf' && entry.spf === null) entry.spf = result;
+    } else if (method === 'spf' && entry.spf === null) {
+      entry.spf = result;
+      entry.spfMailfrom = prop(part, 'smtp', 'mailfrom');
+    } else if (method === 'auth') {
+      if (entry.auth.length < 4) entry.auth.push({ result, user: prop(part, 'smtp', 'auth') });
+    }
   }
   return entry;
 }
@@ -392,7 +407,7 @@ export function judgeSender(
       return { verified: true, reason: 'authenticated', failed: false };
     return no('no_header');
   }
-  let seen: Pick<ArEntry, 'dmarc' | 'dkim'>;
+  let seen: Pick<ArEntry, 'dmarc' | 'dkim' | 'auth'>;
   const operator = operatorOf(trusted);
   if (STRIPPING_PROVIDERS.has(registrableDomain(trusted) ?? '')) {
     const withoutId = STAMP_WITHOUT_ID.has(registrableDomain(trusted) ?? '');
@@ -415,13 +430,21 @@ export function judgeSender(
     if (group.some((e) => e.above.some((h) => h === '' || !sameServer(h, trusted))))
       return no('other_server');
     if (group.some((e) => !e.belowBy || !sameServer(e.belowBy, trusted))) return no('no_receipt');
-    seen = { dmarc: group.flatMap((e) => e.dmarc), dkim: group.flatMap((e) => e.dkim) };
+    seen = {
+      dmarc: group.flatMap((e) => e.dmarc),
+      dkim: group.flatMap((e) => e.dkim),
+      auth: group.flatMap((e) => e.auth),
+    };
   } else {
     const top = stamp.entries.filter((e) => e.above.length === 0);
     if (top.length === 0) return no('not_top');
     if (!isOurs(stamp.firstReceivedBy)) return no('no_receipt');
     if (top.some((e) => e.unreadable)) return no('unreadable');
-    seen = { dmarc: top.flatMap((e) => e.dmarc), dkim: top.flatMap((e) => e.dkim) };
+    seen = {
+      dmarc: top.flatMap((e) => e.dmarc),
+      dkim: top.flatMap((e) => e.dkim),
+      auth: top.flatMap((e) => e.auth),
+    };
   }
   const failed =
     seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
@@ -438,7 +461,30 @@ export function judgeSender(
   const passes = seen.dkim.filter((d) => d.result === 'pass');
   if (passes.some((d) => d.domain !== null && aligned(d.domain, from)))
     return { verified: true, reason: 'ok', failed: false };
+  if (!failed && authenticatedAs(seen.auth, stamp.fromEmail))
+    return { verified: true, reason: 'authenticated', failed: false };
   return no(passes.length > 0 ? 'not_aligned' : 'no_pass', failed);
+}
+
+/**
+ * The client authenticated as exactly the address of From: one SMTP AUTH result in the server's own headers, `pass`,
+ * whose `smtp.auth` (the identity the AUTH command gave, RFC 8601 section 2.7.4) is that address. Two AUTH results, a
+ * result that is not a pass, an identity written twice or in no form of an address all count for nothing. A mail that
+ * did not come through authentication carries no such pass; one that did carries the sender's own login, which is
+ * the From address only for himself.
+ */
+export function authenticatedAs(
+  auth: readonly { result: string; user: string | null }[],
+  fromEmail: string,
+): boolean {
+  const [one, ...more] = auth;
+  return (
+    more.length === 0 &&
+    one?.result === 'pass' &&
+    one.user?.includes('@') === true &&
+    fromEmail !== '' &&
+    one.user === fromEmail.trim().toLowerCase()
+  );
 }
 
 /** Relaxed alignment (RFC 7489): both names belong to one organisation, and neither is a public suffix. */

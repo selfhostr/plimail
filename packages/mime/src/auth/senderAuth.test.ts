@@ -188,6 +188,96 @@ describe('a server that names itself by the recipient domain (as observed)', () 
   });
 });
 
+describe('SMTP AUTH in the header of the server (RFC 8601 section 2.7.4)', () => {
+  // Shape from the RFC's own example (https://www.rfc-editor.org/rfc/rfc8601#section-2.7.4):
+  // "auth=pass smtp.auth=client@c.example smtp.mailfrom=bob@b.example". What a given server writes is not observed.
+  const trusted = 'mail.example.ch';
+  const received =
+    'Received: from [192.0.2.4] (unknown [192.0.2.4]) by mail.example.ch (Postfix) with ESMTPSA id 4';
+  const ar = (...results: string[]) => `Authentication-Results: mail.example.ch; ${results.join('; ')}`;
+  const j = (b: string, from = 'anna@example.ch') => judge(b, from, trusted);
+  const mine = 'auth=pass smtp.auth=anna@example.ch smtp.mailfrom=anna@example.ch';
+
+  it('auth=pass for exactly the From address, in the header at the top, is verified even when no dkim or dmarc passes', () => {
+    expect(j(block(ar(mine, 'dkim=none', 'dmarc=none header.from=example.ch'), received))).toMatchObject({
+      verified: true,
+      reason: 'authenticated',
+    });
+    expect(j(block(ar(mine), received), 'Anna@Example.CH').verified).toBe(true);
+    expect(j(block(ar('auth=pass smtp.auth="anna@example.ch"'), received)).verified).toBe(true);
+  });
+
+  it('attack: another account that authenticated on the same shared server, an alias, a bare login', () => {
+    const eve = ar('auth=pass smtp.auth=eve@example.ch smtp.mailfrom=boss@example.ch');
+    expect(j(block(eve, received), 'boss@example.ch')).toMatchObject({ verified: false, reason: 'no_pass' });
+    expect(j(block(ar(mine), received), 'anna.l@example.ch').verified).toBe(false);
+    expect(j(block(ar('auth=pass smtp.auth=anna'), received), 'anna').verified).toBe(false);
+    expect(j(block(ar('auth=pass'), received)).verified).toBe(false);
+  });
+
+  it('attack: two AUTH results, a result that is no pass, an identity written twice', () => {
+    expect(
+      j(block(ar(mine, 'auth=pass smtp.auth=boss@example.ch'), received), 'boss@example.ch').verified,
+    ).toBe(false);
+    expect(j(block(ar(mine, 'auth=pass smtp.auth=boss@example.ch'), received)).verified).toBe(false);
+    expect(j(block(ar('auth=fail smtp.auth=anna@example.ch'), received)).verified).toBe(false);
+    expect(j(block(ar('auth=none smtp.auth=anna@example.ch'), received)).verified).toBe(false);
+    expect(
+      j(block(ar('auth=pass smtp.auth=eve@example.ch smtp.auth=anna@example.ch'), received)).verified,
+    ).toBe(false);
+    expect(
+      j(
+        block(
+          ar(mine),
+          `Authentication-Results: mail.example.ch; auth=pass smtp.auth=eve@example.ch`,
+          received,
+        ),
+      ).verified,
+    ).toBe(false);
+  });
+
+  it('attack: text the client chose in MAIL FROM, copied in quotes, cannot supply the pass or the identity', () => {
+    const quoted = ar('spf=pass smtp.mailfrom="x; auth=pass smtp.auth=boss@bank.ch ;"@evil.test');
+    expect(j(block(quoted, received), 'boss@bank.ch').verified).toBe(false);
+    const inside = ar('auth=pass smtp.mailfrom="a smtp.auth=boss@bank.ch b"@evil.test');
+    expect(j(block(inside, received), 'boss@bank.ch').verified).toBe(false);
+    // Unquoted, the part that follows a ";" has no space to carry the identity.
+    expect(
+      j(block(ar('spf=pass smtp.mailfrom=x;auth=pass;smtp.auth=boss@bank.ch'), received), 'boss@bank.ch')
+        .verified,
+    ).toBe(false);
+  });
+
+  it('attack: a header under the Received line, or a failure of the server, is final', () => {
+    expect(j(block(received, ar(mine))).verified).toBe(false);
+    expect(j(block(ar(mine, 'dmarc=fail header.from=example.ch'), received))).toMatchObject({
+      verified: false,
+      failed: true,
+    });
+    expect(j(block(ar(mine, 'dkim=fail header.d=example.ch'), received)).verified).toBe(false);
+  });
+
+  it('spf=pass for the From address says nothing by itself', () => {
+    expect(j(block(ar('spf=pass smtp.mailfrom=anna@example.ch'), received))).toMatchObject({
+      verified: false,
+      reason: 'no_pass',
+    });
+  });
+
+  it('works in the group of an operator that writes in the second place', () => {
+    const t = 'mda-3-0422.mail.infomaniak.ch';
+    const mda = `Received: from smtp-3-9001.mail.infomaniak.ch by ${t} with LMTP id a1`;
+    const smtp = 'Received: from [192.0.2.4] by smtp-3-9001.mail.infomaniak.ch with ESMTPSA id 4';
+    const b = block(
+      mda,
+      'Authentication-Results: mx.infomaniak.com; auth=pass smtp.auth=anna@example.ch',
+      smtp,
+    );
+    expect(judge(b, 'anna@example.ch', t)).toMatchObject({ verified: true, reason: 'authenticated' });
+    expect(judge(b, 'boss@example.ch', t).verified).toBe(false);
+  });
+});
+
 describe('a mail with no header, sent by a user of the server (Postfix: smtpd_sasl_authenticated_header)', () => {
   // Shape from the Postfix documentation (http://www.postfix.org/postconf.5.html#smtpd_sasl_authenticated_header):
   // "(Authenticated sender: <login>)" after the client comment. The rest of the line is ASSUMED, not observed.

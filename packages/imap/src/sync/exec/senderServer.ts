@@ -13,7 +13,7 @@ import type { MessageRow } from './rows.ts';
  * The number of the rules a verdict is made with. A change to the judging bumps it: the next time an account is
  * judged or backfilled, its verdicts of the last days are taken back to "not looked at" and made again.
  */
-export const SENDER_RULE = 4;
+export const SENDER_RULE = 5;
 /** The newest INBOX mails that vote. */
 export const VOTE_WINDOW = 50;
 /**

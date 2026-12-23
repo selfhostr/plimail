@@ -30,6 +30,13 @@ export type SenderCounts = {
    * of From. Numbers only.
    */
   noHeader: { mails: number; oneReceived: number; authMention: number; sameAsFrom: number };
+  /**
+   * Of the mails judged `no_pass` (a header of the right server, at the right place, with no pass that counts): how many,
+   * the `method=result` pairs the top headers showed (each counted once per mail, twenty at most), and for `auth=pass`
+   * and for `spf=pass` whether the identity (`smtp.auth`, `smtp.mailfrom`) was exactly the From address (`same`), another
+   * (`other`) or absent (`none`). Methods and results only: nothing a sender wrote is logged.
+   */
+  noPass: { mails: number; pairs: Record<string, number>; auth: Who; spf: Who };
   /** The `by` host of the Received line right under the highest header (the one that must be the server's). */
   belowTop: Record<string, number>;
   /** The server name the account was judged against when the last mail was judged. */
@@ -48,8 +55,10 @@ function bump(into: Map<string, number>, key: string): void {
   if (into.has(key) || into.size < MAX_TRACKED) into.set(key, (into.get(key) ?? 0) + 1);
 }
 
-const top = (m: Map<string, number>): Record<string, number> =>
-  Object.fromEntries([...m].sort((a, b) => b[1] - a[1]).slice(0, MAX_NAMES));
+const top = (m: Map<string, number>, n = MAX_NAMES): Record<string, number> =>
+  Object.fromEntries([...m].sort((a, b) => b[1] - a[1]).slice(0, n));
+
+type Who = { same: number; other: number; none: number };
 
 type Tally = {
   verified: number;
@@ -59,6 +68,7 @@ type Tally = {
   receivedBy: Map<string, number>;
   authservId: Map<string, number>;
   noHeader: { mails: number; oneReceived: number; authMention: number; sameAsFrom: number };
+  noPass: { mails: number; pairs: Map<string, number>; auth: Who; spf: Who };
   belowTop: Map<string, number>;
   position: Map<string, number>;
   authservAtTop: Map<string, number>;
@@ -80,6 +90,7 @@ class SenderStats {
       /** One per Authentication-Results header of the mail: where it sits and what it is called. */
       noHeader?: { oneReceived: boolean; authMention: boolean; sameAsFrom: boolean } | null;
       belowTop?: string | null;
+      noPass?: { pairs: string[]; auth: keyof Who | null; spf: keyof Who | null } | null;
       headers?: { position: 'top' | 'second' | 'lower'; id: string | null; ours: boolean | null }[];
     },
   ): void {
@@ -91,6 +102,12 @@ class SenderStats {
       receivedBy: new Map<string, number>(),
       authservId: new Map<string, number>(),
       noHeader: { mails: 0, oneReceived: 0, authMention: 0, sameAsFrom: 0 },
+      noPass: {
+        mails: 0,
+        pairs: new Map<string, number>(),
+        auth: { same: 0, other: 0, none: 0 },
+        spf: { same: 0, other: 0, none: 0 },
+      },
       belowTop: new Map<string, number>(),
       position: new Map<string, number>(),
       authservAtTop: new Map<string, number>(),
@@ -110,6 +127,15 @@ class SenderStats {
         if (seen.noHeader.oneReceived) c.noHeader.oneReceived++;
         if (seen.noHeader.authMention) c.noHeader.authMention++;
         if (seen.noHeader.sameAsFrom) c.noHeader.sameAsFrom++;
+      }
+      if (seen.noPass) {
+        c.noPass.mails++;
+        for (const pair of seen.noPass.pairs) {
+          if (c.noPass.pairs.has(pair) || c.noPass.pairs.size < 40)
+            c.noPass.pairs.set(pair, (c.noPass.pairs.get(pair) ?? 0) + 1);
+        }
+        if (seen.noPass.auth) c.noPass.auth[seen.noPass.auth]++;
+        if (seen.noPass.spf) c.noPass.spf[seen.noPass.spf]++;
       }
       if (seen.belowTop !== undefined && seen.belowTop !== null)
         bump(c.belowTop, nameOf(seen.belowTop, '(none)'));
@@ -131,6 +157,7 @@ class SenderStats {
       receivedBy: top(t.receivedBy),
       authservId: top(t.authservId),
       noHeader: t.noHeader,
+      noPass: { ...t.noPass, pairs: top(t.noPass.pairs, 20) },
       belowTop: top(t.belowTop),
       position: Object.fromEntries(t.position),
       authservAtTop: top(t.authservAtTop),

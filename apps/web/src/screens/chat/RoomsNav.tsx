@@ -168,7 +168,8 @@ export function RoomsNav({
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
               <div
                 className={n.roomRow}
-                {...(hasRoomMenu(room, running && room.id === activeId) && menuOn((at) => setMenu({ id: room.id, at })))}
+                {...(hasRoomMenu(room, running && room.id === activeId) &&
+                  menuOn((at) => setMenu({ id: room.id, at })))}
               >
                 <NavItem
                   href={`/chat?room=${room.id}`}

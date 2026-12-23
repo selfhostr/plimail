@@ -458,7 +458,8 @@ struct ChatThreadView: View {
                             summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
                             react: { emoji in Task { await react(emoji, on: row.message) } },
                             showActions: { if !row.message.isDeleted { actions = row.message } },
-                            showNames: { reactionNames = $0 }
+                            showNames: { reactionNames = $0 },
+                            removePreview: previewRemover(row.message)
                         )
                         .id(row.id)
                     }
@@ -600,9 +601,20 @@ struct ChatThreadView: View {
             react: { emoji in Task { await react(emoji, on: row.message) } },
             showActions: { if !row.message.isDeleted { actions = row.message } },
             showNames: { reactionNames = $0 },
-            markdown: true
+            markdown: true,
+            removePreview: previewRemover(row.message)
         )
         .id(row.id)
+    }
+
+    /// Takes a link card off the user's own message (nil: not theirs, so the card has no such choice).
+    private func previewRemover(_ message: ChatMessage) -> ((ChatLinkPreview) -> Void)? {
+        guard message.canRemovePreviews(by: chat.userId) else { return nil }
+        return { preview in
+            Task {
+                do { try await chat.removePreview(preview, of: message) } catch { fail(error) }
+            }
+        }
     }
 
     /// What deleting a row of the list asks (see `ChatDeleteRights`), nil when the user may not.
@@ -1381,6 +1393,8 @@ private struct BubbleRow: View {
     let showNames: (ChatReaction) -> Void
     /// The text is Markdown (the post and the replies of a posts channel); an ordinary thread stays plain text.
     var markdown = false
+    /// Set for the author of the message: a card can be taken off.
+    var removePreview: ((ChatLinkPreview) -> Void)?
     @Environment(\.timeFormat) private var timeFormat
 
     private var message: ChatMessage { row.message }
@@ -1422,6 +1436,15 @@ private struct BubbleRow: View {
                 showActions()
             }
             .accessibilityAction(named: Text("Réagir")) { showActions() }
+            // The cards of its links come after the message, by an `edit` event that leaves `editedAt` alone.
+            if !message.previews.isEmpty, !message.isDeleted {
+                VStack(alignment: row.isMine ? .trailing : .leading, spacing: 6) {
+                    ForEach(message.previews) { preview in
+                        LinkPreviewCard(preview: preview, remove: removePreview.map { remove in { remove(preview) } })
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
+            }
             if !message.reactions.isEmpty { reactions }
             if row.showsTime {
                 Text(timeFormat.time(message.createdAt))

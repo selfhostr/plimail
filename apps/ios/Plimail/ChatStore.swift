@@ -722,6 +722,14 @@ final class ChatStore {
         if postDetails[post] != nil { await loadPost(id, post) }
     }
 
+    /// Takes a link card off the user's own message; the server's answer is the message as everyone now sees it.
+    func removePreview(_ preview: ChatLinkPreview, of message: ChatMessage) async throws {
+        guard let client, !isSample else { return }
+        let changed = try await client.chatRemovePreview(
+            conversationId: message.conversationId, messageId: message.id, previewId: preview.id)
+        replace(changed)
+    }
+
     /// Deletes a post from the list (its replies go with it for a manager); the list and the thread are read again.
     func deletePost(_ post: ChatPostSummary, in id: String) async throws {
         guard let client, !isSample else { return }

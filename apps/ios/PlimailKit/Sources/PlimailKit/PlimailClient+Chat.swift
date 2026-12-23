@@ -320,3 +320,13 @@ extension PlimailClient {
         return try ChatCoding.decoder().decode(ChatPostDetail.self, from: data)
     }
 }
+
+extension PlimailClient {
+    /// Takes a link card off the user's own message, for everyone (`chat.removePreview`). Returns the message as it is now.
+    public func chatRemovePreview(conversationId: String, messageId: String, previewId: String) async throws -> ChatMessage {
+        struct Body: Decodable { var message: ChatMessage }
+        let data = try await manageCall(
+            "DELETE", ["chat", "conversations", conversationId, "messages", messageId, "previews", previewId], coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: data).message
+    }
+}

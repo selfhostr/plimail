@@ -417,13 +417,17 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var parentId: String?
     /// The title a post was given (posts channels), as written; the open post carries the server's `heading` too.
     public var title: String?
+    /// The cards of its links (v2.6), up to three; none from an older server, and a malformed entry is left out.
+    public var previews: [ChatLinkPreview]
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
         reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil,
-        botId: String? = nil, webhookId: String? = nil, parentId: String? = nil, title: String? = nil
+        botId: String? = nil, webhookId: String? = nil, parentId: String? = nil, title: String? = nil,
+        previews: [ChatLinkPreview] = []
     ) {
+        self.previews = previews
         self.title = title
         self.webhookId = webhookId
         self.parentId = parentId
@@ -446,7 +450,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, deletedAt, botId, webhookId, parentId, title
+        case editedAt, deletedAt, botId, webhookId, parentId, title, previews
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -470,6 +474,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
         title = try c.decodeIfPresent(String.self, forKey: .title)
+        // Never an error: a field that is absent or not a list is no card.
+        previews = Array(((try? c.decodeIfPresent(LossyArray<ChatLinkPreview>.self, forKey: .previews)) ?? nil)?.elements.prefix(3) ?? [])
     }
 
     /// Written by a bot of the organisation.

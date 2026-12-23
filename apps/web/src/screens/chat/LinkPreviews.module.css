@@ -128,8 +128,8 @@
   width: 44px;
   height: 44px;
   border-radius: var(--radius-round);
-  background: rgb(0 0 0 / 65%);
-  color: #fff;
+  background: var(--c-primary);
+  color: var(--c-on-primary);
   transform: translate(-50%, -50%);
 }
 

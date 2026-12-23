@@ -1,6 +1,13 @@
 // The name of an account's receiving server is what most of its last INBOX mails show (specs/api/mail-sender-verified.md),
 // and a verdict made with another name or another rule is made again.
-import { backfillSenders, type MessageRow, majorityHost, SENDER_RULE, upsertMessages } from '@plimail/imap';
+import {
+  backfillSenders,
+  hasSenderBacklog,
+  type MessageRow,
+  majorityHost,
+  SENDER_RULE,
+  upsertMessages,
+} from '@plimail/imap';
 import { evidenceOf, parseHeadersOnly } from '@plimail/mime';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -149,9 +156,10 @@ describe('the server name an account is judged against', () => {
     );
     expect(await trusted()).toBe(B);
     // The mails of the old name went back to "not looked at" (the ones of the new name were judged as they came).
-    const old = await q(`SELECT sender_verified AS v FROM messages WHERE account_id = $1 ORDER BY uid LIMIT 4`, [
-      accountId,
-    ]);
+    const old = await q(
+      `SELECT sender_verified AS v FROM messages WHERE account_id = $1 ORDER BY uid LIMIT 4`,
+      [accountId],
+    );
     expect(old.map((r) => r.v)).toEqual([null, null, null, null]);
     expect((await q('SELECT count(*)::int AS n FROM sender_server_votes'))[0].n).toBe(50);
   });

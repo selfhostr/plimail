@@ -1277,7 +1277,7 @@ Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `s
 `hoverQuickActions`, `showAppBadge`, `showFaviconBadge`, `categorizationEnabled`, `showMobileAvatars`,
 `gravatarAvatars`, `showMessagePreviews`, `sidebarAccountColors`, `keepConversationsTogether` (web: « Garder les conversations ensemble »; absent reads as on, `false` is one row per mail; independent of `groupByConversation`, which the apps read), `showAllInboxes` (the « Toutes les boîtes » entry of the sidebar; absent reads as shown, `false` hides it), `soundsEnabled` (the app's sounds; absent reads as on). JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
 `swipeActions`, `expandedAccounts`, `collapsedFolders`, `favoriteFolders`, `recentFolders`,
-`folderOrder`.
+`folderOrder`, `chatOrder` (`{ teams?: string[], rooms?: string[] }`: the ids of the text teams and the voice rooms in the order this user gave them in the Messagerie column; personal, display only, ids that no longer exist are ignored by the clients).
 
 Side effects: `syncInterval` of 15-120 s changes the user's IMAP poll interval;
 `folderSyncInterval` changes the folder list sync interval (engine calls). A change of the effective

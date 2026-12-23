@@ -84,6 +84,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   lastUsed: (when: string | null) => (when ? `Genutzt ${when}` : 'Nie genutzt'),
   createdBy: (who: string | null) => (who ? `Hinzugefügt von ${who}` : 'Hinzugefügt'),
   newMessage: 'Neue Nachricht',
+  moveUp: 'Nach oben',
+  moveDown: 'Nach unten',
   removePerson: (name: string) => `${name} entfernen`,
   pickerPlaceholder: 'Person suchen',
   everyoneAdded: 'Alle sind bereits hinzugefügt.',

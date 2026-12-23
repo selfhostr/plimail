@@ -7,6 +7,7 @@ import { getActiveCall, joinCall, leaveCall, useActiveCall, useCallLive } from '
 import type { RoomPerson } from '../../rooms/types.ts';
 import { clickOpens, type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import { Avatar } from './Avatar.tsx';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { type ChatMember, type ChatRoom, useRooms } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
@@ -14,7 +15,7 @@ import n from './ChatNav.module.css';
 import { IconEdit, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
 import type { MenuPerson } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
-import { hasRoomMenu, RoomMenu } from './RoomMenu.tsx';
+import { RoomMenu } from './RoomMenu.tsx';
 import { tc } from './strings.ts';
 
 /**
@@ -138,7 +139,14 @@ export function RoomsNav({
   const r = tc.rooms;
   const search = useSearch({ strict: false }) as { room?: string };
   const navigate = useNavigate();
-  const rooms = useRooms(enabled).data?.rooms ?? [];
+  const all = useRooms(enabled).data?.rooms ?? [];
+  const rooms = sortByOrder(all, useChannelOrder('rooms').stored);
+  const sort = useSortable(
+    'rooms',
+    rooms.map((x) => x.id),
+    new Set(all.map((x) => x.id)),
+    true,
+  );
   const activeId = useActiveCall()?.id;
   const live = useLivePeople(activeId);
   // A call that failed is still shown: its room is one to enter again, not to leave.
@@ -164,13 +172,10 @@ export function RoomsNav({
           const participants =
             room.id === activeId ? withLive(room.participants, live) : withLive(room.participants, null);
           return (
-            <li key={room.id}>
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
+            <li key={room.id} {...sort.row(room.id)}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
-              <div
-                className={n.roomRow}
-                {...(hasRoomMenu(room, running && room.id === activeId) &&
-                  menuOn((at) => setMenu({ id: room.id, at })))}
-              >
+              <div className={n.roomRow} {...menuOn((at) => setMenu({ id: room.id, at }))}>
                 <NavItem
                   href={`/chat?room=${room.id}`}
                   icon={<IconRoom />}
@@ -221,10 +226,13 @@ export function RoomsNav({
         <RoomMenu
           room={menuRoom}
           inIt={running && menuRoom.id === activeId}
+          canUp={sort.can(menuRoom.id, -1)}
+          canDown={sort.can(menuRoom.id, 1)}
           at={menu.at}
           onClose={() => setMenu(null)}
           onAction={(action) => {
             if (action === 'leave') return leaveCall();
+            if (action === 'up' || action === 'down') return sort.step(menuRoom.id, action === 'up' ? -1 : 1);
             if (action !== 'join') return setEditing({ room: menuRoom, deleting: action === 'delete' });
             joinCall(menuRoom.id, menuRoom.name);
             void navigate({ to: '/chat', search: { room: menuRoom.id } });

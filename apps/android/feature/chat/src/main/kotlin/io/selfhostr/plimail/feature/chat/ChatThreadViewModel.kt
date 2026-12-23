@@ -138,6 +138,10 @@ data class ChatThreadUiState(
     val openBotChannel: BotChannelTarget? = null,
     /** This conversation as the list knows it (its kind, creator, whether it is a posts channel): who may delete here. */
     val conversation: ChatConversation? = null,
+    /** The user's own notifications and hiding choice for this conversation (the bell of the top bar); null while unknown. */
+    val own: ChatConversation? = null,
+    /** The user hid the conversation from its bell: the screen goes back to the list. */
+    val leave: Boolean = false,
     /** The user is an organisation admin (`chat.me`). */
     val isAdmin: Boolean = false,
     /** An external user (`createChannels: false` in `chat.me`): edits only their own. */
@@ -288,6 +292,10 @@ internal class ChatThreadViewModel @Inject constructor(
     private val recorder = VoiceRecorder(captureFactory, viewModelScope)
 
     init {
+        // The bell of the top bar needs the conversation's settings, whatever its kind: read once, failures leave no bell.
+        viewModelScope.launch {
+            runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }?.let { c -> _state.update { it.copy(own = c) } }
+        }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
         // The app's one chat socket is followed only where bots exist: the bots or their commands changed (read them again;
@@ -518,6 +526,27 @@ internal class ChatThreadViewModel @Inject constructor(
     }
 
     fun onDraft(value: String) = _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+
+    /**
+     * The bell's choice, shown at once and sent; put back with a notice when the server refuses. Hiding leaves the
+     * conversation once the server took it.
+     */
+    fun setSettings(notifications: String? = null, hidden: Boolean? = null) {
+        val before = _state.value.own ?: return
+        _state.update { it.copy(own = before.withSettings(notifications, hidden)) }
+        viewModelScope.launch {
+            try {
+                repository.setSettings(id, notifications, hidden)
+                if (hidden == true) _state.update { it.copy(leave = true) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(own = before, notice = ChatError.Settings) }
+            }
+        }
+    }
+
+    fun leaveHandled() = _state.update { it.copy(leave = false) }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 

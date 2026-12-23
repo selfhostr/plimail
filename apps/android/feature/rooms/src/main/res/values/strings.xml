@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- French copy of the voice rooms of Messagerie (vouvoiement), the wording of the web app's `tc.rooms`. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="rooms_hide">Masquer</string>
+    <string name="rooms_error_hide">Ce réglage n’a pas pu être enregistré.</string>
     <string name="rooms_title">Salons vocaux</string>
     <string name="rooms_new">Nouveau salon vocal</string>
     <string name="rooms_edit">Modifier le salon</string>

@@ -27,6 +27,14 @@ internal interface RoomsApi {
     @PATCH("api/chat/rooms/{id}")
     suspend fun update(@Path("id") id: String, @Body body: JsonObject): Response<RoomResponse>
 
+    /** v2.6: take the room off the caller's own list, or put it back. */
+    @PATCH("api/chat/rooms/{id}/settings")
+    suspend fun setSettings(@Path("id") id: String, @Body body: JsonObject): Response<JsonObject>
+
+    /** The preferences, whole: `chatOrder.rooms` is read from it. */
+    @GET("api/auth/preferences")
+    suspend fun preferences(): Response<JsonObject>
+
     @DELETE("api/chat/rooms/{id}")
     suspend fun delete(@Path("id") id: String): Response<OkResponse>
 

@@ -120,3 +120,22 @@ class ChatMuteTest {
         assertEquals(listOf("y", "x"), sortByOrder(listOf("x", "y"), listOf("zz", "y", "x")) { it })
     }
 }
+
+/** The menu of a conversation and the bell of its top bar. */
+class ChatBellTest {
+    private fun c(bots: Boolean = false, hidden: Boolean = false) = ChatConversation("a", "team", "a", bots = bots, hidden = hidden)
+
+    @Test
+    fun `the menu holds the four choices and hide, the bot channel only the choices`() {
+        assertEquals(listOf(NOTIFY_CHOICES, listOf("hide")), settingsMenuOf(c()))
+        assertEquals(listOf(NOTIFY_CHOICES), settingsMenuOf(c(bots = true)))
+        assertEquals(listOf(NOTIFY_CHOICES, listOf("show")), settingsMenuOf(c(hidden = true)))
+    }
+
+    @Test
+    fun `no bell in an open post, nor before the settings are known`() {
+        assertTrue(bellShown(c(), null))
+        assertFalse(bellShown(c(), "post1"))
+        assertFalse(bellShown(null, null))
+    }
+}

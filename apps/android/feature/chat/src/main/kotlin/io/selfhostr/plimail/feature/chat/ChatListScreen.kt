@@ -161,6 +161,10 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
                         else -> ConversationList(state, actions, rooms)
                     }
                 }
+                rooms?.notice?.let { n ->
+                    LaunchedEffect(n) { kotlinx.coroutines.delay(4_000); rooms.dismissNotice() }
+                    ChatNotice(stringResource(n), Modifier.align(Alignment.BottomCenter).padding(bottom = FLOATING_CLEARANCE))
+                }
                 state.notice?.let { n ->
                     LaunchedEffect(n) { kotlinx.coroutines.delay(4_000); actions.noticeShown() }
                     ChatNotice(stringResource(n.message), Modifier.align(Alignment.BottomCenter).padding(bottom = FLOATING_CLEARANCE))
@@ -196,10 +200,16 @@ private fun ConversationList(state: ChatListUiState, actions: ChatListActions, r
         }
         if (rooms != null) roomsSection(rooms)
         val hidden = state.hidden
-        if (hidden.isNotEmpty()) {
-            item(key = "h:hidden") { HiddenHeader(hidden.size, hiddenOpen) { hiddenOpen = !hiddenOpen } }
-            if (hiddenOpen) items(hidden, key = { "x:" + it.conversation.id }) { row ->
-                HiddenRow(row, onOpen = { actions.open(row.conversation) }, onShow = { actions.setSettings(row.conversation, null, false) })
+        val hiddenRooms = rooms?.hidden.orEmpty()
+        if (hidden.isNotEmpty() || hiddenRooms.isNotEmpty()) {
+            item(key = "h:hidden") { HiddenHeader(hidden.size + hiddenRooms.size, hiddenOpen) { hiddenOpen = !hiddenOpen } }
+            if (hiddenOpen) {
+                items(hidden, key = { "x:" + it.conversation.id }) { row ->
+                    HiddenRow(row.conversation.name, row.conversation.hasNew, row.conversation.id, onOpen = { actions.open(row.conversation) }, onShow = { actions.setSettings(row.conversation, null, false) })
+                }
+                items(hiddenRooms, key = { "xr:" + it.id }) { room ->
+                    HiddenRow(room.name, false, room.id, onOpen = { rooms?.open(room) }, onShow = { rooms?.show(room.id) })
+                }
             }
         }
     }

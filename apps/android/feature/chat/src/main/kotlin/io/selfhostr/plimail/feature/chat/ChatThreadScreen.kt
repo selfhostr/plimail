@@ -115,6 +115,8 @@ import java.util.Locale
 /** What a conversation asks of its owner. */
 internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun back() {}
+    fun setSettings(notifications: String?, hidden: Boolean?) {}
+    fun leaveHandled() {}
     fun onDraft(value: String) {}
     fun send() {}
     fun loadOlder() {}
@@ -202,6 +204,8 @@ internal fun ChatThreadRoute(
             state,
             object : ChatThreadActions {
                 override fun back() = onBack()
+                override fun setSettings(notifications: String?, hidden: Boolean?) = viewModel.setSettings(notifications, hidden)
+                override fun leaveHandled() = viewModel.leaveHandled()
                 override fun onDraft(value: String) = viewModel.onDraft(value)
                 override fun send() = viewModel.send()
                 override fun loadOlder() = viewModel.loadOlder()
@@ -278,6 +282,7 @@ private fun Context.openChatFile(downloaded: DownloadedFile): Boolean = try {
 internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActions) {
     val colors = PlimailTheme.colors
     var reacting by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(state.leave) { if (state.leave) { actions.leaveHandled(); actions.back() } }
     var picking by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -456,7 +461,10 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                         )
                     }
                 }
-            } else if (!state.direct && state.kindResolved) {
+            } else {
+                state.own?.takeIf { bellShown(it, state.postId) }?.let { ThreadBell(it, actions) }
+            }
+            if (state.postId == null && !state.direct && state.kindResolved) {
                 val info = stringResource(R.string.chat_group_info)
                 Box(
                     Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::openGroup).semantics { contentDescription = info }.testTag("groupInfoButton"),

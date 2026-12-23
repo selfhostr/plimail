@@ -15,7 +15,15 @@ data class RoomsUiState(
     val loading: Boolean = true,
     val rooms: List<ChatRoom> = emptyList(),
     val error: RoomError? = null,
-)
+    /** `chatOrder.rooms` of the preferences: the user's own order, the absent ids at the end. */
+    val order: List<String> = emptyList(),
+    /** A change of hiding the server refused: said over the list, which stays. */
+    val notice: RoomError? = null,
+) {
+    /** The rooms of the list, in the user's order, without what they hid. */
+    val shown: List<ChatRoom> get() = RoomsLists.shown(rooms, order)
+    val hidden: List<ChatRoom> get() = RoomsLists.hidden(rooms, order)
+}
 
 /**
  * The rooms of the chat list: one read of `chat.rooms` at the start, again each time the server's socket says the rooms
@@ -38,11 +46,29 @@ internal class RoomsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val rooms = repository.rooms()
-                _state.update { it.copy(loading = false, rooms = rooms, error = null) }
+                val order = repository.roomsOrder()
+                _state.update { it.copy(loading = false, rooms = rooms, order = order ?: it.order, error = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = if (it.rooms.isEmpty()) e.toRoomError(RoomError.Load) else null) }
+            }
+        }
+    }
+
+    /**
+     * Takes the room off the list, or puts it back: shown at once, put back with a notice when the server refuses. A
+     * call in the room goes on, the call lives in [CallManager] and not in the list.
+     */
+    fun setHidden(room: ChatRoom, hidden: Boolean) {
+        _state.update { s -> s.copy(rooms = s.rooms.map { if (it.id == room.id) it.copy(hidden = hidden) else it }, notice = null) }
+        viewModelScope.launch {
+            try {
+                repository.setHidden(room.id, hidden)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { s -> s.copy(rooms = s.rooms.map { if (it.id == room.id) it.copy(hidden = room.hidden) else it }, notice = e.toRoomError(RoomError.Hide)) }
             }
         }
     }
@@ -62,7 +88,7 @@ internal class RoomsViewModel @Inject constructor(
     }
 
     fun dismissError() {
-        _state.update { it.copy(error = null) }
+        _state.update { it.copy(error = null, notice = null) }
     }
 
     internal companion object {

@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -87,19 +89,35 @@ internal fun HiddenHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-internal fun HiddenRow(row: ConversationRow, onOpen: () -> Unit, onShow: () -> Unit) {
+internal fun HiddenRow(name: String, hasNew: Boolean, id: String, onOpen: () -> Unit, onShow: () -> Unit) {
     val colors = PlimailTheme.colors
-    val c = row.conversation
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 8.dp).testTag("hidden-${c.id}"), verticalAlignment = Alignment.CenterVertically) {
-        Text(c.name, style = TextStyle(fontSize = 15.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (c.hasNew) NewDot(Modifier.padding(start = 8.dp))
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 8.dp).testTag("hidden-$id"), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = TextStyle(fontSize = 15.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hasNew) NewDot(Modifier.padding(start = 8.dp))
         Box(Modifier.weight(1f))
-        val name = stringResource(R.string.chat_show_name, c.name)
+        val name = stringResource(R.string.chat_show_name, name)
         Text(
             stringResource(R.string.chat_show),
             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             color = colors.info,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onShow).padding(8.dp).semantics { contentDescription = name }.testTag("show-${c.id}"),
+            modifier = Modifier.clickable(role = Role.Button, onClick = onShow).padding(8.dp).semantics { contentDescription = name }.testTag("show-$id"),
         )
+    }
+}
+
+/** The bell of an open conversation's top bar: the same choices as the row's menu (the bot channel is mute-only). */
+@Composable
+internal fun ThreadBell(c: ChatConversation, actions: ChatThreadActions) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val colors = PlimailTheme.colors
+    val label = stringResource(R.string.chat_notifications)
+    Box {
+        Box(
+            Modifier.size(48.dp).clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.testTag("notifyButton"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (c.muted) MutedBell(Modifier.size(22.dp)) else Icon(Symbols.Notifications, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
+        }
+        ConversationSettingsMenu(c, open, { open = false }) { n, h -> actions.setSettings(n, h) }
     }
 }

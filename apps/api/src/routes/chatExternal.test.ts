@@ -596,7 +596,9 @@ describe('the matrix of an external person', () => {
       [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
     );
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
-    expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.stranger, c.x].sort());
+    expect(profiles.map((p: Row) => p.userId).sort()).toEqual(
+      [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
+    );
     // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
     await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
@@ -629,7 +631,6 @@ describe('the matrix of an external person', () => {
     ]);
     expect(await q(`SELECT 1 FROM chat_room_hidden WHERE ${theirs}`, [people])).toEqual([]);
   });
-
 
   it('sees every member and writes to each of them, and does not find out about another external person', async () => {
     const w = await world();

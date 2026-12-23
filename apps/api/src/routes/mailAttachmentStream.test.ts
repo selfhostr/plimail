@@ -171,7 +171,9 @@ describe('mail.getAttachment, streamed', () => {
     };
     // What the client generated from the contract sends: it refuses a type the contract does not name.
     expect(await typeFor('application/octet-stream, application/json')).toBe('application/octet-stream');
-    expect(await typeFor('application/octet-stream;q=0.9, application/json')).toBe('application/octet-stream');
+    expect(await typeFor('application/octet-stream;q=0.9, application/json')).toBe(
+      'application/octet-stream',
+    );
     for (const accept of [
       undefined,
       '*/*',

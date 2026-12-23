@@ -1446,10 +1446,8 @@ describe('sound turned off (deafened)', () => {
     const [mine] = await w.deps.sessions.listUser(o.m1);
     const sid = mine?.id as string;
     const url = `/api/chat/rooms/${r.id}/presence`;
-    const deaf = async (who: string, value: boolean) =>
-      w.call(who, 'POST', url, { deafened: value });
-    const shown = async (who = o.m2) =>
-      (await w.list(who))[0]?.participants.find((p) => p.identity === o.m1);
+    const deaf = async (who: string, value: boolean) => w.call(who, 'POST', url, { deafened: value });
+    const shown = async (who = o.m2) => (await w.list(who))[0]?.participants.find((p) => p.identity === o.m1);
     return { w, o, r, sid, url, deaf, shown };
   };
 

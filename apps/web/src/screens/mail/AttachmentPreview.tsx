@@ -41,17 +41,13 @@ type State =
   | { status: 'failed' }
   | { status: 'large' };
 
-/** Reads the attachment and turns it into something to show; a PDF's document is released when the viewer leaves. */
 /** Where a file comes from when it is not a mail's attachment (a file of the Messagerie): its address and its bytes. */
 export type FileSource = { href: string; load: (signal: AbortSignal) => Promise<Uint8Array> };
 
-function useLoaded(
-  messageId: string,
-  a: Attachment,
-  kind: NonImageKind | null,
-  source?: FileSource,
-): State {
+/** Reads the attachment and turns it into something to show; a PDF's document is released when the viewer leaves. */
+function useLoaded(messageId: string, a: Attachment, kind: NonImageKind | null, source?: FileSource): State {
   const [state, setState] = useState<State>({ status: kind ? 'loading' : 'failed' });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the source is a new object each render; its address names it
   useEffect(() => {
     if (!kind) return;
     if (a.size > MAX_PREVIEW_BYTES) {
@@ -95,7 +91,6 @@ function useLoaded(
       abort.abort();
       if (loaded?.type === 'pdf') loaded.destroy();
     };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the source is a new object each render; its address names it
   }, [messageId, a.part, a.size, kind, source?.href]);
   return state;
 }

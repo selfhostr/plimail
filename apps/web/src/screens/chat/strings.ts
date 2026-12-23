@@ -61,7 +61,8 @@ const base = defineStrings('screens.chat.strings.tc', {
     content: 'Contenu',
     editPost: 'Modifier le post',
     editReply: 'Modifier la réponse',
-    conflict: 'Quelqu’un a modifié ce post entre-temps. Votre texte est gardé : enregistrez pour le remplacer.',
+    conflict:
+      'Quelqu’un a modifié ce post entre-temps. Votre texte est gardé : enregistrez pour le remplacer.',
     list: 'Posts',
   },
   teamNameRequired: 'Donnez un nom à l’équipe.',

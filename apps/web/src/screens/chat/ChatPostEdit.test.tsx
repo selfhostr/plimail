@@ -201,7 +201,9 @@ describe('editing a post', () => {
     await user.click(within(replies).getByRole('button', { name: 'Plus' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
     await user.type(await screen.findByRole('textbox', { name: 'Modifier la réponse' }), ' !{Enter}');
-    expect(await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('leur réponse !')).toBeTruthy();
+    expect(
+      await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('leur réponse !'),
+    ).toBeTruthy();
     expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
     expect(screen.queryByText('(modifié)')).toBeNull();
   });
@@ -242,7 +244,12 @@ describe('editing a post', () => {
     const stored = (await (await fetch(`/api/chat/conversations/${id}/posts/${hook}`)).json()) as {
       post: { card: unknown; text: string; title: string | null; webhook: boolean };
     };
-    expect(stored.post).toMatchObject({ card, text: 'Disque à 91 % (corrigé)', title: 'Disque plein', webhook: true });
+    expect(stored.post).toMatchObject({
+      card,
+      text: 'Disque à 91 % (corrigé)',
+      title: 'Disque plein',
+      webhook: true,
+    });
     expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
   });
 
@@ -278,7 +285,9 @@ describe('editing a post', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     expect(list.querySelector('img, [class*="avatar"]')).toBeNull();
     await user.click(within(list).getByRole('button', { name: /^Plan/ }));
-    const pane = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest('[class*="postsPane"]') as HTMLElement;
+    const pane = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest(
+      '[class*="postsPane"]',
+    ) as HTMLElement;
     await screen.findByRole('list', { name: '1 réponse' });
     expect(pane.querySelector('img, [class*="avatar"]')).toBeNull();
   });

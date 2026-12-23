@@ -101,7 +101,7 @@ member of the organisation », it is not them, except as said here.
   (what they show, as [chat.presence](chat-presence.md#chatpresence) gives it; `online` is `status !==
   "offline"`): the lists and the direct message's `peer` need no other call. Both are optional in the contract
   for older servers; this server always sets them. Since v2.6 `external: true` for an [external
-  person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
+person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null,
   notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean }`; the last three are the
@@ -309,15 +309,16 @@ is where `post.text` goes on when the heading is its first line (the client leav
 message, a reply included; left out, the title stays, and changing only the title sets `editedAt` too.
 
 Who may (one rule, `mayEditChatMessage` of the contract, which the web app also uses to show its pencil):
+
 - the author of a message, anywhere (an external person included);
 - in a posts channel, every member of the organisation who is in the channel, for any post, a webhook's or a bot's
   included; an external person only for their own;
 - the replies of a post: their author, and the administrators of the organisation who are in the channel;
 - an ordinary channel or a direct message: the author only, an administrator too.
-Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
-never changed: its title (a real title overrides the card's in the list) and its text are. A webhook's message with
-a card may have an empty text. A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed
-only when the message carries files or a card, else `400 { "code": "chat_message_empty" }`.
+  Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
+  never changed: its title (a real title overrides the card's in the list) and its text are. A webhook's message with
+  a card may have an empty text. A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed
+  only when the message carries files or a card, else `400 { "code": "chat_message_empty" }`.
 
 `expectedEditedAt` is the `editedAt` the editor opened (`null`: never edited). When the message was changed since, the
 answer is `409 { "code": "chat_edit_conflict" }` and nothing is written; left out (older apps) there is no check.
@@ -335,6 +336,7 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
 
 `DELETE /api/chat/conversations/:id/messages/:messageId`. Who may, decided in the transaction from the message's row
 (the caller must be a member of the conversation, else `404`):
+
 - A person's message: its author. In a posts channel (never the bot channel) also a manager, the team's creator or an
   organisation admin (as for [chat.deleteTeam](#chatdeleteteam)), who may delete any post or reply, and who deletes a
   post's replies with it in the same transaction, with one `delete` event per message really deleted. An author who
@@ -346,10 +348,10 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
   post with it; the creator, if no manager, takes that one message only. Everyone else: `403
   chat_message_webhook`. A webhook's message is still never editable.
 - Anyone else: `403 chat_not_author`.
-The bot channel and direct messages keep the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
-([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
-404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
-(the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
+  The bot channel and direct messages keep the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
+  ([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
+  404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
+  (the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
 
 What stays coherent: a deleted message is not counted in `unread` nor `unreadTotal`, never makes a conversation
 `mentioned`, is never found by [chat.search](#chatsearch) (its text is gone), and `lastMessage` of a conversation is
@@ -672,6 +674,7 @@ credential). A session cookie plays no part; an `Authorization: Bearer` value is
 id=$(curl -s -d '{"title":"Weekly report","text":"Part one","status":"ok"}' -H 'content-type: application/json' "$URL" | jq -r .id)
 curl -s -d "{\"text\":\"Part two\",\"replyTo\":\"$id\"}" -H 'content-type: application/json' "$URL"
 ```
+
 - A bad body is `400 { "error": "Invalid body: ..." }`; malformed JSON `400 { "error": "Invalid JSON body" }`.
 - The body is capped at 64 KB (not the 1 MB of other routes): `413 { "error": "Request too large" }`.
 - An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked

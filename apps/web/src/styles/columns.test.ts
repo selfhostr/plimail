@@ -36,7 +36,9 @@ describe('the left columns', () => {
     expect(rule(read('screens/calendar/CalendarNav.module.css'), '.item')).toContain(
       'height: var(--size-nav-item)',
     );
-    expect(read('../../../packages/ui/src/NavItem.module.css')).toContain('height: var(--nav-row, var(--size-nav-item))');
+    expect(read('../../../packages/ui/src/NavItem.module.css')).toContain(
+      'height: var(--nav-row, var(--size-nav-item))',
+    );
     const chat = read('screens/chat/ChatNav.module.css');
     expect(rule(chat, '.row')).not.toMatch(/height|padding/);
     expect(rule(chat, '.voice')).toContain('height: var(--size-nav-item)');
@@ -50,7 +52,9 @@ describe('the left columns', () => {
   });
 
   it('read the people names off the 16 px token and the messages off the 15 px one', () => {
-    expect(rule(read('screens/chat/ChatNav.module.css'), '.people .row')).toContain('font-size: var(--fs-person)');
+    expect(rule(read('screens/chat/ChatNav.module.css'), '.people .row')).toContain(
+      'font-size: var(--fs-person)',
+    );
     expect(read('screens/chat/Chat.module.css')).toMatch(/\n\.text \{\s*font-size: var\(--fs-message\)/);
   });
 

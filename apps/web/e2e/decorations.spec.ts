@@ -68,18 +68,22 @@ async function expectDecorationsClear(page: Page, min = 1) {
           const c = el.getBoundingClientRect();
           // Scrollers and clipping boxes that hold it: it must be whole inside.
           if (box.l < c.left - 0.5 || box.r > c.right + 0.5 || box.t < c.top - 0.5 || box.b > c.bottom + 0.5)
-            problems.push(`${label} is cut by <${el.tagName.toLowerCase()} class="${String(el.className).slice(0, 40)}">`);
+            problems.push(
+              `${label} is cut by <${el.tagName.toLowerCase()} class="${String(el.className).slice(0, 40)}">`,
+            );
         }
       }
       boxes.forEach((other, m) => {
-        if (m > n && hit(box, other)) problems.push(`${label} meets ${(imgs[m] as HTMLElement).dataset.decoration}`);
+        if (m > n && hit(box, other))
+          problems.push(`${label} meets ${(imgs[m] as HTMLElement).dataset.decoration}`);
       });
       const mine = own(img);
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = node.textContent?.trim();
         const parent = node.parentElement;
-        if (!text || !parent || mine.contains(parent) || getComputedStyle(parent).visibility === 'hidden') continue;
+        if (!text || !parent || mine.contains(parent) || getComputedStyle(parent).visibility === 'hidden')
+          continue;
         if (parent.closest('[aria-hidden="true"], .sr-only, script, style')) continue;
         // Text hidden for the eye (clipped to a pixel): not a text to cover.
         let hiddenText = false;
@@ -89,12 +93,14 @@ async function expectDecorationsClear(page: Page, min = 1) {
         const range = document.createRange();
         range.selectNodeContents(node);
         for (const r of range.getClientRects())
-          if (r.width > 2 && r.height > 2 && hit(box, rect(r))) problems.push(`${label} covers the text "${text.slice(0, 30)}"`);
+          if (r.width > 2 && r.height > 2 && hit(box, rect(r)))
+            problems.push(`${label} covers the text "${text.slice(0, 30)}"`);
       }
       for (const other of document.querySelectorAll('svg, img:not([data-decoration])')) {
         if (mine.contains(other) || other.closest('[aria-hidden="true"]') !== null) continue;
         const r = other.getBoundingClientRect();
-        if (r.width > 0 && hit(box, rect(r))) problems.push(`${label} covers <${other.tagName.toLowerCase()}>`);
+        if (r.width > 0 && hit(box, rect(r)))
+          problems.push(`${label} covers <${other.tagName.toLowerCase()}>`);
       }
     });
     return { count: imgs.length, problems };
@@ -152,7 +158,8 @@ for (const light of [false, true]) {
     await expect(page.getByRole('radio', { name: /^Diamant/ })).toHaveAttribute('aria-checked', 'true');
     await page.waitForLoadState('networkidle');
     await shot(page, `choice-${theme}`);
-    for (const cell of await grid.getByRole('radio').all()) await expect(cell.locator('img[data-decoration], img[src*=decorations]')).toBeVisible();
+    for (const cell of await grid.getByRole('radio').all())
+      await expect(cell.locator('img[data-decoration], img[src*=decorations]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(grid).toBeHidden();
     // Worn at once: the rail and the conversation carry it.
@@ -186,7 +193,9 @@ for (const light of [false, true]) {
     await page.getByRole('button', { name: 'Rejoindre' }).click();
     const tiles = page.getByRole('list', { name: 'Participants' });
     await expect(tiles.getByText('Théo Rossier')).toBeVisible();
-    await page.evaluate(`window.__mockRooms.patch('00000000-0000-4000-8000-000000000901', { speaking: true })`);
+    await page.evaluate(
+      `window.__mockRooms.patch('00000000-0000-4000-8000-000000000901', { speaking: true })`,
+    );
     await expect(tiles.locator('[data-decoration="inferno"]')).toBeVisible();
     await shot(page, `call-${theme}`);
     await expectDecorationsClear(page, 2);

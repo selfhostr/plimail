@@ -55,20 +55,15 @@ export function useDocThumb(
   ref: RefObject<Element | null>,
   enabled: boolean,
 ): DocThumb {
-  return useThumb(
-    a,
-    ref,
-    enabled,
-    {
-      key: ['attachment.thumb', messageId, a.part],
-      load: async (signal) =>
-        (await api.call(
-          route('mail.getAttachment'),
-          { params: { id: messageId, part: a.part } },
-          { signal },
-        )) as Uint8Array,
-    },
-  ).thumb;
+  return useThumb(a, ref, enabled, {
+    key: ['attachment.thumb', messageId, a.part],
+    load: async (signal) =>
+      (await api.call(
+        route('mail.getAttachment'),
+        { params: { id: messageId, part: a.part } },
+        { signal },
+      )) as Uint8Array,
+  }).thumb;
 }
 
 /** The first page of any file the viewer opens: `settled` says the answer is in (a null `thumb` then means it cannot be drawn). */

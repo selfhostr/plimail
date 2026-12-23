@@ -262,7 +262,11 @@ describe('posts channels', () => {
     it('shows them in the open post and in its replies, and counts them in the list', async () => {
       const user = userEvent.setup();
       const id = await makeChannel('fichiers');
-      const post = await send(id, { title: 'Chantier', text: 'Voir les pièces', attachmentIds: await filesOf(id, 'plan.pdf') });
+      const post = await send(id, {
+        title: 'Chantier',
+        text: 'Voir les pièces',
+        attachmentIds: await filesOf(id, 'plan.pdf'),
+      });
       const reply = await upload(id, 'devis.pdf', 'application/pdf', pdfBytes(['Devis']) as BodyInit);
       await send(id, { parentId: post.message.id, text: 'Mon devis', attachmentIds: [reply] });
       await renderApp(`/chat?c=${id}`);

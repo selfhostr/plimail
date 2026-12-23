@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
-import type { Attachment } from './attachmentFiles.ts';
 import type { FileSource } from './AttachmentPreview.tsx';
+import type { Attachment } from './attachmentFiles.ts';
 
 const Preview = lazy(() => import('./AttachmentPreview.tsx').then((m) => ({ default: m.AttachmentPreview })));
 

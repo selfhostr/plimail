@@ -89,7 +89,9 @@ export function ChatNav() {
   // What the user hid is at the foot of the column (HiddenNav), whole.
   // A direct message nobody wrote in yet (the server lists it to whoever opened it) is no conversation: its person is
   // among the others below, unless it is the one open now.
-  const shown = conversations.filter((c) => !c.hidden && (c.kind !== 'direct' || c.lastMessage || search.c === c.id));
+  const shown = conversations.filter(
+    (c) => !c.hidden && (c.kind !== 'direct' || c.lastMessage || search.c === c.id),
+  );
   const teams = orderedTeams.filter((c) => match(c.name));
   const directs = shown.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
@@ -97,12 +99,15 @@ export function ChatNav() {
   // Everyone else of the organisation, A to Z, as the server lets this person see them (chat.members). Someone whose
   // conversation the user hid stays out of the list and is found by the search; writing to them shows it again.
   const withDirect = new Set(
-    (typed ? shown : conversations.filter((c) => c.kind !== 'direct' || c.lastMessage || search.c === c.id)).flatMap(
-      (c) => (c.peer ? [c.peer.id] : []),
-    ),
+    (typed
+      ? shown
+      : conversations.filter((c) => c.kind !== 'direct' || c.lastMessage || search.c === c.id)
+    ).flatMap((c) => (c.peer ? [c.peer.id] : [])),
   );
   const others = members
-    .filter((x) => x.id !== me.userId && !withDirect.has(x.id) && (!typed || match(nameOf(x)) || match(x.username)))
+    .filter(
+      (x) => x.id !== me.userId && !withDirect.has(x.id) && (!typed || match(nameOf(x)) || match(x.username)),
+    )
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const people = typed || everyone ? others : others.slice(0, PEOPLE_FIRST);
 

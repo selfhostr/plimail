@@ -6,7 +6,6 @@
 // no GIF provider key: `features.gifs` is false. Files, reactions, GIF search, search, presence and chat photos
 // are kept in memory too (pictures are small SVGs served in place of PNGs).
 import { route } from '@plimail/client';
-import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
@@ -26,6 +25,7 @@ import type {
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
+import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
@@ -349,7 +349,16 @@ function seed() {
       false,
       pdfBytes(['Plan de l’atelier', 'Page deux']),
     ),
-    file(general, photoMsg, theo, 'devis-favre.pdf', 'application/pdf', 96_256, false, pdfBytes(['Devis Favre'])),
+    file(
+      general,
+      photoMsg,
+      theo,
+      'devis-favre.pdf',
+      'application/pdf',
+      96_256,
+      false,
+      pdfBytes(['Devis Favre']),
+    ),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
     gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],

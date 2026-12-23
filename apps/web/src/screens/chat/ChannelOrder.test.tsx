@@ -17,7 +17,10 @@ beforeEach(() => {
   resetPreferences();
 });
 
-const names = (list: HTMLElement) => within(list).getAllByRole('link').map((a) => (a.textContent ?? '').replace(/\d+.*$/, '').trim());
+const names = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole('link')
+    .map((a) => (a.textContent ?? '').replace(/\d+.*$/, '').trim());
 const teams = () => screen.getByRole('list', { name: 'Salons' });
 const lastPatch = () => [...preferencePatches].reverse().find((p) => 'chatOrder' in p)?.chatOrder;
 const withOrder = (chatOrder: unknown) =>
@@ -33,12 +36,16 @@ describe('the order of the teams', () => {
   it('moves a team with Alt + arrow, keeps it moved and keeps the focus on it', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    const link = await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ });
+    const link = await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', {
+      name: /général/,
+    });
     link.focus();
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(names(teams())).toEqual(['support', 'général']));
     expect(lastPatch()).toEqual({ teams: [SUPPORT, GENERAL], rooms: [] });
-    await waitFor(() => expect(document.activeElement).toBe(within(teams()).getByRole('link', { name: /général/ })));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(teams()).getByRole('link', { name: /général/ })),
+    );
   });
 
   it('shows the order saved in the preferences, a team never arranged at the end', async () => {
@@ -57,14 +64,21 @@ describe('the order of the teams', () => {
 
   it('drops a team in the gap under another one', async () => {
     await renderApp('/chat');
-    const first = (await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ })).closest('li') as HTMLElement;
-    const second = within(teams()).getByRole('link', { name: /support/ }).closest('li') as HTMLElement;
+    const first = (
+      await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', {
+        name: /général/,
+      })
+    ).closest('li') as HTMLElement;
+    const second = within(teams())
+      .getByRole('link', { name: /support/ })
+      .closest('li') as HTMLElement;
     const type = 'application/x-plimail-chat-teams';
     const dt = { types: [type], effectAllowed: 'none', setData: () => {}, getData: () => GENERAL };
     act(() => {
       fireEvent(first, createEvent.dragStart(first, { dataTransfer: dt }));
     });
-    second.getBoundingClientRect = () => ({ top: 0, bottom: 30, height: 30, left: 0, right: 200, width: 200 }) as DOMRect;
+    second.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 30, height: 30, left: 0, right: 200, width: 200 }) as DOMRect;
     const over = createEvent.dragOver(second, { dataTransfer: dt });
     Object.defineProperty(over, 'clientY', { value: 25 });
     fireEvent(second, over);
@@ -77,8 +91,12 @@ describe('the order of the teams', () => {
   it('goes back when the server refuses the new order', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    const link = await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ });
-    server.use(http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'no' }, { status: 500 })));
+    const link = await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', {
+      name: /général/,
+    });
+    server.use(
+      http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'no' }, { status: 500 })),
+    );
     link.focus();
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(names(teams())).toEqual(['général', 'support']));
@@ -89,7 +107,9 @@ describe('the order of the teams', () => {
     await renderApp('/chat');
     await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ });
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher' }), 'g');
-    const li = within(teams()).getByRole('link', { name: /général/ }).closest('li') as HTMLElement;
+    const li = within(teams())
+      .getByRole('link', { name: /général/ })
+      .closest('li') as HTMLElement;
     expect(li.getAttribute('draggable')).toBeNull();
   });
 });
@@ -101,7 +121,10 @@ describe('the order of the voice rooms', () => {
     const list = await screen.findByRole('list', { name: 'Salons vocaux' });
     await within(list).findByRole('link', { name: /Atelier/ });
     const before = names(list);
-    fireEvent.contextMenu(within(list).getByRole('link', { name: new RegExp(`^${before[0]}`) }), { clientX: 20, clientY: 20 });
+    fireEvent.contextMenu(within(list).getByRole('link', { name: new RegExp(`^${before[0]}`) }), {
+      clientX: 20,
+      clientY: 20,
+    });
     const menu = await screen.findByRole('menu');
     expect(within(menu).queryByRole('menuitem', { name: 'Monter' })).toBeNull();
     await user.click(within(menu).getByRole('menuitem', { name: 'Descendre' }));

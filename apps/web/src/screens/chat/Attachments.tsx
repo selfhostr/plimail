@@ -6,8 +6,8 @@ import { cx, IconButton, IconClose, IconDownload } from '@plimail/ui';
 import { useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { formatSize } from '../compose/draft.ts';
-import { previewKind } from '../mail/attachmentFiles.ts';
 import { AttachmentPreview } from '../mail/AttachmentPreviewLazy.tsx';
+import { previewKind } from '../mail/attachmentFiles.ts';
 import { hasThumb, useThumb } from '../mail/attachments/thumb.ts';
 import s from './Chat.module.css';
 import t from './FileTiles.module.css';
@@ -67,7 +67,10 @@ async function loadFile(url: string, signal: AbortSignal): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-const sourceOf = (a: ChatAttachment) => ({ href: a.url, load: (signal: AbortSignal) => loadFile(a.url, signal) });
+const sourceOf = (a: ChatAttachment) => ({
+  href: a.url,
+  load: (signal: AbortSignal) => loadFile(a.url, signal),
+});
 
 /**
  * A file with a look at its first page: the tile shows it once the message is near the screen (the place is kept
@@ -119,7 +122,13 @@ function FileTile({ attachment, onOpen }: { attachment: ChatAttachment; onOpen: 
  * A file that is not shown inline: its type, name and size, and the authenticated download. When the viewer can open
  * it, the card opens it (`onOpen`) and « Télécharger » is its own button.
  */
-export function FileCard({ attachment, onOpen }: { attachment: ChatAttachment; onOpen?: (() => void) | undefined }) {
+export function FileCard({
+  attachment,
+  onOpen,
+}: {
+  attachment: ChatAttachment;
+  onOpen?: (() => void) | undefined;
+}) {
   if (onOpen)
     return (
       <div className={s.fileCard}>

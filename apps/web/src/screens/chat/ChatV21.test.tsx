@@ -200,7 +200,9 @@ describe('search results', () => {
     await user.click(await screen.findByRole('button', { name: /noe tu peux valider le planning/ }));
     await screen.findByText(/valider le planning/);
     await user.click(await screen.findByRole('button', { name: 'Revenir au dernier message' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revenir au dernier message' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Revenir au dernier message' })).toBeNull(),
+    );
   });
 });
 

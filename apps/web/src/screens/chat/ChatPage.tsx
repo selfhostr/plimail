@@ -43,7 +43,7 @@ import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
-import { dayOf, groupMessages, plainText, quoteOf, textParts } from './model.ts';
+import { groupMessages, plainText, quoteOf, textParts } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { PostMenu, PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';

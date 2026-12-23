@@ -52,6 +52,8 @@ data class MenuAction(
     val checked: Boolean = false,
     val destructive: Boolean = false,
     val enabled: Boolean = true,
+    /** A line of explanation under the title. */
+    val subtitle: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -158,16 +160,21 @@ private fun MenuRow(action: MenuAction, centered: Boolean, choose: () -> Unit) {
             action.dot != null -> Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp).background(action.dot, CircleShape)) }
             action.icon != null -> Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         }
-        Text(
-            action.title,
-            modifier = Modifier.weight(1f),
-            fontSize = if (centered) 16.sp else 15.sp,
-            fontWeight = if (action.checked) FontWeight.SemiBold else FontWeight.Normal,
-            color = tint,
-            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                action.title,
+                fontSize = if (centered) 16.sp else 15.sp,
+                fontWeight = if (action.checked) FontWeight.SemiBold else FontWeight.Normal,
+                color = tint,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            action.subtitle?.let {
+                Text(it, fontSize = 12.sp, color = colors.ink2, modifier = Modifier.fillMaxWidth().widthIn(max = 240.dp))
+            }
+        }
         if (action.checked) Icon(Symbols.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(18.dp))
     }
 }

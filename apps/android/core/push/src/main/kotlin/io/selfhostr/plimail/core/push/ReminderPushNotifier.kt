@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.core.push
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -11,6 +10,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.selfhostr.plimail.core.ui.NoticeKind
+import io.selfhostr.plimail.core.ui.Notices
 import io.selfhostr.plimail.core.ui.TimeFormatStore
 import java.time.ZoneId
 
@@ -33,22 +34,29 @@ class ReminderPushNotifier(private val context: Context) {
             allDayLabel = res.getString(R.string.push_reminder_all_day),
             h24 = TimeFormatStore.uses24Hour(context),
         )
-        ensureChannel()
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_reminder)
-            .setContentTitle(notice.title)
-            .setContentText(notice.text)
-            .setWhen(notice.whenMillis)
-            .setShowWhen(true)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        Notices.ensureChannel(context, NoticeKind.Calendar)
+        val notification = Notices.style(
+            context,
+            NoticeKind.Calendar,
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_reminder)
+                .setContentTitle(notice.title)
+                .setContentText(notice.text)
+                .setWhen(notice.whenMillis)
+                .setShowWhen(true),
+        )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
-                NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_reminder)
-                    .setContentTitle(res.getString(R.string.push_reminder_public))
-                    .build(),
+                Notices.style(
+                    context,
+                    NoticeKind.Calendar,
+                    NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_stat_reminder)
+                        .setContentTitle(res.getString(R.string.push_reminder_public)),
+                ).build(),
             )
+            .setGroup(NoticeKind.Calendar.group)
             // The phone's own alarm of the same reminder may have rung already: replaced without a second sound.
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
@@ -56,6 +64,7 @@ class ReminderPushNotifier(private val context: Context) {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(notice.tag, notice.id, notification)
+            Notices.postSummary(context, NoticeKind.Calendar, R.drawable.ic_stat_reminder)
         } catch (_: SecurityException) {
             // The permission was taken back between the check and here.
         }
@@ -75,15 +84,8 @@ class ReminderPushNotifier(private val context: Context) {
         )
     }
 
-    private fun ensureChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.push_reminder_channel), NotificationManager.IMPORTANCE_HIGH)
-        channel.description = context.getString(R.string.push_reminder_channel_description)
-        manager.createNotificationChannel(channel)
-    }
-
     private companion object {
         /** The channel of feature:agenda's `ReminderNotifier`: one « Rappels d'agenda » for both. */
-        const val CHANNEL_ID = "agenda_reminders"
+        val CHANNEL_ID = NoticeKind.Calendar.channelId
     }
 }

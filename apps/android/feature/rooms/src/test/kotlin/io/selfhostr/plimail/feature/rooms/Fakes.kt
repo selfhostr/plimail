@@ -99,6 +99,17 @@ internal class FakeRoomEngine : RoomEngine {
         return true
     }
 
+    /** What the engine applied last, and whether it refuses the next change. */
+    var noise = true
+    var noiseFails = false
+
+    override suspend fun setNoiseReduction(on: Boolean): Boolean {
+        calls += "noise:$on"
+        if (noiseFails) return false
+        noise = on
+        return true
+    }
+
     override fun setDeafened(on: Boolean) {
         calls += "deafen:$on"
         isDeaf = on

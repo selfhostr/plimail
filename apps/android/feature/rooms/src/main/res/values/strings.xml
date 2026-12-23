@@ -51,6 +51,9 @@
     <string name="rooms_share">Partager l’écran</string>
     <string name="rooms_stop_share">Arrêter le partage</string>
     <string name="rooms_output">Sortie audio</string>
+    <string name="rooms_noise_reduction">Réduction de bruit</string>
+    <string name="rooms_noise_reduction_hint">Atténue le clavier et les bruits de fond avec le traitement du téléphone.</string>
+    <string name="rooms_notice_noise_failed">La réduction de bruit n\'a pas pu être changée. Le micro reste comme avant.</string>
     <string name="rooms_output_earpiece">Écouteur du téléphone</string>
     <string name="rooms_output_speaker">Haut-parleur</string>
     <string name="rooms_output_bluetooth">Bluetooth</string>

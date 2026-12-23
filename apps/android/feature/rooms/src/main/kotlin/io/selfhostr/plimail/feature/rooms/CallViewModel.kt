@@ -18,6 +18,7 @@ internal class CallViewModel @Inject constructor(val manager: CallManager) : Vie
     fun micGranted() = manager.micPermissionGranted()
     fun micDenied() = manager.micDenied()
     fun selectRoute(kind: RouteKind) = manager.selectRoute(kind)
+    fun setNoiseReduction(on: Boolean) = manager.setNoiseReduction(on)
     fun startShare(grant: Intent) = manager.startShare(grant)
     fun shareDenied() = manager.shareDenied()
     fun stopShare() = manager.stopShare()

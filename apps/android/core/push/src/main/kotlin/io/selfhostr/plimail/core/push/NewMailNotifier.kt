@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.core.push
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -11,6 +10,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.selfhostr.plimail.core.ui.NoticeKind
+import io.selfhostr.plimail.core.ui.Notices
 
 /**
  * New mail as Android notifications: one per pushed message, grouped by account under a summary, in the
@@ -24,7 +25,7 @@ class NewMailNotifier(private val context: Context) {
             return
         }
         val manager = NotificationManagerCompat.from(context)
-        ensureChannel()
+        Notices.ensureChannel(context, NoticeKind.Mail)
         val notice = MailNotice.of(payload, preview)
         val res = context.resources
         val countTitle = if (notice.count == 1) {
@@ -36,12 +37,14 @@ class NewMailNotifier(private val context: Context) {
         val group = "account:${payload.accountId}"
         val open = openIntent(payload.messageId)
 
-        val message = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_mail)
-            .setContentTitle(title)
-            .setContentText(notice.subject)
-            .setSubText(if (notice.sender != null && notice.count > 1) countTitle else null)
-            .setCategory(NotificationCompat.CATEGORY_EMAIL)
+        val message = styled(
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_mail)
+                .setContentTitle(title)
+                .setContentText(notice.subject),
+            // The kind leads ("Mail"), the count follows when the title is the sender's.
+            detail = if (notice.sender != null && notice.count > 1) countTitle else null,
+        )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion(countTitle))
             .setGroup(group)
@@ -59,11 +62,12 @@ class NewMailNotifier(private val context: Context) {
             )
             .apply { payload.unreadCount?.let(::setNumber) }
             .build()
-        val summary = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_mail)
-            .setContentTitle(title)
-            .setContentText(notice.subject)
-            .setCategory(NotificationCompat.CATEGORY_EMAIL)
+        val summary = styled(
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_mail)
+                .setContentTitle(title)
+                .setContentText(notice.subject),
+        )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion(countTitle))
             .setGroup(group)
@@ -81,10 +85,14 @@ class NewMailNotifier(private val context: Context) {
     }
 
     /** On a locked screen: the count only, never the sender or the subject. */
-    private fun publicVersion(countTitle: String) = NotificationCompat.Builder(context, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_stat_mail)
-        .setContentTitle(countTitle)
-        .build()
+    private fun publicVersion(countTitle: String) = styled(
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_mail)
+            .setContentTitle(countTitle),
+    ).build()
+
+    private fun styled(builder: NotificationCompat.Builder, detail: String? = null) =
+        Notices.style(context, NoticeKind.Mail, builder, detail)
 
     private fun openIntent(messageId: String): PendingIntent? {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
@@ -118,16 +126,8 @@ class NewMailNotifier(private val context: Context) {
         )
     }
 
-    private fun ensureChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.push_channel_new_mail), NotificationManager.IMPORTANCE_DEFAULT)
-        channel.description = context.getString(R.string.push_channel_new_mail_description)
-        // Creating it again only updates its name and description: the user's own settings of the channel stay.
-        manager.createNotificationChannel(channel)
-    }
-
     companion object {
-        private const val CHANNEL_ID = "new_mail"
+        private val CHANNEL_ID = NoticeKind.Mail.channelId
         private const val ID_MESSAGE = 1
         private const val ID_SUMMARY = 2
 

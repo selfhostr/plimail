@@ -23,7 +23,7 @@ import java.io.IOException
 class CallManagerTest {
     private val session = AuthState.SignedIn(StoredSession("https://plimail.example.test", "plmd_x", "d1", "ada"))
 
-    private class Rig(scope: TestScope, val auth: MutableStateFlow<AuthState>) {
+    private class Rig(scope: TestScope, val auth: MutableStateFlow<AuthState>, val noise: MemoryNoiseReduction = MemoryNoiseReduction()) {
         val api = FakeRoomsApi()
         val host = FakeHost()
         val online = MutableStateFlow(true)
@@ -38,6 +38,7 @@ class CallManagerTest {
             auth,
             online,
             scope.backgroundScope,
+            noise,
         )
         val engine get() = engines.last()
     }
@@ -880,5 +881,59 @@ class CallManagerTest {
         assertFalse(r.manager.state.value.micMuted)
         assertTrue(r.engine.sending)
         assertEquals(1, r.engine.calls.count { it.startsWith("mic:") })
+    }
+
+    @Test
+    fun `the noise reduction is on by default and the engine is told before it connects`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        assertTrue(r.manager.state.value.noiseReduction)
+        val calls = r.engine.calls
+        assertTrue(calls.indexOf("noise:true") < calls.indexOfFirst { it.startsWith("connect:") })
+    }
+
+    @Test
+    fun `a stored off setting is the one a new call starts with`() = runTest(StandardTestDispatcher()) {
+        val r = Rig(this, MutableStateFlow(session), MemoryNoiseReduction(enabled = false))
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        assertFalse(r.manager.state.value.noiseReduction)
+        assertEquals(false, r.engine.noise)
+    }
+
+    @Test
+    fun `the switch applies during the call, is remembered, and leaves the microphone as it was`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        assertTrue(r.engine.sending)
+        r.manager.setNoiseReduction(false)
+        runCurrent()
+        assertFalse(r.manager.state.value.noiseReduction)
+        assertFalse(r.noise.enabled)
+        assertEquals(false, r.engine.noise)
+        assertTrue(r.engine.sending)
+        // Closed microphone: the switch changes the setting, never the microphone.
+        r.manager.toggleMic()
+        runCurrent()
+        val micCalls = r.engine.calls.count { it.startsWith("mic:") }
+        r.manager.setNoiseReduction(true)
+        runCurrent()
+        assertEquals(true, r.engine.noise)
+        assertEquals(micCalls, r.engine.calls.count { it.startsWith("mic:") })
+        assertFalse(r.engine.sending)
+        assertTrue(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `a change the engine refuses goes back to the previous setting, says so and keeps the microphone`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        assertTrue(r.engine.sending)
+        r.engine.noiseFails = true
+        r.manager.setNoiseReduction(false)
+        runCurrent()
+        val s = r.manager.state.value
+        assertTrue(s.noiseReduction)
+        assertTrue(r.noise.enabled)
+        assertEquals(CallNotice.NoiseFailed, s.notice)
+        assertFalse(s.micMuted)
+        assertTrue(r.engine.sending)
     }
 }

@@ -43,7 +43,7 @@ enum class CallProblem {
 }
 
 /** Something that went wrong without ending the call. */
-enum class CallNotice { MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed }
+enum class CallNotice { MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed, NoiseFailed }
 
 /** One person of the room as the media client sees it. */
 data class RoomPerson(
@@ -108,6 +108,13 @@ interface RoomEngine {
 
     /** Opens or closes the microphone; false when it could not be opened (a [CallNotice] has been sent). */
     suspend fun setMic(on: Boolean): Boolean
+
+    /**
+     * Turns the processing of the microphone's sound that holds back keyboard clicks and background noise on or off,
+     * during the call or before [connect] (then it is only remembered). Never opens a closed microphone, never
+     * republishes the track. False when it could not be done: the previous setting is then still the one in force.
+     */
+    suspend fun setNoiseReduction(on: Boolean): Boolean
 
     /** Silences everyone locally. */
     fun setDeafened(on: Boolean)

@@ -35,6 +35,7 @@ internal val CallNotice.message: Int
         CallNotice.ShareFailed -> R.string.rooms_notice_share_failed
         CallNotice.NotificationsOff -> R.string.rooms_notice_notifications
         CallNotice.ActionFailed -> R.string.rooms_notice_action_failed
+        CallNotice.NoiseFailed -> R.string.rooms_notice_noise_failed
     }
 
 @get:StringRes

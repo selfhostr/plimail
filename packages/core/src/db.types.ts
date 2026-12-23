@@ -641,6 +641,7 @@ export interface Users {
   ai_writing_style_samples: number | null;
   ai_writing_style_updated_at: Timestamp | null;
   avatar: string | null;
+  avatar_color: number | null;
   created_at: Generated<Timestamp | null>;
   display_name: string | null;
   id: Generated<string>;

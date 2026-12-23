@@ -70,6 +70,8 @@ export const RECORDS: readonly RecordSpec[] = [
       totp_enabled: true,
       display_name: true,
       avatar: true,
+      // Kept so that a restore gives everyone the colour they had; a backup without it (older) gets the trigger's.
+      avatar_color: true,
       recovery_email: true,
       lock_pin_hash: { secret: 'plain' },
       pgp_kdf_salt: true,

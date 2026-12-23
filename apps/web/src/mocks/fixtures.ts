@@ -23,6 +23,7 @@ export const me: In<typeof MeUser> = {
   username: 'noe',
   displayName: 'Noé',
   avatar: null,
+  avatarColor: 0,
   isAdmin: true,
   totpEnabled: true,
   hasPassword: true,

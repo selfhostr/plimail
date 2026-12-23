@@ -87,10 +87,33 @@ Every successful sign-in (password, second factor, passkey, registration) answer
 | `username`    | string           | stored lower case               |
 | `displayName` | string or `null` | `users.display_name`            |
 | `avatar`      | string or `null` | `data:image/...;base64,...` URL |
+| `avatarColor` | integer, optional | the colour of the round avatar, see [Avatar colour](#avatar-colour) |
 | `isAdmin`     | boolean          |                                 |
 | `totpEnabled` | boolean          |                                 |
 
 `GET /api/auth/me` adds `hasPassword`, `hasLockPin` and `locked` (see [auth.me](#authme)).
+
+### Avatar colour
+
+Every user of a server has a colour for their round avatar (the initials on a coloured ground), the same on every
+screen and device for everyone who sees them. It is an index into the palette in `packages/tokens/src/avatarColors.ts`
+(12 colours, white text on each at 4.5:1 or more; the order is part of the contract: a colour is never moved, only
+added at the end). Clients that cannot show a colour (an old server sends none, a former member is not in a list,
+an index past their palette) keep their neutral background.
+
+- **Stored**: `users.avatar_color`, a `SMALLINT` added by migration `0089_user_avatar_color`, nullable for the old
+  backend, which never names it and so still runs on the migrated database after a rollback.
+- **Assigned by the database**: a `BEFORE INSERT` trigger (`plimail_user_avatar_color`) fills the column when an
+  insert leaves it NULL. It gives the least used index, the lowest first, so two users of a small server never share
+  one while a free one remains, and an index freed by a deleted user is the next. It runs under an advisory lock held
+  to the end of the transaction, so two simultaneous sign-ups count the same rows one after the other. Every way of
+  creating a user (setup, admin, invite, a restore, the old backend) inserts into `users`, so one trigger covers them
+  all; none of them sets the column. A backup carries the column and a restore keeps it (a backup without it gets the
+  trigger's).
+- **Existing users** are spread over the palette by the migration in creation order (`created_at`, then `id`):
+  the first gets 0, the second 1, and so on, round again after the last.
+- **Never written**: no route takes it. `auth.updateProfile` and the others read their own fields only; the field
+  is output only (`AuthUser`, `ChatMember`, `ChatAdminMember`, `AdminUser`).
 
 ### Rate limits
 

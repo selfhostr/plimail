@@ -12,7 +12,15 @@ import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
 import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
-import { IconEdit, IconHeadphones, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
+import {
+  IconCamera,
+  IconEdit,
+  IconHeadphones,
+  IconLock,
+  IconMicOff,
+  IconRoom,
+  IconScreen,
+} from './icons.tsx';
 import q from './mute.module.css';
 import { MoreButton, useHide } from './mute.tsx';
 import type { MenuPerson } from './PersonMenu.tsx';
@@ -71,6 +79,7 @@ export function withLive(
           // The user's own sound is the call's; the others' is the server's.
           deafened: l.local ? l.deafened === true : p.deafened === true,
           sharingScreen: l.sharing,
+          camera: l.camera !== null,
           speaking: l.speaking,
         }
       : { ...p, speaking: false };
@@ -103,6 +112,11 @@ function PersonRow({
       </span>
       <span className={n.voiceName}>{person.name}</span>
       {person.speaking && <span className="sr-only">{r.speaking}</span>}
+      {person.camera && (
+        <span className={n.live} role="img" aria-label={r.filmed} title={r.filmed}>
+          <IconCamera size={15} />
+        </span>
+      )}
       {person.sharingScreen && (
         <span className={n.live} role="img" aria-label={r.sharing} title={r.sharing}>
           <IconScreen size={15} />

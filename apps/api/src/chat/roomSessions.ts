@@ -9,10 +9,13 @@ export function activeSessionIds(
   db: () => Database,
   lifetimes?: () => DeviceLifetimes | undefined,
   now: () => number = Date.now,
-): (userId: string) => Promise<string[]> {
-  return async (userId) => {
-    const cookies = (await sessions.listUser(userId)).filter((s) => !s.data.locked).map((s) => s.id);
-    const devices = await liveDeviceSessionIds(db(), userId, now(), lifetimes?.());
-    return [...cookies, ...devices];
+): (userIds: readonly string[]) => Promise<Map<string, string[]>> {
+  return async (userIds) => {
+    // Asked every few seconds while a room has people: two queries, however many they are.
+    const open = await sessions.unlockedIds(userIds);
+    for (const [userId, ids] of await liveDeviceSessionIds(db(), userIds, now(), lifetimes?.())) {
+      open.set(userId, [...(open.get(userId) ?? []), ...ids]);
+    }
+    return open;
   };
 }

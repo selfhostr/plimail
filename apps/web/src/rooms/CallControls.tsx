@@ -20,8 +20,11 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
 
 export function CallControls({ large = false }: { large?: boolean }) {
   const r = tc.rooms;
-  const { micMuted, deafened, people, phase } = useCall();
-  const sharing = people.some((p) => p.local && p.sharing);
+  // One value each: a speaker's ring moving in `people` does not draw the buttons again.
+  const micMuted = useCall((c) => c.micMuted);
+  const deafened = useCall((c) => c.deafened);
+  const sharing = useCall((c) => c.people.some((p) => p.local && p.sharing));
+  const phase = useCall((c) => c.phase);
   const live = phase === 'connected' || phase === 'reconnecting';
   const mic = micMuted ? r.unmute : r.mute;
   const ear = deafened ? r.undeafen : r.deafen;

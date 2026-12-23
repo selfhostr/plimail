@@ -169,6 +169,23 @@ async function wantMic(on: boolean) {
   }
 }
 
+/** The same list when nothing in it changed, and the old object for each entry that did not: a speaker's ring moves one tile. */
+export function keepSame<T extends object>(
+  old: readonly T[],
+  next: readonly T[],
+  key: (x: T) => string,
+): readonly T[] {
+  const before = new Map(old.map((x) => [key(x), x]));
+  let same = old.length === next.length;
+  const out = next.map((n, i) => {
+    const o = before.get(key(n));
+    const keep = o && (Object.keys(n) as (keyof T)[]).every((k) => o[k] === n[k]) ? o : n;
+    if (keep !== old[i]) same = false;
+    return keep;
+  });
+  return same ? old : out;
+}
+
 function onEvent(e: EngineEvent) {
   if (e.type === 'state') {
     // Everyone is read again after a reconnection: no burst of sounds for people who never left.
@@ -206,7 +223,9 @@ function onEvent(e: EngineEvent) {
     }
     return;
   }
-  const { people, shares, playbackBlocked } = e.snapshot;
+  const { playbackBlocked } = e.snapshot;
+  const people = keepSame(get().people, e.snapshot.people, (p) => p.identity) as RoomPerson[];
+  const shares = keepSame(get().shares, e.snapshot.shares, (x) => x.id) as RoomShare[];
   const now = new Set(people.map((p) => p.identity));
   let announcement = get().announcement;
   const quiet = Date.now() < quietUntil;

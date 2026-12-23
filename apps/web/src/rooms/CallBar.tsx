@@ -15,7 +15,12 @@ export function CallBar() {
   const r = tc.rooms;
   const me = useMe();
   const viewing = (useSearch({ strict: false }) as { room?: string }).room;
-  const { phase, roomId, roomName, problem, notice, announcement } = useCall();
+  const phase = useCall((c) => c.phase);
+  const roomId = useCall((c) => c.roomId);
+  const roomName = useCall((c) => c.roomName);
+  const problem = useCall((c) => c.problem);
+  const notice = useCall((c) => c.notice);
+  const announcement = useCall((c) => c.announcement);
   const locked = me.data?.user.locked === true || me.error instanceof LockedError;
   const expired = me.error instanceof SessionExpiredError;
 

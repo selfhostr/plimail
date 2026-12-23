@@ -188,17 +188,21 @@ function liveDevices(db: Database, now: number) {
     .where(sql<Date>`COALESCE(device_tokens.last_used_at, device_tokens.created_at)`, '>', activeSince(now));
 }
 
-/** The ids (as `deviceSessionId`) of a user's devices that are signed in now: not revoked, in use, under the current epoch. */
+/** The ids (as `deviceSessionId`), by user, of the devices signed in now: not revoked, in use, under the current epoch. */
 export async function liveDeviceSessionIds(
   db: Database,
-  userId: string,
+  userIds: readonly string[],
   now: number,
   lifetimes: DeviceLifetimes = DEFAULT_DEVICE_LIFETIMES,
-): Promise<string[]> {
-  const rows = await liveDevices(db, now).where('device_tokens.user_id', '=', userId).execute();
-  return rows
-    .filter((r) => r.epoch === Number(r.current_epoch) && tokenExpiry(r, lifetimes) > now)
-    .map((r) => deviceSessionId(r.id));
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (userIds.length === 0) return out;
+  const rows = await liveDevices(db, now).where('device_tokens.user_id', 'in', userIds).execute();
+  for (const r of rows) {
+    if (r.epoch !== Number(r.current_epoch) || tokenExpiry(r, lifetimes) <= now) continue;
+    out.set(r.user_id, [...(out.get(r.user_id) ?? []), deviceSessionId(r.id)]);
+  }
+  return out;
 }
 
 /**

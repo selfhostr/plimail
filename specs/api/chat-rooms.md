@@ -33,7 +33,7 @@ config error. A plain `ws://` address on a host that is not loopback or private 
 - Any member of the organisation creates a room. Its creator and the organisation admins manage it (`403
   chat_room_manager_required` otherwise). An organisation admin sees every room, `hidden` ones included, to
   manage them, but enters only the rooms their membership opens. The creator of a `members` or `hidden` room is
-  always a member of it.
+  always a member of it, for as long as they are in the organisation.
 - Losing access (removed from the room or the organisation, access narrowed, account disabled or deleted) takes the
   person out of the room at once.
 - One connection per user: entering a room leaves the room they were in, on any device.
@@ -64,7 +64,7 @@ decided on one connection (its sid) and its own reference, never on the person a
 connection, or LiveKit not answering, means nothing is removed and the next reading decides. A webhook that shows no
 attribute proves nothing (the event may precede it): only a reference naming no open session is refused at arrival, and
 the reading of LiveKit, which carries the attributes, removes a member left without one. After a failed reading or a
-failed removal the 3 second period is kept until one reading goes through clean. Two connections of one person are
+failed removal (or closing of a room) the 3 second period is kept until one reading goes through clean. Two connections of one person are
 ordered by LiveKit's date, then by sid; the older one goes. Lowering a room's limit sends nobody out. Each removal is logged at info with its reason.
 
 ## Shapes

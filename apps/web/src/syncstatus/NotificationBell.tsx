@@ -1,4 +1,4 @@
-// The bell beside the profile and its list: account errors, scheduled sends that failed, rules and AI
+// The bell of the rail and its list: account errors, scheduled sends that failed, rules and AI
 // quota from the server, a new version. Marking read and clearing apply to every item shown.
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -124,8 +124,8 @@ export function useNotices() {
 }
 
 /**
- * The bell of the bottom bar, between the profile and the apps, only while there is a notice: an icon, a red dot that pulses while something
- * is unread, and the list in a popover above it.
+ * The bell at the foot of the rail, above the assistant, only while there is a notice: an icon, a red dot that pulses while something
+ * is unread, and the list in a popover to its right.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -146,8 +146,8 @@ export function NotificationBell() {
       </AriaButton>
       {/* Inside `main`, as everything on the page must be (axe `region`). */}
       <Popover
-        placement="top"
-        offset={8}
+        placement="right bottom"
+        offset={16}
         className={s.popover}
         UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
       >

@@ -1,0 +1,47 @@
+/* A segmented switch at the foot of a menu, as the validated navigation: a canvas track, the chosen one raised. */
+.group {
+  display: flex;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--c-canvas);
+}
+
+.group > [role="group"] {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+}
+
+.option {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.option[data-hovered],
+.option:hover {
+  color: var(--c-ink);
+}
+
+.option[data-selected] {
+  background: var(--c-selected);
+  color: var(--c-ink);
+}
+
+.option[data-focus-visible],
+.option:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}

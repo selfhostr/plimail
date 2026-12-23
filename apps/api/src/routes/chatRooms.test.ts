@@ -5,9 +5,23 @@ import { createHash } from 'node:crypto';
 import type { ChatRoom, WsServerEvent } from '@plimail/contract';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
-import { LiveKitApi, type LiveKitConfig, livekitRoomName, signJwt, verifyJwt } from '../chat/livekit.ts';
+import {
+  LiveKitApi,
+  type LiveKitConfig,
+  LiveKitError,
+  livekitRoomName,
+  signJwt,
+  verifyJwt,
+} from '../chat/livekit.ts';
 import { activeSessionIds } from '../chat/roomSessions.ts';
-import { createRooms, type Rooms, sessionRef } from '../chat/rooms.ts';
+import {
+  createRooms,
+  type Rooms,
+  type RoomsDeps,
+  roomRecord,
+  sessionRef,
+  updateRoomRow,
+} from '../chat/rooms.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -77,10 +91,10 @@ async function world(opts: Options = {}) {
     busyMs: opts.busyMs,
     joinQueue: opts.joinQueue,
     api: livekit && opts.timeoutMs ? new LiveKitApi(livekit, { timeoutMs: opts.timeoutMs }) : undefined,
-    sessionIds: ((): ((userId: string) => Promise<string[]>) | undefined => {
+    sessionIds: ((): RoomsDeps['sessionIds'] => {
       const own = opts.sessionIds;
       if (own === 'real') return activeSessionIds(deps.sessions, () => t.db);
-      return own ? async (id) => own(id) : undefined;
+      return own ? async (ids) => new Map(ids.map((id) => [id, own(id)])) : undefined;
     })(),
   });
   deps.rooms = rooms;
@@ -799,6 +813,89 @@ describe('closing a room in LiveKit', () => {
     expect(lk.rooms.has(name)).toBe(false);
     expect(lk.called('DeleteRoom').at(-1)?.video).toMatchObject({ roomCreate: true });
     expect((await w.list(o.m2)).find((x) => x.id === r.id)).toBeUndefined();
+  });
+});
+
+describe('LiveKit failing half way', () => {
+  it('reads an answer cut short as a failure, never as nobody there', async () => {
+    const cut = async () =>
+      new Response(new ReadableStream({ start: (c) => c.error(new Error('connection reset')) }), {
+        status: 200,
+      });
+    const api = new LiveKitApi(cfg(), { fetch: cut as typeof fetch });
+    await expect(api.listRooms()).rejects.toThrow(LiveKitError);
+    await expect(api.listParticipants('r')).rejects.toThrow(LiveKitError);
+    await expect(api.removeParticipant('r', 'i')).rejects.toThrow(LiveKitError);
+  });
+
+  it('reads LiveKit again soon after a room it could not close, though memory is empty', async () => {
+    const w = await world({ reconcileMs: 100_000, busyMs: 400 });
+    const o = await w.org('owedclose');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const name = livekitRoomName(o.id, r.id);
+    await w.connect(o.id, r.id, o.m1);
+    w.rooms.start();
+    await w.rooms.reconcile(); // the first reading is over: the next is a tick of 400 ms away
+    lk.failMethods.add('DeleteRoom');
+    try {
+      expect((await w.call(o.creator, 'DELETE', `/api/chat/rooms/${r.id}`)).status).toBe(200);
+    } finally {
+      lk.failMethods.clear();
+    }
+    await vi.waitFor(() => expect(lk.rooms.has(name)).toBe(false), { timeout: 3000 });
+    await w.rooms.stop();
+  });
+
+  it('keeps trying at the short period while LiveKit refuses to close a deleted room', async () => {
+    const w = await world({ reconcileMs: 100_000, busyMs: 30 });
+    const o = await w.org('owedroom');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const name = livekitRoomName(o.id, r.id);
+    w.rooms.start();
+    await w.connect(o.id, r.id, o.m1);
+    lk.failMethods.add('DeleteRoom');
+    try {
+      expect((await w.call(o.creator, 'DELETE', `/api/chat/rooms/${r.id}`)).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 150)); // several readings fail to close it
+      expect(lk.rooms.has(name)).toBe(true);
+    } finally {
+      lk.failMethods.clear();
+    }
+    await vi.waitFor(() => expect(lk.rooms.has(name)).toBe(false), { timeout: 1500 });
+    await w.rooms.stop();
+  });
+});
+
+describe('changing a room', () => {
+  it('is still possible for an admin once the creator has left the organisation', async () => {
+    const w = await world();
+    const o = await w.org('left');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'members', memberIds: [o.m1] });
+    await w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${o.id}/members/${o.creator}`);
+    const path = `/api/chat/rooms/${r.id}`;
+    expect((await w.ok(o.admin, 'PATCH', path, { memberIds: [o.m2] })).room.memberIds).toEqual([o.m2]);
+    expect((await w.ok(o.admin, 'PATCH', path, { access: 'hidden' })).room).toMatchObject({
+      access: 'hidden',
+      memberIds: [o.m2],
+    });
+  });
+
+  it('keeps what another change just closed: a rename read before it does not open the room again', async () => {
+    const w = await world();
+    const o = await w.org('stale');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org', limit: 5 });
+    const stale = await roomRecord(t.db, o.creator, r.id);
+    if (!stale) throw new Error('no room');
+    await w.ok(o.admin, 'PATCH', `/api/chat/rooms/${r.id}`, {
+      access: 'hidden',
+      memberIds: [o.m1],
+      limit: 3,
+    });
+    await updateRoomRow(t.db, stale, { name: 'Renamed' });
+    const now = await roomRecord(t.db, o.creator, r.id);
+    expect(now).toMatchObject({ name: 'Renamed', access: 'hidden', limit: 3 });
+    expect([...(now?.memberIds ?? [])].sort()).toEqual([o.creator, o.m1].sort());
+    expect(await roomRecord(t.db, o.m2, r.id)).toBeNull();
   });
 });
 

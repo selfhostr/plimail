@@ -1,14 +1,14 @@
-/* As an icon of the app switcher (packages/ui NavItem, variant app). */
+/* As an icon of the rail (the same 40 px as the apps, shell/Rail.module.css). */
 .item {
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--size-app-button);
-  height: var(--size-app-button);
+  width: var(--size-rail-button);
+  height: var(--size-rail-button);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-item);
+  border-radius: var(--radius-rail-button);
   background: transparent;
   color: var(--c-ink-2);
   cursor: pointer;
@@ -25,6 +25,6 @@
 }
 
 .item[aria-expanded="true"] {
-  background: var(--c-line);
+  background: var(--c-line-strong);
   color: var(--c-ink);
 }

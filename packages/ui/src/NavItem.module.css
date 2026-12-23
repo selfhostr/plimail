@@ -39,10 +39,16 @@
   text-overflow: ellipsis;
 }
 
+/* An icon of the rail: 40 px, the filled ground marks the current app. */
 .app {
   justify-content: center;
   flex-shrink: 0;
-  width: var(--size-app-button);
-  height: var(--size-app-button);
+  width: var(--size-rail-button);
+  height: var(--size-rail-button);
   padding: 0;
+  border-radius: var(--radius-rail-button);
+}
+
+.app.active {
+  background: var(--c-line-strong);
 }

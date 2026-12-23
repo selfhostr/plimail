@@ -6,6 +6,8 @@ export const color = {
   /** Page ground. */
   canvas: '#07080a',
   canvasDeep: '#050607',
+  /** The rail of the app icons, at the far left. */
+  rail: '#0d1014',
   /** "À venir" block, cards. */
   surface: '#0b0d10',
   /** Side panels laid over the page (settings panel). */
@@ -50,6 +52,7 @@ export const color = {
 export const colorLight: Record<keyof typeof color, string> = {
   canvas: '#fcfcfc',
   canvasDeep: '#f7f7f7',
+  rail: '#f1f1f1',
   surface: '#f6f6f6',
   surfaceRaised: '#ffffff',
   surface2: '#efefef',
@@ -112,6 +115,8 @@ export const fontWeight = {
 export const radius = {
   chip: '7px',
   item: '8px',
+  /** An icon of the rail. */
+  railButton: '11px',
   control: '9px',
   block: '10px',
   card: '12px',
@@ -132,7 +137,9 @@ export const space = {
 
 export const size = {
   sidebar: '260px',
-  bottomBar: '56px',
+  /** The strip of app icons at the far left. */
+  rail: '56px',
+  railButton: '40px',
   navItem: '32px',
   accountRow: '32px',
   appButton: '32px',

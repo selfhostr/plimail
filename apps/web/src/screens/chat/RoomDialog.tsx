@@ -99,7 +99,6 @@ export function RoomDialog(props: {
             // biome-ignore lint/a11y/noAutofocus: the first field of the dialog
             autoFocus
             maxLength={CHAT_ROOM_NAME_MAX}
-            placeholder="Atelier"
             onChange={(e) => {
               setName(e.target.value);
               setError(null);

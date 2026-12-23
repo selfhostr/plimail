@@ -12,7 +12,7 @@ async function openAssistant(page: Page) {
   await page.goto(`/mail?m=${THREAD}`);
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').locator('body')).not.toBeEmpty();
   await page
-    .locator('aside')
+    .getByRole('navigation', { name: 'Applications' })
     .getByRole('button', { name: /^Assistant/ })
     .click();
   const dock = page.getByRole('region', { name: 'Assistant' });

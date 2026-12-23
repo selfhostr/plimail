@@ -227,7 +227,9 @@
             "presence",
             "edit",
             "delete",
-            "voice"
+            "voice",
+            "rooms",
+            "bots"
           ]
         },
         "conversationId": {
@@ -534,6 +536,12 @@
               ]
             },
             "parentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "botId": {
               "type": [
                 "string",
                 "null"

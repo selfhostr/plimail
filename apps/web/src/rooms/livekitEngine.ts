@@ -78,6 +78,11 @@ export function createLivekitEngine(): RoomEngine {
     publishDefaults: { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: SHARE.frameRate } },
   });
 
+  /** What a late answer of the browser left open: the microphone and the screen really stop. */
+  const stopLocalTracks = () => {
+    for (const pub of room.localParticipant.trackPublications.values()) pub.track?.stop();
+  };
+
   const everyone = (): Participant[] => [room.localParticipant, ...room.remoteParticipants.values()];
   const personOf = (p: Participant): RoomPerson => ({
     identity: p.identity,
@@ -194,6 +199,8 @@ export function createLivekitEngine(): RoomEngine {
       } finally {
         ownMicChange = false;
       }
+      // The person left while the browser's prompt was open: what the answer opened is closed, not kept.
+      if (leaving) return stopLocalTracks();
     }
   };
   const mic = (on: boolean) => {
@@ -249,7 +256,7 @@ export function createLivekitEngine(): RoomEngine {
     disconnect() {
       leaving = true;
       wantMic = false;
-      void room.disconnect();
+      void room.disconnect().then(stopLocalTracks, stopLocalTracks);
       for (const el of elements.values()) el.remove();
       elements.clear();
       audio.remove();

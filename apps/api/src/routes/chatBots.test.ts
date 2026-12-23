@@ -82,7 +82,9 @@ async function world(opts: Options = {}) {
     config: livekit,
     eventMs: 40,
     now,
-    sessionIds: opts.sessionIds ? async (id) => opts.sessionIds?.(id) ?? [] : undefined,
+    sessionIds: opts.sessionIds
+      ? async (ids) => new Map(ids.map((id) => [id, opts.sessionIds?.(id) ?? []]))
+      : undefined,
   });
   deps.rooms = rooms;
   deps.botPolls = createBotPolls();

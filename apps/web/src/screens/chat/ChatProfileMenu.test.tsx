@@ -35,7 +35,7 @@ describe('the profile menu', () => {
     expect(dialog.textContent).not.toMatch(/fonction/i);
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     const menu = within(dialog).getByRole('menu');
-    for (const name of ['Réglages', 'Se déconnecter'])
+    for (const name of ['Contacts', 'Réglages', 'Se déconnecter'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     // The rest of the menu is text: one avatar only, in the head.
     expect(dialog.querySelectorAll('[class*="_avatar_"]')).toHaveLength(1);
@@ -57,6 +57,23 @@ describe('the profile menu', () => {
     expect(within(dialog).getByRole('menuitemradio', { name: 'Absent' }).getAttribute('aria-checked')).toBe(
       'true',
     );
+  });
+
+  it('ends on the theme switch, wired to the theme of Réglages, with the menu left open', async () => {
+    const { user, dialog } = await open();
+    const theme = within(dialog).getByRole('radiogroup', { name: 'Thème' });
+    expect(
+      within(theme)
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual(['Système', 'Sombre', 'Clair']);
+    expect(within(theme).getByRole('radio', { name: 'Sombre' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(theme).getByRole('radio', { name: 'Clair' }));
+    await waitFor(() =>
+      expect(within(theme).getByRole('radio', { name: 'Clair' }).getAttribute('aria-checked')).toBe('true'),
+    );
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(screen.queryByRole('dialog', { name: /Profil et réglages/ })).toBeTruthy();
   });
 
   it('shows « Changer » and « Retirer » on a click on the photo', async () => {
@@ -81,7 +98,7 @@ describe('the profile menu', () => {
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(within(dialog).getByRole('menuitem', { expanded: false }));
     await user.keyboard('{End}');
-    expect(document.activeElement).toBe(within(dialog).getByRole('menuitem', { name: 'Se déconnecter' }));
+    expect(document.activeElement).toBe(within(dialog).getByRole('radio', { name: 'Clair' }));
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(photo);
   });

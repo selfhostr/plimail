@@ -268,7 +268,9 @@ export class LiveKitApi {
       const timeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       throw new LiveKitError(timeout ? `${method} timed out` : `${method} did not reach LiveKit`);
     }
-    const text = await res.text().catch(() => '');
+    // An answer cut short is a failure, never an empty list: "nobody is there" would let someone removed stay.
+    const text = await res.text().catch(() => null);
+    if (text === null) throw new LiveKitError(`${method} answer cut short`, res.ok ? null : res.status);
     if (text.length > RESPONSE_MAX) throw new LiveKitError(`${method} answer too large`, res.status);
     let json: unknown = {};
     if (text.trim() !== '') {

@@ -158,14 +158,16 @@ describe('notification centre', () => {
     await expectNoBell();
   });
 
-  it('puts the bell in the bottom bar, between the profile and the apps, with a dot while something is unread', async () => {
+  it('puts the bell in the rail, above the assistant and the profile, with a dot while something is unread', async () => {
     await renderApp('/mail');
     const bell = await screen.findByRole('button', { name: /^Notifications ?, 4 non lues$/ });
     expect(bell.querySelector('[data-unread-dot]')).not.toBeNull();
     const profile = screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ });
     const apps = screen.getByRole('navigation', { name: 'Applications' });
-    expect(profile.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(bell.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const assistant = within(apps).getByRole('button', { name: 'Assistant' });
+    expect(apps.contains(bell)).toBe(true);
+    expect(bell.compareDocumentPosition(assistant) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assistant.compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Not under the « À venir » tile any more.
     expect(
       within(screen.getByRole('region', { name: 'À venir' })).queryByRole('button', {

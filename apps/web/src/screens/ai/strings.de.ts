@@ -96,6 +96,37 @@ export const ta: Shape<typeof fr> = {
     calendar: (days: string) => `Kalender, ${days}`,
     searchedCalendar: (words: string) => `Suche im Kalender: ${words}`,
     searchingCalendar: 'Suche im Kalender…',
+    readingFile: 'Die Datei wird gelesen…',
+    unread: 'Ungelesene E-Mails',
+    waiting: 'Unbeantwortete E-Mails',
+    contacts: (words: string) => `Kontakte: ${words}`,
+    searchingContacts: 'Suche in den Kontakten…',
+    readingInbox: 'Der Posteingang wird gelesen…',
+    model: (name: string) => `Beantwortet von ${name}`,
+  },
+  files: {
+    label: 'Mit Ihrer Anfrage gesendete Dateien',
+    add: 'Datei hinzufügen',
+    drop: 'Datei hier ablegen',
+    tooMany: (n: number) => `Höchstens ${n} Dateien.`,
+    reading: 'Wird gelesen…',
+    pages: (n: number) => (n === 1 ? '1 Seite' : `${n} Seiten`),
+    truncated: 'nur der Anfang wird gelesen',
+    attach: (name: string) => `„${name}“ an die E-Mail anhängen`,
+    failed: {
+      too_large: 'Zu gross: höchstens 25 MB',
+      full: 'Zu viele wartende Dateien',
+      failed: 'Senden fehlgeschlagen',
+    },
+    problems: {
+      unsupported: 'Nicht lesbar: dieser Dateityp wird nicht unterstützt',
+      protected: 'Nicht lesbar: durch ein Passwort geschützt',
+      no_text: 'Nicht lesbar: kein Text, vermutlich ein Scan',
+      broken: 'Nicht lesbar: beschädigte Datei',
+      too_large: 'Nicht lesbar: die Datei ist zu umfangreich',
+      busy: 'Im Moment nicht lesbar: bitte erneut versuchen',
+      no_images: 'Das verwendete Modell liest keine Bilder',
+    },
   },
   start: {
     titles: {
@@ -168,6 +199,7 @@ export const ta: Shape<typeof fr> = {
       n === 1 ? '1 Aufgabe konnte nicht erstellt werden.' : `${n} Aufgaben konnten nicht erstellt werden.`,
   },
   event: {
+    overlaps: 'Zur gleichen Zeit:',
     none: 'Die KI hat in dieser E-Mail keinen Termin gefunden.',
     title: 'Titel',
     start: 'Beginn',
@@ -190,6 +222,7 @@ export const ta: Shape<typeof fr> = {
     ai_unreachable: 'Der Anbieter ist nicht erreichbar. Gleich noch einmal versuchen.',
     ai_provider_error:
       'Der Anbieter hat die Anfrage abgelehnt. Schlüssel und Modell in den Einstellungen prüfen.',
+    file_gone: 'Eine Datei ist nicht mehr verfügbar: bitte erneut hinzufügen.',
     network: 'Keine Verbindung zum Server.',
     unknown: 'Der Assistent konnte nicht antworten.',
   },
@@ -197,7 +230,7 @@ export const ta: Shape<typeof fr> = {
     hint: 'Zusammenfassen, übersetzen, schreiben. Solange ausgeschaltet, wird nichts gesendet.',
     enable: 'KI-Assistent einschalten',
     enableHint:
-      'Wenn eingeschaltet, wird das, was er für die Antwort liest (E-Mails, Entwurf, Kalender), an den gewählten Anbieter gesendet. Niemals automatisch.',
+      'Wenn eingeschaltet, wird das, was er für die Antwort liest (E-Mails, Entwurf, Kalender, Kontakte, Dateien, Ihr Name und Ihre Ordner), an den gewählten Anbieter gesendet. Niemals automatisch.',
     provider: 'Anbieter',
     providerLocal: 'auf diesem Server',
     model: 'Modell',

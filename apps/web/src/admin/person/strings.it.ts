@@ -7,7 +7,7 @@ export const adu: Shape<typeof fr> = {
   security: 'Accesso',
   mfa: 'Richiedi l’autenticazione a due fattori',
   mfaGeneral: (required: boolean) =>
-    required ? 'Come l’impostazione generale (richiesta)' : 'Come l’impostazione generale (non richiesta)',
+    required ? 'Impostazione generale (richiesta)' : 'Impostazione generale (non richiesta)',
   mfaExempt: 'Non per questa persona',
   mfaUntil: 'Finché non attiva la propria',
   mfaOn: 'Autenticazione a due fattori',

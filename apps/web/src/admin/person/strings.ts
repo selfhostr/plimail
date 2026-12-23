@@ -8,7 +8,7 @@ export const adu = defineStrings('admin.person.strings.adu', {
   security: 'Connexion',
   mfa: 'Exiger la double authentification',
   mfaGeneral: (required: boolean) =>
-    required ? 'Comme le réglage général (exigée)' : 'Comme le réglage général (non exigée)',
+    required ? 'Réglage général (exigée)' : 'Réglage général (non exigée)',
   mfaExempt: 'Pas pour cette personne',
   mfaUntil: 'Jusqu’à ce qu’elle active la sienne',
   mfaOn: 'Double authentification',

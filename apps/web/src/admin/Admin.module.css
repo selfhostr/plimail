@@ -510,3 +510,8 @@ li:last-child > .orgLink {
   display: block;
   overflow-wrap: anywhere;
 }
+
+/* A label said in full on two lines, rather than cut. */
+.page .wholeLabel [class] > span:first-child:not([data-info]) {
+  white-space: normal;
+}

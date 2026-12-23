@@ -7,7 +7,7 @@ export const adu: Shape<typeof fr> = {
   security: 'Sign-in',
   mfa: 'Require two-factor authentication',
   mfaGeneral: (required: boolean) =>
-    required ? 'Same as the general setting (required)' : 'Same as the general setting (not required)',
+    required ? 'General setting (required)' : 'General setting (not required)',
   mfaExempt: 'Not for this person',
   mfaUntil: 'Until they turn theirs on',
   mfaOn: 'Two-factor authentication',

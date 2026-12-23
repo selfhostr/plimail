@@ -115,7 +115,7 @@ describe('admin: two-factor of a person', () => {
     expect(within(choice).getByRole<HTMLOptionElement>('option', { selected: true }).text).toBe(
       'Pas pour cette personne',
     );
-    await user.selectOptions(choice, 'Comme le réglage général (exigée)');
+    await user.selectOptions(choice, 'Réglage général (exigée)');
     await waitFor(() => expect(personMock.exempt.has(JULIEN)).toBe(false));
   });
 

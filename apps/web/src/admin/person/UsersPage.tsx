@@ -11,7 +11,7 @@ import { codeOf } from '../../settings/accounts/errors.ts';
 import { MailAccounts } from '../../settings/accounts/MailAccounts.tsx';
 import { AccountsScopeContext } from '../../settings/accounts/scope.ts';
 import { Select } from '../../settings/Controls.tsx';
-import { Empty, ErrorText, Group, Loading, Row, Status } from '../../settings/kit/Kit.tsx';
+import { Empty, ErrorText, Grid, Group, Loading, Row, Status } from '../../settings/kit/Kit.tsx';
 import { k } from '../../settings/kit/strings.ts';
 import page from '../../settings/SettingsPage.module.css';
 import s from '../Admin.module.css';
@@ -54,7 +54,7 @@ function TwoFactor({ person, guard }: { person: PersonDetail; guard: Guard }) {
   if (person.totpEnabled)
     return (
       <Row label={adu.mfaOn}>
-        <Status tone="ok">{adu.mfaActive}</Status>
+        <Status tone="ok" text>{adu.mfaActive}</Status>
       </Row>
     );
   const exempt = save.isPending ? save.variables : person.mfaExempt;
@@ -105,14 +105,18 @@ function Person({ person }: { person: PersonDetail }) {
         <UserMenu user={person} self={self} onAction={actions.act(person)} />
       </div>
       {actions.said}
-      <Group title={adu.security} wide>
-        <TwoFactor person={person} guard={guard} />
-      </Group>
-      <AccountsScopeContext value={scope}>
-        <MailAccounts />
-        <CaldavGroup />
-        <CarddavGroup />
-      </AccountsScopeContext>
+      <Grid>
+        <Group title={adu.security} wide>
+          <div className={s.wholeLabel}>
+            <TwoFactor person={person} guard={guard} />
+          </div>
+        </Group>
+        <AccountsScopeContext value={scope}>
+          <MailAccounts />
+          <CaldavGroup />
+          <CarddavGroup />
+        </AccountsScopeContext>
+      </Grid>
       {actions.dialogs}
       {dialog}
     </>

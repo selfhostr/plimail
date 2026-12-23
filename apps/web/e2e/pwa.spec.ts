@@ -199,7 +199,7 @@ test.describe('PWA', () => {
     await deliver(push('m1'));
     await expect
       .poll(shown)
-      .toEqual([{ title: 'Alice', body: 'Facture de mars', tag: 'msg:m1', path: '/mail?m=m1' }]);
+      .toEqual([{ title: 'Mail · Alice', body: 'Facture de mars', tag: 'msg:m1', path: '/mail?m=m1' }]);
     // The count the server sends reaches the icon even when no notification is shown.
     expect(await worker.evaluate(() => (self as unknown as { __badge: unknown[] }).__badge)).toEqual([4, 4]);
 

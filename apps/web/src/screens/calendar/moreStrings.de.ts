@@ -163,6 +163,7 @@ export const tr: Shape<typeof fr> = {
     dismiss: 'Verwerfen',
     dismissOf: (title: string) => `Erinnerung für ${title} verwerfen`,
     untitled: 'Ohne Titel',
+    kind: 'Kalender',
     offerDesktop: 'Erinnerungen auch als Mitteilung auf diesem Computer erhalten',
     offerDesktopButton: 'Einschalten',
   },

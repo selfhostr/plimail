@@ -162,6 +162,7 @@ export const tr: Shape<typeof fr> = {
     dismiss: 'Dismiss',
     dismissOf: (title: string) => `Dismiss the reminder for ${title}`,
     untitled: 'Untitled',
+    kind: 'Calendar',
     offerDesktop: 'Also get reminders as notifications on this computer',
     offerDesktopButton: 'Turn on',
   },

@@ -3,11 +3,13 @@ import type { n as fr } from './strings.ts';
 export const n: Shape<typeof fr> = {
   soundTitle: 'Töne',
   soundsLabel: 'Töne',
-  soundsHint: 'Ein Ton für neue E-Mails und für gesendete Nachrichten, solange die App offen ist.',
+  soundsHint:
+    'Je ein eigener Ton für neue E-Mails, Chat-Nachrichten, Kalendererinnerungen und gesendete Nachrichten, solange die App offen ist.',
   soundLabel: 'Ton für neue E-Mails',
   soundNone: 'Kein Ton',
   volumeLabel: 'Lautstärke',
   previewLabel: 'Vorschau',
+  previewKinds: { chat: 'Chat', calendar: 'Kalender' },
   preview: 'Anhören',
   previewing: 'Wiedergabe…',
   browserTitle: 'Dieser Browser',

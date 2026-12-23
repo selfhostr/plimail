@@ -44,7 +44,7 @@ internal class FakeRoomEngine : RoomEngine {
 
     /** What the engine publishes of the local person, as the real one does after each change. */
     fun snapshotLocal(muted: Boolean = !micOn, hasMic: Boolean = published) {
-        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic, camera = filming)) + others, shares)))
+        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic, camera = filming && !publicationLost)) + others, shares)))
     }
 
     /** The device-level mute of the audio module: what really decides whether sound leaves the phone. */
@@ -117,15 +117,29 @@ internal class FakeRoomEngine : RoomEngine {
     var front = true
     var flipOk = true
 
+    /** The SDK lost its publication (a full reconnection clears them): the snapshots never show the camera, the capture runs. */
+    var publicationLost = false
+
+    /** Android refuses the capture: the start answers on, nothing films. */
+    var captureRefused = false
+    var flippable = true
+
+    /** What the fake knows of the real engine: the capture opens first, then the publication; an off always closes the capture. */
     override suspend fun setCamera(on: Boolean): CameraResult {
         calls += "camera:$on"
-        cameraGate?.await()
         if (!on) {
             filming = false
             snapshotLocal()
             return CameraResult.Off
         }
-        if (cameraResult == CameraResult.On) filming = true
+        if (cameraResult == CameraResult.On && !captureRefused) filming = true
+        try {
+            cameraGate?.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Cancelled while it opened: the real engine closes the capture it had opened.
+            filming = false
+            throw e
+        }
         snapshotLocal()
         return cameraResult
     }
@@ -135,6 +149,8 @@ internal class FakeRoomEngine : RoomEngine {
         if (flipOk) front = !front
         return flipOk
     }
+
+    override fun canFlipCamera(): Boolean = flippable
 
     override fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView = ShareView(View(context)) {}
 

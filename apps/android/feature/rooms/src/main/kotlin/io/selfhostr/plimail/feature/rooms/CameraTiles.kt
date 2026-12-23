@@ -94,10 +94,10 @@ internal fun CameraTile(
             )
             if (person.muted) Icon(RoomIcons.MicOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (small) 12.dp else 15.dp))
         }
-        if (person.local && !small) {
+        if (person.local && !small && actions.canFlip) {
             val flip = stringResource(R.string.rooms_camera_flip)
             Box(
-                Modifier.align(Alignment.TopEnd).size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = flip, onClick = actions::flipCamera)
+                Modifier.align(Alignment.TopEnd).padding(4.dp).size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).clickable(role = Role.Button, onClickLabel = flip, onClick = actions::flipCamera)
                     .semantics { contentDescription = flip }.testTag("cameraFlip"),
                 contentAlignment = Alignment.Center,
             ) { Icon(RoomIcons.FlipCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }

@@ -74,6 +74,7 @@
     <string name="rooms_state_failed">Déconnecté</string>
     <string name="rooms_notification_live">Appel en cours</string>
     <string name="rooms_notification_muted">Appel en cours, micro coupé</string>
+    <string name="rooms_call_bar_camera">Caméra active</string>
     <string name="rooms_call_bar">Appel en cours, %1$s</string>
     <string name="rooms_open_call">Ouvrir le salon</string>
     <string name="rooms_channel">Salons vocaux</string>

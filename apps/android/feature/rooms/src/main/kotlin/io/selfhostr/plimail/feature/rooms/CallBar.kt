@@ -95,6 +95,16 @@ internal fun CallBar(state: CallState, onOpen: () -> Unit, onMic: () -> Unit, on
             )
             Text(status, style = TextStyle(fontSize = 13.sp), color = colors.onPrimary, maxLines = 1)
         }
+        if (state.camera) {
+            // The camera films while the call is in the background: said in the bar, as the microphone is.
+            val filming = stringResource(R.string.rooms_call_bar_camera)
+            Icon(
+                RoomIcons.Videocam,
+                contentDescription = filming,
+                tint = colors.onPrimary,
+                modifier = Modifier.size(20.dp).testTag("callBarCamera"),
+            )
+        }
         if (state.micAllowed) {
             val label = stringResource(if (state.micMuted) R.string.rooms_unmute else R.string.rooms_mute)
             BarButton(if (state.micMuted) RoomIcons.MicOff else RoomIcons.Mic, label, "callBarMic", onMic)

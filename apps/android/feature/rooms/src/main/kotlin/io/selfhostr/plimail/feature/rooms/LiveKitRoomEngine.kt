@@ -9,7 +9,15 @@ import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.renderer.TextureViewRenderer
+import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
+import androidx.core.content.ContextCompat
+import io.livekit.android.room.track.video.CameraCapturerUtils
+import io.livekit.android.room.track.video.CameraCapturerWithSize
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import livekit.org.webrtc.CameraVideoCapturer
 import livekit.org.webrtc.RendererCommon.ScalingType
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
@@ -198,60 +206,115 @@ internal class LiveKitRoomEngine(
     @Volatile
     private var cameraClosed = true
 
-    override suspend fun setCamera(on: Boolean): CameraResult = cameraLock.withLock {
-        val r = room ?: return@withLock CameraResult.Failed
-        val me = r.localParticipant
-        cameraClosed = !on
-        if (!on) {
-            closeCamera(me)
-            publish()
-            return@withLock CameraResult.Off
+    /**
+     * The camera track this engine made: a NEW one for each start (never the SDK's reused default track, whose publication
+     * the SDK clears and republishes on its own), kept here so that closing never depends on finding a publication.
+     */
+    @Volatile
+    private var cameraTrack: LocalVideoTrack? = null
+
+    /** What Android says about the camera it opened: an error or a loss while the user wants it on stops it and says so. */
+    private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+        override fun onCameraError(errorDescription: String?) = lost()
+
+        override fun onCameraDisconnected() = lost()
+
+        override fun onCameraFreezed(errorDescription: String?) {}
+
+        override fun onCameraOpening(cameraName: String?) {}
+
+        override fun onFirstFrameAvailable() {}
+
+        override fun onCameraClosed() {}
+
+        private fun lost() {
+            if (!cameraClosed && cameraTrack != null) bus.tryEmit(EngineEvent.CameraError)
         }
+    }
+
+    override suspend fun setCamera(on: Boolean): CameraResult {
+        // The wish is known at once, even while a start or a flip still holds the lock: they read it when they end.
+        cameraClosed = !on
+        return cameraLock.withLock {
+            if (!on) {
+                closeCamera()
+                publish()
+                return@withLock CameraResult.Off
+            }
+            openCamera()
+        }
+    }
+
+    private suspend fun openCamera(): CameraResult {
+        val r = room ?: return CameraResult.Failed
+        val me = r.localParticipant
+        if (cameraTrack != null) return CameraResult.On
         // An older server leaves the camera out of what a token may publish.
         val sources = me.permissions?.canPublishSources
-        if (!sources.isNullOrEmpty() && Track.Source.CAMERA !in sources) return@withLock CameraResult.Unsupported
-        if (!app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return@withLock CameraResult.NoCamera
-        try {
-            // 1280x720 at 30 fps, simulcast on: the SDK's own defaults, front camera first. setCameraEnabled stops what
-            // it started when the publish fails or is cancelled.
-            r.videoTrackCaptureDefaults = r.videoTrackCaptureDefaults.copy(position = CameraPosition.FRONT)
-            val done = me.setCameraEnabled(true)
+        if (!sources.isNullOrEmpty() && Track.Source.CAMERA !in sources) return CameraResult.Unsupported
+        // A phone can declare a camera and list none: the SDK would crash (an Error, not an Exception) on that.
+        if (!app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) || cameraCount() == 0) return CameraResult.NoCamera
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return CameraResult.Denied
+        return try {
+            // 1280x720 at 30 fps, simulcast on: the SDK's own defaults, always the front camera first.
+            val options = r.videoTrackCaptureDefaults.copy(position = CameraPosition.FRONT, deviceId = null)
+            val (capturer, resolved) = CameraCapturerUtils.createCameraCapturer(app, options) ?: return CameraResult.NoCamera
+            (capturer as? CameraCapturerWithSize)?.cameraEventsDispatchHandler?.registerHandler(cameraEvents)
+            val track = me.createVideoTrack(name = "camera", capturer = capturer, options = resolved)
+            cameraTrack = track
+            track.startCapture()
+            val published = me.publishVideoTrack(track)
+            if (!published) {
+                closeCamera()
+                return CameraResult.Failed
+            }
             publish()
-            if (done) CameraResult.On else CameraResult.Failed
+            CameraResult.On
         } catch (e: CancellationException) {
+            // Turned off while it started: nothing stays open.
+            withContext(NonCancellable) { closeCamera() }
             throw e
         } catch (e: SecurityException) {
-            closeCamera(me)
+            closeCamera()
             CameraResult.Denied
         } catch (e: Exception) {
             // Whatever half-opened is closed: never a camera on that is shown off.
-            closeCamera(me)
+            closeCamera()
             CameraResult.Failed
+        } catch (e: NotImplementedError) {
+            closeCamera()
+            CameraResult.NoCamera
         }
     }
 
+    private fun cameraCount(): Int = try {
+        (app.getSystemService(Context.CAMERA_SERVICE) as CameraManager).cameraIdList.size
+    } catch (_: Exception) {
+        0
+    }
+
+    override fun canFlipCamera(): Boolean = cameraCount() > 1
+
     /**
-     * Stops the capture for good, whatever fails on the way: the SDK's disable (queued behind a start in flight: mutes and
-     * stops the capture), then the capture and the track are stopped by hand before the unpublish, since an unpublish that
-     * throws would leave a running camera.
+     * Stops the capture for good, whatever fails on the way, from the engine's OWN reference to the track: the capture first
+     * (the light goes out), then the unpublish, the stop and the disposal. A track that is disposed is never published again
+     * by the SDK's own republish after a reconnection, and a missing publication (the SDK clears them during that
+     * reconnection) changes nothing.
      */
-    private suspend fun closeCamera(me: io.livekit.android.room.participant.LocalParticipant) {
-        try {
-            me.setCameraEnabled(false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-        }
-        val track = me.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack ?: return
-        runCatching { track.stopCapture() }
-        runCatching { track.stop() }
-        runCatching { me.unpublishTrack(track, stopOnUnpublish = true) }
+    private fun closeCamera() {
+        val track = cameraTrack ?: return
+        cameraTrack = null
+        val me = room?.localParticipant
+        closeAll(
+            { track.stopCapture() },
+            { me?.unpublishTrack(track, stopOnUnpublish = true) },
+            { track.stop() },
+            { track.dispose() },
+        )
     }
 
     override suspend fun flipCamera(): Boolean = cameraLock.withLock {
-        val r = room ?: return@withLock false
-        val pub = r.localParticipant.getTrackPublication(Track.Source.CAMERA)
-        val track = pub?.track as? LocalVideoTrack ?: return@withLock false
+        val track = cameraTrack ?: return@withLock false
         val want = if (track.options.position == CameraPosition.BACK) CameraPosition.FRONT else CameraPosition.BACK
         try {
             track.switchCamera(position = want)
@@ -261,15 +324,20 @@ internal class LiveKitRoomEngine(
                 delay(100)
                 waited += 100
             }
-            // Turned off meanwhile: the switch must not leave a capture running.
-            // No publication at all is the gap of a republish after a reconnection: the capture is healthy then.
-            val now = r.localParticipant.getTrackPublication(Track.Source.CAMERA)
-            if (closed || cameraClosed || (now != null && (now.muted || now.track !== track))) runCatching { track.stopCapture() }
+            val flipped = track.options.position == want
+            if (closed || cameraClosed) {
+                // Turned off meanwhile: the switch must not leave a capture running (the off that follows disposes it).
+                runCatching { track.stopCapture() }
+            } else if (!flipped) {
+                // A failed switch leaves the old camera filming: if it was stopped on the way, it is started again.
+                runCatching { track.startCapture() }
+            }
             publish()
-            track.options.position == want
+            flipped
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!closed && !cameraClosed) runCatching { track.startCapture() }
             false
         }
     }
@@ -295,6 +363,8 @@ internal class LiveKitRoomEngine(
 
     private fun release() {
         watch?.cancel()
+        cameraClosed = true
+        closeCamera()
         val r = room
         room = null
         if (r != null) {
@@ -486,3 +556,8 @@ internal fun captureOptions(noiseReduction: Boolean) = LocalAudioTrackOptions(
     highPassFilter = noiseReduction,
     typingNoiseDetection = noiseReduction,
 )
+
+/** Runs every step, each one guarded: a step that throws never keeps the next from running (the capture stops first, whatever follows). */
+internal fun closeAll(vararg steps: () -> Unit) {
+    for (step in steps) runCatching(step)
+}

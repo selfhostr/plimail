@@ -45,6 +45,8 @@ data class CallState(
     val cameraBusy: Boolean = false,
     /** The front camera is the one in use (the default). */
     val cameraFront: Boolean = true,
+    /** The phone has a second camera: the switch is offered only then. */
+    val cameraFlippable: Boolean = false,
     /** The microphone's noise reduction is on (the user's setting, kept between calls). */
     val noiseReduction: Boolean = true,
     val routes: List<AudioRoute> = emptyList(),
@@ -238,7 +240,8 @@ internal class CallManager(
         micBeforeFocus = false
         reopenOnPublish = false
         cameraBeforeBackground = false
-        cameraStarting = false
+        cameraJob?.cancel()
+        cameraJob = null
         cameraRepublish = false
         // The camera of the call that ends is closed with its engine (disconnect releases every track); an answer that
         // is still on its way is dropped by the number.
@@ -280,6 +283,17 @@ internal class CallManager(
             EngineEvent.ShareEnded -> {
                 _state.update { it.copy(sharing = false) }
                 scope.launch { engine?.stopShare() }
+            }
+            EngineEvent.CameraError -> {
+                // Android refused or lost the camera: shown off, closed for good, and said.
+                if (_state.value.camera) {
+                    cameraGen++
+                    cameraJob?.cancel()
+                    cameraJob = null
+                    cameraRepublish = false
+                    _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
+                    stopCameraOnEngine()
+                }
             }
         }
     }
@@ -529,7 +543,9 @@ internal class CallManager(
      */
     fun toggleCamera(hasPermission: Boolean): Int? {
         val s = _state.value
-        if (!s.active || s.cameraBusy) return null
+        // A tap is always heard: while a start is in flight it cancels it (the button already says on), and while a stop is
+        // in flight it asks again; the engine does one change at a time, in order, and the last wish wins.
+        if (!s.active) return null
         cameraBeforeBackground = false
         if (s.camera) {
             stopCamera()
@@ -550,12 +566,14 @@ internal class CallManager(
     private fun startCamera() {
         val eng = engine ?: return
         val gen = ++cameraGen
-        cameraStarting = true
-        _state.update { it.copy(cameraBusy = true) }
-        scope.launch {
+        // The button says on from the tap (and busy until the camera really films): never "off" while it opens.
+        _state.update { it.copy(camera = true, cameraBusy = true) }
+        cameraJob?.cancel()
+        cameraJob = scope.launch {
             val result = try {
                 eng.setCamera(true)
             } catch (e: CancellationException) {
+                // Turned off (or the call left) while it opened: the engine closes what it had opened.
                 withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
                 throw e
             } catch (_: Exception) {
@@ -564,15 +582,14 @@ internal class CallManager(
             if (gen != cameraGen || eng !== engine) {
                 // Turned off, left or removed meanwhile (or started again): whoever did that owns the state. What this start
                 // opened is closed, unless a newer request wants the camera.
-                val wanted = _state.value.camera || cameraStarting
+                val wanted = _state.value.camera
                 if (result == CameraResult.On && (eng !== engine || !wanted)) withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
                 return@launch
             }
-            cameraStarting = false
             cameraRepublish = false
             _state.update {
                 when (result) {
-                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true)
+                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera())
                     CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
                     CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
                     CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
@@ -583,8 +600,8 @@ internal class CallManager(
         }
     }
 
-    /** A start is in flight (its answer has not come). */
-    private var cameraStarting = false
+    /** The start in flight, so that an off can cancel it instead of waiting for the SDK's own timeout. */
+    private var cameraJob: Job? = null
 
     /** After a full reconnect the SDK unpublishes and republishes the camera: for a while "no camera" says nothing. */
     private var cameraRepublish = false
@@ -600,8 +617,10 @@ internal class CallManager(
      */
     private fun stopCamera() {
         val gen = ++cameraGen
-        cameraStarting = false
         cameraRepublish = false
+        // A start still opening is cancelled: the engine closes what it had opened, then this stop runs.
+        cameraJob?.cancel()
+        cameraJob = null
         _state.update { it.copy(camera = false, cameraBusy = true) }
         val eng = engine
         if (eng == null) {
@@ -650,7 +669,8 @@ internal class CallManager(
         appIsFront = front
         val s = _state.value
         if (!front) {
-            if (s.camera || s.cameraBusy) {
+            // Decided from the last wish: an off still in flight is not "was on".
+            if (s.camera) {
                 cameraBeforeBackground = true
                 stopCamera()
             }

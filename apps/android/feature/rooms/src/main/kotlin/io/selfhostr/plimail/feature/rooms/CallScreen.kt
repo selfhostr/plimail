@@ -87,6 +87,9 @@ internal interface CallActions {
     fun setNoiseReduction(on: Boolean) {}
     fun toggleCamera() {}
     fun flipCamera() {}
+
+    /** The phone has a second camera: the flip button is shown only then. */
+    val canFlip: Boolean get() = true
     fun openCamera(person: RoomPerson) {}
     fun toggleShare() {}
     fun setVolume(person: RoomPerson, volume: Float) {}
@@ -162,7 +165,8 @@ internal fun CallRoute(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.micGranted() else viewModel.micDenied()
     }
-    var cameraTicket by remember { mutableStateOf(0) }
+    // Saved: a rotation while the permission prompt is open must not lose the number its answer is checked against.
+    var cameraTicket by rememberSaveable { mutableStateOf(0) }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.cameraPermission(cameraTicket, granted)
     }
@@ -217,6 +221,7 @@ internal fun CallRoute(
                 }
             }
             override fun flipCamera() = viewModel.flipCamera()
+            override val canFlip: Boolean get() = viewModel.state.value.cameraFlippable
             override fun openCamera(person: RoomPerson) = onOpenShare(CAMERA_ID_PREFIX + person.identity)
             override fun toggleShare() {
                 if (state.sharing) {
@@ -248,6 +253,13 @@ internal fun CallRoute(
 @Composable
 internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallActions, cameraViews: ShareViews = shareViews) {
     val colors = PlimailTheme.colors
+    // A video call is watched, not touched: the screen stays on while a camera is shown, or the timeout closes it.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val watching = state.camera || state.people.any { it.camera } || state.shares.isNotEmpty()
+    androidx.compose.runtime.DisposableEffect(watching) {
+        view.keepScreenOn = watching
+        onDispose { view.keepScreenOn = false }
+    }
     Surface(Modifier.fillMaxSize().testTag("callScreen"), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             CallTopBar(state, actions)

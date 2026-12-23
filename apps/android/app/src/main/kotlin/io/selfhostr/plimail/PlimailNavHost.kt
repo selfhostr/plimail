@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -82,7 +84,13 @@ fun PlimailNavHost(
     val signedIn = auth is AuthState.SignedIn
     val start: Any = if (signedIn) MailGraph else LoginGraph
 
+    // Only a real change of side moves the stack. The effect also runs again after a rotation or a new composition, with
+    // the user on the call screen or anywhere else: that must never send them back to the mail.
+    var shownSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(signedIn) {
+        val previous = shownSide
+        shownSide = signedIn
+        if (previous == signedIn) return@LaunchedEffect
         val target: Any = if (signedIn) MailGraph else LoginGraph
         val current = navController.currentDestination ?: return@LaunchedEffect
         if (current.hierarchy.any { it.hasRoute(target::class) }) return@LaunchedEffect

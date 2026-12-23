@@ -102,6 +102,9 @@ sealed interface EngineEvent {
 
     /** The system's own stop of the screen share (button of the system, or the projection was revoked). */
     data object ShareEnded : EngineEvent
+
+    /** Android refused or lost the camera (another app took it, the device failed): nothing films any more. */
+    data object CameraError : EngineEvent
 }
 
 /** A video of a share put in a view; [release] gives the view's hold on the track back. */
@@ -134,6 +137,9 @@ interface RoomEngine {
 
     /** Front to back and back; false when it could not. */
     suspend fun flipCamera(): Boolean
+
+    /** The phone has more than one camera: the switch is offered only then. */
+    fun canFlipCamera(): Boolean
 
     /**
      * The picture of one person's camera in a view. [fill]: it covers the view (a tile); else it fits inside (full

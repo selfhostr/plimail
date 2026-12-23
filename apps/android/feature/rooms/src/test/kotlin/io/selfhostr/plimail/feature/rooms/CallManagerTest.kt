@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -1007,19 +1008,136 @@ class CallManagerTest {
     }
 
     @Test
-    fun `a start that answers after an off closes the capture and shows it off`() = runTest(StandardTestDispatcher()) {
+    fun `a start in flight shows on, and a tap cancels it and closes the capture`() = runTest(StandardTestDispatcher()) {
         val r = joined()
         val gate = CompletableDeferred<Unit>()
         r.engine.cameraGate = gate
         r.manager.toggleCamera(true)
         runCurrent()
-        // Busy: the button waits, so the off comes from the app leaving the front.
-        r.front.value = false
+        // The button never says off while the camera opens (B2), and the capture is already running.
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+        assertNull(r.manager.toggleCamera(true))
         runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertFalse(r.engine.filming)
         gate.complete(Unit)
         runCurrent()
         assertFalse(r.engine.filming)
         assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `on, off after a moment, on again ends on and filming`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.engine.cameraGate = null
+        r.manager.toggleCamera(true)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+        // And the other way: off at the end leaves nothing filming.
+        r.manager.toggleCamera(true)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `an off while the SDK lost its publication still closes the capture`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.publicationLost = true
+        r.engine.snapshotLocal()
+        runCurrent()
+        r.engine.drop()
+        runCurrent()
+        r.engine.back()
+        runCurrent()
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `after a reconnection that republishes nothing the camera is closed at the end of the wait`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.publicationLost = true
+        r.engine.drop()
+        runCurrent()
+        r.engine.back()
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        advanceTimeBy(26_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `a capture Android refuses is shown off with a notice and closed`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        assertTrue(r.manager.state.value.camera)
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        // The next start works again.
+        r.manager.dismissNotice()
+        cameraOn(r)
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a flip is offered only with a second camera`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.flippable = false
+        cameraOn(r)
+        assertFalse(r.manager.state.value.cameraFlippable)
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.engine.flippable = true
+        cameraOn(r)
+        assertTrue(r.manager.state.value.cameraFlippable)
+    }
+
+    @Test
+    fun `leaving the app while an off is in flight does not bring the camera back`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.manager.toggleCamera(true)
+        r.front.value = false
+        runCurrent()
+        r.front.value = true
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `a flip then off then on asks for the front camera again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.manager.flipCamera()
+        runCurrent()
+        assertFalse(r.manager.state.value.cameraFront)
+        r.manager.toggleCamera(true)
+        runCurrent()
+        cameraOn(r)
+        assertTrue(r.manager.state.value.cameraFront)
     }
 
     @Test

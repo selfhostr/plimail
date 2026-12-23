@@ -16,6 +16,7 @@ import {
 } from 'react-aria-components';
 import { avatarStyle } from '../avatarStyle.ts';
 import { useSignOut } from '../screens/auth/queries.ts';
+import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import p from '../screens/mail/Popover.module.css';
 import { IconLogout } from './icons.tsx';
 import w from './ProfileMenu.module.css';
@@ -43,6 +44,7 @@ export function ProfileMenu({
   className,
   avatarClass,
   avatar,
+  userId,
   color,
   panel,
   panelClass,
@@ -55,6 +57,8 @@ export function ProfileMenu({
   avatarClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
+  /** Whose avatar it is: the decoration they wear is drawn around it. */
+  userId?: string | undefined;
   /** The colour of the avatar when it is the initial (`avatarColor` of the user). */
   color?: number | undefined;
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
@@ -77,15 +81,17 @@ export function ProfileMenu({
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
             initial (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
-        {avatar ? (
-          <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
-            {avatar}
-          </span>
-        ) : (
-          <span aria-hidden="true" className={avatarClass} title={name} style={avatarStyle(color)}>
-            {name.charAt(0).toUpperCase()}
-          </span>
-        )}
+        <Frame userId={userId} size={30}>
+          {avatar ? (
+            <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
+              {avatar}
+            </span>
+          ) : (
+            <span aria-hidden="true" className={avatarClass} title={name} style={avatarStyle(color)}>
+              {name.charAt(0).toUpperCase()}
+            </span>
+          )}
+        </Frame>
       </Button>
     </>
   );

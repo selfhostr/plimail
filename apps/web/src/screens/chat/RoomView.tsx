@@ -173,7 +173,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
         ) : tile.bot ? (
           <BotAvatar fill />
         ) : (
-          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain bigDecoration />
         )}
       </span>
       <span className={s.tileName}>
@@ -448,7 +448,11 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul
-            className={cx(s.grid, tiles.length > 4 && s.gridMany, tiles.some((t) => t.camera) && s.gridFilmed)}
+            className={cx(
+              s.grid,
+              tiles.length > 4 && s.gridMany,
+              tiles.some((t) => t.camera) && s.gridFilmed,
+            )}
             aria-label={r.participants}
           >
             {tiles.map((t) => (

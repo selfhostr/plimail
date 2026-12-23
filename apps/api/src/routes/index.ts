@@ -5,6 +5,7 @@ import type { RouteModule } from '../route.ts';
 import { registerAccountDeletionRoutes } from './accountDeletion.ts';
 import { registerAccountRoutes } from './accounts.ts';
 import { registerAddressBookRoutes } from './addressBooks.ts';
+import { registerAdminAccountRoutes } from './adminAccounts.ts';
 import { registerAdminBackupRoutes } from './adminBackup.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
@@ -26,6 +27,7 @@ import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerChatRoutes } from './chat.ts';
 import { registerChatAdminRoutes } from './chatAdmin.ts';
 import { registerChatBotRoutes } from './chatBots.ts';
+import { registerChatDecorationRoutes } from './chatDecorations.ts';
 import { registerChatPresenceRoutes } from './chatPresence.ts';
 import { registerChatProfileRoutes } from './chatProfile.ts';
 import { registerChatRoomRoutes } from './chatRooms.ts';
@@ -81,6 +83,7 @@ export const routeModules: RouteModule[] = [
   registerChatV2Routes,
   registerChatAdminRoutes,
   registerChatProfileRoutes,
+  registerChatDecorationRoutes,
   registerChatPresenceRoutes,
   registerChatRoomRoutes,
   registerChatBotRoutes,
@@ -97,6 +100,7 @@ export const routeModules: RouteModule[] = [
   registerMailTransferRoutes,
   registerAdminSettingsRoutes,
   registerAdminBackupRoutes,
+  registerAdminAccountRoutes,
   registerAdminUserRoutes,
   registerAiRoutes,
   registerAiAdminRoutes,

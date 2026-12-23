@@ -51,6 +51,7 @@ import { mailPasswordGate } from '../davDiscovery/mailPassword.ts';
 import type { AppDeps } from '../env.ts';
 import { unreachableAnswer } from '../remoteDavErrors.ts';
 import type { Api, RouteModule } from '../route.ts';
+import { DAV_TESTS_PER_MINUTE } from './calendar.ts';
 import { byId, type Ctx, UUID_RE } from './helpers.ts';
 
 const R = byId(addressBooksRoutes);
@@ -264,7 +265,14 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       encryptedPassword: encrypt(password, services.encryptionKey) as string,
     });
     const account = await loadAccount(db, userId, id);
-    if (account) rt.background(rt.sync.syncAccount(account));
+    // Its books and contacts are there once this ends: the user's open windows read them then.
+    if (account) {
+      rt.background(
+        rt.sync
+          .syncAccount(account)
+          .finally(() => deps.hub.send(userId, { type: 'accounts_changed', kind: 'contacts' })),
+      );
+    }
     return c.json(await reloadAccount(userId, id), 200);
   });
 
@@ -307,6 +315,36 @@ export const registerAddressBookRoutes: RouteModule = (api: Api) => {
       },
       200,
     );
+  });
+
+  davRouted(R['addressBooks.testAccount'], async (c, { params, body }) => {
+    const userId = c.get('userId');
+    const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
+    if (!account) return notFound(c);
+    const rate = deps.mailAccounts.rateLimiter.consume(`dav-test:${userId}`, DAV_TESTS_PER_MINUTE, 60_000);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return c.json({ error: 'Too many connection tests, try again in a minute' }, 429);
+    }
+    try {
+      // The server of the saved account only: the stored password goes nowhere new.
+      const creds = body.password
+        ? bindCredentials(account.server_url, {
+            username: account.username,
+            password: body.password,
+            allowPrivate: await services.allowPrivateHosts(),
+          })
+        : await rt.sync.credentials(account);
+      const { home } = await client().discover(account.server_url, creds);
+      await client().listAddressBooks(home, creds);
+      return c.json({ ok: true }, 200);
+    } catch (err) {
+      if (!(err instanceof CarddavError)) {
+        deps.log.warn({ err }, 'address books: account test failed');
+        return c.json({ ok: false, error: 'Could not check the CardDAV server' }, 200);
+      }
+      return c.json({ ok: false, error: unreachableAnswer(err.message) ?? err.message }, 200);
+    }
   });
 
   api.route(R['addressBooks.removeAccount'], async (c, { params }) => {

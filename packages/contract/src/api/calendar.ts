@@ -441,6 +441,23 @@ export const calendarRoutes = defineRoutes([
     spec: `${SPEC}#calendarsyncaccount`,
   },
   {
+    /** Signs in to the account's server and looks for its calendars; nothing is saved or synced. */
+    id: 'calendar.testAccount',
+    method: 'POST',
+    path: '/api/calendar/accounts/:id/test',
+    auth: 'session',
+    params: IdParams,
+    /** Without a password, the stored one. */
+    body: z.object({ password: z.string().max(1000).optional() }),
+    responses: {
+      200: z.object({ ok: z.boolean(), error: z.string().optional() }),
+      401: ErrorBody,
+      404: NotFound,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#calendartestaccount`,
+  },
+  {
     id: 'calendar.removeAccount',
     method: 'DELETE',
     path: '/api/calendar/accounts/:id',

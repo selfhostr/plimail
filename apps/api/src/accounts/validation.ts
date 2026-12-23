@@ -88,3 +88,59 @@ export function passwordMissingForNewHost(
   }
   return null;
 }
+
+type StoredConnection = {
+  email_address: string;
+  imap_host: string | null;
+  imap_port: number | null;
+  imap_skip_tls_verify: boolean;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_tls: string | null;
+  auth_user: string | null;
+  smtp_auth_user: string | null;
+  smtp_auth_pass: string | null;
+};
+
+/**
+ * The rule for a change made by someone else than the account's owner (specs/api/admin.md#admin-user-accounts),
+ * stricter than `passwordMissingForNewHost`: the host, the port, the encryption and the username all count, for
+ * IMAP and SMTP, and so does removing the account's own SMTP password (SMTP then signs in with the IMAP one,
+ * which would reach an SMTP server set just before). Every stored password the account would sign in with after
+ * such a change has to be in the request. Returns the one that is missing, or null.
+ */
+export function passwordMissingForChange(
+  stored: StoredConnection,
+  updates: Record<string, unknown>,
+): 'imap' | 'smtp' | null {
+  const typed = (v: unknown) => typeof v === 'string' && v !== '';
+  const text = (v: unknown) => String(v ?? '').trim();
+  const next = <K extends keyof StoredConnection>(k: K): unknown => (k in updates ? updates[k] : stored[k]);
+  // An empty username is the address, an empty SMTP one the IMAP one: only what is sent counts.
+  const imapUser = (v: unknown) => text(v) || text(stored.email_address);
+  const smtpUser = (own: unknown, imap: unknown) => text(own) || imapUser(imap);
+
+  const userChanged = imapUser(next('auth_user')) !== imapUser(stored.auth_user);
+  const imapChanged =
+    !sameHost(next('imap_host'), stored.imap_host) ||
+    Number(next('imap_port') ?? 993) !== Number(stored.imap_port ?? 993) ||
+    Boolean(next('imap_skip_tls_verify')) !== stored.imap_skip_tls_verify;
+  const smtpHost = next('smtp_host');
+  const smtpUsed = text(smtpHost) !== '' || text(stored.smtp_host) !== '';
+  const smtpChanged =
+    smtpUsed &&
+    (!sameHost(smtpHost, stored.smtp_host) ||
+      Number(next('smtp_port') ?? 587) !== Number(stored.smtp_port ?? 587) ||
+      text(next('smtp_tls')) !== text(stored.smtp_tls) ||
+      smtpUser(next('smtp_auth_user'), next('auth_user')) !==
+        smtpUser(stored.smtp_auth_user, stored.auth_user));
+  const ownSmtp = !!stored.smtp_auth_pass;
+  const ownSmtpRemoved = ownSmtp && 'smtp_auth_pass' in updates && !typed(updates.smtp_auth_pass);
+
+  if (!userChanged && !imapChanged && !smtpChanged && !ownSmtpRemoved) return null;
+  if (!typed(updates.auth_pass)) return 'imap';
+  // The certificate check is one switch for both servers.
+  const smtpAtRisk = smtpChanged || Boolean(next('imap_skip_tls_verify')) !== stored.imap_skip_tls_verify;
+  if (smtpAtRisk && ownSmtp && !ownSmtpRemoved && !typed(updates.smtp_auth_pass)) return 'smtp';
+  return null;
+}

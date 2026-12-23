@@ -148,6 +148,10 @@ function seedEvents(): Event[] {
     ev(4, 'login', 'theo', 42, true, null, '203.0.113.24'),
     ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 2, true, 'noe'),
     ev(6, 'login', 'claire', 60 * 3, true, null, '198.51.100.4'),
+    {
+      ...ev(11, 'admin_mail_update', 'claire', 60 * 4, true, 'noe'),
+      detail: 'claire@asso-riviere.ch · auth_pass, imap_host · mail.asso-riviere.ch:993',
+    },
     ev(7, 'admin_totp_disable', 'julien', 60 * 20, true, 'theo'),
     ev(8, 'register', 'sam', 60 * 24 * 2),
     ev(9, 'admin_user_disable', 'marie', 60 * 24 * 10, true, 'noe'),

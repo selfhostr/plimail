@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
 import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
 import { avatarStyle } from '../avatarStyle.ts';
+import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
@@ -164,9 +165,11 @@ export function SettingsNav({
         )}
       </nav>
       <div className={s.who}>
-        <span aria-hidden="true" className={s.whoAvatar} style={avatarStyle(me?.avatarColor)}>
-          {name.slice(0, 1).toUpperCase()}
-        </span>
+        <Frame userId={me?.id} size={32}>
+          <span aria-hidden="true" className={s.whoAvatar} style={avatarStyle(me?.avatarColor)}>
+            {name.slice(0, 1).toUpperCase()}
+          </span>
+        </Frame>
         <span className={s.whoText}>
           <span className={s.whoName}>{name}</span>
           {accounts && <span className={s.whoSub}>{t.settingsPage.accountsCount(accounts.length)}</span>}

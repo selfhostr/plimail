@@ -8,6 +8,7 @@ import { type AccountProber, createAccountProber } from './probe.ts';
 import { type FetchText, fetchTextSafe } from './safeFetch.ts';
 import type { AccountStore } from './store.ts';
 import { ConnectionPolicy, RateLimiter } from './support.ts';
+import { VerificationMails } from './verificationMails.ts';
 
 export type AccountsDeps = {
   store: AccountStore;
@@ -26,14 +27,16 @@ export type AccountsDeps = {
   prober: AccountProber;
   /** `accounts.test`: the whole test is bounded by this (both servers are tried in parallel). */
   testTimeoutMs: number;
+  /** The verification mails on their way, kept out of the notifications (accounts/verificationMails.ts). */
+  verificationMails: VerificationMails;
   /**
-   * Address verification reads its own code back from the account's INBOX (accounts/autoVerify.ts): how many
-   * times to look and how long to wait between looks. `attempts: 0` turns it off (manual code only).
-   * `track` receives each background run (tests await them).
+   * Address verification reads its own code back from the account's mailbox (accounts/autoVerify.ts): the wait
+   * before each look. After `delaysMs` the user is offered to type the code, and `lateDelaysMs` go on looking.
+   * An empty `delaysMs` turns it off (typed code only). `track` receives each background run (tests await them).
    */
   autoVerify: {
-    attempts: number;
-    pollMs: number;
+    delaysMs: readonly number[];
+    lateDelaysMs: readonly number[];
     sleep: (ms: number) => Promise<void>;
     track?: (run: Promise<unknown>) => void;
   };
@@ -56,6 +59,16 @@ export const resolveHostSystem: HostResolver = async (host) => {
   const looked = await dnsPromises.lookup(host, { all: true, verbatim: true }).catch(() => []);
   return looked.map((a) => a.address);
 };
+
+/** 90 seconds, closer together at first: most mail arrives within ten. */
+const LOOK_DELAYS_MS = [1, 2, 2, 3, 3, 4, 5, 5, 5, 10, 10, 10, 15, 15].map((s) => s * 1000);
+/** Then once a minute while the code is good (30 minutes): a greylisted mail takes 5 to 15. */
+const LATE_LOOK_DELAYS_MS = Array.from({ length: 28 }, () => 60_000);
+
+const unrefSleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
 
 export function systemDiscoveryDns(): DiscoveryDns {
   const r = new dnsPromises.Resolver({ timeout: 3000, tries: 2 });
@@ -86,6 +99,7 @@ export function createAccountsDeps(opts: {
     reconnect: { waitMs: 20_000, pollMs: 250 },
     prober: createAccountProber(),
     testTimeoutMs: 20_000,
-    autoVerify: { attempts: 15, pollMs: 8_000, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) },
+    verificationMails: new VerificationMails(),
+    autoVerify: { delaysMs: LOOK_DELAYS_MS, lateDelaysMs: LATE_LOOK_DELAYS_MS, sleep: unrefSleep },
   };
 }

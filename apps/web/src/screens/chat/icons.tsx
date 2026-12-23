@@ -244,6 +244,20 @@ export const IconBell = () => (
   </Svg>
 );
 
+/** A bell struck through: muted. */
+export const IconBellOff = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M8.2 4.9A6 6 0 0 1 18 8c0 3 .5 5 1.2 6.2M6.2 7.2 6 8c0 7-3 8-3 8h13M10 20a2 2 0 0 0 4 0M4 3l16 17" />
+  </Svg>
+);
+
+/** An eye struck through: off the list. */
+export const IconHide = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M9.9 5.2A9 9 0 0 1 12 5c6 0 9 7 9 7a15 15 0 0 1-2.4 3.4M6.3 6.7A15 15 0 0 0 3 12s3 7 9 7a8.5 8.5 0 0 0 4.5-1.3M10 10a2.9 2.9 0 0 0 4 4M4 3l16 17" />
+  </Svg>
+);
+
 /** A door and an arrow out of it: take someone out of a room. */
 export const IconOut = ({ size = 18 }: { size?: number }) => (
   <Svg size={size}>

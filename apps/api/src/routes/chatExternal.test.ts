@@ -2,9 +2,14 @@
 // team chat, asked by an external person, answers what is theirs, or the answer it gives for an id that does not
 // exist; and no answer or event they get names a channel, a room, a bot or a person they do not share something
 // with, nor says that they are external. A new route fails here until it has its line.
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type ChatMember,
   chatBotRoutes,
+  chatDecorationsRoutes,
   chatPresenceRoutes,
   chatProfileRoutes,
   chatRoomRoutes,
@@ -13,6 +18,7 @@ import {
   type WsServerEvent,
 } from '@plimail/contract';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { setDecorationsDir } from '../chat/decorationFiles.ts';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
 import { livekitRoomName } from '../chat/livekit.ts';
 import { presenceTracker } from '../chat/presence.ts';
@@ -26,12 +32,20 @@ let t: TestDb;
 let lk: FakeLiveKit;
 let n = 0;
 
+let decorations: string;
 beforeAll(async () => {
+  // The decorations are files of the server: two small ones for `or`.
+  decorations = mkdtempSync(join(tmpdir(), 'plimail-deco-'));
+  for (const f of ['or.webp', 'or-small.webp'])
+    writeFileSync(join(decorations, f), Buffer.from('RIFF....WEBPVP8 '));
+  setDecorationsDir(decorations);
   t = await createTestDb();
   lk = new FakeLiveKit();
   await lk.start();
 });
 afterAll(async () => {
+  setDecorationsDir(undefined);
+  rmSync(decorations, { recursive: true, force: true });
   await lk?.close();
   await t?.close();
 });
@@ -198,6 +212,7 @@ async function crowded(w: World) {
   });
   for (const who of [boss, stranger, peer]) {
     await w.ok(who, 'PUT', '/api/chat/profile/photo', new Uint8Array(PNG), { 'content-type': 'image/png' });
+    await w.ok(who, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
   }
   return {
     boss,
@@ -361,7 +376,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // Theirs to see: the server went as far as reading the picture, which it refuses.
     'chat.previewImage': {
       mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+        {
+          path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`),
+          status: 502,
+        },
       ],
       hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
@@ -426,6 +444,19 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [{ path: conv(c.shared, `/webhooks/${c.sharedHook}`), status: 404 }],
       hidden: viaOwn(c.secretHook, (id) => ({ path: conv(c.shared, `/webhooks/${id}`) })),
     },
+    'chat.setConversationSettings': {
+      mine: [
+        { path: conv(c.shared, '/settings'), body: { notifications: 'none' }, status: 200 },
+        { path: conv(c.direct, '/settings'), body: { notifications: 'phone' }, status: 200 },
+      ],
+      hidden: inConversation('/settings', { notifications: 'none', hidden: true }),
+    },
+    'chat.setRoomSettings': {
+      hidden: {
+        ids: rooms,
+        ask: (id) => ({ path: `/api/chat/rooms/${id}/settings`, body: { hidden: true } }),
+      },
+    },
     'chat.rooms': { mine: [{ path: '/api/chat/rooms', status: 200 }] },
     'chat.createRoom': {
       mine: [{ path: '/api/chat/rooms', body: { name: 'open-secret', access: 'org' }, status: 404 }],
@@ -466,6 +497,11 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.updateProfile': {
       mine: [{ path: '/api/chat/profile', body: { jobTitle: 'Visitor' }, status: 200 }],
     },
+    'chat.decorationImage': { mine: [{ path: '/api/chat/decorations/images/or.webp', status: 200 }] },
+    'chat.decorationDirectory': { mine: [{ path: '/api/chat/decorations/directory', status: 200 }] },
+    'chat.wearDecoration': {
+      mine: [{ path: '/api/chat/profile/decoration', body: { decoration: 'or' }, status: 200 }],
+    },
     'chat.deletePhoto': { mine: [{ path: '/api/chat/profile/photo', status: 200 }] },
     'chat.bots': { mine: [{ path: '/api/chat/bots', status: 200 }] },
     'chat.createBot': {
@@ -488,6 +524,7 @@ const SESSION_ROUTES = [
   ...chatPresenceRoutes,
   ...chatProfileRoutes,
   ...chatBotRoutes,
+  ...chatDecorationsRoutes,
   ...chatVoiceRoutes,
 ].filter((r) => r.auth === 'session' && r.id.startsWith('chat.'));
 
@@ -553,6 +590,37 @@ describe('the matrix of an external person', () => {
     expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
     expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
+    // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
+    await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
+    const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
+    expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.peer, c.x].sort());
+    const all = await w.ok(c.boss, 'GET', '/api/chat/decorations/directory');
+    expect(all.entries.map((e: Row) => e.userId)).toEqual(
+      expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),
+    );
+  });
+
+  it('mutes the conversations they are in for themselves alone, and leaves no choice elsewhere', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    await w.ok(c.x, 'PATCH', conv(c.shared, '/settings'), { notifications: 'none' });
+    for (const id of [c.secretTeam, c.secretPosts, c.botChannel])
+      expect((await w.call(c.x, 'PATCH', conv(id, '/settings'), { hidden: true })).status).toBe(404);
+    expect(
+      (await w.call(c.x, 'PATCH', `/api/chat/rooms/${c.openRoom}/settings`, { hidden: true })).status,
+    ).toBe(404);
+    const chosen = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find(
+        (x) => x.id === c.shared,
+      )?.notifications;
+    expect(await chosen(c.x)).toBe('none');
+    expect(await chosen(c.peer)).toBe('all');
+    const theirs = 'user_id = ANY($1::uuid[])';
+    const people = [c.x, c.boss, c.stranger, c.other, c.peer];
+    expect(await q(`SELECT user_id FROM chat_conversation_settings WHERE ${theirs}`, [people])).toEqual([
+      { user_id: c.x },
+    ]);
+    expect(await q(`SELECT 1 FROM chat_room_hidden WHERE ${theirs}`, [people])).toEqual([]);
   });
 
   it('sees the link previews of what they share, and takes them off their own messages only', async () => {
@@ -718,6 +786,23 @@ describe('what an administrator opens to an external person', () => {
     await w.ok(c.boss, 'PATCH', room, { access: 'org' });
     expect((await w.ok(c.x, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
     expect((await w.call(c.x, 'POST', `${room}/join`)).status).toBe(404);
+  });
+
+  it('hides a room they are in for themselves, and forgets it once it is closed to them', async () => {
+    const w = await world();
+    const [boss, x] = [await w.add('boss', 'admin'), await w.add('x', 'external')];
+    const { room } = await w.ok(boss, 'POST', '/api/chat/rooms', {
+      name: 'Call',
+      access: 'members',
+      memberIds: [x],
+    });
+    const path = `/api/chat/rooms/${room.id}`;
+    await w.ok(x, 'PATCH', `${path}/settings`, { hidden: true });
+    const hidden = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/rooms')).rooms as Row[])[0]?.hidden;
+    expect([await hidden(x), await hidden(boss)]).toEqual([true, false]);
+    await w.ok(boss, 'PATCH', path, { access: 'org' });
+    expect(await q('SELECT 1 FROM chat_room_hidden WHERE room_id = $1', [room.id])).toEqual([]);
   });
 });
 

@@ -84,8 +84,15 @@
   margin-block: -4px;
 }
 
+/* The name of a setting takes a second line rather than being cut; what a list shows (an address) is still cut. */
+.page div:has(> span > :is(.ctl, fieldset)) > span:first-child > span > span:first-child,
+.page div:has(> span > :is(.ctl, fieldset)) > span:first-child [data-info] > span:first-child {
+  overflow: visible;
+  white-space: normal;
+}
+
 /* A list in the middle of a card is ruled off from the row under it, like any row. */
-.page ul:has(~ div) > li:last-child > div {
+.page ul:not(:last-child):has(~ div) > li:last-child > div {
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -459,4 +466,59 @@ li:last-child > .orgLink {
   color: var(--c-ink-2);
   font-size: var(--fs-md);
   line-height: 1.5;
+}
+
+/* A user: the whole line opens their page, the menu stays a button of its own. */
+.userItem {
+  position: relative;
+}
+
+.userItem:hover {
+  background: var(--c-surface-2);
+}
+
+.userLink {
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+.userLink::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.userLink:focus-visible::after {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.userItem button {
+  position: relative;
+  z-index: 1;
+}
+
+/* The head of a person's page: their name, what is known of them, and what can be done. */
+.person {
+  flex: 1;
+  min-width: 0;
+}
+
+.facts {
+  margin: var(--space-2) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+/* What an action was about, under who did it and when. */
+.detail {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* A label said in full on two lines, rather than cut. */
+.page .wholeLabel [class] > span:first-child:not([data-info]) {
+  white-space: normal;
 }

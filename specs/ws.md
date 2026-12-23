@@ -315,10 +315,11 @@ Who and when (the engine):
   clears an error a restart left in the database;
 - a recorded account error was cleared by a successful connect or sync (only on an error to clear
   transition, never on every tick);
-- an explicit retry ("Try again") forgot the recorded error before reconnecting.
+- an explicit retry ("Try again") forgot the recorded error before reconnecting;
+- `apps/api`: the address verification of a connected account moved on (`verified`, `verification`).
 
 Frontend: sets `sync_error` and `sync_error_code` of that account to `null` in the store. This is the
-only way an error banner disappears without a reload.
+only way an error banner disappears without a reload. The account list is read again (also on `account_error`).
 
 Source: `backend/src/services/imapManager.js:3489,3566,3703-3710,3813-3830`,
 `frontend/src/hooks/useWebSocket.js:195-198`.
@@ -345,6 +346,16 @@ Frontend: sets `sync_error = error` and `sync_error_code = code ?? null` on the 
 
 Source: `backend/src/services/imapManager.js:213,3772-3808`, `backend/src/services/accountErrorCode.js:1-25`,
 `frontend/src/hooks/useWebSocket.js:209-212`, tests `backend/src/services/imapManager.test.js:3102,3237`.
+
+### accounts_changed
+
+`{ "type": "accounts_changed", "kind": "mail" | "calendar" | "contacts" }`
+
+An account of the user was added, changed or removed by an administrator (admin.md#admin-user-accounts), or the first
+sync of a new CalDAV or CardDAV account ended. Sent to that user only, never to the administrator. It carries nothing
+of the account: the client reads its accounts again (`accounts.*`, `calendar.*` or `addressBooks.*`).
+
+Source: new (2026-12-23).
 
 ### folders_synced
 
@@ -671,6 +682,7 @@ Source: new (event reminders, 2026-12-17).
 | `connected`, `pong`                                                                                                                                      | yes                                      | hub                                 |
 | `new_messages`, `account_connected`, `account_error`, `folders_synced`, `sync_complete`, `flags_synced`, `folder_counts`, `drafts_changed`, `backfill_*` | yes                                      | engine events, mapped by `apps/api` |
 | `message_flags`, `folder_updated`, `folder_emptied`, `snooze_wakeup`, `scheduled_changed`                                                                | yes                                      | `apps/api` routes and schedulers    |
+| `accounts_changed`                                                                                                                                       | yes                                      | `apps/api` account routes           |
 | `exists_hint`                                                                                                                                            | optional (the frontend ignores it)       | engine                              |
 | `mail_import_progress`                                                                                                                                   | no (mail-transfer is not in the V1 list) | `apps/api`                          |
 | `rules_run_complete`                                                                                                                                     | yes, at the end of `rules.run`           | `apps/api` rules route              |

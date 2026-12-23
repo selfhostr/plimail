@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { avatarStyle } from '../avatarStyle.ts';
+import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import {
   Check,
   ConfirmDialog,
@@ -34,6 +36,9 @@ import {
 import { TextInput } from './Setting.tsx';
 import { ad, day } from './strings.ts';
 
+/** This page's own address: a person is its hash. */
+export const USERS = { to: '/settings/admin/$page', params: { page: 'users' } } as const;
+
 type Confirmable = Exclude<UserAction['kind'], 'password' | 'remove' | 'enable'>;
 
 function useDebounced(value: string, ms = 250): string {
@@ -45,7 +50,8 @@ function useDebounced(value: string, ms = 250): string {
   return v;
 }
 
-function UserRow({
+/** What can be done with a person, from their line or their page. */
+export function UserMenu({
   user,
   self,
   onAction,
@@ -94,36 +100,78 @@ function UserRow({
       onAction: () => onAction('remove'),
     },
   ];
-  const seen = ago(user.lastSeenAt);
-  const hint = [
+  return <RowMenu label={u.actions(user.username)} actions={actions} />;
+}
+
+export function UserAvatar({ user }: { user: AdminUserX }) {
+  return (
+    <Frame userId={user.id} size={28}>
+      <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
+        {user.username.charAt(0).toUpperCase()}
+      </span>
+    </Frame>
+  );
+}
+
+export function UserTags({ user, self }: { user: AdminUserX; self: boolean }) {
+  return (
+    <>
+      {self && <span className={s.tag}>{ad.users.you}</span>}
+      {user.isAdmin && <span className={s.tag}>{ad.users.admin}</span>}
+    </>
+  );
+}
+
+export function UserStatus({ user }: { user: AdminUserX }) {
+  const disabled = !!user.disabledAt;
+  return (
+    <Status tone={disabled ? 'muted' : 'ok'} text={disabled}>
+      {disabled ? ad.users.disabled : ad.users.active}
+    </Status>
+  );
+}
+
+/** « noe@exemple.ch · Vu hier · 2FA · Créé le 2 déc. 2026 ». */
+export function userFacts(user: AdminUserX): string {
+  const u = ad.users;
+  return [
     user.recoveryEmail,
-    u.lastSeen(seen),
+    u.lastSeen(ago(user.lastSeenAt)),
     user.totpEnabled ? u.totp : u.noTotp,
     u.created(day(user.created_at)),
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+function UserRow({
+  user,
+  self,
+  link,
+  onAction,
+}: {
+  user: AdminUserX;
+  self: boolean;
+  /** Where the focus comes back to, from their page. */
+  link?: Ref<HTMLAnchorElement> | undefined;
+  onAction: (a: string) => void;
+}) {
   return (
-    <li>
+    <li className={s.userItem}>
       <Row
-        lead={
-          <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
-            {user.username.charAt(0).toUpperCase()}
-          </span>
-        }
+        lead={<UserAvatar user={user} />}
         label={
           <>
-            {user.username}
-            {self && <span className={s.tag}>{u.you}</span>}
-            {user.isAdmin && <span className={s.tag}>{u.admin}</span>}
+            <Link ref={link} {...USERS} hash={user.id} className={s.userLink}>
+              {user.username}
+            </Link>
+            <UserTags user={user} self={self} />
           </>
         }
-        hint={hint}
+        hint={userFacts(user)}
       >
-        <Status tone={disabled ? 'muted' : 'ok'} text={disabled}>
-          {disabled ? u.disabled : u.active}
-        </Status>
-        <RowMenu label={u.actions(user.username)} actions={actions} />
+        <UserStatus user={user} />
+        <UserMenu user={user} self={self} onAction={onAction} />
       </Row>
     </li>
   );
@@ -340,19 +388,71 @@ function ConfirmAction({
   );
 }
 
-export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
+/** The actions of `UserMenu` and their dialogs. `onRemoved`: the person is gone. */
+export function useUserActions(onRemoved?: () => void) {
+  const enable = useUserAction();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: Confirmable; user: AdminUserX } | null>(null);
+  const [removing, setRemoving] = useState<AdminUserX | null>(null);
+  const [passwordFor, setPasswordFor] = useState<AdminUserX | null>(null);
+  const act = (user: AdminUserX) => (kind: string) => {
+    setNotice(null);
+    if (kind === 'password') setPasswordFor(user);
+    else if (kind === 'remove') setRemoving(user);
+    else if (kind === 'enable')
+      enable.mutate({ kind: 'enable', user }, { onSuccess: () => setNotice(ad.done.enable(user.username)) });
+    else setConfirm({ kind: kind as Confirmable, user });
+  };
+  return {
+    act,
+    setNotice,
+    said: (
+      <>
+        <p role="status" className={s.notice}>
+          {notice}
+        </p>
+        {enable.error && <ErrorText>{errorText(enable.error, true)}</ErrorText>}
+      </>
+    ),
+    dialogs: (
+      <>
+        <PasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} onDone={setNotice} />
+        <RemoveDialog
+          user={removing}
+          onClose={() => setRemoving(null)}
+          onDone={(m) => {
+            setNotice(m);
+            onRemoved?.();
+          }}
+        />
+        <ConfirmAction pending={confirm} onClose={() => setConfirm(null)} onDone={setNotice} />
+      </>
+    ),
+  };
+}
+
+export function UsersSection({
+  onForbidden,
+  cameFrom = null,
+}: {
+  onForbidden: () => void;
+  /** The person whose page was just left. */
+  cameFrom?: string | null;
+}) {
   const u = ad.users;
   const me = useMe().data?.user;
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const list = useAdminUsers(q);
-  const enable = useUserAction();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { act, setNotice, said, dialogs } = useUserActions();
+  const last = useRef<HTMLAnchorElement>(null);
+  const loaded = list.isSuccess;
+  // Back from someone's page: on their line again.
+  useEffect(() => {
+    if (loaded) last.current?.focus();
+  }, [loaded]);
   const [creating, setCreating] = useState(false);
   const [inviting, setInviting] = useState(false);
-  const [confirm, setConfirm] = useState<{ kind: Confirmable; user: AdminUserX } | null>(null);
-  const [removing, setRemoving] = useState<AdminUserX | null>(null);
-  const [passwordFor, setPasswordFor] = useState<AdminUserX | null>(null);
 
   useEffect(() => {
     if (isForbidden(list.error)) onForbidden();
@@ -364,15 +464,6 @@ export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
     () => (list.data?.pages.flatMap((p) => p.users) ?? []).filter((x) => !q || matchesUser(x, q)),
     [list.data, q],
   );
-
-  const act = (user: AdminUserX) => (kind: string) => {
-    setNotice(null);
-    if (kind === 'password') setPasswordFor(user);
-    else if (kind === 'remove') setRemoving(user);
-    else if (kind === 'enable')
-      enable.mutate({ kind: 'enable', user }, { onSuccess: () => setNotice(ad.done.enable(user.username)) });
-    else setConfirm({ kind: kind as Confirmable, user });
-  };
 
   return (
     <>
@@ -390,10 +481,7 @@ export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
         <TextButton onPress={() => setInviting(true)}>{u.invite}</TextButton>
         <PrimaryButton onPress={() => setCreating(true)}>{u.create}</PrimaryButton>
       </div>
-      <p role="status" className={s.notice}>
-        {notice}
-      </p>
-      {enable.error && <ErrorText>{errorText(enable.error, true)}</ErrorText>}
+      {said}
       <Group title={list.data ? u.count(users.length, q ? users.length : total) : u.list} wide>
         {list.isPending ? (
           <Loading />
@@ -406,7 +494,13 @@ export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
         ) : (
           <List label={u.list}>
             {users.map((user) => (
-              <UserRow key={user.id} user={user} self={user.id === me?.id} onAction={act(user)} />
+              <UserRow
+                key={user.id}
+                user={user}
+                self={user.id === me?.id}
+                link={user.id === cameFrom ? last : undefined}
+                onAction={act(user)}
+              />
             ))}
           </List>
         )}
@@ -420,9 +514,7 @@ export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
       </Group>
       <CreateUserDialog open={creating} onClose={() => setCreating(false)} onDone={setNotice} />
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />
-      <PasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} onDone={setNotice} />
-      <RemoveDialog user={removing} onClose={() => setRemoving(null)} onDone={setNotice} />
-      <ConfirmAction pending={confirm} onClose={() => setConfirm(null)} onDone={setNotice} />
+      {dialogs}
     </>
   );
 }

@@ -90,6 +90,9 @@ export class RecordingMailer implements SystemMailer {
     this.verified++;
     if (this.verifyError) throw new Error(this.verifyError);
   }
+  async configured(): Promise<boolean> {
+    return this.fail !== true;
+  }
 }
 
 export function createAuthServices(

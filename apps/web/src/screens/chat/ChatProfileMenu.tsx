@@ -24,8 +24,12 @@ import {
   useUpdatePresenceSettings,
 } from './api.ts';
 import s from './Chat.module.css';
-import { PhotoDialog } from './PhotoDialog.tsx';
+import { Frame } from './decorations/Decoration.tsx';
+import { DecorationPicker } from './decorations/DecorationPicker.tsx';
+import { tdc } from './decorations/moreStrings.ts';
 import { IconBell } from './icons.tsx';
+import { useDecorationsFeature } from './me.ts';
+import { PhotoDialog } from './PhotoDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
 import { bannerOpen, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';
@@ -72,6 +76,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 }
 
 type Actions = {
+  onDecoration: () => void;
   onPhoto: () => void;
   onRemove: () => void;
 };
@@ -96,6 +101,7 @@ function Panel({
   const update = useUpdatePresenceSettings();
   const push = useChatPush();
   const me = useChatMe().data;
+  const decorationsOn = useDecorationsFeature() !== null;
   const [photoOpen, setPhotoOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,9 +137,11 @@ function Panel({
         aria-controls="profile-menu-photo"
         onClick={() => setPhotoOpen(!photoOpen)}
       >
-        <span className={m.photo} aria-hidden="true">
-          <Avatar name={name} userId={userId} fill plain />
-        </span>
+        <Frame userId={userId} size={36}>
+          <span className={m.photo} aria-hidden="true">
+            <Avatar name={name} userId={userId} fill plain noDecoration />
+          </span>
+        </Frame>
         <span className={cx(m.grow, m.name)}>{name}</span>
         <span className="sr-only">{tc.profile.editPhoto}</span>
         <span className={m.pencil}>
@@ -233,6 +241,12 @@ function Panel({
             </button>
           </div>
         )}
+        {decorationsOn && (
+          <button type="button" role="menuitem" className={m.row} data-nav="" onClick={actions.onDecoration}>
+            <span className={m.grow}>{tdc.menu}</span>
+            {self?.decoration && <span className={m.hint}>{tdc.names[self.decoration]}</span>}
+          </button>
+        )}
         <hr className={m.separator} />
         {push.state.kind !== 'unsupported' && push.state.kind !== 'loading' && (
           <button
@@ -301,6 +315,7 @@ export default function ChatProfileMenu(props: {
   const removePhoto = useDeletePhoto();
   const push = useChatPush();
   const [photoDialog, setPhotoDialog] = useState(false);
+  const [decorationDialog, setDecorationDialog] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!me?.org) return <ProfileMenu {...props} />;
 
@@ -308,7 +323,7 @@ export default function ChatProfileMenu(props: {
     <>
       <ProfileMenu
         {...props}
-        avatar={<Avatar name={props.name} userId={me.userId} online fill />}
+        avatar={<Avatar name={props.name} userId={me.userId} online fill noDecoration />}
         panelClass={m.popover}
         panel={(close) => (
           <Panel
@@ -317,6 +332,10 @@ export default function ChatProfileMenu(props: {
             userId={me.userId}
             self={self}
             actions={{
+              onDecoration: () => {
+                close();
+                setDecorationDialog(true);
+              },
               onPhoto: () => {
                 close();
                 setPhotoDialog(true);
@@ -333,6 +352,9 @@ export default function ChatProfileMenu(props: {
         <p className={s.selfError} role="alert">
           {error ?? push.error}
         </p>
+      )}
+      {decorationDialog && (
+        <DecorationPicker userId={me.userId} name={props.name} onClose={() => setDecorationDialog(false)} />
       )}
       {photoDialog && (
         <PhotoDialog

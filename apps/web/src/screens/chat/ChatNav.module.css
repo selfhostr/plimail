@@ -357,3 +357,16 @@
   justify-content: center;
   padding: 0;
 }
+
+/* Moving a team or a voice room (channelOrder.ts): the line where it will land, and the row being carried. */
+[data-sort][data-drop="before"] {
+  box-shadow: 0 -2px 0 0 var(--c-ink);
+}
+
+[data-sort][data-drop="after"] {
+  box-shadow: 0 2px 0 0 var(--c-ink);
+}
+
+[data-sort][data-dragging] {
+  opacity: 0.5;
+}

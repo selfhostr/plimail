@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -50,7 +51,8 @@ import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
-import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { LinkPreviews } from './LinkPreviews.tsx';
+import { dayOf, groupMessages, plainText, quoteOf, textParts } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
@@ -179,6 +181,7 @@ function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(!target);
   const before = useRef<{ height: number; top: number } | null>(null);
+  const top = useRef(0);
   const last = messages.at(-1);
 
   // The read mark follows the last message shown, once per message.
@@ -203,6 +206,18 @@ function Conversation({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages]);
+
+  // What grows after it is drawn (a picture that loads, the card of a link) does not take the view off the bottom.
+  const keepAtEnd = useCallback((list: HTMLElement | null) => {
+    const el = list?.parentElement;
+    if (!list || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const loadNewer = () => {
     if (history.hasPreviousPage && !history.isFetchingPreviousPage) void history.fetchPreviousPage();
@@ -337,7 +352,10 @@ function Conversation({
               className={s.scroller}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                // Only going up leaves the bottom: the list may have grown since the scroll this event tells of.
+                if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true;
+                else if (el.scrollTop < top.current) stick.current = false;
+                top.current = el.scrollTop;
                 if (el.scrollTop < 120) loadOlder();
                 if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
               }}
@@ -389,7 +407,7 @@ function Conversation({
                   </div>
                 ))
               )}
-              <ol className={s.days} aria-label={title}>
+              <ol ref={keepAtEnd} className={s.days} aria-label={title}>
                 {days.map((d) => (
                   <li key={d.day} className={s.day}>
                     <h2 className={s.dayLabel}>
@@ -619,7 +637,7 @@ function MessageView({
         message.text,
         message.gifs.map((g) => g.url),
       );
-  const parts = message.webhook ? [{ text: message.text }] : splitMentions(shown, usernames, self);
+  const parts = textParts(shown, usernames, self, !message.webhook);
   const editedMark =
     message.editedAt && !bot ? (
       <span
@@ -647,6 +665,11 @@ function MessageView({
             <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
               {p.text}
             </mark>
+          ) : p.href ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+            <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
+              {p.text}
+            </a>
           ) : (
             // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
             <span key={i}>{p.text}</span>
@@ -695,6 +718,12 @@ function MessageView({
         author={message.authorName}
       />
       <GifLinks gifs={message.gifs} />
+      <LinkPreviews
+        previews={message.previews}
+        conversationId={conversationId}
+        messageId={message.id}
+        own={own}
+      />
       <ReactionChips
         reactions={message.reactions}
         selfId={selfId}

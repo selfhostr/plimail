@@ -2,6 +2,7 @@
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
+import { linkPreviewsOn, setLinkPreviews } from '../chat/linkPreviewStore.ts';
 import { audiencesOf } from '../chat/people.ts';
 import {
   adminCreateOrg,
@@ -36,6 +37,8 @@ export function registerChatAdminRoutes(api: Api): void {
     getGifs,
     setGifKey,
     deleteGifKey,
+    getLinkPreviews,
+    putLinkPreviews,
   ] = chatAdminRoutes;
   const admin = { guard: 'admin' as const };
   const notFound = { error: 'Not found' };
@@ -167,6 +170,18 @@ export function registerChatAdminRoutes(api: Api): void {
       deps.log.info({ by: c.get('userId') }, 'chat Giphy key deleted');
       c.header('Cache-Control', 'no-store');
       return c.json(await gifState(), 200);
+    },
+    admin,
+  );
+
+  api.route(getLinkPreviews, async (c) => c.json({ enabled: await linkPreviewsOn(db) }, 200), admin);
+
+  api.route(
+    putLinkPreviews,
+    async (c, { body }) => {
+      await setLinkPreviews(db, body.enabled);
+      deps.log.info({ by: c.get('userId'), enabled: body.enabled }, 'chat link previews switched');
+      return c.json({ enabled: body.enabled }, 200);
     },
     admin,
   );

@@ -56,6 +56,18 @@ async function user(name: string): Promise<string> {
   return r?.id as string;
 }
 
+/** A link preview as the background reading stores it; its picture is at an address the server refuses to read. */
+async function preview(org: string, conversation: string, message: string, title: string): Promise<string> {
+  const [r] = await q(
+    `INSERT INTO chat_link_previews (message_id, org_id, conversation_id, position, url, site_name, title,
+      image_url, image_width, image_height)
+    VALUES ($1, $2, $3, 0, 'https://example.test/', 'Example', $4, 'https://127.0.0.1/a.png', 600, 300)
+    RETURNING id`,
+    [message, org, conversation, title],
+  );
+  return r?.id as string;
+}
+
 async function world() {
   const livekit = {
     url: lk.origin,
@@ -176,6 +188,8 @@ async function crowded(w: World) {
   const { conversation: direct } = await w.ok(peer, 'POST', '/api/chat/directs', { userId: x });
   const directMessage = await say(peer, direct.id, 'hello');
   const sharedMessage = await say(peer, shared, 'welcome');
+  const secretPreview = await preview(w.org, secretTeam, secretMessage, 'page-secret');
+  const directPreview = await preview(w.org, direct.id, directMessage, 'A page');
   const hook = await w.ok(peer, 'POST', `/api/chat/conversations/${secretTeam}/webhooks`, {
     name: 'hook-secret',
   });
@@ -207,6 +221,8 @@ async function crowded(w: World) {
     sharedHook: sharedHook.webhook.id as string,
     direct: direct.id as string,
     directMessage,
+    directPreview,
+    secretPreview,
     sharedMessage,
     say,
   };
@@ -233,6 +249,7 @@ const leaks = (c: Crowd, text: string): string[] =>
     c.secretFile,
     c.secretHook,
     c.sharedHook,
+    c.secretPreview,
   ].filter((s) => text.toLowerCase().includes(s.toLowerCase()));
 
 type Ask = { path: string; body?: unknown; headers?: Row };
@@ -253,6 +270,19 @@ const matrix = (c: Crowd): Record<string, Line> => {
   });
   /** A hidden message, file or webhook, asked through a conversation of their own. */
   const viaOwn = (id: string, ask: (id: string) => Ask) => ({ ids: [id], ask });
+  /** The hidden preview, asked where it is and through a message of theirs or their conversation. */
+  const previews = (rest: string, through: string[]) => ({
+    ids: [
+      ...conversations.map((id) => `${id}/messages/${c.secretMessage}`),
+      ...through.map((m) => `${c.direct}/messages/${m}`),
+    ],
+    ask: (id: string) => ({
+      path:
+        id === UNKNOWN
+          ? conv(c.direct, `/messages/${UNKNOWN}/previews/${UNKNOWN}${rest}`)
+          : conv(id, `/previews/${c.secretPreview}${rest}`),
+    }),
+  });
   const rooms = [c.openRoom, c.lockedRoom, c.hiddenRoom];
   return {
     'chat.me': { mine: [{ path: '/api/chat/me', status: 200 }] },
@@ -320,6 +350,20 @@ const matrix = (c: Crowd): Record<string, Line> => {
     'chat.deleteMessage': {
       mine: [{ path: conv(c.direct, `/messages/${c.directMessage}`), status: 403 }],
       hidden: viaOwn(c.secretMessage, (id) => ({ path: conv(c.direct, `/messages/${id}`) })),
+    },
+    // Peer's message: only its author takes a preview off.
+    'chat.removePreview': {
+      mine: [
+        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}`), status: 403 },
+      ],
+      hidden: previews('', [c.secretMessage]),
+    },
+    // Theirs to see: the server went as far as reading the picture, which it refuses.
+    'chat.previewImage': {
+      mine: [
+        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+      ],
+      hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
     'chat.markRead': {
       mine: [{ path: conv(c.direct, '/read'), body: { seq: '1' }, status: 200 }],
@@ -503,6 +547,25 @@ describe('the matrix of an external person', () => {
     expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
     expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
+  });
+
+  it('sees the link previews of what they share, and takes them off their own messages only', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    const mine = await c.say(c.x, c.shared, 'look');
+    const id = await preview(w.org, c.shared, mine, 'My page');
+    const shown = async (who: string) =>
+      ((await w.ok(who, 'GET', conv(c.shared, '/messages'))).messages as Row[]).find((m) => m.id === mine)
+        ?.previews as Row[];
+    expect((await shown(c.x)).map((p) => p.id)).toEqual([id]);
+    await w.ok(c.x, 'DELETE', conv(c.shared, `/messages/${mine}/previews/${id}`));
+    expect(await shown(c.x)).toEqual([]);
+    // Out of the conversation, not even their own message.
+    const again = await preview(w.org, c.shared, await c.say(c.x, c.shared, 'more'), 'Again');
+    const path = conv(c.shared, `/messages/${mine}/previews/${again}`);
+    await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, { memberIds: [c.peer] });
+    expect((await w.call(c.x, 'GET', `${path}/image`)).status).toBe(404);
+    expect((await w.call(c.x, 'DELETE', path)).status).toBe(404);
   });
 
   it('is marked for the members: in the people, the conversation and its members', async () => {

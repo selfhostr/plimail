@@ -119,6 +119,15 @@ member of the organisation », it is not them, except as said here.
   author, `createdAt`, `editedAt`) with an empty `text` and no `attachments`, `reactions`, `mentions`, `gifs` or
   `card`: the apps show it as « Message supprimé ». Both fields are v2.1 (optional in the contract for older
   servers; always set here).
+- `ChatMessage.previews: ChatLinkPreview[]` (v2.6, optional in the contract for older servers; always set here): the
+  previews of its links ([Link previews](#link-previews)), up to 3, in the order of the links; empty on a deleted
+  message.
+- `ChatLinkPreview`: `{ id, url, siteName, title, description: string | null, video: boolean, image: { src, width,
+  height, large } | null }`. Every text is plain text written by a stranger: show it as text, never as HTML or
+  Markdown. `url` is what the card opens. `image.src` is [chat.previewImage](#chatpreviewimage)'s path, `width` and
+  `height` its size in pixels (so its place is known before it loads), `large` whether it is shown across the card
+  (a video, or at least 500 pixels wide and 1.3 times wider than high) or as a small thumbnail. A video's picture is
+  meant to be cropped to 16:9.
 - `ChatAttachment`: `{ id, filename, contentType, size, width: number | null, height: number | null, inline:
   boolean, url }`. `url` is [chat.getAttachment](#chatgetattachment)'s path. `inline` is true for a PNG, JPEG,
   GIF or WebP recognized by its first bytes (then `contentType` is that type, and `width`/`height` its size in
@@ -409,6 +418,79 @@ Since v2.2 a voice note's transcription counts as text of its message ([chat-voi
 Postgres full-text search is not used (the mail search does not use it either): an `ILIKE` bounded by the
 caller's conversations.
 
+## Link previews
+
+A web address in a message gets a card with what its page says about itself: site name, title, short description,
+picture. Server: `apps/api/src/chat/linkPreviews.ts` (queue, cache), `linkPages.ts` (reading a page), `linkRules.ts`
+(which addresses). Storage: `chat_link_previews` (migration 0090, a new table), one row per link of a message.
+
+**When.** After a message is answered (a person's, a bot's, a webhook's) or its text edited, the server reads its links
+in the background. If a page gives a card, every member gets the ordinary `chat` event `edit` with the whole message:
+`editedAt` does not change, no push is sent, `unread` and `lastMessage` do not move. A page that fails, is slow, has
+no title or only says its site's name gives nothing: no event, no error, only no card. An edit drops at once the previews of the links that are gone.
+A message edited or deleted while its page was read gets nothing of the old text.
+
+**Which links.** At most 3 per message, the first that may be read, each once. Not one in code (between backticks), not
+a GIF already shown ([GIFs](#gifs)). An address is read only when all of this holds, checked before the first request
+and again before every redirect:
+
+- http or https, port 80 or 443, a host name with a dot (never an IP address), no user or password in it;
+- not this instance (`APP_URL`, `FRONTEND_URL`);
+- **it does not look like a link that acts when it is opened or that carries a secret.** Reading a page is a GET, and a
+  GET can use up a sign-in link, a password reset or an invitation. Skipped: a path segment of at most 4 words with one
+  that starts like token, password, reset, verify, invite, unsubscribe, login, sign-in, sign-up, magic-link, confirm,
+  activate, oauth, credential, secret, recover (and the French, German and Italian words for these), or is auth, sso,
+  saml, otp, jwt, join, accept, approve or callback; the same words, or key, code, sig, signature, hash, session, sid,
+  ticket, pwd, pass, nonce, access, email or mail, as a query parameter's name; a host starting with `login.`,
+  `auth.`, `sso.`, `signin.` or `accounts.`; anywhere in the path or in a query value, a UUID, 32 hexadecimal digits or
+  a run of 16 letters and digits mixed (a revision after `/commit/`, `/blob/`, `/tree/` and the like is fine, and so are
+  `open.spotify.com`'s public ids). The
+  title of an article (more than 4 words) is not concerned. The rule is a guess by the look of the address: it misses a
+  secret that is a short or ordinary word, and refuses some harmless pages (a shared document's address, for one), which
+  then have no card.
+
+The fragment and the parameters that only follow the reader (`utm_*`, `fbclid`, `gclid`, `si`, `igsh`, ...) are not sent.
+
+**How.** Through the outbound guard of the mail's images (`apps/api/src/mail/outbound.ts`): the server resolves the name
+itself, every address must be public (private, loopback, link-local, shared `100.64.0.0/10`, multicast, unique-local and
+reserved ranges are refused, and any IPv4-mapped address), the socket goes to the address that was checked, each redirect
+starts over, at most 3. The certificate is verified. No cookie, no credential, no referrer, a generic `User-Agent`
+(`Mozilla/5.0 (compatible; LinkPreview/1.0)`). 5 s for the answer to start, 8 s in all. Only `text/html` (or
+`application/xhtml+xml`), at most 512 KB once decompressed: the rest of a longer page is not read. Only the page's
+`<title>` and `<meta>` (Open Graph, Twitter, description) are used, as plain text without control or
+direction characters: title 200 characters, description 400, site name 60.
+
+X (`x.com`, `twitter.com`), YouTube and Reddit tell an unknown client nothing: their public oEmbed address is asked
+instead, about the post or video alone (`application/json`, same guard, no key). Of its `html` only the text of a post's
+first paragraph is kept. A post on X gives its author and text, not its pictures.
+
+**Limits.** 20 links read per minute and author (a member, a webhook, a bot), 4 pages at once for the instance, 100
+waiting; past these a link gets no card. What a page said is kept in memory for a day (10 minutes when it gave nothing),
+for the whole instance.
+
+**The picture** never loads from the site in a reader's browser, which would tell the site who reads and when:
+[chat.previewImage](#chatpreviewimage). A PNG, JPEG, GIF or WebP by its first bytes (never SVG), at least 48 and at most
+4096 pixels a side, at most 5 MB, over https; else the card goes without a picture.
+
+An admin turns previews off for the instance with [chatAdmin.setLinkPreviews](#chatadminsetlinkpreviews): nothing is
+read any more and the existing cards are no longer sent (they come back when it is turned on again).
+
+## chat.removePreview
+
+`DELETE /api/chat/conversations/:id/messages/:messageId/previews/:previewId`. The author of a message takes a card off it,
+for everyone and for good (an edit that keeps the link does not bring it back). 200 `{ "message": ChatMessage }`; every
+member gets a `chat` event `edit` (`editedAt` unchanged). A preview that is not there (any more) changes nothing: 200,
+no event. Someone else's or a bot's message is `403 chat_not_author`, a webhook's `403 chat_message_webhook`, a message
+of another conversation `404 chat_not_found`.
+
+## chat.previewImage
+
+`GET /api/chat/conversations/:id/messages/:messageId/previews/:previewId/image`. The picture of a preview, for a member of
+the conversation (`404 chat_not_found` otherwise, and once the preview is removed or previews are off). The server
+fetches it when asked, with every check above again, and keeps recent ones in memory. The address of the picture is not
+a parameter: this is no open proxy. Failing is `502 { "code": "chat_preview_unavailable" }`, not tried again for 10
+minutes. 240 per user per minute (`429 rate_limited`), 6 at once. Same headers as [chat.gifMedia](#chatgifmedia).
+
 ## GIFs
 
 - A GIF stored as a file ([Files](#files)) is an `inline` attachment of type `image/gif`: the web shows it
@@ -603,6 +685,16 @@ same shape as [chatAdmin.getGifs](#chatadmingetgifs); `400` for a bad key.
 `DELETE /api/admin/chat/gifs/key`. Removes the saved key; `GIPHY_API_KEY`, if set, is used again. 200: the same
 shape as [chatAdmin.getGifs](#chatadmingetgifs).
 
+## chatAdmin.getLinkPreviews
+
+`GET /api/admin/chat/link-previews`. 200 `{ "enabled": boolean }`: whether the server makes [link
+previews](#link-previews) (on by default).
+
+## chatAdmin.setLinkPreviews
+
+`PUT /api/admin/chat/link-previews`. Body `{ "enabled": boolean }`. Kept in `system_settings` (`chat_link_previews`), in
+force at once. 200: the same shape.
+
 ## WebSocket
 
 One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the socket stays push-only. Kinds:
@@ -620,7 +712,8 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
   ([chat-presence.md](chat-presence.md#websocket)).
 - `edit` (v2.1): `{ "type": "chat", "kind": "edit", "conversationId", "message": ChatMessage }`, to every member of
   the conversation, `reactions` as each sees them: replace the message in place (and the conversation's
-  `lastMessage` when it is that one).
+  `lastMessage` when it is that one). Also sent when the message's [link previews](#link-previews) change: only
+  `editedAt` says whether the author edited it.
 - `delete` (v2.1): `{ "type": "chat", "kind": "delete", "conversationId", "messageId", "seq", "message":
   ChatMessage }` (the deleted message), to every member of the conversation: show it as deleted, and read
   `chat.conversations` (and `chat.me`) again, as `lastMessage` and `unread` may change.

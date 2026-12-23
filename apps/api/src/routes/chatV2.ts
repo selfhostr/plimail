@@ -17,6 +17,8 @@ import {
   searchGiphy,
   UserLimiter,
 } from '../chat/gifs.ts';
+import { previewImageUrl } from '../chat/linkPreviewStore.ts';
+import { linkPreviews } from '../chat/linkPreviews.ts';
 import { addReaction, ReactionLimitError, reactionsOf, removeReaction } from '../chat/reactions.ts';
 import {
   conversationMemberIds,
@@ -36,6 +38,7 @@ import { uploadName, uploadType } from '../send/uploads.ts';
 import { maxFileBytes, notFound, tell } from './chat.ts';
 
 export const SEARCH_PER_MINUTE = 30;
+export const PREVIEW_IMAGES_PER_MINUTE = 240;
 
 type Ctx = Context<AppEnv>;
 
@@ -291,6 +294,28 @@ export function registerChatV2Routes(api: Api): void {
       if (status === 413) return c.json({ error: 'GIF too large' }, 413);
       if (status === 415) return c.json({ error: 'Not a GIF' }, 415);
       return c.json({ error: 'GIF could not be loaded', code: 'chat_gifs_unavailable' }, 502);
+    }
+  });
+
+  // ── Pictures of link previews ──
+
+  api.route(byId['chat.previewImage'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const userId = c.get('userId');
+    const url = await previewImageUrl(db, found.seat.orgId, params.id, params.messageId, params.previewId);
+    if (!url) return notFound(c);
+    const rate = limiter.consume(`chat-preview-image:${userId}`, PREVIEW_IMAGES_PER_MINUTE, 60_000);
+    if (rate.limited) return rateLimited(c, rate.resetMs);
+    try {
+      const image = await linkPreviews(deps).image(url, userId);
+      return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
+        ...SAFE_HEADERS,
+        'Content-Type': image.type,
+        'Content-Length': String(image.bytes.length),
+      });
+    } catch {
+      return c.json({ error: 'Image could not be loaded', code: 'chat_preview_unavailable' }, 502);
     }
   });
 }

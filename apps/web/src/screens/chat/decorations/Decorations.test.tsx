@@ -88,38 +88,73 @@ describe('the directory of the avatars outside the Messagerie', () => {
 });
 
 describe('the picker', () => {
-  it('shows the fifteen and « none », all of them free, Mythique included', async () => {
+  const cell = (name: string) =>
+    within(screen.getByRole('radiogroup', { name: 'Décoration' })).getByRole('radio', {
+      name: new RegExp(`^${name}`),
+    });
+
+  it('shows the fifteen and « none »; the ones worn by someone else are greyed, with who wears them', async () => {
     const { grid } = await openPicker();
     const cells = within(grid).getAllByRole('radio');
     expect(cells).toHaveLength(15);
-    for (const c of cells) {
-      expect(c.hasAttribute('aria-disabled')).toBe(false);
-      expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
-    }
-    expect(cells.at(-1)?.getAttribute('aria-label') ?? cells.at(-1)?.textContent).toMatch(/Mythique/);
+    for (const c of cells) expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
+    // The mock has three taken: Inferno, Diamant and Mythique (Mythique is no exception).
+    const taken = cells.filter((c) => c.getAttribute('aria-disabled') === 'true');
+    expect(taken.map((c) => c.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^Diamant, porté par /),
+      expect.stringMatching(/^Inferno, porté par /),
+      expect.stringMatching(/^Mythique, porté par /),
+    ]);
+    expect(within(cell('Mythique')).getByText(/^Porté par /)).toBeTruthy();
+    expect(cell('Or').hasAttribute('aria-disabled')).toBe(false);
     expect(screen.getByRole('button', { name: 'Aucune' })).toBeTruthy();
   });
 
-  it('wears one at once, Mythique too, and takes it off with « none »', async () => {
+  it('wears one at once, changes it, takes it off with « none », and does nothing on a greyed one', async () => {
     const { user } = await openPicker();
-    const cell = (name: string) =>
-      within(screen.getByRole('radiogroup', { name: 'Décoration' })).getByRole('radio', {
-        name: new RegExp(`^${name}`),
-      });
-    const wearers = async () =>
-      ((await (await fetch('/api/chat/members')).json()).members as { decoration: string | null }[]).filter(
-        (m) => m.decoration === 'mythique',
-      ).length;
-    const before = await wearers();
     await user.click(cell('Mythique'));
-    await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
-    // The server says what the others see: the member list carries it, one wearer more than before.
-    expect(await wearers()).toBe(before + 1);
+    expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');
     await user.click(cell('Or'));
     await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
-    expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');
+    await user.click(cell('Cosmos'));
+    await waitFor(() => expect(cell('Cosmos').getAttribute('aria-checked')).toBe('true'));
+    expect(cell('Or').getAttribute('aria-checked')).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Aucune' }));
-    await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('false'));
+    await waitFor(() => expect(cell('Cosmos').getAttribute('aria-checked')).toBe('false'));
+  });
+
+  it('follows who takes and frees a decoration while it is open, and says who was faster', async () => {
+    const { user } = await openPicker();
+    type Deco = { wear(u: string, id: string | null): void; take(u: string, id: string): void };
+    const mock = (window as unknown as { __mockDeco: Deco }).__mockDeco;
+    const holder = (await (await fetch('/api/chat/members')).json()).members.find(
+      (m: { decoration: string | null }) => m.decoration === 'inferno',
+    );
+    // They let go of Inferno and take Or: the open screen follows.
+    act(() => mock.wear(holder.id, 'or'));
+    await waitFor(() => expect(cell('Or').getAttribute('aria-disabled')).toBe('true'));
+    expect(cell('Inferno').hasAttribute('aria-disabled')).toBe(false);
+    // Another takes Cosmos a second before the click: refused, the previous one stays, the message names them.
+    await user.click(cell('Argent'));
+    await waitFor(() => expect(cell('Argent').getAttribute('aria-checked')).toBe('true'));
+    act(() => mock.take(holder.id, 'cosmos'));
+    await user.click(cell('Cosmos'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/vient de le prendre\.$/);
+    expect(cell('Argent').getAttribute('aria-checked')).toBe('true');
+    expect(cell('Cosmos').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('shows « already taken », with no name, a decoration worn by someone they do not know of', async () => {
+    localStorage.setItem('plimail.mock.unknownTaken', 'cuivre');
+    try {
+      await openPicker();
+      expect(cell('Cuivre').getAttribute('aria-disabled')).toBe('true');
+      expect(cell('Cuivre').getAttribute('aria-label')).toBe('Cuivre, déjà pris');
+      expect(within(cell('Cuivre')).getByText('Déjà pris')).toBeTruthy();
+    } finally {
+      localStorage.removeItem('plimail.mock.unknownTaken');
+    }
   });
 });
 

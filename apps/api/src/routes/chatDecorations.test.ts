@@ -94,6 +94,9 @@ async function world() {
   return { app, deps, root, call, ok, org, sent };
 }
 
+const orgOfUser = async (userId: string) =>
+  (await q('SELECT org_id FROM chat_org_members WHERE user_id = $1', [userId]))[0]?.org_id as string;
+
 const wearing = (w: Awaited<ReturnType<typeof world>>, who: string, decoration: string | null) =>
   w.call(who, 'PUT', '/api/chat/profile/decoration', { decoration });
 
@@ -147,8 +150,6 @@ describe('decorations: the directory and the address of a member', () => {
     userId: string,
     email: string | null,
   ) => w.call(w.root, 'PUT', `/api/admin/chat/orgs/${org}/members/${userId}`, { role: 'member', email });
-  const orgOfUser = async (userId: string) =>
-    (await q('SELECT org_id FROM chat_org_members WHERE user_id = $1', [userId]))[0]?.org_id as string;
   const emails = async (w: Awaited<ReturnType<typeof world>>, org: string) =>
     (
       (await w.ok(w.root, 'GET', `/api/admin/chat/orgs/${org}/members`)).members as Array<{
@@ -301,4 +302,101 @@ describe("decorations: the images are the server's files", () => {
       expect((await wearing(w, a, 'or')).status).toBe(404);
     }),
   );
+});
+
+describe('decorations: unique in an organisation', () => {
+  const worn = async (w: Awaited<ReturnType<typeof world>>, who: string) =>
+    ((await w.ok(who, 'GET', '/api/chat/members')).members as Array<{ id: string; decoration: string | null }>)
+      .find((m) => m.id === who)?.decoration ?? null;
+
+  it('gives a decoration to the first who wears it, for all fifteen, and refuses the second with 409', async () => {
+    const w = await world();
+    const [a, b] = (await w.org('DecoU1', 2)) as [string, string];
+    for (const id of CHAT_DECORATIONS) {
+      expect((await wearing(w, a, id)).status, id).toBe(200);
+      const refused = await wearing(w, b, id);
+      expect(refused.status, id).toBe(409);
+      expect(await jsonOf(refused)).toEqual({
+        error: 'This decoration is worn by someone else',
+        code: 'decoration_taken',
+        takenBy: { userId: a },
+      });
+    }
+    expect(await worn(w, b)).toBeNull();
+  });
+
+  it('keeps the former decoration of the one who is refused, and takes nothing from anybody, an admin included', async () => {
+    const w = await world();
+    const [a, b] = (await w.org('DecoU2', 2)) as [string, string];
+    await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${await orgOfUser(a)}/members/${b}`, { role: 'admin' });
+    await wearing(w, a, 'or');
+    await wearing(w, b, 'argent');
+    expect((await wearing(w, b, 'or')).status).toBe(409);
+    expect(await worn(w, b)).toBe('argent');
+    expect(await worn(w, a)).toBe('or');
+    // Wearing one's own again is not a conflict.
+    expect((await wearing(w, a, 'or')).status).toBe(200);
+  });
+
+  it('frees it when the person chooses another, takes it off, leaves the organisation or is deleted', async () => {
+    const w = await world();
+    const [a, b, c] = (await w.org('DecoU3', 3)) as [string, string, string];
+    const orgId = await orgOfUser(a);
+    await wearing(w, a, 'or');
+    expect((await wearing(w, b, 'or')).status).toBe(409);
+    await wearing(w, a, 'argent');
+    expect((await wearing(w, b, 'or')).status).toBe(200);
+    await wearing(w, b, null);
+    expect((await wearing(w, c, 'or')).status).toBe(200);
+    await w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${orgId}/members/${c}`);
+    expect((await wearing(w, a, 'or')).status).toBe(200);
+    await q('DELETE FROM users WHERE id = $1', [a]);
+    expect((await wearing(w, b, 'or')).status).toBe(200);
+    expect((await wearing(w, b, 'argent')).status).toBe(200);
+  });
+
+  it('is unique per organisation: another organisation has its own', async () => {
+    const w = await world();
+    const [a] = (await w.org('DecoU4', 1)) as [string];
+    const [x] = (await w.org('DecoU5', 1)) as [string];
+    expect((await wearing(w, a, 'mythique')).status).toBe(200);
+    expect((await wearing(w, x, 'mythique')).status).toBe(200);
+  });
+
+  it('lets one of two simultaneous choices through, and the other keeps what it had', async () => {
+    const w = await world();
+    const people = (await w.org('DecoU6', 6)) as string[];
+    const before = people.at(-1) as string;
+    await wearing(w, before, 'cuivre');
+    const results = await Promise.all(people.slice(0, 5).map((p) => wearing(w, p, 'phenix')));
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(4);
+    const [a, b] = await Promise.all([wearing(w, before, 'phenix'), wearing(w, people[0] as string, 'inferno')]);
+    // Whoever won 'phenix' keeps it; the loser of the last race wears what it wore.
+    const owners = await q("SELECT user_id FROM chat_decorations WHERE worn = 'phenix'");
+    expect(owners).toHaveLength(1);
+    expect([a.status, b.status].every((s) => s === 200 || s === 409)).toBe(true);
+    expect(await worn(w, before)).toBe(a.status === 200 ? 'phenix' : 'cuivre');
+  });
+
+  it('lists what is taken in the organisation, the wearers an external person does not know of included', async () => {
+    const w = await world();
+    const [a, b] = (await w.org('DecoU7', 2)) as [string, string];
+    await wearing(w, a, 'diamant');
+    await wearing(w, b, 'ocean');
+    const dir = await w.ok(a, 'GET', '/api/chat/decorations/directory');
+    expect([...dir.taken].sort()).toEqual(['diamant', 'ocean']);
+    expect(dir.entries).toHaveLength(2);
+    await wearing(w, b, null);
+    expect((await w.ok(a, 'GET', '/api/chat/decorations/directory')).taken).toEqual(['diamant']);
+  });
+
+  it('is a unique index of the database: a second writer cannot have the same decoration', async () => {
+    const w = await world();
+    const [a, b] = (await w.org('DecoU8', 2)) as [string, string];
+    await q("INSERT INTO chat_decorations (user_id, worn) VALUES ($1, 'or')", [a]);
+    await expect(q("INSERT INTO chat_decorations (user_id, worn) VALUES ($1, 'or')", [b])).rejects.toThrow();
+    await q("INSERT INTO chat_decorations (user_id, worn) VALUES ($1, 'argent')", [b]);
+    await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [b])).rejects.toThrow();
+  });
 });

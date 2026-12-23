@@ -54,6 +54,17 @@ export const ChatDecorationEntry = z.object({
 });
 export type ChatDecorationEntry = z.infer<typeof ChatDecorationEntry>;
 
+/**
+ * 409: the decoration is worn by someone else of the organisation (a decoration is unique in an organisation, the first
+ * to wear it keeps it). `takenBy` is that person when the caller may know of them, else null.
+ */
+export const ChatDecorationTakenBody = z.object({
+  error: z.string(),
+  code: z.literal('decoration_taken'),
+  takenBy: z.object({ userId: z.string() }).nullable(),
+});
+export type ChatDecorationTakenBody = z.infer<typeof ChatDecorationTakenBody>;
+
 export const chatDecorationsRoutes = defineRoutes([
   {
     id: 'chat.decorationImage',
@@ -83,7 +94,14 @@ export const chatDecorationsRoutes = defineRoutes([
       200: z.object({
         /** The version of the images (`ChatDecorationsFeature.version`): the clients build their URLs with it. */
         version: z.string(),
+        /** Who wears what, among the people the caller may know of. */
         entries: z.array(ChatDecorationEntry),
+        /**
+         * Every decoration worn in the organisation, the wearers the caller does not know of included (an external
+         * person sees such a decoration as « already taken », without a name). Absent: an older server, the
+         * entries alone tell.
+         */
+        taken: z.array(ChatDecorationId).optional(),
       }),
       401: ErrorBody,
       404: CodedErrorBody,
@@ -100,6 +118,7 @@ export const chatDecorationsRoutes = defineRoutes([
       200: z.object({ decoration: ChatDecorationId.nullable() }),
       401: ErrorBody,
       404: CodedErrorBody,
+      409: ChatDecorationTakenBody,
     },
     spec: `${SPEC}#chatweardecoration`,
   },

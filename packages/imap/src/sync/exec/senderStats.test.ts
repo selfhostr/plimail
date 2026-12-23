@@ -59,4 +59,21 @@ describe('senderStats', () => {
     expect(c?.authservLower).toEqual({ 'x.test': 1, '(other)': 1 });
     expect(JSON.stringify(c)).not.toContain('secret');
   });
+
+  it('for the mails with no pass counts the method=result pairs and whether the identities were the From address', () => {
+    const base = seen('mx.example.ch', 'mx.example.ch');
+    senderStats.record('a4', false, 'no_pass', {
+      ...base,
+      noPass: { pairs: ['auth=pass', 'spf=pass', 'dkim=none'], auth: 'same', spf: 'other' },
+    });
+    senderStats.record('a4', false, 'no_pass', { ...base, noPass: { pairs: ['spf=pass', 'dkim=none'], auth: null, spf: 'none' } });
+    senderStats.record('a4', true, 'ok', base);
+    const c = senderStats.takeOne('a4');
+    expect(c?.noPass).toEqual({
+      mails: 2,
+      pairs: { 'spf=pass': 2, 'dkim=none': 2, 'auth=pass': 1 },
+      auth: { same: 1, other: 0, none: 0 },
+      spf: { same: 0, other: 1, none: 1 },
+    });
+  });
 });

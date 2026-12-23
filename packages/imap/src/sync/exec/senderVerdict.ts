@@ -24,6 +24,29 @@ const topBelow = (stamp: { entries: { above: unknown[]; belowBy: string | null }
   return first ? (first.belowBy ?? '') : null;
 };
 
+/** What the highest group of headers said, for the log when no pass counted (methods and results, never an identity). */
+function noPassOf(stamp: {
+  fromEmail: string;
+  entries: {
+    above: unknown[];
+    pairs: string[];
+    auth: { result: string; user: string | null }[];
+    spf: string | null;
+    spfMailfrom: string | null;
+  }[];
+}): { pairs: string[]; auth: 'same' | 'other' | 'none' | null; spf: 'same' | 'other' | 'none' | null } {
+  const place = Math.min(...stamp.entries.map((e) => e.above.length));
+  const group = stamp.entries.filter((e) => e.above.length === place);
+  const who = (v: string | null): 'same' | 'other' | 'none' => (v === null ? 'none' : v === stamp.fromEmail ? 'same' : 'other');
+  const auth = group.flatMap((e) => e.auth).find((a) => a.result === 'pass');
+  const spf = group.find((e) => e.spf === 'pass');
+  return {
+    pairs: [...new Set(group.flatMap((e) => e.pairs))],
+    auth: auth ? who(auth.user) : null,
+    spf: spf ? who(spf.spfMailfrom) : null,
+  };
+}
+
 /** One verdict per row, in the order of `rows`: true, false, or null (nothing to say, or already decided). */
 export async function judgeRows(
   tx: Database,
@@ -99,6 +122,7 @@ export async function judgeRows(
             }
           : null,
       belowTop: topBelow(evidence.stamp),
+      noPass: reason === 'no_pass' ? noPassOf(evidence.stamp) : null,
       headers: evidence.stamp.entries.map((e) => ({
         position: e.above.length === 0 ? 'top' : e.above.length === 1 ? 'second' : 'lower',
         id: e.id,

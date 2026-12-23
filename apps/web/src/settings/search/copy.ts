@@ -20,7 +20,8 @@ export const sw = defineStrings('settings.search.copy.sw', {
     undo: 'annuler délai retarder envoyer annulation',
     keys: 'clavier touches raccourci',
     push: 'notification alerte push navigateur bureau ordinateur prévenir',
-    sources: 'notification alerte couper muet silence sourdine compte salon téléphone ordinateur appel discussions messagerie',
+    sources:
+      'notification alerte couper muet silence sourdine compte salon téléphone ordinateur appel discussions messagerie',
     hide: 'confidentialité privé cacher aperçu contenu notification',
     sound: 'son bruit sonnerie audio volume muet alerte',
     badge: 'badge pastille icône compteur non lus barre des tâches dock numéro',

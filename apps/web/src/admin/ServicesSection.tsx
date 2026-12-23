@@ -6,8 +6,8 @@ import type { AiInstanceSettingsData, AiModel, AiTestReason, ChatTranscriptionTe
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAnnounce } from '../a11y/announce.ts';
-import { formatNumber } from '../i18n/core.ts';
 import { api } from '../app/api.ts';
+import { formatNumber } from '../i18n/core.ts';
 import { Select, Toggle } from '../settings/Controls.tsx';
 import { ErrorText, Grid, Group, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';

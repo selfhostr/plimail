@@ -34,12 +34,17 @@ function BrowserPush() {
               : undefined;
   const word = state.kind === 'loading' ? k.loading : n.states[state.kind];
 
+  const status = (
+    <Status tone={tone} text>
+      {word}
+    </Status>
+  );
+
   return (
     <Group title={n.browserTitle}>
-      <Row label={n.pushLabel} info={help}>
-        <Status tone={tone} text>
-          {word}
-        </Status>
+      {/* The state with two buttons beside it goes under the label: a narrow window has no room for the three. */}
+      <Row label={n.pushLabel} info={help} hint={state.kind === 'open' ? status : undefined}>
+        {state.kind !== 'open' && status}
         {(canEnable || state.kind === 'open') && (
           <PrimaryButton onPress={() => enable()} isDisabled={pending}>
             {pending ? k.pending : failure ? pt.retry : n.enable}

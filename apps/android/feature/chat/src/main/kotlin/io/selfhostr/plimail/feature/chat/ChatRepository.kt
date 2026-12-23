@@ -77,8 +77,17 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
         attachmentIds: List<String> = emptyList(),
         title: String? = null,
         parentId: String? = null,
+        replyTo: String? = null,
     ): ChatMessage =
-        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId)).bodyOrThrow().message
+        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId, replyTo)).bodyOrThrow().message
+
+    /** The page centred on [seq] (how a reply opens its original), with whether older and newer messages exist. */
+    suspend fun messagesAround(conversationId: String, seq: String, limit: Int = PAGE): MessagesPage =
+        api.messages(conversationId, limit = limit, around = seq).bodyOrThrow()
+
+    /** The [limit] messages just after [seq], oldest first (scrolling down from a page that is not the newest). */
+    suspend fun messagesAfter(conversationId: String, seq: String, limit: Int = PAGE): MessagesPage =
+        api.messages(conversationId, limit = limit, after = seq).bodyOrThrow()
 
     suspend fun posts(conversationId: String, before: String? = null): PostsPage = api.posts(conversationId, before, POSTS_PAGE).bodyOrThrow()
 

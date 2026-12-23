@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.ui.NoticeKind
 import io.selfhostr.plimail.core.ui.Notices
@@ -79,6 +80,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -151,6 +153,12 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun useNewerPost() {}
     fun overwriteNewerPost() {}
     fun deletePost(postId: String) {}
+    fun startReply(messageId: String) {}
+    fun cancelReply() {}
+    fun openOriginal(seq: String) {}
+    fun focusHandled() {}
+    fun loadNewer() {}
+    fun backToLatest() {}
 }
 
 @Composable
@@ -165,6 +173,12 @@ internal fun ChatThreadRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
+    // The socket (who is typing, messages and edits at once) only while this screen is on the front: the last screen that
+    // leaves it closes the connection, and nothing is sent from the background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { viewModel.follow() }
+    }
     val context = LocalContext.current
     // In front, with the app in front: a push for this conversation is not shown, the thread reads it at once instead.
     LifecycleResumeEffect(viewModel) {
@@ -240,6 +254,12 @@ internal fun ChatThreadRoute(
                 override fun useNewerPost() = viewModel.useNewerPost()
                 override fun overwriteNewerPost() = viewModel.overwriteNewerPost()
                 override fun deletePost(postId: String) = viewModel.deletePost(postId)
+                override fun startReply(messageId: String) = viewModel.startReply(messageId)
+                override fun cancelReply() = viewModel.cancelReply()
+                override fun openOriginal(seq: String) = viewModel.openOriginal(seq)
+                override fun focusHandled() = viewModel.focusHandled()
+                override fun loadNewer() = viewModel.loadNewer()
+                override fun backToLatest() = viewModel.backToLatest()
                 override fun startRecording() = viewModel.startRecording()
                 override fun stopRecording() = viewModel.stopRecording()
                 override fun cancelRecording() = viewModel.cancelRecording()
@@ -305,6 +325,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                     state.postsList -> PostsList(state, actions, onMenu = { rowMenu = it })
                     else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it }, onNames = { naming = it })
                 }
+                if (state.detached) BackToLatest(actions::backToLatest, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp))
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }
             RecorderNotice(state.recorder, actions)
@@ -337,6 +358,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                 message = message,
                 onPick = { emoji -> reacting = null; actions.toggleReaction(id, emoji) },
                 onMore = { reacting = null; picking = id },
+                onReply = if (state.canReply(message)) ({ reacting = null; actions.startReply(id) }) else null,
                 onEdit = if (state.canEditInComposer(message)) ({ reacting = null; actions.startEdit(id) }) else null,
                 onDelete = if (state.deletePrompt(message) != null) ({ reacting = null; deleting = id }) else null,
                 onDismiss = { reacting = null },
@@ -479,7 +501,14 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
 @Composable
 private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
-    val items = remember(state.messages, state.myId, state.direct, state.postId) { buildThread(state.replies, state.myId, zone, showNames = !state.direct) }
+    val legacy = !state.inPostsChannel
+    val items = remember(state.messages, state.myId, state.direct, state.postId, legacy) { buildThread(state.replies, state.myId, zone, showNames = !state.direct, legacyQuotes = legacy) }
+    // What each reply answers (an older quote in the text included, outside a posts channel), by message id.
+    val answers = remember(state.messages, state.people, legacy) {
+        val members = state.people.values
+        state.messages.mapNotNull { m -> ChatReplies.repliedTo(m, state.messages, members, legacy)?.let { m.id to it } }.toMap()
+    }
+    var flash by remember { mutableStateOf<String?>(null) }
     // Newest first, drawn bottom-up: the newest message sits at the bottom edge, and a keyboard or a new message
     // does not move what is being read.
     val reversed = remember(items) { items.asReversed() }
@@ -489,6 +518,27 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
     // A message arrives: follow it when the bottom is in view, or when it is the user's own.
     LaunchedEffect(newest?.id) {
         if (newest != null && (listState.firstVisibleItemIndex <= 1 || newest.authorId == state.myId)) listState.animateScrollToItem(0)
+    }
+    // The original of a reply is brought into view and marked for a moment.
+    val focus = state.focusSeq
+    LaunchedEffect(focus, reversed) {
+        if (focus == null) return@LaunchedEffect
+        val index = reversed.indexOfFirst { it is ThreadItem.Bubble && it.message.seq == focus }
+        if (index < 0) return@LaunchedEffect
+        listState.scrollToItem(index)
+        listState.animateScrollBy(-listState.layoutInfo.viewportSize.height / 3f)
+        flash = (reversed[index] as ThreadItem.Bubble).message.id
+        actions.focusHandled()
+    }
+    LaunchedEffect(flash) {
+        if (flash != null) {
+            kotlinx.coroutines.delay(2_500)
+            flash = null
+        }
+    }
+    // Reading down a page that is not the newest: the messages after it.
+    LaunchedEffect(listState, state.detached) {
+        if (state.detached) snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it <= 1) actions.loadNewer() }
     }
     // The top is in view: older messages.
     LaunchedEffect(listState, reversed.size) {
@@ -506,7 +556,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         items(reversed, key = { it.key }) { item ->
             when (item) {
                 is ThreadItem.Day -> DayHeader(item.date, today)
-                is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView, onNames)
+                is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView, onNames, answers[item.message.id], flashed = flash == item.message.id, legacyQuotes = legacy)
             }
         }
         // An open post sits above its replies, at the top of the thread.
@@ -544,7 +594,17 @@ private val MEDIA_WIDTH = 240.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
+private fun BubbleRow(
+    item: ThreadItem.Bubble,
+    state: ChatThreadUiState,
+    actions: ChatThreadActions,
+    onReact: (String) -> Unit,
+    onView: (String) -> Unit,
+    onNames: (ChatReaction) -> Unit,
+    answer: ChatReplies.Shown? = null,
+    flashed: Boolean = false,
+    legacyQuotes: Boolean = false,
+) {
     val colors = PlimailTheme.colors
     val h24 = uses24Hour()
     val message = item.message
@@ -556,7 +616,8 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
     } else {
         RoundedCornerShape(if (item.joinsPrevious) small else big, big, big, if (item.joinsNext) small else big)
     }
-    val text = message.shownText()
+    // An older quote at the start of the text is shown as the reply it was meant to be, and leaves the text.
+    val text = message.shownText(if (answer != null && message.replyTo == null && legacyQuotes) ChatReplies.legacyQuoteIn(message)?.text ?: message.text else message.text)
     val react = stringResource(R.string.chat_react)
     Row(
         Modifier.fillMaxWidth().padding(top = if (item.joinsPrevious) 2.dp else 10.dp),
@@ -589,6 +650,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
             }
             Column(
                 Modifier.widthIn(max = 300.dp).clip(shape).background(if (item.mine) colors.primary else colors.surface2)
+                    .then(if (flashed) Modifier.border(2.dp, colors.info, shape) else Modifier)
                     .then(
                         // A deleted message takes no reaction and offers nothing.
                         if (message.deleted) Modifier else Modifier.combinedClickable(onClick = {}, onLongClick = { onReact(message.id) })
@@ -596,6 +658,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                     ),
             ) {
                 val ink = if (item.mine) colors.onPrimary else colors.ink
+                if (answer != null && !message.deleted) ReplyQuote(answer, item.mine, actions::openOriginal)
                 if (message.deleted) {
                     Text(
                         stringResource(R.string.chat_message_deleted),
@@ -745,7 +808,7 @@ internal val QUICK_EMOJI = listOf("👍", "❤️", "😂", "😮", "😢", "�
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onReply: (() -> Unit)? = null, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     val colors = PlimailTheme.colors
     val clipboard = LocalClipboardManager.current
     ModalBottomSheet(
@@ -770,6 +833,7 @@ internal fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMor
                     contentAlignment = Alignment.Center,
                 ) { Icon(Symbols.Add, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) }
             }
+            if (onReply != null) SheetAction(Symbols.Reply, stringResource(R.string.chat_reply), "replyMessage", onReply)
             if (message.text.isNotBlank()) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = Size.touch).clickable(role = Role.Button) { clipboard.setText(AnnotatedString(message.text)); onDismiss() }
@@ -999,6 +1063,7 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         RowDivider()
         if (state.editing != null) EditBanner(actions)
+        state.replyBar?.takeIf { state.editing == null && !state.inPosts }?.let { ReplyBar(it, actions::cancelReply) }
         if (state.attachments.isNotEmpty() && state.editing == null) PendingStrip(state.attachments, actions)
         if (state.recorder is RecorderState.Recording || state.recorder is RecorderState.Recorded) {
             RecorderBar(state, actions)

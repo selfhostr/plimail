@@ -51,6 +51,9 @@ internal interface ChatApi {
         @Path("id") id: String,
         @Query("before") before: String? = null,
         @Query("limit") limit: Int? = null,
+        /** v2.1: the page centred on a seq (opens a message in its place) or the one just after it; at most one of the three. */
+        @Query("around") around: String? = null,
+        @Query("after") after: String? = null,
     ): Response<MessagesPage>
 
     @POST("api/chat/conversations/{id}/messages")

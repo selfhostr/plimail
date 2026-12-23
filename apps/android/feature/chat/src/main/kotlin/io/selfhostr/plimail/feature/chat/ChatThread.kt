@@ -50,12 +50,14 @@ private fun ChatMessage.authorKey(): String = when {
  * same day, at most [RUN_GAP] apart, as one run. [showNames] is false in a direct message, where the name above
  * each run would only repeat the title.
  */
-fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNames: Boolean): List<ThreadItem> {
+fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNames: Boolean, legacyQuotes: Boolean = false): List<ThreadItem> {
     val sorted = messages.sortedBy { it.order }
     val moments = sorted.map { parseInstant(it.createdAt) }
     fun joins(a: Int, b: Int): Boolean {
         val x = moments[a] ?: return false
         val y = moments[b] ?: return false
+        // A reply starts its run: what it answers shows above it.
+        if (sorted[b].replyTo != null || (legacyQuotes && ChatReplies.legacyQuoteIn(sorted[b]) != null)) return false
         return sorted[a].authorKey() == sorted[b].authorKey() &&
             x.atZone(zone).toLocalDate() == y.atZone(zone).toLocalDate() &&
             Duration.between(x, y).abs() <= RUN_GAP
@@ -119,10 +121,10 @@ internal fun applyReaction(reactions: List<ChatReaction>, emoji: String, on: Boo
 }
 
 /** The text a bubble shows: nothing for a message that is only the link of a GIF shown under it. */
-internal fun ChatMessage.shownText(): String {
-    if (gifs.isEmpty()) return text
-    val rest = gifs.fold(text) { acc, g -> acc.replace(g.url, "") }
-    return if (rest.isBlank()) "" else text
+internal fun ChatMessage.shownText(base: String = text): String {
+    if (gifs.isEmpty()) return base
+    val rest = gifs.fold(base) { acc, g -> acc.replace(g.url, "") }
+    return if (rest.isBlank()) "" else base
 }
 
 /** When a conversation last spoke, as the list says it (the mail list's wording): the hour, « Hier », a weekday, a date. */

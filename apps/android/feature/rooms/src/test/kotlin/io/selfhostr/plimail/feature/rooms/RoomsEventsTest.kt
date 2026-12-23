@@ -110,4 +110,35 @@ class RoomsEventsTest {
         assertEquals(1, closed)
         scope.cancel()
     }
+
+    @Test
+    fun `an edit or a delete frame with a quote gives it, one without gives nothing`() {
+        val edit = quoteFrame("""{"type":"chat","kind":"edit","conversationId":"c1","message":{"id":"m"},"quote":{"id":"m","seq":"4","excerpt":"Salut","deleted":false}}""")
+        assertEquals("c1", edit?.conversationId)
+        assertTrue(edit!!.quote.contains(""""excerpt":"Salut""""))
+        assertEquals("c1", quoteFrame("""{"type":"chat","kind":"delete","conversationId":"c1","messageId":"m","seq":"4","quote":{"id":"m"}}""")?.conversationId)
+        assertNull(quoteFrame("""{"type":"chat","kind":"edit","conversationId":"c1"}"""))
+        assertNull(quoteFrame("""{"type":"chat","kind":"message","conversationId":"c1","quote":{"id":"m"}}"""))
+    }
+
+    @Test
+    fun `live events are the frames a chat screen follows`() = kotlinx.coroutines.runBlocking {
+        val bus = MutableSharedFlow<ChatFrame>(extraBufferCapacity = 16)
+        val scope = CoroutineScope(Job() + Dispatchers.Default)
+        val events = RoomsEvents(flow { bus.collect { emit(it) } }, scope)
+        val got = mutableListOf<LiveEvent>()
+        val job = scope.launch { events.events().collect { got += it } }
+        delay(200)
+        bus.emit(ChatFrame.Rooms)
+        bus.emit(ChatFrame.Open)
+        bus.emit(ChatFrame.Edit("c1"))
+        bus.emit(ChatFrame.Quote("c1", "{}"))
+        withTimeout(5_000) { while (got.size < 3) delay(10) }
+        assertEquals(
+            listOf(LiveEvent.Reconnected, LiveEvent.Edited("c1"), LiveEvent.Quote("c1", "{}")),
+            got.toList(),
+        )
+        job.cancel()
+        scope.cancel()
+    }
 }

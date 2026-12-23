@@ -65,6 +65,12 @@ enum class ChatError(@StringRes val message: Int) {
     /** `ai_quota`. */
     SummaryQuota(R.string.voice_summary_quota),
     Summary(R.string.voice_summary_failed),
+
+    /** `chat_reply_to_invalid`: the message being answered is gone; the text is kept, the answer is not one any more. */
+    ReplyGone(R.string.chat_reply_gone),
+
+    /** The original of a reply is not in its conversation any more (the page around it does not hold it). */
+    OriginalGone(R.string.chat_reply_original_gone),
 }
 
 internal fun Throwable.toChatError(fallback: ChatError): ChatError {
@@ -81,6 +87,7 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_edit_conflict" -> ChatError.EditConflict
         payload?.code == "chat_message_deleted" -> ChatError.MessageDeleted
         payload?.code == "chat_message_empty" -> ChatError.MessageEmpty
+        payload?.code == "chat_reply_to_invalid" || payload?.code == "chat_reply_in_posts" -> ChatError.ReplyGone
         // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.
         payload?.code == "chat_attachment_storage_full" -> fallback
         payload?.code == "ai_disabled" || payload?.code == "ai_not_configured" -> ChatError.SummaryDisabled

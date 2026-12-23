@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -51,13 +53,22 @@ internal fun editedConversation(text: String): String? {
     return obj.str("conversationId") ?: obj["message"]?.let { (it as? JsonObject)?.str("conversationId") }
 }
 
+/** The `quote` an `edit` or `delete` frame carries (what the replies to that message now show of it), as raw JSON. */
+internal fun quoteFrame(text: String): ChatFrame.Quote? {
+    val obj = frame(text) ?: return null
+    if (obj.str("type") != "chat" || (obj.str("kind") != "edit" && obj.str("kind") != "delete")) return null
+    val quote = obj["quote"] as? JsonObject ?: return null
+    val conversation = obj.str("conversationId") ?: (obj["message"] as? JsonObject)?.str("conversationId") ?: return null
+    return ChatFrame.Quote(conversation, quote.toString())
+}
+
 private fun frame(text: String): JsonObject? = try {
     Json.parseToJsonElement(text) as? JsonObject
 } catch (_: Exception) {
     null
 }
 
-private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.takeIf { p -> p !is JsonNull }?.content }.getOrNull() }
 
 /** What the one socket tells: it (re)opened, the rooms or the bots changed, a message of a conversation was edited. */
 internal sealed interface ChatFrame {
@@ -65,6 +76,26 @@ internal sealed interface ChatFrame {
     data object Rooms : ChatFrame
     data object Bots : ChatFrame
     data class Edit(val conversationId: String) : ChatFrame
+    data class Quote(val conversationId: String, val quote: String) : ChatFrame
+}
+
+/** What a chat screen follows on the socket (see [ChatLive]). */
+sealed interface LiveEvent {
+    /** The socket (re)opened: nothing is replayed, so the screen reads again and forgets who was typing. */
+    data object Reconnected : LiveEvent
+
+    data class Edited(val conversationId: String) : LiveEvent
+
+    /** An edit or a delete of a message: [quote] is the JSON of its `ChatReplyTo` for the replies at hand. */
+    data class Quote(val conversationId: String, val quote: String) : LiveEvent
+}
+
+/**
+ * The chat module's view of the socket for the open conversation. Collecting [events] holds the socket open (it closes
+ * with the last collector), so a screen collects only while it is on the front.
+ */
+interface ChatLive {
+    fun events(): Flow<LiveEvent>
 }
 
 /** A tick each time the rooms changed on the server. */
@@ -90,7 +121,7 @@ interface BotTicks {
  * sent at each (re)connection: the callers read again.
  */
 @Singleton
-internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : RoomTicks, BotTicks {
+internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : RoomTicks, BotTicks, ChatLive {
     @Inject
     constructor(client: OkHttpClient) : this(socket(client), CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
@@ -101,6 +132,15 @@ internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : Roo
     override fun botTicks(): Flow<Unit> = frames.filter { it == ChatFrame.Open || it == ChatFrame.Bots }.map { }
 
     override fun edits(): Flow<String> = frames.filterIsInstance<ChatFrame.Edit>().map { it.conversationId }
+
+    override fun events(): Flow<LiveEvent> = frames.mapNotNull {
+        when (it) {
+            ChatFrame.Open -> LiveEvent.Reconnected
+            is ChatFrame.Edit -> LiveEvent.Edited(it.conversationId)
+            is ChatFrame.Quote -> LiveEvent.Quote(it.conversationId, it.quote)
+            else -> null
+        }
+    }
 
     private companion object {
         const val FIRST_PAUSE_MS = 2_000L
@@ -127,7 +167,10 @@ internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : Roo
                                         isConnectedFrame(text) -> trySend(Raw.Accepted)
                                         isRoomsEvent(text) -> trySend(ChatFrame.Rooms)
                                         isBotsEvent(text) -> trySend(ChatFrame.Bots)
-                                        else -> editedConversation(text)?.let { trySend(ChatFrame.Edit(it)) }
+                                        else -> {
+                                            editedConversation(text)?.let { trySend(ChatFrame.Edit(it)) }
+                                            quoteFrame(text)?.let { trySend(it) }
+                                        }
                                     }
                                 }
 

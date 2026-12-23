@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { noJsonSchema } from './build/noJsonSchema.ts';
+import { webRoutes } from './build/webRoutes.ts';
 import { precompress } from './build/precompress.ts';
 import { renderBodyFont } from './build/renderBodyFont.ts';
 
@@ -63,6 +66,8 @@ export default defineConfig(({ mode }) => ({
     babel({ presets: [reactCompilerPreset()] }),
     themeInit,
     noBotApi,
+    noJsonSchema(),
+    ...(mode === 'mock' ? [] : [webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url)))]),
     renderBodyFont(),
     pwaFiles(),
     precompress(),

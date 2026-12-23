@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { forgetScrollMemory } from './scrollView.ts';
+import { tc } from './strings.ts';
 
 async function makeChannel(name: string, posts: boolean): Promise<string> {
   const res = await fetch('/api/chat/teams', {
@@ -143,7 +144,7 @@ describe('coming back to a list left far from its end', () => {
     posts.scrollTop = 900;
     fireEvent.scroll(posts);
     await screen.findByRole('button', { name: 'Revenir au dernier post' });
-    await user.click(await screen.findByRole('button', { name: /salon/ }));
+    await user.click(within(await screen.findByRole('navigation', { name: tc.nav })).getByText('salon'));
     await screen.findByText('un');
     expect(screen.queryByRole('button', { name: 'Revenir au dernier post' })).toBeNull();
     const msgs = screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement;
@@ -151,8 +152,10 @@ describe('coming back to a list left far from its end', () => {
     fireEvent.scroll(msgs);
     await screen.findByRole('button', { name: 'Revenir au dernier message' });
     // Back to the posts: the arrow is there before anybody touches the wheel.
-    await user.click(await screen.findByRole('button', { name: /wiki/ }));
-    await within(await screen.findByRole('list', { name: 'Posts' })).findByRole('button', { name: /^Premier/ });
+    await user.click(within(screen.getByRole('navigation', { name: tc.nav })).getByText('wiki'));
+    await within(await screen.findByRole('list', { name: 'Posts' })).findByRole('button', {
+      name: /^Premier/,
+    });
     expect(screen.getByRole('button', { name: 'Revenir au dernier post' })).toBeTruthy();
   });
 });

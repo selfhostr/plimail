@@ -158,7 +158,8 @@ export function useScrollView(opts: {
   const watch = useCallback(
     (list: HTMLElement | null) => {
       // A child's ref is set before its parent's: the scroller may not be known yet.
-      const root = scroller.current ?? list?.closest<HTMLElement>('[data-scroll]') ?? list?.parentElement ?? null;
+      const root =
+        scroller.current ?? list?.closest<HTMLElement>('[data-scroll]') ?? list?.parentElement ?? null;
       if (!list || !root || typeof ResizeObserver === 'undefined') return;
       const observer = new ResizeObserver(() => {
         const el = scroller.current ?? root;

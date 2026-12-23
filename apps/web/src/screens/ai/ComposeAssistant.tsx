@@ -43,6 +43,8 @@ export type ComposeText = {
   replace: (text: string) => void;
   /** Puts this text at the caret. */
   insert: (text: string) => void;
+  /** Joins these files to the message. */
+  attach: (files: File[]) => void;
   /** What the Assistant column gives the assistant to read: the draft as it is now and the message being answered. */
   chatContext: () => ChatContext;
 };
@@ -64,6 +66,7 @@ export function useComposeAssistant(
     chatContext: () => latest.current.chatContext(),
     replace: (text) => latest.current.replace(text),
     insert: (text) => latest.current.insert(text),
+    attach: (files) => latest.current.attach(files),
     anchor: () => paneOf(key)?.closest<HTMLElement>('[data-compose-window]') ?? null,
   });
 
@@ -154,6 +157,7 @@ function usePublishDockCompose(compose: DockCompose | null) {
       chatContext: () => read()?.chatContext() ?? { draft: null, replyTo: null },
       replace: (text) => read()?.replace(text),
       insert: (text) => read()?.insert(text),
+      attach: (files) => read()?.attach(files),
       anchor: () => read()?.anchor() ?? null,
     });
     return () => {

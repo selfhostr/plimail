@@ -122,7 +122,7 @@ describe('mail sidebar', () => {
     localStorage.clear();
   });
 
-  it('puts every arrow on the right: the account\'s thicker than a folder\'s, the slot reserved for the rest', async () => {
+  it("puts every arrow on the right: the account's thicker than a folder's, the slot reserved for the rest", async () => {
     const user = userEvent.setup();
     localStorage.clear();
     await renderApp(`/mail/${asso}/INBOX`);
@@ -369,6 +369,8 @@ describe('upcoming', () => {
 });
 
 describe('rail', () => {
+  const mailUnread = fx.unreadCounts.total;
+
   it('shows the round profile avatar and the apps, with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
@@ -388,7 +390,7 @@ describe('rail', () => {
     await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
-      ['Courrier', 'page'],
+      [`Courrier, ${mailUnread} messages non lus`, 'page'],
       ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
     ]);
@@ -413,8 +415,27 @@ describe('rail', () => {
     // The skip link, then the rail comes before the column: its first icon is the next stop.
     await user.tab();
     await user.tab();
-    expect(document.activeElement).toBe(within(nav).getByRole('link', { name: 'Courrier' }));
+    expect(document.activeElement).toBe(within(nav).getByRole('link', { name: /^Courrier, / }));
     expect((await screen.findByRole('tooltip')).textContent).toBe('Courrier');
+  });
+
+  it('puts the unread mail of the inboxes on the mail icon, on every screen', async () => {
+    await renderApp('/chat');
+    const link = await screen.findByRole('link', { name: `Courrier, ${mailUnread} messages non lus` });
+    expect(link.parentElement?.querySelector('[data-mail-badge]')?.textContent).toBe(
+      mailUnread > 99 ? '99+' : String(mailUnread),
+    );
+  });
+
+  it('shows no badge on the mail icon when nothing is unread', async () => {
+    server.use(
+      http.get(`*${route('mail.unreadCounts').path}`, () =>
+        HttpResponse.json({ ...fx.unreadCounts, total: 0 }),
+      ),
+    );
+    await renderApp('/mail');
+    const link = await screen.findByRole('link', { name: 'Courrier' });
+    expect(link.parentElement?.querySelector('[data-mail-badge]')).toBeNull();
   });
 
   it('puts the unread total of the chat on the Discussions icon as a badge', async () => {
@@ -449,7 +470,10 @@ describe('rail', () => {
       // Long enough for `chat.me` to have answered.
       await new Promise((r) => setTimeout(r, 300));
       const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
-      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda']);
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual([
+        `Courrier, ${mailUnread} messages non lus`,
+        'Agenda',
+      ]);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
     }

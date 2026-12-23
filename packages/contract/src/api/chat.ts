@@ -29,6 +29,8 @@ export const CHAT_REACTIONS_PER_USER = 20;
 export const CHAT_REACTIONS_PER_MESSAGE = 50;
 /** GIF links of known hosts shown animated per message. */
 export const CHAT_GIF_LINKS_MAX = 4;
+/** Links of one message shown with a preview. */
+export const CHAT_LINK_PREVIEWS_MAX = 3;
 export const CHAT_SEARCH_MIN = 2;
 export const CHAT_SEARCH_MAX = 200;
 export const CHAT_SEARCH_PAGE_MAX = 50;
@@ -157,6 +159,29 @@ export type ChatReaction = z.infer<typeof ChatReaction>;
 export const ChatGifLink = z.object({ url: z.string(), src: z.string() });
 export type ChatGifLink = z.infer<typeof ChatGifLink>;
 
+/**
+ * What the page of a link in the text says about itself (specs/api/chat.md#link-previews), plain text to show as
+ * such. `url`: the address to open. `image.src`: the picture through the server (never the site itself);
+ * `large`: shown across the card, else as a small thumbnail; a `video`'s picture is meant to be cropped to 16:9.
+ */
+export const ChatLinkPreview = z.object({
+  id: z.string(),
+  url: z.string(),
+  siteName: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  video: z.boolean(),
+  image: z
+    .object({
+      src: z.string(),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      large: z.boolean(),
+    })
+    .nullable(),
+});
+export type ChatLinkPreview = z.infer<typeof ChatLinkPreview>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   seq: z.string(),
@@ -185,6 +210,11 @@ export const ChatMessage = z.object({
   parentId: z.string().nullable().optional(),
   /** The bot that wrote it (specs/api/chat-bots.md); null: not a bot, or a deleted one. Since v2.5. */
   botId: z.string().nullable().optional(),
+  /**
+   * Previews of the links of the text, in their order; they come later than the message, with an `edit` event that
+   * leaves `editedAt` as it was. Since v2.6 (always set; optional for older servers).
+   */
+  previews: z.array(ChatLinkPreview).max(CHAT_LINK_PREVIEWS_MAX).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -379,6 +409,7 @@ const UploadHeaders = z.object({
 const AttachmentParams = z.object({ id: uuid, attachmentId: uuid });
 const ReactionParams = z.object({ id: uuid, messageId: uuid, emoji: ChatEmoji });
 const MessageParams = z.object({ id: uuid, messageId: uuid });
+const PreviewParams = z.object({ id: uuid, messageId: uuid, previewId: uuid });
 const TooLargeBody = CodedErrorBody.extend({ maxBytes: z.number().int() });
 
 const IdParams = z.object({ id: uuid });
@@ -652,6 +683,37 @@ export const chatRoutes = defineRoutes([
     spec: `${SPEC}#chatdeletemessage`,
   },
   {
+    id: 'chat.removePreview',
+    method: 'DELETE',
+    path: '/api/chat/conversations/:id/messages/:messageId/previews/:previewId',
+    auth: 'session',
+    params: PreviewParams,
+    responses: {
+      200: z.object({ message: ChatMessage }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatremovepreview`,
+  },
+  {
+    id: 'chat.previewImage',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/messages/:messageId/previews/:previewId/image',
+    auth: 'session',
+    params: PreviewParams,
+    responses: {
+      200: BinaryBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+      502: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatpreviewimage`,
+  },
+  {
     id: 'chat.markRead',
     method: 'POST',
     path: '/api/chat/conversations/:id/read',
@@ -851,6 +913,10 @@ export const ChatGifSettings = z.object({
 });
 export type ChatGifSettings = z.infer<typeof ChatGifSettings>;
 
+/** Whether the server reads the links of the messages to show a preview (on by default). */
+export const ChatLinkPreviewSettings = z.object({ enabled: z.boolean() });
+export type ChatLinkPreviewSettings = z.infer<typeof ChatLinkPreviewSettings>;
+
 export const chatAdminRoutes = defineRoutes([
   {
     id: 'chatAdmin.listOrgs',
@@ -959,5 +1025,22 @@ export const chatAdminRoutes = defineRoutes([
     auth: 'session',
     responses: { 200: ChatGifSettings, 401: ErrorBody, 403: ErrorBody },
     spec: `${SPEC}#chatadmindeletegifkey`,
+  },
+  {
+    id: 'chatAdmin.getLinkPreviews',
+    method: 'GET',
+    path: '/api/admin/chat/link-previews',
+    auth: 'session',
+    responses: { 200: ChatLinkPreviewSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadmingetlinkpreviews`,
+  },
+  {
+    id: 'chatAdmin.setLinkPreviews',
+    method: 'PUT',
+    path: '/api/admin/chat/link-previews',
+    auth: 'session',
+    body: ChatLinkPreviewSettings,
+    responses: { 200: ChatLinkPreviewSettings, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadminsetlinkpreviews`,
   },
 ]);

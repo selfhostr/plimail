@@ -168,11 +168,11 @@
 .nav {
   /* One start line and one end for every row of the column (NavItem reads these): the icons and the account
      addresses begin 10 px in, the counts end 32 px from the edge so the arrow's 16 px slot is always free. A folder
-     is 2 px lower than the density's nav row, an account row keeps its height. */
+     row is the density's nav row, as in the Messagerie and the Agenda. */
   --nav-pad-l: 10px;
   --nav-pad-r: 32px;
   --nav-gap: 10px;
-  --nav-row: calc(var(--size-nav-item) - 2px);
+  --nav-row: var(--size-nav-item);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

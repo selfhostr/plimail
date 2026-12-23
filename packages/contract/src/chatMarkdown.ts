@@ -58,7 +58,21 @@ function closing(text: string, mark: string, from: number): number {
   return -1;
 }
 
-const trailing = /[.,;:!?'")\]]+$/;
+/** A written address without the punctuation that ends its sentence; a closing bracket it opened itself stays. */
+export function trimUrl(raw: string): string {
+  const count = (ch: string) => raw.split(ch).length - 1;
+  const spare = { ')': count(')') - count('('), ']': count(']') - count('[') };
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1] as string;
+    if (ch === ')' || ch === ']') {
+      if (spare[ch] <= 0) break;
+      spare[ch] -= 1;
+    } else if (!/[.,;:!?'"]/.test(ch)) break;
+    end -= 1;
+  }
+  return raw.slice(0, end);
+}
 
 export function parseInline(text: string, depth = 0): Inline[] {
   const out: Inline[] = [];
@@ -139,7 +153,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
     if ((ch === 'h' || ch === 'H') && !isAlnum(text[i - 1])) {
       const m = /^https?:\/\/[^\s<>]+/i.exec(rest());
       if (m) {
-        const url = m[0].replace(trailing, '');
+        const url = trimUrl(m[0]);
         const href = safeHref(url);
         if (href) {
           flush();
@@ -275,4 +289,53 @@ function blockText(b: Block): string {
 /** The text on one line without its marks: a link is its words, a list its items, a rule nothing. */
 export function plainText(markdown: string): string {
   return parseBlocks(markdown).map(blockText).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** A piece of a plain message: some text, or an address as written with what it links to. */
+export type LinkPart = { text: string; href?: string };
+
+/** Code between backticks (its addresses are not links), or an http(s) address. */
+const CODE_OR_URL = /```[\s\S]*?(?:```|$)|`[^`\n]+`|(?<![\p{L}\p{N}])https?:\/\/[^\s<>]+/giu;
+
+/** A plain message (not a post: no Markdown) cut around its web addresses. */
+export function splitLinks(text: string): LinkPart[] {
+  const parts: LinkPart[] = [];
+  let from = 0;
+  for (const m of text.matchAll(CODE_OR_URL)) {
+    if (m[0].startsWith('`')) continue;
+    const url = trimUrl(m[0]);
+    const href = safeHref(url);
+    if (!href) continue;
+    if (m.index > from) parts.push({ text: text.slice(from, m.index) });
+    parts.push({ text: url, href });
+    from = m.index + url.length;
+  }
+  if (from < text.length) parts.push({ text: text.slice(from) });
+  return parts;
+}
+
+function inlineLinks(nodes: readonly Inline[]): string[] {
+  return nodes.flatMap((n) => (n.t === 'link' ? [n.href] : 'children' in n ? inlineLinks(n.children) : []));
+}
+
+function blockLinks(b: Block): string[] {
+  switch (b.t) {
+    case 'p':
+    case 'h':
+      return inlineLinks(b.children);
+    case 'quote':
+      return b.children.flatMap(blockLinks);
+    case 'list':
+      return b.items.flat().flatMap(blockLinks);
+    default:
+      return [];
+  }
+}
+
+/** The web addresses a text links to, each once, in order, those in code left out. `markdown`: the text of a post. */
+export function linksOf(text: string, markdown = false): string[] {
+  const all = markdown
+    ? parseBlocks(text).flatMap(blockLinks)
+    : splitLinks(text).flatMap((p) => (p.href ? [p.href] : []));
+  return [...new Set(all)].filter((u) => /^https?:/.test(u));
 }

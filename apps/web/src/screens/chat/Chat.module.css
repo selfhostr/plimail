@@ -2842,7 +2842,7 @@
 }
 
 .groupHead {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-message);
 }
 
 .time {
@@ -2854,7 +2854,7 @@
 }
 
 .text {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-message);
 }
 
 /* A follow-up message's time: the avatar's column, 40 px + 16 px gap. */
@@ -2868,13 +2868,13 @@
 
 .composerField {
   min-height: 28px;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-message);
 }
 
 .memberRow {
   gap: var(--space-6);
   min-height: 44px;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-message);
 }
 
 .memberRow .avatar {

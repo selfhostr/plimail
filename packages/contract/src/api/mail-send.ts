@@ -413,7 +413,7 @@ export const SendHeaders = z.object({
 });
 
 /** The upload's file name, which the raw body cannot carry. */
-const UploadHeaders = z.object({
+export const UploadHeaders = z.object({
   'X-Filename': z.string().meta({
     description:
       'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +

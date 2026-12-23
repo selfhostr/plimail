@@ -138,6 +138,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   download: (name: string) => `${name} herunterladen`,
   openImage: (name: string) => `${name} vergrößern`,
   closeImage: 'Bild schließen',
+  removePreview: (title: string) => `Vorschau von ${title} entfernen`,
   attachments: 'Angehängte Dateien',
   voice: {
     record: 'Sprachnachricht aufnehmen',

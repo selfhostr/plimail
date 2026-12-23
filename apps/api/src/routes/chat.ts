@@ -21,6 +21,7 @@ import { rateLimitAddress } from '../auth/limits.ts';
 import { isBotChannel } from '../chat/bots.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
+import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import {
   conversationKindOf,
@@ -53,6 +54,7 @@ import {
   orgMemberIds,
   orgOf,
   postWithReplies,
+  removeOwnPreview,
   revokeWebhook,
   TeamExistsError,
   teamOf,
@@ -152,6 +154,27 @@ export function pushMessage(
       memberIds,
     )
     .catch((err: unknown) => deps.log.warn({ err, conversationId: conversation.id }, 'chat push failed'));
+}
+
+/** Tells every member of the conversation the changed message, each with their own reactions. */
+export async function tellChanged(
+  deps: AppDeps,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  kind: 'edit' | 'delete',
+): Promise<void> {
+  for (const userId of await conversationMemberIds(deps.db, orgId, conversationId)) {
+    const message = await messageOf(deps.db, orgId, conversationId, messageId, userId);
+    if (!message) return;
+    tell(
+      deps,
+      [userId],
+      kind === 'edit'
+        ? { type: 'chat', kind, conversationId, message }
+        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
+    );
+  }
 }
 
 export function registerChatRoutes(api: Api): void {
@@ -359,25 +382,9 @@ export function registerChatRoutes(api: Api): void {
     return c.json({ error, code: err.code }, 403);
   };
 
-  /** Tells every member of the conversation the changed message, each with their own reactions. */
-  async function tellChange(
-    orgId: string,
-    conversationId: string,
-    messageId: string,
-    kind: 'edit' | 'delete',
-  ) {
-    for (const userId of await conversationMemberIds(db, orgId, conversationId)) {
-      const message = await messageOf(db, orgId, conversationId, messageId, userId);
-      if (!message) return;
-      tell(
-        deps,
-        [userId],
-        kind === 'edit'
-          ? { type: 'chat', kind, conversationId, message }
-          : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
-      );
-    }
-  }
+  const tellChange = (orgId: string, conversationId: string, messageId: string, kind: 'edit' | 'delete') =>
+    tellChanged(deps, orgId, conversationId, messageId, kind);
+  const links = linkPreviews(deps);
 
   api.route(byId['chat.editMessage'], async (c, { params, body }) => {
     const found = await inConversation(c, params.id);
@@ -402,7 +409,21 @@ export function registerChatRoutes(api: Api): void {
       throw err;
     }
     if (!result) return notFound(c);
-    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'edit');
+    if (result.changed) {
+      const readNew = await links.edited(
+        {
+          orgId,
+          conversationId: params.id,
+          messageId: params.messageId,
+          text: body.text,
+          markdown: found.conversation.posts,
+          author: `user:${userId}`,
+        },
+        () => tellChange(orgId, params.id, params.messageId, 'edit'),
+      );
+      await tellChange(orgId, params.id, params.messageId, 'edit');
+      readNew();
+    }
     const message = await messageOf(db, orgId, params.id, params.messageId, userId);
     return message ? c.json({ message }, 200) : notFound(c);
   });
@@ -428,6 +449,24 @@ export function registerChatRoutes(api: Api): void {
     }
     if (!result) return notFound(c);
     for (const id of result.deletedIds) await tellChange(orgId, params.id, id, 'delete');
+    const message = await messageOf(db, orgId, params.id, params.messageId, userId);
+    return message ? c.json({ message }, 200) : notFound(c);
+  });
+
+  api.route(byId['chat.removePreview'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const { orgId } = found.seat;
+    const userId = c.get('userId');
+    let result: { changed: boolean } | null;
+    try {
+      result = await removeOwnPreview(db, orgId, params.id, params.messageId, params.previewId, userId);
+    } catch (err) {
+      if (err instanceof MessageChangeError) return changeRefused(c, err);
+      throw err;
+    }
+    if (!result) return notFound(c);
+    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'edit');
     const message = await messageOf(db, orgId, params.id, params.messageId, userId);
     return message ? c.json({ message }, 200) : notFound(c);
   });
@@ -486,6 +525,17 @@ export function registerChatRoutes(api: Api): void {
     pushMessage(deps, found.conversation, message, memberIds);
     // The bots waiting on this channel look again (no polling of the database).
     if (found.conversation.bots) deps.botPolls?.wake(orgId);
+    links.posted(
+      {
+        orgId,
+        conversationId: params.id,
+        messageId: message.id,
+        text: body.text,
+        markdown: found.conversation.posts,
+        author: `user:${userId}`,
+      },
+      () => tellChange(orgId, params.id, message.id, 'edit'),
+    );
     return c.json({ message }, 201);
   });
 
@@ -642,6 +692,17 @@ export function registerChatRoutes(api: Api): void {
         message,
       });
       if (conversation) pushMessage(deps, conversation, message, memberIds);
+      links.posted(
+        {
+          orgId: target.orgId,
+          conversationId: target.conversationId,
+          messageId: message.id,
+          text: body.text,
+          markdown: conversation?.posts ?? false,
+          author: `webhook:${target.id}`,
+        },
+        () => tellChange(target.orgId, target.conversationId, message.id, 'edit'),
+      );
       return c.json({ ok: true as const, id: message.id }, 201);
     },
     {

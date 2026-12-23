@@ -247,8 +247,10 @@
 
 .fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Two dates side by side where they fit, one under the other in the assistant's panel. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: var(--space-4) var(--space-6);
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -258,6 +260,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
 }
@@ -640,6 +643,72 @@
 .chatSend:not([data-disabled]) {
   background: var(--c-primary);
   color: var(--c-on-primary);
+}
+
+.chatAttach {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  color: var(--c-ink-2);
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.files .context {
+  flex-shrink: 0;
+  padding-block: 8px;
+}
+
+.context[data-problem] .contextSub {
+  color: var(--c-warning-ink);
+}
+
+.drop {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--c-ink-3);
+  border-radius: 10px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+/* Which model answered: there when looked for, always there for a screen reader and on a screen without a pointer. */
+.model {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .model {
+    opacity: 0;
+  }
+
+  .answer:hover .model,
+  .answer:focus-within .model {
+    opacity: 1;
+  }
+}
+
+.overlaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: baseline;
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
 }
 
 /* A column at the right of every screen, the height of the window. */

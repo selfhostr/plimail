@@ -1,0 +1,127 @@
+package io.selfhostr.plimail
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.IconCompat
+import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_ID
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_NAME
+import io.selfhostr.plimail.core.push.NotificationPreview
+import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.feature.chat.RecentChat
+import io.selfhostr.plimail.feature.chat.RecentChats
+import io.selfhostr.plimail.feature.chat.shareOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/** What becomes of the conversations in the system's share sheet. */
+internal sealed interface ShortcutPlan {
+    /** Not known yet (the app just started): what is there stays. */
+    data object Keep : ShortcutPlan
+    data object Remove : ShortcutPlan
+    data class Publish(val chats: List<RecentChat>) : ShortcutPlan
+}
+
+/**
+ * The names of the conversations leave the app only for someone signed in, without a code on the app, and who does not
+ * hide the content of the notifications ([preview] null: not read yet).
+ */
+internal fun shortcutPlan(auth: AuthState, hasPin: Boolean, preview: NotificationPreview?, chats: List<RecentChat>?): ShortcutPlan = when {
+    auth is AuthState.Unavailable -> ShortcutPlan.Keep
+    auth is AuthState.SignedOut || hasPin || preview == NotificationPreview.Hidden -> ShortcutPlan.Remove
+    preview == null || chats == null -> ShortcutPlan.Keep
+    else -> ShortcutPlan.Publish(chats)
+}
+
+/** The last conversations as sharing shortcuts, offered by the system above the apps (res/xml/share_targets.xml). */
+internal object ShareShortcuts {
+    /** As in share_targets.xml. */
+    const val CATEGORY = "io.selfhostr.plimail.category.SHARE_TARGET"
+
+    /** Follows the session, the lock, the preview setting and the list of conversations. Called once by the application. */
+    fun follow(context: Context, sessions: SessionRepository, lock: AppLock, push: PushRegistrar, recents: RecentChats, scope: CoroutineScope) {
+        val app = context.applicationContext
+        scope.launch {
+            var owner: String? = null
+            sessions.state.collect { state ->
+                val next = (state as? AuthState.SignedIn)?.session?.shareOwner
+                if (state is AuthState.SignedOut || (owner != null && next != null && next != owner)) {
+                    recents.clear()
+                    apply(app, ShortcutPlan.Remove)
+                }
+                owner = next ?: owner
+            }
+        }
+        scope.launch {
+            combine(sessions.state, lock.settings, push.previewChoice, recents.chats) { auth, settings, preview, chats ->
+                shortcutPlan(auth, settings.hasPin, preview, chats)
+            }.distinctUntilChanged().collect { apply(app, it) }
+        }
+    }
+
+    fun apply(context: Context, plan: ShortcutPlan) {
+        // The launcher can be missing or busy (a locked profile): the share sheet then simply has no conversation.
+        runCatching {
+            when (plan) {
+                ShortcutPlan.Keep -> Unit
+                ShortcutPlan.Remove -> {
+                    // One the user pinned on the home screen cannot be taken away, only made useless.
+                    val pinned = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id }
+                    ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+                    if (pinned.isNotEmpty()) ShortcutManagerCompat.disableShortcuts(context, pinned, context.getString(R.string.share_shortcut_off))
+                }
+                is ShortcutPlan.Publish -> {
+                    val shortcuts = plan.chats.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)).mapIndexed { i, chat -> shortcut(context, chat, i) }
+                    ShortcutManagerCompat.enableShortcuts(context, shortcuts)
+                    ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+                }
+            }
+        }
+    }
+
+    private fun shortcut(context: Context, chat: RecentChat, rank: Int): ShortcutInfoCompat {
+        val name = chat.name.ifBlank { context.getString(R.string.app_name) }
+        // Tapped from the launcher, it opens the conversation as a notification does; from the share sheet, the system
+        // starts ShareEntryActivity with the shortcut's id.
+        val open = Intent(Intent.ACTION_VIEW).setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_CHAT_ID, chat.id)
+            .putExtra(EXTRA_OPEN_CHAT_NAME, chat.name)
+        return ShortcutInfoCompat.Builder(context, chat.id)
+            .setShortLabel(name)
+            .setCategories(setOf(CATEGORY))
+            .setIcon(IconCompat.createWithAdaptiveBitmap(initial(name)))
+            .setIntent(open)
+            .setRank(rank)
+            .build()
+    }
+
+    /** The initial on the chat's blue: no photo of anyone is given to the system. */
+    private fun initial(name: String): Bitmap {
+        val side = 216
+        val bitmap = createBitmap(side, side)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFF2563EB.toInt())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = side * 0.32f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#"
+        canvas.drawText(letter, side / 2f, side / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        return bitmap
+    }
+}

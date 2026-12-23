@@ -2,9 +2,13 @@ package io.selfhostr.plimail.feature.compose
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.ViewModelStore
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.ui.share.ShareStore
+import io.selfhostr.plimail.core.ui.share.SharedFile
+import io.selfhostr.plimail.core.ui.share.SharedItem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -13,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -20,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.nio.file.Files
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -77,15 +83,54 @@ class ComposeViewModelTest {
 
     private val client = PlimailHttp.client(mock.current)
     private val kept = MemoryRecipientCache()
+    private val sharesDir = Files.createTempDirectory("shares").toFile()
+    private val shares = ShareStore(sharesDir)
     private val vm = ComposeViewModel(
         ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
         HttpAttachmentUploader(client),
         ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
         kept,
+        shares,
     )
 
     @AfterEach
-    fun close() = mock.close()
+    fun close() {
+        mock.close()
+        sharesDir.deleteRecursively()
+    }
+
+    @Test
+    fun `a share opens the composer with its files, survives a dropped network, and is deleted with the composer`() {
+        val id = shares.newId()
+        shares.file(id, "f0").writeText("%PDF-")
+        shares.save(SharedItem(id, 1, "https://b.ch", "Titre de la page", listOf(SharedFile("f0", "plan.pdf", "application/pdf", 5))))
+        baseRoutes()
+        routes["POST /api/mail/attachments"] = ConcurrentLinkedQueue(
+            listOf(
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST),
+                MockResponse().setResponseCode(201).setHeader("Content-Type", "application/json").setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333","filename":"plan.pdf","contentType":"application/pdf","size":5,"expiresAt":"2026-12-24T10:00:00Z"}""",
+                ),
+            ),
+        )
+        vm.start(ComposeMode.New, null, sharedId = id)
+        until("accounts") { !it.loading }
+        assertEquals("Titre de la page", vm.state.value.subject)
+        assertEquals("https://b.ch", vm.state.value.body.text)
+        val end = System.currentTimeMillis() + 5_000
+        while (vm.state.value.attachments.none { (it as ComposeAttachment.Upload).serverId != null }) {
+            check(System.currentTimeMillis() < end) { "timed out waiting for the upload: ${vm.state.value}" }
+            advance(5_000)
+            Thread.sleep(10)
+        }
+        assertEquals("%PDF-", sent("POST /api/mail/attachments").last().body.readUtf8())
+        // Nothing is sent by itself.
+        assertTrue(sent("POST /api/mail/send").isEmpty())
+        assertTrue(shares.file(id, "f0").isFile)
+        ViewModelStore().also { it.put("vm", vm) }.clear()
+        assertNull(shares.item(id))
+        assertTrue(sharesDir.list().orEmpty().isEmpty())
+    }
 
     private fun until(what: String = "", condition: (ComposeUiState) -> Boolean) {
         val end = System.currentTimeMillis() + 5_000

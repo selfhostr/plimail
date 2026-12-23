@@ -21,6 +21,8 @@ data class ComposeDestination(
     val cc: String? = null,
     val bcc: String? = null,
     val subject: String? = null,
+    /** What another app shared (an item of the ShareStore): its files, text and subject open the new message. */
+    val sharedId: String? = null,
 )
 
 /** A new message from a `mailto:` link: its addresses and subject fill the fields, its body the text. Nothing is sent. */
@@ -52,6 +54,7 @@ fun NavGraphBuilder.composeGraph(navController: NavController) {
                 bcc = destination.bcc?.lines().orEmpty().filter { it.isNotBlank() },
                 subject = destination.subject.orEmpty(),
             ),
+            sharedId = destination.sharedId,
             onClose = { navController.popBackStack() },
         )
     }

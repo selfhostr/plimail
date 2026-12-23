@@ -12,9 +12,11 @@ import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.ui.TimeFormat
 import io.selfhostr.plimail.core.ui.TimeFormatStore
+import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.EventToOpen
+import io.selfhostr.plimail.feature.chat.shareOwner
 import io.selfhostr.plimail.feature.compose.MailtoLink
 import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -40,6 +43,7 @@ class AppViewModel @Inject constructor(
     network: NetworkMonitor,
     private val clock: TimeFormatStore,
     private val agendaRequests: AgendaOpenRequests,
+    private val shares: ShareStore,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
 
@@ -196,6 +200,30 @@ class AppViewModel @Inject constructor(
     fun mailtoOpened() {
         _pendingMailto.value = null
     }
+
+    private val _pendingShares = MutableStateFlow(shares.items.value.filter { it.toOpen }.map { it.id })
+
+    /**
+     * What other apps shared, by id, waiting for the unlock or the sign-in; kept in the ShareStore, so also when the app
+     * is closed meanwhile (a day at most). The NavHost opens the first one once [takeShare] says it may.
+     */
+    val pendingShares: StateFlow<List<String>> = _pendingShares.asStateFlow()
+
+    fun openShare(id: String) {
+        if (shares.item(id)?.toOpen != true) return
+        // Shared by whoever is signed in now, even if the app is locked.
+        owner()?.let { shares.claim(id, it) }
+        _pendingShares.update { if (id in it) it else it + id }
+    }
+
+    /** The share screen is about to open on [id]: false when it is gone or belongs to someone else. */
+    fun takeShare(id: String): Boolean {
+        _pendingShares.update { it - id }
+        val owner = owner() ?: return false
+        return shares.claim(id, owner) && shares.tryUpdate(id) { it.copy(toOpen = false) } != null
+    }
+
+    private fun owner(): String? = (auth.value as? AuthState.SignedIn)?.session?.shareOwner
 
     private companion object {
         const val PUSH_SIGN_OUT_MS = 5_000L

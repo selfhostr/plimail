@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The conversations of ShareShortcuts take any shared content, through the same entry as the app itself. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="io.selfhostr.plimail.ShareEntryActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="io.selfhostr.plimail.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>

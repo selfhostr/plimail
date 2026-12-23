@@ -5,6 +5,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.models.AttachmentUpload
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.AiAction
 import io.selfhostr.plimail.api.models.AiRunBody
@@ -19,6 +20,7 @@ import io.selfhostr.plimail.api.models.SaveDraftBodyTo
 import io.selfhostr.plimail.api.models.SendBody
 import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.ui.share.ShareStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +59,7 @@ class ComposeViewModel @Inject constructor(
     private val uploader: AttachmentUploader,
     private val timings: ComposeTimings,
     private val recipients: RecipientCache,
+    private val shares: ShareStore? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -69,6 +72,10 @@ class ComposeViewModel @Inject constructor(
 
     /** The addresses and subject of a `mailto:` link the composer opened for (a new message only). */
     private var link: MailtoLink? = null
+
+    /** What another app shared for this message; its copies are deleted when the composer closes. */
+    private var sharedId: String? = null
+    private var sharedFiles: List<PickedFile> = emptyList()
     private var started = false
     private var undoSeconds = ComposeRepository.DEFAULT_UNDO_SECONDS
     private var noSubjectConfirmed = false
@@ -92,17 +99,32 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null, link: MailtoLink? = null, sharedId: String? = null) {
         if (started) return
         started = true
         this.link = link.takeIf { mode == ComposeMode.New }
         this.initialText = initialText?.takeIf { it.isNotBlank() }
         this.mode = mode
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
+        if (mode == ComposeMode.New && sharedId != null) takeShared(sharedId)
         _state.update { it.copy(mode = mode) }
         load()
         checkAi()
         loadTemplates()
+    }
+
+    /** The shared item's subject and text, as a link's; its files are uploaded once the composer is ready. */
+    private fun takeShared(id: String) {
+        val store = shares ?: return
+        val item = store.item(id) ?: return
+        sharedId = id
+        link = MailtoLink(subject = item.subject)
+        initialText = item.text.takeIf { it.isNotBlank() }
+        sharedFiles = item.files.map { f -> PickedFile(f.name, f.type, f.size) { store.file(id, f.key).inputStream() } }
+    }
+
+    override fun onCleared() {
+        sharedId?.let { shares?.delete(it) }
     }
 
     fun retry() = load()
@@ -153,6 +175,10 @@ class ComposeViewModel @Inject constructor(
                         error = if (identities.isEmpty()) ComposeError.NoAccount else null,
                     )
                 }
+                // Only once: a second load never adds them again.
+                val shared = sharedFiles
+                sharedFiles = emptyList()
+                addFiles(shared, tries = SHARED_TRIES)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -368,7 +394,10 @@ class ComposeViewModel @Inject constructor(
 
     // ---- Attachments --------------------------------------------------------------------------------------
 
-    fun addFiles(files: List<PickedFile>) {
+    fun addFiles(files: List<PickedFile>) = addFiles(files, tries = 1)
+
+    /** [tries]: how many times an upload is started when the network drops (a shared file cannot be picked again). */
+    private fun addFiles(files: List<PickedFile>, tries: Int) {
         if (!_state.value.editable) return
         for (file in files) {
             val size = file.size
@@ -379,20 +408,13 @@ class ComposeViewModel @Inject constructor(
             val key = "u${keys.incrementAndGet()}"
             val item = ComposeAttachment.Upload(key, file.name, size, progress = if (size != null && size > 0) 0f else null)
             _state.update { it.copy(attachments = it.attachments + item, edited = true) }
-            uploads[key] = viewModelScope.launch { upload(key, file) }
+            uploads[key] = viewModelScope.launch { upload(key, file, tries) }
         }
     }
 
-    private suspend fun upload(key: String, file: PickedFile) {
+    private suspend fun upload(key: String, file: PickedFile, tries: Int) {
         try {
-            var shown = -1
-            val done = uploader.upload(file) progress@{ sent, total ->
-                if (total == null || total <= 0) return@progress
-                val pct = (sent * 100 / total).toInt()
-                if (pct == shown) return@progress
-                shown = pct
-                updateUpload(key) { it.copy(progress = (sent.toFloat() / total).coerceIn(0f, 1f)) }
-            }
+            val done = uploadTrying(key, file, tries)
             updateUpload(key) { it.copy(serverId = done.id, progress = 1f, size = done.propertySize.toLong()) }
             scheduleAutosave()
         } catch (e: CancellationException) {
@@ -407,6 +429,25 @@ class ComposeViewModel @Inject constructor(
             _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.key == key }, error = error) }
         } finally {
             uploads.remove(key)
+        }
+    }
+
+    private suspend fun uploadTrying(key: String, file: PickedFile, tries: Int): AttachmentUpload {
+        var left = tries
+        while (true) {
+            try {
+                var shown = -1
+                return uploader.upload(file) progress@{ sent, total ->
+                    if (total == null || total <= 0) return@progress
+                    val pct = (sent * 100 / total).toInt()
+                    if (pct == shown) return@progress
+                    shown = pct
+                    updateUpload(key) { it.copy(progress = (sent.toFloat() / total).coerceIn(0f, 1f)) }
+                }
+            } catch (e: IOException) {
+                if (--left <= 0) throw e
+                delay(UPLOAD_RETRY_MS)
+            }
         }
     }
 
@@ -844,6 +885,10 @@ class ComposeViewModel @Inject constructor(
     private companion object {
         /** How long "Envoi programmé …" stays on screen before the composer closes. */
         const val SCHEDULED_SHOWN_MS = 1_500L
+
+        /** A shared file's upload is tried for about a minute without network before the composer says it failed. */
+        const val SHARED_TRIES = 12
+        const val UPLOAD_RETRY_MS = 5_000L
 
         val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

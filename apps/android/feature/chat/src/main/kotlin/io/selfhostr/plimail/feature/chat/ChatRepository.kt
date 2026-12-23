@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,7 +41,7 @@ internal class ChatSeat(
  * network): [toChatError] tells the screens apart.
  */
 @Singleton
-internal class ChatRepository @Inject constructor(private val api: ChatApi) {
+internal class ChatRepository @Inject constructor(private val api: ChatApi, private val recents: RecentChats = RecentChats()) {
     @Volatile
     private var seat: ChatSeat? = null
 
@@ -55,7 +56,8 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     /** What the server offers (GIFs, the largest file), read once. */
     suspend fun features(): ChatFeatures = (seat ?: me()).features
 
-    suspend fun conversations(): List<ChatConversation> = api.conversations().bodyOrThrow().conversations
+    suspend fun conversations(): List<ChatConversation> =
+        api.conversations().bodyOrThrow().conversations.also(recents::read)
 
     /** The bots and the bot channel; null on an older server (no such route) and on any failure. */
     internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
@@ -79,6 +81,16 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
         parentId: String? = null,
     ): ChatMessage =
         api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId)).bodyOrThrow().message
+
+    /** The [limit] messages just after [after], oldest first. */
+    suspend fun messagesAfter(conversationId: String, after: String, limit: Int): List<ChatMessage> =
+        api.messagesAfter(conversationId, after, limit).bodyOrThrow().messages
+
+    /** [send], but written to the network once at most: a lost answer comes back as an error, never as a second message. */
+    suspend fun sendOnce(conversationId: String, text: String, attachmentIds: List<String>): ChatMessage {
+        val json = PlimailHttp.requestJson.encodeToString(SendBody.serializer(), SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }))
+        return api.sendRaw(conversationId, OneShotBody(json.encodeToByteArray())).bodyOrThrow().message
+    }
 
     suspend fun posts(conversationId: String, before: String? = null): PostsPage = api.posts(conversationId, before, POSTS_PAGE).bodyOrThrow()
 

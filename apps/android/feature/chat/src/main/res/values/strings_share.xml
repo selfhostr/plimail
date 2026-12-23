@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sharing to Plimail from another app. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="share_title">Partager</string>
+    <string name="share_mail">Nouveau mail</string>
+    <string name="share_search">Rechercher un salon ou une personne</string>
+    <string name="share_message">Message</string>
+    <string name="share_send_to">Envoyer à %1$s</string>
+    <string name="share_remove">Retirer %1$s</string>
+    <string name="share_too_large">%1$s dépasse la taille maximale de la messagerie (%2$s).</string>
+    <string name="share_skipped_large">%1$s est trop lourd pour être partagé (100 Mo au plus).</string>
+    <string name="share_skipped_many">%1$s n’a pas été repris : 30 fichiers au plus par partage.</string>
+    <string name="share_skipped_unreadable">%1$s n’a pas pu être lu.</string>
+    <string name="share_skipped_empty">%1$s est vide.</string>
+    <string name="share_skipped_refused">%1$s ne peut pas être partagé.</string>
+    <string name="share_skipped_space">%1$s n’a pas été repris : il n’y a plus assez de place sur le téléphone.</string>
+    <string name="share_sign_in">Connectez-vous pour envoyer ce que vous avez partagé. Le téléphone le garde 24 heures.</string>
+    <string name="share_sending">Envoi à %1$s</string>
+    <string name="share_waiting">Pas encore envoyé à %1$s. Nouvel essai dès que possible.</string>
+    <string name="share_delete">Supprimer le partage pour %1$s</string>
+    <plurals name="share_more">
+        <item quantity="one">Et %d autre partage</item>
+        <item quantity="many">Et %d autres partages</item>
+        <item quantity="other">Et %d autres partages</item>
+    </plurals>
+    <string name="share_failed_large">Non envoyé à %1$s : un fichier dépasse la taille maximale.</string>
+    <string name="share_failed_storage">Non envoyé à %1$s : trop de fichiers en attente sur le serveur.</string>
+    <string name="share_failed_closed">Non envoyé à %1$s : cette personne n’est plus dans la conversation.</string>
+    <string name="share_failed_gone">Non envoyé à %1$s : la conversation ou le fichier n’existe plus.</string>
+    <string name="share_failed_refused">Non envoyé à %1$s : le serveur a refusé le message.</string>
+    <string name="share_failed_unknown">Le message à %1$s est peut-être déjà parti : vérifiez la conversation avant de réessayer.</string>
+    <string name="share_channel">Partages en cours</string>
+    <string name="share_notice_sending">Envoi d’un partage</string>
+    <string name="share_notice_waiting">Partage pas encore envoyé, nouvel essai dès que possible</string>
+    <string name="share_notice_failed">Un partage n’a pas été envoyé</string>
+</resources>

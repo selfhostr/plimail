@@ -612,19 +612,22 @@ describe('accounts', () => {
       ['certificate check', { imap_skip_tls_verify: true }],
       ['username', { auth_user: 'someone' }],
       ['SMTP username', { smtp_auth_user: 'someone' }],
-    ])('needs the password again for another %s, and keeps everything as it was without it', async (_n, change) => {
-      const { deps, call, add } = await setup();
-      const store = deps.mailAccounts.store;
-      store.settings = { ...store.settings, allowInsecureTls: true };
-      deps.mailAccounts.policy.invalidate();
-      const a = await add();
-      const before = { ...store.accounts.get(a.id) };
-      const refused = await call('PUT', `/api/accounts/${a.id}`, change);
-      expect([refused.status, refused.json.code]).toEqual([400, 'password_required_for_host']);
-      expect(store.accounts.get(a.id)).toEqual(before);
-      const typed = await call('PUT', `/api/accounts/${a.id}`, { ...change, auth_pass: 'secret' });
-      expect(typed.status).toBe(200);
-    });
+    ])(
+      'needs the password again for another %s, and keeps everything as it was without it',
+      async (_n, change) => {
+        const { deps, call, add } = await setup();
+        const store = deps.mailAccounts.store;
+        store.settings = { ...store.settings, allowInsecureTls: true };
+        deps.mailAccounts.policy.invalidate();
+        const a = await add();
+        const before = { ...store.accounts.get(a.id) };
+        const refused = await call('PUT', `/api/accounts/${a.id}`, change);
+        expect([refused.status, refused.json.code]).toEqual([400, 'password_required_for_host']);
+        expect(store.accounts.get(a.id)).toEqual(before);
+        const typed = await call('PUT', `/api/accounts/${a.id}`, { ...change, auth_pass: 'secret' });
+        expect(typed.status).toBe(200);
+      },
+    );
 
     it('does not let the IMAP password reach an SMTP server set a moment before with a password of its own', async () => {
       const { deps, call, add } = await setup();
@@ -1531,7 +1534,12 @@ describe('accounts.test', () => {
       ['imap', 'imap.example.org', 'secret'],
       ['smtp', 'smtp.example.org', 'smtp-secret'],
     ]);
-    for (const change of [{ smtp_port: 465 }, { imap_port: 143 }, { auth_user: 'x' }, { email_address: 'x@y.co', auth_user: '' }])
+    for (const change of [
+      { smtp_port: 465 },
+      { imap_port: 143 },
+      { auth_user: 'x' },
+      { email_address: 'x@y.co', auth_user: '' },
+    ])
       expect((await call('POST', '/api/accounts/test', { accountId: acct.id, ...change })).json.code).toBe(
         'password_required_for_host',
       );

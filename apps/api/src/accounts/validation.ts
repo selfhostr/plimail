@@ -70,7 +70,7 @@ type StoredConnection = {
   email_address: string;
   imap_host: string | null;
   imap_port: number | null;
-  imap_tls: boolean;
+  imap_tls: boolean | null;
   imap_skip_tls_verify: boolean;
   smtp_host: string | null;
   smtp_port: number | null;
@@ -100,12 +100,14 @@ export function passwordMissingForChange(
   const newUser = text(next('auth_user')) || text(next('email_address'));
   const userChanged = newUser !== oldUser;
   const unchecked = Boolean(next('imap_skip_tls_verify')) && !stored.imap_skip_tls_verify;
+  // The port decides the encryption when it is sent (accounts.update), or when nothing says otherwise.
+  const byPort = (port: unknown) => Number(port ?? 993) % 1000 === 993;
+  const tlsBefore = stored.imap_tls ?? byPort(stored.imap_port);
+  const tlsNow = 'imap_port' in updates ? byPort(updates.imap_port) : (updates.imap_tls ?? tlsBefore);
   const imapChanged =
     !sameHost(next('imap_host'), stored.imap_host) ||
     Number(next('imap_port') ?? 993) !== Number(stored.imap_port ?? 993) ||
-    // The port decides the encryption when it is sent (accounts.update).
-    ('imap_port' in updates ? Number(updates.imap_port) % 1000 === 993 : Boolean(next('imap_tls'))) !==
-      stored.imap_tls ||
+    tlsNow !== tlsBefore ||
     unchecked;
   const smtpHost = next('smtp_host');
   const smtpUsed = text(smtpHost) !== '' || text(stored.smtp_host) !== '';

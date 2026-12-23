@@ -143,8 +143,7 @@ export function useAccountForm(
       const which = (err as ApiError).body as { password?: unknown };
       if (which.password === 'smtp') setSmtpPasswordError(a.form.passwordAgain);
       else setPasswordError(a.form.passwordAgain);
-    }
-    else return false;
+    } else return false;
     return true;
   };
   const current = account;

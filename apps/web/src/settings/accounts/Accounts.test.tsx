@@ -772,7 +772,11 @@ describe('edit an account', () => {
     password = 'smtp';
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() =>
-      expect(within(dialog).getByLabelText(/Mot de passe SMTP/).getAttribute('aria-invalid')).toBe('true'),
+      expect(
+        within(dialog)
+          .getByLabelText(/Mot de passe SMTP/)
+          .getAttribute('aria-invalid'),
+      ).toBe('true'),
     );
   });
 

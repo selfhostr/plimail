@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.ChatNotifications
 import io.selfhostr.plimail.api.models.UpdateAccountBody
+import io.selfhostr.plimail.core.network.NotificationPlaces
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,11 @@ data class MailAccount(
     val color: String,
     val enabled: Boolean = true,
     val notificationsMuted: Boolean = false,
+    /**
+     * Where it notifies (`all`, `computer`, `phone`, `none`), as the server holds it; null on a server that knows the
+     * mute switch only (the screen then keeps its single switch).
+     */
+    val notifications: String? = null,
     /** The sync error of the server, shown in red under the address (point rouge only on error). */
     val syncError: String? = null,
 )
@@ -34,8 +41,29 @@ internal fun AccountWithAliases.toMailAccount() = MailAccount(
     color = color,
     enabled = enabled ?: true,
     notificationsMuted = notificationsMuted,
+    notifications = NotificationPlaces.known(notifications?.value),
     syncError = syncError?.takeIf { it.isNotBlank() },
 )
+
+/** What the account says, with the older switch as the fallback. */
+val MailAccount.choice: String get() = NotificationPlaces.ofAccount(notifications, notificationsMuted)
+
+/** The two halves of a choice, each with its own switch. */
+enum class NotifyPlace {
+    Computer,
+    Phone,
+    ;
+
+    fun apply(choice: String, on: Boolean): String = when (this) {
+        Computer -> NotificationPlaces.withComputer(choice, on)
+        Phone -> NotificationPlaces.withPhone(choice, on)
+    }
+
+    fun of(choice: String): Boolean = when (this) {
+        Computer -> NotificationPlaces.computer(choice)
+        Phone -> NotificationPlaces.phone(choice)
+    }
+}
 
 data class AccountsUiState(
     val accounts: List<MailAccount> = emptyList(),
@@ -43,7 +71,10 @@ data class AccountsUiState(
     val error: SettingsError? = null,
     /** The ids whose switch is being saved. */
     val saving: Set<String> = emptySet(),
-)
+) {
+    /** The server tells the computer from the phone: the screen offers a switch for each. */
+    val byPlace: Boolean get() = accounts.any { it.notifications != null }
+}
 
 /** Notifications: the accounts, each one's notifications on or off. */
 @HiltViewModel
@@ -83,6 +114,42 @@ class AccountsViewModel @Inject constructor(private val api: AccountsApi) : View
         }
     }
 
+    /**
+     * One half of an account's choice. The account is read again first and the other half is taken from what the
+     * server holds now, so that a change made meanwhile on the computer is never written back over. Only
+     * `notifications` is sent (never `notifications_muted`, which an older client's switch would also move).
+     */
+    fun setPlace(id: String, place: NotifyPlace, on: Boolean) {
+        val shown = _state.value.accounts.firstOrNull { it.id == id } ?: return
+        if (shown.notifications == null) return setNotifications(id, on)
+        if (id in _state.value.saving) return
+        _state.update { it.copy(saving = it.saving + id, error = null) }
+        viewModelScope.launch {
+            var held = shown.choice
+            attempt(SettingsError.Save) {
+                held = api.accountsList().bodyOrThrow().firstOrNull { it.id == id }?.toMailAccount()?.choice ?: held
+                val next = place.apply(held, on)
+                setChoice(id, next)
+                val wire = ChatNotifications.entries.first { it.value == next }
+                api.accountsUpdate(id, UpdateAccountBody(notifications = wire)).bodyOrThrow()
+            }
+                .onSuccess { saved -> setSaved(id, saved.notifications?.value, saved.notificationsMuted) }
+                .onFailure { e ->
+                    setChoice(id, held)
+                    _state.update { it.copy(error = e.settingsError) }
+                }
+            _state.update { it.copy(saving = it.saving - id) }
+        }
+    }
+
+    private fun setChoice(id: String, choice: String) = _state.update { s ->
+        s.copy(accounts = s.accounts.map { if (it.id == id) it.copy(notifications = choice, notificationsMuted = choice == NotificationPlaces.NONE) else it })
+    }
+
+    private fun setSaved(id: String, choice: String?, muted: Boolean) = _state.update { s ->
+        s.copy(accounts = s.accounts.map { if (it.id == id) it.copy(notifications = NotificationPlaces.known(choice) ?: it.notifications, notificationsMuted = muted) else it })
+    }
+
     private fun setMuted(id: String, muted: Boolean) = _state.update { s ->
         s.copy(accounts = s.accounts.map { if (it.id == id) it.copy(notificationsMuted = muted) else it })
     }
@@ -92,10 +159,12 @@ interface AccountsActions {
     fun back() {}
     fun retry() {}
     fun setNotifications(id: String, on: Boolean) {}
+    fun setPlace(id: String, place: NotifyPlace, on: Boolean) {}
 }
 
 internal fun AccountsViewModel.actions(onBack: () -> Unit) = object : AccountsActions {
     override fun back() = onBack()
     override fun retry() = load()
     override fun setNotifications(id: String, on: Boolean) = this@actions.setNotifications(id, on)
+    override fun setPlace(id: String, place: NotifyPlace, on: Boolean) = this@actions.setPlace(id, place, on)
 }

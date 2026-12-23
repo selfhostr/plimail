@@ -70,7 +70,11 @@ export async function judgeRows(
       }
     }
     out[i] = verified;
-    senderStats.record(accountId, verified, reason);
+    senderStats.record(accountId, verified, reason, {
+      receivedBy: evidence.stamp.receivedBy,
+      authservId: evidence.stamp.entries[0]?.id ?? null,
+      trusted,
+    });
   }
   return out;
 }

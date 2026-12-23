@@ -7,11 +7,11 @@ import { getActiveCall, joinCall, leaveCall, useActiveCall, useCallLive } from '
 import type { RoomPerson } from '../../rooms/types.ts';
 import { clickOpens, type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import { Avatar } from './Avatar.tsx';
-import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { type ChatMember, type ChatRoom, useRooms } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { IconEdit, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
 import q from './mute.module.css';
 import { MoreButton, useHide } from './mute.tsx';

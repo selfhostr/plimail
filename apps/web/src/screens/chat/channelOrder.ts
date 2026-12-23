@@ -24,7 +24,9 @@ export function chatOrder(value: unknown): ChatOrder {
 export function sortByOrder<T extends { id: string }>(items: readonly T[], order: readonly string[]): T[] {
   if (order.length === 0) return [...items];
   const rank = new Map(order.map((id, i) => [id, i]));
-  const listed = items.filter((x) => rank.has(x.id)).sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  const listed = items
+    .filter((x) => rank.has(x.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
   return [...listed, ...items.filter((x) => !rank.has(x.id))];
 }
 
@@ -33,7 +35,12 @@ export function sortByOrder<T extends { id: string }>(items: readonly T[], order
  * the ids that exist, in the user's order, the ones they hid included: a hidden one keeps its place, and all of them
  * are written, so they keep that order whatever the default becomes. Null when nothing changes.
  */
-export function placeId(all: readonly string[], shown: readonly string[], id: string, to: number): string[] | null {
+export function placeId(
+  all: readonly string[],
+  shown: readonly string[],
+  id: string,
+  to: number,
+): string[] | null {
   const from = shown.indexOf(id);
   const moved = moveId(shown, from, to);
   if (from < 0 || moved.join() === shown.join()) return null;
@@ -77,7 +84,11 @@ export function useSortable(
     if (!order.move(all, shown, id, to)) return;
     // The row moves in the DOM: its link gives the focus back, so the keys can go on.
     requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(`[data-sort="${section}"][data-id="${CSS.escape(id)}"] a, [data-sort="${section}"][data-id="${CSS.escape(id)}"] button`)?.focus(),
+      document
+        .querySelector<HTMLElement>(
+          `[data-sort="${section}"][data-id="${CSS.escape(id)}"] a, [data-sort="${section}"][data-id="${CSS.escape(id)}"] button`,
+        )
+        ?.focus(),
     );
   };
   const end = () => {

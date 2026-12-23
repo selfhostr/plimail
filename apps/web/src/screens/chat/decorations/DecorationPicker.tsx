@@ -8,6 +8,7 @@ import s from '../Chat.module.css';
 import { useDecorationsFeature } from '../me.ts';
 import { initials } from '../model.ts';
 import { useWearDecoration } from './api.ts';
+import { holeStyle } from './Decoration.tsx';
 import d from './Decorations.module.css';
 import { tdc } from './moreStrings.ts';
 import { decorationUrl } from './store.ts';
@@ -57,7 +58,7 @@ export function DecorationPicker({
                 className={d.cell}
                 onClick={() => choose(id)}
               >
-                <span className={d.stage} aria-hidden="true">
+                <span className={d.stage} aria-hidden="true" style={holeStyle(id)}>
                   <span className={d.photo}>
                     {photo ? (
                       <img src={photo} alt="" className={s.avatarImg} draggable={false} />
@@ -89,10 +90,10 @@ export function DecorationPicker({
             </p>
           )}
           <div className={s.actions}>
-            <Button isDisabled={worn === null} onPress={() => choose(null)}>
+            <Button className={d.action} isDisabled={worn === null} onPress={() => choose(null)}>
               {tdc.none}
             </Button>
-            <Button variant="primary" onPress={onClose}>
+            <Button className={d.action} variant="primary" onPress={onClose}>
               {tdc.close}
             </Button>
           </div>

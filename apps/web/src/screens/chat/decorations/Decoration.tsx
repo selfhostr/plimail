@@ -1,4 +1,4 @@
-// The decoration drawn around an avatar: a frame, 2.29 times the avatar, centred on it, taking no room and catching no
+// The decoration drawn around an avatar: a frame about twice the avatar, centred on it, taking no room and catching no
 // click. `Decoration` is the image, to put inside an avatar that is `position: relative`; `Frame` wraps an avatar that
 // is not (the rail, the mail list, the contacts...) and draws the decoration of a member (`userId`) or of the person
 // behind a mail address, with nothing at all around an avatar that has none.
@@ -13,6 +13,26 @@ export const decorationRoot = d.root;
 export const FRAME_MIN_SIZE = 24;
 /** The 480 px image is drawn at more than this size (px): the small one is 128 px. */
 const BIG_FROM = 64;
+
+/**
+ * The hole of each ring as a share of the image's width, measured on the real images (the median, over six
+ * directions, of the distance from the centre to the first opaque pixel). The default is 0.41.
+ */
+export const RING_HOLE: Partial<Record<ChatDecorationId, number>> = {
+  amethyste: 0.35,
+  cuivre: 0.43,
+  cyber: 0.34,
+  emeraude: 0.43,
+  faucheuse: 0.38,
+  inferno: 0.38,
+  ocean: 0.31,
+  phenix: 0.43,
+};
+
+export const holeStyle = (id: ChatDecorationId): CSSProperties | undefined => {
+  const hole = RING_HOLE[id];
+  return hole === undefined ? undefined : ({ '--hole': hole } as CSSProperties);
+};
 
 export function Decoration({
   id,
@@ -33,6 +53,7 @@ export function Decoration({
       decoding="async"
       draggable={false}
       data-decoration={id}
+      style={holeStyle(id)}
     />
   );
 }
@@ -42,22 +63,22 @@ export function Frame({
   userId,
   address,
   size,
-  bleed,
+  photo,
   children,
 }: {
   userId?: string | null | undefined;
   address?: string | null | undefined;
   size: number;
-  /** How far the frame may go beyond the avatar's box, as a share of it (default 0.12): where the room around is empty. */
-  bleed?: number;
+  /** The share of the avatar's box the photo keeps (default 0.8): the frame takes the empty room around it. */
+  photo?: number;
   children: ReactNode;
 }) {
   const id = useDecorationOf({ userId, address });
   if (!id || size < FRAME_MIN_SIZE) return children;
   return (
-    <span className={d.frame} style={bleed === undefined ? undefined : ({ '--r': bleed } as CSSProperties)}>
+    <span className={d.frame} style={photo === undefined ? undefined : ({ '--p': photo } as CSSProperties)}>
       {children}
-      <Decoration id={id} big={size * (1 + 2 * (bleed ?? 0.12)) >= BIG_FROM} />
+      <Decoration id={id} big={(size * (photo ?? 0.8)) / 0.41 >= BIG_FROM} />
     </span>
   );
 }

@@ -1,32 +1,33 @@
-/* A decoration takes room around the photo, and never more than the avatar's box plus a few pixels (`--r`, the share
-   of the box it may overflow on each side, where the room around is empty). The whole image, its spikes included, is
-   drawn inside that: the image is (1 + 2r) times the box, centred, and the photo shrinks to fill its hole (480 / 4.9
-   pixels of radius in a 480 px image, that is 0.408 of the image). Neither takes layout room nor catches a click. */
+/* A decoration takes room around the photo, in the empty space of the avatar's surroundings. The photo keeps `--p` of
+   the avatar's box (75 % at least, of its normal size), the image is drawn centred on it and as big as it must be for
+   the hole of its ring to fit the photo: `--hole` is the share of the image's width that hole takes, measured on each
+   real image below. Neither takes layout room nor catches a click. */
 .decorated,
 .frame {
-  --r: 0.12;
-  --k: calc(0.408 * (1 + 2 * var(--r)));
+  --p: 0.8;
+  --hole: 0.41;
+}
+
+.decoration {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: calc(100% * var(--p) / var(--hole));
+  height: calc(100% * var(--p) / var(--hole));
+  max-width: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
 }
 
 .decorated {
   background: none;
 }
 
-/* The people rows of the left column: the frame may overflow a little less. */
+/* The people rows of the left column, where the room is tighter. */
 .bleed {
-  --r: 0.1;
-}
-
-.decoration {
-  position: absolute;
-  top: calc(var(--r) * -100%);
-  left: calc(var(--r) * -100%);
-  z-index: 1;
-  width: calc(100% * (1 + 2 * var(--r)));
-  height: calc(100% * (1 + 2 * var(--r)));
-  max-width: none;
-  pointer-events: none;
-  user-select: none;
+  --p: 0.75;
 }
 
 .root {
@@ -42,13 +43,13 @@
   justify-content: center;
   overflow: hidden;
   border-radius: var(--radius-round);
-  transform: scale(var(--k));
+  transform: scale(var(--p));
 }
 
 /* The presence dot sits on the corner of the photo, not of the box. */
 .decorated.decorated :global([data-status]) {
-  right: calc(50% * (1 - var(--k)) - 2px);
-  bottom: calc(50% * (1 - var(--k)) - 2px);
+  right: calc(50% * (1 - var(--p)) - 2px);
+  bottom: calc(50% * (1 - var(--p)) - 2px);
 }
 
 /* Around an avatar of the rest of the app (the rail, the mails, the contacts...): same box, the avatar shrunk. */
@@ -60,5 +61,5 @@
 }
 
 .frame > :first-child {
-  transform: scale(var(--k));
+  transform: scale(var(--p));
 }

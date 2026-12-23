@@ -364,7 +364,8 @@ describe('pushed by the socket', () => {
     mock().presence('theo', 'dnd');
     await waitFor(() => expect(within(theo).getByRole('img', { name: 'Ne pas déranger' })).toBeTruthy());
     mock().presence('theo', 'offline');
-    await waitFor(() => expect(within(theo).getByRole('img', { name: 'Hors ligne' })).toBeTruthy());
+    // Offline: no mark at all.
+    await waitFor(() => expect(theo.querySelector('[data-status]')).toBeNull());
   });
 
   it('updates the chips under a message when someone else reacts', async () => {

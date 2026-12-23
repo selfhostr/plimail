@@ -105,6 +105,10 @@ export const fontSize = {
   md: '13px',
   lg: '14px',
   xl: '18px',
+  /** Message names and text in the chat, and the composer: one step above lg, a full-width pane is read at length. */
+  message: '15px',
+  /** The names under « Personnes » in the chat column (Discord-sized rows). The only use of this size. */
+  person: '16px',
 } as const;
 
 export const fontWeight = {

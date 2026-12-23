@@ -22,7 +22,7 @@ import {
   withoutCidMarker,
   withoutInlineMarker,
 } from '@plimail/mime';
-import { guardedFetch, type Outbound, OutboundError } from './outbound.ts';
+import { type GuardedRequest, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 
 export { sniffImageType };
 
@@ -109,8 +109,19 @@ export class ImageFailure extends Error {
 
 export type ProxiedImage = { bytes: Uint8Array; type: string };
 
+/** Stricter terms than the mail's, for the images of the chat's link previews. */
+export type FetchImageOptions = Pick<GuardedRequest, 'allow' | 'maxRedirects'> & {
+  maxBytes?: number;
+  headers?: Record<string, string>;
+};
+
 /** Fetches one remote image under the proxy's rules. Throws ImageFailure. */
-export async function fetchImage(outbound: Outbound, reference: string): Promise<ProxiedImage> {
+export async function fetchImage(
+  outbound: Outbound,
+  reference: string,
+  opts: FetchImageOptions = {},
+): Promise<ProxiedImage> {
+  const maxBytes = opts.maxBytes ?? IMAGE_MAX_BYTES;
   // Plenty of mail still says http://: the guard fetches https only, so those are tried over https
   // (what every image proxy does) instead of never loading.
   const url = reference.replace(/^http:/i, 'https:');
@@ -118,12 +129,14 @@ export async function fetchImage(outbound: Outbound, reference: string): Promise
   try {
     res = await guardedFetch(outbound, url, {
       method: 'GET',
-      headers: {
+      headers: opts.headers ?? {
         Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8',
         'User-Agent': 'Mozilla/5.0 (compatible; Plimail image proxy)',
       },
       headersTimeoutMs: IMAGE_HEADERS_TIMEOUT_MS,
       timeoutMs: IMAGE_TIMEOUT_MS,
+      allow: opts.allow,
+      maxRedirects: opts.maxRedirects,
     });
   } catch {
     throw new ImageFailure(502, 'fetch failed');
@@ -138,13 +151,13 @@ export async function fetchImage(outbound: Outbound, reference: string): Promise
     throw new ImageFailure(415, 'svg');
   }
   const length = Number(res.headers.get('content-length'));
-  if (Number.isFinite(length) && length > IMAGE_MAX_BYTES) {
+  if (Number.isFinite(length) && length > maxBytes) {
     res.cancel();
     throw new ImageFailure(413, 'too large');
   }
   let bytes: Uint8Array;
   try {
-    bytes = await res.read(IMAGE_MAX_BYTES);
+    bytes = await res.read(maxBytes);
   } catch (err) {
     throw new ImageFailure(
       err instanceof OutboundError && err.reason === 'too_large' ? 413 : 502,

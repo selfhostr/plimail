@@ -178,3 +178,58 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(card(page).getByRole('button')).toHaveCount(0);
   });
 }
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`files: what was read of each, and joined to the mail only when asked (${theme})`, async ({
+    page,
+  }) => {
+    await start(page, `/mail?m=${THREAD}`, theme);
+    await dock(page)
+      .locator('input[type=file]')
+      .setInputFiles([
+        {
+          name: 'Offre fenêtres 2027.pdf',
+          mimeType: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4 offre'),
+        },
+        { name: 'scan du contrat.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 scan') },
+      ]);
+    await expect(dock(page).getByText(/Illisible/)).toBeVisible();
+    await shot(page, `files-${theme}`);
+    expect(await axe(page)).toEqual([]);
+    await field(page).fill('Réponds avec cette offre');
+    await field(page).press('Enter');
+    const attach = dock(page).getByRole('checkbox', { name: 'Joindre « Offre fenêtres 2027.pdf » au mail' });
+    await expect(attach).not.toBeChecked();
+    await attach.check();
+    await shot(page, `files-answer-${theme}`);
+    expect(await axe(page)).toEqual([]);
+    await dock(page).getByRole('button', { name: 'Répondre avec ce texte' }).click();
+    await expect(
+      page.getByRole('dialog').getByRole('listitem').getByText('Offre fenêtres 2027.pdf'),
+    ).toBeVisible();
+    await shot(page, `files-joined-${theme}`);
+  });
+
+  test(`an event proposed, with what it overlaps (${theme})`, async ({ page }) => {
+    await start(page, '/mail', theme);
+    await field(page).fill('Mets la visite dans mon agenda');
+    await field(page).press('Enter');
+    await expect(dock(page).getByText('En même temps :')).toBeVisible();
+    await expect(dock(page).getByRole('button', { name: "Ajouter à l'agenda" })).toBeEnabled();
+    // Every field of the form within the panel.
+    const panel = await dock(page).boundingBox();
+    for (const label of ['Titre', 'Début', 'Fin', 'Lieu']) {
+      const b = await dock(page).getByLabel(label, { exact: true }).boundingBox();
+      expect((b?.x ?? 0) + (b?.width ?? 9999)).toBeLessThanOrEqual(
+        (panel?.x ?? 0) + (panel?.width ?? 0) - 12,
+      );
+    }
+    await dock(page)
+      .getByText(/Vérifiez/)
+      .hover();
+    await expect(dock(page).getByText(/^Répondu par/)).toHaveCSS('opacity', '1');
+    await page.screenshot({ path: join(shots, `proposal-${theme}.png`) });
+    expect(await axe(page)).toEqual([]);
+  });
+}

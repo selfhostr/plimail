@@ -21,7 +21,8 @@ const GLYPHS: Record<string, string[]> = {
   'rooms/Rooms.module.css': ['36px', '26px', '15px'],
   // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
   'shell/Rail.module.css': ['10px'],
-  'screens/chat/Chat.module.css': ['10px'],
+  // The heading of an open post, a notch above the largest text size.
+  'screens/chat/Chat.module.css': ['10px', '22px'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],
@@ -122,13 +123,15 @@ function offGrid(css: string): string[] {
 }
 
 describe('the type scale', () => {
-  it('has five sizes, one step apart, and no in-between base', () => {
+  it('has five sizes, one step apart, then two named ones for the chat (messages 15, people 16)', () => {
     expect(Object.entries(fontSize)).toEqual([
       ['xs', '11px'],
       ['sm', '12px'],
       ['md', '13px'],
       ['lg', '14px'],
       ['xl', '18px'],
+      ['message', '15px'],
+      ['person', '16px'],
     ]);
   });
 

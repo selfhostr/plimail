@@ -6,6 +6,7 @@ import { CHAT_DECORATIONS, type ChatDecorationEntry, type ChatDecorationId } fro
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { availableIds } from './decorationFiles.ts';
+import { knownTo, type Viewer } from './people.ts';
 
 /** The `chat_decorations` column a member query selects (`dc` being the table, LEFT JOINed on the user). */
 export type DecorationRow = { deco_worn: string | null };
@@ -25,14 +26,17 @@ export async function wear(db: Database, userId: string, id: ChatDecorationId | 
     ON CONFLICT (user_id) DO UPDATE SET worn = EXCLUDED.worn, updated_at = NOW()`.execute(db);
 }
 
-/** The members of the organisation who wear a decoration the server has, with their address when they have one. */
-export async function directoryOf(db: Database, orgId: string): Promise<ChatDecorationEntry[]> {
+/**
+ * The people of the viewer's organisation who wear a decoration the server has, with the address an admin gave them. An
+ * external person gets only the people they know of (chat/people.ts `knownTo`), like the profiles.
+ */
+export async function directoryOf(db: Database, viewer: Viewer): Promise<ChatDecorationEntry[]> {
   const { rows } = await sql<{ user_id: string; worn: string; address: string | null }>`
-    SELECT m.user_id, dc.worn, a.address
-    FROM chat_org_members m JOIN chat_decorations dc ON dc.user_id = m.user_id AND dc.worn IS NOT NULL
-    LEFT JOIN chat_member_addresses a ON a.org_id = m.org_id AND a.user_id = m.user_id
-    WHERE m.org_id = ${orgId}::uuid
-    ORDER BY m.user_id`.execute(db);
+    SELECT p.user_id, dc.worn, a.address
+    FROM chat_org_people p JOIN chat_decorations dc ON dc.user_id = p.user_id AND dc.worn IS NOT NULL
+    LEFT JOIN chat_member_addresses a ON a.org_id = p.org_id AND a.user_id = p.user_id
+    WHERE p.org_id = ${viewer.orgId}::uuid AND ${knownTo(viewer, 'p.user_id')}
+    ORDER BY p.user_id`.execute(db);
   const out: ChatDecorationEntry[] = [];
   for (const r of rows) {
     const decoration = wornOf({ deco_worn: r.worn });

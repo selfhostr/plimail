@@ -17,13 +17,15 @@ import {
   searchGiphy,
   UserLimiter,
 } from '../chat/gifs.ts';
+import { previewImageUrl } from '../chat/linkPreviewStore.ts';
+import { linkPreviews } from '../chat/linkPreviews.ts';
 import { addReaction, ReactionLimitError, reactionsOf, removeReaction } from '../chat/reactions.ts';
 import {
   conversationMemberIds,
   conversationOf,
   directIsOpen,
   messageOf,
-  orgOf,
+  placeOf,
   SEARCH_DEFAULT,
   searchMessages,
 } from '../chat/store.ts';
@@ -36,6 +38,7 @@ import { uploadName, uploadType } from '../send/uploads.ts';
 import { maxFileBytes, notFound, tell } from './chat.ts';
 
 export const SEARCH_PER_MINUTE = 30;
+export const PREVIEW_IMAGES_PER_MINUTE = 240;
 
 type Ctx = Context<AppEnv>;
 
@@ -62,7 +65,7 @@ export function registerChatV2Routes(api: Api): void {
   const gifFetches = new UserLimiter(GIF_MEDIA_AT_ONCE);
 
   async function inConversation(c: Ctx, id: string) {
-    const seat = await orgOf(db, c.get('userId'));
+    const seat = await placeOf(db, c.get('userId'));
     if (!seat) return null;
     const conversation = await conversationOf(db, seat.orgId, c.get('userId'), id);
     return conversation ? { seat, conversation } : null;
@@ -232,7 +235,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.search'], async (c, { query }) => {
     const userId = c.get('userId');
-    const seat = await orgOf(db, userId);
+    const seat = await placeOf(db, userId);
     if (!seat) return notFound(c);
     if (query.conversationId && !(await conversationOf(db, seat.orgId, userId, query.conversationId))) {
       return notFound(c);
@@ -255,7 +258,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.gifSearch'], async (c, { query }) => {
     const userId = c.get('userId');
-    if (!(await orgOf(db, userId))) return notFound(c);
+    if (!(await placeOf(db, userId))) return notFound(c);
     const { key } = await effectiveGiphyKey(db, deps.config, deps.log);
     if (!key) return c.json({ error: 'GIF search is not set up', code: 'chat_gifs_disabled' }, 404);
     const rate = limiter.consume(`chat-gifs:${userId}`, GIF_SEARCH_PER_MINUTE, 60_000);
@@ -273,7 +276,7 @@ export function registerChatV2Routes(api: Api): void {
 
   api.route(byId['chat.gifMedia'], async (c, { query }) => {
     const userId = c.get('userId');
-    if (!(await orgOf(db, userId))) return notFound(c);
+    if (!(await placeOf(db, userId))) return notFound(c);
     const url = gifMediaUrl(query.u);
     if (!url) return c.json({ error: 'Not a GIF link' }, 400);
     const rate = limiter.consume(`chat-gif-media:${userId}`, GIF_MEDIA_PER_MINUTE, 60_000);
@@ -291,6 +294,28 @@ export function registerChatV2Routes(api: Api): void {
       if (status === 413) return c.json({ error: 'GIF too large' }, 413);
       if (status === 415) return c.json({ error: 'Not a GIF' }, 415);
       return c.json({ error: 'GIF could not be loaded', code: 'chat_gifs_unavailable' }, 502);
+    }
+  });
+
+  // ── Pictures of link previews ──
+
+  api.route(byId['chat.previewImage'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const userId = c.get('userId');
+    const url = await previewImageUrl(db, found.seat.orgId, params.id, params.messageId, params.previewId);
+    if (!url) return notFound(c);
+    const rate = limiter.consume(`chat-preview-image:${userId}`, PREVIEW_IMAGES_PER_MINUTE, 60_000);
+    if (rate.limited) return rateLimited(c, rate.resetMs);
+    try {
+      const image = await linkPreviews(deps).image(url, userId);
+      return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
+        ...SAFE_HEADERS,
+        'Content-Type': image.type,
+        'Content-Length': String(image.bytes.length),
+      });
+    } catch {
+      return c.json({ error: 'Image could not be loaded', code: 'chat_preview_unavailable' }, 502);
     }
   });
 }

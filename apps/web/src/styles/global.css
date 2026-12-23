@@ -235,6 +235,8 @@ html[data-text-size="small"] {
   --fs-md: 12px;
   --fs-lg: 13px;
   --fs-xl: 16px;
+  --fs-message: 14px;
+  --fs-person: 15px;
 }
 
 html[data-text-size="large"] {
@@ -243,6 +245,8 @@ html[data-text-size="large"] {
   --fs-md: 14px;
   --fs-lg: 15px;
   --fs-xl: 20px;
+  --fs-message: 16px;
+  --fs-person: 17px;
 }
 
 /* Réglages > Général > Densité, for the whole app. Controls, navigation rows and chips take their height from

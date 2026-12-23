@@ -115,7 +115,7 @@ export function useReadAssistant(message: Message | undefined, { onReplyDraft }:
             </Suspense>
           ) : done && action === 'event' ? (
             <Suspense fallback={null}>
-              <EventProposal event={done.event ?? null} />
+              <EventProposal event={done.event ?? null} overlaps={done.overlaps ?? []} />
             </Suspense>
           ) : undefined
         }

@@ -10,7 +10,7 @@ import { tc } from './strings.ts';
 
 /**
  * The dot on an avatar. The four statuses differ by shape as well as by colour: a full dot (online), a dot with
- * a notch (away), a dot with a bar (do not disturb), a hollow ring (offline).
+ * a notch (away), a dot with a bar (do not disturb), a hollow ring (offline, only in the list of statuses to pick).
  */
 export function Presence({ status }: { status: Status }) {
   return (
@@ -26,7 +26,7 @@ export function Presence({ status }: { status: Status }) {
 /**
  * A round avatar: the member's chat photo when they have one, else the initials on the colour the server gave them. With `userId` it carries the
  * member's status; photo and status come from the member list (`chat.members`), `online` standing in for a
- * member who is not in it.
+ * member who is not in it. Someone offline has no mark at all.
  */
 export function Avatar({
   name,
@@ -57,7 +57,7 @@ export function Avatar({
   const member = useMember(userId);
   const photo = noPhoto ? null : member?.photoUrl || null;
   const shown = member ? statusOfMember(member) : online === undefined ? null : online ? 'online' : 'offline';
-  const status = plain ? null : shown;
+  const status = plain || shown === 'offline' ? null : shown;
   const [failed, setFailed] = useState<string | null>(null);
   const showPhoto = photo && failed !== photo;
   return (

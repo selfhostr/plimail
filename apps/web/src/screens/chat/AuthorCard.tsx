@@ -7,6 +7,7 @@ import { type ChatMember, statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
 import { tdc } from './decorations/moreStrings.ts';
 import { PhotoLightbox } from './decorations/PhotoLightbox.tsx';
+import { MarkedName } from './ExternalTag.tsx';
 import { tc } from './strings.ts';
 
 function Card({ name, member, onPhoto }: { name: string; member: ChatMember; onPhoto: () => void }) {
@@ -16,7 +17,9 @@ function Card({ name, member, onPhoto }: { name: string; member: ChatMember; onP
         <Avatar name={name} userId={member.id} bigDecoration />
       </Button>
       <span className={s.profileText}>
-        <span className={s.authorCardName}>{name}</span>
+        <span className={s.authorCardName}>
+          <MarkedName name={name} of={member} />
+        </span>
         <span className={s.profileSub}>{tc.statuses[statusOfMember(member)]}</span>
       </span>
     </Dialog>

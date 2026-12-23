@@ -1,5 +1,5 @@
 // The assistant's settings and the state of one run.
-import { NetworkError } from '@plimail/client';
+import { ApiError, NetworkError } from '@plimail/client';
 import {
   type AiResult,
   type AiRunInput,
@@ -72,6 +72,8 @@ export function errorMessage(err: unknown): string {
     return ta.errors.unknown;
   }
   if (err instanceof NetworkError) return ta.errors.network;
+  // A file is kept a day after its last use.
+  if (err instanceof ApiError && err.message.includes('File not found')) return ta.errors.file_gone;
   return ta.errors.unknown;
 }
 

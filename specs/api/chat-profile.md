@@ -114,4 +114,6 @@ A malformed id is `400`.
 job title is changed (`chat.updateProfile`), their decoration is changed (`chat.wearDecoration`), or their display name changes (`auth.updateProfile`). A status
 reaching its `expiresAt` sends nothing. Read `chat.profiles` and `chat.members` again.
 
+An [external person](chat.md#external-people) reads, and is told of, the people they know only: any other photo is `404`.
+
 Source: none in the old backend (new feature, asked by Noé, 2026-12-17).

@@ -8,7 +8,7 @@ import type { Context } from 'hono';
 import { availableIds, decorationsFeature, imageFile } from '../chat/decorationFiles.ts';
 import { directoryOf, wear } from '../chat/decorations.ts';
 import { tellProfile } from '../chat/profile.ts';
-import { orgOf } from '../chat/store.ts';
+import { placeOf } from '../chat/people.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 import { CHAT_NOT_FOUND } from './chat.ts';
@@ -21,7 +21,7 @@ export function registerChatDecorationRoutes(api: Api): void {
   const off = () => ({ error: 'No decoration on this server', code: 'decorations_unavailable' });
   /** The 404 to answer, or null: the user is in an organisation and the server has decorations. */
   const gate = async (c: Ctx) => {
-    if (!(await orgOf(deps.db, c.get('userId'))))
+    if (!(await placeOf(deps.db, c.get('userId'))))
       return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
     if (availableIds().size === 0) return c.json(off(), 404);
     return null;
@@ -54,10 +54,10 @@ export function registerChatDecorationRoutes(api: Api): void {
   api.route(directory, async (c) => {
     const refused = await gate(c);
     if (refused) return refused;
-    const found = await orgOf(deps.db, c.get('userId'));
+    const found = await placeOf(deps.db, c.get('userId'));
     if (!found) return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
     return c.json(
-      { version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, found.orgId) },
+      { version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, found) },
       200,
     );
   });

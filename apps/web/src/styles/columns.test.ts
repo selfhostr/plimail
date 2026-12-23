@@ -43,6 +43,17 @@ describe('the left columns', () => {
     expect(rule(chat, '.field')).toContain('height: var(--size-primary-button)');
   });
 
+  it('give the mail folders the same row as the other two columns', () => {
+    const shell = read('shell/Shell.module.css');
+    expect(rule(shell, '.nav')).toContain('--nav-row: var(--size-nav-item);');
+    expect(shell).not.toMatch(/--nav-row: calc/);
+  });
+
+  it('read the people names off the 16 px token and the messages off the 15 px one', () => {
+    expect(rule(read('screens/chat/ChatNav.module.css'), '.people .row')).toContain('font-size: var(--fs-person)');
+    expect(read('screens/chat/Chat.module.css')).toMatch(/\n\.text \{\s*font-size: var\(--fs-message\)/);
+  });
+
   it('size the people of the chat from the row token, plus the room Discord has', () => {
     const chat = read('screens/chat/ChatNav.module.css');
     expect(rule(chat, '.people .row')).toContain('calc(var(--size-nav-item) + 8px)');

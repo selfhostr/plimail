@@ -8,6 +8,7 @@ import { useId, useState } from 'react';
 import { Avatar } from './Avatar.tsx';
 import type { ChatMember } from './api.ts';
 import s from './Chat.module.css';
+import { ExternalTag } from './ExternalTag.tsx';
 import { tc } from './strings.ts';
 
 export const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
@@ -163,6 +164,7 @@ export function PeoplePicker(
                 </span>
                 <span className={s.suggestUser}>@{m.username}</span>
               </span>
+              <ExternalTag of={m} />
             </div>
           ))}
           {items.length === 0 && <p className={s.navEmpty}>{query.trim() ? tc.noMatch : tc.everyoneAdded}</p>}

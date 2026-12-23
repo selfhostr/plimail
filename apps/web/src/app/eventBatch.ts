@@ -98,6 +98,7 @@ export function createEventBatcher(
     const cache: CacheClient = {
       setQueryData: queryClient.setQueryData.bind(queryClient),
       setQueriesData: queryClient.setQueriesData.bind(queryClient),
+      resetQueries: queryClient.resetQueries.bind(queryClient),
       invalidateQueries: ((filters: InvalidateQueryFilters = {}, options?: InvalidateOptions) => {
         (options?.cancelRefetch === false ? keep : restart).push(filters);
         return Promise.resolve();

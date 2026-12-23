@@ -8,9 +8,9 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
 ## Model
 
 - **Organisation.** Created by hand by an instance admin ([chatAdmin.createOrg](#chatadmincreateorg)), who adds
-  existing Plimail users to it, each as `admin` or `member`. A user belongs to one organisation at most (v1).
-  All members of an organisation see each other. There are no invitations, no links between organisations and
-  nobody from outside.
+  existing Plimail users to it, each as `admin`, `member` or `external`. A user belongs to one organisation at most
+  (v1). All members of an organisation see each other. There are no invitations and no links between
+  organisations; someone from outside is an [external person](#external-people).
 - **Team.** A named group (`support`, `général`, ...) of members of the organisation. Any member may create
   one and pick its members; its creator and the organisation admins may rename it, change its members or delete
   it. One group conversation per team; a team is that conversation.
@@ -30,6 +30,39 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   a member of the conversation stays plain text.
 - **Webhook.** An incoming URL of a team ([Incoming webhooks](#incoming-webhooks)).
 
+## External people
+
+Someone the members may write to who is not of the organisation (`external`, v2.6). Where another section says « a
+member of the organisation », it is not them, except as said here.
+
+- **Storage.** `chat_org_people` (migration `0092_chat_externals`) holds everyone of an organisation;
+  `chat_org_members` its members only. An external person has no row in `chat_org_members`: a query or a route that
+  only knows the members treats them as someone in no organisation. A route is opened to them on purpose
+  (`placeOf` instead of `orgOf`, `apps/api/src/chat/people.ts`).
+- **What they are in.** Nothing by default: no team, voice room or bot channel takes them in by itself. An organisation
+  admin puts them in a team, or in a voice room whose `access` is `members` or `hidden`; there they are like any
+  other member of it, its history included, but for its webhooks: they neither see, make nor revoke any (`404
+  chat_not_found`, as for an unknown team). Anyone else who manages the team or the room may leave them
+  in or take them out, and gets `403 chat_admin_required` for putting one in. They are never in a room of
+  `access: org`.
+- **Whom they know.** Themselves, and the people they share a conversation or a voice room with, now. Anyone else, and
+  every team, room, bot, message, file or photo that is not theirs, answers what an unknown id answers. This holds for
+  `chat.members`, `chat.profiles`, `chat.photo`, `chat.presence`, `chat.openDirect` and the events. `createdBy` of a
+  team or a room, a webhook's `createdBy` and the names of a reaction are left out when they are of someone they do
+  not know (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
+- **What they do not do.** They create no team, room or bot (`404 chat_not_found`; `chat.me` says `features.createChannels:
+  false`) and manage none (`403`, as an ordinary member of it).
+- **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
+  they are in no room, and no answer or event sent to an external person says that someone is external.
+- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they do not
+  know answers, and lists, as an address nobody here has.
+- **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
+- **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
+  ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin
+  may enable one again); their direct messages stay. Their open tabs empty what they keep of the chat (`reset` of the
+  `conversations` event). Becoming a member again is
+  joining: the bot channel, the rooms open to the organisation, and what an admin had put them in.
+
 ## Visibility and security
 
 - Chat exists only for users in an organisation. [chat.me](#chatme) says `org: null` to the others; the web
@@ -37,7 +70,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   `404 { "error": "Not found", "code": "chat_not_found" }`.
 - Every chat table carries `org_id`, and composite foreign keys keep a conversation member, a message and a
   webhook in the organisation of their conversation, and a conversation member a member of that organisation.
-- Every route reads the caller's organisation from `chat_org_members` on each request (never from the session),
+- Every route reads the caller's organisation from `chat_org_people` and `chat_org_members` on each request (never from the session),
   and every query is bounded by it. A conversation the caller is not a member of answers the same `404
   chat_not_found` as one that does not exist, whatever its organisation. A user id of another organisation
   (team members, direct message) is `404 chat_not_found` too.
@@ -65,7 +98,8 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   as [chat.profiles](chat-profile.md#chatprofiles) gives it) and `status: "online" | "away" | "dnd" | "offline"`
   (what they show, as [chat.presence](chat-presence.md#chatpresence) gives it; `online` is `status !==
   "offline"`): the lists and the direct message's `peer` need no other call. Both are optional in the contract
-  for older servers; this server always sets them.
+  for older servers; this server always sets them. Since v2.6 `external: true` for an [external
+  person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null }`. `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
@@ -85,6 +119,15 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   author, `createdAt`, `editedAt`) with an empty `text` and no `attachments`, `reactions`, `mentions`, `gifs` or
   `card`: the apps show it as « Message supprimé ». Both fields are v2.1 (optional in the contract for older
   servers; always set here).
+- `ChatMessage.previews: ChatLinkPreview[]` (v2.6, optional in the contract for older servers; always set here): the
+  previews of its links ([Link previews](#link-previews)), up to 3, in the order of the links; empty on a deleted
+  message.
+- `ChatLinkPreview`: `{ id, url, siteName, title, description: string | null, video: boolean, image: { src, width,
+  height, large } | null }`. Every text is plain text written by a stranger: show it as text, never as HTML or
+  Markdown. `url` is what the card opens. `image.src` is [chat.previewImage](#chatpreviewimage)'s path, `width` and
+  `height` its size in pixels (so its place is known before it loads), `large` whether it is shown across the card
+  (a video, or at least 500 pixels wide and 1.3 times wider than high) or as a small thumbnail. A video's picture is
+  meant to be cropped to 16:9.
 - `ChatAttachment`: `{ id, filename, contentType, size, width: number | null, height: number | null, inline:
   boolean, url }`. `url` is [chat.getAttachment](#chatgetattachment)'s path. `inline` is true for a PNG, JPEG,
   GIF or WebP recognized by its first bytes (then `contentType` is that type, and `width`/`height` its size in
@@ -113,7 +156,8 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
 chat. `features.gifs` is true when GIF search is set up on the server (a Giphy key saved by an admin, else `GIPHY_API_KEY`), and follows a change without a restart;
 `maxAttachmentBytes` is the largest file ([Files](#files)); `voiceTranscription` (v2.2) is true when voice notes
-get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)). `unreadTotal`: the sum of `unread` over the
+get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)); `createChannels` (v2.6) is true when the
+caller may create teams and voice rooms (absent from an older server: they may). `unreadTotal`: the sum of `unread` over the
 conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
 on a `chat` event `message`, `read` or `delete`, the apps read `chat.me` again (or add up the conversations they
@@ -125,6 +169,7 @@ name (true when never set), for the menu without a chat.presenceSettings call.
 `GET /api/chat/members`. 200 `{ "members": ChatMember[] }`: every member of the caller's organisation, the
 caller included, sorted by display name then username. Each `ChatMember` carries `avatarColor` (the user's palette
 index, [auth.md#avatar-colour](auth.md#avatar-colour)); `ChatConversation.peer` and `chatAdmin.listMembers` do too.
+The external people are in it for a member; an external caller gets the people they [know](#external-people).
 
 ## chat.conversations
 
@@ -143,7 +188,8 @@ dropped), "memberIds": uuid[] (0 to 500), "posts"?: boolean }`. `posts: true` ma
 chat_not_found` otherwise). A team with the same name (case-insensitive) answers `409 { "error": "A team with
 this name already exists", "code": "chat_team_exists" }`. A member who is not an organisation admin is always a
 member of the team they create (added when left out); an admin may create a team without being in it. The caller
-is the team's creator (`createdBy`).
+is the team's creator (`createdBy`). An [external person](#external-people) among `memberIds` needs an organisation admin
+(`403 chat_admin_required`), here and in chat.updateTeam unless they are already in the team.
 
 201 `{ "team": ChatTeam }`. Each member is sent a `chat` event `conversations`.
 
@@ -251,8 +297,11 @@ is where `post.text` goes on when the heading is its first line (the client leav
 
 ## chat.editMessage
 
-`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string }` (up to 4000 characters once
-trimmed; surrounding blank lines go). Only the message's author, and only a message they wrote (a webhook's
+`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string, "title"?: string }` (the text up to
+4000 characters once trimmed, surrounding blank lines go; `title`, 1 to 200 characters, renames a post of a posts
+channel and is `400 { "code": "chat_not_posts" }` on any other message, a reply included; left out, the title stays,
+and changing only the title sets `editedAt` too). The rights are the same for a post as for a message: only its
+author. Only the message's author, and only a message they wrote (a webhook's
 message is never editable: `403 { "code": "chat_message_webhook" }`; someone else's: `403 { "code":
 "chat_not_author" }`). A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed only
 when the message carries files, else `400 { "code": "chat_message_empty" }`. Files, reactions, `seq` and
@@ -371,6 +420,79 @@ is `404 chat_not_found`). Newest first; `before` pages to older ones, `limit` 1 
 Since v2.2 a voice note's transcription counts as text of its message ([chat-voice.md](chat-voice.md#search)).
 Postgres full-text search is not used (the mail search does not use it either): an `ILIKE` bounded by the
 caller's conversations.
+
+## Link previews
+
+A web address in a message gets a card with what its page says about itself: site name, title, short description,
+picture. Server: `apps/api/src/chat/linkPreviews.ts` (queue, cache), `linkPages.ts` (reading a page), `linkRules.ts`
+(which addresses). Storage: `chat_link_previews` (migration 0090, a new table), one row per link of a message.
+
+**When.** After a message is answered (a person's, a bot's, a webhook's) or its text edited, the server reads its links
+in the background. If a page gives a card, every member gets the ordinary `chat` event `edit` with the whole message:
+`editedAt` does not change, no push is sent, `unread` and `lastMessage` do not move. A page that fails, is slow, has
+no title or only says its site's name gives nothing: no event, no error, only no card. An edit drops at once the previews of the links that are gone.
+A message edited or deleted while its page was read gets nothing of the old text.
+
+**Which links.** At most 3 per message, the first that may be read, each once. Not one in code (between backticks), not
+a GIF already shown ([GIFs](#gifs)). An address is read only when all of this holds, checked before the first request
+and again before every redirect:
+
+- http or https, port 80 or 443, a host name with a dot (never an IP address), no user or password in it;
+- not this instance (`APP_URL`, `FRONTEND_URL`);
+- **it does not look like a link that acts when it is opened or that carries a secret.** Reading a page is a GET, and a
+  GET can use up a sign-in link, a password reset or an invitation. Skipped: a path segment of at most 4 words with one
+  that starts like token, password, reset, verify, invite, unsubscribe, login, sign-in, sign-up, magic-link, confirm,
+  activate, oauth, credential, secret, recover (and the French, German and Italian words for these), or is auth, sso,
+  saml, otp, jwt, join, accept, approve or callback; the same words, or key, code, sig, signature, hash, session, sid,
+  ticket, pwd, pass, nonce, access, email or mail, as a query parameter's name; a host starting with `login.`,
+  `auth.`, `sso.`, `signin.` or `accounts.`; anywhere in the path or in a query value, a UUID, 32 hexadecimal digits or
+  a run of 16 letters and digits mixed (a revision after `/commit/`, `/blob/`, `/tree/` and the like is fine, and so are
+  `open.spotify.com`'s public ids). The
+  title of an article (more than 4 words) is not concerned. The rule is a guess by the look of the address: it misses a
+  secret that is a short or ordinary word, and refuses some harmless pages (a shared document's address, for one), which
+  then have no card.
+
+The fragment and the parameters that only follow the reader (`utm_*`, `fbclid`, `gclid`, `si`, `igsh`, ...) are not sent.
+
+**How.** Through the outbound guard of the mail's images (`apps/api/src/mail/outbound.ts`): the server resolves the name
+itself, every address must be public (private, loopback, link-local, shared `100.64.0.0/10`, multicast, unique-local and
+reserved ranges are refused, and any IPv4-mapped address), the socket goes to the address that was checked, each redirect
+starts over, at most 3. The certificate is verified. No cookie, no credential, no referrer, a generic `User-Agent`
+(`Mozilla/5.0 (compatible; LinkPreview/1.0)`). 5 s for the answer to start, 8 s in all. Only `text/html` (or
+`application/xhtml+xml`), at most 512 KB once decompressed: the rest of a longer page is not read. Only the page's
+`<title>` and `<meta>` (Open Graph, Twitter, description) are used, as plain text without control or
+direction characters: title 200 characters, description 400, site name 60.
+
+X (`x.com`, `twitter.com`), YouTube and Reddit tell an unknown client nothing: their public oEmbed address is asked
+instead, about the post or video alone (`application/json`, same guard, no key). Of its `html` only the text of a post's
+first paragraph is kept. A post on X gives its author and text, not its pictures.
+
+**Limits.** 20 links read per minute and author (a member, a webhook, a bot), 4 pages at once for the instance, 100
+waiting; past these a link gets no card. What a page said is kept in memory for a day (10 minutes when it gave nothing),
+for the whole instance.
+
+**The picture** never loads from the site in a reader's browser, which would tell the site who reads and when:
+[chat.previewImage](#chatpreviewimage). A PNG, JPEG, GIF or WebP by its first bytes (never SVG), at least 48 and at most
+4096 pixels a side, at most 5 MB, over https; else the card goes without a picture.
+
+An admin turns previews off for the instance with [chatAdmin.setLinkPreviews](#chatadminsetlinkpreviews): nothing is
+read any more and the existing cards are no longer sent (they come back when it is turned on again).
+
+## chat.removePreview
+
+`DELETE /api/chat/conversations/:id/messages/:messageId/previews/:previewId`. The author of a message takes a card off it,
+for everyone and for good (an edit that keeps the link does not bring it back). 200 `{ "message": ChatMessage }`; every
+member gets a `chat` event `edit` (`editedAt` unchanged). A preview that is not there (any more) changes nothing: 200,
+no event. Someone else's or a bot's message is `403 chat_not_author`, a webhook's `403 chat_message_webhook`, a message
+of another conversation `404 chat_not_found`.
+
+## chat.previewImage
+
+`GET /api/chat/conversations/:id/messages/:messageId/previews/:previewId/image`. The picture of a preview, for a member of
+the conversation (`404 chat_not_found` otherwise, and once the preview is removed or previews are off). The server
+fetches it when asked, with every check above again, and keeps recent ones in memory. The address of the picture is not
+a parameter: this is no open proxy. Failing is `502 { "code": "chat_preview_unavailable" }`, not tried again for 10
+minutes. 240 per user per minute (`429 rate_limited`), 6 at once. Same headers as [chat.gifMedia](#chatgifmedia).
 
 ## GIFs
 
@@ -530,23 +652,28 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.listMembers
 
-`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role }[] }`.
+`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role, bots }[] }`; `role` is `admin`,
+`member` or `external`; `bots` counts the enabled bots they made, which removing them or making them external disables.
 
 ## chatAdmin.setMember
 
-`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member", "email"?: string | null }`. Adds
-the user to the organisation, or changes their role. `email` is the member's mail address
+`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external", "email"?: string | null }`.
+Adds the user to the organisation, or changes their role. `email` is the person's mail address
 ([chat-decorations.md](chat-decorations.md#the-address-of-a-member)): left out it stays, null or empty clears it;
-`400 chat_email_invalid` for a text that is not an address, `409 chat_email_taken` when another member of the
-organisation has it (nothing is changed). `chatAdmin.listMembers` returns it as `email` (null: none); the members of
-the organisation get a `profile` event for the user. An unknown user or organisation is 404; a user already in another
+`400 chat_email_invalid` for a text that is not an address, `409 chat_email_taken` when another person of the
+organisation has it (nothing is changed). `chatAdmin.listMembers` returns it as `email` (null: none); the people who
+know them get a `profile` event. An unknown user or organisation is 404; a user already in another
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
-200 `{ "ok": true }`; the user gets a `conversations` event.
+`external` for the last organisation admin is `409 { "error": "This is the last organisation admin", "code":
+"chat_last_admin" }`. What becoming [external](#external-people) removes is gone, and their call cut, before the answer.
+200 `{ "ok": true }`; the user gets a `conversations` event (with `reset` when they became external), and so do those who know them when they joined, became
+external or became a member.
 
 ## chatAdmin.removeMember
 
 `DELETE /api/admin/chat/orgs/:id/members/:userId`. Removes the user from the organisation and its
-conversations. 200 `{ "ok": true }`; the user gets a `conversations` event.
+conversations, deletes their webhooks and disables their bots. 200 `{ "ok": true }`; the user gets a `conversations`
+event with `reset`.
 
 ## chatAdmin.getGifs
 
@@ -565,6 +692,16 @@ same shape as [chatAdmin.getGifs](#chatadmingetgifs); `400` for a bad key.
 `DELETE /api/admin/chat/gifs/key`. Removes the saved key; `GIPHY_API_KEY`, if set, is used again. 200: the same
 shape as [chatAdmin.getGifs](#chatadmingetgifs).
 
+## chatAdmin.getLinkPreviews
+
+`GET /api/admin/chat/link-previews`. 200 `{ "enabled": boolean }`: whether the server makes [link
+previews](#link-previews) (on by default).
+
+## chatAdmin.setLinkPreviews
+
+`PUT /api/admin/chat/link-previews`. Body `{ "enabled": boolean }`. Kept in `system_settings` (`chat_link_previews`), in
+force at once. 200: the same shape.
+
 ## WebSocket
 
 One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the socket stays push-only. Kinds:
@@ -582,7 +719,8 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
   ([chat-presence.md](chat-presence.md#websocket)).
 - `edit` (v2.1): `{ "type": "chat", "kind": "edit", "conversationId", "message": ChatMessage }`, to every member of
   the conversation, `reactions` as each sees them: replace the message in place (and the conversation's
-  `lastMessage` when it is that one).
+  `lastMessage` when it is that one). Also sent when the message's [link previews](#link-previews) change: only
+  `editedAt` says whether the author edited it.
 - `delete` (v2.1): `{ "type": "chat", "kind": "delete", "conversationId", "messageId", "seq", "message":
   ChatMessage }` (the deleted message), to every member of the conversation: show it as deleted, and read
   `chat.conversations` (and `chat.me`) again, as `lastMessage` and `unread` may change.

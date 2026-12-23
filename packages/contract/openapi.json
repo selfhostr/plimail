@@ -6122,6 +6122,9 @@
                   "found": {
                     "$ref": "#/components/schemas/SseFound"
                   },
+                  "proposal": {
+                    "$ref": "#/components/schemas/SseProposal"
+                  },
                   "done": {
                     "$ref": "#/components/schemas/SseDone"
                   },
@@ -6212,6 +6215,225 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiUpstreamError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/files": {
+      "post": {
+        "operationId": "ai_uploadFile",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#files",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Filename",
+            "schema": {
+              "type": "string",
+              "description": "The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or control character): 400 when missing or unsafe."
+            },
+            "required": true,
+            "description": "The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or control character): 400 when missing or unsafe."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiDisabledError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiNotConfiguredError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "maxBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "maxBytes"
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/files/{id}": {
+      "delete": {
+        "operationId": "ai_deleteFile",
+        "tags": [
+          "ai"
+        ],
+        "description": "specs/api/ai.md#files",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -18940,14 +19162,7 @@
                 "type": "object",
                 "properties": {
                   "role": {
-                    "$ref": "#/components/schemas/ChatRole"
-                  },
-                  "email": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 254
+                    "$ref": "#/components/schemas/ChatAdminRole"
                   }
                 },
                 "required": [
@@ -18973,18 +19188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -19267,6 +19471,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatGifSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/chat/link-previews": {
+      "get": {
+        "operationId": "chatAdmin_getLinkPreviews",
+        "tags": [
+          "chatAdmin"
+        ],
+        "description": "specs/api/chat.md#chatadmingetlinkpreviews",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLinkPreviewSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "chatAdmin_setLinkPreviews",
+        "tags": [
+          "chatAdmin"
+        ],
+        "description": "specs/api/chat.md#chatadminsetlinkpreviews",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatLinkPreviewSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLinkPreviewSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -19748,293 +20068,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chat/decorations/images/{file}": {
-      "get": {
-        "operationId": "chat_decorationImage",
-        "tags": [
-          "chat"
-        ],
-        "description": "specs/api/chat-decorations.md#chatdecorationimage",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "file",
-            "schema": {
-              "$ref": "#/components/schemas/ChatDecorationFile"
-            },
-            "required": true
-          },
-          {
-            "in": "query",
-            "name": "v",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-None-Match",
-            "schema": {
-              "description": "An `ETag` received before: 304 when unchanged.",
-              "type": "string"
-            },
-            "description": "An `ETag` received before: 304 when unchanged."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
-                }
-              }
-            },
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not Modified",
-            "headers": {
-              "ETag": {
-                "schema": {
-                  "type": "string",
-                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chat/decorations/directory": {
-      "get": {
-        "operationId": "chat_decorationDirectory",
-        "tags": [
-          "chat"
-        ],
-        "description": "specs/api/chat-decorations.md#chatdecorationdirectory",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "version": {
-                      "type": "string"
-                    },
-                    "entries": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ChatDecorationEntry"
-                      }
-                    }
-                  },
-                  "required": [
-                    "version",
-                    "entries"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/chat/profile/decoration": {
-      "put": {
-        "operationId": "chat_wearDecoration",
-        "tags": [
-          "chat"
-        ],
-        "description": "specs/api/chat-decorations.md#chatweardecoration",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "decoration": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "enum": [
-                      "cuivre",
-                      "argent",
-                      "or",
-                      "emeraude",
-                      "amethyste",
-                      "diamant",
-                      "ocean",
-                      "foudre",
-                      "inferno",
-                      "phenix",
-                      "cyber",
-                      "samourai",
-                      "faucheuse",
-                      "cosmos",
-                      "mythique",
-                      null
-                    ]
-                  }
-                },
-                "required": [
-                  "decoration"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "decoration": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "cuivre",
-                        "argent",
-                        "or",
-                        "emeraude",
-                        "amethyste",
-                        "diamant",
-                        "ocean",
-                        "foudre",
-                        "inferno",
-                        "phenix",
-                        "cyber",
-                        "samourai",
-                        "faucheuse",
-                        "cosmos",
-                        "mythique",
-                        null
-                      ]
-                    }
-                  },
-                  "required": [
-                    "decoration"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -20848,6 +20881,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -21767,6 +21810,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
                 }
               }
             }
@@ -22808,6 +22861,232 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/conversations/{id}/messages/{messageId}/previews/{previewId}": {
+      "delete": {
+        "operationId": "chat_removePreview",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat.md#chatremovepreview",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "previewId",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "$ref": "#/components/schemas/ChatMessage"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/conversations/{id}/messages/{messageId}/previews/{previewId}/image": {
+      "get": {
+        "operationId": "chat_previewImage",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat.md#chatpreviewimage",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "previewId",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
             "content": {
               "application/json": {
                 "schema": {
@@ -41168,6 +41447,14 @@
             "type": "string",
             "maxLength": 64
           },
+          "files": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
           "search": {
             "type": "boolean"
           }
@@ -41355,6 +41642,72 @@
           "allDay"
         ]
       },
+      "AiFile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pdf",
+              "docx",
+              "xlsx",
+              "text",
+              "image",
+              null
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "unsupported",
+              "protected",
+              "no_text",
+              "broken",
+              "too_large",
+              "busy",
+              "no_images",
+              null
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "kind",
+          "problem",
+          "truncated",
+          "pages"
+        ]
+      },
       "AiFoundMessage": {
         "type": "object",
         "properties": {
@@ -41405,6 +41758,27 @@
           },
           "hasAttachments": {
             "type": "boolean"
+          },
+          "files": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "part",
+                "name"
+              ]
+            }
           }
         },
         "required": [
@@ -41560,6 +41934,10 @@
           "transcription"
         ]
       },
+      "AiModelName": {
+        "type": "string",
+        "maxLength": 200
+      },
       "AiNotConfiguredError": {
         "type": "object",
         "properties": {
@@ -41664,6 +42042,39 @@
           },
           "event": {
             "$ref": "#/components/schemas/AiEventItem"
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "part": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "messageId",
+              "part",
+              "name"
+            ]
+          },
+          "inbox": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "waiting"
+            ]
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
           }
         }
       },
@@ -41721,6 +42132,16 @@
               "location",
               "description"
             ]
+          },
+          "overlaps": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposedOverlap"
+            }
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
           }
         },
         "required": [
@@ -41922,11 +42343,41 @@
             }
           },
           "reads": {
-            "maxItems": 9,
+            "maxItems": 12,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AiRead"
             }
+          },
+          "files": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "size"
+              ]
+            }
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
           }
         },
         "required": [
@@ -43769,21 +44220,19 @@
             "$ref": "#/components/schemas/AvatarColor"
           },
           "role": {
-            "$ref": "#/components/schemas/ChatRole"
+            "$ref": "#/components/schemas/ChatAdminRole"
           },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "bots": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "userId",
           "username",
           "displayName",
-          "role",
-          "email"
+          "role"
         ]
       },
       "ChatAdminOrg": {
@@ -43809,6 +44258,14 @@
           "name",
           "createdAt",
           "memberCount"
+        ]
+      },
+      "ChatAdminRole": {
+        "type": "string",
+        "enum": [
+          "admin",
+          "member",
+          "external"
         ]
       },
       "ChatAttachment": {
@@ -44069,29 +44526,8 @@
                   "null"
                 ]
               },
-              "decoration": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "enum": [
-                  "cuivre",
-                  "argent",
-                  "or",
-                  "emeraude",
-                  "amethyste",
-                  "diamant",
-                  "ocean",
-                  "foudre",
-                  "inferno",
-                  "phenix",
-                  "cyber",
-                  "samourai",
-                  "faucheuse",
-                  "cosmos",
-                  "mythique",
-                  null
-                ]
+              "external": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -44177,55 +44613,14 @@
           "lastMessage"
         ]
       },
-      "ChatDecorationEntry": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "address": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "decoration": {
-            "$ref": "#/components/schemas/ChatDecorationId"
-          }
-        },
-        "required": [
-          "userId",
-          "address",
-          "decoration"
-        ]
-      },
-      "ChatDecorationFile": {
-        "type": "string",
-        "pattern": "^(?:cuivre|argent|or|emeraude|amethyste|diamant|ocean|foudre|inferno|phenix|cyber|samourai|faucheuse|cosmos|mythique)(?:-small)?\\.webp$"
-      },
-      "ChatDecorationId": {
-        "type": "string",
-        "enum": [
-          "cuivre",
-          "argent",
-          "or",
-          "emeraude",
-          "amethyste",
-          "diamant",
-          "ocean",
-          "foudre",
-          "inferno",
-          "phenix",
-          "cyber",
-          "samourai",
-          "faucheuse",
-          "cosmos",
-          "mythique"
-        ]
-      },
       "ChatEditBody": {
         "type": "object",
         "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
           "text": {
             "type": "string"
           }
@@ -44256,26 +44651,8 @@
           "rooms": {
             "type": "boolean"
           },
-          "decorations": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "version": {
-                "type": "string"
-              },
-              "available": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ChatDecorationId"
-                }
-              }
-            },
-            "required": [
-              "version",
-              "available"
-            ]
+          "createChannels": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -44360,6 +44737,82 @@
           "source"
         ]
       },
+      "ChatLinkPreview": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "video": {
+            "type": "boolean"
+          },
+          "image": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "src": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "large": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "src",
+              "width",
+              "height",
+              "large"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "siteName",
+          "title",
+          "description",
+          "video",
+          "image"
+        ]
+      },
+      "ChatLinkPreviewSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
       "ChatMember": {
         "type": "object",
         "properties": {
@@ -44427,29 +44880,8 @@
               "null"
             ]
           },
-          "decoration": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "cuivre",
-              "argent",
-              "or",
-              "emeraude",
-              "amethyste",
-              "diamant",
-              "ocean",
-              "foudre",
-              "inferno",
-              "phenix",
-              "cyber",
-              "samourai",
-              "faucheuse",
-              "cosmos",
-              "mythique",
-              null
-            ]
+          "external": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -44586,6 +45018,13 @@
               "string",
               "null"
             ]
+          },
+          "previews": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatLinkPreview"
+            }
           }
         },
         "required": [
@@ -44807,30 +45246,6 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "decoration": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "cuivre",
-              "argent",
-              "or",
-              "emeraude",
-              "amethyste",
-              "diamant",
-              "ocean",
-              "foudre",
-              "inferno",
-              "phenix",
-              "cyber",
-              "samourai",
-              "faucheuse",
-              "cosmos",
-              "mythique",
-              null
             ]
           }
         },
@@ -51444,6 +51859,77 @@
         },
         "additionalProperties": {}
       },
+      "ProposedEvent": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "allDay": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "start",
+          "end",
+          "allDay",
+          "location",
+          "description"
+        ]
+      },
+      "ProposedOverlap": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "recurrenceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "allDay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eventId",
+          "recurrenceId",
+          "summary",
+          "start",
+          "end",
+          "allDay"
+        ]
+      },
       "ProposedTask": {
         "type": "object",
         "properties": {
@@ -55863,7 +56349,11 @@
       },
       "SseDone": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
+          }
+        }
       },
       "SseError": {
         "type": "object",
@@ -55900,6 +56390,24 @@
         },
         "required": [
           "messages"
+        ]
+      },
+      "SseProposal": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/ProposedEvent"
+          },
+          "overlaps": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposedOverlap"
+            }
+          }
+        },
+        "required": [
+          "event"
         ]
       },
       "SseSearch": {

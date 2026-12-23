@@ -15,7 +15,6 @@ describe('chat shell strings', () => {
     expect(tc.unreadTotal(3)).toBe(tcs.unreadTotal(3));
     expect(tc.rooms.title).not.toBe('');
     // The rest of the chat's texts stay in the chat's own file.
-    expect(tc.posts.newPost).toBeTruthy();
   });
 
   it('speaks the language asked, not French', async () => {

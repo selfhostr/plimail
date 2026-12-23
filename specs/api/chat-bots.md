@@ -73,7 +73,8 @@ most 200 characters and 20 fields, as an incoming webhook's. A request of a bot 
 
 ## chat.bots
 
-`GET /api/chat/bots`. 200 `{ "bots", "channelId" }`, by name.
+`GET /api/chat/bots`. 200 `{ "bots", "channelId" }`, by name. An [external person](chat.md#external-people) who is not in
+the bot channel gets `{ "bots": [], "channelId": null }`.
 
 ## chat.createBot
 

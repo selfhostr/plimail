@@ -514,14 +514,14 @@ internal class LiveKitRoomEngine(
 
     /**
      * Lets go of renderers nobody holds any more (a view whose screen was destroyed without its release, as a recreated
-     * activity may leave) and keeps the live ones under [MAX_RENDERERS]: each one owns an EGL context and a render thread,
-     * and a process that runs out of them shows black pictures until it restarts.
+     * activity may leave): each one owns an EGL context and a render thread, and a process that runs out of them shows
+     * black pictures until it restarts. A picture on screen is never taken, however many there are.
      */
     private fun reclaimRenderers() {
         val now = SystemClock.elapsedRealtime()
         val all = bindings.toList()
-        val infos = all.mapIndexed { i, b -> RendererInfo(i, now - b.createdAt, b.attached()) }
-        renderersToDrop(infos, MAX_RENDERERS).forEach {
+        val infos = all.mapIndexed { i, b -> RendererInfo(i, now - b.looseSince, b.attached()) }
+        renderersToDrop(infos).forEach {
             val b = all[it]
             android.util.Log.w("RoomEngine", "renderer reclaimed (live ${all.size})")
             bindings -= b
@@ -536,7 +536,19 @@ internal class LiveKitRoomEngine(
         private val source: Track.Source = Track.Source.SCREEN_SHARE,
     ) {
         private var track: VideoTrack? = null
-        val createdAt = SystemClock.elapsedRealtime()
+
+        /** When the view was made, or last left its window: how long it has been out of one, when it is not attached. */
+        var looseSince = SystemClock.elapsedRealtime()
+            private set
+
+        init {
+            renderer.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) = Unit
+                override fun onViewDetachedFromWindow(v: android.view.View) {
+                    looseSince = SystemClock.elapsedRealtime()
+                }
+            })
+        }
 
         fun attached() = renderer.isAttachedToWindow
 
@@ -568,9 +580,6 @@ internal class LiveKitRoomEngine(
 
         /** How long a switch of camera may take before it counts as failed (the old camera goes on filming). */
         const val FLIP_WAIT_MS = 3_000L
-
-        /** The most video renderers alive at once (tiles on screen and the viewer): a tenth of what a phone's GL allows. */
-        const val MAX_RENDERERS = 12
     }
 }
 
@@ -596,18 +605,14 @@ internal fun closeAll(vararg steps: () -> Unit) {
 internal fun cameraStillPublished(published: Any?, mine: Any?): Boolean = mine != null && published === mine
 
 /** One live video renderer, as [renderersToDrop] sees it. */
-internal data class RendererInfo(val id: Int, val ageMs: Long, val attached: Boolean)
+internal data class RendererInfo(val id: Int, val looseMs: Long, val attached: Boolean)
 
-/** A view is given this long between its creation and its attachment to the window before it counts as abandoned. */
+/** A view is given this long out of a window (since it was made, or left one) before it counts as abandoned. */
 internal const val RENDERER_ATTACH_GRACE_MS = 5_000L
 
 /**
- * Which renderers to let go of before one more is made: the abandoned ones (never or no longer attached, past the grace),
- * then, if the room is still full, the oldest ones, so that after the new one at most [max] live.
+ * Which renderers to let go of before one more is made: only the abandoned ones, out of any window past the grace. One on
+ * screen would turn black, and one just made is about to be on screen (a grid makes all its tiles before attaching any).
  */
-internal fun renderersToDrop(live: List<RendererInfo>, max: Int): List<Int> {
-    val abandoned = live.filter { !it.attached && it.ageMs > RENDERER_ATTACH_GRACE_MS }
-    val kept = live - abandoned.toSet()
-    val over = (kept.size + 1 - max).coerceAtLeast(0)
-    return (abandoned + kept.sortedByDescending { it.ageMs }.take(over)).map { it.id }
-}
+internal fun renderersToDrop(live: List<RendererInfo>): List<Int> =
+    live.filter { !it.attached && it.looseMs > RENDERER_ATTACH_GRACE_MS }.map { it.id }

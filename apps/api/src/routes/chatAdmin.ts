@@ -136,7 +136,7 @@ export function registerChatAdminRoutes(api: Api): void {
       const told = moved ? [...before, ...(await aware())] : [];
       if (moved && body.role === 'admin') deps.rooms?.changed(params.id);
       // A new address changes who a mail's frame belongs to: the members read the directory again.
-      await tellProfile(deps, userId);
+      if (body.email !== undefined) await tellProfile(deps, userId);
       tellConversations(deps, [...(external && was && !was.external ? [] : [userId]), ...told]);
       return c.json({ ok: true as const }, 200);
     },

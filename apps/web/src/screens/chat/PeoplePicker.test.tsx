@@ -80,6 +80,30 @@ describe('PeoplePicker, several people', () => {
     expect(seen).toHaveBeenLastCalledWith(['1']);
   });
 
+  it('keeps the locked ones: no ×, and Backspace passes over them', async () => {
+    const user = userEvent.setup();
+    const seen = vi.fn();
+    render(
+      <PeoplePicker
+        mode="multi"
+        members={members}
+        selfId="2"
+        label="Membres"
+        value={['2', '1']}
+        locked={['1']}
+        onChange={seen}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Retirer Noé Lauper' })).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'Administrateur, toujours membre' })).toHaveLength(1);
+    await user.click(screen.getByRole('combobox', { name: 'Membres' }));
+    await user.keyboard('{Backspace}');
+    expect(seen).toHaveBeenLastCalledWith(['1']);
+    seen.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Retirer Théo Rossier' }));
+    expect(seen).toHaveBeenLastCalledWith(['1']);
+  });
+
   it('closes the list on Escape without letting the dialog behind it close', async () => {
     const user = userEvent.setup();
     const outer = vi.fn();

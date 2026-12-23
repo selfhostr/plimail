@@ -780,6 +780,9 @@ const teamOf = (c: Conv) => ({
   posts: !!c.posts,
 });
 
+/** They are in every team (specs/api/chat.md#organisation-admins). */
+const adminIds = () => [...db().roles].filter(([, role]) => role === 'admin').map(([id]) => id);
+
 const managerRequired = () =>
   fail(403, 'Team creator or organisation admin required', { code: 'chat_team_manager_required' });
 const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
@@ -793,6 +796,7 @@ export function setMyChatPhoto() {
 /** What the voice rooms' mock (chatRooms.ts) reads of this one. */
 export const chatState = {
   people: () => db().people.map((p) => ({ id: p.id, username: p.username, displayName: p.displayName })),
+  adminIds: () => adminIds(),
   isAdmin: () => (db().roles.get(fx.me.id) ?? 'member') === 'admin',
   off: () => chatOff(),
   send: (message: string) => broadcast?.(message),
@@ -983,9 +987,7 @@ export const chatHandlers = [
       id: fx.id(7500 + Number(seq)),
       kind: 'team',
       name,
-      members: new Set(
-        (db().roles.get(fx.me.id) ?? 'member') === 'admin' ? b.memberIds : [...b.memberIds, fx.me.id],
-      ),
+      members: new Set([...b.memberIds, fx.me.id, ...adminIds()]),
       read: new Map(),
       createdBy: fx.me.id,
       posts: b.posts ?? false,
@@ -998,9 +1000,11 @@ export const chatHandlers = [
     if (!c) return notFound();
     if (!mayManage(c)) return managerRequired();
     const b = await body<{ name?: string; memberIds?: string[]; posts?: boolean }>(request);
+    if (b.memberIds && adminIds().some((id) => c.members.has(id) && !b.memberIds?.includes(id)))
+      return fail(409, 'Organisation admins stay in every channel', { code: 'chat_admin_stays' });
     if (b.posts !== undefined) c.posts = b.posts;
     if (b.name) c.name = b.name.trim().replace(/^#+/, '').trim();
-    if (b.memberIds) c.members = new Set(b.memberIds);
+    if (b.memberIds) c.members = new Set([...b.memberIds, ...adminIds()]);
     return { team: teamOf(c) };
   }),
   mockRoute(route('chat.deleteTeam'), ({ params }) => {

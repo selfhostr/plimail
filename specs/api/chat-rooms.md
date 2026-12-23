@@ -93,7 +93,8 @@ purpose (names are unique per organisation, and a renamed duplicate would be wor
 
 ## chat.updateRoom
 
-`PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list. 200 `{ "room" }`.
+`PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list; one that takes out an
+[organisation admin](chat.md#organisation-admins) is `409 chat_admin_stays`. 200 `{ "room" }`.
 
 ## chat.deleteRoom
 

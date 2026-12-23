@@ -755,6 +755,12 @@
   cursor: pointer;
 }
 
+.chipLock {
+  flex-shrink: 0;
+  margin: 0 var(--space-1);
+  color: var(--c-ink-3);
+}
+
 .chipX:hover {
   background: var(--c-line-strong);
   color: var(--c-ink);

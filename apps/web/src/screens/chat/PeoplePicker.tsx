@@ -9,6 +9,7 @@ import { Avatar } from './Avatar.tsx';
 import type { ChatMember } from './api.ts';
 import s from './Chat.module.css';
 import { ExternalTag } from './ExternalTag.tsx';
+import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
 
 export const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
@@ -23,6 +24,12 @@ export function matchPeople<T extends Pick<ChatMember, 'displayName' | 'username
   return people.filter((m) => nameOf(m).toLowerCase().includes(q) || m.username.toLowerCase().includes(q));
 }
 
+/** The organisation admins, who are in every team and closed voice room, then the others chosen. */
+export function withAdmins(members: readonly ChatMember[], picked: Iterable<string>) {
+  const admins = members.filter((m) => m.role === 'admin').map((m) => m.id);
+  return { admins, value: [...new Set([...admins, ...picked])] };
+}
+
 type Common = {
   members: readonly ChatMember[];
   selfId: string;
@@ -33,7 +40,13 @@ type Common = {
 export function PeoplePicker(
   props: Common &
     (
-      | { mode: 'multi'; value: readonly string[]; onChange: (ids: string[]) => void }
+      | {
+          mode: 'multi';
+          value: readonly string[];
+          /** Those of `value` who stay: the organisation admins of a team or a room. */
+          locked?: readonly string[];
+          onChange: (ids: string[]) => void;
+        }
       | { mode: 'single'; onPick: (id: string) => void }
     ),
 ) {
@@ -43,6 +56,7 @@ export function PeoplePicker(
   const [active, setActive] = useState(0);
   const listId = useId();
   const chosen = new Set(props.mode === 'multi' ? props.value : []);
+  const locked = new Set(props.mode === 'multi' ? props.locked : []);
   const byId = new Map(members.map((m) => [m.id, m]));
   const items = matchPeople(
     members.filter((m) => !chosen.has(m.id)),
@@ -75,8 +89,9 @@ export function PeoplePicker(
         setQuery('');
         setOpen(false);
       }
-    } else if (e.key === 'Backspace' && props.mode === 'multi' && !query && props.value.length) {
-      props.onChange(props.value.slice(0, -1));
+    } else if (e.key === 'Backspace' && props.mode === 'multi' && !query) {
+      const last = props.value.findLast((id) => !locked.has(id));
+      if (last !== undefined) props.onChange(props.value.filter((id) => id !== last));
     }
   };
 
@@ -88,19 +103,19 @@ export function PeoplePicker(
             const m = byId.get(id);
             if (!m) return null;
             return (
-              <span key={id} className={s.chip} title={`@${m.username}`}>
+              <span
+                key={id}
+                className={s.chip}
+                title={locked.has(id) ? tb.adminStays : `@${m.username}`}
+              >
                 <Avatar name={nameOf(m)} userId={m.id} plain small />
                 <span className={s.chipName}>
                   {nameOf(m)}
                   {id === selfId ? ` (${tc.you})` : ''}
                 </span>
-                <button
-                  type="button"
-                  className={s.chipX}
-                  aria-label={tc.removePerson(nameOf(m))}
-                  onClick={() => props.onChange(props.value.filter((x) => x !== id))}
-                >
+                {locked.has(id) ? (
                   <svg
+                    className={s.chipLock}
                     viewBox="0 0 24 24"
                     width="12"
                     height="12"
@@ -108,12 +123,34 @@ export function PeoplePicker(
                     stroke="currentColor"
                     strokeWidth="2"
                     strokeLinecap="round"
-                    aria-hidden="true"
-                    focusable="false"
+                    strokeLinejoin="round"
+                    role="img"
+                    aria-label={tb.adminStays}
                   >
-                    <path d="M6 6l12 12M18 6 6 18" />
+                    <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
                   </svg>
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={s.chipX}
+                    aria-label={tc.removePerson(nameOf(m))}
+                    onClick={() => props.onChange(props.value.filter((x) => x !== id))}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M6 6l12 12M18 6 6 18" />
+                    </svg>
+                  </button>
+                )}
               </span>
             );
           })}

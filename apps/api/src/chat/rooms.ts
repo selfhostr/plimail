@@ -33,7 +33,7 @@ import {
   SESSION_ATTRIBUTE,
   type WebhookEvent,
 } from './livekit.ts';
-import { admit, holdMaker, holdOrg, holdPeople } from './people.ts';
+import { admit, holdMaker, holdOrg, holdPeople, orgAdminIds, withAdmins } from './people.ts';
 
 export const ROOMS_RECONCILE_MS = 30_000;
 /**
@@ -181,6 +181,12 @@ export class RoomLimitError extends Error {}
 
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === '23505';
 
+async function memberIdsOf(db: Database, roomId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT user_id FROM chat_room_members WHERE room_id = ${roomId}::uuid`.execute(db);
+  return rows.map((r) => r.user_id);
+}
+
 async function setMembers(
   db: Database,
   orgId: string,
@@ -206,11 +212,7 @@ async function addMembers(
   ids: readonly string[],
   externals: boolean,
 ) {
-  const those = await admit(db, orgId, ids, externals, async () => {
-    const { rows } = await sql<{ user_id: string }>`
-      SELECT user_id FROM chat_room_members WHERE room_id = ${roomId}::uuid`.execute(db);
-    return rows.map((r) => r.user_id);
-  });
+  const those = await admit(db, orgId, ids, externals, () => memberIdsOf(db, roomId));
   if (those.length === 0) return;
   await sql`INSERT INTO chat_room_members (org_id, room_id, user_id)
     SELECT ${orgId}::uuid, ${roomId}::uuid, u FROM unnest(${those}::uuid[]) AS u
@@ -239,7 +241,8 @@ export async function createRoomRow(
         RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
       if (input.access !== 'org') {
-        await setMembers(trx, orgId, id, [...input.memberIds, createdBy], externals);
+        const admins = await orgAdminIds(trx, orgId);
+        await setMembers(trx, orgId, id, withAdmins([...input.memberIds, createdBy], admins, []), externals);
       }
       return id;
     });
@@ -260,7 +263,8 @@ export async function updateRoomRow(
       await holdOrg(trx, room.orgId);
       // The people before the room, as everywhere (holdOrg).
       const creators = room.createdBy ? [room.createdBy] : [];
-      await holdPeople(trx, room.orgId, [...(change.memberIds ?? []), ...creators]);
+      const admins = await orgAdminIds(trx, room.orgId);
+      await holdPeople(trx, room.orgId, [...(change.memberIds ?? []), ...creators, ...admins]);
       // What the change leaves out stays as it is now, not as the request read it: a rename sent while someone
       // else closes the room must not open it again. So for its creator: they may have become external meanwhile.
       const { rows } = await sql<Pick<Row, 'name' | 'access' | 'max_participants' | 'created_by'>>`
@@ -280,8 +284,11 @@ export async function updateRoomRow(
         // The creator stays in the room they made.
         const creator = current.created_by ? [current.created_by] : [];
         if (change.memberIds) {
-          await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator], externals);
-        } else if (change.access) await addMembers(trx, room.orgId, room.id, creator, false);
+          const ids = withAdmins([...change.memberIds, ...creator], admins, await memberIdsOf(trx, room.id));
+          await setMembers(trx, room.orgId, room.id, ids, externals);
+        } else if (change.access) {
+          await addMembers(trx, room.orgId, room.id, [...new Set([...creator, ...admins])], false);
+        }
       }
     });
   } catch (err) {

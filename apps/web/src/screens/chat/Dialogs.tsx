@@ -8,7 +8,7 @@ import { type ChatMember, useDeleteTeam, useSaveTeam } from './api.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { useAddable } from './ExternalTag.tsx';
-import { nameOf, PeoplePicker } from './PeoplePicker.tsx';
+import { nameOf, PeoplePicker, withAdmins } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
 export function ChatModal(props: {
@@ -93,6 +93,7 @@ export function TeamDialog(props: {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const people = useAddable(props.members, props.team?.memberIds ?? []);
+  const { admins, value } = withAdmins(props.members, picked);
   const save = useSaveTeam();
   const remove = useDeleteTeam();
 
@@ -100,7 +101,7 @@ export function TeamDialog(props: {
     e.preventDefault();
     if (!name.trim().replace(/^#+/, '').trim()) return setError(tc.teamNameRequired);
     try {
-      const { team } = await save.mutateAsync({ id: props.team?.id, name, memberIds: [...picked], posts });
+      const { team } = await save.mutateAsync({ id: props.team?.id, name, memberIds: value, posts });
       props.onSaved?.(team.id);
       props.onClose();
     } catch (err) {
@@ -165,7 +166,8 @@ export function TeamDialog(props: {
             members={people}
             selfId={props.selfId}
             label={tc.teamMembers}
-            value={[...picked]}
+            value={value}
+            locked={admins}
             onChange={(ids) => setPicked(new Set(ids))}
           />
         </div>

@@ -151,9 +151,12 @@ async function world() {
 }
 type World = Awaited<ReturnType<typeof world>>;
 
-/** An org full of things the external person `x` is not told of, and the little they share with `peer`. */
+/**
+ * An org full of things the external person `x` is not told of, and the little they share with `peer` and `boss`: an
+ * organisation admin is in every team (specs/api/chat.md#organisation-admins).
+ */
 async function crowded(w: World) {
-  const boss = await w.add('boss-secret', 'admin');
+  const boss = await w.add('boss', 'admin');
   const stranger = await w.add('stranger-secret', 'member');
   const other = await w.add('otherguest-secret', 'external');
   const peer = await w.add('peer', 'member');
@@ -164,7 +167,10 @@ async function crowded(w: World) {
     (await w.ok(boss, 'POST', '/api/chat/teams', { name, memberIds, posts })).team.id;
   const secretTeam = await team('general-secret', [boss, stranger, peer]);
   const secretPosts = await team('posts-secret', [boss, stranger, peer], true);
-  const shared = await team('Shared', [peer, guest, x]);
+  // Made by someone who is not in it any more.
+  const { team: sharedTeam } = await w.ok(stranger, 'POST', '/api/chat/teams', { name: 'Shared', memberIds: [] });
+  const shared: string = sharedTeam.id;
+  await w.ok(boss, 'PATCH', `/api/chat/teams/${shared}`, { memberIds: [boss, peer, guest, x] });
   const room = async (name: string, access: string, memberIds?: string[]): Promise<string> =>
     (await w.ok(stranger, 'POST', '/api/chat/rooms', { name, access, memberIds })).room.id;
   const openRoom = await room('open-secret', 'org');
@@ -234,7 +240,6 @@ const leaks = (c: Crowd, text: string): string[] =>
   [
     'secret',
     'external',
-    c.boss,
     c.stranger,
     c.other,
     c.secretTeam,
@@ -311,9 +316,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [
         { path: '/api/chat/directs', body: { userId: c.peer }, status: 200 },
         { path: '/api/chat/directs', body: { userId: c.guest }, status: 200 },
+        { path: '/api/chat/directs', body: { userId: c.boss }, status: 200 },
       ],
       hidden: {
-        ids: [c.boss, c.stranger, c.other],
+        ids: [c.stranger, c.other],
         ask: (id) => ({ path: '/api/chat/directs', body: { userId: id } }),
       },
     },
@@ -455,7 +461,7 @@ const matrix = (c: Crowd): Record<string, Line> => {
     },
     'chat.photo': {
       mine: [{ path: `/api/chat/photos/${c.peer}`, status: 200 }],
-      hidden: { ids: [c.boss, c.stranger, c.other], ask: (id) => ({ path: `/api/chat/photos/${id}` }) },
+      hidden: { ids: [c.stranger, c.other], ask: (id) => ({ path: `/api/chat/photos/${id}` }) },
     },
     'chat.updateProfile': {
       mine: [{ path: '/api/chat/profile', body: { jobTitle: 'Visitor' }, status: 200 }],
@@ -535,8 +541,10 @@ describe('the matrix of an external person', () => {
       createChannels: true,
     });
     const { members } = (await w.ok(c.x, 'GET', '/api/chat/members')) as { members: ChatMember[] };
-    expect(members.map((m) => m.id).sort()).toEqual([c.guest, c.peer, c.x].sort());
-    expect(members.every((m) => m.role === 'member' && !('external' in m))).toBe(true);
+    expect(members.map((m) => m.id).sort()).toEqual([c.boss, c.guest, c.peer, c.x].sort());
+    expect(members.every((m) => m.role === (m.id === c.boss ? 'admin' : 'member') && !('external' in m))).toBe(
+      true,
+    );
     const { conversations } = await w.ok(c.x, 'GET', '/api/chat/conversations');
     expect(conversations.map((x: Row) => x.id).sort()).toEqual([c.direct, c.shared].sort());
     // The creator of the team is not in it: their id is not given.
@@ -544,9 +552,9 @@ describe('the matrix of an external person', () => {
     expect((await w.ok(c.x, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
     expect(await w.ok(c.x, 'GET', '/api/chat/bots')).toEqual({ bots: [], channelId: null });
     const { presence } = await w.ok(c.x, 'GET', '/api/chat/presence');
-    expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
+    expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.x].sort());
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
-    expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.guest, c.peer, c.x].sort());
+    expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.x].sort());
   });
 
   it('sees the link previews of what they share, and takes them off their own messages only', async () => {
@@ -563,7 +571,7 @@ describe('the matrix of an external person', () => {
     // Out of the conversation, not even their own message.
     const again = await preview(w.org, c.shared, await c.say(c.x, c.shared, 'more'), 'Again');
     const path = conv(c.shared, `/messages/${mine}/previews/${again}`);
-    await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, { memberIds: [c.peer] });
+    await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, { memberIds: [c.boss, c.peer] });
     expect((await w.call(c.x, 'GET', `${path}/image`)).status).toBe(404);
     expect((await w.call(c.x, 'DELETE', path)).status).toBe(404);
   });
@@ -636,7 +644,7 @@ describe('the matrix of an external person', () => {
     await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, { memberIds: everyone });
     await w.ok(c.stranger, 'PUT', conv(c.shared, `/messages/${c.sharedMessage}/reactions/%F0%9F%91%8D`));
     await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, {
-      memberIds: everyone.filter((i) => i !== c.stranger && i !== c.boss),
+      memberIds: everyone.filter((i) => i !== c.stranger),
     });
     const seen = async (who: string) => {
       const { messages } = await w.ok(who, 'GET', conv(c.shared, '/messages'));
@@ -673,29 +681,29 @@ describe('what an administrator opens to an external person', () => {
     const path = `/api/chat/teams/${team.id}`;
     const patch = (who: string, memberIds: string[]) => w.call(who, 'PATCH', path, { memberIds });
     for (const res of [
-      await patch(c.stranger, [c.stranger, c.peer, c.x]),
+      await patch(c.stranger, [c.boss, c.stranger, c.peer, c.x]),
       await w.call(c.stranger, 'POST', '/api/chat/teams', { name: 'Direct', memberIds: [c.stranger, c.x] }),
     ]) {
       expect(res.status).toBe(403);
       expect((await jsonOf(res)).code).toBe('chat_admin_required');
     }
-    expect((await patch(c.boss, [c.stranger, c.peer, c.x])).status).toBe(200);
+    expect((await patch(c.boss, [c.boss, c.stranger, c.peer, c.x])).status).toBe(200);
     expect((await w.call(c.x, 'GET', conv(team.id, '/messages'))).status).toBe(200);
     // They now know who is in it, and only them.
     const ids = (await w.ok(c.x, 'GET', '/api/chat/members')).members.map((m: ChatMember) => m.id);
     expect(ids).toContain(c.stranger);
-    expect(ids).not.toContain(c.boss);
-    expect((await patch(c.stranger, [c.stranger, c.x])).status).toBe(200);
-    expect((await patch(c.stranger, [c.stranger])).status).toBe(200);
+    expect(ids).not.toContain(c.other);
+    expect((await patch(c.stranger, [c.boss, c.stranger, c.x])).status).toBe(200);
+    expect((await patch(c.stranger, [c.boss, c.stranger])).status).toBe(200);
     expect((await w.call(c.x, 'GET', conv(team.id, '/messages'))).status).toBe(404);
-    expect((await patch(c.stranger, [c.stranger, c.x])).status).toBe(403);
+    expect((await patch(c.stranger, [c.boss, c.stranger, c.x])).status).toBe(403);
   });
 
   it('a voice room of named people, never one open to the organisation', async () => {
     const w = await world();
     const c = await crowded(w);
     const room = `/api/chat/rooms/${c.lockedRoom}`;
-    const refused = await w.call(c.stranger, 'PATCH', room, { memberIds: [c.stranger, c.x] });
+    const refused = await w.call(c.stranger, 'PATCH', room, { memberIds: [c.boss, c.stranger, c.x] });
     expect(refused.status).toBe(403);
     expect((await jsonOf(refused)).code).toBe('chat_admin_required');
     w.sent.length = 0;
@@ -889,7 +897,7 @@ describe('from member to external and back', () => {
     const c = await crowded(w);
     await adminSetMember(t.db, w.org, c.peer, 'external');
     await expect(
-      updateTeam(t.db, w.org, c.secretTeam, { memberIds: [c.stranger, c.peer] }, false),
+      updateTeam(t.db, w.org, c.secretTeam, { memberIds: [c.boss, c.stranger, c.peer] }, false),
     ).rejects.toThrow(ExternalRefusedError);
     expect(
       await q('SELECT 1 FROM chat_conversation_members WHERE conversation_id = $1 AND user_id = $2', [

@@ -33,10 +33,10 @@ import {
   updateRoomRow,
   viewersOf,
 } from '../chat/rooms.ts';
-import { ExternalRefusedError, knownIds, type OrgSeat, placeOf } from '../chat/store.ts';
+import { AdminStaysError, ExternalRefusedError, knownIds, type OrgSeat, placeOf } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
-import { adminRequired, notFound, tellConversations } from './chat.ts';
+import { adminRequired, adminStays, notFound, tellConversations } from './chat.ts';
 
 export const ROOMS_UNAVAILABLE = 'chat_rooms_unavailable';
 export const ROOM_MANAGER_REQUIRED = 'chat_room_manager_required';
@@ -176,6 +176,7 @@ export function registerChatRoomRoutes(api: Api): void {
     } catch (err) {
       if (err instanceof RoomNameTakenError) return roomExists(c);
       if (err instanceof ExternalRefusedError) return adminRequired(c);
+      if (err instanceof AdminStaysError) return adminStays(c);
       throw err;
     }
     // Whoever the change shuts out is disconnected before the answer.

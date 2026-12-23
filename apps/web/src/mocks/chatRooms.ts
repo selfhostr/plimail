@@ -237,7 +237,7 @@ export const chatRoomsHandlers = [
       access: b.access,
       limit: b.limit ?? null,
       createdBy: fx.me.id,
-      memberIds: b.access === 'org' ? [] : [...new Set([fx.me.id, ...(b.memberIds ?? [])])],
+      memberIds: b.access === 'org' ? [] : [...new Set([fx.me.id, ...(b.memberIds ?? []), ...chatState.adminIds()])],
       people: [],
     };
     rooms.push(r);
@@ -259,7 +259,7 @@ export const chatRoomsHandlers = [
     if (b.name !== undefined) r.name = b.name.trim();
     if (b.access) r.access = b.access;
     if (b.limit !== undefined) r.limit = b.limit;
-    if (b.memberIds) r.memberIds = b.memberIds;
+    if (b.memberIds) r.memberIds = [...new Set([...b.memberIds, ...chatState.adminIds()])];
     if (r.access !== 'org' && r.createdBy && !r.memberIds.includes(r.createdBy))
       r.memberIds.push(r.createdBy);
     changed();

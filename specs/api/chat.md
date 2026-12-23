@@ -30,6 +30,21 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   a member of the conversation stays plain text.
 - **Webhook.** An incoming URL of a team ([Incoming webhooks](#incoming-webhooks)).
 
+## Organisation admins
+
+An admin of the organisation (`role: admin`) is in every team, posts and bot channels included, and in every voice room whose
+`access` is `members` or `hidden`, whoever made it: a channel always has someone who can manage it. An instance admin
+who is not of the organisation is not concerned, and a direct message stays between its two people.
+
+- A new team or room has them, and its creator, whatever `memberIds` says. So has a room open to the organisation when it closes.
+- Whoever becomes an admin is put in all of them, with everything read: no unread message, event of a message or push.
+- They cannot leave nor be taken out: chat.updateTeam and [chat.updateRoom](chat-rooms.md) with `memberIds` that leave out an admin who is in it answer `409 {
+  "error": "Organisation admins stay in every channel", "code": "chat_admin_stays" }` and change nothing.
+- An admin made a member again stays where they are, and can then be taken out. One made external leaves everything
+  ([below](#external-people)).
+- An external person in a team therefore shares it with the admins, and knows them.
+- Migration `0097_chat_admins_everywhere` puts the admins in what was made before, at every start.
+
 ## External people
 
 Someone the members may write to who is not of the organisation (`external`, v2.6). Where another section says « a
@@ -186,9 +201,8 @@ its members, by name, whether the admin is in it or not. No message is ever read
 `POST /api/chat/teams`. Any member of the organisation. Body `{ "name": string (1 to 80 characters, trimmed, a leading `#`
 dropped), "memberIds": uuid[] (0 to 500), "posts"?: boolean }`. `posts: true` makes the team a [posts channel](#posts-channels). Every id must be a member of the organisation (`404
 chat_not_found` otherwise). A team with the same name (case-insensitive) answers `409 { "error": "A team with
-this name already exists", "code": "chat_team_exists" }`. A member who is not an organisation admin is always a
-member of the team they create (added when left out); an admin may create a team without being in it. The caller
-is the team's creator (`createdBy`). An [external person](#external-people) among `memberIds` needs an organisation admin
+this name already exists", "code": "chat_team_exists" }`. The caller and the
+[organisation admins](#organisation-admins) are always members of the new team (added when left out). The caller is the team's creator (`createdBy`). An [external person](#external-people) among `memberIds` needs an organisation admin
 (`403 chat_admin_required`), here and in chat.updateTeam unless they are already in the team.
 
 201 `{ "team": ChatTeam }`. Each member is sent a `chat` event `conversations`.
@@ -197,7 +211,7 @@ is the team's creator (`createdBy`). An [external person](#external-people) amon
 
 `PATCH /api/chat/teams/:id`. The team's creator or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
-history, already read.
+history, already read. A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
 
 200 `{ "team": ChatTeam }`. Members before and after get a `conversations` event.
 

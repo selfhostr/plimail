@@ -4,6 +4,7 @@ import type { tb as fr } from './moreStrings.ts';
 export const tb: Shape<typeof fr> = {
   badge: 'Bot',
   external: 'External',
+  adminStays: 'Administrator, always a member',
   noConversation: 'No conversation',
   channel: 'Bot channel',
   channelSub: 'Bot commands are typed here',

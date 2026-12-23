@@ -216,7 +216,8 @@ function Conversation({
     }
   }, [messages]);
 
-  // What grows after it is drawn (a picture that loads, the card of a link, the composer) does not take the view off the bottom.
+  // What grows after it is drawn (a picture that loads, the card of a link) or a composer that resizes the list does
+  // not take the view off the bottom.
   const keepAtEnd = useCallback((list: HTMLElement | null) => {
     const el = list?.parentElement;
     if (!list || !el || typeof ResizeObserver === 'undefined') return;

@@ -21,6 +21,7 @@ import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconMore, IconReplies } from './icons.tsx';
+import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
 import { Markdown } from './markdown.tsx';
 import { dayOf } from './model.ts';
@@ -418,7 +419,12 @@ function PostView(props: {
                     {status && <span className={s.postStatus}>{tc.status[status]}</span>}
                   </div>
                 )}
-                <PostMessage message={post} first bodyStart={view.data?.bodyStart ?? 0} />
+                <PostMessage
+                  message={post}
+                  selfId={props.selfId}
+                  first
+                  bodyStart={view.data?.bodyStart ?? 0}
+                />
               </>
             )}
           </article>
@@ -441,6 +447,7 @@ function PostView(props: {
                 ) : (
                   <PostMessage
                     message={r}
+                    selfId={props.selfId}
                     onEdit={mayEditMessage(r, props.selfId) ? () => props.onEditing(r.id) : undefined}
                     onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
                   />
@@ -477,6 +484,7 @@ function PostView(props: {
  */
 function PostMessage(props: {
   message: ChatMessage;
+  selfId: string;
   first?: boolean;
   /** Where the text starts when its first line is already the post's heading. */
   bodyStart?: number;
@@ -494,6 +502,14 @@ function PostMessage(props: {
   ) : (
     <Markdown text={text} />
   );
+  const previews = !m.deletedAt && (
+    <LinkPreviews
+      previews={m.previews}
+      conversationId={m.conversationId}
+      messageId={m.id}
+      own={mayEditMessage(m, props.selfId)}
+    />
+  );
   const edited = m.editedAt && !m.deletedAt && <span className={s.edited}>{tc.edited}</span>;
   if (props.first) {
     return (
@@ -508,7 +524,10 @@ function PostMessage(props: {
             </time>
           </div>
         </div>
-        <div className={s.postText1}>{body}</div>
+        <div className={s.postText1}>
+          {body}
+          {previews}
+        </div>
       </div>
     );
   }
@@ -523,7 +542,10 @@ function PostMessage(props: {
           </time>
           {edited}
         </div>
-        <div className={s.replyText}>{body}</div>
+        <div className={s.replyText}>
+          {body}
+          {previews}
+        </div>
       </div>
       {(props.onDelete || props.onEdit) && (
         <span className={s.messageTools} role="toolbar" aria-label={tc.messageActions}>

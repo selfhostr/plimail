@@ -1,11 +1,8 @@
 // CalDAV calendars and CardDAV address books: the same list and the same dialogs over two sets of routes.
-import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
-import { api } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
-import { useCarddavAccounts } from '../kit/addressBooks.ts';
 import {
   Check,
   ConfirmDialog,
@@ -24,19 +21,8 @@ import {
 import { ago } from '../kit/strings.ts';
 import s from './Accounts.module.css';
 import { statusOf } from './errors.ts';
+import { type DavAccount, type DavOps, type DavValues, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
-
-type Dav = {
-  id: string;
-  name: string;
-  serverUrl: string;
-  username: string;
-  lastSyncAt: string | null;
-  lastError: string | null;
-  /** « 3 agendas », « 2 carnets, 40 contacts ». */
-  count: string;
-  intervalMin?: number;
-};
 
 type Kind = {
   title: string;
@@ -47,126 +33,54 @@ type Kind = {
   editTitle: (n: string) => string;
   removeTitle: (n: string) => string;
   urlHint: string;
-  key: string;
+  count: (acc: DavAccount) => string;
 };
 
-const calText = a.dav.cal;
-const cardText = a.dav.card;
-
-function useCaldav() {
-  return useQuery({
-    queryKey: ['calendar.listAccounts'],
-    queryFn: ({ signal }) => api.call(route('calendar.listAccounts'), {}, { signal }),
-    select: (rows): Dav[] => rows.map((r) => ({ ...r, count: calText.count(r.calendarCount) })),
-  });
-}
-
-function useCarddav() {
-  const q = useCarddavAccounts();
-  return {
-    ...q,
-    data: q.data?.map((r): Dav => ({ ...r, count: cardText.count(r.bookCount, r.contactCount) })),
-  };
-}
-
-type Ops = {
-  add: (v: Values) => Promise<unknown>;
-  update: (id: string, v: Values) => Promise<unknown>;
-  sync: (id: string) => Promise<{ ok: boolean; error?: string | undefined }>;
-  remove: (id: string) => Promise<unknown>;
-};
-
-type Values = { name: string; serverUrl: string; username: string; password: string; interval: string };
-
-const calendarOps: Ops = {
-  add: (v) =>
-    api.call(route('calendar.addAccount'), {
-      body: {
-        serverUrl: v.serverUrl.trim(),
-        username: v.username.trim(),
-        password: v.password,
-        ...(v.name.trim() && { name: v.name.trim() }),
-      },
-    }),
-  update: (id, v) =>
-    api.call(route('calendar.updateAccount'), {
-      params: { id },
-      body: {
-        ...(v.name.trim() && { name: v.name.trim() }),
-        ...(v.password && { password: v.password }),
-        ...(/^\d+$/.test(v.interval) && { intervalMin: Number(v.interval) }),
-      },
-    }),
-  sync: (id) => api.call(route('calendar.syncAccount'), { params: { id } }),
-  remove: (id) => api.call(route('calendar.removeAccount'), { params: { id } }),
-};
-
-const carddavOps: Ops = {
-  add: (v) =>
-    api.call(route('addressBooks.addAccount'), {
-      body: {
-        serverUrl: v.serverUrl.trim(),
-        username: v.username.trim(),
-        password: v.password,
-        ...(v.name.trim() && { name: v.name.trim() }),
-      },
-    }),
-  update: (id, v) =>
-    api.call(route('addressBooks.updateAccount'), {
-      params: { id },
-      body: { ...(v.name.trim() && { name: v.name.trim() }), ...(v.password && { password: v.password }) },
-    }),
-  sync: (id) => api.call(route('addressBooks.syncAccount'), { params: { id } }),
-  remove: (id) => api.call(route('addressBooks.removeAccount'), { params: { id } }),
+const calendars: Kind = { ...a.dav.cal, count: (acc) => a.dav.cal.count(acc.calendarCount ?? 0) };
+const books: Kind = {
+  ...a.dav.card,
+  count: ({ bookCount = 0, contactCount }) =>
+    contactCount === undefined ? a.dav.card.books(bookCount) : a.dav.card.count(bookCount, contactCount),
 };
 
 export function CaldavGroup() {
-  return (
-    <DavGroup
-      kind={{ ...calText, key: 'calendar.listAccounts' }}
-      query={useCaldav()}
-      ops={calendarOps}
-      withInterval
-      allowFromMail
-    />
-  );
+  return <DavGroup kind={calendars} ops={useAccountsScope().caldav} withInterval allowFromMail />;
 }
 
 export function CarddavGroup() {
-  return (
-    <DavGroup
-      kind={{ ...cardText, key: 'addressBooks.listAccounts' }}
-      query={useCarddav()}
-      ops={carddavOps}
-    />
-  );
+  return <DavGroup kind={books} ops={useAccountsScope().carddav} />;
 }
-
-type Query = { data: Dav[] | undefined; isPending: boolean; isError: boolean; error: unknown };
 
 function DavGroup({
   kind,
-  query,
   ops,
   withInterval = false,
   allowFromMail = false,
 }: {
   kind: Kind;
-  query: Query;
-  ops: Ops;
+  ops: DavOps;
   withInterval?: boolean;
   allowFromMail?: boolean;
 }) {
   const qc = useQueryClient();
-  const [dialog, setDialog] = useState<Dav | 'new' | null>(null);
-  const [removing, setRemoving] = useState<Dav | null>(null);
+  const scope = useAccountsScope();
+  const { own, words, poll } = scope;
+  const query = useQuery({
+    queryKey: ops.key,
+    queryFn: ({ signal }) => ops.list(signal),
+    // The first sync runs after the answer.
+    refetchInterval: (q) =>
+      poll ? (q.state.data?.some((x) => !x.lastSyncAt && !x.lastError) ? poll.connecting : poll.idle) : false,
+  });
+  const [dialog, setDialog] = useState<DavAccount | 'new' | null>(null);
+  const [removing, setRemoving] = useState<DavAccount | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
-  const refresh = () => qc.invalidateQueries({ queryKey: [kind.key] });
+  const refresh = () => qc.invalidateQueries({ queryKey: ops.key });
 
   const sync = useMutation({
-    mutationFn: async (acc: Dav) => ({ acc, r: await ops.sync(acc.id) }),
+    mutationFn: async (acc: DavAccount) => ({ acc, r: await ops.sync(acc.id) }),
     onSuccess: ({ acc, r }) => {
       void refresh();
       setNotice(
@@ -179,13 +93,34 @@ function DavGroup({
       const status = statusOf(err);
       setNotice({
         text:
-          status === 409 ? a.dav.syncRunning(acc.name) : status === 429 ? a.dav.syncRate : a.dav.actionError,
+          status === 409
+            ? a.dav.syncRunning(acc.name)
+            : status === 429
+              ? a.dav.syncRate
+              : (scope.why?.(err) ?? a.dav.actionError),
         error: status !== 409,
       });
     },
   });
+  const test = useMutation({
+    mutationFn: async (acc: DavAccount) => {
+      setNotice({ text: a.test.running, error: false });
+      return { acc, r: await ops.test?.(acc.id) };
+    },
+    onSuccess: ({ acc, r }) =>
+      setNotice(
+        r?.ok
+          ? { text: a.dav.testOk(acc.name), error: false }
+          : { text: a.dav.testFailed(acc.name, r?.error ?? ''), error: true },
+      ),
+    onError: (err) =>
+      setNotice({
+        text: statusOf(err) === 429 ? a.test.tooMany : (scope.why?.(err) ?? a.test.unreachable),
+        error: true,
+      }),
+  });
   const remove = useMutation({
-    mutationFn: (acc: Dav) => ops.remove(acc.id),
+    mutationFn: (acc: DavAccount) => ops.remove(acc.id),
     onSuccess: () => {
       setRemoving(null);
       void refresh();
@@ -193,7 +128,7 @@ function DavGroup({
   });
 
   // The route is not served: say so here, the rest of the page stays.
-  const unavailable = query.isError && statusOf(query.error) === 404;
+  const unavailable = own && query.isError && statusOf(query.error) === 404;
 
   return (
     <Group
@@ -204,7 +139,7 @@ function DavGroup({
       {query.isPending && <Loading />}
       {unavailable && <Empty>{a.dav.unavailable}</Empty>}
       {query.isError && !unavailable && <ErrorText>{a.dav.loadError}</ErrorText>}
-      {query.data?.length === 0 && <Empty>{kind.empty}</Empty>}
+      {query.data?.length === 0 && <Empty>{words?.davEmpty ?? kind.empty}</Empty>}
       {notice &&
         (notice.error ? <ErrorText>{notice.text}</ErrorText> : <p className={s.hintBox}>{notice.text}</p>)}
       {query.data && query.data.length > 0 && (
@@ -217,7 +152,7 @@ function DavGroup({
                   label={acc.name}
                   hint={
                     <>
-                      {acc.serverUrl} · {acc.username} · {acc.count}
+                      {acc.serverUrl} · {acc.username} · {kind.count(acc)}
                       {acc.lastError && <span className={s.errLine}>{a.dav.error(acc.lastError)}</span>}
                     </>
                   }
@@ -231,6 +166,9 @@ function DavGroup({
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'sync', label: a.dav.sync, onAction: () => sync.mutate(acc) },
+                      ...(ops.test
+                        ? [{ id: 'test', label: a.form.test, onAction: () => test.mutate(acc) }]
+                        : []),
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
                       {
                         id: 'remove',
@@ -267,7 +205,7 @@ function DavGroup({
         body={a.dav.removeBody(removing?.name ?? '')}
         confirmLabel={a.dav.remove}
         pending={remove.isPending}
-        error={remove.isError ? a.dav.actionError : null}
+        error={remove.isError ? (scope.why?.(remove.error) ?? a.dav.actionError) : null}
         onConfirm={() => removing && remove.mutate(removing)}
         onCancel={() => {
           remove.reset();
@@ -288,28 +226,29 @@ function DavDialog({
   onSaved,
 }: {
   kind: Kind;
-  account: Dav | null;
-  ops: Ops;
+  account: DavAccount | null;
+  ops: DavOps;
   withInterval: boolean;
   allowFromMail: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [v, setV] = useState<Values>({
+  const [v, setV] = useState<DavValues>({
     name: account?.name ?? '',
     serverUrl: account?.serverUrl ?? '',
     username: account?.username ?? '',
     password: '',
     interval: String(account?.intervalMin ?? 15),
   });
-  const set = (key: keyof Values) => (value: string) => setV((d) => ({ ...d, [key]: value }));
+  const set = (key: keyof DavValues) => (value: string) => setV((d) => ({ ...d, [key]: value }));
   const [fromMail, setFromMail] = useState(false);
   const [mailId, setMailId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const scope = useAccountsScope();
 
   const mailAccounts = useQuery({
-    queryKey: ['calendar.listMailAccounts'],
-    queryFn: ({ signal }) => api.call(route('calendar.listMailAccounts'), {}, { signal }),
+    queryKey: scope.dav.mailKey,
+    queryFn: ({ signal }) => scope.dav.mailAccounts(signal),
     enabled: allowFromMail && account === null,
   });
   const picked = mailId || mailAccounts.data?.[0]?.id || '';
@@ -318,14 +257,17 @@ function DavDialog({
     mutationFn: () => {
       if (account) return ops.update(account.id, v);
       if (fromMail)
-        return api.call(route('calendar.addAccountFromMail'), {
-          body: { accountId: picked, ...(v.serverUrl.trim() && { serverUrl: v.serverUrl.trim() }) },
+        return scope.dav.calendarFromMail({
+          accountId: picked,
+          ...(v.serverUrl.trim() && { serverUrl: v.serverUrl.trim() }),
         });
       return ops.add(v);
     },
     onSuccess: onSaved,
     onError: (err) =>
-      setError(err instanceof Error && statusOf(err) === 400 ? err.message : a.dav.actionError),
+      setError(
+        scope.why?.(err) ?? (err instanceof Error && statusOf(err) === 400 ? err.message : a.dav.actionError),
+      ),
   });
 
   const valid = account
@@ -349,7 +291,7 @@ function DavDialog({
       onClose={onClose}
     >
       {allowFromMail && !account && (
-        <Check label={a.dav.fromMail} checked={fromMail} onChange={setFromMail} />
+        <Check label={scope.words?.fromMail ?? a.dav.fromMail} checked={fromMail} onChange={setFromMail} />
       )}
       {fromMail ? (
         <>
@@ -401,7 +343,7 @@ function DavDialog({
             onChange={set('name')}
             hint={account ? undefined : a.dav.nameHint}
           />
-          {withInterval && account && (
+          {withInterval && account?.intervalMin !== undefined && (
             <Field label={a.dav.interval} value={v.interval} onChange={set('interval')} inputMode="numeric" />
           )}
         </>

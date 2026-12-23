@@ -152,6 +152,7 @@ function useUserMutation<V, R>(fn: (v: V) => Promise<R>) {
     mutationFn: fn,
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['admin.listUsers'] });
+      void qc.invalidateQueries({ queryKey: ['adminAccounts.getUser'] });
       void qc.invalidateQueries({ queryKey: ['admin.getAuthEvents'] });
     },
   });

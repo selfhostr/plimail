@@ -1,9 +1,8 @@
-import { route } from '@plimail/client';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
-import { type Account, api, useAccounts } from '../../app/api.ts';
+import { pushedStale } from '../../app/push.ts';
 import { type AccountSync, useSyncState } from '../../app/sync.ts';
 import { ts } from '../../syncstatus/strings.ts';
 import {
@@ -23,13 +22,26 @@ import { ago } from '../kit/strings.ts';
 import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
+import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 import { syncLines } from './syncStatus.ts';
 import { VerifyAddressDialog } from './VerifyAddress.tsx';
 
-function StateOf({ account, sync }: { account: Account; sync: AccountSync | undefined }) {
+/** It has synced, or said why it does not. */
+const settled = (acc: MailAccount) =>
+  !!(acc.sync_status?.last_success_at || acc.sync_status?.last_error_reason || acc.sync_error_code);
+
+function StateOf({
+  account,
+  sync,
+  own,
+}: {
+  account: MailAccount;
+  sync: AccountSync | undefined;
+  own: boolean;
+}) {
   if (account.enabled === false) return <Status tone="muted">{a.mail.disabled}</Status>;
-  if (sync?.error || account.sync_status?.last_error_reason)
+  if (sync?.error || account.sync_status?.last_error_reason || (!own && account.sync_error_code))
     return <Status tone="bad">{a.mail.syncError}</Status>;
   if (sync?.backfill)
     return <Status tone="busy">{a.mail.backfill(sync.backfill.synced, sync.backfill.total)}</Status>;
@@ -43,43 +55,55 @@ function StateOf({ account, sync }: { account: Account; sync: AccountSync | unde
 
 export function MailAccounts() {
   const qc = useQueryClient();
-  const accounts = useAccounts();
-  const sync = useSyncState().accounts;
+  const scope = useAccountsScope();
+  const { own, words, poll } = scope;
+  const accounts = useQuery({
+    queryKey: scope.mail.key,
+    queryFn: ({ signal }) => scope.mail.list(signal),
+    ...(own && { staleTime: pushedStale }),
+    refetchInterval: (q) =>
+      poll
+        ? q.state.data?.some((x) => x.enabled !== false && !settled(x))
+          ? poll.connecting
+          : poll.idle
+        : false,
+  });
+  // What the live connection says is about the signed-in person's accounts.
+  const sync: Partial<Record<string, AccountSync>> = useSyncState().accounts;
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<Account | 'new' | null>(null);
-  const [removing, setRemoving] = useState<Account | null>(null);
-  const [verifying, setVerifying] = useState<Account | null>(null);
+  const [dialog, setDialog] = useState<MailAccount | 'new' | null>(null);
+  const [removing, setRemoving] = useState<MailAccount | null>(null);
+  const [verifying, setVerifying] = useState<MailAccount | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
-  const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
+    return qc.invalidateQueries({ queryKey: scope.mail.key });
+  };
+  const failed = (err: unknown) => setNotice({ text: scope.why?.(err) ?? a.mail.actionError, error: true });
 
   const toggle = useMutation({
-    mutationFn: (acc: Account) =>
-      api.call(route('accounts.update'), {
-        params: { id: acc.id },
-        body: { enabled: acc.enabled === false },
-      }),
+    mutationFn: (acc: MailAccount) => scope.mail.update(acc.id, { enabled: acc.enabled === false }),
     onSuccess: refresh,
-    onError: () => setNotice({ text: a.mail.actionError, error: true }),
+    onError: failed,
   });
   const reconnect = useMutation({
-    mutationFn: async (acc: Account) => {
+    mutationFn: async (acc: MailAccount) => {
       setNotice({ text: a.mail.reconnecting(acc.name), error: false });
-      const r = await api.call(route('accounts.reconnect'), { params: { id: acc.id }, query: { wait: '1' } });
-      return { acc, r };
+      return { acc, r: await scope.mail.reconnect(acc.id) };
     },
     onSuccess: ({ acc, r }) => {
       void refresh();
-      if (!('connection' in r) || r.connection === 'connecting')
+      if (!r.connection || r.connection === 'connecting')
         setNotice({ text: a.mail.reconnectBusy(acc.name), error: false });
       else if (r.connection === 'connected') setNotice({ text: a.mail.reconnected(acc.name), error: false });
       else setNotice({ text: a.mail.reconnectFailed(acc.name, codeText(r.code)), error: true });
     },
-    onError: () => setNotice({ text: a.mail.actionError, error: true }),
+    onError: failed,
   });
   const remove = useMutation({
-    mutationFn: (acc: Account) => api.call(route('accounts.delete'), { params: { id: acc.id } }),
+    mutationFn: (acc: MailAccount) => scope.mail.remove(acc.id),
     onSuccess: () => {
       setRemoving(null);
       void refresh();
@@ -94,13 +118,13 @@ export function MailAccounts() {
     >
       {accounts.isPending && <Loading />}
       {accounts.isError && <ErrorText>{a.mail.loadError}</ErrorText>}
-      {accounts.data?.length === 0 && <Empty>{a.mail.empty}</Empty>}
+      {accounts.data?.length === 0 && <Empty>{words?.mailEmpty ?? a.mail.empty}</Empty>}
       {notice &&
         (notice.error ? <ErrorText>{notice.text}</ErrorText> : <p className={s.hintBox}>{notice.text}</p>)}
       {accounts.data && accounts.data.length > 0 && (
         <List label={a.mail.list}>
           {accounts.data.map((acc) => {
-            const state = sync[acc.id];
+            const state = own ? sync[acc.id] : undefined;
             const lines = acc.enabled === false ? null : syncLines(acc.sync_status);
             const server = acc.oauth_provider
               ? a.mail.oauth(acc.oauth_provider)
@@ -121,6 +145,9 @@ export function MailAccounts() {
                           <span className={s.noteLine}>{lines.success}</span>
                         </>
                       )}
+                      {!own && !lines && acc.sync_error_code && acc.enabled !== false && (
+                        <span className={s.errLine}>{codeText(acc.sync_error_code)}</span>
+                      )}
                       {!lines && state?.error && acc.enabled !== false && (
                         <span
                           className={s.errLine}
@@ -134,7 +161,7 @@ export function MailAccounts() {
                       {a.mail.readOnly}
                     </span>
                   )}
-                  <StateOf account={acc} sync={state} />
+                  <StateOf account={acc} sync={state} own={own} />
                   <RowMenu
                     label={a.mail.more(acc.name)}
                     actions={[
@@ -142,11 +169,15 @@ export function MailAccounts() {
                       ...(acc.verified === false
                         ? [{ id: 'verify', label: a.mail.actions.verify, onAction: () => setVerifying(acc) }]
                         : []),
-                      {
-                        id: 'status',
-                        label: ts.nav,
-                        onAction: () => void navigate({ to: '/status', search: { account: acc.id } }),
-                      },
+                      ...(own
+                        ? [
+                            {
+                              id: 'status',
+                              label: ts.nav,
+                              onAction: () => void navigate({ to: '/status', search: { account: acc.id } }),
+                            },
+                          ]
+                        : []),
                       {
                         id: 'reconnect',
                         label: a.mail.actions.reconnect,
@@ -185,10 +216,10 @@ export function MailAccounts() {
       <ConfirmDialog
         open={removing !== null}
         title={a.mail.removeTitle(removing?.name ?? '')}
-        body={a.mail.removeBody(removing?.name ?? '', removing?.email_address ?? '')}
+        body={(words?.removeMail ?? a.mail.removeBody)(removing?.name ?? '', removing?.email_address ?? '')}
         confirmLabel={a.mail.removeConfirm}
         pending={remove.isPending}
-        error={remove.isError ? a.mail.actionError : null}
+        error={remove.isError ? (scope.why?.(remove.error) ?? a.mail.actionError) : null}
         onConfirm={() => removing && remove.mutate(removing)}
         onCancel={() => {
           remove.reset();

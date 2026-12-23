@@ -3,10 +3,10 @@
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { Account } from '../../app/api.ts';
 import { api } from '../../app/api.ts';
 import { Field, FormDialog, TextButton } from '../kit/Kit.tsx';
 import { codeOf } from './errors.ts';
+import type { MailAccount } from './scope.ts';
 import { a } from './strings.ts';
 
 function sendError(err: unknown): string {
@@ -14,7 +14,7 @@ function sendError(err: unknown): string {
   return (code && a.verify.errors[code]) || a.verify.errors.default || '';
 }
 
-export function VerifyAddressDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+export function VerifyAddressDialog({ account, onClose }: { account: MailAccount; onClose: () => void }) {
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);

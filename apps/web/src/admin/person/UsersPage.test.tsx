@@ -1,0 +1,152 @@
+// A person's page in the administration: their accounts on the screens they have themselves, on the mock server.
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { adminHandlers, adminMock, resetAdminMocks } from '../../mocks/admin.ts';
+import * as fx from '../../mocks/fixtures.ts';
+import { personHandlers, personMock, resetPersonMock } from '../../mocks/personAccounts.ts';
+import { server } from '../../mocks/server.ts';
+import { accountCalls } from '../../mocks/settings/accounts.ts';
+import { renderApp } from '../../test/renderApp.tsx';
+
+const CLAIRE = fx.id(902);
+const JULIEN = fx.id(903);
+
+beforeEach(() => {
+  resetAdminMocks();
+  resetPersonMock();
+  accountCalls.length = 0;
+  server.use(...adminHandlers, ...personHandlers);
+});
+
+async function open(id: string, name: string) {
+  const user = userEvent.setup();
+  await renderApp(`/settings/admin/users#${id}`);
+  await screen.findByRole('heading', { level: 2, name: new RegExp(`^${name}`) });
+  return user;
+}
+const group = (name: string) => screen.findByRole('region', { name });
+/** The link above the page: the menu's, on the left, has the same name. */
+const back = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getAllByRole('link', { name: 'Utilisateurs' }).at(-1) as HTMLElement);
+const confirmed = () => {
+  adminMock.confirmedUntil = new Date(Date.now() + 300_000).toISOString();
+};
+
+describe('admin: the page of a person', () => {
+  it('opens from the list and comes back to the same line', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/admin/users');
+    await user.click(await screen.findByRole('link', { name: 'claire' }));
+    const title = await screen.findByRole('heading', { level: 2, name: /^claire/ });
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    await back(user);
+    const line = await screen.findByRole('link', { name: 'claire' });
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it('shows their mail, calendar and contact accounts, with what is wrong in plain words', async () => {
+    await open(CLAIRE, 'claire');
+    const mail = await group('Comptes mail');
+    expect(await within(mail).findByText(/claire@asso-riviere\.ch/)).toBeTruthy();
+    expect(within(await group('Agendas CalDAV')).getByText(/Agenda de l’atelier/)).toBeTruthy();
+    const contacts = await group('Carnets CardDAV');
+    expect(await within(contacts).findByText(/Le serveur ne répond pas\./)).toBeTruthy();
+  });
+
+  it('says a person who no longer exists no longer exists', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/settings/admin/users#${fx.id(999)}`);
+    expect(await screen.findByText('Cette personne n’existe plus.')).toBeTruthy();
+    await back(user);
+    expect(await screen.findByRole('link', { name: 'claire' })).toBeTruthy();
+  });
+
+  it('sees a person deleted while the page is open', async () => {
+    confirmed();
+    const user = await open(CLAIRE, 'claire');
+    adminMock.users = adminMock.users.filter((u) => u.id !== CLAIRE);
+    await user.click(screen.getByRole('button', { name: 'Ajouter un agenda' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Adresse du serveur/), 'https://dav.test/');
+    await user.type(within(dialog).getByLabelText(/^Nom d'utilisateur/), 'claire');
+    await user.type(within(dialog).getByLabelText(/^Mot de passe/), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await screen.findByText('Cette personne n’existe plus.')).toBeTruthy();
+  });
+
+  it('asks who is there before a change, then goes on with it, for that person only', async () => {
+    const user = await open(JULIEN, 'julien');
+    await user.click(screen.getByRole('button', { name: 'Ajouter un carnet' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Adresse du serveur/), 'https://dav.test/');
+    await user.type(within(dialog).getByLabelText(/^Nom d'utilisateur/), 'julien');
+    await user.type(within(dialog).getByLabelText(/^Mot de passe/), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    const who = await screen.findByRole('dialog', { name: 'Confirmer votre identité' });
+    expect(personMock.calls).toEqual([]);
+    await user.type(within(who).getByLabelText('Mot de passe'), adminMock.reauthSecret);
+    await user.click(within(who).getByRole('button', { name: 'Confirmer' }));
+    await waitFor(() => expect(personMock.calls).toHaveLength(1));
+    expect(personMock.calls[0]).toMatchObject({ route: 'addCarddav', user: JULIEN });
+    expect(within(await group('Carnets CardDAV')).getByText(/https:\/\/dav\.test\//)).toBeTruthy();
+    // Nothing went through the administrator's own account routes.
+    expect(accountCalls).toEqual([]);
+  });
+
+  it('changes nothing when the administrator does not confirm', async () => {
+    const user = await open(JULIEN, 'julien');
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Exiger la double authentification' }),
+      'general',
+    );
+    const who = await screen.findByRole('dialog', { name: 'Confirmer votre identité' });
+    await user.click(within(who).getByRole('button', { name: 'Annuler' }));
+    expect(await screen.findByText(/rien n’a été changé/)).toBeTruthy();
+    expect(personMock.exempt.has(JULIEN)).toBe(true);
+  });
+});
+
+describe('admin: two-factor of a person', () => {
+  it('is a choice while theirs is off, and a fact once it is on', async () => {
+    confirmed();
+    const user = await open(JULIEN, 'julien');
+    const choice = await screen.findByRole('combobox', { name: 'Exiger la double authentification' });
+    expect(within(choice).getByRole<HTMLOptionElement>('option', { selected: true }).text).toBe(
+      'Pas pour cette personne',
+    );
+    await user.selectOptions(choice, 'Comme le réglage général (exigée)');
+    await waitFor(() => expect(personMock.exempt.has(JULIEN)).toBe(false));
+  });
+
+  it('offers no exception to someone who has turned theirs on', async () => {
+    await open(CLAIRE, 'claire');
+    expect(within(await group('Connexion')).getByText('Activée')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Exiger la double authentification' })).toBeNull();
+  });
+});
+
+describe('admin: the mail account of a person', () => {
+  async function edit(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+    const mail = await group('Comptes mail');
+    await user.click(await within(mail).findByRole('button', { name }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
+    return screen.findByRole('dialog');
+  }
+
+  it('never shows a stored password, and wants it again to change the server', async () => {
+    confirmed();
+    const user = await open(CLAIRE, 'claire');
+    const dialog = await edit(user, /Atelier/);
+    const password = within(dialog).getByLabelText<HTMLInputElement>(/^Mot de passe/);
+    expect(password.value).toBe('');
+    const host = within(dialog).getByLabelText(/^Serveur IMAP/);
+    await user.clear(host);
+    await user.type(host, 'imap.ailleurs.test');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(
+      await within(dialog).findByText('Ressaisissez le mot de passe pour changer la connexion.'),
+    ).toBeTruthy();
+    expect(personMock.calls.filter((c) => c.route === 'updateMail')).toEqual([]);
+  });
+});

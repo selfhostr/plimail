@@ -394,15 +394,17 @@ describe('admin: audit log', () => {
   it('lists sign-ins and admin actions, and filters them', async () => {
     const { user } = await open('audit', "Journal d'audit");
     const list = await screen.findByRole('list', { name: 'Événements' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(11);
     expect(within(list).getByText(/par theo/)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '10 événements' })).toBeTruthy();
+    // What an action on someone's account was about.
+    expect(within(list).getByText(/claire@asso-riviere\.ch · auth_pass, imap_host/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '11 événements' })).toBeTruthy();
     // The server narrows, so the count is of the whole log and not of the rows loaded.
     await user.click(screen.getByRole('radio', { name: 'Échecs' }));
     expect(await screen.findByRole('heading', { name: '2 événements' })).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     await user.click(screen.getByRole('radio', { name: 'Actions admin' }));
-    expect(await screen.findByRole('heading', { name: '3 événements' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '4 événements' })).toBeTruthy();
   });
 
   it('downloads what is shown, as CSV or JSON, with whole days of dates', async () => {

@@ -342,11 +342,7 @@ function PostView(props: {
   return (
     <div className={s.postsPane}>
       <div className={s.postsBar}>
-        <IconButton
-          icon={<IconChevronLeft size="md" />}
-          aria-label={tc.posts.back}
-          onPress={props.onBack}
-        />
+        <IconButton icon={<IconChevronLeft size="md" />} aria-label={tc.posts.back} onPress={props.onBack} />
         {post && mayDelete(post) && (
           <IconButton
             icon={<IconTrash size="md" />}

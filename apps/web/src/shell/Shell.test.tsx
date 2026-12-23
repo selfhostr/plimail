@@ -122,7 +122,7 @@ describe('mail sidebar', () => {
     localStorage.clear();
   });
 
-  it('puts every arrow on the right: the account\'s thicker than a folder\'s, the slot reserved for the rest', async () => {
+  it("puts every arrow on the right: the account's thicker than a folder's, the slot reserved for the rest", async () => {
     const user = userEvent.setup();
     localStorage.clear();
     await renderApp(`/mail/${asso}/INBOX`);

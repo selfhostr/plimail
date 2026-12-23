@@ -75,7 +75,12 @@ function EventRow({ event: e }: { event: Event }) {
           {e.username && <span className={s.who}>{e.username}</span>}
         </>
       }
-      hint={[dayTime(e.created_at), by, e.ip].filter(Boolean).join(' · ')}
+      hint={
+        <>
+          {[dayTime(e.created_at), by, e.ip].filter(Boolean).join(' · ')}
+          {e.detail && <span className={s.detail}>{e.detail}</span>}
+        </>
+      }
     >
       <Status tone={e.success ? 'ok' : 'bad'}>{e.success ? a.ok : a.failed}</Status>
     </Row>

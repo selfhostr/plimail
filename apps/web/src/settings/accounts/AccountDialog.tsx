@@ -1,5 +1,4 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
-import { route } from '@plimail/client';
 import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
@@ -9,15 +8,9 @@ import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
+import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
-import {
-  type Account,
-  type Draft,
-  type Probe,
-  type Test,
-  useAccountForm,
-  validPort,
-} from './useAccountForm.ts';
+import { type Draft, type Probe, type Test, useAccountForm, validPort } from './useAccountForm.ts';
 
 const securityOptions = [
   { value: 'SSL' as const, label: a.form.ssl },
@@ -33,7 +26,7 @@ const jmapAuthOptions = [
   { value: 'token' as const, label: a.form.jmapToken },
 ];
 
-export function AccountDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
+export function AccountDialog({ account, onClose }: { account: MailAccount | null; onClose: () => void }) {
   // A new account with a password: its calendar and contacts are offered next, in a dialog of their own.
   const [created, setCreated] = useState<string | null>(null);
   if (created) return <DavOfferDialog accountId={created} onClose={onClose} />;
@@ -76,10 +69,11 @@ function MailAccountDialog({
   onClose,
   onCreated,
 }: {
-  account: Account | null;
+  account: MailAccount | null;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
+  const { own, words } = useAccountsScope();
   const f = useAccountForm(account, (saved) => {
     if (account === null && !saved.oauth_provider && saved.protocol !== 'jmap') onCreated(saved.id);
     else onClose();
@@ -149,7 +143,7 @@ function MailAccountDialog({
               onChange={(v) => set('email', v)}
               autoComplete="off"
               autoFocus
-              hint={a.form.addressHint}
+              hint={words?.addressHint ?? a.form.addressHint}
               error={detectError}
             />
           ) : adding && !jmap ? (
@@ -197,7 +191,7 @@ function MailAccountDialog({
           )}
           {oauthUnavailable && !addressStep && (
             <p role="status" className={s.hintBox}>
-              {a.form.oauthUnavailable(a.mail.oauth(oauthUnavailable))}
+              {(words?.oauthUnavailable ?? a.form.oauthUnavailable)(a.mail.oauth(oauthUnavailable))}
             </p>
           )}
           {adding && !jmap && !addressStep && <ProviderHelp email={draft.email} />}
@@ -214,7 +208,7 @@ function MailAccountDialog({
                   label={a.form.senderName}
                   value={draft.senderName}
                   onChange={(v) => set('senderName', v)}
-                  hint={a.form.senderHint}
+                  hint={words?.senderHint ?? a.form.senderHint}
                 />
               </div>
               {adding && jmap && (
@@ -258,11 +252,25 @@ function MailAccountDialog({
                   error={passwordError}
                 />
               )}
+              {!oauth && account?.smtp_own_password && (
+                <Field
+                  label={a.form.smtpPassword}
+                  type="password"
+                  value={draft.smtpPassword}
+                  onChange={(v) => {
+                    set('smtpPassword', v);
+                    f.setSmtpPasswordError(null);
+                  }}
+                  autoComplete="new-password"
+                  hint={a.form.passwordKeep}
+                  error={f.smtpPasswordError}
+                />
+              )}
               <div className={s.fieldGroup}>
                 <span className={s.fieldLabel}>{a.form.color}</span>
                 <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
               </div>
-              {!adding && (
+              {!adding && own && (
                 <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
               )}
               {!jmap && (
@@ -275,7 +283,7 @@ function MailAccountDialog({
                 </TextButton>
               )}
               {!jmap && showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
-              {!adding && account && <AliasList accountId={account.id} />}
+              {own && account && <AliasList accountId={account.id} />}
             </>
           )}
         </>

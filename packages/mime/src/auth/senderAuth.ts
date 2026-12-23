@@ -289,6 +289,8 @@ export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; jun
   const from = stamp.fromDomain ? stamp.fromDomain.toLowerCase() : null;
   if (!from || !registrableDomain(from)) return no('not_aligned', failed);
   if (new Set(seen.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);
+  // A DMARC failure of the server is the last word: an aligned DKIM pass beside it cannot turn it into a yes.
+  if (seen.dmarc.some((d) => FAILURES.has(d.result))) return no('not_aligned', true);
   if (seen.dmarc.length > 0 && seen.dmarc.every((d) => d.result === 'pass')) {
     if (seen.dmarc.every((d) => d.from === null || aligned(d.from, from)))
       return { verified: true, reason: 'ok', failed: false };

@@ -21,7 +21,12 @@ for (const theme of ['dark', 'light'] as const)
     test(`${theme} ${width}: the table and the search`, async ({ page }) => {
       mkdirSync(outDir, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
-      const paint = () => page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      // Once the page has settled: the theme of the mock server's preferences comes with them.
+      const paint = async () => {
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(300);
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      };
       const shot = (name: string) => page.screenshot({ path: join(outDir, `${name}-${theme}-${width}.png`) });
       await page.goto('/settings/mail#notifications');
       await expect(page).toHaveURL(/\/settings\/notifications$/);

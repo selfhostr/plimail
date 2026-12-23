@@ -188,7 +188,7 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   await expect(root.getByRole('option', { name: /sophie/ })).toContainText('Externe');
   await shot(root, '09-admin-ajoute-au-salon');
   await root.getByRole('option', { name: /sophie/ }).click();
-  await root.getByRole('button', { name: 'Enregistrer' }).click();
+  await root.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await nav(s.page)
     .getByRole('link', { name: /chantier/ })
     .click();

@@ -25,6 +25,9 @@
 	<!-- The Keychain access group shared with the Notification Service Extension (PushKeyStore). -->
 	<key>PlimailAppGroup</key>
 	<string>$(PLIMAIL_APP_GROUP)</string>
+	<!-- The Keychain group of the session, the app's and the share extension's only (SharedSessionItem). -->
+	<key>PlimailSessionGroup</key>
+	<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
 	<!-- The link of the agenda widgets (WidgetLink). -->
 	<key>CFBundleURLTypes</key>
 	<array>

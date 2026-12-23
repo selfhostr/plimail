@@ -23,6 +23,9 @@
 	<!-- The App Group whose container holds the shares and what the app says of the account (ShareOutbox). -->
 	<key>PlimailAppGroup</key>
 	<string>$(PLIMAIL_APP_GROUP)</string>
+	<!-- The Keychain group of the session, the app's and the share extension's only (SharedSessionItem). -->
+	<key>PlimailSessionGroup</key>
+	<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

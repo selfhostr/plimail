@@ -6,5 +6,10 @@
 	<array>
 		<string>$(PLIMAIL_APP_GROUP)</string>
 	</array>
+	<!-- The session's group alone (read only, by the code: SharedSessionItem). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
+	</array>
 </dict>
 </plist>

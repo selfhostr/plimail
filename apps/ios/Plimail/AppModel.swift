@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PlimailKit
+import PlimailShare
 import PlimailWidgetData
 import UIKit
 
@@ -23,7 +24,7 @@ final class AppModel {
         case mail(User)
     }
 
-    private static let serverKey = "serverURL"
+    nonisolated private static let serverKey = "serverURL"
     private static let refreshedKey = "deviceTokenRefreshedAt"
     /// When the app left the screen (Departure, as JSON).
     private static let leftKey = "leftClock"
@@ -57,7 +58,7 @@ final class AppModel {
     private let defaults: UserDefaults
     private let store: any CredentialStore
 
-    init(defaults: UserDefaults = .standard, store: any CredentialStore = KeychainCredentialStore(account: "credential")) {
+    init(defaults: UserDefaults = .standard, store: any CredentialStore = AppModel.keychainStore()) {
         self.defaults = defaults
         self.store = store
         widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
@@ -75,6 +76,9 @@ final class AppModel {
             guard let self else { return }
             Task { await self.confirmSession() }
         }
+        // The token of an earlier version goes to the Keychain group the share extension reads; it stays where it is, and
+        // works, whenever that fails.
+        (store as? KeychainCredentialStore)?.migrate()
         guard let saved = defaults.url(forKey: Self.serverKey) else { return }
         let client = PlimailClient(serverURL: saved, store: store)
         self.client = client
@@ -83,13 +87,19 @@ final class AppModel {
         Task { await resume(client) }
     }
 
+    /// The credential of this phone (SessionVault says where it lives).
+    nonisolated static func keychainStore() -> KeychainCredentialStore {
+        KeychainCredentialStore(
+            account: "credential", sharedGroup: SharedSessionItem.group, server: { UserDefaults.standard.url(forKey: serverKey) })
+    }
+
     var serverHost: String { client?.serverURL.host() ?? "" }
 
     /// The saved server with the saved credential, as a launch reads them: for a notification's action when the app
     /// was started in the background for it.
     static func savedClient() -> PlimailClient? {
         UserDefaults.standard.url(forKey: serverKey).map {
-            PlimailClient(serverURL: $0, store: KeychainCredentialStore(account: "credential"))
+            PlimailClient(serverURL: $0, store: keychainStore())
         }
     }
 

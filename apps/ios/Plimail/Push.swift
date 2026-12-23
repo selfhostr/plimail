@@ -170,7 +170,7 @@ final class PushCenter {
             let sandbox = false
             #endif
             let registration = try await PushRelay(origin: relayURL).register(
-                apnsToken: hex, applicationServerKey: vapidKey, sandbox: sandbox)
+                apnsToken: hex, applicationServerKey: vapidKey, sandbox: sandbox, bundleId: Bundle.main.bundleIdentifier)
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             let id = try await client.registerPushDevice(
                 endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, xwing: xwing,

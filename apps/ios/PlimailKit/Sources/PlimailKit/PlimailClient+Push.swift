@@ -127,16 +127,19 @@ public struct PushRelay: Sendable {
         self.session = session
     }
 
-    /// `apnsToken` in hex; `sandbox` for a development build (the APNs sandbox gateway).
-    public func register(apnsToken: String, applicationServerKey: String, sandbox: Bool) async throws
+    /// `apnsToken` in hex; `sandbox` for a development build (the APNs sandbox gateway); `bundleId` the app's own
+    /// identifier, which the relay needs when it serves several apps (the token belongs to one of them).
+    public func register(apnsToken: String, applicationServerKey: String, sandbox: Bool, bundleId: String? = nil) async throws
         -> RelayRegistration
     {
         var request = URLRequest(url: origin.appendingPathComponent("register"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "platform": "apns", "deviceToken": apnsToken, "applicationServerKey": applicationServerKey, "sandbox": sandbox,
-        ])
+        ]
+        if let bundleId, !bundleId.isEmpty { body["bundleId"] = bundleId }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await session.data(for: request)
         // The relay answers 201 Created; any 2xx is a registration.
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),

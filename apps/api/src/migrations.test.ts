@@ -2142,7 +2142,7 @@ describe('0101_notification_places', () => {
 
   it('changes nobody: accounts notify everywhere or stay muted, no conversation is an exception', async () => {
     t = await createTestDb();
-    const q = async (text: string, values: unknown[] = []) => (await t.client.query(text, values)).rows;
+    const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
     const id = async (text: string, values: unknown[] = []) => (await q(text, values))[0]?.id as string;
     // As before the migration.
     await q('ALTER TABLE email_accounts DROP COLUMN notification_places');
@@ -2174,7 +2174,9 @@ describe('0101_notification_places', () => {
 
     await applyMigrations(t.db);
     const accounts = () =>
-      q('SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name');
+      q(
+        'SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name',
+      );
     expect(await accounts()).toEqual([
       { name: 'loud', muted: false, places: 'all' },
       { name: 'muted', muted: true, places: 'all' },

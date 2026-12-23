@@ -10,6 +10,8 @@ import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
+import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
@@ -660,8 +662,22 @@ function MessageView({
         {tc.edited}
       </span>
     ) : null;
-  const text =
-    shown === '' ? (
+  // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.
+  const big =
+    !message.webhook &&
+    !bot &&
+    !message.card &&
+    message.attachments.length === 0 &&
+    message.gifs.length === 0 &&
+    message.previews.length === 0
+      ? emojiOnly(shown)
+      : null;
+  const text = big ? (
+    <div className={s.text}>
+      <BigEmoji emoji={big} fresh={isFresh(message.createdAt)} />
+      {editedMark}
+    </div>
+  ) : shown === '' ? (
       editedMark && <p className={s.text}>{editedMark}</p>
     ) : (
       <p className={s.text}>

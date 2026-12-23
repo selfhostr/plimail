@@ -1528,6 +1528,15 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_room_hidden_user_idx ON chat_room_hidden (user_id)',
     ],
   },
+  {
+    // specs/api/chat.md#chateditmessage: who changed a message when it was not its author (an administrator of the
+    // organisation editing a post or a reply of a posts channel). NULL: the author, or an edit made before this column
+    // existed. An older image never reads or writes it, so a rollback loses nothing but the mention of the editor.
+    name: '0098_chat_edit_by',
+    statements: [
+      'ALTER TABLE chat_message_edits ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(id) ON DELETE SET NULL',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

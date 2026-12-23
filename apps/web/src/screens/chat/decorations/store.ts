@@ -3,6 +3,7 @@
 // in an organisation) fills it from `chat.decorationDirectory` and again on each `profile` event.
 import type { ChatDecorationId } from '@plimail/contract';
 import { useSyncExternalStore } from 'react';
+import { useDecorationsFeature } from '../me.ts';
 
 type State = {
   version: string | null;

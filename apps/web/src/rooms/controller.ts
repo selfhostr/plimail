@@ -393,7 +393,8 @@ export async function toggleMute() {
  */
 async function announceDeafened(roomId: string, deafened: boolean, tries = 4): Promise<void> {
   for (let i = 0; i < tries; i++) {
-    if (get().roomId !== roomId || get().deafened !== deafened) return;
+    // The state is set just after the first ask starts: only a later try checks that the wish did not move on.
+    if (get().roomId !== roomId || (i > 0 && get().deafened !== deafened)) return;
     try {
       await api.call(route('chat.roomPresence'), { params: { id: roomId }, body: { deafened } });
       return;
@@ -407,7 +408,10 @@ async function announceDeafened(roomId: string, deafened: boolean, tries = 4): P
 /** The local person's own state rides on their entry of the list, so that the screens read one place. */
 function markSelf(people: RoomPerson[]): RoomPerson[] {
   const deafened = get().deafened;
-  return people.map((p) => (p.local && p.deafened !== deafened ? { ...p, deafened } : p));
+  // `deafened` is optional and absent means off: the same objects (and list) come back when nothing changed.
+  const differs = (p: RoomPerson) => p.local && (p.deafened === true) !== deafened;
+  if (!people.some(differs)) return people;
+  return people.map((p) => (differs(p) ? { ...p, deafened } : p));
 }
 
 export async function toggleDeafen() {

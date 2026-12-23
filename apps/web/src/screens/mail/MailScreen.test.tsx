@@ -103,8 +103,8 @@ describe('message list', () => {
     expect(sophie.querySelector('[data-avatar-initial]')).toBeNull();
     expect(avatarHue('a@b.ch')).toBe(avatarHue(' A@B.ch '));
     expect(avatarHue('a@b.ch')).not.toBe(avatarHue('zz@other.org'));
-    // A reserved domain (.test): the server would answer 400, so nothing is asked.
-    expect(rowOf(await link(threadRow)).querySelector('img')).toBeNull();
+    // A reserved domain (.test): the server would answer 400, so no favicon is asked (a worn decoration is another image).
+    expect(rowOf(await link(threadRow)).querySelector('img:not([data-decoration])')).toBeNull();
     // A domain without favicon: the person once the image fails.
     const img = rowOf(await link(bankRow)).querySelector('img');
     fireEvent.error(img as HTMLImageElement);

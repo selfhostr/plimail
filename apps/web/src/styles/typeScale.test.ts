@@ -23,6 +23,8 @@ const GLYPHS: Record<string, string[]> = {
   'shell/Rail.module.css': ['10px'],
   // The heading of an open post, a notch above the largest text size.
   'screens/chat/Chat.module.css': ['10px', '22px'],
+  // The initials in the enlarged photo of a person, sized to the photo (300 px).
+  'screens/chat/decorations/Decorations.module.css': ['6rem', '6rem'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],

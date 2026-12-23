@@ -16,6 +16,7 @@ import {
   VOTE_WINDOW,
 } from '../sync/exec/senderServer.ts';
 import { senderStats } from '../sync/exec/senderStats.ts';
+import { loadFolderRoles } from '../sync/exec/folderList.ts';
 import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import {
   SNIPPET_BATCH_SIZE,
@@ -31,8 +32,19 @@ import {
 /** How far back the backfill looks. */
 export const SENDER_BACKFILL_DAYS = 30;
 
-const pending = sql<boolean>`sender_verified IS NULL AND (is_deleted IS NULL OR is_deleted = false)
-  AND date > now() - make_interval(days => ${SENDER_BACKFILL_DAYS})`;
+/** The rows waiting for a verdict: not what the user sent or is writing, where the badge is never shown. */
+const pendingIn = (outgoing: readonly string[]) =>
+  outgoing.length === 0
+    ? sql<boolean>`sender_verified IS NULL AND (is_deleted IS NULL OR is_deleted = false)
+  AND date > now() - make_interval(days => ${SENDER_BACKFILL_DAYS})`
+    : sql<boolean>`sender_verified IS NULL AND (is_deleted IS NULL OR is_deleted = false)
+  AND date > now() - make_interval(days => ${SENDER_BACKFILL_DAYS})
+  AND folder NOT IN (${sql.join(outgoing)})`;
+
+async function outgoingOf(db: Database, accountId: string): Promise<string[]> {
+  const roles = await loadFolderRoles(db, accountId);
+  return [roles.sent, roles.drafts].filter((f): f is string => f !== null);
+}
 
 export async function hasSenderBacklog(db: Database, accountId: string): Promise<boolean> {
   // An account judged with an older rule (or never) is looked at once, so that `ensureRule` takes its verdicts back.
@@ -46,7 +58,7 @@ export async function hasSenderBacklog(db: Database, accountId: string): Promise
     .selectFrom('messages')
     .select(sql`1`.as('one'))
     .where('account_id', '=', accountId)
-    .where(pending)
+    .where(pendingIn(await outgoingOf(db, accountId)))
     .limit(1)
     .executeTakeFirst();
   return row !== undefined;
@@ -204,6 +216,7 @@ async function run(
   const result: SnippetRunResult = { indexed: 0, attempted: 0, batches: 0, stopped: 'done' };
 
   if (!(await learnServer(deps, accountId, now()))) return result;
+  const pending = pendingIn(await outgoingOf(deps.db, accountId));
   const folders = await deps.db
     .selectFrom('messages')
     .select('folder')

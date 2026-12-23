@@ -514,7 +514,7 @@ struct ChatThreadView: View {
                                 postOpened = true
                                 openPost(post.id)
                             }
-                            .themedContextMenu(isEnabled: rowPrompt(post) != nil || ChatPostEdit.mayEdit(post, userId: chat.userId)) {
+                            .themedContextMenu(isEnabled: rowPrompt(post) != nil || mayEdit(post)) {
                                 [MenuSection(rowActions(post))]
                             }
                         RowDivider()
@@ -622,7 +622,7 @@ struct ChatThreadView: View {
     /// The long press of a row: « Modifier » for its author (the post opens with its editor), then the delete tool.
     private func rowActions(_ post: ChatPostSummary) -> [MenuAction] {
         var list: [MenuAction] = []
-        if ChatPostEdit.mayEdit(post, userId: chat.userId) {
+        if mayEdit(post) {
             list.append(
                 MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postRowEdit") {
                     chat.pendingEdit = post.id
@@ -640,12 +640,13 @@ struct ChatThreadView: View {
     }
 
     /// Saves the editor of the open post; returns what to tell the user when it failed (the sheet stays, nothing is lost).
-    private func savePost(_ post: ChatMessage, text: String, title: String?) async -> String? {
+    private func savePost(_ post: ChatMessage, text: String, title: String?, expected: ChatEditStamp?) async -> PostSaveResult {
         do {
-            try await chat.editPost(post, text: text, title: title)
-            return nil
+            try await chat.editPost(post, text: text, title: title, expected: expected)
+            return .saved
         } catch {
-            return model.failure(error) ?? ChatPostEdit.failed
+            if ChatPostEdit.isConflict(error) { return .conflict }
+            return .failed(model.failure(error) ?? ChatPostEdit.failed)
         }
     }
 
@@ -678,7 +679,7 @@ struct ChatThreadView: View {
                     }
                 }
             }
-            if mode == .post, let detail, ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+            if mode == .post, let detail, mayEdit(detail.post) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { editingOpenPost = true } label: {
                         Image(systemName: "pencil").plimailFont(18).foregroundStyle(Color.ink)
@@ -688,11 +689,11 @@ struct ChatThreadView: View {
                     .accessibilityIdentifier("postEdit")
                 }
             }
-            if mode == .post, let detail, deletePrompt(detail.post) != nil || ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+            if mode == .post, let detail, deletePrompt(detail.post) != nil || mayEdit(detail.post) {
                 ToolbarItem(placement: .topBarTrailing) {
                     ThemedMenu(actions: {
                         var list: [MenuAction] = []
-                        if ChatPostEdit.mayEdit(detail.post, userId: chat.userId) {
+                        if mayEdit(detail.post) {
                             list.append(
                                 MenuAction(title: ChatPostEdit.title, symbol: "pencil", identifier: "postMenuEdit") {
                                     editingOpenPost = true
@@ -755,17 +756,17 @@ struct ChatThreadView: View {
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
-            let mine = isMine(message)
+            let canEdit = mayEdit(message)
             let prompt = deletePrompt(message)
             ChatMessageActions(
-                message: message, isMine: mine, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
+                message: message, canEdit: canEdit, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
                 // The post itself is edited in its own editor (title and content); a reply, like a message.
                 edit: {
                     if mode == .post, message.parentId == nil { editingOpenPost = true } else { startEditing(message) }
                 },
                 delete: { Task { await remove(message) } }
             )
-            .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine, canDelete: prompt != nil)), .large])
+            .presentationDetents([.height(ChatMessageActions.height(for: message, canEdit: canEdit, canDelete: prompt != nil)), .large])
             .presentationDragIndicator(.visible)
         }
         .themedConfirmation(
@@ -796,14 +797,16 @@ struct ChatThreadView: View {
         }
         .sheet(isPresented: $editingOpenPost) {
             if let detail {
-                PostEditSheet(detail: detail) { text, title in await savePost(detail.post, text: text, title: title) }
+                PostEditSheet(detail: detail, current: { self.detail }) { text, title, expected in
+                    await savePost(detail.post, text: text, title: title, expected: expected)
+                }
                     .presentationDetents([.large])
             }
         }
         // « Modifier » on a row of the list opens the post with its editor.
         .onChange(of: detail?.post.id, initial: true) { _, id in
             guard mode == .post, id != nil, chat.pendingEdit == postId, let detail,
-                ChatPostEdit.mayEdit(detail.post, userId: chat.userId)
+                mayEdit(detail.post)
             else { return }
             chat.pendingEdit = nil
             editingOpenPost = true
@@ -981,9 +984,17 @@ struct ChatThreadView: View {
         }
     }
 
-    private func isMine(_ message: ChatMessage) -> Bool {
-        !message.webhook && !message.isDeleted && message.authorId != nil && message.authorId == chat.userId
+    /// Who edits what (`ChatPostEdit.mayEdit`, the contract's rule): the author, and in a posts channel every member for a
+    /// post, the administrators for a reply. Before the profile is read, only the author.
+    private func mayEdit(_ message: ChatMessage) -> Bool {
+        ChatPostEdit.mayEdit(message, viewer: editViewer, inPostsChannel: conversation?.isPostsTeam == true)
     }
+
+    private func mayEdit(_ post: ChatPostSummary) -> Bool {
+        ChatPostEdit.mayEdit(post, viewer: editViewer, inPostsChannel: conversation?.isPostsTeam == true)
+    }
+
+    private var editViewer: ChatEditViewer { chat.me?.editViewer ?? ChatEditViewer(userId: chat.userId) }
 
     /// What deleting `message` asks, nil when the user may not (see `ChatDeleteRights`).
     private func deletePrompt(_ message: ChatMessage) -> ChatDeletePrompt? {
@@ -1644,7 +1655,7 @@ private struct BubbleRow: View {
                 }
             }
             if message.isEdited {
-                Text("(modifié)").plimailFont(11)
+                Text(message.editedLabel).plimailFont(11)
                     .foregroundStyle(row.isMine ? Color.onPrimary.opacity(0.7) : Color.ink3)
                     .accessibilityIdentifier("chatEdited")
             }

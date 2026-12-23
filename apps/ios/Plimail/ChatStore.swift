@@ -544,12 +544,19 @@ final class ChatStore {
 
     /// Changes a post's text and, when renamed, its title. The list and the open post are read again: the server names the
     /// post, so a new title or a new first line changes what the rows say. Nothing is kept on a failure: the caller keeps
-    /// what was typed.
-    func editPost(_ post: ChatMessage, text: String, title: String?) async throws {
+    /// what was typed. `expected` is the version the editor opened (nil: no check, a save that replaces what was written
+    /// meanwhile); when the post changed since, the server refuses (`chat_edit_conflict`) and the post is read again, so
+    /// that the editor can show what is there now.
+    func editPost(_ post: ChatMessage, text: String, title: String?, expected: ChatEditStamp?) async throws {
         guard let client, !isSample else { return }
-        let changed = try await client.chatEditMessage(
-            conversationId: post.conversationId, messageId: post.id, text: text, title: title)
-        replace(changed)
+        do {
+            let changed = try await client.chatEditMessage(
+                conversationId: post.conversationId, messageId: post.id, text: text, title: title, expectedEditedAt: expected)
+            replace(changed)
+        } catch {
+            if ChatPostEdit.isConflict(error) { await reloadPosts(post.conversationId, touching: post.id) }
+            throw error
+        }
         await reloadPosts(post.conversationId, touching: post.id)
     }
 

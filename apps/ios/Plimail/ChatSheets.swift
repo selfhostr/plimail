@@ -23,8 +23,8 @@ final class ChatLinkCenter {
 /// message, to edit or delete it (v2.1: the author only, never a webhook's message).
 struct ChatMessageActions: View {
     let message: ChatMessage
-    /// The user wrote it: it can be edited and deleted.
-    var isMine = false
+    /// The user may edit it (`ChatPostEdit.mayEdit`).
+    var canEdit = false
     /// What deleting it asks (nil: the user may not delete it). The author, a manager in a posts channel, and the person
     /// who made a webhook for its messages may.
     var deletePrompt: ChatDeletePrompt?
@@ -36,9 +36,9 @@ struct ChatMessageActions: View {
     @State private var confirmingDelete = false
 
     /// The sheet's height: the emoji row, then a row for each thing the message can do.
-    static func height(for message: ChatMessage, isMine: Bool, canDelete: Bool) -> CGFloat {
+    static func height(for message: ChatMessage, canEdit: Bool, canDelete: Bool) -> CGFloat {
         var rows = message.text.isEmpty ? 0 : 1
-        if isMine { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) }
+        if canEdit { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) }
         if canDelete { rows += 1 }
         // The confirmation is taller than a row: its title and text wrap on several lines.
         return 154 + CGFloat(rows) * 54 + (canDelete ? 110 : 0)
@@ -145,7 +145,7 @@ struct ChatMessageActions: View {
                         .padding(.horizontal, 20).padding(.vertical, 12)
                     }
                 } else {
-                    if isMine, !message.text.isEmpty || !message.attachments.isEmpty {
+                    if canEdit, !message.text.isEmpty || !message.attachments.isEmpty {
                         RowDivider()
                         actionRow("Modifier", symbol: "pencil", identifier: "chatEditMessage") {
                             edit()

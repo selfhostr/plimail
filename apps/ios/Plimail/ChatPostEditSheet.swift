@@ -1,13 +1,27 @@
 import PlimailKit
 import SwiftUI
 
+/// How a save of the post editor went.
+enum PostSaveResult {
+    case saved
+    /// The post changed since the editor opened it (`chat_edit_conflict`).
+    case conflict
+    case failed(String)
+}
+
 /// The editor of a post: its title (when the server names posts) and its content, one under the other, saved together.
 /// What is typed stays while the request is made, and when it fails: the sheet does not close and says why. The rules
 /// (what the fields start with, what goes to the server) are PlimailKit's `ChatPostEdit`.
+///
+/// The save carries the version the editor opened. When the post changed meanwhile the server refuses: the typed text
+/// stays, the sheet says so and shows the post as it is now (`current`), and the next save replaces it (no check).
 struct PostEditSheet: View {
-    /// Sends the text and, when renamed, the title; returns what to tell the user when it failed, nil when it went.
-    let save: (String, String?) async -> String?
+    /// Sends the text, the title when renamed and the version opened (nil: replace what is there now).
+    let save: (String, String?, ChatEditStamp?) async -> PostSaveResult
+    /// The post as it is now, read again after a refusal.
+    let current: () -> ChatPostDetail?
     private let start: ChatPostEdit.Draft
+    @State private var conflict = false
     @State private var draft: ChatPostEdit.Draft
     @State private var problem: String?
     @State private var saving = false
@@ -16,9 +30,13 @@ struct PostEditSheet: View {
 
     private enum Field { case title, content }
 
-    init(detail: ChatPostDetail, save: @escaping (String, String?) async -> String?) {
+    init(
+        detail: ChatPostDetail, current: @escaping () -> ChatPostDetail?,
+        save: @escaping (String, String?, ChatEditStamp?) async -> PostSaveResult
+    ) {
         let draft = ChatPostEdit.draft(for: detail)
         self.save = save
+        self.current = current
         start = draft
         _draft = State(initialValue: draft)
     }
@@ -60,6 +78,18 @@ struct PostEditSheet: View {
                         Text(problem).plimailFont(14).foregroundStyle(Color.warningInk)
                             .accessibilityIdentifier("postEditError")
                     }
+                    if conflict, let now = current() {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(ChatPostEdit.current) \(now.post.editedLabel)")
+                                .plimailFont(13, weight: .medium).foregroundStyle(Color.ink2)
+                            Text(now.heading ?? now.post.title ?? "").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink)
+                            Text(now.post.text).plimailFont(15).foregroundStyle(Color.ink).textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityIdentifier("postEditCurrent")
+                    }
                 }
                 .padding(16)
             }
@@ -92,7 +122,14 @@ struct PostEditSheet: View {
         case .send(let text, let title):
             saving = true
             defer { saving = false }
-            if let failure = await save(text, title) { problem = failure } else { dismiss() }
+            // After a refusal the user has seen the notice: a second save replaces what was written meanwhile (no check).
+            switch await save(text, title, conflict ? nil : start.opened) {
+            case .saved: dismiss()
+            case .conflict:
+                conflict = true
+                problem = ChatPostEdit.conflict
+            case .failed(let message): problem = message
+            }
         }
     }
 }

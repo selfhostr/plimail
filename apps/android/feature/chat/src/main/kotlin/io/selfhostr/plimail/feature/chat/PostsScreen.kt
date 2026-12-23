@@ -164,12 +164,7 @@ private fun PostRow(row: ChatPostSummary, state: ChatThreadUiState, h24: Boolean
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(
-            initialOf(row.authorName),
-            size = 40,
-            photoPath = row.authorId?.let { state.photos[it] },
-            glyph = if (row.webhookId != null) BotIcons.Bot else null,
-        )
+        // No picture and no initials of people in a posts channel: the name and the date only.
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // A mark only when there is one: no empty room is kept for it.
@@ -228,12 +223,6 @@ internal fun PostHeader(state: ChatThreadUiState, actions: ChatThreadActions, on
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ChatAvatar(
-                initialOf(post.authorName),
-                size = 40,
-                photoPath = post.authorId?.let { state.photos[it] },
-                glyph = if (post.webhook) BotIcons.Bot else null,
-            )
             Column {
                 Text(post.authorName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

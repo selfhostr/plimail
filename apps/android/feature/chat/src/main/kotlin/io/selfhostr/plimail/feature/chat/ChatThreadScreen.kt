@@ -526,7 +526,8 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
         horizontalArrangement = if (item.mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {
-        if (!item.mine) {
+        // In a post, replies carry no picture nor initials: the name and the date only.
+        if (!item.mine && state.postId == null) {
             // Others' messages: their photo (or initial) beside the last bubble of a run, the room kept on the others.
             Box(Modifier.width(32.dp).padding(end = 6.dp)) {
                 if (item.showTime) {

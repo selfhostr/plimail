@@ -168,14 +168,25 @@ describe('chat push', () => {
     expect(s.bodies.map((b) => b.device)).toEqual(['new']);
   });
 
-  it('not to a member active on a visible page, nor in do-not-disturb, even when mentioned', async () => {
+  it('reaches the phone of a member who uses another page of Plimail, and leaves their browsers silent', async () => {
+    const s = setup({
+      devices: { [BOB]: [device('d-b')] },
+      browsers: { [BOB]: ['wb'] },
+      attention: { [BOB]: 'active' },
+    });
+    expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
+    expect(s.bodies.map((b) => b.device)).toEqual(['d-b']);
+    expect(s.web).toEqual([]);
+  });
+
+  it('not to a member with the conversation on screen, nor in do-not-disturb, even when mentioned', async () => {
     const s = setup({
       devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
-      attention: { [BOB]: 'active' },
+      attention: { [BOB]: 'foreground' },
       dnd: [CAROL],
     });
     const out = await s.pusher.notify(msg({ mentions: [BOB, CAROL] }), [BOB, CAROL]);
-    expect(out.get(BOB)).toBe('active');
+    expect(out.get(BOB)).toBe('foreground');
     expect(out.get(CAROL)).toBe('dnd');
     expect(s.bodies).toEqual([]);
   });
@@ -194,13 +205,13 @@ describe('chat push', () => {
   it('logs each decision with ids and the outcome only, never the text or names', async () => {
     const s = setup({
       devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
-      attention: { [CAROL]: 'active' },
+      attention: { [CAROL]: 'foreground' },
     });
     await s.pusher.notify(msg(), [AUTHOR, BOB, CAROL]);
     const lines = s.logs.filter((l) => l.msg === 'chat push');
     expect(lines.map((l) => [l.userId, l.outcome]).sort()).toEqual([
       [BOB, 'sent'],
-      [CAROL, 'active'],
+      [CAROL, 'foreground'],
     ]);
     for (const l of lines) {
       const keys = ['conversationId', 'messageId', 'msg', 'outcome', 'userId'];
@@ -217,13 +228,13 @@ describe('chat push', () => {
     expect(s.bodies[0]?.json.mention).toBe(true);
   });
 
-  it('at most one push per conversation and member every 10 s', async () => {
+  it('at most one push per conversation and member every 2 s', async () => {
     const s = setup({ devices: { [BOB]: [device('d-b')] } });
     expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
-    s.tick(5_000);
+    s.tick(1_000);
     expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('coalesced');
     expect((await s.pusher.notify(msg({ conversationId: 'other' }), [BOB])).get(BOB)).toBe('sent');
-    s.tick(5_000);
+    s.tick(1_000);
     expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
   });
 
@@ -295,14 +306,13 @@ describe('chat push', () => {
         browsers: { [BOB]: ['wb'], [CAROL]: ['wc'], [AUTHOR]: ['wa'] },
         attention: { [BOB]: 'active', [CAROL]: 'foreground' },
         dnd: [AUTHOR],
-        quiet: [BOB],
       });
       const out = await s.pusher.notify(msg({ authorId: null }), [AUTHOR, BOB, CAROL]);
       expect([out.get(AUTHOR), out.get(BOB), out.get(CAROL)]).toEqual(['dnd', 'active', 'foreground']);
       expect(s.web).toEqual([]);
     });
 
-    it('a background tab does not silence the browser push either, and the 10 s window is shared', async () => {
+    it('a background tab does not silence the browser push either, and the 2 s window is shared', async () => {
       const s = setup({ browsers: { [BOB]: ['wb'] }, devices: { [BOB]: [device('d-b')] } });
       expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
       expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('coalesced');
@@ -360,7 +370,7 @@ describe('chat read push', () => {
   });
 
   it('sends nothing for a conversation no phone was told about', async () => {
-    const s = setup({ devices: phones(), attention: { [BOB]: 'active' } });
+    const s = setup({ devices: phones(), attention: { [BOB]: 'foreground' } });
     await s.pusher.notify(msg(), [BOB]);
     expect(await s.pusher.read(BOB, CONVERSATION, '10')).toBe(0);
     expect(s.bodies).toEqual([]);

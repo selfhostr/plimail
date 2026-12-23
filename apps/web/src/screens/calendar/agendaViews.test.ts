@@ -7,6 +7,7 @@ import {
   dayHours,
   listBlocks,
   loadHeight,
+  monthWeeks,
   nextUp,
   weekGroups,
   weekHours,
@@ -89,6 +90,62 @@ describe('allDayBars', () => {
   it('is empty for no days or only timed events', () => {
     expect(allDayBars([], [])).toEqual([]);
     expect(allDayBars([timed('t', '2026-12-14', '09:00', '10:00')], days)).toEqual([]);
+  });
+});
+
+describe('rows that hold from a week to the next', () => {
+  it('keeps what began first above, so a bar goes on at the same height', () => {
+    const events = [
+      occ('b-long', '2026-12-16', '2026-12-30', true),
+      occ('a-early', '2026-12-15', '2026-12-23', true),
+    ];
+    const rows = (first: string) =>
+      Object.fromEntries(allDayBars(events, week(first)).map((b) => [b.occurrence.id, b.row]));
+    expect(rows('2026-12-14')).toEqual({ 'a-early': 0, 'b-long': 1 });
+    expect(rows('2026-12-21')).toEqual({ 'a-early': 0, 'b-long': 1 });
+  });
+});
+
+describe('monthWeeks', () => {
+  const days = Array.from({ length: 14 }, (_, i) => addDays(day('2026-12-14'), i));
+  const of = (events: Occurrence[], shown = 3) => monthWeeks(events, days, zone, shown);
+  it('cuts what lasts at the end of the week, and says that it goes on', () => {
+    const [one, two] = of([occ('trip', '2026-12-18', '2026-12-23', true)]);
+    expect(one?.bars).toMatchObject([{ col: 4, span: 3, continuesBefore: false, continuesAfter: true }]);
+    expect(two?.bars).toMatchObject([{ col: 0, span: 2, continuesBefore: true, continuesAfter: false }]);
+  });
+  it('makes a bar of a timed event over several days, not of one that ends at midnight', () => {
+    const [one] = of([
+      occ('camp', at('2026-12-15', '18:00'), at('2026-12-17', '11:00')),
+      occ('evening', at('2026-12-16', '20:00'), at('2026-12-17', '00:00')),
+    ]);
+    expect(one?.bars.map((b) => [b.occurrence.id, b.col, b.span])).toEqual([['camp', 1, 3]]);
+    expect(one?.days[2]?.timed.map((o) => o.id)).toEqual(['evening']);
+    expect(one?.days[3]?.timed).toEqual([]);
+  });
+  it('puts the timed events under the bars, and counts what is left out of each day', () => {
+    const [one] = of([
+      occ('a', '2026-12-14', '2026-12-17', true),
+      occ('b', '2026-12-15', '2026-12-17', true),
+      occ('c', '2026-12-16', '2026-12-17', true),
+      occ('d', '2026-12-16', '2026-12-18', true),
+      timed('t2', '2026-12-16', '10:00', '11:00'),
+      timed('t1', '2026-12-15', '09:00', '10:00'),
+      timed('t3', '2026-12-15', '11:00', '12:00'),
+    ]);
+    const cells = one?.days.map((d) => [d.rows, d.timed.map((o) => o.id).join(), d.more]);
+    // The 16th: d comes before c (longer), so c is the bar left out, with the timed event.
+    expect(cells?.slice(0, 4)).toEqual([
+      [1, '', 0],
+      [2, 't1', 1],
+      [3, '', 2],
+      [3, '', 0],
+    ]);
+  });
+  it('follows the wall clock of the zone for the day an event is on', () => {
+    // 23:30 on the 15th in Zurich is 22:30Z.
+    const [one] = of([timed('late', '2026-12-15', '23:30', '23:45')]);
+    expect(one?.days.findIndex((d) => d.timed.length > 0)).toBe(1);
   });
 });
 

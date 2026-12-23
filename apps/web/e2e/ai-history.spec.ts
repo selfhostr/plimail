@@ -29,13 +29,13 @@ test('the Assistant keeps its conversations: list, reopen, new, delete', async (
 
   await dock.getByRole('button', { name: 'Nouvelle conversation' }).click();
   await expect(dock.getByText('Vous', { exact: true })).toHaveCount(0);
-  // Nothing but the field and the line about the open message: no hint, no ready-made proposal.
+  // The past conversation is not offered again: only what can be done with the open mail.
   await expect(dock.getByRole('button', { name: 'Résume ce fil' })).toHaveCount(0);
   await field.fill('Propose une réponse');
   await field.press('Enter');
   await expect(dock.getByRole('button', { name: 'Répondre avec ce texte' })).toBeVisible();
 
-  await dock.getByRole('button', { name: 'Historique' }).click();
+  await dock.getByRole('button', { name: 'Conversations' }).click();
   const list = dock.getByRole('list', { name: 'Conversations' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
 
@@ -46,7 +46,7 @@ test('the Assistant keeps its conversations: list, reopen, new, delete', async (
   await expect(dock.getByText(/Je lis le message ouvert et son fil/)).toBeVisible();
   await expect(dock.getByText('Vous', { exact: true })).toHaveCount(1);
 
-  await dock.getByRole('button', { name: 'Historique' }).click();
+  await dock.getByRole('button', { name: 'Conversations' }).click();
   await page.mouse.move(0, 899);
   mkdirSync(join(import.meta.dirname, '..', 'test-results', 'ai-history'), { recursive: true });
   await page.screenshot({

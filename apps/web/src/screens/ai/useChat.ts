@@ -1,13 +1,14 @@
-// The state of one conversation with the assistant. In Écrire it lives as long as the message being written:
-// closing the panel keeps it, closing Écrire drops it. In Courrier it is kept in `memory` (one conversation per
-// message), so that coming back to a message finds what was said about it.
+// The state of the conversation with the assistant, kept in `memory` between two openings of the panel. A question
+// carries what it is about (`mail`, `event`, `draft`), and what goes to the server is read from the question itself:
+// what is written above it is what was sent, also when it is asked again.
 import { ApiError } from '@plimail/client';
-import { type AiFoundMessage, ai } from '@plimail/contract';
+import { type AiEventItem, type AiFoundMessage, type AiResult, ai } from '@plimail/contract';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { type ChatContext, type ChatMessage, streamChat } from './chat.ts';
-import { AiRunError } from './run.ts';
+import { proposedText } from './proposed.ts';
+import { AiRunError, runAi } from './run.ts';
 
 export type ChatState = {
   messages: ChatMessage[];
@@ -25,14 +26,26 @@ export type ChatMemory = {
   saveId?: (id: string | null) => void;
 };
 
-/** What the server keeps of a message: its text, and the searches and messages found in search mode. */
+/** The rows of the contract, without what only this browser knows of the open mail or event. */
+const mailRow = ({
+  messageId: _m,
+  thread: _t,
+  ...mail
+}: AiFoundMessage & { messageId?: unknown; thread?: unknown }) => mail as AiFoundMessage;
+const eventRow = ({ id: _i, guests: _g, ...event }: AiEventItem & { id?: unknown; guests?: unknown }) =>
+  event as AiEventItem;
+
+/** What the server keeps of a message: its text, what it was about, and what was found and read for it. */
 const stored = (m: ChatMessage) => ({
   role: m.role,
   content: m.content,
   ...(m.searches?.length ? { searches: m.searches } : {}),
   // The citations of the Assistant are kept as `found`; their `ref` tells them from a list of search mode.
   // On a question of the user, `found` is the mail that went with it.
-  ...(m.found || m.cited || m.mail ? { found: m.found ?? m.cited ?? (m.mail ? [m.mail] : []) } : {}),
+  ...(m.found || m.cited || m.mail ? { found: m.found ?? m.cited ?? (m.mail ? [mailRow(m.mail)] : []) } : {}),
+  ...(m.event ? { event: eventRow(m.event) } : {}),
+  ...(m.events?.length ? { events: m.events } : {}),
+  ...(m.reads?.length ? { reads: m.reads } : {}),
 });
 
 /** Without its empty answer: what a conversation cut short keeps. */
@@ -41,7 +54,15 @@ const settled = (list: ChatMessage[]) => {
   return last?.role === 'assistant' && !last.content && !last.found ? list.slice(0, -1) : list;
 };
 
-export function useChat(context: () => ChatContext, memory?: ChatMemory) {
+/** The answer of an action: its text, and what it proposes to create. */
+const actionAnswer = (r: AiResult): Partial<ChatMessage> =>
+  r.action === 'tasks'
+    ? { content: proposedText({ tasks: r.tasks ?? [] }), tasks: r.tasks ?? [] }
+    : r.action === 'event'
+      ? { content: proposedText({ event: r.event ?? null }), proposed: r.event ?? null }
+      : { content: r.text };
+
+export function useChat(context: (question: ChatMessage) => ChatContext, memory?: ChatMemory) {
   const [state, setState] = useState<ChatState>(() => ({
     messages: memory?.load() ?? [],
     running: false,
@@ -118,28 +139,35 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       messages.current = history;
       setState({ messages: [...history, { role: 'assistant', content: '' }], running: true, error: null });
       try {
-        // The draft is read now, not when the panel opened: it is what the user has written since.
-        const search = latest.current().search === true;
+        const question = history.at(-1) as ChatMessage;
         let partial: ChatMessage = { role: 'assistant', content: '' };
         const show = (next: ChatMessage) => {
           partial = next;
           if (ctrl.current === c) setState((s) => ({ ...s, messages: [...history, next] }));
         };
-        const answer = await streamChat(
-          { messages: history, context: latest.current() },
-          {
-            signal: c.signal,
-            onText: (text) => show({ ...partial, content: text }),
-            onSearch: (query) => show({ ...partial, searches: [...(partial.searches ?? []), query] }),
-          },
-        );
-        if (ctrl.current !== c) return;
-        const done: ChatMessage = { ...partial, role: 'assistant', content: answer.text };
-        if (answer.found) {
+        const onText = (text: string) => show({ ...partial, content: text });
+        let done: ChatMessage;
+        if (question.run) {
+          const result = await runAi(question.run, { signal: c.signal, onText });
+          done = { ...partial, ...actionAnswer(result) };
+        } else {
+          // The draft is read now, not when the panel opened: it is what the user has written since.
+          const context = latest.current(question);
+          const answer = await streamChat(
+            { messages: history, context },
+            {
+              signal: c.signal,
+              onText,
+              onSearch: (query) => show({ ...partial, searches: [...(partial.searches ?? []), query] }),
+              onRead: (read) => show({ ...partial, reads: [...(partial.reads ?? []), read] }),
+            },
+          );
+          done = { ...partial, content: answer.text };
           // The same event: a list in search mode, the messages its text cites in the Assistant.
-          if (search) done.found = answer.found;
-          else done.cited = answer.found;
+          if (answer.found) done[context.search ? 'found' : 'cited'] = answer.found;
+          if (answer.events) done.events = answer.events;
         }
+        if (ctrl.current !== c) return;
         messages.current = [...history, done];
         kept.current?.save(messages.current);
         persist(messages.current);
@@ -166,13 +194,21 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
   );
 
   const send = useCallback(
-    (content: string, mail?: AiFoundMessage) => {
-      const text = content.trim();
-      if (!text) return;
-      void ask([...messages.current, { role: 'user', content: text, ...(mail ? { mail } : {}) }]);
+    (question: Omit<ChatMessage, 'role'>) => {
+      const content = question.content.trim();
+      if (!content) return;
+      void ask([...messages.current, { ...question, role: 'user', content }]);
     },
     [ask],
   );
+
+  /** What a proposal became, kept with it. */
+  const settle = useCallback((index: number, outcome: ChatMessage['outcome']) => {
+    const list = messages.current.map((m, i) => (i === index ? { ...m, outcome } : m));
+    messages.current = list;
+    kept.current?.save(list);
+    setState((s) => ({ ...s, messages: s.messages.map((m, i) => (i === index ? { ...m, outcome } : m)) }));
+  }, []);
 
   /** Asks again for the last answer. */
   const retry = useCallback(() => {
@@ -210,9 +246,11 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       ctrl.current = null;
       generation.current++;
       const list: ChatMessage[] = conversation.messages.map((m) => {
-        const mail = m.role === 'user' ? m.found?.[0] : undefined;
-        if (mail) return { role: m.role, content: m.content, mail };
-        return m.found?.some((f) => f.ref) ? { role: m.role, content: m.content, cited: m.found } : { ...m };
+        const { found, ...rest } = m;
+        if (m.role === 'user') return { ...rest, ...(found?.[0] ? { mail: found[0] } : {}) };
+        // An answer of the Assistant that cites only events has an empty list of messages.
+        const cites = found?.some((f) => f.ref) || m.events?.length;
+        return found ? { ...rest, [cites ? 'cited' : 'found']: found } : rest;
       });
       messages.current = list;
       kept.current?.save(list);
@@ -222,5 +260,5 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
     [adopt],
   );
 
-  return { state, send, stop, retry, reset, open, savedId };
+  return { state, send, settle, stop, retry, reset, open, savedId };
 }

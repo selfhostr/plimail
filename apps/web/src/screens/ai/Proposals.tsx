@@ -6,28 +6,11 @@ import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useCalendars } from '../../app/api.ts';
-import { timeOptions } from '../../i18n/core.ts';
-import { swissLocale } from '../../shell/swissLocale.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
 import s from './Ai.module.css';
+import { dueLabel } from './proposed.ts';
 import { ta } from './strings.ts';
-
-function dueLabel(due: ProposedTask['due']): string | null {
-  if (!due) return null;
-  const d = due.dateOnly ? new Date(`${due.value}T12:00:00`) : new Date(due.value);
-  if (Number.isNaN(d.getTime())) return due.value;
-  return due.dateOnly
-    ? d.toLocaleDateString(swissLocale(), { weekday: 'long', day: 'numeric', month: 'long' })
-    : d.toLocaleString(swissLocale(), {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        hour: '2-digit',
-        minute: '2-digit',
-        ...timeOptions(),
-      });
-}
 
 /** A proposed due date as the task routes take it: a day, or a UTC instant to the second. */
 export function taskDue(due: ProposedTask['due']) {
@@ -46,12 +29,19 @@ export function toLocalInput(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+export type Outcome = { created: number; failed: number };
+
 export function TasksProposal({
   tasks,
   messageId,
+  settled = null,
+  onSettled,
 }: {
   tasks: readonly ProposedTask[];
   messageId: string | null;
+  /** What was created already, when the proposal is shown again. */
+  settled?: Outcome | null;
+  onSettled?: (outcome: Outcome) => void;
 }) {
   const lists = useTaskLists();
   const qc = useQueryClient();
@@ -59,7 +49,7 @@ export function TasksProposal({
   const [chosen, setChosen] = useState<ReadonlySet<number>>(() => new Set(tasks.map((_, i) => i)));
   const [listId, setListId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<{ created: number; failed: number } | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(settled);
   const target = listId ?? writable[0]?.id ?? null;
 
   if (tasks.length === 0) return <p className={s.ok}>{ta.tasks.none}</p>;
@@ -77,7 +67,9 @@ export function TasksProposal({
       ),
     );
     const created = results.filter((r) => r.status === 'fulfilled').length;
-    setOutcome({ created, failed: results.length - created });
+    const all = { created, failed: results.length - created };
+    setOutcome(all);
+    onSettled?.(all);
     setBusy(false);
     void qc.invalidateQueries({ queryKey: [taskRoutes.listTasks.id, { id: target }] });
   };
@@ -142,7 +134,11 @@ export function TasksProposal({
             </select>
           </label>
           <span className={s.disclaimer} />
-          <Button isDisabled={busy || !target || chosen.size === 0} onPress={() => void create()}>
+          <Button
+            variant="primary"
+            isDisabled={busy || !target || chosen.size === 0}
+            onPress={() => void create()}
+          >
             {ta.tasks.create(chosen.size)}
           </Button>
         </div>
@@ -151,7 +147,16 @@ export function TasksProposal({
   );
 }
 
-export function EventProposal({ event }: { event: ProposedEvent | null }) {
+export function EventProposal({
+  event,
+  settled = false,
+  onSettled,
+}: {
+  event: ProposedEvent | null;
+  /** Added already, when the proposal is shown again. */
+  settled?: boolean;
+  onSettled?: () => void;
+}) {
   const calendars = useCalendars();
   const qc = useQueryClient();
   const writable = (calendars.data ?? []).filter((c) => !c.readOnly && !c.ignored);
@@ -167,7 +172,7 @@ export function EventProposal({ event }: { event: ProposedEvent | null }) {
       : null,
   );
   const [calendarId, setCalendarId] = useState<string | null>(null);
-  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed'>(settled ? 'added' : 'idle');
   const target = calendarId ?? writable[0]?.id ?? null;
 
   if (!event || !form) return <p className={s.ok}>{ta.event.none}</p>;
@@ -190,6 +195,7 @@ export function EventProposal({ event }: { event: ProposedEvent | null }) {
         },
       });
       setState('added');
+      onSettled?.();
       void qc.invalidateQueries({ queryKey: [route('calendar.listEvents').id] });
     } catch {
       setState('failed');
@@ -267,6 +273,7 @@ export function EventProposal({ event }: { event: ProposedEvent | null }) {
             <span className={s.disclaimer} />
           )}
           <Button
+            variant="primary"
             isDisabled={locked || !target || !form.summary.trim() || !form.start || !form.end}
             onPress={() => void add()}
           >

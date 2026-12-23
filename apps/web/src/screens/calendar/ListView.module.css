@@ -200,6 +200,10 @@
   text-overflow: ellipsis;
 }
 
+.name [data-dots] {
+  margin-right: 0;
+}
+
 .place {
   overflow: hidden;
   font-size: var(--fs-sm);

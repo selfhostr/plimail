@@ -6,10 +6,12 @@ import { Button, cx, EmptyState, IconButton } from '@plimail/ui';
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { CallControls, Tip } from '../../rooms/CallControls.tsx';
+import { CameraVideo } from '../../rooms/CameraVideo.tsx';
 import { joinCall } from '../../rooms/callStore.ts';
 import {
   attachShare,
   canChooseOutput,
+  chooseCamera,
   chooseDenoise,
   chooseMic,
   chooseOutput,
@@ -41,6 +43,8 @@ type Tile = {
   muted: boolean;
   speaking: boolean;
   sharing: boolean;
+  /** The picture to show instead of the avatar; null outside the call. */
+  camera: string | null;
   /** A bot: what it says it does. It is never muted and never listens, whatever the media say. */
   bot?: { status: { text: string; url: string | null } | null };
 };
@@ -149,11 +153,27 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
   });
   return (
     <li
-      className={cx(s.tile, compact && s.tileCompact, tile.speaking && s.tileSpeaking)}
+      className={cx(
+        s.tile,
+        compact && s.tileCompact,
+        tile.camera && s.tileFilmed,
+        tile.speaking && s.tileSpeaking,
+      )}
       data-speaking={tile.speaking ? '' : undefined}
     >
       <span className={s.tileAvatar}>
-        {tile.bot ? <BotAvatar fill /> : <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />}
+        {tile.camera ? (
+          <CameraVideo
+            identity={tile.identity}
+            camera={tile.camera}
+            mirrored={tile.local}
+            label={r.cameraOf(tile.name)}
+          />
+        ) : tile.bot ? (
+          <BotAvatar fill />
+        ) : (
+          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+        )}
       </span>
       <span className={s.tileName}>
         <span>{tile.name}</span>
@@ -192,6 +212,7 @@ function Devices() {
   const r = tc.rooms;
   const mics = useCall((c) => c.mics);
   const outputs = useCall((c) => c.outputs);
+  const cams = useCall((c) => c.cams);
   const prefs = useCall((c) => c.prefs);
   return (
     <DialogTrigger onOpenChange={(open) => open && void refreshDevices()}>
@@ -227,6 +248,23 @@ function Devices() {
               <small id="room-denoise-hint">{r.denoiseHint}</small>
             </span>
           </label>
+          {cams.length > 0 && (
+            <label className={s.deviceField}>
+              {r.camera}
+              <select
+                className={s.select}
+                value={prefs.camId ?? ''}
+                onChange={(e) => void chooseCamera(e.target.value || null)}
+              >
+                <option value="">{r.defaultDevice}</option>
+                {cams.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {canChooseOutput() && (
             <label className={s.deviceField}>
               {r.output}
@@ -329,6 +367,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         muted: p.muted && !isBot(p.identity),
         speaking: p.speaking,
         sharing: p.sharing,
+        camera: p.camera,
         ...botOf(p.identity),
       }))
     : room.participants.map((p) => ({
@@ -339,6 +378,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         muted: p.muted && p.kind !== 'bot',
         speaking: false,
         sharing: p.sharingScreen,
+        camera: null,
         ...botOf(p.identity),
       }));
   // A bot takes no place of the room's limit.
@@ -396,7 +436,10 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           />
         )}
         {sharing ? null : tiles.length > 0 ? (
-          <ul className={cx(s.grid, tiles.length > 4 && s.gridMany)} aria-label={r.participants}>
+          <ul
+            className={cx(s.grid, tiles.length > 4 && s.gridMany, tiles.some((t) => t.camera) && s.gridFilmed)}
+            aria-label={r.participants}
+          >
             {tiles.map((t) => (
               <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} />
             ))}

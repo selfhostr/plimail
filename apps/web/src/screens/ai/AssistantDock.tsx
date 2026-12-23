@@ -1,34 +1,41 @@
 // The Assistant column (dock.ts), the one conversation panel of the app, in its two modes (one history for both):
-// - `read`: one conversation per message open, kept while the tab lives, the open message read by the server
-//   with each request (`ai.chat` without a draft). An answer becomes a reply or a new message only on its button.
+// - `read`: about the mail or the event open, which the server reads with each question (`ai.chat` without a draft)
+//   for as long as its card is above the field. An answer becomes a reply or a new message only on its button.
 // - `compose`: the draft of Écrire, read with each request; an answer goes into it only on Remplacer or Insérer.
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import type { AiFoundMessage, AiRunInput, ReadAction } from '@plimail/contract';
+import { IconCalendar, IconCompose, IconMail } from '@plimail/ui';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { useAccounts, useCalendars } from '../../app/api.ts';
+import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
+import { browserZone } from '../calendar/zone.ts';
+import type { Recipient } from '../compose/draft.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
+import { useMessage } from '../mail/queries.ts';
 import s from './Ai.module.css';
-import { type AnswerAction, ChatPanel } from './ChatPanel.tsx';
-import type { ChatContext } from './chat.ts';
+import { ContextCard, DraftCard, EventCard, MailCard } from './about.tsx';
+import { type AnswerAction, ChatPanel, type Starter } from './ChatPanel.tsx';
+import type { ChatMessage } from './chat.ts';
 import {
-  closeDock,
-  type DockCompose,
-  type DockMail,
   loadConversation,
   loadConversationId,
   saveConversation,
   saveConversationId,
-  useAssistantDock,
-} from './dock.ts';
+} from './conversation.ts';
+import { closeDock, type DockCompose, type DockEvent, type DockMail, useAssistantDock } from './dock.ts';
+import { IconCheck, IconChecklist, IconReply, IconSummary, IconTranslate } from './icons.tsx';
 import { dockBox, sameBox } from './place.ts';
-import { ta } from './strings.ts';
+import { useAiSettings } from './queries.ts';
+import { languageLabel, ta } from './strings.ts';
 import { useChat } from './useChat.ts';
 
+const st = ta.start;
 const d = ta.dock;
 
 export function AssistantDock() {
   const mode = useAssistantDock((x) => x.mode);
-  const mail = useAssistantDock((x) => x.mail);
   const compose = useAssistantDock((x) => x.compose);
-  // The field takes the caret when the column opens or changes mode, not when the list moves to another message.
+  // The field takes the caret when the column opens or changes mode, not when another message or event opens.
   const opening = useRef(true);
   const shownMode = useRef(mode);
   if (shownMode.current !== mode) {
@@ -49,12 +56,12 @@ export function AssistantDock() {
       />
     );
   }
-  return <ReadChat key={mail?.id ?? ''} mail={mail} autoFocus={opening.current} onClose={close} />;
+  return <ReadChat autoFocus={opening.current} onClose={close} />;
 }
 
 type Common = { autoFocus: boolean; onClose: () => void };
 
-/** The one conversation, shared by every context (dock.ts). */
+/** The one conversation, shared by every context (conversation.ts). */
 const memory = {
   load: loadConversation,
   save: saveConversation,
@@ -62,53 +69,154 @@ const memory = {
   saveId: saveConversationId,
 };
 
-function useKeptChat(context: () => ChatContext) {
-  return useChat(context, memory);
-}
+const start = (text: string) => ({ html: textToParagraphs(text), text });
 
-function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null }) {
-  // The open mail goes with each question, as a file joined to it would; its cross asks without it. Another mail
-  // opened is another column (its key): it is joined again.
-  const [detached, setDetached] = useState(false);
-  const joined = detached ? null : mail;
-  const mailId = joined?.id ?? null;
-  const chat = useKeptChat(() => ({
-    draft: null,
-    replyTo: null,
-    message: mailId ? { messageId: mailId } : null,
-  }));
-  const start = (text: string) => ({ html: textToParagraphs(text), text });
-  const actions: AnswerAction[] = mailId
+/** "Nouveau mail avec ce texte", to the guests when the answer was about an event. */
+const newMail = (extra: { to?: Recipient[]; subject?: string } = {}): AnswerAction => ({
+  id: 'new',
+  label: d.newMail,
+  icon: <IconCompose />,
+  done: d.newMailDone,
+  run: (text) => openCompose({ mode: 'new', prefill: { ...start(text), ...extra } }),
+});
+
+/** Questions whose answer is read, not sent to anybody. */
+const READ_ONLY = new Set(['prepare', 'related', 'waiting', 'unread', 'week']);
+
+function ReadChat({ autoFocus, onClose }: Common) {
+  const removed = useAssistantDock((x) => x.removed);
+  const openMail = useAssistantDock((x) => x.mail);
+  const openEvent = useAssistantDock((x) => x.event);
+  // What is open goes with each question, as the card says; its cross asks without it, until another one opens.
+  const event = openEvent && openEvent.id !== removed ? openEvent : null;
+  const mail = !openEvent && openMail && openMail.id !== removed ? openMail : null;
+  const { zone } = useCalendarView();
+  const settings = useAiSettings();
+  const calendars = useCalendars();
+  const accounts = useAccounts();
+  // From the question, not from what is open now: what is written above it is what goes.
+  const chat = useChat(
+    (q) => ({
+      draft: null,
+      replyTo: null,
+      message: q.mail ? { messageId: q.mail.id } : null,
+      ...(q.event ? { event: { eventId: q.event.eventId, recurrenceId: q.event.recurrenceId } } : {}),
+      calendar: true,
+      timeZone: zone,
+    }),
+    memory,
+  );
+  // The details of an event keep clear of the panel: they are placed again once it is there.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (openEvent && !placed.current) window.dispatchEvent(new Event('resize'));
+    placed.current = true;
+  }, [openEvent]);
+  const about = { ...(mail ? { mail } : {}), ...(event ? { event } : {}) };
+  const ask = (content: string, kind?: string) => chat.send({ content, ...about, ...(kind ? { kind } : {}) });
+
+  const mine = new Set((accounts.data ?? []).map((x) => x.email_address?.toLowerCase()));
+  const guestsOf = (e: ChatMessage['event']) =>
+    ((e as DockEvent | undefined)?.guests ?? []).filter((g) => !mine.has(g.email.toLowerCase()));
+
+  /** An action of its own on a mail (`ai.run`): its result comes with its real buttons. */
+  const run = (action: ReadAction, on: DockMail, content: string, options?: AiRunInput['options']) =>
+    chat.send({ content, mail: on, kind: action, run: { action, messageId: on.id, options } });
+  const findEvent = (on: DockMail) => run('event', on, st.event.ask, { timeZone: browserZone() });
+
+  const asks = (
+    id: 'prepare' | 'related' | 'guests' | 'waiting' | 'unread' | 'week',
+    icon: ReactNode,
+  ): Starter => ({
+    id,
+    icon,
+    label: st[id].label,
+    ask: () => ask(st[id].ask, id),
+  });
+  const language = settings.data?.translateTo ?? 'fr';
+  const starters: Starter[] = mail
     ? [
         {
+          id: 'summarize',
+          icon: <IconSummary />,
+          label: st.summarize.label,
+          ask: () => run('summarize', mail, st.summarize.ask),
+        },
+        {
           id: 'reply',
-          label: d.reply,
-          done: d.replied,
-          run: (text) => openCompose({ mode: 'reply', messageId: mailId, prefill: start(text) }),
+          icon: <IconReply />,
+          label: st.reply.label,
+          ask: () => run('reply', mail, st.reply.ask),
+        },
+        {
+          id: 'tasks',
+          icon: <IconChecklist />,
+          label: st.tasks.label,
+          ask: () => run('tasks', mail, st.tasks.ask, { timeZone: browserZone() }),
+        },
+        { id: 'event', icon: <IconCalendar />, label: st.event.label, ask: () => findEvent(mail) },
+        {
+          id: 'translate',
+          icon: <IconTranslate />,
+          label: st.translate.label,
+          ask: () => run('translate', mail, st.translate.ask(languageLabel(language)), { language }),
         },
       ]
-    : [
-        {
-          id: 'new',
-          label: d.newMail,
-          done: d.newMailDone,
-          run: (text) => openCompose({ mode: 'new', prefill: start(text) }),
-        },
-      ];
+    : event
+      ? [
+          asks('prepare', <IconChecklist />),
+          asks('related', <IconMail />),
+          ...(guestsOf(event).length > 0 ? [asks('guests', <IconCompose />)] : []),
+        ]
+      : [
+          asks('waiting', <IconReply />),
+          asks('unread', <IconSummary />),
+          ...(calendars.data?.length ? [asks('week', <IconCalendar />)] : []),
+          { id: 'write', icon: <IconCompose />, label: st.write.label, prefill: st.write.ask },
+        ];
+
+  const actions = (q: ChatMessage): AnswerAction[] => {
+    if (q.kind && READ_ONLY.has(q.kind)) return [];
+    if (q.mail) {
+      const on = q.mail;
+      const reply = (label: string, withText: boolean): AnswerAction => ({
+        id: 'reply',
+        label,
+        icon: <IconReply />,
+        done: d.replied,
+        run: (text) =>
+          openCompose({ mode: 'reply', messageId: on.id, ...(withText ? { prefill: start(text) } : {}) }),
+      });
+      if (q.kind === 'translate') return [reply(d.answer, false)];
+      if (q.kind === 'summarize') {
+        return [
+          reply(d.answer, false),
+          { id: 'event', label: st.event.label, icon: <IconCalendar />, run: () => findEvent(on) },
+        ];
+      }
+      return [reply(d.reply, true)];
+    }
+    if (!q.event) return [newMail()];
+    return [newMail({ to: guestsOf(q.event), subject: q.event.summary })];
+  };
 
   return (
     <ChatPanel
       id="assistant-dock"
       className={s.dock}
+      onTop={!!openEvent}
       chat={chat}
-      title={d.title}
-      joined={
-        joined
-          ? { mail: joined, title: joined.subject?.trim() || d.noSubject, onRemove: () => setDetached(true) }
-          : undefined
-      }
-      starters={joined ? d.mailStarters : d.starters}
-      placeholder={d.placeholder}
+      context={(toField) => {
+        const remove = (id: string) => () => {
+          useAssistantDock.setState({ removed: id });
+          toField();
+        };
+        if (event) return <EventCard event={event} onRemove={remove(event.id)} />;
+        return mail ? <MailCard mail={mail} thread={mail.thread ?? null} onRemove={remove(mail.id)} /> : null;
+      }}
+      heading={st.titles[mail ? 'mail' : event ? 'event' : 'nothing']}
+      starters={starters}
+      onAsk={(content) => ask(content)}
       actions={actions}
       autoFocus={autoFocus}
       onClose={onClose}
@@ -116,19 +224,72 @@ function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null
   );
 }
 
+/** The windows of Écrire whose answered mail was taken out of the context, for as long as the tab lives. */
+const withoutReply = new Set<string>();
+
 function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCompose }) {
+  const [without, setWithout] = useState(() => withoutReply.has(compose.key));
+  const answeredId = without ? undefined : compose.chatContext().replyTo?.messageId;
+  const detail = useMessage(answeredId).data;
+  const answered: AiFoundMessage | null =
+    answeredId && detail
+      ? {
+          id: detail.id,
+          accountId: detail.account_id,
+          folder: detail.folder,
+          subject: detail.subject,
+          fromName: detail.from_name,
+          fromEmail: detail.from_email,
+          date: detail.date,
+          snippet: detail.snippet,
+          isRead: detail.is_read,
+          hasAttachments: detail.has_attachments,
+        }
+      : null;
   // The draft is read when a message goes, not when the column opened: it is what the user has written since.
-  const chat = useKeptChat(() => compose.chatContext());
+  const chat = useChat((q) => {
+    const now = compose.chatContext();
+    return q.answered ? now : { ...now, replyTo: null };
+  }, memory);
+  const subject = () => compose.subject().trim() || d.noSubject;
+  const ask = (content: string) =>
+    chat.send({
+      content,
+      draft: subject(),
+      ...(answeredId ? { answered: true } : {}),
+      ...(answered ? { mail: answered } : {}),
+    });
   const box = useDockedBox(compose);
   const panel = (
     <ChatPanel
       id="assistant-dock"
       className={box ? s.dockAttached : s.dock}
       chat={chat}
-      title={d.title}
-      joined={{ title: d.composeAbout(compose.subject().trim() || d.noSubject) }}
-      starters={d.draftStarters}
-      actions={[
+      context={(toField) => {
+        const remove = () => {
+          withoutReply.add(compose.key);
+          setWithout(true);
+          toField();
+        };
+        return (
+          <>
+            <DraftCard subject={subject()} />
+            {answered ? (
+              <MailCard mail={answered} thread={detail?.thread_id ?? null} onRemove={remove} />
+            ) : answeredId ? (
+              <ContextCard icon={<IconMail />} title={ta.about.answered} onRemove={remove} />
+            ) : null}
+          </>
+        );
+      }}
+      heading={st.titles.draft}
+      starters={[
+        { id: 'fix', icon: <IconCheck />, label: st.fix.label, ask: () => ask(st.fix.ask) },
+        { id: 'shorten', icon: <IconSummary />, label: st.shorten.label, ask: () => ask(st.shorten.ask) },
+        { id: 'tone', icon: <IconCompose />, label: st.tone.label, ask: () => ask(st.tone.ask) },
+      ]}
+      onAsk={ask}
+      actions={() => [
         { id: 'replace', label: ta.chat.replace, done: ta.chat.replaced, run: compose.replace },
         { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, run: compose.insert },
       ]}

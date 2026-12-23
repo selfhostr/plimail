@@ -5,7 +5,6 @@ import type { Duplex } from 'node:stream';
 import {
   type EngineEvent,
   WS_ACTIVITY_WINDOW_MS,
-  WS_FOREGROUND_WINDOW_MS,
   WS_MAX_CLIENT_FRAME_BYTES,
   WsActivity,
   WsCloseCode,
@@ -269,20 +268,19 @@ export class WsHub {
 
   /**
    * Whether the user can see a new message of `conversationId` now, over all their open sockets on this process
-   * (specs/ws.md#activity): `active` when a visible socket had an activity within WS_ACTIVITY_WINDOW_MS,
-   * `foreground` when a visible socket has the conversation open with an activity within WS_FOREGROUND_WINDOW_MS,
-   * null otherwise (no socket, only hidden ones, or clients that never sent `activity`).
+   * (specs/ws.md#activity), from the visible sockets with an activity within WS_ACTIVITY_WINDOW_MS:
+   * `foreground` when one has the conversation open, `active` when they all show something else, null otherwise (no socket, only hidden ones, or clients that never sent `activity`).
    */
   chatAttention(userId: string, conversationId: string, now = Date.now()): ChatAttention | null {
-    let foreground = false;
+    let active = false;
     for (const c of this.clients) {
       const a = c.activity;
       if (c.userId !== userId || !a || c.ws.readyState !== c.ws.OPEN) continue;
-      const age = now - a.at;
-      if (age < WS_ACTIVITY_WINDOW_MS) return 'active';
-      if (a.conversationId === conversationId && age < WS_FOREGROUND_WINDOW_MS) foreground = true;
+      if (now - a.at >= WS_ACTIVITY_WINDOW_MS) continue;
+      if (a.conversationId === conversationId) return 'foreground';
+      active = true;
     }
-    return foreground ? 'foreground' : null;
+    return active ? 'active' : null;
   }
 
   /** The users holding an open socket on this process (the chat's presence job). */

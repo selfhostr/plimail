@@ -1,11 +1,13 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Calendar, Occurrence } from '../../app/api.ts';
+import type { Occurrence } from '../../app/api.ts';
 import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
 import { t } from '../../strings.ts';
+import { AllDayZone } from './AllDayZone.tsx';
 import { useActions } from './actions.ts';
 import { allDayBars, columnWidths, dayHours, isWeekend, nextUp, weekHours } from './agendaViews.ts';
 import { cardVars } from './color.ts';
 import { DRAG_THRESHOLD, slotFromGesture } from './drag.ts';
+import { EventName } from './EventName.tsx';
 import { EventPopover } from './EventPopover.tsx';
 import { type Edge, useEdges } from './edges.ts';
 import { allDaySpan, daySegmentsIn } from './layout.ts';
@@ -36,7 +38,6 @@ type Props = {
   zone: string;
   /** The occurrences of the days (the day view may be given the whole week; the other days are ignored). */
   events: Occurrence[];
-  calendars: Calendar[];
   /** The event being drafted, drawn where it will be. */
   ghost: (Slot & { label: string }) | null;
   /** Whole hours; the week shows them, the day widens them to hold its events, the rest is shaded. */
@@ -56,8 +57,8 @@ function stateOf(o: Occurrence, now: Date, today: Date): { past?: true; ask?: tr
 }
 
 /** The days as columns over a one-hour grid (at least 1 px a minute, stretched to the screen), scrolled to the morning. */
-export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHours }: Props) {
-  const { create } = useActions();
+export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props) {
+  const { create, calendarOf } = useActions();
   const [gesture, setGesture] = useState<{
     day: Date;
     anchor: number;
@@ -69,7 +70,6 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
   const cols = { '--cols': days.length, gridTemplateColumns: template } as CSSProperties;
   const today = wall(now, zone);
   const todayIndex = days.findIndex((d) => sameDay(d, today.day));
-  const byCalendar = new Map(calendars.map((c) => [c.id, c]));
 
   const first = days[0] as Date;
   const base = single ? dayHours(workingHours, events, first, zone) : weekHours(workingHours);
@@ -129,12 +129,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
               <EventPopover
                 key={`${o.id}-${seg.start}`}
                 segment={seg}
-                calendar={byCalendar.get(o.calendarId)}
                 className={s.chip}
-                style={cardVars(o, byCalendar.get(o.calendarId))}
+                style={cardVars(o, calendarOf(o.calendarId))}
                 flags={{ card: true, ...stateOf(o, now, today.day) }}
               >
-                {timeLabel(new Date(o.start), zone)} {o.summary || t.agenda.untitled}
+                {timeLabel(new Date(o.start), zone)} <EventName occurrence={o} />
               </EventPopover>
             );
           })}
@@ -165,38 +164,13 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
         </div>
       )}
 
-      {bars.length > 0 && (
-        <div className={s.allDay} style={cols}>
-          <span className={s.allDayLabel}>{t.agenda.allDay}</span>
-          <div className={s.allDayArea} style={{ gridTemplateColumns: columnWidths(days) }}>
-            {bars.map((b) => {
-              const e = b.occurrence;
-              return (
-                <EventPopover
-                  key={e.id}
-                  segment={{ occurrence: e }}
-                  calendar={byCalendar.get(e.calendarId)}
-                  className={s.allDayEvent}
-                  style={{
-                    ...cardVars(e, byCalendar.get(e.calendarId)),
-                    gridColumn: `${b.col + 1} / span ${b.span}`,
-                    gridRow: b.row + 1,
-                  }}
-                  dayDrag={{ weekRows: false, isLast: !b.continuesAfter }}
-                  flags={{
-                    card: true,
-                    ...stateOf(e, now, today.day),
-                    ...(b.continuesBefore ? { 'cut-start': true as const } : {}),
-                    ...(b.continuesAfter ? { 'cut-end': true as const } : {}),
-                  }}
-                >
-                  {e.summary || t.agenda.untitled}
-                </EventPopover>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <AllDayZone
+        bars={bars}
+        days={days}
+        edges={edges}
+        style={cols}
+        stateOf={(o) => stateOf(o, now, today.day)}
+      />
 
       {hasEdge.before && strip('before')}
 
@@ -314,7 +288,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                     MIN_CARD,
                   );
                   const style: CSSProperties = {
-                    ...cardVars(o, byCalendar.get(o.calendarId)),
+                    ...cardVars(o, calendarOf(o.calendarId)),
                     top: top + 2,
                     height,
                     left: `calc(${(seg.lane / seg.lanes) * 100}% + 4px)`,
@@ -326,7 +300,6 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                     <EventPopover
                       key={`${o.id}-${seg.start}`}
                       segment={seg}
-                      calendar={byCalendar.get(o.calendarId)}
                       className={s.event}
                       style={style}
                       draggable
@@ -336,7 +309,9 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                       flags={{ card: true, ...state, ...(seg.lanes > 1 ? { shared: true as const } : {}) }}
                     >
                       <span className={s.eventMain}>
-                        <span className={s.eventTitle}>{o.summary || t.agenda.untitled}</span>
+                        <span className={s.eventTitle}>
+                          <EventName occurrence={o} />
+                        </span>
                         <span className={s.eventTime}>
                           {seg.lanes > 1 ? timeLabel(new Date(o.start), zone) : range}
                         </span>

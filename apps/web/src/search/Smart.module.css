@@ -8,7 +8,7 @@
 
 .title {
   margin: 0;
-  padding: var(--space-2) var(--space-6);
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--nav-pad-l, var(--space-6));
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);

@@ -3,9 +3,25 @@
 import { cx, IconButton } from '@plimail/ui';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipTrigger } from 'react-aria-components';
-import { IconHangup, IconHeadphones, IconMic, IconMicOff, IconScreen } from '../screens/chat/icons.tsx';
+import {
+  IconCamera,
+  IconHangup,
+  IconHeadphones,
+  IconMic,
+  IconMicOff,
+  IconScreen,
+} from '../screens/chat/icons.tsx';
 import { tcs as tc } from '../screens/chat/shellStrings.ts';
-import { canShare, leave, toggleDeafen, toggleMute, toggleShare, useCall } from './controller.ts';
+import {
+  canFilm,
+  canShare,
+  leave,
+  toggleCamera,
+  toggleDeafen,
+  toggleMute,
+  toggleShare,
+  useCall,
+} from './controller.ts';
 import s from './Rooms.module.css';
 
 export function Tip({ text, children }: { text: string; children: ReactNode }) {
@@ -27,10 +43,12 @@ export function CallControls({ look, children }: { look: keyof typeof looks; chi
   const micMuted = useCall((c) => c.micMuted);
   const deafened = useCall((c) => c.deafened);
   const sharing = useCall((c) => c.people.some((p) => p.local && p.sharing));
+  const camera = useCall((c) => c.camera);
   const phase = useCall((c) => c.phase);
   const live = phase === 'connected' || phase === 'reconnecting';
   const mic = micMuted ? r.unmute : r.mute;
   const ear = deafened ? r.undeafen : r.deafen;
+  const cam = camera ? r.cameraOff : r.cameraOn;
   const screen = sharing ? r.stopShare : r.share;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form fieldset
@@ -53,6 +71,17 @@ export function CallControls({ look, children }: { look: keyof typeof looks; chi
           onPress={() => void toggleDeafen()}
         />
       </Tip>
+      {canFilm() && (
+        <Tip text={cam}>
+          <IconButton
+            icon={<IconCamera off={!camera} />}
+            aria-label={cam}
+            isDisabled={!live}
+            className={cx(s.control, camera && s.controlLive)}
+            onPress={() => void toggleCamera()}
+          />
+        </Tip>
+      )}
       {canShare() && (
         <Tip text={screen}>
           <IconButton

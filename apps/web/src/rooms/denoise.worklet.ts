@@ -1,6 +1,7 @@
 // Runs in the audio thread: RNNoise, then the voice gate. Built as its own file with the network inside (about 3 MB
 // compressed), loaded when someone joins a room and kept by the service worker's cache like any built file.
 import { Rnnoise } from '@shiguredo/rnnoise-wasm';
+import { VoiceCheck } from './voiceCheck.ts';
 import { Frames, VoiceGate } from './voiceGate.ts';
 
 // The audio thread's globals, which the DOM library does not type.
@@ -30,15 +31,26 @@ class Denoise extends AudioWorkletProcessor {
         if (this.stopped) return;
         const state = rnnoise.createDenoiseState();
         const gate = new VoiceGate();
+        const check = new VoiceCheck();
+        const isVoice = () => check.isVoice();
+        let open = false;
         this.stop = () => {
           if (!this.stopped) state.destroy();
           this.stopped = true;
         };
         this.frames = new Frames((frame) => {
+          check.heard(frame);
           for (let i = 0; i < frame.length; i++) frame[i] = (frame[i] as number) * SCALE;
           const voice = state.processFrame(frame);
           for (let i = 0; i < frame.length; i++) frame[i] = (frame[i] as number) / SCALE;
-          return gate.push(frame, voice);
+          check.cleaned(frame);
+          const out = gate.push(frame, voice, isVoice);
+          // The page shows who speaks: told when it changes, never per frame.
+          if (gate.open !== open) {
+            open = gate.open;
+            this.port.postMessage(open ? 'open' : 'closed');
+          }
+          return out;
         });
         this.port.postMessage('ready');
       },

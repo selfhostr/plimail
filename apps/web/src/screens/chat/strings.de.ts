@@ -351,7 +351,9 @@ export const tc: Shape<typeof fr> = {
     failed: 'Benachrichtigungen konnten nicht eingeschaltet werden. In einem Moment erneut versuchen.',
     notConfigured:
       'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
-    menu: 'Chat-Benachrichtigungen einschalten',
+    menu: 'Benachrichtigungen auf diesem Computer',
+    blocked: 'Benachrichtigungen sind blockiert: in den Website-Einstellungen links der Adresse erlauben.',
+    disableFailed: 'Benachrichtigungen konnten nicht ausgeschaltet werden. In einem Moment erneut versuchen.',
   },
   admin: {
     orgs: 'Organisationen',

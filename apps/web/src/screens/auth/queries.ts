@@ -48,8 +48,14 @@ export function useSignOut() {
   const router = useRouter();
   return async (notice: Notice = 'signedOut') => {
     let endSessionUrl: string | null = null;
+    // The browser's push of this user stops with the sign-in (loaded here only: not part of the first screen).
+    const pushEndpoint = await import('../../settings/notifications/leavePush.ts')
+      .then((m) => m.leavePush(queryClient))
+      .catch(() => undefined);
     try {
-      ({ endSessionUrl } = await api.call(route('auth.logout'), { body: {} }));
+      ({ endSessionUrl } = await api.call(route('auth.logout'), {
+        body: pushEndpoint ? { pushEndpoint } : {},
+      }));
     } catch {
       // The session ends on the server or it is already gone: the sign-in page is right either way.
     }

@@ -26,6 +26,12 @@ function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+export function sameKey(a: ArrayBuffer | null, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.length) return false;
+  const x = new Uint8Array(a);
+  return x.every((v, i) => v === b[i]);
+}
+
 function toSub(sub: PushSubscription): PushSub {
   const json = sub.toJSON();
   return { endpoint: sub.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' } };
@@ -56,6 +62,9 @@ export const browserPushEnv: PushEnv = {
   },
   async subscribe(publicKey) {
     const reg = await registration();
+    // A subscription made with another key makes `subscribe` throw InvalidStateError: replace it.
+    const old = await reg.pushManager.getSubscription();
+    if (old && !sameKey(old.options.applicationServerKey, keyBytes(publicKey))) await old.unsubscribe();
     const sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: keyBytes(publicKey),

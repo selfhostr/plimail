@@ -7,18 +7,22 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setMyChatRole } from '../../mocks/chat.ts';
+import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import {
   notificationsHandlers,
   notificationsMock,
   resetNotificationsMocks,
 } from '../../mocks/settings/notifications.ts';
+import { pushChoice, setPushChoice } from '../../settings/notifications/browserPush.ts';
 import {
   browserPushEnv,
   type PushEnv,
   type PushSub,
+  pushEnv,
   setPushEnv,
 } from '../../settings/notifications/pushEnv.ts';
+import { resetPushStore } from '../../settings/notifications/pushStore.ts';
 import { chatProfileReady } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -54,6 +58,7 @@ function fakePush(permission: NotificationPermission, subscribed = false) {
 beforeEach(() => {
   server.use(...notificationsHandlers);
   resetNotificationsMocks();
+  resetPushStore();
   window.localStorage.clear();
 });
 afterEach(() => {
@@ -86,6 +91,7 @@ describe('the « Activer » bar of the chat', () => {
   it('is not shown once subscribed, when the browser blocks the notifications, or when it has no push', async () => {
     for (const setup of [() => fakePush('granted', true), () => fakePush('denied'), () => undefined]) {
       setup();
+      setPushChoice(fx.me.id, 'on');
       const { unmount } = await renderApp(`/chat?c=${GENERAL}`);
       await screen.findByRole('heading', { level: 1, name: 'général' });
       await chatProfileReady();
@@ -107,7 +113,7 @@ describe('the « Activer » bar of the chat', () => {
     expect(screen.queryByText(BAR)).toBeNull();
     await user.click(await screen.findByRole('button', { name: PROFILE }));
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Activer les notifications de la messagerie' }),
+      await screen.findByRole('menuitemcheckbox', { name: 'Notifications sur cet ordinateur' }),
     );
     await waitFor(() => expect(notificationsMock.subscribes).toEqual([sub]));
     expect(state.permission).toBe('granted');
@@ -121,6 +127,96 @@ describe('the « Activer » bar of the chat', () => {
     await user.click(await screen.findByRole('button', { name: 'Activer' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/pas configuré sur ce serveur/);
     expect(notificationsMock.subscribes).toEqual([]);
+  });
+});
+
+describe('one push state for the whole page', () => {
+  const MENU = { name: 'Notifications sur cet ordinateur' };
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: PROFILE }));
+    return screen.findByRole('menuitemcheckbox', MENU);
+  };
+
+  it('registers a subscription the user turned on with the server again when the chat opens, once', async () => {
+    fakePush('granted', true);
+    setPushChoice(fx.me.id, 'on');
+    await renderApp(`/chat?c=${GENERAL}`);
+    await waitFor(() => expect(notificationsMock.subscribes).toEqual([sub]));
+    await chatProfileReady();
+    // The menu and the bar mount their own readers: still one registration for the page.
+    await waitFor(() => expect(screen.queryByText(BAR)).toBeNull());
+    expect(notificationsMock.subscribes).toHaveLength(1);
+  });
+
+  it('does not register what the user turned off here, nor a subscription another user left in this browser', async () => {
+    fakePush('granted', true);
+    setPushChoice(fx.me.id, 'off');
+    const first = await renderApp(`/chat?c=${GENERAL}`);
+    await chatProfileReady();
+    first.unmount();
+    cleanup();
+    resetPushStore();
+    window.localStorage.setItem('plimail.push.choices', JSON.stringify({ 'someone-else': 'on' }));
+    await renderApp(`/chat?c=${GENERAL}`);
+    await chatProfileReady();
+    expect(await screen.findByText(BAR)).toBeTruthy();
+    expect(notificationsMock.subscribes).toEqual([]);
+  });
+
+  it('enabling in the bar shows the switch of the menu on, and turning it off there forgets the server and the browser', async () => {
+    const state = fakePush('default');
+    const user = userEvent.setup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    await waitFor(() => expect(screen.queryByText(BAR)).toBeNull());
+    const item = await openMenu(user);
+    expect(item.getAttribute('aria-checked')).toBe('true');
+    await user.click(item);
+    await waitFor(() => expect(notificationsMock.unsubscribes).toEqual([{ endpoint: sub.endpoint }]));
+    expect(state.sub).toBeNull();
+    expect(pushChoice(fx.me.id)).toBe('off');
+    await waitFor(() =>
+      expect(screen.getByRole('menuitemcheckbox', MENU).getAttribute('aria-checked')).toBe('false'),
+    );
+  });
+
+  it('says where to allow the notifications when the browser blocks them, and the message outlives the menu', async () => {
+    const state = fakePush('denied');
+    setPushEnv({ ...pushEnv(), requestPermission: async () => state.permission });
+    const user = userEvent.setup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await user.click(await openMenu(user));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/autorisez-les dans les réglages du site/);
+    expect(notificationsMock.subscribes).toEqual([]);
+  });
+
+  it('says so too when the permission prompt is dismissed', async () => {
+    const state = fakePush('default');
+    setPushEnv({ ...pushEnv(), requestPermission: async () => state.permission });
+    const user = userEvent.setup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/autorisez-les/);
+  });
+
+  it('signing out hands the endpoint to the server and leaves nothing for the next user of this browser', async () => {
+    fakePush('granted', true);
+    setPushChoice(fx.me.id, 'on');
+    const logouts: unknown[] = [];
+    server.use(
+      http.post('*/api/auth/logout', async ({ request }) => {
+        logouts.push(await request.clone().json());
+        return HttpResponse.json({ ok: true, endSessionUrl: null });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: PROFILE }));
+    await user.click(await screen.findByRole('menuitem', { name: /Se déconnecter/ }));
+    await waitFor(() => expect(logouts).toEqual([{ pushEndpoint: sub.endpoint }]));
+    expect(pushChoice(fx.me.id)).toBeUndefined();
   });
 });
 

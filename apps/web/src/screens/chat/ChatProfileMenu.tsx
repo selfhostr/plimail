@@ -25,7 +25,7 @@ import {
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
-import { useChatPush } from './PushBanner.tsx';
+import { bannerOpen, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
@@ -242,18 +242,25 @@ function Panel({
           <IconSettings />
           {ps.menu.settings}
         </button>
-        {push.canEnable && (
+        {push.state.kind !== 'unsupported' && push.state.kind !== 'loading' && (
           <button
             type="button"
-            role="menuitem"
-            className={cx(m.row, m.quiet)}
+            role="menuitemcheckbox"
+            aria-checked={push.state.kind === 'on'}
+            className={cx(m.row, m.dnd)}
             data-nav=""
+            disabled={push.pending}
             onClick={() => {
+              if (push.state.kind === 'on') return push.disable();
+              // The permission prompt and a possible error are the page's: the menu would hide them.
               push.enable();
               close();
             }}
           >
-            {tc.push.menu}
+            <span className={m.grow} style={{ whiteSpace: 'normal' }}>
+              {tc.push.menu}
+            </span>
+            <span className={cx(m.switch, push.state.kind === 'on' && m.switchOn)} aria-hidden="true" />
           </button>
         )}
         <hr className={m.separator} />
@@ -322,7 +329,7 @@ export default function ChatProfileMenu(props: {
           />
         )}
       />
-      {(error ?? push.error) && (
+      {(error ?? (bannerOpen(push.canEnable) ? null : push.error)) && (
         <p className={s.selfError} role="alert">
           {error ?? push.error}
         </p>

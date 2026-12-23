@@ -347,7 +347,9 @@ export const tc: Shape<typeof fr> = {
     later: 'Not now',
     failed: "Couldn't turn on notifications. Try again in a moment.",
     notConfigured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',
-    menu: 'Turn on chat notifications',
+    menu: 'Notifications on this computer',
+    blocked: 'Notifications are blocked: allow them in the site settings, left of the address.',
+    disableFailed: "Couldn't turn off notifications. Try again in a moment.",
   },
   admin: {
     orgs: 'Organisations',

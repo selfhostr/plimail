@@ -8,7 +8,7 @@ import { setMyChatRole } from '../../mocks/chat.ts';
 import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { join, leave, setEngineFactory } from '../../rooms/controller.ts';
+import { join, leave, setEngineFactory, useCall } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -53,6 +53,37 @@ describe('the rooms of the left column', () => {
     expect(within(list).queryByText('Julien Favre')).toBeNull();
     // A hidden room the user belongs to is there.
     expect(within(list).getByRole('link', { name: /Comptabilité/ })).toBeTruthy();
+  });
+
+  it('shows your own mute and share from the live call, not from the server list, and keeps the order', async () => {
+    const user = userEvent.setup();
+    await renderApp('/chat');
+    const list = await rooms();
+    await user.click(within(list).getByRole('link', { name: /Atelier/ }));
+    await screen.findByRole('group', { name: 'Appel en cours' });
+    const people = () =>
+      within(list)
+        .getAllByRole('listitem')
+        .filter((li) => li.className.includes('roomPerson'));
+    const names = () => people().map((li) => li.textContent);
+    await waitFor(() => expect(names().some((t) => t?.includes('Noé'))).toBe(true));
+    const order = names();
+    const mine = () => people().find((li) => li.textContent?.includes('Noé')) as HTMLElement;
+    expect(within(mine()).queryByRole('img', { name: 'Micro coupé' })).toBeNull();
+    // The call says muted before the server's list does: the list on screen has not changed.
+    act(() => {
+      useCall.setState((c) => ({ people: c.people.map((p) => (p.local ? { ...p, muted: true } : p)) }));
+    });
+    await waitFor(() => expect(within(mine()).getByRole('img', { name: 'Micro coupé' })).toBeTruthy());
+    expect(names()).toEqual(order);
+    act(() => {
+      useCall.setState((c) => ({ people: c.people.map((p) => (p.local ? { ...p, muted: false } : p)) }));
+    });
+    await waitFor(() => expect(within(mine()).queryByRole('img', { name: 'Micro coupé' })).toBeNull());
+    expect(names()).toEqual(order);
+    // Another room keeps what the server says.
+    const claire = within(list).getByText('Claire Dubois').closest('li') as HTMLElement;
+    expect(within(claire).getByRole('img', { name: 'Micro coupé' })).toBeTruthy();
   });
 
   it('shows nothing where the server has no rooms', async () => {

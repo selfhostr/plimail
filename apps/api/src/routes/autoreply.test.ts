@@ -59,6 +59,7 @@ function accountRow(id: string, over: Partial<AccountRow> = {}): AccountRow {
     enabled: true,
     include_in_unified_inbox: true,
     notifications_muted: false,
+    notification_places: 'all',
     notification_folders: ['INBOX'],
     last_sync: null,
     sync_error: null,

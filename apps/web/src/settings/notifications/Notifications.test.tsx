@@ -264,9 +264,9 @@ describe('settings notifications, rules', () => {
   });
 
   it('hides the folders of a muted account', async () => {
-    notificationsMock.muted.set(fx.accounts[0]?.id as string, true);
+    notificationsMock.places.set(fx.accounts[0]?.id as string, 'none');
     await renderApp('/settings/notifications');
-    await screen.findByRole('switch', { name: 'Notifications de Perso' });
+    await screen.findByRole('switch', { name: 'Notifications de Perso : Ordinateur' });
     expect(screen.queryByRole('button', { name: /Dossiers qui notifient pour Perso/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Dossiers qui notifient pour Gmail/ })).toBeTruthy();
   });

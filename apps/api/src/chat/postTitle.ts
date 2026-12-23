@@ -2,28 +2,17 @@
 // function, so every client shows the same. The real title, else the title a webhook gave (its card's), else the
 // first line of the text without its Markdown, else the name of the first file.
 
+import { plainText } from '@plimail/contract/chat-markdown';
+
 export const HEADING_MAX = 80;
 export const PREVIEW_MAX = 140;
 
 /** More than a title and a preview ever show; keeps the patterns below fast on a hostile line. */
 const LINE_MAX = 1000;
 
-/** One line of Markdown as plain text: marks, heading and list signs, quote marks and link targets go. */
+/** One line of Markdown as plain text, by the chat's own parser (one rule for the whole chat). */
 export function plainLine(line: string): string {
-  return line
-    .slice(0, LINE_MAX)
-    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,9}[.)]\s+)+/, '')
-    .replace(/^\s*(?:[-*_]\s*){3,}$/, '')
-    .replace(/^\s*(?:```|~~~).*$/, '')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
-    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
-    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
-    .replace(/(^|[^\w*])([*_])(\S(?:.*?\S)?)\2(?![\w*])/g, '$1$3')
-    .replace(/`+([^`]*)`+/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return plainText(line.slice(0, LINE_MAX));
 }
 
 /** Cuts on a word at about `max` characters (never in a grapheme), with an ellipsis; `rest` is what was cut off. */

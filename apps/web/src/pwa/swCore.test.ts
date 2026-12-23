@@ -136,6 +136,15 @@ describe('when to stay quiet', () => {
     expect(unreadCountOf({ unreadCount: '3' })).toBeNull();
   });
 
+  it('prefers the badge count (mail and chat) and falls back to the mail count', () => {
+    expect(unreadCountOf({ badgeCount: 9, unreadCount: 4 })).toBe(9);
+    expect(unreadCountOf({ badgeCount: 0, unreadCount: 4 })).toBe(0);
+    expect(unreadCountOf({ badgeCount: 5 })).toBe(5);
+    expect(unreadCountOf({ badgeCount: -1, unreadCount: 4 })).toBe(4);
+    expect(unreadCountOf({ badgeCount: '2' })).toBeNull();
+    expect(unreadCountOf({ kind: 'chat_message' })).toBeNull();
+  });
+
   it('reads the preferences, with a broken value meaning the default', () => {
     expect(parsePrefs('{"hideContent":true}')).toEqual({ hideContent: true });
     expect(parsePrefs('{')).toEqual({ hideContent: false });

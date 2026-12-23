@@ -5,7 +5,12 @@ const AES128GCM_OVERHEAD = 86 + 16 + 1;
 /** What the sender puts on the wire: the JSON the notifier builds, encrypted. */
 const ciphertextBytes = (p: object) =>
   new TextEncoder().encode(
-    JSON.stringify({ ...p, count: Number.MAX_SAFE_INTEGER, unreadCount: Number.MAX_SAFE_INTEGER }),
+    JSON.stringify({
+      ...p,
+      count: Number.MAX_SAFE_INTEGER,
+      unreadCount: Number.MAX_SAFE_INTEGER,
+      badgeCount: Number.MAX_SAFE_INTEGER,
+    }),
   ).length + AES128GCM_OVERHEAD;
 const msg = (subject: string, fromName: string | null) => ({
   id: 'id-1',

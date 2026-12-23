@@ -51,10 +51,11 @@ public enum ChatDecorations {
         return "/api/chat/decorations/images/\(id)\(big ? "" : "-small").webp?v=\(v)"
     }
 
-    /// The address to look up for a mail, or nil when none must be: a sender can be spoofed, so a mail classed as junk or
-    /// whose authentication failed (`authenticated == false`; nil is unknown and shows) gets no decoration.
-    public static func mailAddress(_ address: String?, junk: Bool, authenticated: Bool? = nil) -> String? {
-        guard !junk, authenticated != false, let address, !address.trimmingCharacters(in: .whitespaces).isEmpty
+    /// The address to look up for a mail, or nil when none must be. A sender can be spoofed, so a decoration shows only
+    /// for a mail the app knows is not junk (`junk`) and whose authentication it knows passed (`authenticated == true`):
+    /// a failure and an unknown result (no `Authentication-Results`, or a screen that does not carry it) both give nil.
+    public static func mailAddress(_ address: String?, junk: Bool, authenticated: Bool?) -> String? {
+        guard !junk, authenticated == true, let address, !address.trimmingCharacters(in: .whitespaces).isEmpty
         else { return nil }
         return address
     }

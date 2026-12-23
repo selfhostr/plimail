@@ -299,7 +299,7 @@ struct ReadView: View {
             HStack(spacing: 10) {
                 SenderAvatar(
                     initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
-                    client: store.sample == nil ? store.client : nil, chosen: false, address: current.fromEmail)
+                    client: store.sample == nil ? store.client : nil, chosen: false)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name)
                         .plimailFont(15, weight: .semibold)

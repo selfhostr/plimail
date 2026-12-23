@@ -80,12 +80,17 @@ import Testing
         #expect(ChatDecorations.dotInset(avatarSize: 8) == 0)
     }
 
-    @Test func aSpoofableMailShowsNoDecoration() {
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: false) == "a@b.c")
+    @Test func onlyAnAuthenticatedMailOutsideJunkShowsADecoration() {
         #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: true) == "a@b.c")
-        #expect(ChatDecorations.mailAddress("a@b.c", junk: true) == nil)
+        // Junk folder.
+        #expect(ChatDecorations.mailAddress("a@b.c", junk: true, authenticated: true) == nil)
+        // Failed authentication.
         #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: false) == nil)
-        #expect(ChatDecorations.mailAddress(nil, junk: false) == nil && ChatDecorations.mailAddress(" ", junk: false) == nil)
+        // Missing authentication information: nothing, never a guess.
+        #expect(ChatDecorations.mailAddress("a@b.c", junk: false, authenticated: nil) == nil)
+        #expect(ChatDecorations.mailAddress("a@b.c", junk: true, authenticated: nil) == nil)
+        #expect(ChatDecorations.mailAddress(nil, junk: false, authenticated: true) == nil)
+        #expect(ChatDecorations.mailAddress(" ", junk: false, authenticated: true) == nil)
     }
 
     @Test func theFeatureFlagIsAnObjectNotNull() throws {

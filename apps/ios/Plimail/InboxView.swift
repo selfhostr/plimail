@@ -564,7 +564,8 @@ struct InboxView: View {
             MessageRow(
                 message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
                 chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
-                decorationAddress: ChatDecorations.mailAddress(recipients?.first?.email ?? message.fromEmail, junk: inJunk),
+                decorationAddress: ChatDecorations.mailAddress(
+                    recipients?.first?.email ?? message.fromEmail, junk: inJunk, authenticated: nil),  // lists carry no result
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
         }
@@ -579,7 +580,7 @@ struct InboxView: View {
             ConversationMemberRow(
                 message: message, name: name, part: part, chosen: chosen, client: store.client,
                 labels: store.labels(of: message.labels),
-                decorationAddress: message.isContext ? nil : ChatDecorations.mailAddress(message.fromEmail, junk: inJunk),
+                decorationAddress: message.isContext ? nil : ChatDecorations.mailAddress(message.fromEmail, junk: inJunk, authenticated: nil),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
             .inFrame(part)

@@ -86,8 +86,11 @@ describe('messages', () => {
     await renderApp(`/chat?c=${id}`);
     await screen.findByText('un');
     const scroller = screen.getByRole('list', { name: /general2/ }).parentElement as HTMLElement;
-    const o = { height: 3000, client: 600, top: 400 };
+    const o = { height: 3000, client: 600, top: 2400 };
     measure(scroller, o);
+    fireEvent.scroll(scroller);
+    // Going up from the end.
+    o.top = 400;
     fireEvent.scroll(scroller);
     const arrow = await screen.findByRole('button', { name: 'Revenir au dernier message' });
     expect(arrow).toBeTruthy();
@@ -113,7 +116,9 @@ describe('coming back to a list left far from its end', () => {
   const saved = ['scrollHeight', 'clientHeight', 'scrollTop'].map(
     (k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const,
   );
+  const rect = Element.prototype.getBoundingClientRect;
   afterEach(() => {
+    Element.prototype.getBoundingClientRect = rect;
     for (const [k, d] of saved) {
       if (d) Object.defineProperty(Element.prototype, k, d);
       else delete (Element.prototype as unknown as Record<string, unknown>)[k];
@@ -132,6 +137,8 @@ describe('coming back to a list left far from its end', () => {
         tops.set(this, v);
       },
     });
+    // jsdom draws nothing: every item sits on the top of the view, which is enough to name the one read.
+    Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
     const user = userEvent.setup();
     const wiki = await makeChannel('wiki', true);
     const chat = await makeChannel('salon', false);
@@ -141,6 +148,8 @@ describe('coming back to a list left far from its end', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     await within(list).findByRole('button', { name: /^Premier/ });
     const posts = list.closest('[class*="postsScroll"]') as HTMLElement;
+    posts.scrollTop = 2400;
+    fireEvent.scroll(posts);
     posts.scrollTop = 900;
     fireEvent.scroll(posts);
     await screen.findByRole('button', { name: 'Revenir au dernier post' });
@@ -148,6 +157,8 @@ describe('coming back to a list left far from its end', () => {
     await screen.findByText('un');
     expect(screen.queryByRole('button', { name: 'Revenir au dernier post' })).toBeNull();
     const msgs = screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement;
+    msgs.scrollTop = 2400;
+    fireEvent.scroll(msgs);
     msgs.scrollTop = 900;
     fireEvent.scroll(msgs);
     await screen.findByRole('button', { name: 'Revenir au dernier message' });

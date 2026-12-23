@@ -4,9 +4,9 @@ import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { noJsonSchema } from './build/noJsonSchema.ts';
-import { webRoutes } from './build/webRoutes.ts';
 import { precompress } from './build/precompress.ts';
 import { renderBodyFont } from './build/renderBodyFont.ts';
+import { webRoutes } from './build/webRoutes.ts';
 
 // The manifest and the icons, copied to the site root in every build. They live apart from `publicDir`, which
 // the mock build uses for MSW's worker.
@@ -90,7 +90,9 @@ export default defineConfig(({ mode }) => ({
     themeInit,
     noBotApi,
     noJsonSchema(),
-    ...(mode === 'mock' ? [] : [webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url)))]),
+    ...(mode === 'mock'
+      ? []
+      : [webRoutes(fileURLToPath(new URL('../../packages/contract/src', import.meta.url)))]),
     renderBodyFont(),
     pwaFiles(),
     emojiFiles(),

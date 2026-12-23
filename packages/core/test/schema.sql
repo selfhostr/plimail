@@ -48,7 +48,8 @@ CREATE TABLE public.account_aliases (
     reply_to character varying(255),
     signature text,
     created_at timestamp with time zone DEFAULT now(),
-    signature_id uuid
+    signature_id uuid,
+    trusted_authserv_id text
 );
 
 
@@ -576,7 +577,8 @@ CREATE TABLE public.messages (
     bcc_addresses jsonb,
     provider_msgid text,
     reaction_parts jsonb,
-    reaction_emoji text
+    reaction_emoji text,
+    sender_verified boolean
 );
 
 

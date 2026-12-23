@@ -251,6 +251,7 @@ export interface EmailAccounts {
   signature: string | null;
   signature_enabled: Generated<boolean>;
   signature_id: string | null;
+  trusted_authserv_id: string | null;
   smtp_auth_pass: string | null;
   smtp_auth_user: string | null;
   smtp_host: string | null;
@@ -387,6 +388,7 @@ export interface Messages {
   normalized_subject: Generated<string | null>;
   provider_msgid: string | null;
   reaction_emoji: string | null;
+  sender_verified: boolean | null;
   reaction_parts: Json | null;
   read_changed_at: Timestamp | null;
   reply_to: Generated<Json | null>;
@@ -657,6 +659,22 @@ export interface Users {
   username: string;
 }
 
+export interface SentSeals {
+  created_at: Generated<Timestamp>;
+  digest: string;
+  message_id: string;
+  recipients: string[];
+  user_id: string;
+}
+
+export interface SentSealClaims {
+  account_id: string;
+  created_at: Generated<Timestamp>;
+  digest: string;
+  message_id: string;
+  verified: boolean;
+}
+
 export interface DB {
   account_aliases: AccountAliases;
   address_books: AddressBooks;
@@ -695,6 +713,8 @@ export interface DB {
   secure_messages: SecureMessages;
   signature_images: SignatureImages;
   signatures: Signatures;
+  sent_seal_claims: SentSealClaims;
+  sent_seals: SentSeals;
   snoozed_messages: SnoozedMessages;
   system_settings: SystemSettings;
   trusted_devices: TrustedDevices;

@@ -1568,6 +1568,36 @@ const APP_MIGRATIONS: Migration[] = [
       'ALTER TABLE chat_message_edits ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(id) ON DELETE SET NULL',
     ],
   },
+  {
+    // specs/api/mail-sender-verified.md: whether the sender of a mail is who the From says. `messages.sender_verified`
+    // is NULL until looked at (and for a message nothing could be read from), true or false after. `trusted_authserv_id`
+    // is the name of the account's receiving server, learnt from the top Received line. `sent_seals` are the mails this
+    // instance sent (a fingerprint of the headers, the hashed recipients), kept 30 days; `sent_seal_claims` makes a seal
+    // serve one message per receiving account. All nullable or new: an older image ignores them.
+    name: '0102_sender_verified',
+    statements: [
+      'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN',
+      'ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS trusted_authserv_id TEXT',
+      `CREATE TABLE IF NOT EXISTS sent_seals (
+        message_id TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        recipients TEXT[] NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (message_id, digest)
+      )`,
+      'CREATE INDEX IF NOT EXISTS sent_seals_created_idx ON sent_seals (created_at)',
+      `CREATE TABLE IF NOT EXISTS sent_seal_claims (
+        message_id TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        account_id UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        verified BOOLEAN NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (message_id, digest, account_id),
+        FOREIGN KEY (message_id, digest) REFERENCES sent_seals (message_id, digest) ON DELETE CASCADE
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

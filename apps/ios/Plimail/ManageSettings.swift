@@ -2,13 +2,18 @@ import PlimailKit
 import SwiftUI
 
 // The settings the web alone had: mail accounts (add, edit, remove), sorting rules, labels and the out-of-office
-// reply. The same routes as apps/web/src/settings. How a new
-// account signs in is in AccountSignInViews.swift.
+// reply. The same routes as apps/web/src/settings. How a new account signs in is in AccountSignInViews.swift.
 
 /// The server's own sentence when it gave one (a refused address, a failed login), else the app's.
 @MainActor
 func manageFailure(_ model: AppModel, _ error: any Error) -> String? {
-    if let known = error as? PlimailError, case .rejected(_, let message) = known, let message { return message }
+    if let known = error as? PlimailError, case .rejected(let reason, let message) = known {
+        switch reason {
+        case "status423": return String(localized: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.")
+        case "status429": return String(localized: "Trop de tentatives. Réessayez dans une minute.")
+        default: if let message { return message }
+        }
+    }
     return model.failure(error)
 }
 
@@ -50,6 +55,8 @@ struct AccountFormView: View {
     @State private var confirmingDelete = false
     @State private var failure: String?
     @State private var result: String?
+    /// The accounts there were before an « Ajouter » the server never answered: it may have added the account all the same.
+    @State private var unanswered: Set<String>?
 
     init(
         account: AccountDetails?, found: DiscoveredServers? = nil, email: String = "", changeAddress: @escaping () -> Void = {},
@@ -238,6 +245,7 @@ struct AccountFormView: View {
     }
 
     private func test() async {
+        guard !busy else { return }
         let client = store.client
         let model = self.model
         let values = current()
@@ -259,20 +267,41 @@ struct AccountFormView: View {
     }
 
     private func save() async {
+        // Two taps can come before the button is drawn disabled, and the server takes the same address twice.
+        guard !busy else { return }
         let client = store.client
         let store = self.store
         let model = self.model
         let values = current()
         let id = account?.id
         busy = true
-        defer { busy = false }
+        failure = nil
         do {
-            if let id { try await client.updateAccount(id: id, values) } else { try await client.addAccount(values) }
+            if let id {
+                try await client.updateAccount(id: id, values)
+            } else if let before = unanswered,
+                try await client.accountDetails().contains(where: {
+                    !before.contains($0.id) && AccountAddress.same($0.email, values.email)
+                })
+            {
+                // Added by the request whose answer was lost.
+            } else {
+                let before: Set<String>
+                if let unanswered { before = unanswered } else { before = Set(try await client.accountDetails().map(\.id)) }
+                do {
+                    try await client.addAccount(values)
+                } catch {
+                    if PlimailClient.networkError(error) != nil { unanswered = before }
+                    throw error
+                }
+            }
             try? await store.loadAccounts()
             await saved()
+            // Still busy while the screen goes away: a last tap adds nothing.
             dismiss()
         } catch {
             failure = manageFailure(model, error)
+            busy = false
         }
     }
 

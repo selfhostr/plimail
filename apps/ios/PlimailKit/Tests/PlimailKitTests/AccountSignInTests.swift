@@ -55,6 +55,15 @@ import Testing
         #expect(bare.smtpHost.isEmpty && bare.user == "a@example.org")
     }
 
+    @Test func anAddressIsReadWithoutItsSpaces() throws {
+        for text in [" Alex@Outlook.com ", "Alex@Outlook.com\n", "Alex @Outlook.com", "\u{A0}Alex@\u{200B}Outlook.com\t"] {
+            #expect(AccountAddress.typed(text) == "Alex@Outlook.com")
+        }
+        #expect(AccountAddress.typed("j\u{E9}@ex\u{E9}mple.fr") == "j\u{E9}@ex\u{E9}mple.fr" && AccountAddress.typed("  ").isEmpty)
+        #expect(AccountAddress.same("Alex@Outlook.com ", "alex@outlook.com") && !AccountAddress.same("a@b.c", "a@b.d"))
+        #expect(try found("").form(email: "A@Example.org").user.isEmpty, "the same address in capitals is not another identifier")
+    }
+
     @Test func anAppPasswordLosesTheSpacesGoogleShows() {
         let typed = { GmailPassword.typed($0, imapHost: " IMAP.gmail.com ") }
         #expect(typed("abcd efgh ijkl mnop") == "abcdefghijklmnop")

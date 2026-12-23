@@ -29,7 +29,7 @@ struct AccountSignInFlow: View {
     /// The server found nothing for the address: its servers can be typed.
     @State private var canType = false
 
-    private var address: String { (account?.email ?? email).trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var address: String { account?.email ?? AccountAddress.typed(email) }
     private var title: String { account == nil ? String(localized: "Nouveau compte") : String(localized: "Se reconnecter") }
 
     var body: some View {
@@ -69,6 +69,8 @@ struct AccountSignInFlow: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.continue)
+                        // The answer is about the address that was sent.
+                        .disabled(busy)
                         .onSubmit { Task { await look() } }
                         .accessibilityIdentifier("newAccountEmail")
                 } footer: {
@@ -140,7 +142,10 @@ struct AccountSignInFlow: View {
             }
         } catch {
             // The server answered that it knows no servers for this address (400), or could not look (502).
-            if case .rejected(let reason, _)? = error as? PlimailError, ["status400", "status502"].contains(reason) {
+            if account?.oauthProvider == "microsoft", case .rejected("status400", _)? = error as? PlimailError {
+                // Nothing found behind the address, but the account is Microsoft's: the server checks that it is a personal one.
+                step = .code
+            } else if case .rejected(let reason, _)? = error as? PlimailError, ["status400", "status502"].contains(reason) {
                 failure = String(localized: "Aucun serveur n'a été trouvé pour cette adresse. Vérifiez-la.")
                 canType = account == nil
             } else {

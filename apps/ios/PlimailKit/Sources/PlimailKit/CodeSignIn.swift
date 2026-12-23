@@ -147,8 +147,6 @@ public enum MailboxOpening: Sendable, Hashable {
     case imapOff
     /// Refused for another reason.
     case refused
-    /// The server did not answer.
-    case unknown
 }
 
 // MARK: The rules
@@ -186,6 +184,8 @@ public struct CodeSignIn: Sendable, Equatable {
         case checked(DeviceSignInStatus, attempt: Int)
         case checkFailed(Trouble, attempt: Int)
         case connected(MailboxOpening, attempt: Int)
+        /// The server did not say how the mailbox opened.
+        case connectFailed(CodeSignInFailure.Reason, attempt: Int)
         case retry
         case left
     }
@@ -215,6 +215,8 @@ public struct CodeSignIn: Sendable, Equatable {
     private var checking = false
     /// Microsoft said yes on this screen: the account is linked, whatever its mailbox answers.
     private var signedIn = false
+    /// The account whose mailbox alone is tried: `retry` tries it again, without a new code.
+    private var mailbox: String?
     /// Back in front while a check was still out: if that one is lost, the next goes at once.
     private var checkAgain = false
     private var interval = Self.defaultInterval
@@ -230,6 +232,7 @@ public struct CodeSignIn: Sendable, Equatable {
             attempt += 1
             checking = false
             signedIn = false
+            mailbox = reconnect
             if let reconnect {
                 step = .connecting(accountId: reconnect)
                 return [.connect(accountId: reconnect, attempt: attempt)]
@@ -264,7 +267,10 @@ public struct CodeSignIn: Sendable, Equatable {
             front = isFront
             guard isFront else { return [.sleep] }
             if checking { checkAgain = true }
-            return check()
+            // Back at the end of the interval or later: at once. Sooner, the server would only say to wait for the rest of it
+            // (it does not ask Microsoft before), so coming and going many times asks nothing more.
+            guard case .code(_, offline: false) = step, now + 0.05 < nextAt else { return check() }
+            return checking ? [] : [.wake(after: nextAt - now)]
 
         case .checked(let status, let from):
             guard isCurrent(from), case .code(let code, _) = step else {
@@ -288,7 +294,10 @@ public struct CodeSignIn: Sendable, Equatable {
             }
 
         case .checkFailed(let trouble, let from):
-            guard isCurrent(from), case .code(let code, _) = step else { return [] }
+            guard isCurrent(from), case .code(let code, _) = step else {
+                // Left with a check out, and its answer lost: it may have linked the account.
+                return trouble == .unreachable ? [.linked] : []
+            }
             checking = false
             switch trouble {
             case .gone: return fail(.init(.expired))
@@ -310,25 +319,29 @@ public struct CodeSignIn: Sendable, Equatable {
             case .open: step = .done(accountId: accountId)
             // Just signed in, the account is there and its state shows in the list. Otherwise the old sign-in is not good any
             // more: a code.
-            case .refused, .unknown:
-                if signedIn {
-                    step = .done(accountId: accountId)
-                } else if opening == .unknown {
-                    return fail(.init(.network))
-                } else {
-                    return restart()
-                }
+            case .refused:
+                guard signedIn else { return restart() }
+                step = .done(accountId: accountId)
             }
             return []
+
+        case .connectFailed(let reason, let from):
+            guard isCurrent(from), case .connecting(let accountId) = step else { return [] }
+            // Just signed in: no answer is not a refusal. After « Réessayer » the mailbox is what was asked for: it is said.
+            if signedIn, mailbox == nil, reason != .signedOut {
+                step = .done(accountId: accountId)
+                return []
+            }
+            return fail(.init(reason))
 
         case .retry:
             guard open else { return [] }
             switch step {
             case .code(_, offline: true): return check()
-            case .imapOff(let accountId):
-                step = .connecting(accountId: accountId)
-                return [.connect(accountId: accountId, attempt: attempt)]
-            case .failed: return restart()
+            case .imapOff(let accountId): return connect(accountId)
+            case .failed:
+                if let mailbox { return connect(mailbox) }
+                return restart()
             case .code, .preparing, .connecting, .done: return []
             }
 
@@ -342,8 +355,16 @@ public struct CodeSignIn: Sendable, Equatable {
 
     private func isCurrent(_ from: Int) -> Bool { open && from == attempt }
 
+    private mutating func connect(_ accountId: String) -> [Effect] {
+        mailbox = accountId
+        step = .connecting(accountId: accountId)
+        return [.connect(accountId: accountId, attempt: attempt)]
+    }
+
     private mutating func restart() -> [Effect] {
         attempt += 1
+        signedIn = false
+        mailbox = nil
         step = .preparing
         return [.start(attempt: attempt)]
     }
@@ -459,6 +480,17 @@ extension CodeSignInFailure.Reason {
     }
 }
 
+extension CodeSignInFailure.Reason {
+    /// Why the mailbox was not opened: here 404 is the account, not the route.
+    init(connectError error: any Error) {
+        if let refusal = error as? ChatAPIError, refusal.status == 404 {
+            self = .accountNotFound
+        } else {
+            self.init(startError: error)
+        }
+    }
+}
+
 extension CodeSignIn.Trouble {
     init(checkError error: any Error) {
         switch error {
@@ -547,8 +579,11 @@ extension CodeSignIn.Trouble {
             Task { try? await service.cancel(id: id) }
         case .connect(let accountId, let attempt):
             Task {
-                let opening = (try? await service.connect(accountId: accountId)) ?? .unknown
-                send(.connected(opening, attempt: attempt))
+                do {
+                    send(.connected(try await service.connect(accountId: accountId), attempt: attempt))
+                } catch {
+                    send(.connectFailed(.init(connectError: error), attempt: attempt))
+                }
             }
         case .wake(let seconds):
             timer?.cancel()

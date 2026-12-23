@@ -127,9 +127,26 @@ public struct DiscoveredServers: Sendable, Hashable {
         form.smtpHost = smtpHost
         form.smtpPort = smtpPort
         form.smtpSecurity = smtpSecurity
-        form.user = username == email ? "" : username
+        // The server writes the domain in small letters: the same address is not an identifier of its own.
+        form.user = username.caseInsensitiveCompare(email) == .orderedSame ? "" : username
         form.smtpUser = smtpUsername ?? ""
         return form
+    }
+}
+
+/// The address of an account, as it is typed or pasted.
+public enum AccountAddress {
+    /// Without the spaces a keyboard's suggestion or a paste leaves around or inside it. The capitals stay: the server compares
+    /// addresses without them.
+    public static func typed(_ text: String) -> String {
+        String(text.unicodeScalars.filter { scalar in
+            !scalar.properties.isWhitespace && scalar.properties.generalCategory != .format
+                && scalar.properties.generalCategory != .control
+        }.map(Character.init))
+    }
+
+    public static func same(_ one: String, _ other: String) -> Bool {
+        typed(one).caseInsensitiveCompare(typed(other)) == .orderedSame
     }
 }
 

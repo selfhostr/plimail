@@ -208,6 +208,37 @@ private final class ScriptedServer: @unchecked Sendable {
         #expect(rig.server.count("check") == 1 && rig.clock.waits == [5])
     }
 
+    @Test func comingAndGoingManyTimesKeepsTheInterval() async {
+        let rig = Rig(ScriptedServer(check: [.json(#"{"status":"pending","retryAfter":30}"#)]))
+        await rig.begin()
+        for _ in 0..<4 {
+            await rig.front(false)
+            #expect(rig.clock.waits.isEmpty)
+            await rig.front(true)
+        }
+        #expect(rig.server.count("check") == 0 && rig.clock.waits == [5])
+        await rig.clock.advance(5)
+        #expect(rig.server.count("check") == 1)
+        await rig.clock.advance(10)
+        for _ in 0..<4 {
+            await rig.front(false)
+            await rig.front(true)
+        }
+        #expect(rig.server.count("check") == 1 && rig.clock.waits == [20], "what is left of the server's own wait")
+        await rig.clock.advance(20)
+        #expect(rig.server.count("check") == 2)
+    }
+
+    @Test func theReturnAsksAtOnceWhenTheLastCheckWasLost() async {
+        let rig = Rig(ScriptedServer(check: [.error(URLError(.notConnectedToInternet)), .json(#"{"status":"done","accountId":"a1"}"#)]))
+        await rig.begin()
+        await rig.clock.advance(5)
+        #expect(rig.offline)
+        await rig.front(false)
+        await rig.front(true)
+        #expect(rig.sign.step == .done(accountId: "a1"))
+    }
+
     @Test func aCheckLostWithTheAppInTheBackgroundIsAskedAgainAtTheReturn() async {
         let rig = Rig(ScriptedServer(check: [.error(URLError(.networkConnectionLost)), .json(#"{"status":"done","accountId":"a1"}"#)]))
         rig.server.hold("check")
@@ -251,6 +282,19 @@ private final class ScriptedServer: @unchecked Sendable {
         rig.server.release("check")
         await rig.clock.settle()
         #expect(rig.linked.value == 1 && rig.server.count("connect") == 0)
+    }
+
+    @Test func anAnswerLostWhileLeavingRefreshesTheAccountsToo() async {
+        for (answer, linked) in [(ScriptedServer.Answer.error(URLError(.networkConnectionLost)), 1), (.refused(404, nil), 0)] {
+            let rig = Rig(ScriptedServer(check: [answer]))
+            rig.server.hold("check")
+            await rig.begin()
+            await rig.clock.advance(5)
+            rig.sign.leave()
+            rig.server.release("check")
+            await rig.clock.settle()
+            #expect(rig.linked.value == linked && rig.server.count("cancel") == 1)
+        }
     }
 
     /// The app killed in the browser, then opened again: a new screen knows nothing of the old code and takes a new one.
@@ -390,6 +434,37 @@ private final class ScriptedServer: @unchecked Sendable {
             await rig.clock.advance(5)
             #expect(rig.sign.step == .done(accountId: "a1"))
         }
+    }
+
+    /// « Réessayer » after IMAP was off: an answer that does not come is said, never shown as a connected account.
+    @Test func aRetryOfTheMailboxThatIsNotAnsweredIsSaid() async {
+        let off = ScriptedServer.Answer.json(#"{"ok":true,"connection":"failed","code":"ms_imap_disabled_personal"}"#)
+        let cases: [(ScriptedServer.Answer, CodeSignInFailure.Reason)] = [
+            (.error(URLError(.timedOut)), .network), (.refused(429, nil), .limit), (.refused(423, nil), .locked), (.refused(404, nil), .accountNotFound),
+        ]
+        for (answer, reason) in cases {
+            let rig = Rig(ScriptedServer(check: [.json(#"{"status":"done","accountId":"a1"}"#)], connect: [off, answer, .json(#"{"ok":true,"connection":"connected"}"#)]))
+            await rig.begin()
+            await rig.clock.advance(5)
+            rig.sign.retry()
+            await rig.clock.settle()
+            #expect(rig.failure?.reason == reason)
+            rig.sign.retry()
+            await rig.clock.settle()
+            #expect(rig.sign.step == .done(accountId: "a1") && rig.server.count("start") == 1 && rig.server.count("connect") == 3)
+        }
+    }
+
+    @Test func aMailboxAloneIsAskedAgainWithoutACode() async {
+        let rig = Rig(ScriptedServer(connect: [.error(URLError(.timedOut)), .error(PlimailError.unauthorized(nil)), .json(#"{"ok":true,"connection":"failed","code":"oauth_reauth"}"#)]), accountId: "a1", reconnect: true)
+        await rig.begin()
+        #expect(rig.failure?.reason == .network)
+        rig.sign.retry()
+        await rig.clock.settle()
+        #expect(rig.failure?.reason == .signedOut, "an ended session is not a lost network")
+        rig.sign.retry()
+        await rig.clock.settle()
+        #expect(rig.code != nil && rig.server.count("start") == 1 && rig.server.count("connect") == 3)
     }
 
     /// An account whose mailbox alone was refused: opened without a code, or a code when its sign-in is not good any more.

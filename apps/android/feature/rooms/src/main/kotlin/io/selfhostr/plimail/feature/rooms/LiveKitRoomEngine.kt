@@ -11,6 +11,8 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
@@ -44,6 +46,12 @@ internal class LiveKitRoomEngine(
     private var watch: Job? = null
     private var closed = false
     private var deafened = false
+
+    /** The noise reduction the user wants; applied to the microphone when it is created and while it is open. */
+    private var noiseReduction = true
+
+    /** The microphone is open (published and not muted): the only time its live processing is touched. */
+    private var micOpen = false
     private val volumes = mutableMapOf<String, Float>()
     private val bindings = mutableSetOf<Binding>()
     private var routeListener: ((List<AudioDevice>, AudioDevice?) -> Unit)? = null
@@ -52,6 +60,7 @@ internal class LiveKitRoomEngine(
     override suspend fun connect(url: String, token: String, micAllowed: Boolean) {
         val r = LiveKit.create(app, RoomOptions(adaptiveStream = true, dynacast = true))
         room = r
+        r.audioTrackCaptureDefaults = captureOptions(noiseReduction)
         watch = scope.launch { r.events.events.collect(::onEvent) }
         watchAudio(r)
         try {
@@ -191,6 +200,9 @@ internal class LiveKitRoomEngine(
             // the user opens it, even when no publication existed yet at the time of the mute.
             r.setMicrophoneMute(!on)
             val done = r.localParticipant.setMicrophoneEnabled(on)
+            micOpen = on && done
+            // A track kept from before (muted, then opened) has the processing of the time it was made: bring it up to date.
+            if (micOpen) syncProcessing(r)
             publish()
             // Closing a microphone that is not published reports false: only opening can fail.
             if (on && !done) {
@@ -207,6 +219,30 @@ internal class LiveKitRoomEngine(
             bus.tryEmit(EngineEvent.Notice(CallNotice.MicFailed))
             false
         }
+    }
+
+    override suspend fun setNoiseReduction(on: Boolean): Boolean {
+        val r = room
+        if (r == null) {
+            noiseReduction = on
+            return true
+        }
+        val next = captureOptions(on)
+        val pub = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)
+        val track = pub?.track as? LocalAudioTrack
+        // Live, on the open microphone only: LocalAudioTrack.applyOptions changes the capture processing of the track in
+        // place (no new track, no republish, the mute state untouched). A closed microphone is not touched at all: the
+        // new setting is applied when it opens ([syncProcessing]); a track made later is made with it.
+        if (micOpen && pub?.muted == false && track != null && track.applyOptions(next).isFailure) return false
+        noiseReduction = on
+        r.audioTrackCaptureDefaults = next
+        return true
+    }
+
+    private fun syncProcessing(r: Room) {
+        val track = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack ?: return
+        val want = captureOptions(noiseReduction)
+        if (track.options != want) track.applyOptions(want)
     }
 
     override fun setDeafened(on: Boolean) {
@@ -309,3 +345,16 @@ internal class LiveKitRoomEngine(
         const val SHARE_NOTIFICATION_ID = 7411
     }
 }
+
+/**
+ * What the microphone's capture is asked to do. Echo cancellation and gain control stay on as before (the SDK's own
+ * defaults). The switch drives the noise suppressor (the phone's own when it has one, else WebRTC's), the high-pass filter
+ * and the typing noise detection, which the SDK only reads when a track is made.
+ */
+internal fun captureOptions(noiseReduction: Boolean) = LocalAudioTrackOptions(
+    noiseSuppression = noiseReduction,
+    echoCancellation = true,
+    autoGainControl = true,
+    highPassFilter = noiseReduction,
+    typingNoiseDetection = noiseReduction,
+)

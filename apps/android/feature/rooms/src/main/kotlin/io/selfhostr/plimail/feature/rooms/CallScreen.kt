@@ -82,6 +82,7 @@ internal interface CallActions {
     fun toggleMic() {}
     fun toggleDeafen() {}
     fun selectRoute(kind: RouteKind) {}
+    fun setNoiseReduction(on: Boolean) {}
     fun toggleShare() {}
     fun setVolume(person: RoomPerson, volume: Float) {}
     fun mute(person: RoomPerson) {}
@@ -195,6 +196,7 @@ internal fun CallRoute(
             }
             override fun toggleDeafen() = viewModel.toggleDeafen()
             override fun selectRoute(kind: RouteKind) = viewModel.selectRoute(kind)
+            override fun setNoiseReduction(on: Boolean) = viewModel.setNoiseReduction(on)
             override fun toggleShare() {
                 if (state.sharing) {
                     viewModel.stopShare()
@@ -503,25 +505,35 @@ private fun Controls(state: CallState, actions: CallActions) {
         ControlButton(if (state.micMuted) RoomIcons.MicOff else RoomIcons.Mic, micLabel, off = state.micMuted, tag = "micButton", onClick = actions::toggleMic)
         val deafLabel = stringResource(if (state.deafened) R.string.rooms_undeafen else R.string.rooms_deafen)
         ControlButton(RoomIcons.Headset, deafLabel, off = state.deafened, tag = "deafenButton", onClick = actions::toggleDeafen)
-        if (state.routes.isNotEmpty()) {
-            Box {
-                val outLabel = stringResource(R.string.rooms_output)
-                ControlButton(routeIcon(state.route?.kind), outLabel, off = false, tag = "outputButton", onClick = { output = true })
-                ThemedMenu(
-                    expanded = output,
-                    onDismiss = { output = false },
-                    sections = listOf(
-                        state.routes.map { r ->
-                            MenuAction(
-                                title = if (r.kind == RouteKind.Bluetooth && r.label.isNotBlank()) r.label else stringResource(r.kind.label),
-                                icon = routeIcon(r.kind),
-                                checked = r.selected,
-                                onClick = { actions.selectRoute(r.kind) },
-                            )
-                        },
+        // The audio settings: where the sound comes out (when the phone offers a choice) and the noise reduction.
+        Box {
+            val outLabel = stringResource(R.string.rooms_output)
+            ControlButton(routeIcon(state.route?.kind), outLabel, off = false, tag = "outputButton", onClick = { output = true })
+            val noiseTitle = stringResource(R.string.rooms_noise_reduction)
+            val noiseHint = stringResource(R.string.rooms_noise_reduction_hint)
+            ThemedMenu(
+                expanded = output,
+                onDismiss = { output = false },
+                sections = listOfNotNull(
+                    state.routes.takeIf { it.isNotEmpty() }?.map { r ->
+                        MenuAction(
+                            title = if (r.kind == RouteKind.Bluetooth && r.label.isNotBlank()) r.label else stringResource(r.kind.label),
+                            icon = routeIcon(r.kind),
+                            checked = r.selected,
+                            onClick = { actions.selectRoute(r.kind) },
+                        )
+                    },
+                    listOf(
+                        MenuAction(
+                            title = noiseTitle,
+                            subtitle = noiseHint,
+                            icon = RoomIcons.NoiseReduction,
+                            checked = state.noiseReduction,
+                            onClick = { actions.setNoiseReduction(!state.noiseReduction) },
+                        ),
                     ),
-                )
-            }
+                ),
+            )
         }
         val shareLabel = stringResource(if (state.sharing) R.string.rooms_stop_share else R.string.rooms_share)
         ControlButton(if (state.sharing) RoomIcons.StopScreenShare else RoomIcons.ScreenShare, shareLabel, off = false, active = state.sharing, tag = "shareButton", onClick = actions::toggleShare)

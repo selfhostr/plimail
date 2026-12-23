@@ -36,6 +36,8 @@ data class CallState(
     val micMuted: Boolean = false,
     /** The system let the app record: false means listening only until the user allows it. */
     val micAllowed: Boolean = true,
+    /** The microphone's noise reduction is on (the user's setting, kept between calls). */
+    val noiseReduction: Boolean = true,
     val routes: List<AudioRoute> = emptyList(),
     /** The user may mute and remove people of this room. */
     val canManage: Boolean = false,
@@ -71,6 +73,7 @@ internal class CallManager(
     sessions: Flow<AuthState>,
     online: Flow<Boolean>,
     private val scope: CoroutineScope,
+    private val noise: NoiseReductionStore = MemoryNoiseReduction(),
 ) {
     @Inject
     constructor(
@@ -80,7 +83,8 @@ internal class CallManager(
         host: CallHost,
         sessions: SessionRepository,
         network: NetworkMonitor,
-    ) : this(repository, events, engines, host, sessions.state, network.online, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        noise: PrefsNoiseReduction,
+    ) : this(repository, events, engines, host, sessions.state, network.online, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), noise)
 
     private val _state = MutableStateFlow(CallState())
     val state: StateFlow<CallState> = _state.asStateFlow()
@@ -131,7 +135,7 @@ internal class CallManager(
         release()
         val mine = ++attempt
         engineUp = true
-        _state.value = CallState(phase = CallPhase.Joining, roomId = roomId, roomName = roomName, micAllowed = micAllowed, micMuted = !micAllowed)
+        _state.value = CallState(phase = CallPhase.Joining, roomId = roomId, roomName = roomName, micAllowed = micAllowed, micMuted = !micAllowed, noiseReduction = noise.enabled)
         host.start()
         join = scope.launch {
             val grant = try {
@@ -148,6 +152,8 @@ internal class CallManager(
             engine = eng
             // Subscribed before connecting: what the engine says while it connects is not replayed.
             listen = scope.launch(start = CoroutineStart.UNDISPATCHED) { eng.events.collect(::onEvent) }
+            // Before connecting: the microphone is created with the user's setting, whatever the engine's default.
+            eng.setNoiseReduction(noise.enabled)
             try {
                 eng.connect(grant.url, grant.token, micAllowed)
             } catch (e: CancellationException) {
@@ -426,6 +432,32 @@ internal class CallManager(
         val open = openMic && _state.value.micAllowed
         _state.update { it.copy(deafened = false, micMuted = if (open) false else it.micMuted) }
         if (open) applyMic(true)
+    }
+
+    /**
+     * The noise reduction switch. The new setting is shown and kept at once; if the engine cannot apply it the previous
+     * one comes back (shown, kept) and the call says so. The microphone is never touched: open stays open, closed
+     * stays closed.
+     */
+    fun setNoiseReduction(on: Boolean) {
+        val before = noise.enabled
+        if (on == before && _state.value.noiseReduction == on) return
+        noise.enabled = on
+        _state.update { it.copy(noiseReduction = on) }
+        val eng = engine ?: return
+        scope.launch {
+            val done = try {
+                eng.setNoiseReduction(on)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!done && eng === engine && noise.enabled == on) {
+                noise.enabled = before
+                _state.update { it.copy(noiseReduction = before, notice = CallNotice.NoiseFailed) }
+            }
+        }
     }
 
     fun setVolume(identity: String, volume: Float) {

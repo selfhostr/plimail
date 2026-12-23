@@ -69,6 +69,10 @@ internal object RoomIcons {
             "M17.71 7.71L12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z",
         )
     }
+    /** A graphic equaliser: the noise is taken out of the voice. */
+    val NoiseReduction: ImageVector by lazy {
+        icon("NoiseReduction", "M7 4h2v16H7V4zm4 4h2v8h-2V8zm4-2h2v12h-2V6zM3 10h2v4H3v-4zm16 0h2v4h-2v-4z")
+    }
     val Fullscreen: ImageVector by lazy {
         icon("Fullscreen", "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z")
     }

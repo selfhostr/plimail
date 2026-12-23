@@ -216,10 +216,10 @@ class ChatLot4ThreadTest {
         assertEquals("Gérante", s.peer!!.jobTitle)
         assertEquals("/api/chat/photos/$LEA?v=1", s.photos[LEA])
         assertEquals(ChatStatus.Online, s.presence[LEA])
-        // One read of the members; no presence, no profiles, no list of conversations to find the peer.
+        // One read of the members; no presence, no profiles, and the list of conversations is read once, for the bell only.
         assertTrue(routes.calls("GET /api/chat/presence").isEmpty())
         assertTrue(routes.calls("GET /api/chat/profiles").isEmpty())
-        assertTrue(routes.calls("GET /api/chat/conversations").isEmpty())
+        assertTrue(routes.calls("GET /api/chat/conversations").size <= 1)
         assertEquals(1, routes.calls("GET /api/chat/conversations/$dm/members").size)
     }
 

@@ -225,8 +225,16 @@ private fun RoomRow(room: ChatRoom, here: Boolean, actions: RoomsActions) {
                     )
                 }
             }
-            // One long-press menu: the manage actions when allowed, and « Masquer » for everyone.
+            // One menu, opened by a long press and by the ⋮ of those who manage the room: the manage actions when allowed, and « Masquer » for everyone.
             Box {
+                if (room.canManage) {
+                    val actionsLabel = stringResource(R.string.rooms_actions, room.name)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = actionsLabel) { menu = true }
+                            .semantics { contentDescription = actionsLabel }.testTag("roomMenu-${room.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp)) }
+                }
                 ThemedMenu(
                     expanded = menu,
                     onDismiss = { menu = false },

@@ -85,6 +85,19 @@ class ChatRepliesTest {
     }
 
     @Test
+    fun `the start of the original loses its Markdown signs, as the web's plainText does`() {
+        val m = msg("m4", 4, LEA, "Léa", "**Réunion** à _15 h_, voir [le plan](https://x.org/p) et `code`")
+        assertEquals("Réunion à 15 h, voir le plan et code", ChatReplies.shownAsOriginal(m).excerpt)
+        assertEquals("Titre suite", ChatReplies.shownAsOriginal(msg("m5", 5, LEA, "Léa", "# Titre\\n- suite")).excerpt)
+        // The quote of an older text: the phone's own words, plain too.
+        val quoted = msg("m6", 6, ME, "Noé", "> Léa: **Pause** ~~café~~\\n\\nOui")
+        assertEquals("Pause café", ChatReplies.repliedTo(quoted, listOf(quoted), emptyList(), true)!!.excerpt)
+        // The server's excerpt of `replyTo` is plain already and is shown as it comes.
+        val withReply = msg("m7", 7, ME, "Noé", "Oui", reply = to("m4", excerpt = "a * b * c"))
+        assertEquals("a * b * c", ChatReplies.repliedTo(withReply, listOf(withReply), emptyList(), true)!!.excerpt)
+    }
+
+    @Test
     fun `an edit or a delete of the original updates the replies at hand and no other message`() {
         val a = msg("m5", 5, ME, "Noé", "Oui", reply = to("m4"))
         val b = msg("m6", 6, ME, "Noé", "Aussi", reply = to("m3", "Autre"))

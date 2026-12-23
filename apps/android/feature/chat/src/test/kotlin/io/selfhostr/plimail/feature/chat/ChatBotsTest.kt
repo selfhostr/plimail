@@ -5,6 +5,9 @@ import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.feature.rooms.BotTicks
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -297,6 +300,7 @@ class ChatBotThreadTest {
     fun `a bots tick from the socket reads the bots and their commands again`() = runTest {
         serve(CHANNEL)
         val vm = vm(CHANNEL)
+        backgroundScope.launch { vm.follow() }
         vm.sync()
         vm.state.until { it.bots.size == 2 }
         routes.reset("GET /api/chat/bots")
@@ -350,6 +354,7 @@ class ChatBotThreadTest {
         routes.reset("GET /api/chat/conversations/$CHANNEL/messages")
         routes.on("GET /api/chat/conversations/$CHANNEL/messages", 200, page(message("b1", 1, null, "DJ", "Lecture", conversation = CHANNEL, botId = "bot-1")))
         val vm = vm(CHANNEL)
+        backgroundScope.launch { vm.follow() }
         vm.sync()
         vm.state.until { it.messages.isNotEmpty() && it.bots.isNotEmpty() }
         // The delays below are virtual: on a busy machine only this says that the thread is listening.
@@ -376,9 +381,36 @@ class ChatBotThreadTest {
             override fun edits() = edits
         }
         val vm = ChatThreadViewModel(SavedStateHandle(mapOf("id" to TEAM, "name" to "x", "kind" to "team")), repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback(), counting)
+        backgroundScope.launch { vm.follow() }
         vm.sync()
         vm.state.until { !it.loading }
         kotlinx.coroutines.delay(300)
         assertEquals(0, botCollectors)
+    }
+
+    @Test
+    fun `the socket is followed only while the screen is on the front, and the bots are read again on return`() = runTest {
+        serve(CHANNEL)
+        val vm = vm(CHANNEL)
+        vm.sync()
+        vm.state.until { it.bots.size == 2 }
+        // Not followed (the screen is not on the front): nobody listens, however many bots there are.
+        kotlinx.coroutines.delay(300)
+        assertEquals(0, ticks.subscriptionCount.value)
+        assertEquals(0, edits.subscriptionCount.value)
+        val front = backgroundScope.launch { vm.follow() }
+        ticks.subscribed()
+        assertEquals(1, ticks.subscriptionCount.value)
+        // Away again: the listening stops with the screen.
+        front.cancel()
+        withContext(kotlinx.coroutines.Dispatchers.Default) { withTimeout(5_000) { ticks.subscriptionCount.first { it == 0 } } }
+        // Changed meanwhile, nothing replayed: coming back reads the bots (and the thread) again.
+        routes.reset("GET /api/chat/bots")
+        routes.on("GET /api/chat/bots", 200, botsBody(dj, channel = CHANNEL))
+        val reads = routes.calls("GET /api/chat/conversations/$CHANNEL/messages").size
+        backgroundScope.launch { vm.follow() }
+        val s = vm.state.until { it.bots.size == 1 }
+        assertEquals(1, s.bots.size)
+        assertTrue(routes.awaitCalls("GET /api/chat/conversations/$CHANNEL/messages", reads + 1).size > reads)
     }
 }

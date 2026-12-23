@@ -110,7 +110,7 @@ internal object ChatReplies {
     /** What a reply to [m] shows of it, before the server says so: for the bar above the field, and for the old quotes. */
     fun shownAsOriginal(m: ChatMessage): Shown {
         val own = legacyQuoteIn(m)?.text ?: m.text
-        val text = m.gifs.fold(own) { acc, g -> acc.replace(g.url, "") }.replace(Regex("""\s+"""), " ").trim()
+        val text = ChatMarkdown.plainText(m.gifs.fold(own) { acc, g -> acc.replace(g.url, "") })
         val excerpt = text.ifEmpty { if (m.gifs.isNotEmpty()) "GIF" else m.card?.title.orEmpty() }.let {
             if (it.length > EXCERPT_MAX) it.take(EXCERPT_MAX) + "…" else it
         }
@@ -138,7 +138,7 @@ internal object ChatReplies {
         val original = messages.lastOrNull { it.order < m.order && !it.deleted && isLegacyQuoteOf(quote, it) }
         if (original != null) return shownAsOriginal(original)
         val author = members.firstOrNull { it.label == quote.authorName }
-        return Shown(null, author?.id, quote.authorName, null, quote.excerpt, null, false)
+        return Shown(null, author?.id, quote.authorName, null, ChatMarkdown.plainText(quote.excerpt), null, false)
     }
 
     /** [messages] with [quote] as the `replyTo` of every one whose `replyTo.id` is `quote.id` (an edit or a delete of the original). */

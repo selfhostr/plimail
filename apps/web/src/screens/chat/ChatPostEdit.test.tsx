@@ -185,7 +185,8 @@ describe('editing a post', () => {
     await screen.findByRole('heading', { level: 2, name: 'Autre' });
     expect(screen.getByRole('button', { name: 'Modifier le post' })).toBeTruthy();
     // The reply is its author's, or an administrator's: a plain member has no menu on it.
-    expect(screen.queryByRole('button', { name: 'Plus' })).toBeNull();
+    const replies = await screen.findByRole('list', { name: '1 réponse' });
+    expect(within(replies).queryByRole('button', { name: 'Plus' })).toBeNull();
   });
 
   it('an administrator edits the replies of others; the editor named in « modifié par »', async () => {

@@ -588,8 +588,8 @@ function PostEditor(props: {
         messageId: m.id,
         text: next,
         ...(renamed ? { title: name } : {}),
-        // After a refusal the user has seen the notice: a second save replaces what was written meanwhile.
-        expectedEditedAt: conflict ? (m.editedAt ?? null) : opened.current,
+        // After a refusal the user has seen the notice: a second save replaces what was written meanwhile (no check).
+        ...(conflict ? {} : { expectedEditedAt: opened.current }),
       },
       {
         onSuccess: props.onDone,

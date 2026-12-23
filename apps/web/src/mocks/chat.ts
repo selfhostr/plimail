@@ -783,7 +783,9 @@ const teamOf = (c: Conv) => ({
 
 const managerRequired = () =>
   fail(403, 'Team creator or organisation admin required', { code: 'chat_team_manager_required' });
-const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
+const mayManage = (c: Conv) =>
+  (db().roles.get(fx.me.id) ?? 'member') !== 'external' &&
+  ((db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id);
 
 /** Tests: the role of the caller in the organisation (admin by default). */
 /** The signed-in user has a chat photo (tests of where the photo shows). */
@@ -922,7 +924,7 @@ export function setHookMine(mine: boolean) {
   if (h) h.mine = mine;
 }
 
-export function setMyChatRole(role: ChatRole) {
+export function setMyChatRole(role: ChatAdminRole) {
   db().roles.set(fx.me.id, role);
 }
 

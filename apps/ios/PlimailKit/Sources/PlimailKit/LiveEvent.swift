@@ -13,6 +13,8 @@ public enum LiveEvent: Equatable, Sendable {
     case mailboxChanged
     /// The team chat: a message, a read mark moved elsewhere, or a change of the conversations.
     case chat(ChatEvent)
+    /// Someone is typing in a conversation, or in the replies of a post (`chat_typing`, specs/ws.md#chat_typing).
+    case typing(ChatTypingEvent)
 
     public struct FlagChange: Equatable, Sendable {
         public var id: String
@@ -57,6 +59,13 @@ public enum LiveEvent: Equatable, Sendable {
             }
             return changes.isEmpty ? nil : .flags(changes)
         case "chat": return ChatEvent.parse(object).map { .chat($0) }
+        case "chat_typing":
+            guard let conversationId = object["conversationId"] as? String, let userId = object["userId"] as? String,
+                let name = object["name"] as? String
+            else { return nil }
+            return .typing(
+                ChatTypingEvent(
+                    conversationId: conversationId, parentId: object["parentId"] as? String, userId: userId, name: name))
         case "sync_complete", "flags_synced", "folders_synced", "folder_updated", "folder_emptied", "snooze_wakeup":
             return .mailboxChanged
         default: return nil

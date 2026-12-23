@@ -77,6 +77,14 @@ public final class LiveActivity: @unchecked Sendable {
         send.map { $0.0($0.1) }
     }
 
+    /// Sends `frame` now when the socket is open and the app is in front. False otherwise: nothing is kept for later.
+    public func sendNow(_ frame: Data) -> Bool {
+        let sender: (@Sendable (Data) -> Void)? = lock.withLock { current.visible ? self.sender : nil }
+        guard let sender else { return false }
+        sender(frame)
+        return true
+    }
+
     /// The socket is closed: nothing is sent until the next `attach`.
     public func detach() {
         lock.withLock { sender = nil }

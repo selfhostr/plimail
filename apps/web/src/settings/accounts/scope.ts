@@ -143,7 +143,8 @@ export const ownAccounts: AccountsScope = {
     update: (id, body) => api.call(route('accounts.update'), { params: { id }, body }),
     remove: (id) => api.call(route('accounts.delete'), { params: { id } }),
     verify: (id) => api.call(route('accounts.sendVerification'), { params: { id } }),
-    confirm: (id, code) => api.call(route('accounts.confirmVerification'), { params: { id }, body: { code } }),
+    confirm: (id, code) =>
+      api.call(route('accounts.confirmVerification'), { params: { id }, body: { code } }),
     reconnect: async (id) => {
       const r = await api.call(route('accounts.reconnect'), { params: { id }, query: { wait: '1' } });
       if (!('connection' in r)) return {};

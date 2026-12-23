@@ -588,15 +588,24 @@ describe('the address of an added account', () => {
   it('is proven by a code sent to it and read from their mailbox: theirs, told to them, the code to nobody', async () => {
     const k = await build();
     const id = await k.seedMail(k.annId);
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: null });
-    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toEqual({ status: 200, body: { sent: true } });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: false,
+      verification: null,
+    });
+    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toEqual({
+      status: 200,
+      body: { sent: true },
+    });
     const { sent } = k.deps.auth.mailer;
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'ann@example.org' });
     const code = /Code: (\d{8})/.exec(sent[0]?.text ?? '')?.[1] as string;
     expect(code).toMatch(/^\d{8}$/);
     // Not readable here: a code is pending, and only Ann can type it.
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: 'code' });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: false,
+      verification: 'code',
+    });
     expect((await k.ann('POST', `/mail-accounts/${id}/verification/confirm`, { code })).status).toBe(404);
     expect((await k.call('POST', `/api/accounts/${id}/verification/confirm`, { code })).status).toBe(404);
     const cookie = await k.cookieOf(k.annId, 'ann');
@@ -604,7 +613,10 @@ describe('the address of an added account', () => {
       status: 200,
       body: { verified: true },
     });
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: true, verification: null });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: true,
+      verification: null,
+    });
     expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toMatchObject({
       status: 409,
       body: { code: 'already_verified' },

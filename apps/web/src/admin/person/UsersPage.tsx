@@ -54,7 +54,9 @@ function TwoFactor({ person, guard }: { person: PersonDetail; guard: Guard }) {
   if (person.totpEnabled)
     return (
       <Row label={adu.mfaOn}>
-        <Status tone="ok" text>{adu.mfaActive}</Status>
+        <Status tone="ok" text>
+          {adu.mfaActive}
+        </Status>
       </Row>
     );
   const exempt = save.isPending ? save.variables : person.mfaExempt;

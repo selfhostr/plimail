@@ -654,7 +654,9 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0101)_/.test(x.name))) {
+    for (const m of MIGRATIONS.filter(
+      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0101)_/.test(x.name),
+    )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
         else expect(isAllowedStatement(s), s).toBe(true);

@@ -6,4 +6,6 @@ import type { CSSProperties } from 'react';
  * it. No index (an old server, a former member): no style, the neutral ground of the stylesheet.
  */
 export const avatarStyle = (index: number | undefined): CSSProperties | undefined =>
-  index === undefined ? undefined : { background: `var(--a${index})`, color: '#fff' };
+  index === undefined
+    ? undefined
+    : { background: `var(--a${index})`, color: '#fff' };

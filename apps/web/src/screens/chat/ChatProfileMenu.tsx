@@ -24,8 +24,8 @@ import {
   useUpdatePresenceSettings,
 } from './api.ts';
 import s from './Chat.module.css';
-import { IconBell } from './icons.tsx';
 import { PhotoDialog } from './PhotoDialog.tsx';
+import { IconBell } from './icons.tsx';
 import m from './ProfileMenuPanel.module.css';
 import { bannerOpen, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';

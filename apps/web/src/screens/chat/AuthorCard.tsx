@@ -3,6 +3,7 @@ import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { Avatar } from './Avatar.tsx';
 import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
+import { MarkedName } from './ExternalTag.tsx';
 import { tc } from './strings.ts';
 
 /**
@@ -19,7 +20,9 @@ export function AuthorName({ name, userId }: { name: string; userId: string | un
         <Dialog aria-label={name} className={s.authorCard}>
           <Avatar name={name} userId={member.id} />
           <span className={s.profileText}>
-            <span className={s.authorCardName}>{name}</span>
+            <span className={s.authorCardName}>
+              <MarkedName name={name} of={member} />
+            </span>
             <span className={s.profileSub}>{tc.statuses[statusOfMember(member)]}</span>
           </span>
         </Dialog>

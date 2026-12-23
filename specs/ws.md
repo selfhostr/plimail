@@ -642,14 +642,15 @@ Source: new (#49, 2026-12-03).
 ### chat
 
 `{ "type": "chat", "kind": "message" | "read" | "conversations" | "reaction" | "profile" | "presence" | "edit" | "delete", "conversationId"?, "message"?, "seq"?,
-"messageId"?, "reactions"?, "userId"?, "presence"? }`
+"messageId"?, "reactions"?, "userId"?, "presence"?, "reset"? }`
 
 Who: `apps/api` chat routes ([api/chat.md](api/chat.md#websocket)), to the users concerned only: `message` to
 every member of the conversation (`message` is the `ChatMessage` as `chat.messages` returns it), `read` to the
 reader's own sockets (`seq` the new read mark), `reaction` to every member of the conversation when a reaction
 of `messageId` was put or taken off (`reactions` the message's `ChatReaction[]`, `me` that of the recipient),
 `conversations` to whoever's list of conversations or
-organisation changed (no payload: read `chat.me` and `chat.conversations` again), `profile` to every member of
+organisation changed (no payload: read `chat.me` and `chat.conversations` again; `reset: true` when they lost what they
+saw of the organisation: empty everything kept of the chat first), `profile` to every member of
 the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and
 `delete` to every member of the conversation when the author edits or deletes `message` (`messageId` and `seq`

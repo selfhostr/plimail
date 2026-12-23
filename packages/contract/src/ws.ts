@@ -222,6 +222,8 @@ export const WsChat = event('chat', {
   presence: ChatPresence.optional(),
   attachmentId: z.string().optional(),
   transcript: ChatVoiceTranscript.optional(),
+  /** With `conversations`: the user lost what they saw; the client empties what it keeps of the chat first. */
+  reset: z.boolean().optional(),
 });
 
 /**

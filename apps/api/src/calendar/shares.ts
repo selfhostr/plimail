@@ -19,6 +19,7 @@ import {
   verifiedAddressesOf,
   verifiedAddressHolders,
 } from '../accounts/addressVerification.ts';
+import { knownIds, placeOf } from '../chat/people.ts';
 import { FALLBACK_COLOR } from './store.ts';
 
 type SharesTable = {
@@ -72,8 +73,23 @@ export async function ownedCalendar(db: Database, userId: string, calendarId: st
 }
 
 /**
+ * The ids among `userIds` that the user is not to learn of: for an external person of an organisation
+ * (specs/api/chat.md#external-people), everyone they do not know in the chat. Nobody for anyone else.
+ */
+export async function strangersTo(
+  db: Database,
+  userId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const place = userIds.length > 0 ? await placeOf(db, userId) : null;
+  if (!place?.external) return new Set();
+  const known = await knownIds(db, place, userIds);
+  return new Set(userIds.filter((id) => !known.has(id)));
+}
+
+/**
  * The user a new share to `email` is for: the one user other than the owner who verified that address, or null
- * when there is none or more than one.
+ * when there is none, more than one, or the owner is not to learn of them (strangersTo).
  */
 export async function recipientFor(db: Database, ownerId: string, email: string): Promise<string | null> {
   const address = normalizeAddress(email);
@@ -81,7 +97,9 @@ export async function recipientFor(db: Database, ownerId: string, email: string)
   const holders = ((await verifiedAddressHolders(db, [address])).get(address) ?? []).filter(
     (u) => u !== ownerId,
   );
-  return holders.length === 1 ? (holders[0] ?? null) : null;
+  const [only] = holders;
+  if (!only || holders.length > 1) return null;
+  return (await strangersTo(db, ownerId, [only])).size > 0 ? null : only;
 }
 
 /** The form a share's address is stored in: normalized when it can be, else as typed in lower case. */
@@ -107,7 +125,8 @@ export async function syncShareBindings(db: Database, addresses: string[]): Prom
   for (const sh of shares) {
     const proven = (holders.get(sh.email) ?? []).filter((u) => u !== sh.owner_id);
     if (sh.bound && proven.includes(sh.bound)) continue;
-    const next = proven.length === 1 ? (proven[0] as string) : null;
+    const only = proven.length === 1 ? (proven[0] as string) : null;
+    const next = only && (await strangersTo(db, sh.owner_id, [only])).size === 0 ? only : null;
     if (next === sh.bound) continue;
     await db.transaction().execute(async (trx) => {
       // Only if the binding is still the one read: two syncs at once do not undo each other.
@@ -167,35 +186,44 @@ export async function syncSharesFor(db: Database, userId: string): Promise<void>
 
 type ShareRow = { id: string; email: string; permission: string; status: string };
 
-export async function viewShares(db: Database, rows: ShareRow[]): Promise<ShareView[]> {
+/** The shares as their owner sees them: one bound to someone they are not to learn of reads as a plain address. */
+export async function viewShares(db: Database, ownerId: string, rows: ShareRow[]): Promise<ShareView[]> {
   const ids = rows.map((r) => r.id);
   const bound = ids.length
     ? await sharing(db)
         .selectFrom('calendar_share_recipients as r')
         .innerJoin('users as u', 'u.id', 'r.user_id')
-        .select(['r.share_id', 'u.display_name'])
+        .select(['r.share_id', 'r.user_id', 'u.display_name'])
         .where('r.share_id', 'in', ids)
         .execute()
     : [];
-  const names = new Map(bound.map((b) => [b.share_id, b.display_name]));
+  const strangers = await strangersTo(
+    db,
+    ownerId,
+    bound.map((b) => b.user_id),
+  );
+  const masked = new Set(bound.filter((b) => strangers.has(b.user_id)).map((b) => b.share_id));
+  const names = new Map(
+    bound.filter((b) => !masked.has(b.share_id)).map((b) => [b.share_id, b.display_name]),
+  );
   return rows.map((r) => ({
     id: r.id,
     kind: names.has(r.id) ? 'user' : 'email',
     email: r.email,
     name: names.get(r.id) ?? null,
     permission: r.permission === 'write' ? 'write' : 'read',
-    status: r.status === 'active' ? 'active' : 'pending',
+    status: r.status === 'active' && !masked.has(r.id) ? 'active' : 'pending',
   }));
 }
 
-export async function sharesOf(db: Database, calendarId: string): Promise<ShareView[]> {
+export async function sharesOf(db: Database, ownerId: string, calendarId: string): Promise<ShareView[]> {
   const rows = await sharing(db)
     .selectFrom('calendar_shares')
     .select(['id', 'email', 'permission', 'status'])
     .where('calendar_id', '=', calendarId)
     .orderBy('created_at')
     .execute();
-  return viewShares(db, rows);
+  return viewShares(db, ownerId, rows);
 }
 
 /** A new share, bound to its recipient (recipientFor) in the same transaction; undefined when it exists. */

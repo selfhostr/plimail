@@ -18,7 +18,8 @@ const REACTION_LOCK = 7_936_356;
 
 /**
  * The reactions of these messages, by message id, as `viewerId` sees them (`me`), each in first-put order, with
- * the first CHAT_REACTION_USERS_MAX members who put it (their name now) in the order they put it.
+ * the first CHAT_REACTION_USERS_MAX members who put it (their name now) in the order they put it. An external viewer
+ * is given no name of someone who is no longer in the conversation; `count` still counts them.
  */
 export async function reactionsOf(
   db: Database,
@@ -33,11 +34,14 @@ export async function reactionsOf(
     emoji: string;
     count: number;
     me: boolean;
-    users: ChatReactionUser[] | string;
+    users: ChatReactionUser[] | string | null;
   }>`
     SELECT r.message_id, r.emoji, count(*)::int AS count, bool_or(r.user_id = ${viewerId}::uuid) AS me,
       to_json((array_agg(json_build_object('userId', r.user_id,
-        'name', coalesce(nullif(u.display_name, ''), u.username)) ORDER BY r.created_at, r.user_id))
+        'name', coalesce(nullif(u.display_name, ''), u.username)) ORDER BY r.created_at, r.user_id)
+        FILTER (WHERE NOT EXISTS (SELECT 1 FROM chat_org_people v WHERE v.user_id = ${viewerId}::uuid AND v.external)
+          OR EXISTS (SELECT 1 FROM chat_conversation_members cm
+            WHERE cm.conversation_id = r.conversation_id AND cm.user_id = r.user_id)))
         [1:${CHAT_REACTION_USERS_MAX}::int]) AS users
     FROM chat_reactions r JOIN users u ON u.id = r.user_id
     WHERE r.org_id = ${orgId}::uuid AND r.message_id = ANY(${[...messageIds]}::uuid[])

@@ -572,3 +572,97 @@ describe('chat posts', () => {
     );
   });
 });
+
+describe('editing a post', () => {
+  const edit = (w: Awaited<ReturnType<typeof world>>, who: string, conv: string, id: string, body: Row) =>
+    w.call(who, 'PATCH', `/api/chat/conversations/${conv}/messages/${id}`, body);
+
+  it('changes the title and the text of a post, the list and the others hear it, files stay', async () => {
+    const w = await world();
+    const a = await w.org('E1');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { title: '🚀 Launch', text: 'first' }))).message;
+    w.sent.length = 0;
+    const res = await edit(w, a.m1, a.team, p.id, { title: '🚀 Launch day', text: 'second' });
+    expect(res.status).toBe(200);
+    expect((await jsonOf(res)).message).toMatchObject({
+      title: '🚀 Launch day',
+      text: 'second',
+      editedAt: expect.any(String),
+    });
+    const list = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts`);
+    expect(list.posts[0]).toMatchObject({ title: '🚀 Launch day', heading: '🚀 Launch day' });
+    const edits = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'edit');
+    expect(edits.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+  });
+
+  it('a title alone, or a text alone, is enough; the same values change nothing', async () => {
+    const w = await world();
+    const a = await w.org('E2');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'body' }))).message;
+    expect(
+      (await jsonOf(await edit(w, a.m1, a.team, p.id, { title: 'T2', text: 'body' }))).message,
+    ).toMatchObject({
+      title: 'T2',
+      text: 'body',
+      editedAt: expect.any(String),
+    });
+    const same = await jsonOf(await edit(w, a.m1, a.team, p.id, { title: 'T2', text: 'body' }));
+    w.sent.length = 0;
+    await edit(w, a.m1, a.team, p.id, { title: 'T2', text: 'body' });
+    expect(w.sent.filter(([, e]) => e.type === 'chat')).toEqual([]);
+    expect(same.message.editedAt).toBeTruthy();
+    const text = await jsonOf(await edit(w, a.m1, a.team, p.id, { text: 'body 2' }));
+    expect(text.message).toMatchObject({ title: 'T2', text: 'body 2' });
+  });
+
+  it('gives a post that had no title a real one, and recomputes the heading', async () => {
+    const w = await world();
+    const a = await w.org('E3');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { text: 'Old first line\n\nrest' }))).message;
+    expect(p.title).toBeNull();
+    const res = await edit(w, a.m1, a.team, p.id, { title: 'New title', text: 'rest' });
+    expect(res.status).toBe(200);
+    const view = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts/${p.id}`);
+    expect(view).toMatchObject({ heading: 'New title', bodyStart: 0 });
+  });
+
+  it('refuses a title on a reply and in a plain channel; the reply text is editable', async () => {
+    const w = await world();
+    const a = await w.org('E4');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'x' }))).message;
+    const r = (await jsonOf(await w.post(a.m2, a.team, { parentId: p.id, text: 'reply' }))).message;
+    const bad = await edit(w, a.m2, a.team, r.id, { title: 'no', text: 'reply' });
+    expect([bad.status, (await jsonOf(bad)).code]).toEqual([400, 'chat_not_posts']);
+    const ok = await edit(w, a.m2, a.team, r.id, { text: 'reply 2' });
+    expect([ok.status, (await jsonOf(ok)).message.text]).toEqual([200, 'reply 2']);
+    const plain = await w.org('E5', false);
+    const m = (await jsonOf(await w.post(plain.m1, plain.team, { text: 'hi' }))).message;
+    const refused = await edit(w, plain.m1, plain.team, m.id, { title: 'T', text: 'hi' });
+    expect([refused.status, (await jsonOf(refused)).code]).toEqual([400, 'chat_not_posts']);
+  });
+
+  it('keeps the rights of a message: only the author; never a manager, a webhook post, or a deleted one', async () => {
+    const w = await world();
+    const a = await w.org('E6');
+    const p = (await jsonOf(await w.post(a.m1, a.team, { title: 'T', text: 'x' }))).message;
+    const other = await edit(w, a.m2, a.team, p.id, { title: 'Hijack', text: 'x' });
+    expect([other.status, (await jsonOf(other)).code]).toEqual([403, 'chat_not_author']);
+    // The organisation admin, who manages the channel but is not in it, is no author either.
+    expect((await edit(w, a.admin, a.team, p.id, { title: 'Hijack', text: 'x' })).status).toBe(404);
+    const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
+    const hook = await w.app.request(url as string, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Build failed', title: 'ci', status: 'bad' }),
+    });
+    expect(hook.status).toBeLessThan(300);
+    const list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
+    const hookPost = list.posts.find((x: Row) => x.webhookId != null) as Row;
+    const refused = await edit(w, a.m1, a.team, hookPost.id as string, { title: 'Mine now', text: 'x' });
+    expect([refused.status, (await jsonOf(refused)).code]).toEqual([403, 'chat_message_webhook']);
+    await w.ok(a.m1, 'DELETE', `/api/chat/conversations/${a.team}/messages/${p.id}`);
+    const gone = await edit(w, a.m1, a.team, p.id, { title: 'T', text: 'back' });
+    expect([gone.status, (await jsonOf(gone)).code]).toEqual([409, 'chat_message_deleted']);
+    expect((await edit(w, a.m1, a.team, p.id, { title: '  ', text: 'x' })).status).toBe(400);
+  });
+});

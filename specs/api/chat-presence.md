@@ -75,4 +75,6 @@ the organisation (the member's own sockets too), each time the effective status 
 socket opens or their last one closes, they change their settings, an event of their calendar starts or ends. The
 status is chosen through REST, never on the socket. On a reconnect the web reads `chat.presence` again.
 
+An [external person](chat.md#external-people) reads, and is told of, the people they know only.
+
 Source: none in the old backend (new feature, asked by Noé, 2026-12-17).

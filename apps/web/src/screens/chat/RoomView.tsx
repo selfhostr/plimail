@@ -437,11 +437,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul
-            className={cx(
-              s.grid,
-              tiles.length > 4 && s.gridMany,
-              tiles.some((t) => t.camera) && s.gridFilmed,
-            )}
+            className={cx(s.grid, tiles.length > 4 && s.gridMany, tiles.some((t) => t.camera) && s.gridFilmed)}
             aria-label={r.participants}
           >
             {tiles.map((t) => (

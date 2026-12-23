@@ -714,6 +714,9 @@
             "words",
             "summary"
           ]
+        },
+        "reset": {
+          "type": "boolean"
         }
       },
       "required": [

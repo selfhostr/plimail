@@ -12,8 +12,8 @@ import retrofit2.http.Path
 
 /**
  * `accounts.reconnect` with `wait=1` (specs/api/accounts.md#accountsreconnect), which says how the connection went.
- * By hand: the generated `accountsReconnect` answers a union tried in order, and `{ ok: true, connection: "failed" }`
- * already reads as its first branch, `{ ok }`, so the report never comes out of it.
+ * By hand: the generated `accountsReconnect` also answers the bare `{ ok }` of a call without `wait`, which says nothing
+ * of the connection; here it is an answer that cannot be read, never a mailbox that opened.
  */
 interface AccountReconnectApi {
     @POST("api/accounts/{id}/reconnect?wait=1")

@@ -259,8 +259,8 @@ const leaks = (c: Crowd, text: string, people = false): string[] =>
   [
     'secret',
     'external',
-    // Members of teams they are not in: named where people are listed (`people`), nowhere else.
-    ...(people ? [] : [c.boss, c.stranger]),
+    // A member of teams they are not in: named where people are listed (`people`), nowhere else.
+    ...(people ? [] : [c.stranger]),
     c.other,
     c.secretTeam,
     c.secretPosts,

@@ -14,7 +14,8 @@ const motion = (reduced: boolean) => {
   })) as unknown as typeof window.matchMedia;
 };
 const original = window.matchMedia;
-const view = (text: string, fresh = false) => render(<BigEmoji emoji={emojiOnly(text) as never} fresh={fresh} />);
+const view = (text: string, fresh = false) =>
+  render(<BigEmoji emoji={emojiOnly(text) as never} fresh={fresh} />);
 
 beforeEach(() => {
   forgetAnimations();

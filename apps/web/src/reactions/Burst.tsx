@@ -18,7 +18,11 @@ export default function Burst({ emoji, motion }: { emoji: string; motion: ChipMo
   return (
     <span className={s.burst} aria-hidden="true">
       {copies.map(([x, y]) => (
-        <span key={`${x}:${y}`} className={s.spark} style={{ '--x': `${x}px`, '--y': `${y}px` } as React.CSSProperties}>
+        <span
+          key={`${x}:${y}`}
+          className={s.spark}
+          style={{ '--x': `${x}px`, '--y': `${y}px` } as React.CSSProperties}
+        >
           {emoji}
         </span>
       ))}

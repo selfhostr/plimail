@@ -28,7 +28,11 @@ function emojiFiles(): Plugin {
       if (!existsSync('emoji-anim')) return;
       for (const name of readdirSync('emoji-anim')) {
         if (!/\.(?:webp|json)$/.test(name)) continue;
-        this.emitFile({ type: 'asset', fileName: `emoji-anim/${name}`, source: readFileSync(`emoji-anim/${name}`) });
+        this.emitFile({
+          type: 'asset',
+          fileName: `emoji-anim/${name}`,
+          source: readFileSync(`emoji-anim/${name}`),
+        });
       }
     },
   };

@@ -16,11 +16,15 @@ const motionOn = (on: boolean) => {
     removeEventListener() {},
   })) as unknown as typeof window.matchMedia;
 };
-const chipOf = (emoji: string) => screen.getByText(emoji).closest('button') as HTMLElement;
+// The copies that fly off carry the emoji too: the chip is the one of the first.
+const chipOf = (emoji: string) => screen.getAllByText(emoji)[0]?.closest('button') as HTMLElement;
 
 describe('diffChips', () => {
   it('tells what is new, what has more, what has fewer and what is gone', () => {
-    const { motion, gone } = diffChips(chips(['👍', 2], ['❤️', 1], ['😂', 3]), chips(['👍', 3], ['😂', 2], ['🎉', 1]));
+    const { motion, gone } = diffChips(
+      chips(['👍', 2], ['❤️', 1], ['😂', 3]),
+      chips(['👍', 3], ['😂', 2], ['🎉', 1]),
+    );
     expect([...motion]).toEqual([
       ['👍', 'more'],
       ['😂', 'less'],

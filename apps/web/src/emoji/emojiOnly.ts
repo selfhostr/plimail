@@ -10,10 +10,13 @@ export const BIG_MAX = 10;
 
 // What a lone emoji grapheme starts with: a regional-indicator pair (flag), a keycap, a pictograph shown as emoji, or
 // a text-style pictograph made an emoji by U+FE0F. Plain digits, `#`, `©` and friends are text.
-const EMOJI = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)/u;
+const EMOJI =
+  /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)/u;
 
 const segmenter =
-  typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
 
 /**
  * The emoji of a text made only of emoji (spaces and new lines allowed), or null when there is any other character

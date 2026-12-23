@@ -678,28 +678,28 @@ function MessageView({
       {editedMark}
     </div>
   ) : shown === '' ? (
-      editedMark && <p className={s.text}>{editedMark}</p>
-    ) : (
-      <p className={s.text}>
-        {parts.map((p, i) =>
-          p.mention ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
-              {p.text}
-            </mark>
-          ) : p.href ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
-              {p.text}
-            </a>
-          ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <span key={i}>{p.text}</span>
-          ),
-        )}
-        {editedMark}
-      </p>
-    );
+    editedMark && <p className={s.text}>{editedMark}</p>
+  ) : (
+    <p className={s.text}>
+      {parts.map((p, i) =>
+        p.mention ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
+            {p.text}
+          </mark>
+        ) : p.href ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
+            {p.text}
+          </a>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+      {editedMark}
+    </p>
+  );
   // Only the author edits or deletes, and never a webhook's message.
   const own = !message.webhook && message.authorId === selfId;
   const mine = (emoji: string) => message.reactions.some((r) => r.emoji === emoji && r.me);

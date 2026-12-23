@@ -55,7 +55,12 @@ function Glyph({ glyph, size, fresh }: { glyph: string; size: EmojiOnly['size'];
           draggable={false}
         />
       ) : (
-        <span key={run?.n ?? 0} className={s.still} data-move={run ? moveOf(glyph) : undefined} aria-hidden="true">
+        <span
+          key={run?.n ?? 0}
+          className={s.still}
+          data-move={run ? moveOf(glyph) : undefined}
+          aria-hidden="true"
+        >
           {glyph}
         </span>
       )}

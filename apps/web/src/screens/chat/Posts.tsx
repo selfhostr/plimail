@@ -24,6 +24,7 @@ import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { tc } from './strings.ts';
+import { type PostMark, postMark } from './postMark.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
 const when = (iso: string) =>
@@ -144,6 +145,23 @@ function byDay(list: readonly ChatPostSummary[]): [string, ChatPostSummary[]][] 
 
 const hour = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-digit' });
 
+/** The mark before a post's name: a coloured dot or an emoji. A dot from the webhook's state says it in words. */
+function Mark(props: { mark: PostMark }) {
+  const m = props.mark;
+  if (m.kind === 'emoji') {
+    return (
+      <span className={s.postMark} aria-hidden="true">
+        {m.emoji}
+      </span>
+    );
+  }
+  return m.fromEmoji ? (
+    <span className={cx(s.dot, statusClass[m.status])} aria-hidden="true" />
+  ) : (
+    <span className={cx(s.dot, statusClass[m.status])} role="img" aria-label={tc.status[m.status]} />
+  );
+}
+
 /** The round photo of an author, 40 px: a person's, or the robot of a webhook. */
 function Photo(props: { name: string; userId: string | null | undefined; webhook: boolean }) {
   return (
@@ -163,6 +181,7 @@ function Photo(props: { name: string; userId: string | null | undefined; webhook
 function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
   const p = props.post;
   const status = p.status ?? null;
+  const { mark, title } = postMark(nameOf(p), status);
   // The preview line says who wrote it; a deleted post has none.
   const preview = p.deleted ? '' : p.preview ? `${p.authorName} : ${p.preview}` : p.authorName;
   // The name a screen reader hears: the heading, who, how it stands, the replies and the hour (never the colour alone).
@@ -180,16 +199,8 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
       <Photo name={p.authorName} userId={p.authorId} webhook={p.webhookId != null} />
       <span className={s.postText}>
         <span className={s.postTitleLine}>
-          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>
-            {p.deleted ? tc.deleted : nameOf(p)}
-          </span>
-          {status && (
-            <span
-              className={cx(s.dot, statusClass[status])}
-              role="img"
-              aria-label={tc.status[status]}
-            />
-          )}
+          {!p.deleted && mark && <Mark mark={mark} />}
+          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>{p.deleted ? tc.deleted : title}</span>
         </span>
         {preview && <span className={s.postPreview1}>{preview}</span>}
       </span>
@@ -328,6 +339,7 @@ function PostView(props: {
   const title = view.data?.heading ?? post?.title ?? tc.posts.noTitle;
   const replies = view.data?.replies ?? [];
   const status = post?.card?.status ?? null;
+  const named = postMark(title, status);
   const liveReplies = replies.filter((r) => !r.deletedAt).length;
   // The focus goes to the heading once the post is there, so a screen reader starts reading at it.
   const loaded = !!post && !post.deletedAt;
@@ -350,15 +362,11 @@ function PostView(props: {
           <article className={s.postFull} aria-label={title}>
             {!post.deletedAt && (
               <div className={s.postHeadingRow}>
+                {named.mark && <Mark mark={named.mark} />}
                 <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
-                  {title}
+                  {named.title}
                 </h2>
-                {status && (
-                  <span className={s.postStatus}>
-                    <span className={cx(s.dot, statusClass[status])} aria-hidden="true" />
-                    {tc.status[status]}
-                  </span>
-                )}
+                {status && <span className={s.postStatus}>{tc.status[status]}</span>}
               </div>
             )}
             <PostMessage message={post} first bodyStart={view.data?.bodyStart ?? 0} />

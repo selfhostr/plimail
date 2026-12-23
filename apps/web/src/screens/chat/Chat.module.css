@@ -2767,3 +2767,10 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }
+
+/* The emoji that opens a post's name, in the place of a dot */
+.postMark {
+  flex-shrink: 0;
+  font-size: var(--fs-lg);
+  line-height: 1;
+}

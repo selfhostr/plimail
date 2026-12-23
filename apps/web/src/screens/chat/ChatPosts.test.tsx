@@ -281,4 +281,28 @@ describe('posts channels', () => {
       expect(screen.getByText('dev')).toBeTruthy();
     });
   });
+
+  describe('the mark before a name', () => {
+    it('shows a leading emoji as the mark and not in the title; no mark and no room without one', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('marques');
+      await send(id, { title: '🔴 Disque plein', text: 'a' });
+      await send(id, { title: '🎉 Version 2', text: 'b' });
+      await send(id, { title: 'Sans rien', text: 'c' });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      const rowOf = (re: RegExp) => within(list).getByRole('button', { name: re });
+      const disk = await within(list).findByRole('button', { name: /Disque plein/ });
+      expect(disk.querySelector('[class*="postTitle"]')?.textContent).toBe('Disque plein');
+      expect(disk.querySelector('[class*="dot"]')).toBeTruthy();
+      const party = rowOf(/Version 2/);
+      expect(party.querySelector('[class*="postTitle"]')?.textContent).toBe('Version 2');
+      expect(party.querySelector('[class*="postMark"]')?.textContent).toBe('🎉');
+      const plain = rowOf(/^Sans rien/);
+      expect(plain.querySelector('[class*="postMark"], [class*="dot"]')).toBeNull();
+      expect(plain.querySelector('[class*="postTitleLine"]')?.children).toHaveLength(1);
+      await user.click(party);
+      expect(await screen.findByRole('heading', { level: 2, name: 'Version 2' })).toBeTruthy();
+    });
+  });
 });

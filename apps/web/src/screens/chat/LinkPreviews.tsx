@@ -32,6 +32,12 @@ function Card({ preview, onRemove }: { preview: ChatLinkPreview; onRemove: (() =
               alt=""
               width={image.width}
               height={image.height}
+              // The room announced, even if the site now serves another picture: the list never moves when it loads.
+              style={
+                image.large && !preview.video
+                  ? { aspectRatio: `${image.width} / ${image.height}` }
+                  : undefined
+              }
               loading="lazy"
               onError={() => setBroken(true)}
             />

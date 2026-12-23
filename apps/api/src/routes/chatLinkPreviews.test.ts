@@ -142,7 +142,9 @@ describe('link previews', () => {
   it('show nothing and tell nobody when the page fails', async () => {
     const w = await world();
     w.net.dns.set('intern.example', ['10.0.0.8']);
-    const m = await w.send('https://intern.example/ https://nowhere.example/');
+    // An IPv4 address dressed as IPv6 is refused even when it is a public one.
+    w.net.dns.set('mapped.example', ['::ffff:93.184.216.34']);
+    const m = await w.send('https://intern.example/ https://nowhere.example/ https://mapped.example/');
     await backgroundIdle();
     expect((await w.get(m.id)).previews).toEqual([]);
     expect(w.edits()).toEqual([]);

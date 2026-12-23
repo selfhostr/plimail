@@ -1,7 +1,7 @@
 // The guarded reading of a linked page (specs/api/chat.md#link-previews). The security cases count the connections
 // made: a refused address must not be contacted at all, on the first request nor on a redirect.
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type FakeReply, fakeOutbound, pngOfSide } from '../mail/fakeOutbound.ts';
 import { PAGE_MAX_BYTES, PREVIEW_IMAGE_MAX_BYTES, readLinkPage } from './linkPages.ts';
 
@@ -318,9 +318,13 @@ describe('limits', () => {
     );
     expect(bomb.length).toBeLessThan(PAGE_MAX_BYTES);
     n.replies.set('https://site.example/', html(bomb, { 'content-encoding': encoding }));
-    const before = process.memoryUsage().rss;
+    const concat = vi.spyOn(Buffer, 'concat');
     expect(await read(n, 'https://site.example/')).toMatchObject({ title: 'Début', description: null });
-    expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
+    // What was kept of the 200 MB: no more than the cap and one block of the decoder.
+    const kept = concat.mock.calls.map(([parts]) => parts.reduce((n, p) => n + p.length, 0));
+    concat.mockRestore();
+    expect(kept.length).toBeGreaterThan(0);
+    expect(Math.max(...kept)).toBeLessThan(PAGE_MAX_BYTES + 128 * 1024);
     n.replies.set(
       'https://site.example/s',
       html(compress(Buffer.from(PAGE)), { 'content-encoding': encoding }),
@@ -339,6 +343,10 @@ describe('limits', () => {
       { headers: { 'content-type': 'image/png' }, body: new TextEncoder().encode('<svg xmlns="x"/>') },
     ],
     ['a page', { headers: { 'content-type': 'image/png' }, body: new TextEncoder().encode('<html>') }],
+    [
+      'an AVIF, which not every app shows',
+      { body: Buffer.concat([Buffer.from([0, 0, 0, 28]), Buffer.from('ftypavif'), Buffer.alloc(64)]) },
+    ],
     ['a tracker', { body: pngOfSide(1) }],
     ['a picture of 60000 pixels', { body: pngOfSide(60_000) }],
     ['a file too large', { body: Buffer.concat([pngOfSide(600), Buffer.alloc(PREVIEW_IMAGE_MAX_BYTES)]) }],

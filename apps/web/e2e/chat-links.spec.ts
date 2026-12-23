@@ -3,7 +3,7 @@
 // takes one off. `LINK_SHOTS` (a folder) is where the screenshots go.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const GENERAL = '00000000-0000-4000-8000-000000007102';
 const shots = process.env.LINK_SHOTS ?? join(import.meta.dirname, '..', 'test-results', 'links');
@@ -11,9 +11,10 @@ const shots = process.env.LINK_SHOTS ?? join(import.meta.dirname, '..', 'test-re
 const incoming = (page: Page, text: string) =>
   page.evaluate(
     ([c, t]) =>
-      (
-        window as unknown as { __mockChat: { incoming: (c: string, t: string) => void } }
-      ).__mockChat.incoming(c as string, t as string),
+      (window as unknown as { __mockChat: { incoming: (c: string, t: string) => void } }).__mockChat.incoming(
+        c as string,
+        t as string,
+      ),
     [GENERAL, text],
   );
 
@@ -21,6 +22,14 @@ async function shot(page: Page, name: string) {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
+
+/** How far the list is from its end: 0 when it is kept at the bottom. */
+const fromEnd = (list: Locator) =>
+  list.evaluate((el) => {
+    let box: HTMLElement | null = el as HTMLElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    return box ? Math.round(box.scrollHeight - box.scrollTop - box.clientHeight) : 1e6;
+  });
 
 for (const light of [false, true]) {
   const theme = light ? 'light' : 'dark';
@@ -35,19 +44,13 @@ for (const light of [false, true]) {
     await page.goto(`/chat?c=${GENERAL}`);
     const list = page.getByRole('list', { name: '#général' });
     await expect(list.getByText('C’est noté, je confirme avant ce soir.')).toBeVisible();
-    // How far the list is from its end: 0 when it is kept at the bottom.
-    const fromEnd = () =>
-      list.evaluate((el) => {
-        const box = el.parentElement as HTMLElement;
-        return Math.round(box.scrollHeight - box.scrollTop - box.clientHeight);
-      });
     const box = page.getByRole('textbox', { name: /Écrire/ });
 
     await box.fill('La vidéo dont je parlais : https://www.youtube.com/watch?v=aqz-KE-bpKQ');
     await box.press('Enter');
     const video = list.getByRole('link', { name: /Big Buck Bunny/ });
     await expect(video.locator('img')).toBeVisible();
-    await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+    await expect.poll(() => fromEnd(list)).toBeLessThanOrEqual(1);
     await shot(page, `video-${theme}`);
 
     await incoming(page, 'Vu ce matin https://x.com/atelier/status/123?s=46');
@@ -56,7 +59,7 @@ for (const light of [false, true]) {
     await box.press('Enter');
     const tool = list.getByRole('link', { name: /Rabot/ });
     await expect(tool.locator('img')).toBeVisible();
-    await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+    await expect.poll(() => fromEnd(list)).toBeLessThanOrEqual(1);
     await tool.hover();
     const cross = list.getByRole('button', { name: /Retirer l’aperçu de Rabot/ });
     await expect(cross).toHaveCSS('opacity', '1');
@@ -64,7 +67,7 @@ for (const light of [false, true]) {
 
     await incoming(page, 'Un bel article https://example.com/journal/escalier');
     await expect(list.getByRole('link', { name: /Un escalier/ }).locator('img')).toBeVisible();
-    await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+    await expect.poll(() => fromEnd(list)).toBeLessThanOrEqual(1);
     await shot(page, `article-${theme}`);
 
     await cross.click();
@@ -86,6 +89,7 @@ for (const light of [false, true]) {
     await incoming(page, 'https://example.com/journal/escalier https://example.com/outil');
     const card = list.getByRole('link', { name: /Rabot/ });
     await expect(card.locator('img')).toBeVisible();
+    await expect.poll(() => fromEnd(list)).toBeLessThanOrEqual(1);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(390);
     await shot(page, `narrow-${theme}`);

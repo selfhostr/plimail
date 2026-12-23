@@ -27,7 +27,7 @@
 
 /* The people rows of the left column, where the room is tighter. */
 .bleed {
-  --p: 0.75;
+  --p: 0.72;
 }
 
 .root {

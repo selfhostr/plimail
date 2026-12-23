@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,6 +45,16 @@ class ShareViewerWindowTest {
         show = false
         compose.waitForIdle()
         assertFalse(keepOn())
+    }
+
+    @Test
+    fun `a camera of someone whose sound is off shows the headphones in its label, one with the sound on does not`() {
+        var sound by mutableStateOf(SoundBadge.Deafened)
+        compose.setContent { ShareViewer(RoomShare("u2", "u2", "Bob", local = false), NoShare, onBack = {}, camera = true, sound = sound) }
+        compose.onNodeWithTag("viewerDeafened").assertExists()
+        sound = SoundBadge.None
+        compose.waitForIdle()
+        compose.onNodeWithTag("viewerDeafened").assertDoesNotExist()
     }
 
     @Test

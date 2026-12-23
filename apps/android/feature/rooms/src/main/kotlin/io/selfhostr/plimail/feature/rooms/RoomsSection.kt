@@ -259,8 +259,10 @@ private fun PersonLine(person: ChatRoomParticipant) {
         if (person.sharingScreen) {
             Icon(RoomIcons.ScreenShare, contentDescription = stringResource(R.string.rooms_sharing), tint = colors.info, modifier = Modifier.size(16.dp))
         }
-        if (person.muted) {
-            Icon(RoomIcons.MicOff, contentDescription = stringResource(R.string.rooms_muted), tint = colors.ink3, modifier = Modifier.size(16.dp))
+        when (person.soundBadge()) {
+            SoundBadge.Deafened -> Icon(RoomIcons.HeadsetOff, contentDescription = stringResource(R.string.rooms_deafened), tint = colors.ink3, modifier = Modifier.size(16.dp))
+            SoundBadge.Muted -> Icon(RoomIcons.MicOff, contentDescription = stringResource(R.string.rooms_muted), tint = colors.ink3, modifier = Modifier.size(16.dp))
+            SoundBadge.None -> Unit
         }
     }
 }

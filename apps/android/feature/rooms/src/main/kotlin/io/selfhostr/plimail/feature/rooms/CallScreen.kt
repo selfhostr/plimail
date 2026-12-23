@@ -427,7 +427,8 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, status: BotStatus
     val colors = PlimailTheme.colors
     var menu by remember { mutableStateOf(false) }
     val speaking = stringResource(R.string.rooms_speaking)
-    val muted = stringResource(R.string.rooms_muted)
+    val badge = person.soundBadge()
+    val muted = stringResource(if (badge == SoundBadge.Deafened) R.string.rooms_deafened else R.string.rooms_muted)
     val you = stringResource(R.string.rooms_you)
     val botLabel = stringResource(R.string.rooms_bot)
     val label = if (person.local) "${person.name} ($you)" else person.name
@@ -435,7 +436,7 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, status: BotStatus
         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(colors.surface)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                stateDescription = listOfNotNull(botLabel.takeIf { person.bot }, status?.text, speaking.takeIf { person.speaking }, muted.takeIf { person.muted }).joinToString(", ")
+                stateDescription = listOfNotNull(botLabel.takeIf { person.bot }, status?.text, speaking.takeIf { person.speaking }, muted.takeIf { badge != SoundBadge.None }).joinToString(", ")
             }
             .testTag("person-${person.identity}"),
     ) {
@@ -451,7 +452,11 @@ private fun PersonTile(person: RoomPerson, canManage: Boolean, status: BotStatus
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (person.sharing) Icon(RoomIcons.ScreenShare, contentDescription = null, tint = colors.info, modifier = Modifier.size(16.dp))
-                if (person.muted) Icon(RoomIcons.MicOff, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(16.dp))
+                when (badge) {
+                    SoundBadge.Deafened -> Icon(RoomIcons.HeadsetOff, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(16.dp).testTag("deafened-${person.identity}"))
+                    SoundBadge.Muted -> Icon(RoomIcons.MicOff, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(16.dp))
+                    SoundBadge.None -> Unit
+                }
             }
             if (person.bot) BotLine(person, status)
         }

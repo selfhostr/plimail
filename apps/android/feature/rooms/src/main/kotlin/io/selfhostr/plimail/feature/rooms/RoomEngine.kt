@@ -72,7 +72,35 @@ data class RoomPerson(
     val camera: Boolean = false,
     /** Width over height of that picture; 16:9 when it is not known yet. */
     val cameraRatio: Float = 16f / 9f,
+    /** Their sound is off, as the server says (for the local person: what they chose, at once). Shown instead of "muted". */
+    val deafened: Boolean = false,
 )
+
+/** What the sound badge of a person shows: nothing, a crossed-out microphone, or (instead of it) crossed-out headphones. */
+enum class SoundBadge { None, Muted, Deafened }
+
+/** A deafened person is muted too: the headphones replace the microphone, never both. */
+fun RoomPerson.soundBadge(): SoundBadge = when {
+    deafened -> SoundBadge.Deafened
+    muted -> SoundBadge.Muted
+    else -> SoundBadge.None
+}
+
+fun ChatRoomParticipant.soundBadge(): SoundBadge = when {
+    deafened -> SoundBadge.Deafened
+    muted -> SoundBadge.Muted
+    else -> SoundBadge.None
+}
+
+/**
+ * The people of the call with the sound state: others as the server last said ([remote], identities), the local person as
+ * they chose ([own], shown at once). The same list comes back when nothing changes.
+ */
+internal fun withDeafened(people: List<RoomPerson>, remote: Set<String>, own: Boolean): List<RoomPerson> {
+    fun want(p: RoomPerson) = if (p.local) own else p.identity in remote
+    if (people.none { it.deafened != want(it) }) return people
+    return people.map { p -> want(p).let { if (it != p.deafened) p.copy(deafened = it) else p } }
+}
 
 /** A screen shared in the room. */
 data class RoomShare(val id: String, val identity: String, val name: String, val local: Boolean)

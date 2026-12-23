@@ -220,6 +220,10 @@ internal class FakeRoomsApi : RoomsApi {
     var remove: Response<OkResponse> = ok(OkResponse())
     var members: Response<MembersResponse> = ok(MembersResponse(emptyList()))
     val sent = mutableListOf<String>()
+
+    /** What chat.roomPresence answers, one per ask (the last one repeats); the asks are in [presenceSent]. */
+    var presenceAnswers: List<Response<OkResponse>> = listOf(ok(OkResponse()))
+    val presenceSent = mutableListOf<Pair<String, Boolean>>()
     var createBody: CreateRoomBody? = null
     var updateBody: JsonObject? = null
 
@@ -253,6 +257,11 @@ internal class FakeRoomsApi : RoomsApi {
     override suspend fun remove(id: String, identity: String): Response<OkResponse> {
         sent += "remove:$id:$identity"
         return remove
+    }
+
+    override suspend fun presence(id: String, body: PresenceBody): Response<OkResponse> {
+        presenceSent += id to body.deafened
+        return presenceAnswers[(presenceSent.size - 1).coerceAtMost(presenceAnswers.lastIndex)]
     }
 
     override suspend fun members(): Response<MembersResponse> = members

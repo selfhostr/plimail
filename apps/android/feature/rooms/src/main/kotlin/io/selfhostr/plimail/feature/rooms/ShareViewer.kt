@@ -72,7 +72,7 @@ internal fun ShareViewerRoute(shareId: String, onBack: () -> Unit, viewModel: Ca
         val person = state.people.firstOrNull { it.identity == shareId.removePrefix(CAMERA_ID_PREFIX) && it.camera }
         val camera = person?.let { RoomShare(it.identity, it.identity, it.name, it.local) }
         androidx.compose.runtime.LaunchedEffect(camera == null) { if (camera == null) onBack() }
-        ShareViewer(camera, viewModel.manager.cameraFullViews, onBack, camera = true)
+        ShareViewer(camera, viewModel.manager.cameraFullViews, onBack, camera = true, sound = person?.soundBadge() ?: SoundBadge.None)
     } else {
         val share = state.shares.firstOrNull { it.id == shareId }
         ShareViewer(share, viewModel.manager.shareViews, onBack)
@@ -84,7 +84,7 @@ internal fun ShareViewerRoute(shareId: String, onBack: () -> Unit, viewModel: Ca
  * phone to landscape and hide the system bars. When the share ends the viewer closes.
  */
 @Composable
-internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Unit, camera: Boolean = false) {
+internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Unit, camera: Boolean = false, sound: SoundBadge = SoundBadge.None) {
     val context = LocalContext.current
     val view = LocalView.current
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -148,18 +148,29 @@ internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Uni
             ) {
                 ShareVideo(share.id, views, Modifier.fillMaxSize())
             }
-            Text(
-                when {
-                    camera -> if (share.local) stringResource(R.string.rooms_your_camera) else stringResource(R.string.rooms_camera_of, share.name)
-                    share.local -> stringResource(R.string.rooms_your_share)
-                    else -> stringResource(R.string.rooms_share_of, share.name)
-                },
-                color = Color.White,
-                style = TextStyle(fontSize = 14.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp),
-            )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 6.dp).testTag("viewerLabel"),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when {
+                        camera -> if (share.local) stringResource(R.string.rooms_your_camera) else stringResource(R.string.rooms_camera_of, share.name)
+                        share.local -> stringResource(R.string.rooms_your_share)
+                        else -> stringResource(R.string.rooms_share_of, share.name)
+                    },
+                    color = Color.White,
+                    style = TextStyle(fontSize = 14.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                when (sound) {
+                    SoundBadge.Deafened -> Icon(RoomIcons.HeadsetOff, contentDescription = stringResource(R.string.rooms_deafened), tint = Color.White, modifier = Modifier.size(16.dp).testTag("viewerDeafened"))
+                    SoundBadge.Muted -> Icon(RoomIcons.MicOff, contentDescription = stringResource(R.string.rooms_muted), tint = Color.White, modifier = Modifier.size(16.dp))
+                    SoundBadge.None -> Unit
+                }
+            }
         }
         Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
             ViewerButton(Symbols.Close, stringResource(R.string.rooms_close), "viewerClose", onBack)

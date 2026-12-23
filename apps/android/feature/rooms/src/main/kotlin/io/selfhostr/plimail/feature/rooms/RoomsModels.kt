@@ -30,6 +30,8 @@ data class ChatRoomParticipant(
     val sharingScreen: Boolean = false,
     /** A camera is published and not muted (absent on a server without cameras in rooms: false). */
     val camera: Boolean = false,
+    /** The person turned their sound off (chat.roomPresence); absent means no, as on an older server. Such a person is muted too. */
+    val deafened: Boolean = false,
     /** What a bot says it does (since v2.5); null or absent for a person and for an older server. */
     val status: BotStatus? = null,
 )
@@ -86,6 +88,9 @@ internal data class CreateRoomBody(val name: String, val access: String, val mem
 
 @Serializable
 internal data class OkResponse(val ok: Boolean = true)
+
+@Serializable
+internal data class PresenceBody(val deafened: Boolean)
 
 /** A member of the organisation, for the picker of a room's members (`chat.members`). */
 @Serializable

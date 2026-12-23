@@ -96,5 +96,13 @@ internal class RoomsRepository @Inject constructor(private val api: RoomsApi) {
         api.remove(id, identity).bodyOrThrow()
     }
 
+    /** Tells the room that the sound is off or on again. Returns false on a 404 (not known there yet, or an older server). */
+    suspend fun presence(id: String, deafened: Boolean): Boolean {
+        val r = api.presence(id, PresenceBody(deafened))
+        if (r.code() == 404) return false
+        r.bodyOrThrow()
+        return true
+    }
+
     suspend fun members(): List<RoomMember> = api.members().bodyOrThrow().members
 }

@@ -560,12 +560,12 @@ struct InboxView: View {
         if case .mailbox(let mailbox) = scope { inSentBox = mailbox.role == .sent || mailbox.role == .drafts }
         let recipients = message.listRecipients(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
         let name = message.listName(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
+        let namesRecipients = recipients != nil || inSentBox
         return actionable(message) {
             MessageRow(
                 message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
                 chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
-                decorationAddress: ChatDecorations.mailAddress(
-                    recipients?.first?.email ?? message.fromEmail, junk: inJunk, authenticated: nil),  // lists carry no result
+                decorationAddress: message.decorationAddress(inJunk: inJunk, namesRecipients: namesRecipients),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
         }
@@ -580,7 +580,7 @@ struct InboxView: View {
             ConversationMemberRow(
                 message: message, name: name, part: part, chosen: chosen, client: store.client,
                 labels: store.labels(of: message.labels),
-                decorationAddress: message.isContext ? nil : ChatDecorations.mailAddress(message.fromEmail, junk: inJunk, authenticated: nil),
+                decorationAddress: message.decorationAddress(inJunk: inJunk, namesRecipients: false),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
             .inFrame(part)

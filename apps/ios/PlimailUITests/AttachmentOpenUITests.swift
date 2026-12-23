@@ -14,13 +14,15 @@ final class AttachmentOpenUITests: XCTestCase {
         let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
             "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-toastSeconds", "10",
-            "-uiTestMail", "c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a",
         ]
         app.launch()
         let scan = app.buttons["scanQRButton"]
         XCTAssertTrue(scan.waitForExistence(timeout: 15))
         scan.tap()
         XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45), "signed in")
+        let subject = app.staticTexts["Photos de la randonnée"].firstMatch
+        XCTAssertTrue(subject.waitForExistence(timeout: 30))
+        subject.tap()
         return app
     }
 

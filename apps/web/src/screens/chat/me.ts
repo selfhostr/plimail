@@ -25,7 +25,10 @@ export function useChatUnread(): number {
 }
 
 /** The decorations the server has images for (chat.me): null when it has none, and nothing of them shows. */
-export function useDecorationsFeature(): { version: string; available: ReadonlySet<ChatDecorationId> } | null {
+export function useDecorationsFeature(): {
+  version: string;
+  available: ReadonlySet<ChatDecorationId>;
+} | null {
   const feature = useChatMe().data?.features.decorations;
   return feature ? { version: feature.version, available: new Set(feature.available) } : null;
 }

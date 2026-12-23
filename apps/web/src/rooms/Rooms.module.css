@@ -497,6 +497,28 @@
   font-size: var(--fs-sm);
 }
 
+.denoise {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 280px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.denoise input {
+  flex-shrink: 0;
+  margin: var(--space-1) 0 0;
+  accent-color: var(--c-ink);
+}
+
+.denoise small {
+  display: block;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
 .dock {
   display: flex;
   flex-shrink: 0;

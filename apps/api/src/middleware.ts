@@ -65,7 +65,8 @@ export function mediaSources(publicUrl: string | null): string {
 function contentSecurityPolicy(secure: boolean, socket: string | null, media: string): string {
   return `${[
     "default-src 'self'",
-    "script-src 'self'",
+    // The voice rooms run their noise reduction as WebAssembly; this allows no JavaScript eval.
+    `script-src 'self'${media && " 'wasm-unsafe-eval'"}`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     // https: stays for the images people write or keep in Écrire and in signatures, shown as written.

@@ -1,9 +1,12 @@
-// What a person chose for the rooms, kept in this browser: the microphone, the output, and a volume per person.
+// What a person chose for the rooms, kept in this browser: the microphone, the output, the noise
+// reduction, and a volume per person.
 const KEY = 'plimail.rooms.prefs';
 
 export type RoomPrefs = {
   micId: string | null;
   outId: string | null;
+  /** The noise reduction of the microphone: on until the person turns it off. */
+  denoise: boolean;
   /** Local volume per identity, 0 to 1. */
   volumes: Record<string, number>;
 };
@@ -17,10 +20,11 @@ export function loadPrefs(): RoomPrefs {
     return {
       micId: typeof raw?.micId === 'string' ? raw.micId : null,
       outId: typeof raw?.outId === 'string' ? raw.outId : null,
+      denoise: raw?.denoise !== false,
       volumes,
     };
   } catch {
-    return { micId: null, outId: null, volumes: {} };
+    return { micId: null, outId: null, denoise: true, volumes: {} };
   }
 }
 

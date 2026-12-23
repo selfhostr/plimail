@@ -19,6 +19,7 @@ import { joinCall } from '../../rooms/callStore.ts';
 import {
   attachShare,
   canChooseOutput,
+  chooseDenoise,
   chooseMic,
   chooseOutput,
   dismissNotice,
@@ -264,6 +265,18 @@ function Devices() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className={s.denoise}>
+            <input
+              type="checkbox"
+              checked={prefs.denoise}
+              onChange={(e) => void chooseDenoise(e.target.checked)}
+              aria-describedby="room-denoise-hint"
+            />
+            <span>
+              {r.denoise}
+              <small id="room-denoise-hint">{r.denoiseHint}</small>
+            </span>
           </label>
           {canChooseOutput() && (
             <label className={s.deviceField}>

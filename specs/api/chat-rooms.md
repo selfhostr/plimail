@@ -20,7 +20,8 @@ Without them `chat.me` says `features.rooms: false`, the web shows no room, and 
 `connect-src` of the Content-Security-Policy gains the public address when set, following its scheme: `wss://host`
 gives `wss://host https://host`, `ws://host` (labs, local tests) gives `ws://host http://host`. Any other scheme is a boot
 config error. A plain `ws://` address on a host that is not loopback or private is warned about at boot.
-`Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`.
+`Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`. With LiveKit configured, `script-src` also carries
+`'wasm-unsafe-eval'`: the noise reduction of the microphone is WebAssembly (no JavaScript eval is allowed).
 
 ## Access
 

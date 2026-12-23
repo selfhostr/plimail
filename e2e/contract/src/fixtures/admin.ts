@@ -41,6 +41,10 @@ export default defineFixtures({
       legacySkip: NEW_ADMIN,
     },
   ],
+  'admin.getAuthEvents': [
+    { name: 'failures', query: { kind: 'failed' }, legacySkip: NEW_ADMIN },
+    { name: 'unknown kind', query: { kind: 'x' }, expectStatus: 400, legacySkip: NEW_ADMIN },
+  ],
   'admin.exportAuthEvents': [
     { name: 'csv', query: { separator: 'semicolon', kind: 'admin' }, legacySkip: NEW_ADMIN },
     { name: 'json', query: { format: 'json' }, legacySkip: NEW_ADMIN },

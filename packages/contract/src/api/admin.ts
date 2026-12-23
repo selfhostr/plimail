@@ -388,8 +388,8 @@ export const adminRoutes = defineRoutes([
       separator: z.enum(['comma', 'semicolon']).optional(),
     }),
     responses: {
-      /** The file, streamed (`Content-Disposition: attachment`). */
-      200: BinaryBody,
+      /** The file, streamed (`Content-Disposition: attachment`): the CSV, or the rows as JSON. */
+      200: z.union([BinaryBody, z.array(AuthEvent)]),
       400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,

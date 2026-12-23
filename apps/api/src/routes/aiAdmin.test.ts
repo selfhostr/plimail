@@ -4,7 +4,13 @@
 import { createLogger } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { aiConfigFromEnv } from '../ai/config.ts';
-import { type FakeProvider, openaiAnswer, type SeenRequest, sendJson, startFakeProvider } from '../ai/fakeProvider.ts';
+import {
+  type FakeProvider,
+  openaiAnswer,
+  type SeenRequest,
+  sendJson,
+  startFakeProvider,
+} from '../ai/fakeProvider.ts';
 import { reasonOfStatus } from '../ai/reasons.ts';
 import { createAiServices } from '../ai/services.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -80,7 +86,11 @@ describe('ai.testInstance', () => {
       sendJson(res, 200, { model: 'mistralai/mistral-5-flash-2026', ...openaiAnswer('OK') });
     const res = await call('POST', TEST);
     const text = await res.text();
-    expect(JSON.parse(text)).toMatchObject({ ok: true, model: 'mistralai/mistral-5-flash-2026', reason: null });
+    expect(JSON.parse(text)).toMatchObject({
+      ok: true,
+      model: 'mistralai/mistral-5-flash-2026',
+      reason: null,
+    });
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(text + logs.join('')).not.toContain(KEY);
@@ -237,7 +247,10 @@ describe('ai.listModels', () => {
       ['openai/by-token', null],
     ]);
     // Public, so no key goes along; and kept: the second reading asks nobody.
-    expect(fake.requests[0]).toMatchObject({ host: 'openrouter.ai', path: '/api/v1/models?output_modalities=transcription' });
+    expect(fake.requests[0]).toMatchObject({
+      host: 'openrouter.ai',
+      path: '/api/v1/models?output_modalities=transcription',
+    });
     expect(fake.requests[0]?.headers.authorization).toBeUndefined();
     await call('GET', LIST);
     expect(fake.requests).toHaveLength(1);
@@ -253,7 +266,9 @@ describe('ai.listModels', () => {
         ],
       });
     const { models } = await jsonOf(await call('GET', '/api/ai/instance/models?kind=chat'));
-    expect(models).toEqual([{ id: 'b/tools', name: 'B/TOOLS', pricePerHour: null, priceIn: 0.5, priceOut: 1.5 }]);
+    expect(models).toEqual([
+      { id: 'b/tools', name: 'B/TOOLS', pricePerHour: null, priceIn: 0.5, priceOut: 1.5 },
+    ]);
   });
 
   it('is empty on another service, 502 when the list cannot be read, and for admins only', async () => {
@@ -268,7 +283,11 @@ describe('ai.listModels', () => {
 
 describe('what a refusal means', () => {
   it.each([
-    [400, '{"error":{"message":"Provider returned error","metadata":{"raw":"invalid file format. Supported formats: flac, mp3, ogg, wav"}}}', 'format'],
+    [
+      400,
+      '{"error":{"message":"Provider returned error","metadata":{"raw":"invalid file format. Supported formats: flac, mp3, ogg, wav"}}}',
+      'format',
+    ],
     [400, '{"message":"Model cohere-transcribe-2.0-nano does not support webm files"}', 'format'],
     [422, '{"detail":"could not decode audio"}', 'format'],
     [404, '{"error":{"code":"model_not_found"}}', 'model'],

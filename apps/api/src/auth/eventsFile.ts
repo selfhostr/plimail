@@ -99,7 +99,9 @@ export async function* authEventsJson(db: Database, f: AuthEventFilter): AsyncGe
   yield '[';
   let first = true;
   for await (const rows of batches(db, f)) {
-    const text = rows.map((e) => JSON.stringify({ ...e, created_at: e.created_at.toISOString() })).join(',\n');
+    const text = rows
+      .map((e) => JSON.stringify({ ...e, created_at: e.created_at.toISOString() }))
+      .join(',\n');
     yield `${first ? '\n' : ',\n'}${text}`;
     first = false;
   }
@@ -107,7 +109,10 @@ export async function* authEventsJson(db: Database, f: AuthEventFilter): AsyncGe
 }
 
 /** The text as a response body, read as fast as the client takes it. A failure cuts the download, never ends it well. */
-export function streamOf(text: AsyncGenerator<string>, log: Pick<Logger, 'error'>): ReadableStream<Uint8Array> {
+export function streamOf(
+  text: AsyncGenerator<string>,
+  log: Pick<Logger, 'error'>,
+): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   return new ReadableStream({
     async pull(controller) {

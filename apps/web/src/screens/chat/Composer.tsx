@@ -1,5 +1,6 @@
 // The composer at the bottom of a conversation: Enter sends, Shift+Enter goes to a new line, `@` offers the
 // members of the conversation and writes `@username`, which the server reads as a mention.
+import { ApiError } from '@plimail/client';
 import {
   CHAT_POST_TITLE_MAX,
   CHAT_TEXT_MAX,
@@ -29,8 +30,10 @@ import s from './Chat.module.css';
 import { EmojiButton } from './EmojiPicker.tsx';
 import { GifButton } from './GifPicker.tsx';
 import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
-import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
+import { filesOf, fitsLimit, insertAt, insertMention, mentionAt, type ShownReply } from './model.ts';
 import { tb } from './moreStrings.ts';
+import { ReplyBar } from './reply/Reply.tsx';
+import { tr } from './reply/moreStrings.ts';
 import { tc } from './strings.ts';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
@@ -77,8 +80,8 @@ export function Composer(props: {
   name: string;
   members: readonly ChatMember[];
   onSent: () => void;
-  /** A message to answer: its quote goes at the start of the text each time `key` changes. */
-  reply?: { key: number; text: string } | undefined;
+  /** The message being answered (never in a posts channel), said above the field. The field takes the focus when `key` changes. */
+  reply?: { key: number; id: string; to: ShownReply; onCancel: () => void } | undefined;
   /** An answer to this post (a posts channel): the message is sent as its reply, in Markdown. */
   parentId?: string;
   /** The writing of a new post (a posts channel): a title above the text, « Publier » instead of the send button. */
@@ -144,19 +147,22 @@ export function Composer(props: {
     nextCaret.current = null;
   });
 
-  // A message to answer: its quote goes first and the caret to the end of the field.
-  const lastReply = useRef<number | null>(props.reply?.key ?? null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per `reply.key`; `setText` only writes state
+  // A message to answer was picked: the field is ready for the answer.
+  const replyKey = props.reply?.key;
+  const lastReply = useRef(replyKey);
   useEffect(() => {
-    const r = props.reply;
-    if (!r || r.key === lastReply.current) return;
-    lastReply.current = r.key;
-    const next = r.text + text;
-    setText(next);
-    setCaret(next.length);
-    nextCaret.current = next.length;
+    if (replyKey === undefined || replyKey === lastReply.current) return;
+    lastReply.current = replyKey;
     field.current?.focus();
-  }, [props.reply, text]);
+  }, [replyKey]);
+  /** The answer went, or cannot: the text of an answer to a message that is gone is kept. */
+  const replySent = () => props.reply?.onCancel();
+  const failed = (err: unknown) => {
+    if (err instanceof ApiError && err.code === 'chat_reply_to_invalid') {
+      props.reply?.onCancel();
+      setError(tr.gone);
+    } else setError(props.post ? tc.posts.failed : tc.sendFailed);
+  };
 
   const putEmoji = (emoji: string) => {
     const next = insertAt(text, caret, emoji);
@@ -230,6 +236,7 @@ export function Composer(props: {
         text: value,
         attachmentIds: ready.map((a) => a.id),
         parentId: props.parentId,
+        replyTo: props.reply?.id,
         ...(props.post ? { title: title.trim() } : {}),
       },
       {
@@ -238,10 +245,11 @@ export function Composer(props: {
           setTitle('');
           setCaret(0);
           setPending([]);
+          replySent();
           props.onSent();
           props.post?.onPublished(message.id);
         },
-        onError: () => setError(props.post ? tc.posts.failed : tc.sendFailed),
+        onError: failed,
       },
     );
   };
@@ -365,6 +373,11 @@ export function Composer(props: {
         return;
       }
     }
+    if (e.key === 'Escape' && props.reply && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      props.reply.onCancel();
+      return;
+    }
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       // A post is a longer text: Enter goes to a new line there, Ctrl or Cmd with Enter publishes.
       if (props.post ? e.ctrlKey || e.metaKey : !e.shiftKey) {
@@ -388,6 +401,16 @@ export function Composer(props: {
     : props.parentId
       ? tc.replyTo
       : tc.composer(props.name);
+
+  const replyBar = props.reply && (
+    <ReplyBar
+      to={props.reply.to}
+      onCancel={() => {
+        props.reply?.onCancel();
+        field.current?.focus();
+      }}
+    />
+  );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone; the paperclip is the keyboard route
@@ -490,9 +513,14 @@ export function Composer(props: {
       )}
       {recording ? (
         <div className={s.composer}>
+          {replyBar}
           <VoiceRecorder
             conversationId={props.conversationId}
-            onSent={props.onSent}
+            replyTo={props.reply?.id}
+            onSent={() => {
+              replySent();
+              props.onSent();
+            }}
             onClose={() => setRecording(false)}
           />
         </div>
@@ -504,6 +532,7 @@ export function Composer(props: {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setInside(false);
           }}
         >
+          {replyBar}
           {withTitle && (
             <input
               className={s.composerTitle}
@@ -617,8 +646,14 @@ export function Composer(props: {
               <GifButton
                 onPick={(gif) =>
                   send.mutate(
-                    { text: gif.url },
-                    { onSuccess: () => props.onSent(), onError: () => setError(tc.sendFailed) },
+                    { text: gif.url, replyTo: props.reply?.id },
+                    {
+                      onSuccess: () => {
+                        replySent();
+                        props.onSent();
+                      },
+                      onError: failed,
+                    },
                   )
                 }
               />

@@ -203,13 +203,16 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
     if (e.kind === 'read') return { invalidate: counters };
     if ((e.kind === 'edit' || e.kind === 'delete') && e.conversationId && e.message) {
       const { conversationId, message } = { conversationId: e.conversationId, message: e.message };
+      const { quote } = e;
       return {
         invalidate: [
           ...(e.kind === 'delete' ? counters : [{ queryKey: ['chat.conversations'] }]),
           ...posts(conversationId),
         ],
         write: (cache) =>
-          cache.setQueriesData(histories(conversationId), (old: unknown) => replaceChatMessage(old, message)),
+          cache.setQueriesData(histories(conversationId), (old: unknown) =>
+            setChatQuote(replaceChatMessage(old, message), quote),
+          ),
       };
     }
     if (e.kind === 'reaction' && e.conversationId && e.messageId && e.reactions) {
@@ -404,6 +407,18 @@ export function replaceChatMessage(data: unknown, message: { id: string }): unkn
   const pages = (d.pages as HistoryPage[]).map((p) => ({
     ...p,
     messages: p.messages?.map((m) => (m.id === message.id ? message : m)),
+  }));
+  return { ...d, pages };
+}
+
+/** The cached history with what its replies show of one message (`quote`, of an `edit` or a `delete`) brought up to date. */
+export function setChatQuote(data: unknown, quote: { id: string } | undefined): unknown {
+  if (!quote || data === null || typeof data !== 'object') return data;
+  const d = data as { pages?: unknown };
+  if (!Array.isArray(d.pages)) return data;
+  const pages = (d.pages as { messages?: { replyTo?: { id: string } | null }[] }[]).map((p) => ({
+    ...p,
+    messages: p.messages?.map((m) => (m.replyTo?.id === quote.id ? { ...m, replyTo: quote } : m)),
   }));
   return { ...d, pages };
 }

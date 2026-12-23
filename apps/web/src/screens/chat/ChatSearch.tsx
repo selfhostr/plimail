@@ -2,7 +2,7 @@
 // author, where it was said, when, and an excerpt with the hit marked. A click opens the message in its
 // conversation (`/chat?c=<conversation>&m=<seq>`: the page reads older pages until it is there).
 import type { ChatMessage } from '@plimail/contract';
-import { CHAT_SEARCH_MAX, CHAT_SEARCH_MIN } from '@plimail/contract';
+import { CHAT_SEARCH_MAX, CHAT_SEARCH_MIN, splitLegacyChatQuote } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import { IconButton, IconClose, IconSearch } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
@@ -18,7 +18,7 @@ const DEBOUNCE_MS = 300;
 
 /** `markdown`: said in a posts channel, whose texts are Markdown: its marks are not part of what it says. */
 function excerptOf(m: ChatMessage, markdown: boolean): string {
-  if (m.text.trim() !== '') return markdown ? plainText(m.text) : m.text;
+  if (m.text.trim() !== '') return markdown ? plainText(m.text) : (splitLegacyChatQuote(m.text)?.text ?? m.text);
   // A voice note is found by what was said: show that.
   const said = m.attachments.find((a) => a.voice?.transcript.text)?.voice?.transcript.text;
   return said ? `🎤 ${said}` : m.attachments.map((a) => a.filename).join(', ');

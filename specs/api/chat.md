@@ -124,6 +124,10 @@ member of the organisation », it is not them, except as said here.
 - `ChatMessage.previews: ChatLinkPreview[]` (v2.6, optional in the contract for older servers; always set here): the
   previews of its links ([Link previews](#link-previews)), up to 3, in the order of the links; empty on a deleted
   message.
+- `ChatMessage.replyTo: ChatReplyTo | null` (v2.7, optional in the contract for older servers; always set here): the
+  message it answers ([Replies](#replies)); null for a message that answers none and for a deleted one.
+- `ChatReplyTo`: `{ id, seq, authorId: uuid | null, authorName, botId: uuid | null, excerpt, attachment: "file" |
+  "voice" | null, deleted: boolean }`.
 - `ChatLinkPreview`: `{ id, url, siteName, title, description: string | null, video: boolean, image: { src, width,
   height, large } | null }`. Every text is plain text written by a stranger: show it as text, never as HTML or
   Markdown. `url` is what the card opens. `image.src` is [chat.previewImage](#chatpreviewimage)'s path, `width` and
@@ -236,7 +240,7 @@ the pages, as deleted.
 
 ## chat.send
 
-`POST /api/chat/conversations/:id/messages`. Body `{ "text"?: string, "attachmentIds"?: uuid[] }`. `text`: up to
+`POST /api/chat/conversations/:id/messages`. Body `{ "text"?: string, "attachmentIds"?: uuid[], "replyTo"?: uuid }`. `text`: up to
 4000 characters once trimmed, may be empty or left out when `attachmentIds` names a file; `400 { "error":
 "Invalid body: text: ..." }` otherwise. `attachmentIds` (0 to 10): files the caller uploaded to this
 conversation ([chat.uploadAttachment](#chatuploadattachment)) and has not sent yet; any other id (another
@@ -246,6 +250,36 @@ given. The sender's read
 mark moves to it. Each member gets a `chat` event `message`.
 In a direct message whose other member left the organisation, `409 { "error": "The other person is no longer in
 this conversation", "code": "chat_direct_closed" }` and nothing is stored.
+`replyTo` (v2.7): the id of the message it answers ([Replies](#replies)).
+
+## Replies
+
+In an ordinary conversation (a team, a direct message, the bot channel) a message may answer another one: `replyTo` of
+[chat.send](#chatsend) is its id. It must be a message of the same conversation, else `400 chat_reply_to_invalid`
+(another conversation and an unknown id answer the same); in a [posts channel](#posts-channels) it is `400
+chat_reply_in_posts`: there `parentId` says which post is answered. Nothing is stored in both cases. Who may send may
+answer, an [external person](#external-people) included. An answer to a deleted message is accepted: it was deleted
+while the answer was written.
+
+What is answered comes back in `ChatMessage.replyTo`, in every list and event, read from the original each time and
+never copied: `excerpt` is the start of its text on one line (140 characters, as `ChatLastMessage.excerpt`; `GIF` for a
+GIF link; the title of a card without text). It is empty when the original has no text, and `attachment` then says what
+to name: a voice note or a file. A deleted original is `deleted: true` with nothing of its content, whatever remained in
+its row. `seq` opens it in its place (`chat.messages?around=<seq>`). When the original is edited or deleted, the `edit`
+or `delete` event of the original has a `quote: ChatReplyTo`: put it as the `replyTo` of every message at hand whose
+`replyTo.id` is `quote.id`. The replies themselves get no event.
+
+The author of the original is told as if the reply named them: they are in its `mentions` (the push says `mention`, goes
+through the quiet hours and the quiet bot channel, and the conversation is `mentioned`), not when they answer
+themselves, left the conversation, muted it, or deleted the original. An edit of the reply keeps them.
+
+Older apps wrote the quote in the text, `> Name: first line`, a blank line, then the answer. Such a text is kept as it
+is; outside posts channels the clients show it like a reply (`splitLegacyChatQuote` of the contract), with a way to the
+original when they find it among the messages they have, and the excerpts leave the quote out. An app that knows nothing
+of `replyTo` shows a reply as an ordinary message.
+
+Storage: `chat_message_replies` (0099: `message_id` primary key, `reply_to`, both to `chat_messages` ON DELETE CASCADE,
+the org and conversation like every chat table), one row per reply; the row goes when the reply is deleted.
 
 ## Posts channels
 
@@ -775,10 +809,10 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
 - `edit` (v2.1): `{ "type": "chat", "kind": "edit", "conversationId", "message": ChatMessage }`, to every member of
   the conversation, `reactions` as each sees them: replace the message in place (and the conversation's
   `lastMessage` when it is that one). Also sent when the message's [link previews](#link-previews) change: only
-  `editedAt` says whether the author edited it.
+  `editedAt` says whether the author edited it. `quote` (v2.7): what the [replies](#replies) to it show now.
 - `delete` (v2.1): `{ "type": "chat", "kind": "delete", "conversationId", "messageId", "seq", "message":
   ChatMessage }` (the deleted message), to every member of the conversation: show it as deleted, and read
-  `chat.conversations` (and `chat.me`) again, as `lastMessage` and `unread` may change.
+  `chat.conversations` (and `chat.me`) again, as `lastMessage` and `unread` may change. `quote` as for `edit`.
 
 On a reconnect the web reads `chat.conversations` and the open conversation's last page again.
 

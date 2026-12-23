@@ -10,6 +10,7 @@ export * from './api/autoreply.ts';
 export * from './api/calendar.ts';
 export * from './api/categories.ts';
 export * from './api/chat.ts';
+export * from './chatReply.ts';
 export * from './chatRights.ts';
 export * from './api/chat-bot-api.ts';
 export * from './api/chat-bots.ts';

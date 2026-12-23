@@ -11,8 +11,9 @@ import {
   isBotMessage,
   mentionAt,
   plainText,
-  quoteOf,
   reactionWho,
+  repliedTo,
+  shownAsOriginal,
   snippet,
   splitMentions,
   textParts,
@@ -158,15 +159,61 @@ describe('files', () => {
   });
 });
 
-describe('insertAt and quoteOf', () => {
+describe('insertAt', () => {
   it('puts text at the caret and moves the caret after it', () => {
     expect(insertAt('Salut !', 5, '😂')).toEqual({ text: 'Salut😂 !', caret: 7 });
     expect(insertAt('abc', 99, 'x')).toEqual({ text: 'abcx', caret: 4 });
   });
+});
 
-  it('quotes the first non-empty line of a message, cut when it is long', () => {
-    expect(quoteOf('Théo', '\nPause café ?\nà 15 h')).toBe('> Théo: Pause café ?\n\n');
-    expect(quoteOf('Théo', 'x'.repeat(200))).toBe(`> Théo: ${'x'.repeat(120)}…\n\n`);
+describe('what a message answers', () => {
+  const at = '2026-12-16T09:00:00+01:00';
+  const theo = { id: 'u-theo', username: 'theo', displayName: 'Théo' };
+  const first = msg('1', at, 'Théo', { authorId: theo.id, text: 'Pause café ?\nà 15 h' });
+  const old = msg('3', at, 'Claire', { text: '> Théo: Pause café ?\n\nOui !' });
+
+  it('is what the server says, and nothing once the reply is deleted', () => {
+    const replyTo = { ...shownAsOriginal(first), id: '1', seq: '1', excerpt: 'dit par le serveur' };
+    const m = msg('2', at, 'Claire', { replyTo });
+    expect(repliedTo(m, [first, m], [])).toBe(replyTo);
+    expect(repliedTo({ ...m, deletedAt: at }, [first, m], [])).toBeNull();
+    expect(repliedTo(msg('2', at, 'Claire'), [first], [])).toBeNull();
+  });
+
+  it('is found from an old quote: the last such message before it, or the words alone', () => {
+    const again = { ...first, id: 'b', seq: '2' };
+    const later = { ...first, id: 'c', seq: '4' };
+    expect(repliedTo(old, [first, again, old, later], [])).toMatchObject({
+      seq: '2',
+      authorId: theo.id,
+      excerpt: 'Pause café ? à 15 h',
+    });
+    expect(repliedTo(old, [old, later], [theo])).toEqual({
+      seq: null,
+      authorId: theo.id,
+      authorName: 'Théo',
+      botId: null,
+      excerpt: 'Pause café ?',
+      attachment: null,
+      deleted: false,
+    });
+    // A webhook writes what it wants, `>` included.
+    expect(repliedTo({ ...old, webhook: true }, [first], [])).toBeNull();
+  });
+
+  it('says what stands for the text of an original that has none, and never a deleted text', () => {
+    const file = (voice: unknown) => [{ id: 'a', voice }] as unknown as ChatMessage['attachments'];
+    const bare = { ...first, text: '' };
+    expect(shownAsOriginal({ ...bare, attachments: file(null) })).toMatchObject({ excerpt: '', attachment: 'file' });
+    expect(shownAsOriginal({ ...bare, attachments: file({ durationMs: 1 }) }).attachment).toBe('voice');
+    expect(shownAsOriginal({ ...bare, text: 'https://g/x.gif', gifs: [{ url: 'https://g/x.gif', src: '' }] }).excerpt).toBe('GIF');
+    expect(shownAsOriginal({ ...first, deletedAt: at })).toMatchObject({ excerpt: '', deleted: true });
+  });
+
+  it('starts a group of its own, whose photo the line leads to', () => {
+    const mine = msg('2', at, 'Claire', { authorId: 'Claire' });
+    const groups = groupMessages([mine, { ...old, authorId: 'Claire' }, msg('4', at, 'Claire')])[0]?.groups;
+    expect(groups?.map((g) => g.messages.map((m) => m.id))).toEqual([['2'], ['3', '4']]);
   });
 });
 

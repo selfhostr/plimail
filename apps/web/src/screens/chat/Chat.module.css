@@ -235,6 +235,11 @@
   padding: var(--space-6) 0 var(--space-2);
 }
 
+.group.groupReply {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
 .groupBody {
   display: flex;
   flex: 1;

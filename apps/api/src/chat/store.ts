@@ -15,11 +15,12 @@ import type {
   ChatMessage,
   ChatNotifications,
   ChatPostSummary,
+  ChatReplyTo,
   ChatRole,
   ChatTeam,
   ChatWebhook,
 } from '@plimail/contract';
-import { editedByOther, mayEditChatMessage } from '@plimail/contract';
+import { editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
@@ -214,7 +215,7 @@ const EXCERPT_MAX = 140;
  * The message (alias `x`) is not deleted (0078_chat_v21): deleted messages are never unread nor a conversation's
  * last message.
  */
-const notDeleted = (x: 'x' | 'p') =>
+const notDeleted = (x: 'x' | 'p' | 'o') =>
   sql`NOT EXISTS (SELECT 1 FROM chat_message_edits e WHERE e.message_id = ${sql.ref(x)}.id AND e.deleted_at IS NOT NULL)`;
 /**
  * The bot channel is quiet (specs/api/chat-bots.md#the-bot-channel): one of its messages counts as unread for
@@ -250,13 +251,15 @@ const plainStart = (text: string) => plainText(text.slice(0, 4000));
 /**
  * A message in a few words (specs/api/chat.md#shapes, ChatLastMessage.excerpt): its text on one line, cut to 140
  * characters; without text its first file (`📎 name`, a GIF file `GIF`) and how many more; only GIF links: `GIF`.
- * `markdown`: the text of a posts channel, said without its marks.
+ * `markdown`: the text of a posts channel, said without its marks; elsewhere the quote an older app put before an
+ * answer (contract, chatReply.ts) is left out.
  */
 export function excerptOf(
   text: string,
   files: { count: number; first: { filename: string; contentType: string; voiceMs?: number | null } | null },
   markdown = false,
 ): string {
+  if (!markdown) text = splitLegacyChatQuote(text)?.text ?? text;
   const line = markdown ? plainStart(text) : text.replace(/\s+/g, ' ').trim();
   if (line) return isOnlyGifs(text) ? 'GIF' : cutGraphemes(line, EXCERPT_MAX);
   if (!files.first) return '';
@@ -579,6 +582,7 @@ const message = (
   attachments: ChatAttachment[] = [],
   edit: EditDates = { editedAt: null, deletedAt: null },
   meta: PostMeta = { title: null, parentId: null },
+  replyTo: ChatReplyTo | null = null,
 ): ChatMessage => ({
   id: r.id,
   seq: String(r.seq),
@@ -599,6 +603,7 @@ const message = (
   deletedAt: edit.deletedAt,
   title: edit.deletedAt ? null : meta.title,
   parentId: meta.parentId,
+  replyTo: edit.deletedAt ? null : replyTo,
   ...(r.bot_id ? { botId: r.bot_id } : {}),
   previews: [],
 });
@@ -618,6 +623,73 @@ async function postMetaOf(
     WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...ids]}::uuid[])`.execute(db);
   for (const r of rows) out.set(r.message_id, { title: r.title, parentId: r.parent_id });
   return out;
+}
+
+type QuotedRow = {
+  id: string;
+  seq: string;
+  author_id: string | null;
+  author_name: string;
+  bot_id: string | null;
+  body: string;
+  card_title: string | null;
+  deleted: boolean;
+  files: number;
+  voice: boolean;
+};
+
+/** What a reply shows of the message `o` it answers. */
+const QUOTED_COLUMNS = sql`o.id, o.seq::text AS seq, o.author_id, o.author_name,
+  (SELECT bm.bot_id FROM chat_bot_messages bm WHERE bm.message_id = o.id) AS bot_id,
+  o.body, o.card->>'title' AS card_title, (${notDeleted('o')}) IS NOT TRUE AS deleted,
+  (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = o.id) AS files,
+  EXISTS (SELECT 1 FROM chat_attachments a JOIN chat_voice_notes v ON v.attachment_id = a.id
+    WHERE a.message_id = o.id) AS voice`;
+
+/** Nothing of a deleted message is said but whose it was, whatever its row still holds. */
+function quoted(r: QuotedRow): ChatReplyTo {
+  const none = { count: 0, first: null };
+  const excerpt = r.deleted ? '' : excerptOf(r.body, none) || excerptOf(r.card_title ?? '', none);
+  return {
+    id: r.id,
+    seq: String(r.seq),
+    authorId: r.author_id,
+    authorName: r.author_name,
+    botId: r.bot_id,
+    excerpt,
+    attachment: r.deleted || excerpt || r.files === 0 ? null : r.voice ? 'voice' : 'file',
+    deleted: r.deleted,
+  };
+}
+
+/** The messages these ones answer (0099_chat_replies), by the id of the reply; absent: not a reply. */
+async function repliesOf(
+  db: Database,
+  orgId: string,
+  ids: readonly string[],
+): Promise<Map<string, ChatReplyTo>> {
+  const out = new Map<string, ChatReplyTo>();
+  if (ids.length === 0) return out;
+  const { rows } = await sql<QuotedRow & { message_id: string }>`
+    SELECT r.message_id, ${QUOTED_COLUMNS}
+    FROM chat_message_replies r
+    JOIN chat_messages o ON o.id = r.reply_to AND o.org_id = r.org_id AND o.conversation_id = r.conversation_id
+    WHERE r.org_id = ${orgId}::uuid AND r.message_id = ANY(${[...ids]}::uuid[])`.execute(db);
+  for (const r of rows) out.set(r.message_id, quoted(r));
+  return out;
+}
+
+/** What a reply to this message of the conversation shows of it now; null when it is not there. */
+export async function quoteOf(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<ChatReplyTo | null> {
+  const { rows } = await sql<QuotedRow>`SELECT ${QUOTED_COLUMNS} FROM chat_messages o
+    WHERE o.id = ${messageId}::uuid AND o.org_id = ${orgId}::uuid
+      AND o.conversation_id = ${conversationId}::uuid`.execute(db);
+  return rows[0] ? quoted(rows[0]) : null;
 }
 
 type EditDates = {
@@ -662,15 +734,16 @@ async function enrich(
   rows: MessageRow[],
 ): Promise<ChatMessage[]> {
   const ids = rows.map((r) => r.id);
-  const [files, reactions, edits, metas, previews] = await Promise.all([
+  const [files, reactions, edits, metas, previews, replies] = await Promise.all([
     filesOf(db, orgId, ids),
     reactionsOf(db, orgId, ids, viewerId),
     editsOf(db, orgId, ids),
     postMetaOf(db, orgId, ids),
     previewsOf(db, orgId, ids),
+    repliesOf(db, orgId, ids),
   ]);
   return rows.map((r) => ({
-    ...message(r, files.get(r.id), edits.get(r.id), metas.get(r.id)),
+    ...message(r, files.get(r.id), edits.get(r.id), metas.get(r.id), replies.get(r.id)),
     reactions: reactions.get(r.id) ?? [],
     previews: previews.get(r.id) ?? [],
   }));
@@ -779,12 +852,39 @@ export type NewMessage = {
   title?: string | null;
   /** The post a reply answers. */
   parentId?: string | null;
+  /** The message of the same conversation it answers (never in a posts channel); its author is told as if named. */
+  replyTo?: string | null;
   /** The bot that writes it (authorId null): marks the message as a bot's. */
   botId?: string | null;
 };
 
 /** The author left the conversation, or the webhook or the bot is gone, since the request was let in. */
 export class SenderGoneError extends Error {}
+/** `replyTo` is no message of the conversation. */
+export class ReplyTargetError extends Error {}
+
+/**
+ * The mentions of a message that answers `replyTo`: the author of the original is one of them, unless it is the
+ * writer, the original is deleted, or they are no longer in the conversation.
+ */
+async function replyMentions(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  m: NewMessage,
+): Promise<string[]> {
+  if (!m.replyTo) return [...m.mentions];
+  const { rows } = await sql<{ told: string | null }>`
+    SELECT CASE WHEN ${notDeleted('o')} THEN cm.user_id END AS told
+    FROM chat_messages o
+    LEFT JOIN chat_conversation_members cm ON cm.conversation_id = o.conversation_id AND cm.user_id = o.author_id
+      AND cm.user_id IS DISTINCT FROM ${m.authorId}::uuid
+    WHERE o.id = ${m.replyTo}::uuid AND o.org_id = ${orgId}::uuid
+      AND o.conversation_id = ${conversationId}::uuid`.execute(trx);
+  if (!rows[0]) throw new ReplyTargetError();
+  const { told } = rows[0];
+  return told && !m.mentions.includes(told) ? [...m.mentions, told] : [...m.mentions];
+}
 
 /** Who writes the message may still write it, and stays so until the transaction ends. */
 async function holdSender(
@@ -808,7 +908,7 @@ async function holdSender(
   if (rows.length === 0) throw new SenderGoneError();
 }
 
-/** SenderGoneError when its author may not write it any more. */
+/** SenderGoneError when its author may not write it any more, ReplyTargetError when it answers nothing of the conversation. */
 export async function insertMessage(
   db: Database,
   orgId: string,
@@ -817,13 +917,14 @@ export async function insertMessage(
 ): Promise<ChatMessage> {
   return db.transaction().execute(async (trx) => {
     await holdSender(trx, orgId, conversationId, m);
+    const mentions = await replyMentions(trx, orgId, conversationId, m);
     const { rows } = await sql<MessageRow>`
       WITH ins AS (
         INSERT INTO chat_messages
           (org_id, conversation_id, author_id, webhook_id, source, author_name, body, card, mentions)
         VALUES (${orgId}::uuid, ${conversationId}::uuid, ${m.authorId}::uuid, ${m.webhookId}::uuid,
           ${m.webhookId ? 'webhook' : 'user'}, ${m.authorName},
-          ${m.text}, ${m.card === null ? null : JSON.stringify(m.card)}::jsonb, ${[...m.mentions]}::uuid[])
+          ${m.text}, ${m.card === null ? null : JSON.stringify(m.card)}::jsonb, ${mentions}::uuid[])
         RETURNING *
       )
       SELECT ${MESSAGE_COLUMNS} FROM ins`.execute(trx);
@@ -840,6 +941,10 @@ export async function insertMessage(
         trx,
       );
     }
+    if (m.replyTo) {
+      await sql`INSERT INTO chat_message_replies (message_id, org_id, conversation_id, reply_to)
+        VALUES (${row.id}::uuid, ${orgId}::uuid, ${conversationId}::uuid, ${m.replyTo}::uuid)`.execute(trx);
+    }
     await sql`UPDATE chat_conversations SET last_message_at = ${row.created_at}
       WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(trx);
     await comeBack(trx, conversationId);
@@ -852,7 +957,8 @@ export async function insertMessage(
       await sql`UPDATE chat_conversation_members SET last_read_seq = GREATEST(last_read_seq, ${row.seq}::bigint)
         WHERE conversation_id = ${conversationId}::uuid AND user_id = ${m.authorId}::uuid`.execute(trx);
     }
-    return message(row, files, undefined, meta);
+    const replyTo = m.replyTo ? await quoteOf(trx, orgId, conversationId, m.replyTo) : null;
+    return message(row, files, undefined, meta, replyTo);
   });
 }
 
@@ -1215,7 +1321,14 @@ export async function editMessage(
       if (other) {
         await sql`UPDATE chat_messages SET body = ${text} WHERE id = ${messageId}::uuid`.execute(trx);
       } else {
-        await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
+        // The author of the message it answers was told by the reply itself: they stay among the mentions.
+        const { rows: told } = await sql<{ id: string }>`SELECT o.author_id AS id
+          FROM chat_message_replies r
+          JOIN chat_messages o ON o.id = r.reply_to
+          JOIN chat_messages x ON x.id = r.message_id
+          WHERE r.message_id = ${messageId}::uuid AND o.author_id = ANY (x.mentions)`.execute(trx);
+        const all = [...new Set([...mentions, ...told.map((r) => r.id)])];
+        await sql`UPDATE chat_messages SET body = ${text}, mentions = ${all}::uuid[]
           WHERE id = ${messageId}::uuid`.execute(trx);
       }
     }
@@ -1249,6 +1362,10 @@ async function softDelete(
     trx,
   );
   await sql`DELETE FROM chat_link_previews WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  // What it answered; the replies made to it keep their link, and say it is deleted.
+  await sql`DELETE FROM chat_message_replies WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
     trx,
   );
   await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)

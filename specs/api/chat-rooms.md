@@ -112,6 +112,16 @@ are in it (the caller coming back does not count). `429 rate_limited` past 20 jo
 `POST /api/chat/rooms/:id/participants/:identity/mute`. A manager who may enter the room mutes someone's microphone;
 they can open it again themselves. 200 `{ "ok": true }`. Not in the room: `404 chat_not_found`.
 
+## chat.roomPresence
+
+`POST /api/chat/rooms/:id/presence`, body `{ "deafened": boolean }`. The caller says that they turned their sound off
+(`true`) or on again, in the room they are in. It is per session: only the connection that carries the caller's own session
+counts, so a second device in the room does not move it. Not in that room with this session, or a room the caller does not see:
+`404 chat_not_found`. `429 rate_limited` past 30 calls in 10 seconds for one person. 200 `{ "ok": true }`. Nothing is stored: the
+state is in memory, ends with the connection, survives the periodic reading of LiveKit, and the client sends it again after a
+reconnection. `ChatRoomParticipant.deafened` is `true` for someone with their sound off and absent otherwise (absent
+means no, so older apps are unaffected); the person's `muted` is true as well. It is shown with the same `rooms` WebSocket event.
+
 ## chat.removeRoomParticipant
 
 `DELETE /api/chat/rooms/:id/participants/:identity`. A manager takes someone out; to keep them out, change the access.

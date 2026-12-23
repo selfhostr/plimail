@@ -1435,3 +1435,80 @@ describe('an honest call is never removed by a decision about another connection
     }
   }, 60_000);
 });
+
+describe('sound turned off (deafened)', () => {
+  const setup = async () => {
+    const w = await world({ sessionIds: 'real', reconcileMs: 100_000 });
+    const o = await w.org('deaf');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    await w.as(o.m1);
+    await w.as(o.m2);
+    const [mine] = await w.deps.sessions.listUser(o.m1);
+    const sid = mine?.id as string;
+    const url = `/api/chat/rooms/${r.id}/presence`;
+    const deaf = async (who: string, value: boolean) =>
+      w.call(who, 'POST', url, { deafened: value });
+    const shown = async (who = o.m2) =>
+      (await w.list(who))[0]?.participants.find((p) => p.identity === o.m1);
+    return { w, o, r, sid, url, deaf, shown };
+  };
+
+  it('shows the state to the others, tells them at once, and takes it back', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    expect(await shown()).not.toHaveProperty('deafened');
+    w.sent.length = 0;
+    expect((await deaf(o.m1, true)).status).toBe(200);
+    expect((await shown())?.deafened).toBe(true);
+    // the event the column listens to goes to someone who may enter, outside the call as well
+    await vi.waitFor(() =>
+      expect(w.sent.some(([u, e]) => u === o.m2 && e.type === 'chat' && e.kind === 'rooms')).toBe(true),
+    );
+    expect((await deaf(o.m1, false)).status).toBe(200);
+    expect(await shown()).not.toHaveProperty('deafened');
+  });
+
+  it('answers 404 for someone who is not in the room, for another session, and for a room they do not see', async () => {
+    const { w, o, r, sid, deaf } = await setup();
+    expect((await deaf(o.m1, true)).status).toBe(404); // nobody is in it
+    // m1 is in it, but on another session than the one that asks
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S-other-device') });
+    expect((await deaf(o.m1, true)).status).toBe(404);
+    // m2 is in it: m1 cannot say it for them
+    await w.connect(o.id, r.id, o.m2, true, { s: ref(sid) });
+    expect((await deaf(o.m1, true)).status).toBe(404);
+    expect((await w.list(o.m1))[0]?.participants.some((p) => p.deafened)).toBe(false);
+    const hidden = await w.make(o.creator, { name: 'Secret', access: 'hidden', memberIds: [] });
+    const res = await w.call(o.m2, 'POST', `/api/chat/rooms/${hidden.id}/presence`, { deafened: true });
+    expect(res.status).toBe(404);
+    const bad = await w.call(o.m1, 'POST', `/api/chat/rooms/${r.id}/presence`, { deafened: 'yes' });
+    expect(bad.status).toBe(400);
+  });
+
+  it('ends with the departure and does not come back with the next connection', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    const name = livekitRoomName(o.id, r.id);
+    const p = await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    await deaf(o.m1, true);
+    await w.hook('participant_left', name, { participant: p });
+    expect(await shown()).toBeUndefined();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    expect(await shown()).not.toHaveProperty('deafened');
+  });
+
+  it('survives the reading of LiveKit, which only replaces what it reads', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    await deaf(o.m1, true);
+    await w.rooms.reconcile();
+    expect((await shown())?.deafened).toBe(true);
+  });
+
+  it('limits how often one person may change it', async () => {
+    const { w, o, r, sid, deaf } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    let last = 200;
+    for (let i = 0; i < 40 && last === 200; i++) last = (await deaf(o.m1, i % 2 === 0)).status;
+    expect(last).toBe(429);
+  });
+});

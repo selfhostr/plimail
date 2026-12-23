@@ -1458,6 +1458,8 @@ const EXEMPT: Record<string, string> = {
     'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
   'chat.joinRoom':
     'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.roomPresence':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing; the caller may only change their own call (chatRooms.test.ts)',
   'chat.muteRoomParticipant':
     'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
   'chat.removeRoomParticipant':

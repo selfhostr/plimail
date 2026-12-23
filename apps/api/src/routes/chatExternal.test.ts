@@ -453,6 +453,12 @@ const matrix = (c: Crowd): Record<string, Line> => {
     },
     'chat.deleteRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}` }) } },
     'chat.joinRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}/join` }) } },
+    'chat.roomPresence': {
+      hidden: {
+        ids: rooms,
+        ask: (id) => ({ path: `/api/chat/rooms/${id}/presence`, body: { deafened: true } }),
+      },
+    },
     'chat.muteRoomParticipant': {
       hidden: {
         ids: rooms,

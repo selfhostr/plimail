@@ -102,3 +102,63 @@ import Testing
         #expect(again.decorations)
     }
 }
+
+@Suite struct DecorationPickerTests {
+    private func directory(_ entries: [DecorationDirectory.Entry], taken: [String]? = nil) -> DecorationDirectory {
+        DecorationDirectory(version: "v1", entries: entries, taken: taken)
+    }
+
+    @Test func cellsMarkMineTakenAndFree() {
+        let dir = directory(
+            [.init(userId: "me", decoration: "or"), .init(userId: "u2", decoration: "argent")], taken: ["or", "argent", "cyber"])
+        let cells = DecorationPicker.cells(
+            available: ["cuivre", "argent", "or", "cyber", "nope", "or"], mine: "or", directory: dir, userId: "me")
+        #expect(cells.map(\.id) == ["cuivre", "argent", "or", "cyber"])
+        #expect(cells[0].state == .free)
+        #expect(cells[1].state == .taken(by: "u2"))
+        #expect(cells[2].state == .mine)
+        #expect(cells[3].state == .taken(by: nil))  // worn by somebody the caller does not know of
+        #expect(cells.map(\.isChoosable) == [true, false, false, false])
+    }
+
+    @Test func anOlderDirectoryHasNoTakenList() {
+        let dir = directory([.init(userId: "u2", decoration: "argent")])
+        #expect(dir.taken == ["argent"])
+        let none = DecorationDirectory.parse(Data(#"{"version":"v","entries":[{"userId":"u2","decoration":"or"}],"taken":["or","emeraude","bad"]}"#.utf8))
+        #expect(none.taken == ["or", "emeraude"])
+        #expect(none.wearer(of: "or", excluding: "me") == "u2")
+        #expect(none.wearer(of: "or", excluding: "u2") == nil)
+        #expect(none.wearer(of: "emeraude", excluding: nil) == nil)
+    }
+
+    @Test func outcomes() {
+        #expect(DecorationPicker.outcome(of: ChatAPIError(status: 409, code: "decoration_taken", takenBy: "u9")) == .taken(by: "u9"))
+        #expect(DecorationPicker.outcome(of: ChatAPIError(status: 409, code: "decoration_taken")) == .taken(by: nil))
+        #expect(DecorationPicker.outcome(of: ChatAPIError(status: 404, code: "decorations_unavailable")) == .unavailable)
+        #expect(DecorationPicker.outcome(of: ChatAPIError(status: 500, code: nil)) == .failed)
+        #expect(DecorationPicker.outcome(of: URLError(.notConnectedToInternet)) == .failed)
+    }
+
+    @Test func theServersAnswerIsRead() {
+        #expect(DecorationWear.worn(in: Data(#"{"decoration":"or"}"#.utf8)) == "or")
+        #expect(DecorationWear.worn(in: Data(#"{"decoration":null}"#.utf8)) == nil)
+        #expect(DecorationWear.worn(in: Data(#"{"decoration":"zzz"}"#.utf8)) == nil)
+        #expect(DecorationWear.worn(in: Data("x".utf8)) == nil)
+    }
+
+    @Test func theChoiceBodyAlwaysCarriesTheKey() throws {
+        #expect(String(decoding: try JSONEncoder().encode(DecorationChoice(decoration: nil)), as: UTF8.self) == #"{"decoration":null}"#)
+        #expect(String(decoding: try JSONEncoder().encode(DecorationChoice(decoration: "or")), as: UTF8.self) == #"{"decoration":"or"}"#)
+    }
+
+    @Test func featuresListTheDecorationsTheServerHas() throws {
+        let json = Data(#"{"decorations":{"version":"v","available":["or","nope","argent"]}}"#.utf8)
+        let features = try ChatCoding.decoder().decode(ChatFeatures.self, from: json)
+        #expect(features.decorations)
+        #expect(features.decorationIds == ["or", "argent"])
+        let again = try ChatCoding.decoder().decode(ChatFeatures.self, from: JSONEncoder().encode(features))
+        #expect(again.decorationIds == ["or", "argent"])
+        let none = try ChatCoding.decoder().decode(ChatFeatures.self, from: Data(#"{"decorations":null}"#.utf8))
+        #expect(!none.decorations && none.decorationIds.isEmpty)
+    }
+}

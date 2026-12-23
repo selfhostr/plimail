@@ -199,6 +199,19 @@ public struct AutoReply: Sendable, Hashable {
 private struct APIFailure: Decodable {
     var error: String?
     var code: String?
+    /// `decoration_taken`: who has it (`{ userId }`, or null); never fails the decoding of the rest.
+    var takenBy: TakenBy?
+
+    struct TakenBy: Decodable { var userId: String? }
+
+    private enum Keys: String, CodingKey { case error, code, takenBy }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        error = (try? c.decodeIfPresent(String.self, forKey: .error)) ?? nil
+        code = (try? c.decodeIfPresent(String.self, forKey: .code)) ?? nil
+        takenBy = (try? c.decodeIfPresent(TakenBy.self, forKey: .takenBy)) ?? nil
+    }
 }
 
 extension PlimailClient {
@@ -248,7 +261,11 @@ extension PlimailClient {
             default:
                 let failure = try? JSONDecoder().decode(APIFailure.self, from: data)
                 // The chat's calls read the server's `code` to say what went wrong.
-                if coded { throw ChatAPIError(status: http.statusCode, code: failure?.code, message: failure?.error) }
+                if coded {
+                    throw ChatAPIError(
+                        status: http.statusCode, code: failure?.code, message: failure?.error,
+                        takenBy: failure?.takenBy?.userId)
+                }
                 throw PlimailError.rejected("status\(http.statusCode)", message: failure?.error)
             }
         }

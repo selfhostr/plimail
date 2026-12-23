@@ -332,6 +332,31 @@ final class ChatStore {
         update(member: id) { $0.photoUrl = nil }
     }
 
+    // MARK: Decoration (specs/api/chat-decorations.md)
+
+    /// The decorations the user may choose among: empty (no entry in the profile) without the feature, or when the server
+    /// has none of its images.
+    var decorationChoices: [String] { features.decorations ? features.decorationIds : [] }
+
+    /// The decoration the user wears now, from the directory.
+    var myDecoration: String? { userId.flatMap { DecorationStore.shared.directory.byUser[$0] } }
+
+    /// Wears a decoration, or none (nil). The directory is read again whatever happens: after a 409 the one worn is kept
+    /// and the list shows who has the other; the `profile` event then keeps an open picker up to date.
+    func wearDecoration(_ id: String?) async -> DecorationPicker.Outcome {
+        guard let client, !isSample else { return .failed }
+        var outcome = DecorationPicker.Outcome.failed
+        do {
+            outcome = .worn(try await client.chatWearDecoration(id))
+        } catch {
+            outcome = DecorationPicker.outcome(of: error)
+        }
+        // The server lost its images: `chat.me` says so, and the entry disappears.
+        if outcome == .unavailable { await refreshBadge() }
+        await DecorationStore.shared.reload(enabled: features.decorations)
+        return outcome
+    }
+
     /// What the server says of the user's profile, in the member list (and so in the headers and rows).
     private func apply(_ profile: ChatProfile) {
         update(member: profile.userId) {

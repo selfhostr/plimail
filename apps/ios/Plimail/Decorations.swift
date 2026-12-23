@@ -34,8 +34,13 @@ final class DecorationStore {
 
     /// The image to draw for a member or an address, at an avatar of `size`; nil for none (so the photo stays as it is).
     func image(userId: String?, address: String?, size: CGFloat) -> (id: String, path: String)? {
+        guard let id = directory.id(userId: userId, address: address) else { return nil }
+        return image(id: id, size: size)
+    }
+
+    /// The image of a given decoration (the picker draws each one around a photo), nil when none must be drawn.
+    func image(id: String, size: CGFloat) -> (id: String, path: String)? {
         guard ChatDecorations.shows(avatarSize: size), let version = directory.version,
-            let id = directory.id(userId: userId, address: address),
             let path = ChatDecorations.imagePath(id: id, big: ChatDecorations.usesBigImage(avatarSize: size), version: version),
             !missing.contains(path)
         else { return nil }
@@ -52,6 +57,8 @@ final class DecorationStore {
 private struct DecorationModifier: ViewModifier {
     let userId: String?
     let address: String?
+    /// A decoration to draw whoever wears it (the picker); nil: the one the member or the address wears.
+    var forced: String?
     let size: CGFloat
     @Binding var active: Bool
     @State private var loaded: UIImage?
@@ -59,7 +66,12 @@ private struct DecorationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let store = DecorationStore.shared
-        let found = store.image(userId: userId, address: address, size: size)
+        let found: (id: String, path: String)?
+        if let forced {
+            found = store.image(id: forced, size: size)
+        } else {
+            found = store.image(userId: userId, address: address, size: size)
+        }
         let shown = found != nil ? loaded : nil
         content
             .scaleEffect(shown != nil ? CGFloat(ChatDecorations.photoShare) : CGFloat(1))
@@ -111,5 +123,10 @@ extension View {
         -> some View
     {
         modifier(DecorationModifier(userId: userId, address: address, size: size, active: active))
+    }
+
+    /// Draws the decoration `id` around this avatar of `size` points, whoever wears it (the choice of the picker).
+    func decorated(id: String, size: CGFloat) -> some View {
+        modifier(DecorationModifier(userId: nil, address: nil, forced: id, size: size, active: .constant(false)))
     }
 }

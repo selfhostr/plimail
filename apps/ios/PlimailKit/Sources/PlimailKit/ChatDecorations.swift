@@ -68,6 +68,9 @@ public struct DecorationDirectory: Equatable, Sendable {
     public var version: String?
     public private(set) var byUser: [String: String]
     public private(set) var byAddress: [String: String]
+    /// Every decoration worn in the organisation, the wearers the caller does not know of included (`taken`); with an
+    /// older server, the ones the entries show.
+    public private(set) var taken: Set<String>
 
     public static let empty = DecorationDirectory(version: nil, entries: [])
 
@@ -84,7 +87,7 @@ public struct DecorationDirectory: Equatable, Sendable {
     }
 
     /// An entry with an id outside the fifteen is left out. Without a version nothing is drawn (no image URL).
-    public init(version: String?, entries: [Entry]) {
+    public init(version: String?, entries: [Entry], taken: [String]? = nil) {
         self.version = version
         var users: [String: String] = [:]
         var addresses: [String: String] = [:]
@@ -94,6 +97,13 @@ public struct DecorationDirectory: Equatable, Sendable {
         }
         byUser = users
         byAddress = addresses
+        self.taken = Set((taken ?? Array(users.values)).filter { ChatDecorations.isKnown($0) }).union(users.values)
+    }
+
+    /// The member who wears `id` other than `userId` (the caller), when the caller knows of them; nil for nobody, or for
+    /// somebody they do not know of.
+    public func wearer(of id: String, excluding userId: String?) -> String? {
+        byUser.filter { $0.value == id && $0.key != userId }.keys.min()
     }
 
     /// The comparable form of an address: trimmed, lower case; nil when empty.
@@ -115,6 +125,7 @@ public struct DecorationDirectory: Equatable, Sendable {
         struct Body: Decodable {
             var version: String?
             var entries: [Row]?
+            var taken: [String]?
         }
         struct Row: Decodable {
             var userId: String?
@@ -134,6 +145,76 @@ public struct DecorationDirectory: Equatable, Sendable {
             guard let userId = row.userId, let decoration = row.decoration else { return nil }
             return Entry(userId: userId, address: row.address, decoration: decoration)
         }
-        return DecorationDirectory(version: version, entries: entries)
+        return DecorationDirectory(version: version, entries: entries, taken: body.taken)
+    }
+}
+
+/// One choice of the picker.
+public struct DecorationCell: Equatable, Sendable, Identifiable {
+    public enum State: Equatable, Sendable {
+        /// Free to take.
+        case free
+        /// The one the user wears now.
+        case mine
+        /// Worn by somebody else: `by` is that member when the caller knows of them, nil otherwise (« déjà prise »).
+        case taken(by: String?)
+    }
+
+    public var id: String
+    public var state: State
+
+    public init(id: String, state: State) {
+        self.id = id
+        self.state = state
+    }
+
+    /// Only a free one can be taken (the current one is already worn).
+    public var isChoosable: Bool { state == .free }
+}
+
+/// The picker's content and the outcome of a choice (specs/api/chat-decorations.md, `chat.wearDecoration`).
+public enum DecorationPicker {
+    /// The cells, in the server's order and only for the decorations it has: the one worn is `mine` (even if the directory
+    /// also says it is taken: it is theirs), the ones worn by others are `taken`, the others `free`.
+    public static func cells(available: [String], mine: String?, directory: DecorationDirectory, userId: String?)
+        -> [DecorationCell]
+    {
+        var seen = Set<String>()
+        return available.filter { ChatDecorations.isKnown($0) && seen.insert($0).inserted }.map { id in
+            if id == mine { return DecorationCell(id: id, state: .mine) }
+            if directory.taken.contains(id) {
+                return DecorationCell(id: id, state: .taken(by: directory.wearer(of: id, excluding: userId)))
+            }
+            return DecorationCell(id: id, state: .free)
+        }
+    }
+
+    /// What a refused choice means for the user.
+    public enum Outcome: Equatable, Sendable {
+        case worn(String?)
+        /// 409 `decoration_taken`: the decoration stays what it was; `by` is the wearer when the server says.
+        case taken(by: String?)
+        /// 404 `decorations_unavailable`: the server has no decoration (any more): the choice is gone.
+        case unavailable
+        case failed
+    }
+
+    public static func outcome(of error: any Error) -> Outcome {
+        guard let api = error as? ChatAPIError else { return .failed }
+        switch (api.status, api.code) {
+        case (409, "decoration_taken"): return .taken(by: api.takenBy)
+        case (404, "decorations_unavailable"): return .unavailable
+        default: return .failed
+        }
+    }
+}
+
+public enum DecorationWear {
+    /// The decoration the server says is worn (`{ "decoration": id | null }`); nil for none or anything unreadable.
+    public static func worn(in data: Data) -> String? {
+        struct Body: Decodable { var decoration: String? }
+        guard let id = (try? JSONDecoder().decode(Body.self, from: data))?.decoration, ChatDecorations.isKnown(id)
+        else { return nil }
+        return id
     }
 }

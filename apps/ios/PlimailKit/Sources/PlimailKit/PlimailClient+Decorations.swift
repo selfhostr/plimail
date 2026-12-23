@@ -8,3 +8,25 @@ extension PlimailClient {
         return DecorationDirectory.parse(data)
     }
 }
+
+extension PlimailClient {
+    /// Wears a decoration, or none (`nil`): `PUT /api/chat/profile/decoration`. Returns what the server says is worn. Throws
+    /// a `ChatAPIError`: 409 `decoration_taken` (with `takenBy`), 404 `decorations_unavailable`, 400.
+    public func chatWearDecoration(_ id: String?) async throws -> String? {
+        let data = try await manageCall(
+            "PUT", ["chat", "profile", "decoration"], body: DecorationChoice(decoration: id), coded: true)
+        return DecorationWear.worn(in: data)
+    }
+}
+
+/// The body of the choice: `decoration` is always sent, `null` for none (a synthesized encoder would leave it out).
+struct DecorationChoice: Encodable, Sendable {
+    var decoration: String?
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(decoration, forKey: .decoration)
+    }
+
+    private enum Keys: String, CodingKey { case decoration }
+}

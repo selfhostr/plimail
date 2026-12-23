@@ -17,6 +17,8 @@ data class ChatMe(
     val features: ChatFeatures = ChatFeatures(),
     /** Unread messages over all the conversations: the badge of the Messagerie tab. */
     val unreadTotal: Int = 0,
+    /** False for an external user of the organisation: no group and no voice room to create. Absent (an older server): allowed. */
+    val createChannels: Boolean = true,
 )
 
 /** What the server offers the chat: GIF search (a provider key is set), the largest file and voice rooms. */
@@ -116,6 +118,8 @@ data class ChatMessage(
     val botId: String? = null,
     /** The post a reply answers, in a posts channel; null for any other message and on an older server. */
     val parentId: String? = null,
+    /** The title a post was written with (a posts channel); null for a reply, a message and an older server. */
+    val title: String? = null,
 ) {
     val deleted: Boolean get() = deletedAt != null
 
@@ -270,7 +274,14 @@ internal data class MessageResponse(val message: ChatMessage)
 internal data class OpenDirectBody(val userId: String)
 
 @Serializable
-internal data class SendBody(val text: String, val attachmentIds: List<String>? = null)
+internal data class SendBody(
+    val text: String,
+    val attachmentIds: List<String>? = null,
+    /** Starts a post (a posts channel only: `400 chat_not_posts` elsewhere). */
+    val title: String? = null,
+    /** Answers this post (a reply has no title). */
+    val parentId: String? = null,
+)
 
 @Serializable
 internal data class ReadBody(val seq: String)
@@ -287,3 +298,36 @@ internal data class ChatWebhook(val id: String, val name: String = "", val mine:
 
 @Serializable
 internal data class WebhooksResponse(val webhooks: List<ChatWebhook> = emptyList())
+
+/**
+ * A line of the posts list (`chat.posts`). [heading], [preview] and [status] are the server's one rule for the name of a
+ * post, the grey line and the webhook's state; optional because an older server sends none (then [title], then [excerpt]).
+ */
+@Serializable
+data class ChatPostSummary(
+    val id: String,
+    val title: String? = null,
+    val authorId: String? = null,
+    val authorName: String = "",
+    val createdAt: String = "",
+    val lastActivityAt: String = "",
+    val replyCount: Int = 0,
+    val excerpt: String = "",
+    val deleted: Boolean = false,
+    val webhookId: String? = null,
+    val heading: String? = null,
+    val preview: String? = null,
+    val status: String? = null,
+)
+
+@Serializable
+data class PostsPage(val posts: List<ChatPostSummary> = emptyList(), val hasMore: Boolean = false)
+
+/** `chat.post`: the post, its replies oldest first, its name, and where its text goes on once the heading is its first line. */
+@Serializable
+data class PostResponse(
+    val post: ChatMessage,
+    val replies: List<ChatMessage> = emptyList(),
+    val heading: String? = null,
+    val bodyStart: Int = 0,
+)

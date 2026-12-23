@@ -117,6 +117,24 @@
     <string name="chat_open_link">Ouvrir le lien</string>
     <string name="chat_delete">Supprimer</string>
     <string name="chat_delete_title">Supprimer ce message ?</string>
+    <string name="chat_posts_none">Aucun post pour le moment.</string>
+    <string name="chat_posts_compose_hint">Écrire un post</string>
+    <string name="chat_post_title">Titre</string>
+    <string name="chat_publish">Publier</string>
+    <string name="chat_post_untitled">Sans titre</string>
+    <string name="chat_post_title_required">Donnez un titre au post.</string>
+    <string name="chat_post_body_required">Écrivez le texte du post.</string>
+    <string name="chat_post_title_long">Le titre est trop long (200 caractères au plus).</string>
+    <string name="chat_delete_post">Supprimer le post</string>
+    <string name="chat_post_menu">Plus d’actions pour ce post</string>
+    <string name="chat_post_no_replies">Aucune réponse</string>
+    <string name="chat_status_ok">OK</string>
+    <string name="chat_status_warn">Attention</string>
+    <string name="chat_status_bad">Échec</string>
+    <plurals name="chat_post_replies">
+        <item quantity="one">%1$d réponse</item>
+        <item quantity="other">%1$d réponses</item>
+    </plurals>
     <string name="chat_delete_post_title">Supprimer ce post ?</string>
     <string name="chat_delete_reply_title">Supprimer cette réponse ?</string>
     <string name="chat_delete_post_body">Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive.</string>

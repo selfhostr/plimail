@@ -68,6 +68,9 @@ internal object NoBotTicks : BotTicks {
 /** Where "Aller dans #bots" goes: the channel, and the text it takes along. */
 data class BotChannelTarget(val id: String, val name: String)
 
+/** What a conversation screen shows: the thread, the posts of a posts channel, or one post with its replies. */
+enum class ThreadMode { Thread, PostList, Post }
+
 data class ChatThreadUiState(
     /** The conversation's id (for [isBotChannel]). */
     val conversationId: String = "",
@@ -125,7 +128,40 @@ data class ChatThreadUiState(
     val isAdmin: Boolean = false,
     /** The ids of the webhooks the user made, read only where a webhook's message can be on screen and the user is no manager. */
     val mineWebhooks: Set<String> = emptySet(),
+    /** This is the posts list of a posts channel (the thread's other face): [postList], the composer writes a post. */
+    val postsList: Boolean = false,
+    /** An open post of a posts channel: [messages] holds the post and its replies, the composer answers it. */
+    val postId: String? = null,
+    val postList: List<ChatPostSummary> = emptyList(),
+    val postsHasMore: Boolean = false,
+    val loadingMorePosts: Boolean = false,
+    /** The title of the post being written. */
+    val postTitle: String = "",
+    /** What « Publier » says is missing. */
+    val postProblem: PublishProblem? = null,
+    /** The post that was just published: the screen opens it (once). */
+    val publishedPostId: String? = null,
+    /** The open post's name and where its text goes on, as `chat.post` gave them. */
+    val postHeading: String? = null,
+    val postBodyStart: Int = 0,
+    /** The open post was deleted by the user here: the screen goes back (once). */
+    val postDeleted: Boolean = false,
 ) {
+    val mode: ThreadMode get() = when {
+        postId != null -> ThreadMode.Post
+        postsList -> ThreadMode.PostList
+        else -> ThreadMode.Thread
+    }
+
+    /** The open post, as the server holds it. */
+    val post: ChatMessage? get() = postId?.let { id -> messages.firstOrNull { it.id == id } }
+
+    /** What the open post's replies are (the post itself is not one). */
+    val replies: List<ChatMessage> get() = if (postId == null) messages else messages.filter { it.id != postId }
+
+    /** Posts answer and publish with their own composer: no voice, no GIF. */
+    val inPosts: Boolean get() = postsList || postId != null
+
     /** This conversation is the bot channel: its commands are completed as the user types. */
     val isBotChannel: Boolean get() = botChannelId != null && botChannelId == conversationId
 
@@ -136,7 +172,10 @@ data class ChatThreadUiState(
     val hasText: Boolean get() = draft.isNotBlank()
     val peer: ChatMember? get() = peerId?.let { people[it] }
     val canSend: Boolean
-        get() = if (editing != null) {
+        get() = if (postsList) {
+            // « Publier » stays available and says what is missing when pressed.
+            !sending && attachments.none { it.uploading || it.failed } && draft.trim().length <= TEXT_MAX
+        } else if (editing != null) {
             // A message with files may lose its text; any other keeps one.
             (hasText || messages.firstOrNull { it.id == editing }?.attachments?.isNotEmpty() == true) && !sending && draft.trim().length <= TEXT_MAX
         } else {
@@ -147,7 +186,7 @@ data class ChatThreadUiState(
 
     /** Whether the user may edit or delete [message]: their own, not a webhook's, not already deleted. */
     fun canChange(message: ChatMessage): Boolean =
-        !message.deleted && !message.webhook && message.authorId != null && message.authorId == myId
+        !message.deleted && !message.webhook && message.authorId != null && message.authorId == myId && message.id != postId
 
     /** The confirmation of deleting [message], null when the user may not (the menu then offers nothing). */
     internal fun deletePrompt(message: ChatMessage): ChatDeletePrompt? {
@@ -157,7 +196,13 @@ data class ChatThreadUiState(
             ?: if (conversation == null && canChange(message)) ChatDeletePrompt.Message else null
     }
 
-    val empty: Boolean get() = !loading && error == null && messages.isEmpty()
+    /** The confirmation of deleting the post of a row of the list. */
+    internal fun deletePromptFor(row: ChatPostSummary): ChatDeletePrompt? =
+        ChatDeleteRights.promptForRow(row, conversation, botChannelId, myId, isAdmin, mineWebhooks)
+
+    /** Nothing to show yet: no message, no post. */
+    val blank: Boolean get() = if (postsList) postList.isEmpty() else messages.isEmpty()
+    val empty: Boolean get() = !loading && error == null && blank
 
     companion object {
         const val TEXT_MAX = 4000
@@ -186,9 +231,11 @@ internal class ChatThreadViewModel @Inject constructor(
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
     private val kind: String = handle["kind"] ?: ""
+    private val postId: String? = handle["postId"]
+    private val postsList: Boolean = postId == null && handle.get<Boolean>("posts") == true
     internal val conversationId: String get() = id
 
-    private val _state = MutableStateFlow(ChatThreadUiState(conversationId = id, draft = ChatCarriedDrafts.take(id).orEmpty(), title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty()))
+    private val _state = MutableStateFlow(ChatThreadUiState(conversationId = id, draft = ChatCarriedDrafts.take(id).orEmpty(), title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty(), postsList = postsList, postId = postId))
     val state: StateFlow<ChatThreadUiState> = _state.asStateFlow()
     private var load: Job? = null
     private var older: Job? = null
@@ -231,6 +278,7 @@ internal class ChatThreadViewModel @Inject constructor(
     }
 
     private fun reload(refreshing: Boolean) {
+        if (postsList || postId != null) return reloadPosts(refreshing)
         load?.cancel()
         load = viewModelScope.launch {
             if (refreshing) _state.update { it.copy(refreshing = true) }
@@ -274,6 +322,90 @@ internal class ChatThreadViewModel @Inject constructor(
             }
         }
     }
+
+    /** The posts list, or one post with its replies: read again at each tick; the rest (people, rights) as for a thread. */
+    private fun reloadPosts(refreshing: Boolean) {
+        load?.cancel()
+        load = viewModelScope.launch {
+            if (refreshing) _state.update { it.copy(refreshing = true) }
+            try {
+                val myId = repository.myId()
+                val features = repository.features()
+                if (postId != null) {
+                    val read = repository.post(id, postId)
+                    _state.update {
+                        it.copy(
+                            myId = myId, features = features, messages = listOf(read.post) + read.replies, postHeading = read.heading,
+                            postBodyStart = read.bodyStart, loading = false, refreshing = false, error = null,
+                        )
+                    }
+                } else {
+                    val page = repository.posts(id)
+                    _state.update {
+                        it.copy(
+                            myId = myId, features = features, postList = mergePosts(it.postList, page.posts, page.hasMore),
+                            // Only the first page is held: the server says whether more exist; with older pages read, the paging stays.
+                            postsHasMore = if (it.postList.size <= page.posts.size) page.hasMore else it.postsHasMore,
+                            loading = false, refreshing = false, error = null,
+                        )
+                    }
+                    markListRead(page.posts.firstOrNull())
+                }
+                if (ticks++ % DIRECTORY_EVERY == 0 || refreshing) {
+                    val directory = repository.directory(id)
+                    _state.update { s -> s.copy(photos = directory.photos, presence = directory.presence, people = directory.people) }
+                }
+                readDeleteRights(myId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    val nothing = if (it.postId != null) it.messages.isEmpty() else it.postList.isEmpty()
+                    it.copy(loading = false, refreshing = false, error = if (nothing) e.toChatError(ChatError.Load) else null)
+                }
+            }
+        }
+    }
+
+    private var markedHead: String? = null
+
+    /** The posts list on screen is the channel being read: read up to its newest message, once per change of the list's head. */
+    private suspend fun markListRead(head: ChatPostSummary?) {
+        val key = head?.let { "${it.id}/${it.lastActivityAt}/${it.replyCount}" }
+        if (key == null || key == markedHead) return
+        try {
+            val newest = repository.messages(id, limit = 1).messages.lastOrNull() ?: return
+            repository.markRead(id, newest.seq)
+            markedHead = key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Older posts, when the list reached its bottom. */
+    private fun loadOlderPosts() {
+        val s = _state.value
+        val last = s.postList.lastOrNull() ?: return
+        if (!s.postsHasMore || s.loadingMorePosts || older?.isActive == true) return
+        older = viewModelScope.launch {
+            _state.update { it.copy(loadingMorePosts = true, notice = null) }
+            try {
+                val page = repository.posts(id, before = last.lastActivityAt)
+                _state.update { it.copy(postList = appendPosts(it.postList, page.posts), postsHasMore = page.hasMore, loadingMorePosts = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loadingMorePosts = false, notice = e.toChatError(ChatError.Load)) }
+            }
+        }
+    }
+
+    fun onPostTitle(value: String) = _state.update { it.copy(postTitle = value.take(POST_TITLE_MAX), postProblem = null) }
+
+    fun publishedHandled() = _state.update { it.copy(publishedPostId = null) }
+
+    fun postDeletedHandled() = _state.update { it.copy(postDeleted = false) }
 
     /**
      * What decides who may delete here: the conversation (once; kind, creator, posts), the user's role, and, when a
@@ -326,6 +458,7 @@ internal class ChatThreadViewModel @Inject constructor(
 
     /** Older messages, when the list reached its top. */
     fun loadOlder() {
+        if (postsList) return loadOlderPosts()
         val s = _state.value
         if (!s.hasMore || s.loadingMore || s.messages.isEmpty() || older?.isActive == true) return
         older = viewModelScope.launch {
@@ -341,7 +474,7 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
-    fun onDraft(value: String) = _state.update { it.copy(draft = value, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+    fun onDraft(value: String) = _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
@@ -379,8 +512,12 @@ internal class ChatThreadViewModel @Inject constructor(
         if (!s.canSend) return
         if (s.editing != null) return saveEdit(s.editing, s.draft.trim())
         val text = s.draft.trim()
+        if (s.postsList) {
+            val problem = publishProblem(s.postTitle, text, s.attachments.any { it.uploaded != null })
+            if (problem != null) return _state.update { it.copy(postProblem = problem) }
+        }
         // A command of a bot typed anywhere but the bot channel: nobody would answer, so the user is asked first.
-        if (!skipBotCheck && !s.isBotChannel) {
+        if (!skipBotCheck && !s.isBotChannel && !s.inPosts) {
             val match = ChatBotRules.command(text, s.bots)
             if (match != null) {
                 _state.update { it.copy(misplaced = match) }
@@ -392,7 +529,20 @@ internal class ChatThreadViewModel @Inject constructor(
         _state.update { it.copy(sending = true, notice = null) }
         viewModelScope.launch {
             try {
-                val message = repository.send(id, text, ids)
+                val message = repository.send(id, text, ids, title = if (s.postsList) s.postTitle.trim() else null, parentId = postId)
+                if (s.postsList) {
+                    // The post is written: the screen opens it, and the list is read again behind it.
+                    _state.update {
+                        it.copy(
+                            draft = if (it.draft.trim() == text) "" else it.draft,
+                            postTitle = if (it.postTitle.trim() == s.postTitle.trim()) "" else it.postTitle,
+                            attachments = it.attachments.filterNot { a -> a.key in sentKeys },
+                            sending = false, loading = false, publishedPostId = message.id,
+                        )
+                    }
+                    sync()
+                    return@launch
+                }
                 _state.update {
                     // Typing went on while the message left: only the text just sent is cleared.
                     it.copy(
@@ -463,14 +613,27 @@ internal class ChatThreadViewModel @Inject constructor(
     fun deleteMessage(messageId: String) {
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         if (_state.value.deletePrompt(message) == null) return
+        runDelete(messageId)
+    }
+
+    /** The delete tool of a row of the posts list: the same rules, the list read again after. */
+    fun deletePost(postId: String) {
+        val s = _state.value
+        val row = s.postList.firstOrNull { it.id == postId } ?: return
+        if (s.deletePromptFor(row) == null) return
+        runDelete(postId)
+    }
+
+    private fun runDelete(messageId: String) {
         viewModelScope.launch {
             try {
                 val deleted = repository.delete(id, messageId)
                 _state.update {
                     it.copy(
-                        messages = mergeMessages(it.messages, listOf(deleted)),
+                        messages = if (it.postsList) it.messages else mergeMessages(it.messages, listOf(deleted)),
                         editing = if (it.editing == messageId) null else it.editing,
                         draft = if (it.editing == messageId) draftBeforeEdit else it.draft,
+                        postDeleted = it.postId == messageId,
                     )
                 }
                 sync()
@@ -479,7 +642,7 @@ internal class ChatThreadViewModel @Inject constructor(
             } catch (e: Exception) {
                 val error = e.toChatError(ChatError.Delete)
                 if (error == ChatError.MessageDeleted) {
-                    // Already deleted by someone else: the thread just shows it so.
+                    // Already deleted by someone else: the screen just shows it so.
                     _state.update { it.copy(editing = if (it.editing == messageId) null else it.editing, draft = if (it.editing == messageId) draftBeforeEdit else it.draft) }
                     sync()
                 } else {
@@ -531,8 +694,9 @@ internal class ChatThreadViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            setAttachment(key) { it.copy(failed = true) }
-            _state.update { it.copy(notice = e.toChatError(ChatError.Attach)) }
+            // One update: the failed flag and its notice appear together (two updates let a reader see the flag without the notice).
+            val notice = e.toChatError(ChatError.Attach)
+            _state.update { s -> s.copy(attachments = s.attachments.map { if (it.key == key) it.copy(failed = true) else it }, notice = notice) }
         } finally {
             uploads.remove(key)
         }
@@ -762,6 +926,8 @@ internal class ChatThreadViewModel @Inject constructor(
 
     /** Moves the read mark to the newest message shown; a failure is silent (the next tick tries again). */
     private suspend fun markRead() {
+        // A post's replies are not the whole channel: only the posts list (and a thread) mark it read.
+        if (postId != null || postsList) return
         val last = _state.value.messages.lastOrNull() ?: return
         if (last.order <= markedSeq) return
         try {

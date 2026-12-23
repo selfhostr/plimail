@@ -30,6 +30,7 @@ internal class ChatSeat(
     val role: String? = null,
     val features: ChatFeatures = ChatFeatures(),
     val unreadTotal: Int = 0,
+    val createChannels: Boolean = true,
 ) {
     val isAdmin: Boolean get() = role == "admin"
 }
@@ -45,7 +46,7 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     suspend fun me(): ChatSeat {
         val me = api.me().bodyOrThrow()
-        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal).also { seat = it }
+        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels).also { seat = it }
     }
 
     /** The caller's own id (to tell their messages), read once. */
@@ -67,8 +68,18 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun messages(conversationId: String, before: String? = null, limit: Int = PAGE): MessagesPage =
         api.messages(conversationId, before, limit).bodyOrThrow()
 
-    suspend fun send(conversationId: String, text: String, attachmentIds: List<String> = emptyList()): ChatMessage =
-        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() })).bodyOrThrow().message
+    suspend fun send(
+        conversationId: String,
+        text: String,
+        attachmentIds: List<String> = emptyList(),
+        title: String? = null,
+        parentId: String? = null,
+    ): ChatMessage =
+        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }, title, parentId)).bodyOrThrow().message
+
+    suspend fun posts(conversationId: String, before: String? = null): PostsPage = api.posts(conversationId, before, POSTS_PAGE).bodyOrThrow()
+
+    suspend fun post(conversationId: String, postId: String): PostResponse = api.post(conversationId, postId).bodyOrThrow()
 
     suspend fun createTeam(name: String, memberIds: List<String>): ChatTeam =
         api.createTeam(CreateTeamBody(name, memberIds)).bodyOrThrow().team
@@ -167,6 +178,7 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     companion object {
         const val PAGE = 50
+        const val POSTS_PAGE = 30
         const val GIF_PAGE = 24
 
         /** `X-Filename`: `encodeURIComponent` of the name, at most 200 characters, the extension kept. */

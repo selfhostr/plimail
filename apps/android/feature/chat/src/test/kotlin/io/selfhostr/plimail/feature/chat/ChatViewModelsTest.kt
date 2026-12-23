@@ -43,6 +43,24 @@ class ChatListViewModelTest {
         assertTrue(routes.calls("GET /api/chat/conversations").isEmpty())
     }
 
+    private val externalMe = """{"org":{"id":"o1","name":"Atelier Lac"},"role":"member","userId":"$ME","features":{"gifs":false,"rooms":true},"unreadTotal":0,"createChannels":false}"""
+
+    @Test
+    fun `an external user cannot create a group or a voice room, a field that is absent allows it`() = runTest {
+        routes.on("GET /api/chat/me", 200, externalMe)
+        routes.on("GET /api/chat/conversations", 200, conversations())
+        val vm = listVm()
+        vm.sync()
+        val external = vm.state.until { !it.loading }
+        assertFalse(external.canCreateChannels)
+        // The rooms are still read and shown; only their creation goes.
+        assertTrue(external.roomsEnabled)
+        routes.reset("GET /api/chat/me")
+        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
+        vm.sync()
+        assertTrue(vm.state.until { it.canCreateChannels && !it.loading }.canCreateChannels)
+    }
+
     @Test
     fun `teams and directs come with their unread counts and the server's last message, no read per conversation`() = runTest {
         routes.on("GET /api/chat/me", 200, ME_ADMIN)

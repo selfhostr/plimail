@@ -156,4 +156,11 @@ class ChatDecodingTest {
         val big = io.selfhostr.plimail.core.network.ApiException(413, io.selfhostr.plimail.core.network.ErrorPayload("File too large", "chat_attachment_too_large"))
         assertEquals(ChatError.TooLarge, big.toChatError(ChatError.Attach))
     }
+
+    @Test
+    fun `createChannels is false only when the server says so`() {
+        val external = json.decodeFromString<ChatMe>("""{"org":{"id":"o1","name":"A"},"role":"member","userId":"$ME","createChannels":false}""")
+        assertFalse(external.createChannels)
+        assertTrue(json.decodeFromString<ChatMe>(ME_IN_ORG).createChannels)
+    }
 }

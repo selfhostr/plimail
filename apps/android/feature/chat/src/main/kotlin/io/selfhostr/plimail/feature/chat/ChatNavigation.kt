@@ -23,7 +23,11 @@ data object ChatListDestination
  * notification knows the name only, [kind] is then empty and the conversation says it.
  */
 @Serializable
-data class ChatThreadDestination(val id: String, val name: String, val kind: String)
+data class ChatThreadDestination(val id: String, val name: String, val kind: String, val posts: Boolean = false)
+
+/** One post of a posts channel with its replies (its [postId]); the channel's posts are [ChatThreadDestination] with `posts`. */
+@Serializable
+data class ChatPostDestination(val id: String, val name: String, val postId: String)
 
 /** A group's page (its members, and for its creator or an admin the controls): [name] shows until the server answers. */
 @Serializable
@@ -51,7 +55,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
     navigation<ChatGraph>(startDestination = ChatListDestination) {
         composable<ChatListDestination> {
             ChatListRoute(
-                onOpen = { navController.navigate(ChatThreadDestination(it.id, it.name, it.kind)) },
+                onOpen = { navController.navigate(ChatThreadDestination(it.id, it.name, it.kind, it.posts)) },
                 onNew = { navController.navigate(NewDirectDestination) { launchSingleTop = true } },
                 onNewGroup = { navController.navigate(NewGroupDestination) { launchSingleTop = true } },
                 onTab = onTab,
@@ -60,9 +64,28 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onEditRoom = { navController.navigateToRoomEdit(it) },
             )
         }
+        composable<ChatPostDestination> {
+            ChatThreadRoute(
+                onBack = { navController.popBackStack() },
+                onGroupInfo = {},
+            )
+        }
         composable<ChatThreadDestination> {
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
+                onOpenPost = { postId ->
+                    val here = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()
+                    if (here != null) navController.navigate(ChatPostDestination(here.id, here.name, postId))
+                },
+                // A conversation opened from a notification that is a posts channel: its posts take the thread's place.
+                onSwitchToPosts = {
+                    val here = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()
+                    if (here != null) {
+                        navController.navigate(ChatThreadDestination(here.id, here.name, KIND_TEAM, posts = true)) {
+                            popUpTo<ChatThreadDestination> { inclusive = true }
+                        }
+                    }
+                },
                 onOpenBotChannel = { navController.navigate(ChatThreadDestination(it.id, it.name, KIND_TEAM)) },
                 onGroupInfo = { name ->
                     val id = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()?.id

@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -136,6 +137,9 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun sendHere() {}
     fun dismissMisplaced() {}
     fun goToBotChannel() {}
+    fun onPostTitle(value: String) {}
+    fun openPost(postId: String) {}
+    fun deletePost(postId: String) {}
 }
 
 @Composable
@@ -143,6 +147,8 @@ internal fun ChatThreadRoute(
     onBack: () -> Unit,
     onGroupInfo: (name: String) -> Unit,
     onOpenBotChannel: (BotChannelTarget) -> Unit = {},
+    onOpenPost: (postId: String) -> Unit = {},
+    onSwitchToPosts: () -> Unit = {},
     viewModel: ChatThreadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -154,6 +160,19 @@ internal fun ChatThreadRoute(
         // On screen is read: what was notified before goes.
         Notices.cancel(context, NoticeKind.Chat, ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
         onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
+    }
+    // A conversation opened from a notification that turns out to be a posts channel: its posts take the place of the thread.
+    LaunchedEffect(state.conversation?.posts, state.mode) {
+        if (state.mode == ThreadMode.Thread && state.conversation?.posts == true) onSwitchToPosts()
+    }
+    // The post just published opens; the post the user deleted closes.
+    LaunchedEffect(state.publishedPostId) {
+        val published = state.publishedPostId ?: return@LaunchedEffect
+        viewModel.publishedHandled()
+        onOpenPost(published)
+    }
+    LaunchedEffect(state.postDeleted) {
+        if (state.postDeleted) { viewModel.postDeletedHandled(); onBack() }
     }
     // "Aller dans #bots": the channel opens with the text typed here.
     LaunchedEffect(state.openBotChannel) {
@@ -195,6 +214,9 @@ internal fun ChatThreadRoute(
                 override fun sendHere() = viewModel.sendHere()
                 override fun dismissMisplaced() = viewModel.dismissMisplaced()
                 override fun goToBotChannel() = viewModel.goToBotChannel()
+                override fun onPostTitle(value: String) = viewModel.onPostTitle(value)
+                override fun openPost(postId: String) = onOpenPost(postId)
+                override fun deletePost(postId: String) = viewModel.deletePost(postId)
                 override fun startRecording() = viewModel.startRecording()
                 override fun stopRecording() = viewModel.stopRecording()
                 override fun cancelRecording() = viewModel.cancelRecording()
@@ -241,23 +263,29 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
     var viewing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf<ChatReaction?>(null) }
+    // The row of the posts list whose menu is open, and the one being deleted.
+    var rowMenu by remember { mutableStateOf<String?>(null) }
+    var deletingRow by remember { mutableStateOf<String?>(null) }
+    var postMenu by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            ThreadBar(state, actions)
+            ThreadBar(state, actions, postMenu, { postMenu = it }, onDeletePost = { state.post?.let { p -> deleting = p.id } })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    state.error != null && state.messages.isEmpty() ->
+                    state.error != null && state.blank ->
                         ChatEmpty(stringResource(state.error.message), Symbols.Warning, retry = actions::retry)
-                    state.loading && state.messages.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    state.loading && state.blank -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
                     }
-                    state.empty -> ChatEmpty(stringResource(R.string.chat_no_message), null)
+                    state.empty -> ChatEmpty(stringResource(if (state.postsList) R.string.chat_posts_none else R.string.chat_no_message), null)
+                    state.postsList -> PostsList(state, actions, onMenu = { rowMenu = it })
                     else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it }, onNames = { naming = it })
                 }
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }
             RecorderNotice(state.recorder, actions)
             if (state.tooLong) ChatNotice(stringResource(R.string.chat_too_long))
+            state.postProblem?.let { ChatNotice(stringResource(it.message)) }
             BotSuggestions(state.suggestions, actions)
             Composer(state, actions)
         }
@@ -308,13 +336,49 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
+    rowMenu?.let { rowId ->
+        val row = state.postList.firstOrNull { it.id == rowId }
+        if (row == null) {
+            rowMenu = null
+        } else {
+            // One action today; the title and text edit of a post comes into this menu.
+            ThemedMenu(
+                expanded = true,
+                onDismiss = { rowMenu = null },
+                sections = listOf(
+                    listOfNotNull(
+                        state.deletePromptFor(row)?.let { MenuAction(stringResource(R.string.chat_delete_post), Symbols.Delete) { rowMenu = null; deletingRow = rowId } },
+                    ),
+                ).filter { it.isNotEmpty() },
+            )
+        }
+    }
+    deletingRow?.let { rowId ->
+        val row = state.postList.firstOrNull { it.id == rowId }
+        val prompt = row?.let { state.deletePromptFor(it) }
+        if (prompt == null) {
+            deletingRow = null
+        } else {
+            AlertDialog(
+                onDismissRequest = { deletingRow = null },
+                title = { Text(stringResource(prompt.title)) },
+                text = { Text(deleteBody(prompt)) },
+                confirmButton = {
+                    TextButton(onClick = { deletingRow = null; actions.deletePost(rowId) }, modifier = Modifier.testTag("deletePostConfirm")) {
+                        Text(stringResource(R.string.chat_delete), color = colors.warningInk)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { deletingRow = null }) { Text(stringResource(R.string.chat_cancel)) } },
+            )
+        }
+    }
     naming?.let { reaction -> ReactorsDialog(reaction) { naming = null } }
     state.gif?.let { GifSheet(it, actions) }
     viewing?.let { path -> FullImage(path) { viewing = null } }
 }
 
 @Composable
-private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
+private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menuOpen: Boolean, setMenu: (Boolean) -> Unit, onDeletePost: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -324,24 +388,48 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
                     .testTag("chatBackButton"),
                 contentAlignment = Alignment.Center,
             ) { Icon(Symbols.ArrowBack, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
-            ChatAvatar(
-                if (state.direct) initialOf(state.title) else "#",
-                size = 36,
-                background = if (state.direct) colors.selected else colors.lineStrong,
-                photoPath = state.peerId?.let { state.photos[it] },
-                status = state.peerId?.let { state.presence[it] },
-            )
-            Column(Modifier.weight(1f).padding(start = Space.s6)) {
+            if (state.postId == null) {
+                ChatAvatar(
+                    if (state.direct) initialOf(state.title) else "#",
+                    size = 36,
+                    background = if (state.direct) colors.selected else colors.lineStrong,
+                    photoPath = state.peerId?.let { state.photos[it] },
+                    status = state.peerId?.let { state.presence[it] },
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = if (state.postId == null) Space.s6 else 4.dp)) {
+                // An open post is named by its heading (the mark and the status are on the post itself).
+                val shown = if (state.postId != null) postBarTitle(state) else state.title
                 Text(
-                    state.title,
+                    shown,
                     style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
+                if (state.postId != null && state.title.isNotBlank()) {
+                    Text(state.title, style = TextStyle(fontSize = 12.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            if (!state.direct && state.kindResolved) {
+            val post = state.post
+            if (state.postId != null) {
+                if (post != null && state.deletePrompt(post) != null) {
+                    val more = stringResource(R.string.chat_post_menu)
+                    Box {
+                        Box(
+                            Modifier.size(Size.touch).clickable(role = Role.Button) { setMenu(true) }.semantics { contentDescription = more }.testTag("postMenuButton"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                        // One action today; the title and text edit of a post comes into this menu.
+                        ThemedMenu(
+                            expanded = menuOpen,
+                            onDismiss = { setMenu(false) },
+                            sections = listOf(listOf(MenuAction(stringResource(R.string.chat_delete_post), Symbols.Delete) { setMenu(false); onDeletePost() })),
+                        )
+                    }
+                }
+            } else if (!state.direct && state.kindResolved) {
                 val info = stringResource(R.string.chat_group_info)
                 Box(
                     Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::openGroup).semantics { contentDescription = info }.testTag("groupInfoButton"),
@@ -356,13 +444,13 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
 @Composable
 private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
-    val items = remember(state.messages, state.myId, state.direct) { buildThread(state.messages, state.myId, zone, showNames = !state.direct) }
+    val items = remember(state.messages, state.myId, state.direct, state.postId) { buildThread(state.replies, state.myId, zone, showNames = !state.direct) }
     // Newest first, drawn bottom-up: the newest message sits at the bottom edge, and a keyboard or a new message
     // does not move what is being read.
     val reversed = remember(items) { items.asReversed() }
     val listState = rememberLazyListState()
     val today = remember { LocalDate.now() }
-    val newest = state.messages.lastOrNull()
+    val newest = state.replies.lastOrNull()
     // A message arrives: follow it when the bottom is in view, or when it is the user's own.
     LaunchedEffect(newest?.id) {
         if (newest != null && (listState.firstVisibleItemIndex <= 1 || newest.authorId == state.myId)) listState.animateScrollToItem(0)
@@ -385,6 +473,8 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
                 is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView, onNames)
             }
         }
+        // An open post sits above its replies, at the top of the thread.
+        if (state.post != null) item(key = "post-header") { PostHeader(state, actions, onReact, onView, onNames) }
         if (state.loadingMore) {
             item(key = "older") {
                 val label = stringResource(R.string.chat_loading_older)
@@ -400,7 +490,7 @@ private val dayMonth = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 private val dayMonthYear = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
 
 @Composable
-private fun DayHeader(date: LocalDate, today: LocalDate) {
+internal fun DayHeader(date: LocalDate, today: LocalDate) {
     val text = when {
         date == today -> stringResource(R.string.chat_today)
         date == today.minusDays(1) -> stringResource(R.string.chat_yesterday)
@@ -491,6 +581,10 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                         if (text.isNotEmpty() && message.fromBot) {
                             Text(linkified(text), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                        } else if (text.isNotEmpty() && state.postId != null) {
+                            // The replies of a post are Markdown, as the post is; an ordinary thread is plain text.
+                            MarkdownView(text, ink, linkInk = if (item.mine) ink else colors.info)
+                            if (message.editedAt != null) Text(stringResource(R.string.chat_edited), style = TextStyle(fontSize = 11.sp), color = ink.copy(alpha = 0.7f))
                         } else if (text.isNotEmpty()) {
                             Text(editedText(text, message.editedAt != null, ink, stringResource(R.string.chat_edited)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
                         }
@@ -515,7 +609,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
 
 /** A PNG, JPEG, GIF or WebP of a message, at its own proportions; a tap opens it full screen. */
 @Composable
-private fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) {
+internal fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) {
     val colors = PlimailTheme.colors
     val ratio = if (attachment.width != null && attachment.height != null) attachment.width.toFloat() / attachment.height else 4f / 3f
     val description = stringResource(R.string.chat_image, attachment.filename)
@@ -530,7 +624,7 @@ private fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) 
 
 /** A GIF link of the text, shown from the server's proxy. */
 @Composable
-private fun GifPicture(gif: ChatGifLink, onView: (String) -> Unit) {
+internal fun GifPicture(gif: ChatGifLink, onView: (String) -> Unit) {
     val colors = PlimailTheme.colors
     val description = stringResource(R.string.chat_gif)
     ChatImage(
@@ -545,7 +639,7 @@ private fun GifPicture(gif: ChatGifLink, onView: (String) -> Unit) {
 
 /** Any other file: its name and size on a card; a tap downloads it and offers it to the apps that can open it. */
 @Composable
-private fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graphics.Color, opening: Boolean, onClick: () -> Unit) {
+internal fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graphics.Color, opening: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.width(MEDIA_WIDTH).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp).testTag("file-${attachment.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -575,7 +669,7 @@ internal fun sizeText(bytes: Long): String = when {
 /** The emoji on a message, each with its count: a tap adds the user's own or takes it off. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionChips(message: ChatMessage, mine: Boolean, onNames: (ChatReaction) -> Unit, onToggle: (String) -> Unit) {
+internal fun ReactionChips(message: ChatMessage, mine: Boolean, onNames: (ChatReaction) -> Unit, onToggle: (String) -> Unit) {
     val colors = PlimailTheme.colors
     FlowRow(
         Modifier.widthIn(max = 300.dp).padding(top = 4.dp),
@@ -607,7 +701,7 @@ internal val QUICK_EMOJI = listOf("👍", "❤️", "😂", "😮", "😢", "�
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     val colors = PlimailTheme.colors
     val clipboard = LocalClipboardManager.current
     ModalBottomSheet(
@@ -650,7 +744,7 @@ private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore
 }
 
 @Composable
-private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit, destructive: Boolean = false) {
+internal fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit, destructive: Boolean = false) {
     val colors = PlimailTheme.colors
     val tint = if (destructive) colors.warningInk else colors.ink
     Row(
@@ -664,14 +758,14 @@ private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 /** The text of a bubble, with « (modifié) » small after it once its author changed it. */
-private fun editedText(text: String, edited: Boolean, ink: androidx.compose.ui.graphics.Color, label: String) = buildAnnotatedString {
+internal fun editedText(text: String, edited: Boolean, ink: androidx.compose.ui.graphics.Color, label: String) = buildAnnotatedString {
     withStyle(SpanStyle(color = ink)) { append(text) }
     if (edited) withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontSize = 12.sp)) { append(" ($label)") }
 }
 
 /** Who put an emoji: « Claire, Julien et 3 autres », the server sending the first ten. */
 @Composable
-private fun ReactorsDialog(reaction: ChatReaction, onDismiss: () -> Unit) {
+internal fun ReactorsDialog(reaction: ChatReaction, onDismiss: () -> Unit) {
     val colors = PlimailTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -707,7 +801,7 @@ internal val MORE_EMOJI = (
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EmojiSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun EmojiSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = PlimailTheme.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -799,7 +893,7 @@ private fun GifSheet(gif: GifUiState, actions: ChatThreadActions) {
 
 /** A picture or GIF over the whole screen; a tap, or back, closes it. */
 @Composable
-private fun FullImage(path: String, onClose: () -> Unit) {
+internal fun FullImage(path: String, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable(onClick = onClose).testTag("fullImage"), contentAlignment = Alignment.Center) {
             ChatImage(path, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, animate = true, maxPx = 2048)
@@ -815,7 +909,7 @@ private fun FullImage(path: String, onClose: () -> Unit) {
 
 /** The card of a webhook message: its title and its label and value lines. */
 @Composable
-private fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color) {
+internal fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color, showTitle: Boolean = true) {
     val colors = PlimailTheme.colors
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val dot = when (card.status) {
@@ -824,7 +918,7 @@ private fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color) {
             "bad" -> colors.warning
             else -> null
         }
-        if (card.title != null || dot != null) {
+        if (showTitle && (card.title != null || dot != null)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
                 card.title?.let { Text(it, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = ink) }
@@ -843,6 +937,10 @@ private fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color) {
 private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
     val colors = PlimailTheme.colors
     var attach by remember { mutableStateOf(false) }
+    // A post being written shows its title line once the user is in the composer (or has written something), as on the web.
+    var titleFocus by remember { mutableStateOf(false) }
+    var bodyFocus by remember { mutableStateOf(false) }
+    val withTitle = state.postsList && (titleFocus || bodyFocus || state.postTitle.isNotEmpty() || state.draft.isNotEmpty() || state.attachments.isNotEmpty())
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatThreadUiState.ATTACHMENTS_MAX)) { uris ->
         if (uris.isNotEmpty()) actions.addFiles(uris.map { it.toString() })
     }
@@ -856,6 +954,21 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
         if (state.recorder is RecorderState.Recording || state.recorder is RecorderState.Recorded) {
             RecorderBar(state, actions)
             return@Column
+        }
+        if (withTitle) {
+            val titleHint = stringResource(R.string.chat_post_title)
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                if (state.postTitle.isEmpty()) Text(titleHint, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = colors.ink2)
+                BasicTextField(
+                    value = state.postTitle,
+                    onValueChange = actions::onPostTitle,
+                    textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.ink),
+                    cursorBrush = SolidColor(colors.ink),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { titleFocus = it.isFocused }.testTag("postTitleInput").semantics { contentDescription = titleHint },
+                )
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -882,7 +995,7 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     ),
                 )
             }
-            if (state.features.gifs && state.editing == null) {
+            if (state.features.gifs && state.editing == null && !state.inPosts) {
                 val gifLabel = stringResource(R.string.chat_gif)
                 Box(
                     Modifier.size(Size.touch).clip(CircleShape).clickable(role = Role.Button, onClick = actions::openGifs)
@@ -894,7 +1007,7 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     }
                 }
             }
-            val hint = stringResource(R.string.chat_compose_hint)
+            val hint = stringResource(if (state.postsList) R.string.chat_posts_compose_hint else R.string.chat_compose_hint)
             Box(
                 Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(colors.surface2)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -908,16 +1021,33 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     cursorBrush = SolidColor(colors.ink),
                     maxLines = 6,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().testTag("chatInput").semantics { contentDescription = hint },
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { bodyFocus = it.isFocused }.testTag("chatInput").semantics { contentDescription = hint },
                 )
             }
-            // Nothing to send and not editing: the microphone takes the place of the send button.
-            if (state.editing == null && state.draft.isEmpty() && state.attachments.isEmpty() && !state.sending) {
+            // Nothing to send and not editing: the microphone takes the place of the send button (not in a post: no voice there).
+            if (state.editing == null && state.draft.isEmpty() && state.attachments.isEmpty() && !state.sending && !state.inPosts) {
                 MicButton(actions)
                 return@Row
             }
             val send = stringResource(if (state.editing != null) R.string.chat_edit_save else R.string.chat_send)
             val enabled = state.canSend
+            if (withTitle) {
+                // « Publier »: always pressable, it says what is missing.
+                val publish = stringResource(R.string.chat_publish)
+                Box(
+                    Modifier.heightIn(min = Size.touch).clip(RoundedCornerShape(22.dp)).background(if (enabled) colors.primary else colors.surface2)
+                        .clickable(enabled = enabled, role = Role.Button, onClick = actions::send).padding(horizontal = 16.dp)
+                        .semantics { contentDescription = publish }.testTag("publishButton"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.sending) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.ink2)
+                    } else {
+                        Text(publish, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = if (enabled) colors.onPrimary else colors.ink3)
+                    }
+                }
+                return@Row
+            }
             Box(
                 Modifier.size(Size.touch).clip(CircleShape).background(if (enabled) colors.primary else colors.surface2)
                     .clickable(enabled = enabled, role = Role.Button, onClick = actions::send)

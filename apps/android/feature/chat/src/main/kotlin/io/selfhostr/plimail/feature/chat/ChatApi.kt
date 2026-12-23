@@ -63,6 +63,14 @@ internal interface ChatApi {
     @PATCH("api/chat/conversations/{id}/messages/{messageId}")
     suspend fun editMessage(@Path("id") id: String, @Path("messageId") messageId: String, @Body body: EditBody): Response<MessageResponse>
 
+    /** A posts channel's posts, newest activity first; `before` is the `lastActivityAt` of the last one of the previous page. `400 chat_not_posts` elsewhere. */
+    @GET("api/chat/conversations/{id}/posts")
+    suspend fun posts(@Path("id") id: String, @Query("before") before: String? = null, @Query("limit") limit: Int? = null): Response<PostsPage>
+
+    /** One post with its replies (up to 500), oldest first. */
+    @GET("api/chat/conversations/{id}/posts/{postId}")
+    suspend fun post(@Path("id") id: String, @Path("postId") postId: String): Response<PostResponse>
+
     /** The team's webhooks, each with `mine` (the team's members; a direct message is `404 chat_not_found`). */
     @GET("api/chat/conversations/{id}/webhooks")
     suspend fun webhooks(@Path("id") id: String): Response<WebhooksResponse>

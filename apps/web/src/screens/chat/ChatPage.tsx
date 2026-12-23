@@ -97,10 +97,8 @@ export function ChatPage() {
             <EmptyState
               level={1}
               icon={<IconHash />}
-              title={me.data.features.createChannels === false ? tb.noConversation : tc.emptyTitle}
-              description={
-                me.data.features.createChannels === false ? undefined : tc.noConversationDescription
-              }
+              title={tc.emptyTitle}
+              description={tc.noConversationDescription}
             />
           )}
         </div>

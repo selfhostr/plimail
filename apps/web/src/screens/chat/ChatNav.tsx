@@ -76,7 +76,7 @@ export function ChatNav() {
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
-  // Someone who makes no team or room is not shown an empty list of them, nor a button that would open nothing.
+  // Someone who makes no team or room is not shown an empty list of them; writing to someone is for everyone.
   const creates = me.features.createChannels !== false;
   const teamsShown = creates || conversations.some((c) => c.kind === 'team' && !c.bots);
 
@@ -118,33 +118,31 @@ export function ChatNav() {
 
   return (
     <>
-      {(creates || members.length > 1) && (
-        <MenuTrigger>
-          <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
-            {tc.newMessage}
-          </Button>
-          <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
-            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
-              <MenuItem id="message" className={p.item}>
-                <IconMessage size={16} />
-                {tc.newMessage}
+      <MenuTrigger>
+        <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
+          {tc.newMessage}
+        </Button>
+        <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
+          <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+            <MenuItem id="message" className={p.item}>
+              <IconMessage size={16} />
+              {tc.newMessage}
+            </MenuItem>
+            {creates && (
+              <MenuItem id="team" className={p.item}>
+                <IconHash size={16} />
+                {tc.newTeam}
               </MenuItem>
-              {creates && (
-                <MenuItem id="team" className={p.item}>
-                  <IconHash size={16} />
-                  {tc.newTeam}
-                </MenuItem>
-              )}
-              {creates && roomsReady && (
-                <MenuItem id="room" className={p.item}>
-                  <IconRoom size={16} />
-                  {tc.rooms.newRoom}
-                </MenuItem>
-              )}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
-      )}
+            )}
+            {creates && roomsReady && (
+              <MenuItem id="room" className={p.item}>
+                <IconRoom size={16} />
+                {tc.rooms.newRoom}
+              </MenuItem>
+            )}
+          </Menu>
+        </Popover>
+      </MenuTrigger>
       <search className={n.top}>
         <label className={n.field}>
           <IconSearch size="sm" />

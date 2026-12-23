@@ -348,6 +348,9 @@ export function registerChatRoutes(api: Api): void {
 
   const changeRefused = (c: Ctx, err: MessageChangeError) => {
     if (err.code === 'chat_message_empty') return c.json({ error: 'Message is empty', code: err.code }, 400);
+    if (err.code === 'chat_not_post') {
+      return c.json({ error: 'Only a post has a title', code: 'chat_not_posts' }, 400);
+    }
     if (err.code === 'chat_message_deleted') {
       return c.json({ error: 'This message was deleted', code: err.code }, 409);
     }
@@ -392,6 +395,7 @@ export function registerChatRoutes(api: Api): void {
         userId,
         body.text,
         findMentions(body.text, people),
+        body.title,
       );
     } catch (err) {
       if (err instanceof MessageChangeError) return changeRefused(c, err);

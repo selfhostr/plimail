@@ -974,7 +974,8 @@ export type MessageChangeCode =
   | 'chat_not_author'
   | 'chat_message_webhook'
   | 'chat_message_deleted'
-  | 'chat_message_empty';
+  | 'chat_message_empty'
+  | 'chat_not_post';
 
 export class MessageChangeError extends Error {
   readonly code: MessageChangeCode;
@@ -1016,8 +1017,10 @@ async function ownMessage(
 }
 
 /**
- * Replaces the text of the caller's own message and its mentions (files, reactions, seq unchanged); `changed`
- * false when the text is the same. Null when the message is not of the conversation. Throws MessageChangeError.
+ * Replaces the text of the caller's own message and its mentions (files, reactions, seq unchanged), and, for a post
+ * of a posts channel, its title when `title` is given; `changed` false when nothing is different. A title on any
+ * other message (a reply, a message of another channel) is refused (`chat_not_post`). Null when the message is not
+ * of the conversation. Throws MessageChangeError.
  */
 export async function editMessage(
   db: Database,
@@ -1027,15 +1030,35 @@ export async function editMessage(
   userId: string,
   text: string,
   mentions: readonly string[],
+  title?: string,
 ): Promise<{ changed: boolean } | null> {
   return db.transaction().execute(async (trx) => {
     const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
     if (!own) return null;
     if (own.deleted) throw new MessageChangeError('chat_message_deleted');
     if (text.trim().length === 0 && own.files === 0) throw new MessageChangeError('chat_message_empty');
-    if (text === own.body) return { changed: false };
-    await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
-      WHERE id = ${messageId}::uuid`.execute(trx);
+    let titleChanged = false;
+    if (title !== undefined) {
+      const { rows } = await sql<{ posts: boolean; parent_id: string | null; title: string | null }>`
+        SELECT c.posts, pm.parent_id, pm.title
+        FROM chat_conversations c
+        LEFT JOIN chat_post_meta pm ON pm.message_id = ${messageId}::uuid
+        WHERE c.id = ${conversationId}::uuid AND c.org_id = ${orgId}::uuid`.execute(trx);
+      const meta = rows[0];
+      if (!meta?.posts || meta.parent_id !== null) throw new MessageChangeError('chat_not_post');
+      titleChanged = meta.title !== title;
+      if (titleChanged) {
+        await sql`INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id)
+          VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, ${title}, NULL)
+          ON CONFLICT (message_id) DO UPDATE SET title = EXCLUDED.title`.execute(trx);
+      }
+    }
+    const textChanged = text !== own.body;
+    if (!textChanged && !titleChanged) return { changed: false };
+    if (textChanged) {
+      await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
+        WHERE id = ${messageId}::uuid`.execute(trx);
+    }
     await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at)
       VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
       ON CONFLICT (message_id) DO UPDATE SET edited_at = EXCLUDED.edited_at`.execute(trx);

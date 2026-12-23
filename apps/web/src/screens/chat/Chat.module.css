@@ -2775,3 +2775,47 @@
   font-size: var(--fs-lg);
   line-height: 1;
 }
+
+/* A post edited where it stands: a title line and the text, both full width. */
+.postEdit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+}
+
+.postEdit:focus-within {
+  border-color: var(--c-ink-3);
+}
+
+.postEditTitle {
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-lg) / 1.4 var(--font-ui);
+  outline: none;
+}
+
+.postEditField {
+  width: 100%;
+  min-height: 24px;
+  max-height: 40vh;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) / 1.5 var(--font-ui);
+  resize: none;
+  outline: none;
+}
+
+.postEditBar {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}

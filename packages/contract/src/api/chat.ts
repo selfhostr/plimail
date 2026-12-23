@@ -335,9 +335,11 @@ export type ChatSendBody = z.infer<typeof ChatSendBody>;
 
 /**
  * chat.editMessage: the new text (surrounding blank lines go; up to CHAT_TEXT_MAX). It may be empty only when the
- * message carries files (the route checks it: `400 chat_message_empty`). Files are not changed by an edit.
+ * message carries files (the route checks it: `400 chat_message_empty`). Files are not changed by an edit. `title`
+ * renames a post of a posts channel (400 `chat_not_posts` on any other message); left out, the title stays.
  */
 export const ChatEditBody = z.object({
+  title: z.string().trim().min(1).max(CHAT_POST_TITLE_MAX).optional(),
   text: z
     .string()
     .transform((s) => s.replace(/^\s*\n/, '').trimEnd())

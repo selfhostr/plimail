@@ -155,7 +155,13 @@ function Conversation({
   const [settings, setSettings] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   // The post open in a posts channel: the header carries its back arrow and its menu.
-  const [openPost, setOpenPost] = useState<string | null>(null);
+  const [openPost, setOpenPostState] = useState<string | null>(null);
+  // The message of that post being edited where it stands (the post itself, or one of its replies).
+  const [editPost, setEditPost] = useState<string | null>(null);
+  const setOpenPost = (postId: string | null) => {
+    setEditPost(null);
+    setOpenPostState(postId);
+  };
   const navigate = useNavigate();
   const inBotChannel = conversation.bots === true;
   const bots = useBots(true).data?.bots ?? NO_BOTS;
@@ -325,6 +331,7 @@ function Conversation({
                 manager={hookManager}
                 mineHooks={mineHooks}
                 onDeleted={() => setOpenPost(null)}
+                onEdit={() => setEditPost(openPost)}
               />
             )}
             <ChatSearch />
@@ -361,6 +368,12 @@ function Conversation({
             mineHooks={mineHooks}
             open={openPost}
             onOpen={setOpenPost}
+            editing={editPost}
+            onEditing={setEditPost}
+            onEditPost={(postId) => {
+              setOpenPostState(postId);
+              setEditPost(postId);
+            }}
           />
         ) : (
           <>

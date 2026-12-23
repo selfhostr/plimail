@@ -1,23 +1,26 @@
 // The body of a posts channel (specs/api/chat.md#posts-channels): the list of posts by latest activity, one post
 // with its replies. A new post is written in the composer at the foot of the list (Composer's `post`).
+import { ApiError } from '@plimail/client';
 import {
+  CHAT_POST_TITLE_MAX,
+  CHAT_TEXT_MAX,
   type ChatMember,
   type ChatMessage,
   type ChatPostSummary,
 } from '@plimail/contract';
-import { cx, IconButton, IconTrash } from '@plimail/ui';
-import { useEffect, useRef, useState } from 'react';
+import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
 import { AuthorName } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
-import { useDeleteMessage, usePost, usePosts } from './api.ts';
+import { useDeleteMessage, useEditMessage, usePost, usePosts } from './api.ts';
 import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
-import { IconBot, IconMore, IconReplies } from './icons.tsx';
+import { IconBot, IconEdit, IconMore, IconReplies } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
 import menus from './Menus.module.css';
 import { dayOf } from './model.ts';
@@ -25,6 +28,7 @@ import { tb } from './moreStrings.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { tc } from './strings.ts';
 import { type PostMark, postMark } from './postMark.ts';
+import { useAutoGrow } from './useAutoGrow.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
 const when = (iso: string) =>
@@ -68,7 +72,14 @@ const mayDeleteMessage = (
     (!m.webhook && m.authorId === who.selfId) ||
     (m.webhook && m.webhookId != null && who.mineHooks.has(m.webhookId)));
 
-/** The « ⋯ » of the room's header while a post is open: Supprimer, for who may. Nothing when they may not. */
+/** May the caller edit this message? Its author only, as the server decides: never a webhook's or a bot's. */
+const mayEditMessage = (m: ChatMessage, selfId: string) =>
+  !m.deletedAt && !m.webhook && !m.botId && m.authorId === selfId;
+
+/**
+ * The header of the room while a post is open: a pencil to edit it (its author), and the « ⋯ » with Supprimer
+ * (who may delete). Nothing for who may do neither.
+ */
 export function PostMenu(props: {
   conversationId: string;
   postId: string;
@@ -76,25 +87,32 @@ export function PostMenu(props: {
   manager: boolean;
   mineHooks: ReadonlySet<string>;
   onDeleted: () => void;
+  onEdit: () => void;
 }) {
   const view = usePost(props.conversationId, props.postId);
   const [asking, setAsking] = useState(false);
   const post = view.data?.post;
-  if (!post || !mayDeleteMessage(post, props)) return null;
+  if (!post) return null;
+  const mayEdit = mayEditMessage(post, props.selfId);
+  const mayDelete = mayDeleteMessage(post, props);
+  if (!mayEdit && !mayDelete) return null;
   const live = (view.data?.replies ?? []).filter((r) => !r.deletedAt).length;
   return (
     <>
-      <MenuTrigger>
-        <IconButton icon={<IconMore />} aria-label={tc.more} />
-        <Popover placement="bottom end" offset={6} className={menus.popover} aria-label={tc.more}>
-          <Menu aria-label={tc.more} className={pop.menu} onAction={() => setAsking(true)}>
-            <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
-              <IconTrash size="md" />
-              {tb.postDelete.deletePost}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      {mayEdit && <IconButton icon={<IconEdit />} aria-label={tc.posts.editPost} onPress={props.onEdit} />}
+      {mayDelete && (
+        <MenuTrigger>
+          <IconButton icon={<IconMore />} aria-label={tc.more} />
+          <Popover placement="bottom end" offset={6} className={menus.popover} aria-label={tc.more}>
+            <Menu aria-label={tc.more} className={pop.menu} onAction={() => setAsking(true)}>
+              <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
+                <IconTrash size="md" />
+                {tb.postDelete.deletePost}
+              </MenuItem>
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      )}
       {asking && (
         <DeleteDialog
           conversationId={props.conversationId}
@@ -120,6 +138,11 @@ export function PostsPanel(props: {
   /** The open post (the header of the room carries its back arrow and its menu); null: the list. */
   open: string | null;
   onOpen: (postId: string | null) => void;
+  /** The message (the open post, or one of its replies) being edited where it stands; null: none. */
+  editing: string | null;
+  onEditing: (messageId: string | null) => void;
+  /** « Modifier » on a row of the list: opens the post with its editor. */
+  onEditPost: (postId: string) => void;
 }) {
   // The post that was open last: the list puts the focus back on its row.
   const last = useRef<string | null>(null);
@@ -229,6 +252,7 @@ function PostList(props: {
   /** The row that was open before: it gets the focus back. */
   restore: string | null;
   onOpen: (id: string | null) => void;
+  onEditPost: (postId: string) => void;
 }) {
   const posts = usePosts(props.conversationId);
   const [deleting, setDeleting] = useState<{ id: string; post: boolean; replies: number } | null>(null);
@@ -274,8 +298,18 @@ function PostList(props: {
                               <Menu
                                 aria-label={tc.more}
                                 className={pop.menu}
-                                onAction={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
+                                onAction={(key) =>
+                                  key === 'edit'
+                                    ? props.onEditPost(p.id)
+                                    : setDeleting({ id: p.id, post: true, replies: p.replyCount })
+                                }
                               >
+                                {p.webhookId == null && p.authorId === props.selfId && (
+                                  <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
+                                    <IconEdit size={16} />
+                                    {tc.edit}
+                                  </MenuItem>
+                                )}
                                 <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
                                   <IconTrash size="md" />
                                   {tb.postDelete.deletePost}
@@ -331,6 +365,8 @@ function PostView(props: {
   manager: boolean;
   mineHooks: ReadonlySet<string>;
   onOpen: (id: string | null) => void;
+  editing: string | null;
+  onEditing: (messageId: string | null) => void;
 }) {
   const view = usePost(props.conversationId, props.postId);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
@@ -343,9 +379,10 @@ function PostView(props: {
   const liveReplies = replies.filter((r) => !r.deletedAt).length;
   // The focus goes to the heading once the post is there, so a screen reader starts reading at it.
   const loaded = !!post && !post.deletedAt;
+  const editingPost = !!post && props.editing === post.id && mayEditMessage(post, props.selfId);
   useEffect(() => {
-    if (loaded) heading.current?.focus();
-  }, [loaded]);
+    if (loaded && !editingPost) heading.current?.focus();
+  }, [loaded, editingPost]);
   return (
     <div className={s.postsPane}>
       <div className={s.postsScroll}>
@@ -360,16 +397,28 @@ function PostView(props: {
         )}
         {post && (
           <article className={s.postFull} aria-label={title}>
-            {!post.deletedAt && (
-              <div className={s.postHeadingRow}>
-                {named.mark && <Mark mark={named.mark} />}
-                <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
-                  {named.title}
-                </h2>
-                {status && <span className={s.postStatus}>{tc.status[status]}</span>}
-              </div>
+            {editingPost ? (
+              <PostEditor
+                conversationId={props.conversationId}
+                message={post}
+                heading={view.data?.heading ?? post.title ?? ''}
+                bodyStart={view.data?.bodyStart ?? 0}
+                onDone={() => props.onEditing(null)}
+              />
+            ) : (
+              <>
+                {!post.deletedAt && (
+                  <div className={s.postHeadingRow}>
+                    {named.mark && <Mark mark={named.mark} />}
+                    <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
+                      {named.title}
+                    </h2>
+                    {status && <span className={s.postStatus}>{tc.status[status]}</span>}
+                  </div>
+                )}
+                <PostMessage message={post} first bodyStart={view.data?.bodyStart ?? 0} />
+              </>
             )}
-            <PostMessage message={post} first bodyStart={view.data?.bodyStart ?? 0} />
           </article>
         )}
         {post && replies.length > 0 && (
@@ -381,10 +430,19 @@ function PostView(props: {
           <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
             {replies.map((r) => (
               <li key={r.id} className={s.reply}>
-                <PostMessage
-                  message={r}
-                  onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
-                />
+                {props.editing === r.id && mayEditMessage(r, props.selfId) ? (
+                  <PostEditor
+                    conversationId={props.conversationId}
+                    message={r}
+                    onDone={() => props.onEditing(null)}
+                  />
+                ) : (
+                  <PostMessage
+                    message={r}
+                    onEdit={mayEditMessage(r, props.selfId) ? () => props.onEditing(r.id) : undefined}
+                    onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
+                  />
+                )}
               </li>
             ))}
           </ol>
@@ -420,6 +478,7 @@ function PostMessage(props: {
   first?: boolean;
   /** Where the text starts when its first line is already the post's heading. */
   bodyStart?: number;
+  onEdit?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }) {
   const m = props.message;
@@ -464,11 +523,136 @@ function PostMessage(props: {
         </div>
         <div className={s.replyText}>{body}</div>
       </div>
-      {props.onDelete && (
+      {(props.onDelete || props.onEdit) && (
         <span className={s.messageTools} role="toolbar" aria-label={tc.messageActions}>
-          <MessageMenu text={m.text} onDelete={props.onDelete} deleteLabel={tb.postDelete.deleteReply} />
+          <MessageMenu
+            text={m.text}
+            onEdit={props.onEdit}
+            onDelete={props.onDelete}
+            deleteLabel={tb.postDelete.deleteReply}
+          />
         </span>
       )}
+    </div>
+  );
+}
+
+/**
+ * A post, or a reply of one, edited where it stands. A post has a title line and its text under it, both full
+ * width; they go back into the message when saved: a title written by the author stays the title (sent only when
+ * it changed), and one that is the first line of the text (`bodyStart`) is kept as that line while it is
+ * unchanged, or becomes the real title when it was edited, the text then being what is under it. The emoji that
+ * opens a title is part of the title, so it is never lost. Files are not touched. Enter in the title and
+ * Ctrl or Cmd with Enter save, Escape leaves it as it was; in a reply, Enter saves and Shift+Enter is a new line.
+ */
+function PostEditor(props: {
+  conversationId: string;
+  message: ChatMessage;
+  /** What names the post (a post only; a reply has no title line). */
+  heading?: string;
+  bodyStart?: number;
+  onDone: () => void;
+}) {
+  const m = props.message;
+  const isPost = props.heading !== undefined;
+  const edit = useEditMessage(props.conversationId);
+  // The text split in two: what stays before the content (a heading line taken from the text), and the content.
+  const lead =
+    !m.title && props.bodyStart
+      ? m.text.slice(0, props.bodyStart) + (m.text.slice(props.bodyStart).match(/^\s*\n/)?.[0] ?? '')
+      : '';
+  const [title, setTitle] = useState(props.heading ?? '');
+  const [text, setText] = useState(m.text.slice(lead.length));
+  const [error, setError] = useState<string | null>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(field, text);
+  useEffect(() => {
+    const el = isPost ? titleField.current : field.current;
+    el?.focus();
+    if (el instanceof HTMLTextAreaElement) el.setSelectionRange(el.value.length, el.value.length);
+  }, [isPost]);
+
+  const save = () => {
+    if (edit.isPending) return;
+    const content = text.replace(/^\s*\n/, '').trimEnd();
+    const name = title.trim();
+    if (isPost && !name) return setError(tc.posts.titleRequired);
+    const renamed = isPost && name !== (props.heading ?? '').trim();
+    // The first line taken as the title stays in the text while the title is the same; renamed, it goes.
+    const next = lead && !renamed ? `${lead}${content}`.trimEnd() : content;
+    if (next === '' && m.attachments.length === 0) return setError(tc.posts.bodyRequired);
+    if (next.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
+    if (next === m.text && !renamed) return props.onDone();
+    setError(null);
+    edit.mutate(
+      { messageId: m.id, text: next, ...(renamed ? { title: name } : {}) },
+      {
+        onSuccess: props.onDone,
+        onError: (err) =>
+          setError(
+            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+          ),
+      },
+    );
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      props.onDone();
+      return;
+    }
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    const inTitle = e.target === titleField.current;
+    if (inTitle || e.ctrlKey || e.metaKey || (!isPost && !e.shiftKey)) {
+      e.preventDefault();
+      save();
+    }
+  };
+
+  return (
+    <div className={s.postEdit}>
+      {isPost && (
+        <input
+          ref={titleField}
+          className={s.postEditTitle}
+          value={title}
+          maxLength={CHAT_POST_TITLE_MAX}
+          aria-label={tc.posts.title}
+          aria-invalid={error && !title.trim() ? true : undefined}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={onKeyDown}
+        />
+      )}
+      <textarea
+        ref={field}
+        className={s.postEditField}
+        rows={1}
+        value={text}
+        aria-label={isPost ? tc.posts.content : tc.posts.editReply}
+        aria-invalid={error ? true : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={s.postEditBar}>
+        <Button onPress={props.onDone}>{tc.cancel}</Button>
+        <Button variant="primary" isDisabled={edit.isPending} onPress={save}>
+          {tc.save}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -251,8 +251,11 @@ is where `post.text` goes on when the heading is its first line (the client leav
 
 ## chat.editMessage
 
-`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string }` (up to 4000 characters once
-trimmed; surrounding blank lines go). Only the message's author, and only a message they wrote (a webhook's
+`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string, "title"?: string }` (the text up to
+4000 characters once trimmed, surrounding blank lines go; `title`, 1 to 200 characters, renames a post of a posts
+channel and is `400 { "code": "chat_not_posts" }` on any other message, a reply included; left out, the title stays,
+and changing only the title sets `editedAt` too). The rights are the same for a post as for a message: only its
+author. Only the message's author, and only a message they wrote (a webhook's
 message is never editable: `403 { "code": "chat_message_webhook" }`; someone else's: `403 { "code":
 "chat_not_author" }`). A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed only
 when the message carries files, else `400 { "code": "chat_message_empty" }`. Files, reactions, `seq` and

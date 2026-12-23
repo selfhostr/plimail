@@ -317,7 +317,7 @@ struct CallScreen: View {
         let speaking = person.isSpeaking && !person.isMuted
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
-                InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 44)
+                RoomPersonAvatar(identity: person.identity, name: person.name, size: 44)
                     .padding(3)
                     .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
                     .accessibilityHidden(true)
@@ -755,7 +755,7 @@ private struct CallCameraTile: View {
             if shown, let picture = call.cameraView(for: person) {
                 picture
             } else {
-                InitialAvatar(initial: String(tile.name.first ?? "?").uppercased(), size: 56)
+                RoomPersonAvatar(identity: tile.identity, name: tile.name, size: 56)
             }
         }
         .modifier(CameraShape(aspect: tile.aspect, height: fixedHeight))
@@ -845,7 +845,7 @@ private struct CallCameraFullScreen: View {
             if scenePhase != .background, let picture = call.cameraView(for: person, fit: true) {
                 picture.ignoresSafeArea()
             } else {
-                InitialAvatar(initial: String(tile.name.first ?? "?").uppercased(), size: 96)
+                RoomPersonAvatar(identity: tile.identity, name: tile.name, size: 96)
             }
         }
         .contentShape(Rectangle())

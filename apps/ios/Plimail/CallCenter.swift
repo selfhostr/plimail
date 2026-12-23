@@ -28,6 +28,8 @@ final class CallCenter {
     @ObservationIgnored private var media: (any CallMedia)?
     @ObservationIgnored private var controller: RoomCallController!
     private static let volumesKey = "callVolumes"
+    /// The noise filter switch, remembered on this phone. On unless the user turned it off.
+    private static let noiseReductionKey = "callNoiseReduction"
 
     var isActive: Bool { state.isActive }
     /// The call has the audio session: the voice notes' player and recorder keep out of it.
@@ -41,6 +43,7 @@ final class CallCenter {
         let stored = UserDefaults.standard.dictionary(forKey: Self.volumesKey) as? [String: Double] ?? [:]
         controller = RoomCallController(
             volumes: stored,
+            noiseReduction: UserDefaults.standard.object(forKey: Self.noiseReductionKey) as? Bool ?? true,
             makeMedia: { [weak self] in
                 let next = Self.makeEngine()
                 self?.media = next
@@ -145,6 +148,8 @@ final class CallCenter {
     func toggleMicrophone() { Task { await controller.toggleMicrophone() } }
     func toggleDeafened() { Task { await controller.toggleDeafened() } }
     func setVolume(_ volume: Double, of identity: String) { controller.setVolume(volume, of: identity) }
+    /// The noise filter switch (works during the call; the microphone keeps its open or closed state).
+    func setNoiseReduction(_ on: Bool) { Task { await controller.setNoiseReduction(on) } }
 
     /// After an interruption that the system did not say to resume from: the user asks for the audio back.
     func resumeAudio() {
@@ -192,12 +197,17 @@ final class CallCenter {
     // MARK: Following the controller
 
     private var savedVolumes: [String: Double] = [:]
+    private var savedNoiseReduction = true
 
     private func sync() {
         let next = controller.state
         if next.volumes != savedVolumes {
             savedVolumes = next.volumes
             UserDefaults.standard.set(next.volumes, forKey: Self.volumesKey)
+        }
+        if next.noiseReduction != savedNoiseReduction {
+            savedNoiseReduction = next.noiseReduction
+            UserDefaults.standard.set(next.noiseReduction, forKey: Self.noiseReductionKey)
         }
         state = next
         // The screen being watched stopped, or the call is over: the viewer closes.

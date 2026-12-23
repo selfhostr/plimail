@@ -10,6 +10,8 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     private var log: [String] = []
     var connectError: (any Error)?
     var microphoneError: (any Error)?
+    /// Fails `setNoiseReduction` (the microphone calls that follow still work unless `microphoneError` is set too).
+    var noiseReductionError: (any Error)?
     /// Held until it returns: an answer that comes late. `disconnectGate` is used once.
     var microphoneGate: (@Sendable () async -> Void)?
     var connectGate: (@Sendable () async -> Void)?
@@ -34,6 +36,11 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         note("mic \(enabled)")
         if enabled, let gate = lock.withLock({ microphoneGate }) { await gate() }
         if let microphoneError { throw microphoneError }
+    }
+
+    func setNoiseReduction(enabled: Bool) async throws {
+        note("noise \(enabled)")
+        if let noiseReductionError { throw noiseReductionError }
     }
 
     func setVolume(_ volume: Double, identity: String) { note("volume \(identity) \(volume)") }
@@ -86,7 +93,7 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         let state = s.controller.state
         #expect(state.phase == .connected && state.roomId == "r1" && state.roomName == "Cafe")
         #expect(state.micEnabled && !state.micDenied && state.notice == nil)
-        #expect(s.media.calls == ["connect wss://rtc.example.org tok", "volume u2 0.4", "mic true"])
+        #expect(s.media.calls == ["noise true", "connect wss://rtc.example.org tok", "volume u2 0.4", "mic true"])
         #expect(state.isActive)
     }
 
@@ -201,6 +208,75 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         await s.controller.toggleMicrophone()
         #expect(s.controller.state.micEnabled)
         #expect(s.media.calls.suffix(2) == ["mic false", "mic true"])
+    }
+
+    @Test func theNoiseFilterIsOnByDefaultAndTheChoiceIsGivenToTheMediaBeforeTheMicrophone() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        #expect(s.controller.state.noiseReduction)
+        let calls = s.media.calls
+        #expect(calls.firstIndex(of: "noise true")! < calls.firstIndex(of: "mic true")!)
+        let grant = granted
+        let media = s.media
+        let off = RoomCallController(
+            noiseReduction: false, makeMedia: { media }, join: { _ in grant }, askMicrophone: { true })
+        await off.start(roomId: "r1", roomName: "Cafe")
+        #expect(!off.state.noiseReduction && s.media.calls.contains("noise false"))
+    }
+
+    @Test func theNoiseFilterSwitchWorksInTheCallAndKeepsTheMicrophone() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.setNoiseReduction(false)
+        #expect(!s.controller.state.noiseReduction && s.controller.state.micEnabled)
+        #expect(s.media.calls.last == "noise false")
+        // A muted microphone stays muted: nothing opens it.
+        await s.controller.toggleMicrophone()
+        #expect(!s.controller.state.micEnabled)
+        await s.controller.setNoiseReduction(true)
+        #expect(s.controller.state.noiseReduction && !s.controller.state.micEnabled)
+        #expect(s.media.calls.suffix(2) == ["mic false", "noise true"])
+        // Setting the same value again does nothing.
+        let count = s.media.calls.count
+        await s.controller.setNoiseReduction(true)
+        #expect(s.media.calls.count == count)
+    }
+
+    @Test func aFailedChangeKeepsTheOldChoiceAndPutsTheMicrophoneBackAsItWas() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.noiseReductionError = URLError(.unknown)
+        await s.controller.setNoiseReduction(false)
+        #expect(s.controller.state.noiseReduction && s.controller.state.micEnabled && s.controller.state.notice == nil)
+        #expect(s.media.calls.suffix(2) == ["noise false", "mic true"])
+        // Muted before the failure: it is asked to be closed, never opened.
+        await s.controller.toggleMicrophone()
+        await s.controller.setNoiseReduction(false)
+        #expect(!s.controller.state.micEnabled && s.media.calls.suffix(2) == ["noise false", "mic false"])
+    }
+
+    @Test func aFailedChangeThatCannotReopenTheMicrophoneShowsItClosed() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.noiseReductionError = URLError(.unknown)
+        s.media.microphoneError = URLError(.unknown)
+        await s.controller.setNoiseReduction(false)
+        #expect(!s.controller.state.micEnabled && s.controller.state.notice == .micFailed)
+        #expect(s.controller.state.noiseReduction)
+    }
+
+    @Test func theNoiseFilterChoiceSurvivesTheCall() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.setNoiseReduction(false)
+        await s.controller.leave()
+        #expect(!s.controller.state.noiseReduction)
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        #expect(!s.controller.state.noiseReduction && s.media.calls.last(where: { $0.hasPrefix("noise") }) == "noise false")
+        // Outside a call it only remembers.
+        await s.controller.leave()
+        await s.controller.setNoiseReduction(true)
+        #expect(s.controller.state.noiseReduction)
     }
 
     @Test func afterARefusalTheButtonAsksAgain() async {

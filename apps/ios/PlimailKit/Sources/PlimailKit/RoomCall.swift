@@ -150,6 +150,12 @@ public protocol CallMedia: AnyObject, Sendable {
     func events() -> AsyncStream<CallMediaEvent>
     func connect(url: String, token: String) async throws
     func setMicrophone(enabled: Bool) async throws
+    /// Chooses whether the voice goes out through the software noise filter, now and for every microphone opened later.
+    /// With no microphone published yet it only remembers the choice. With one, the microphone is made again with the
+    /// new setting: one that is closed stays closed (nothing is opened), one that is open goes on after a short gap.
+    /// Echo cancellation is never part of it. Throws when the setting could not be applied; the caller then puts the
+    /// microphone back as it wants it.
+    func setNoiseReduction(enabled: Bool) async throws
     /// 0 to 1, for one person's voice.
     func setVolume(_ volume: Double, identity: String)
     /// Silences everyone for the user only.
@@ -186,6 +192,8 @@ public struct RoomCallState: Equatable, Sendable {
     public var volumes: [String: Double] = [:]
     /// Whose shared screen the user is watching.
     public var watching: String?
+    /// The voice goes out through the noise filter (on unless the user turned it off).
+    public var noiseReduction = true
 
     public init() {}
 
@@ -253,7 +261,7 @@ public final class RoomCallController {
     ///   - askMicrophone: whether the user lets the app use the microphone (asks the first time).
     ///   - readRooms: `chat.rooms`, to tell why a removal happened.
     public init(
-        volumes: [String: Double] = [:], makeMedia: @escaping @MainActor () -> any CallMedia,
+        volumes: [String: Double] = [:], noiseReduction: Bool = true, makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
         askMicrophone: @escaping @MainActor () async -> Bool,
         readRooms: (@Sendable () async throws -> [ChatRoom])? = nil
@@ -263,6 +271,7 @@ public final class RoomCallController {
         self.join = join
         self.askMicrophone = askMicrophone
         state.volumes = volumes
+        state.noiseReduction = noiseReduction
     }
 
     // MARK: Joining and leaving
@@ -275,6 +284,7 @@ public final class RoomCallController {
         guard mine == attempt else { return }
         var next = RoomCallState()
         next.volumes = state.volumes
+        next.noiseReduction = state.noiseReduction
         next.phase = .joining
         next.roomId = roomId
         next.roomName = roomName
@@ -296,6 +306,8 @@ public final class RoomCallController {
         let media = makeMedia()
         self.media = media
         let stream = media.events()
+        // Before the connection, so that the first microphone is made with the user's choice.
+        try? await media.setNoiseReduction(enabled: state.noiseReduction)
         eventsTask = Task { [weak self] in
             for await event in stream {
                 self?.handle(event, attempt: mine)
@@ -326,8 +338,10 @@ public final class RoomCallController {
         // A room entered while the media was closing is the call now: it is not reset to idle.
         guard mine == attempt else { return }
         let volumes = state.volumes
+        let noiseReduction = state.noiseReduction
         state = RoomCallState()
         state.volumes = volumes
+        state.noiseReduction = noiseReduction
     }
 
     /// The app is told the user cannot be in a call any more (the session ended): the call goes, and says why.
@@ -346,8 +360,10 @@ public final class RoomCallController {
     public func dismissEnded() {
         guard case .ended = state.phase else { return }
         let volumes = state.volumes
+        let noiseReduction = state.noiseReduction
         state = RoomCallState()
         state.volumes = volumes
+        state.noiseReduction = noiseReduction
     }
 
     /// Waits for the reading that tells why a removal happened (for the tests).
@@ -430,6 +446,50 @@ public final class RoomCallController {
         let target = !state.micEnabled
         let wasEnabled = state.micEnabled
         if !(await setMic(target, attempt: mine)), mine == attempt, target == false { state.micEnabled = wasEnabled }
+    }
+
+    /// The noise filter switch, usable during the call. The microphone keeps the state the user gave it: a muted one
+    /// is never opened by this, and when the change fails the microphone goes on as it was (or, if it cannot, shows
+    /// closed and says so).
+    public func setNoiseReduction(_ on: Bool) async {
+        guard on != state.noiseReduction else { return }
+        // Not in a call: only the choice for the next one.
+        guard state.isActive, let media else {
+            state.noiseReduction = on
+            return
+        }
+        let mine = attempt
+        let before = state.noiseReduction
+        state.noiseReduction = on
+        micOperations += 1
+        defer { if mine == attempt { micOperations = max(0, micOperations - 1) } }
+        do {
+            try await media.setNoiseReduction(enabled: on)
+        } catch {
+            guard mine == attempt else { return }
+            state.noiseReduction = before
+            await restoreMicrophone(attempt: mine)
+            return
+        }
+        guard mine == attempt else { return }
+        micChangedAt = now()
+    }
+
+    /// After a failed change of the filter: the microphone is put back as the call wants it (open only when it is
+    /// meant to be), and if it cannot be, the button says closed and the notice says why.
+    private func restoreMicrophone(attempt mine: Int) async {
+        guard let media else { return }
+        let wanted = state.micEnabled && !state.deafened && !state.interrupted
+        do {
+            try await media.setMicrophone(enabled: wanted)
+        } catch {
+            guard mine == attempt else { return }
+            if wanted {
+                state.micEnabled = false
+                state.notice = .micFailed
+            }
+        }
+        micChangedAt = now()
     }
 
     /// Silences everyone for the user and closes their microphone; coming back reopens it if it was open.

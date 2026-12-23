@@ -15,6 +15,7 @@ struct CallScreen: View {
     @Environment(MailStore.self) private var store
     @State private var removing: CallPeer?
     @State private var volumeFor: String?
+    @State private var showsAudioSettings = false
     @State private var knownPeople: [String: String] = [:]
 
     private var state: RoomCallState { call.state }
@@ -52,6 +53,9 @@ struct CallScreen: View {
                     identifier: "callRemoveConfirm"
                 ) { call.remove(person.identity) }
             ]
+        }
+        .sheet(isPresented: $showsAudioSettings) {
+            CallAudioSheet()
         }
         .fullScreenCover(isPresented: $call.showsViewer) {
             CallScreenViewer().environment(store)
@@ -112,6 +116,18 @@ struct CallScreen: View {
                     .accessibilityIdentifier("callStatus")
             }
             Spacer(minLength: 0)
+            Button {
+                showsAudioSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .plimailFont(18, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Réglages audio de l'appel"))
+            .accessibilityIdentifier("callAudioSettings")
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)

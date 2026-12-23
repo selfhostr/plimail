@@ -34,6 +34,8 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// What the call wants of the microphone, set first thing by `setMicrophone`: LiveKit publishes it again by itself after a
     /// full reconnection, and the heartbeat closes it when the call does not want it open.
     private var micWanted = false
+    /// The software noise filter on the microphone. On unless the user turned it off; read when a microphone track is made.
+    private var noiseReduction = true
     private var heartbeat: Task<Void, Never>?
     private var lastPeers: [CallPeer] = []
     private var lastShares: Set<String> = []
@@ -75,7 +77,51 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
 
     func setMicrophone(enabled: Bool) async throws {
         lock.withLock { micWanted = enabled }
-        try await livekit.localParticipant.setMicrophone(enabled: enabled)
+        // The options only count when the track is made (a first opening, or after a change of the filter); an existing
+        // track is just unmuted or muted.
+        try await livekit.localParticipant.setMicrophone(enabled: enabled, captureOptions: captureOptions())
+        publishPeers(force: true)
+    }
+
+    /// What the microphone track is made with. Echo cancellation, gain control and the rest stay the SDK's own defaults for
+    /// the device (on an iPhone, Apple's voice processing does them: the call's audio session is in voice chat mode and
+    /// the switch never bypasses it, so echo cancellation is never lost). The switch adds WebRTC's own noise suppression and
+    /// high-pass filter on top.
+    private func captureOptions() -> AudioCaptureOptions {
+        let on = lock.withLock { noiseReduction }
+        return AudioCaptureOptions(noiseSuppression: on, highpassFilter: on)
+    }
+
+    /// The filter is chosen when the track is made, and cannot be changed on a track that exists: the microphone track is
+    /// unpublished and made again. A muted microphone is only unpublished (no track, so nothing captures; it is made, with the
+    /// new setting, when the user opens it). An open one is made again at once; if that fails the old setting is tried, and if
+    /// nothing opens, this throws and the caller shows the microphone closed.
+    func setNoiseReduction(enabled: Bool) async throws {
+        let before = lock.withLock { () -> Bool in
+            defer { noiseReduction = enabled }
+            return noiseReduction
+        }
+        guard before != enabled else { return }
+        let local = livekit.localParticipant
+        guard let publication = local.audioTracks.first(where: { $0.source == .microphone }) as? LocalTrackPublication
+        else { return }
+        let wasOpen = !publication.isMuted
+        try await local.unpublish(publication: publication)
+        guard wasOpen else {
+            publishPeers(force: true)
+            return
+        }
+        do {
+            try await local.setMicrophone(enabled: true, captureOptions: captureOptions())
+        } catch {
+            // The new setting did not open: the old one, so that the voice is not lost.
+            lock.withLock { noiseReduction = before }
+            try await local.setMicrophone(enabled: true, captureOptions: captureOptions())
+            publishPeers(force: true)
+            throw error
+        }
+        // The user may have closed the microphone while it was being made again: it is closed again, never left open.
+        if !lock.withLock({ micWanted }) { try? await local.setMicrophone(enabled: false) }
         publishPeers(force: true)
     }
 

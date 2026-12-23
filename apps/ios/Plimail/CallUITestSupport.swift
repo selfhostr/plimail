@@ -67,6 +67,7 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
         emit(.peers(peers()))
     }
 
+    func setNoiseReduction(enabled: Bool) async throws {}
     func setVolume(_ volume: Double, identity: String) {}
     func setDeafened(_ deafened: Bool) {}
     func setWatching(identity: String, _ watching: Bool) {}

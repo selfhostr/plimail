@@ -15,6 +15,7 @@ import {
   reactionWho,
   snippet,
   splitMentions,
+  textParts,
 } from './model.ts';
 
 const msg = (id: string, at: string, author: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -207,5 +208,23 @@ describe('who reacted', () => {
 
   it('gives nothing when the server named nobody (an older one)', () => {
     expect(reactionWho({ emoji: '👍', count: 2, me: false }, 'u-me')).toBeNull();
+  });
+});
+
+describe('textParts', () => {
+  it('makes links of the addresses and mentions of the rest, an @ in an address being neither', () => {
+    expect(textParts('@ann vois https://a.ch/@ann, merci', ['ann'], 'ann')).toEqual([
+      { text: '@ann', mention: { username: 'ann', self: true } },
+      { text: ' vois ' },
+      { text: 'https://a.ch/@ann', href: 'https://a.ch/@ann' },
+      { text: ', merci' },
+    ]);
+    expect(textParts('@ann http://b.ch', ['ann'], 'ann', false)).toEqual([
+      { text: '@ann ' },
+      { text: 'http://b.ch', href: 'http://b.ch/' },
+    ]);
+    expect(textParts('`https://a.ch` javascript:alert(1)', [])).toEqual([
+      { text: '`https://a.ch` javascript:alert(1)' },
+    ]);
   });
 });

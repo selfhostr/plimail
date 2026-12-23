@@ -23,6 +23,7 @@ import { sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
+import { previewsOf, removePreview } from './linkPreviewStore.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
@@ -552,6 +553,7 @@ const message = (
   title: edit.deletedAt ? null : meta.title,
   parentId: meta.parentId,
   ...(r.bot_id ? { botId: r.bot_id } : {}),
+  previews: [],
 });
 
 type PostMeta = { title: string | null; parentId: string | null };
@@ -585,8 +587,8 @@ async function editsOf(db: Database, orgId: string, ids: readonly string[]): Pro
 }
 
 /**
- * The messages with their files, reactions (as `viewerId` sees them) and edit dates: three queries for the whole
- * page. A deleted message has no files nor reactions left (the delete removed them).
+ * The messages with their files, reactions (as `viewerId` sees them), edit dates and link previews: a few queries for
+ * the whole page. A deleted message has no files, reactions nor previews left (the delete removed them).
  */
 async function enrich(
   db: Database,
@@ -595,15 +597,17 @@ async function enrich(
   rows: MessageRow[],
 ): Promise<ChatMessage[]> {
   const ids = rows.map((r) => r.id);
-  const [files, reactions, edits, metas] = await Promise.all([
+  const [files, reactions, edits, metas, previews] = await Promise.all([
     filesOf(db, orgId, ids),
     reactionsOf(db, orgId, ids, viewerId),
     editsOf(db, orgId, ids),
     postMetaOf(db, orgId, ids),
+    previewsOf(db, orgId, ids),
   ]);
   return rows.map((r) => ({
     ...message(r, files.get(r.id), edits.get(r.id), metas.get(r.id)),
     reactions: reactions.get(r.id) ?? [],
+    previews: previews.get(r.id) ?? [],
   }));
 }
 
@@ -1016,6 +1020,24 @@ async function ownMessage(
 }
 
 /**
+ * Takes a link preview off the caller's own message; `changed` false when it is already gone. Null when the message is
+ * not of the conversation. Throws MessageChangeError.
+ */
+export async function removeOwnPreview(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  previewId: string,
+  userId: string,
+): Promise<{ changed: boolean } | null> {
+  return db.transaction().execute(async (trx) => {
+    if (!(await ownMessage(trx, orgId, conversationId, messageId, userId))) return null;
+    return { changed: await removePreview(trx, orgId, messageId, previewId) };
+  });
+}
+
+/**
  * Replaces the text of the caller's own message and its mentions (files, reactions, seq unchanged); `changed`
  * false when the text is the same. Null when the message is not of the conversation. Throws MessageChangeError.
  */
@@ -1061,6 +1083,9 @@ async function softDelete(
     trx,
   );
   await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`DELETE FROM chat_link_previews WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
     trx,
   );
   await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)

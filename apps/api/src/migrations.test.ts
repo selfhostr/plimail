@@ -749,6 +749,7 @@ describe('applying to a database in each state', () => {
       'chat_bots',
       'chat_conversation_members',
       'chat_conversations',
+      'chat_link_previews',
       'chat_message_edits',
       'chat_messages',
       'chat_org_members',
@@ -1737,5 +1738,44 @@ describe('0089_user_avatar_color', () => {
     // An index set by hand (a restore) is kept.
     await q("INSERT INTO users (username, avatar_color) VALUES ('kept', 7)");
     expect(await colours(['kept'])).toEqual([7]);
+  });
+});
+
+describe('0090_chat_link_previews', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one preview per address of a message, in its organisation, and goes with the message', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const org = async (name: string) =>
+      (await q('INSERT INTO chat_orgs (name) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [a, b] = [await org('A'), await org('B')];
+    const conv = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'g') RETURNING id", [
+        a,
+      ])
+    ).rows[0]?.id;
+    const msg = (
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'b') RETURNING id",
+        [a, conv],
+      )
+    ).rows[0]?.id;
+    const add = (url: string, org: unknown = a) =>
+      q(
+        `INSERT INTO chat_link_previews (message_id, org_id, conversation_id, position, url, site_name, title)
+          VALUES ($1, $2, $3, 0, $4, 's', 't')`,
+        [msg, org, conv, url],
+      );
+    await add('https://example.com/');
+    await expect(add('https://example.com/')).rejects.toThrow();
+    await expect(add('https://example.com/b', b)).rejects.toThrow();
+    // The longest address still fits in the unique index.
+    await add(`https://example.com/${Array.from({ length: 1980 }, (_, i) => (i * 7919) % 10).join('')}`);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_link_previews')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM chat_messages WHERE id = $1', [msg]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_link_previews')).rows[0]?.n).toBe(0);
   });
 });

@@ -1716,7 +1716,8 @@ describe('0089_user_avatar_color', () => {
   const colours = async (names: string[]) =>
     (
       await t.pool.query(
-        'SELECT username, avatar_color FROM users WHERE username = ANY($1) ORDER BY created_at, username',
+        // In the order of `names`: two users made in the same millisecond have no order of their own.
+        'SELECT avatar_color FROM users WHERE username = ANY($1::text[]) ORDER BY array_position($1::text[], username::text)',
         [names],
       )
     ).rows.map((r) => r.avatar_color as number);

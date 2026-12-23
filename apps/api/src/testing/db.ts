@@ -75,7 +75,9 @@ function templateKey(): string {
   };
   for (const root of SOURCE_ROOTS) if (existsSync(root)) walk(root);
   hash.update(readFileSync(loadBaselineSchema().source));
-  hash.update(createRequire(import.meta.url).resolve('@electric-sql/pglite'));
+  // dist/index.cjs of the installed package: its package.json holds the version.
+  const pglite = createRequire(import.meta.url).resolve('@electric-sql/pglite');
+  hash.update(readFileSync(join(dirname(pglite), '..', 'package.json')));
   hash.update(process.version);
   return hash.digest('hex').slice(0, 20);
 }

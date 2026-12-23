@@ -32,8 +32,8 @@ config error. A plain `ws://` address on a host that is not loopback or private 
   a lock, `canJoin: false`, without who is in it) or `hidden` (for anyone else the room does not exist: `404
   chat_not_found`, never a 403).
 - Any member of the organisation creates a room. Its creator and the organisation admins manage it (`403
-  chat_room_manager_required` otherwise). An organisation admin sees every room, `hidden` ones included, to
-  manage them, but enters only the rooms their membership opens. The creator of a `members` or `hidden` room is
+  chat_room_manager_required` otherwise). An [organisation admin](chat.md#organisation-admins) is a member of every
+  `members` or `hidden` room, so sees, enters and manages them all. The creator of a `members` or `hidden` room is
   always a member of it, for as long as they are in the organisation.
 - An [external person](chat.md#external-people) sees and enters only the `members` and `hidden` rooms an organisation
   admin put them in, and creates none.
@@ -48,7 +48,7 @@ user's id as identity and their display name, granting `roomJoin`, `canSubscribe
 microphone, the camera, the screen and its sound, and no admin grant. LiveKit renews the token of a connected client by
 itself, so a removed person could come back on a renewed one: the server checks the access again on every
 `participant_joined` it is told of, and removes who has none. A manager's plain removal (access unchanged) does not
-block a rejoin. A manager sees `memberIds` of a room they manage even when they may not enter it.
+block a rejoin.
 
 ## Sessions and calls
 
@@ -93,7 +93,8 @@ purpose (names are unique per organisation, and a renamed duplicate would be wor
 
 ## chat.updateRoom
 
-`PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list. 200 `{ "room" }`.
+`PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list; one that takes out an
+[organisation admin](chat.md#organisation-admins) is `409 chat_admin_stays`. 200 `{ "room" }`.
 
 ## chat.setRoomSettings
 

@@ -8,7 +8,7 @@ import { type ChatMember, type ChatRoom, type ChatRoomAccess, useDeleteRoom, use
 import s from './Chat.module.css';
 import { ChatModal, ConfirmDialog } from './Dialogs.tsx';
 import { useAddable } from './ExternalTag.tsx';
-import { PeoplePicker } from './PeoplePicker.tsx';
+import { PeoplePicker, withAdmins } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
 const ACCESS: readonly ChatRoomAccess[] = ['org', 'members', 'hidden'];
@@ -33,6 +33,7 @@ export function RoomDialog(props: {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(props.deleting === true);
   const people = useAddable(props.members, props.room?.memberIds ?? []);
+  const { admins, value } = withAdmins(props.members, picked);
   const save = useSaveRoom();
   const remove = useDeleteRoom();
 
@@ -47,7 +48,7 @@ export function RoomDialog(props: {
         id: props.room?.id,
         name: name.trim(),
         access,
-        memberIds: access === 'org' ? [] : [...picked],
+        memberIds: access === 'org' ? [] : value,
         limit: n,
       });
       props.onSaved?.(room);
@@ -135,7 +136,8 @@ export function RoomDialog(props: {
               members={people}
               selfId={props.selfId}
               label={r.members}
-              value={[...picked]}
+              value={value}
+              locked={admins}
               onChange={(ids) => setPicked(new Set(ids))}
             />
           </div>

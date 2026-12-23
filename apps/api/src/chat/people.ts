@@ -151,6 +151,49 @@ export async function holdMaker(trx: Database, orgId: string, userId: string): P
   if (rows.length === 0) throw new ExternalRefusedError();
 }
 
+/**
+ * The admins of the org, who are in every team and every voice room with a member list, whoever makes it or changes
+ * it (specs/api/chat.md#organisation-admins). Asked once the org is held: nobody becomes one, or stops, until the end.
+ */
+export async function orgAdminIds(trx: Database, orgId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT user_id FROM chat_org_members WHERE org_id = ${orgId}::uuid AND role = 'admin'`.execute(trx);
+  return rows.map((r) => r.user_id);
+}
+
+/** An organisation admin is not taken out of a team or a voice room. */
+export class AdminStaysError extends Error {}
+
+/**
+ * The member list a change asks for, with the admins of the org in it. Refused when it takes out an admin who is
+ * `inside`; one who is not in yet (a room that was open to the org) is added without a word.
+ */
+export function withAdmins(
+  ids: readonly string[],
+  admins: readonly string[],
+  inside: readonly string[],
+): string[] {
+  const wanted = new Set(ids.map((i) => i.toLowerCase()));
+  if (admins.some((a) => inside.includes(a) && !wanted.has(a))) throw new AdminStaysError();
+  return [...new Set([...wanted, ...admins])];
+}
+
+/** Puts someone who becomes an organisation admin in every team and every closed voice room, everything read. */
+export async function enterEverywhere(trx: Database, orgId: string, userId: string): Promise<void> {
+  // The rows are held first: a team or a room being deleted at this moment is passed over.
+  await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
+    SELECT c.org_id, c.id, ${userId}::uuid,
+      coalesce((SELECT max(seq) FROM chat_messages x WHERE x.conversation_id = c.id), 0)
+    FROM (SELECT id, org_id FROM chat_conversations
+      WHERE org_id = ${orgId}::uuid AND kind = 'team' ORDER BY id FOR KEY SHARE) c
+    ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
+  await sql`INSERT INTO chat_room_members (org_id, room_id, user_id)
+    SELECT r.org_id, r.id, ${userId}::uuid
+    FROM (SELECT id, org_id FROM chat_rooms
+      WHERE org_id = ${orgId}::uuid AND access <> 'org' ORDER BY id FOR KEY SHARE) r
+    ON CONFLICT (room_id, user_id) DO NOTHING`.execute(trx);
+}
+
 /** Holds these people of the org as they are until the transaction ends, and says who is external now. */
 export async function holdPeople(
   trx: Database,

@@ -1316,6 +1316,34 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_bot_messages_bot_idx ON chat_bot_messages (bot_id) WHERE bot_id IS NOT NULL',
     ],
   },
+  {
+    // Link previews of the team chat (specs/api/chat.md#link-previews): what the server read of a page linked in a
+    // message, as plain text. A row the author took off stays with `removed`, so reading the page again never brings
+    // it back.
+    name: '0090_chat_link_previews',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_link_previews (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        message_id       UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        position         SMALLINT NOT NULL,
+        url              TEXT NOT NULL CHECK (length(url) <= 2000),
+        site_name        TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        description      TEXT,
+        video            BOOLEAN NOT NULL DEFAULT FALSE,
+        image_url        TEXT,
+        image_width      INTEGER,
+        image_height     INTEGER,
+        removed          BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (message_id, url),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_link_previews_conversation_idx ON chat_link_previews (org_id, conversation_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

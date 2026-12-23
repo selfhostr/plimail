@@ -1,26 +1,7 @@
-/* What a message answers: a small line above it, tied to the photo of its author by a curve (as in a thread). */
+/* What a message answers: a small line above it (Chat.module.css ties it to the photo below by a curve). */
 
 .line {
-  position: relative;
-  flex: 0 0 100%;
-  box-sizing: border-box;
   min-width: 0;
-  max-width: 760px;
-  /* The photo's column: 32 px and the gap beside it. */
-  padding-left: 44px;
-}
-
-/* From the middle of the photo below up to the middle of this line. */
-.line::before {
-  position: absolute;
-  top: 9px;
-  bottom: calc(-1 * var(--space-1));
-  left: 15px;
-  width: 24px;
-  border-top: 2px solid var(--c-line-strong);
-  border-left: 2px solid var(--c-line-strong);
-  border-top-left-radius: var(--radius-item);
-  content: "";
 }
 
 .original {

@@ -525,6 +525,7 @@ export function Composer(props: {
           />
         </div>
       ) : (
+        // biome-ignore lint/a11y/noStaticElementInteractions: only knows whether the focus is inside
         <div
           className={s.composer}
           onFocus={() => setInside(true)}

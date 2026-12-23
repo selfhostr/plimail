@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { Browser, Page } from '@playwright/test';
 import { watchContract } from './contract.ts';
 import { expect, test } from './fixtures.ts';
+import { Mailbox } from './mailbox.ts';
 import { admin, baseURL, outDir, type Stack, xhr } from './stack.ts';
 
 const shots = process.env.CHAT_SHOTS ?? join(outDir, 'chat-external');
@@ -31,13 +32,16 @@ async function browserOf(browser: Browser, username: string) {
     timezoneId: 'Europe/Zurich',
     colorScheme: 'dark',
     viewport: { width: 1440, height: 900 },
+    extraHTTPHeaders: xhr,
   });
   const page = await context.newPage();
   const signedIn = await page.request.post('/api/auth/login', {
     data: { username, password: PASSWORD },
-    headers: xhr,
   });
   expect(signedIn.ok(), `sign-in of ${username}: ${signedIn.status()}`).toBe(true);
+  // With a mail account: without one, the first run comes before the app.
+  const mailbox = new Mailbox(page.request);
+  await mailbox.addAccount();
   const contract = watchContract(page, new URL(baseURL).origin);
   const told: string[] = [];
   page.on('response', (res) => {
@@ -53,7 +57,11 @@ async function browserOf(browser: Browser, username: string) {
       if (text.includes('"chat"')) told.push(`ws ${text}`);
     }),
   );
-  return { page, told, contract, close: () => context.close() };
+  const close = async () => {
+    await mailbox.dispose();
+    await context.close();
+  };
+  return { page, told, contract, close };
 }
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Discussions de l’organisation' });
@@ -66,6 +74,7 @@ const say = async (page: Page, text: string) => {
 test('a member becomes external, is written to, sees nothing else, then is put in a team', async ({
   page: root,
   stack,
+  mailbox: _,
   browser,
 }) => {
   const users = (await (await stack.http.get('/api/admin/users')).json()).users as Array<{

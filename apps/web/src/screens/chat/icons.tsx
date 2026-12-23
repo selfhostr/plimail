@@ -4,9 +4,17 @@ import { IconChat, Svg } from './navIcon.tsx';
 export { IconChat };
 
 /** A team: `#`. */
-export const IconHash = () => (
-  <Svg>
+export const IconHash = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
     <path d="M9 4 7 20M17 4l-2 16M4 9h16M3 15h16" />
+  </Svg>
+);
+
+/** A posts channel: a bubble with lines of text, as a forum. */
+export const IconPosts = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M5 4h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7l-4.5 3.5V17H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+    <path d="M8 8.5h8M8 12.5h5" />
   </Svg>
 );
 
@@ -100,8 +108,8 @@ export const IconMore = () => (
 );
 
 /** Edit: a pencil. */
-export const IconEdit = () => (
-  <Svg>
+export const IconEdit = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
     <path d="M4 20h4L19 9l-4-4L4 16z" />
     <path d="m13.5 6.5 4 4" />
   </Svg>
@@ -136,8 +144,8 @@ export const IconStop = () => (
 );
 
 /** A voice room: a speaker with waves. */
-export const IconRoom = () => (
-  <Svg>
+export const IconRoom = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
     <path d="M4 10v4h3.5l4.5 3.5v-11L7.5 10z" />
     <path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" />
   </Svg>
@@ -201,6 +209,43 @@ export const IconBot = ({ size }: { size?: number } = {}) => (
     <rect x="5" y="8" width="14" height="11" rx="3" />
     <path d="M12 8V5M10 4h4" />
     <path d="M9.5 13v1M14.5 13v1" />
+  </Svg>
+);
+
+/** One speech bubble: write to someone. */
+export const IconMessage = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  </Svg>
+);
+
+/** Two sliders: the microphone and the speakers of a call. */
+export const IconSliders = () => (
+  <Svg>
+    <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+    <circle cx="16" cy="7" r="2.5" />
+    <circle cx="8" cy="17" r="2.5" />
+  </Svg>
+);
+
+/** A bell: the notifications. */
+export const IconBell = () => (
+  <Svg>
+    <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" />
+  </Svg>
+);
+
+/** A door and an arrow out of it: take someone out of a room. */
+export const IconOut = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M10 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9" />
+  </Svg>
+);
+
+/** Read: a check. */
+export const IconCheck = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Svg>
 );
 

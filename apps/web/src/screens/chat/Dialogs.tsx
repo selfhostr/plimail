@@ -5,6 +5,7 @@ import { Button } from '@plimail/ui';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type ChatMember, useDeleteTeam, useSaveTeam } from './api.ts';
+import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { nameOf, PeoplePicker } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
@@ -134,7 +135,7 @@ export function TeamDialog(props: {
     <ChatModal onClose={props.onClose} wide>
       <form onSubmit={submit} className={s.form}>
         <Heading slot="title" className={s.dialogTitle}>
-          {props.team ? tc.editTeam : tc.newTeam}
+          <ChannelIcon posts={posts} /> {props.team ? tc.editTeam : tc.newTeam}
         </Heading>
         <label className={s.field}>
           {tc.teamName}

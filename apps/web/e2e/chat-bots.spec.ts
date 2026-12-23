@@ -44,7 +44,7 @@ for (const light of [false, true]) {
     await start(page, light);
     await page.goto('/chat');
     const nav = page.getByRole('navigation', { name: /Discussions/ });
-    const link = nav.getByRole('link', { name: /bots/ });
+    const link = nav.getByRole('link', { name: /djsnake/ });
     await expect(link).toBeVisible();
     await shot(page, `nav-${theme}`);
     await link.click();
@@ -88,7 +88,7 @@ for (const light of [false, true]) {
     await start(page, light);
     await page.goto(`/chat?c=${SUPPORT}`);
     const box = page.getByRole('textbox', { name: /Écrire/ });
-    await expect(page.getByRole('button', { name: 'Gérer les bots' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /djsnake/ })).toBeVisible();
     await box.fill('!skip');
     await box.press('Enter');
     const notice = page.getByRole('group', { name: 'Les commandes se tapent dans #bots' });
@@ -99,8 +99,9 @@ for (const light of [false, true]) {
     await expect(page.getByRole('heading', { level: 1, name: 'bots' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: /Écrire/ })).toHaveValue('!skip');
 
+    await page.getByRole('button', { name: 'Aide des commandes' }).click();
     await page.getByRole('button', { name: 'Gérer les bots' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Bots de l’organisation' });
+    const dialog = page.getByRole('dialog', { name: 'Bots' });
     await dialog.getByLabel('Nom').fill('metro');
     await dialog.getByLabel(/Préfixe des commandes/).fill('%');
     await dialog.getByRole('button', { name: 'Créer le bot' }).click();

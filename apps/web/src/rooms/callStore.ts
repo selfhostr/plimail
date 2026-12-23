@@ -1,5 +1,5 @@
 // What the first screen carries of the voice rooms: which room the user is in, and the doors to the rest. The call
-// itself (controller.ts, the call bar, livekit-client) is a chunk loaded when someone joins, never before.
+// itself (controller.ts, the call panel, livekit-client) is a chunk loaded when someone joins, never before.
 import { useSyncExternalStore } from 'react';
 import type { ActiveCall } from './types.ts';
 

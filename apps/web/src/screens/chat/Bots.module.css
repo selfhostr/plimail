@@ -1,16 +1,6 @@
 /* The bots of the team chat: the bot channel's row and message look, the command completion, the notice under the
    composer, the help and administration dialogs, and a bot's tile in a voice room. */
 
-/* The bot channel in the left column: quieter than a team, never a badge. */
-.navItem {
-  opacity: 0.8;
-}
-
-.navItem:hover,
-.navItem[aria-current="page"] {
-  opacity: 1;
-}
-
 /* Messages */
 .badge {
   padding: 1px var(--space-2);
@@ -109,6 +99,12 @@
 }
 
 /* Help and administration */
+.admin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
 .list {
   display: flex;
   flex-direction: column;
@@ -258,11 +254,4 @@
   .notice {
     margin-inline: var(--space-4);
   }
-}
-
-.navManage {
-  align-self: flex-start;
-  margin: var(--space-2) var(--space-6);
-  color: var(--c-ink-3);
-  font-size: var(--fs-xs);
 }

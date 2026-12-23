@@ -1,6 +1,6 @@
 // Voice rooms (specs/api/chat-rooms.md) in a real Chromium against the mock server and its fake media
-// (src/mocks/chatRooms.ts, src/rooms/fakeEngine.ts): the section of the left column, joining, the call bar over
-// the other screens, the tiles, a share, the dialog, the errors, at desktop and phone width, in both themes.
+// (src/mocks/chatRooms.ts, src/rooms/fakeEngine.ts): the section of the left column, joining, the call panel
+// on every other screen, the menus, the tiles, a share, the dialog, the errors, at desktop and phone width, in both themes.
 // `ROOMS_SHOTS` (a folder) is where the screenshots go.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,7 +58,7 @@ for (const light of [false, true]) {
     const bar = page.getByRole('region', { name: 'Appel en cours' });
     const controls = page.getByRole('group', { name: 'Appel en cours' });
     await expect(controls).toBeVisible();
-    // The room's own view carries the controls: no second bar.
+    // The room's own view carries the controls: no second panel.
     await expect(bar).toBeHidden();
     const tiles = page.getByRole('list', { name: 'Participants' });
     await expect(tiles.getByText('Théo Rossier')).toBeVisible();
@@ -74,7 +74,7 @@ for (const light of [false, true]) {
     await page.keyboard.press('Enter');
     await expect(controls.getByRole('button', { name: 'Réactiver le micro' })).toBeVisible();
 
-    // The call outlives the page: the mail opens, the bar stays.
+    // The call outlives the page: the mail opens, the panel is there.
     await page
       .getByRole('link', { name: /Courrier|Mail/ })
       .first()
@@ -107,10 +107,135 @@ for (const light of [false, true]) {
     await expect(controls).toBeHidden();
   });
 
+  test(`the call panel is at the same place on every screen, and the menus (${theme})`, async ({ page }) => {
+    await start(page, light, { 'plimail.mock.bots': '1' });
+    await page.goto('/chat');
+    const rooms = page.getByRole('list', { name: 'Salons vocaux' });
+    await rooms.getByRole('link', { name: /Atelier/ }).click();
+    const panel = page.getByRole('region', { name: 'Appel en cours' });
+    await expect(page.getByRole('group', { name: 'Appel en cours' })).toBeVisible();
+    await mock(page, (m) => m.patch('00000000-0000-4000-8000-000000000901', { speaking: true }));
+    await mock(page, (m) => m.come('Atelier', '00000000-0000-4000-8000-000000000903'));
+
+    // Muting and speaking move nothing in the column.
+    const people = rooms.getByRole('listitem').filter({ hasText: 'Atelier' }).getByRole('listitem');
+    const places = async () =>
+      Promise.all(
+        (await people.all()).map(async (p) => [
+          (await p.innerText()).split('\n')[0],
+          (await p.boundingBox())?.y,
+        ]),
+      );
+    await expect(people).toHaveCount(4);
+    const before = await places();
+    await mock(page, (m) =>
+      m.patch('00000000-0000-4000-8000-000000000901', { speaking: false, muted: true }),
+    );
+    await page.getByRole('button', { name: 'Couper le micro' }).click();
+    await expect(people.getByRole('img', { name: 'Micro coupé' })).toHaveCount(3);
+    expect(await places()).toEqual(before);
+    await page.getByRole('button', { name: 'Réactiver le micro' }).click();
+    await mock(page, (m) =>
+      m.patch('00000000-0000-4000-8000-000000000901', { speaking: true, muted: false }),
+    );
+    await shot(page, `room-${theme}`);
+
+    // A person: from the column by a click, from the tile by a right click.
+    await people.getByRole('button', { name: /Théo Rossier/ }).click();
+    await expect(page.getByRole('slider', { name: 'Volume de Théo Rossier' })).toBeVisible();
+    await shot(page, `menu-person-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Actions pour Théo Rossier' }).click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Déconnecter du salon' })).toBeVisible();
+    await shot(page, `menu-tile-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Micro et haut-parleurs' }).click();
+    await expect(page.getByRole('dialog', { name: 'Micro et haut-parleurs' })).toBeVisible();
+    await shot(page, `devices-${theme}`);
+    await page.keyboard.press('Escape');
+    await rooms.getByRole('link', { name: /Détente/ }).click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Supprimer le salon' })).toBeVisible();
+    await shot(page, `menu-room-${theme}`);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('link', { name: /général/ }).click();
+    await expect(panel).toBeVisible();
+    await shot(page, `general-${theme}`);
+    const place = await panel.boundingBox();
+    await page
+      .getByRole('list', { name: 'Personnes' })
+      .getByRole('link', { name: /Claire/ })
+      .click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Envoyer un message' })).toBeVisible();
+    await shot(page, `menu-people-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+    await shot(page, `menu-new-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Profil et réglages/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'Contacts' })).toBeVisible();
+    await shot(page, `menu-profile-${theme}`);
+    await page.keyboard.press('Escape');
+
+    // The same place, and in reach, on every screen; over the settings too, whose window covers the column.
+    for (const [path, name] of [
+      ['/mail', 'mail'],
+      ['/calendar', 'calendar'],
+      ['/contacts', 'contacts'],
+      ['/settings/general', 'settings'],
+    ] as const) {
+      await page.evaluate((to) => {
+        history.pushState({}, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, path);
+      await expect(page).toHaveURL(new RegExp(path));
+      await expect(panel.last()).toBeVisible();
+      await page.mouse.move(700, 5);
+      await page.waitForTimeout(400);
+      await shot(page, `over-${name}-${theme}`);
+      // The settings window draws it again at the same place: the one beneath is out of reach.
+      const mine =
+        name === 'settings'
+          ? page.getByRole('dialog').getByRole('region', { name: 'Appel en cours' })
+          : panel;
+      const here = await mine.boundingBox();
+      expect([here?.x, (here?.y ?? 0) + (here?.height ?? 0)]).toEqual([
+        place?.x,
+        (place?.y ?? 0) + (place?.height ?? 0),
+      ]);
+      await mine.getByRole('button', { name: 'Couper le micro' }).click();
+      await mine.getByRole('button', { name: 'Réactiver le micro' }).click();
+      await expect(page).toHaveURL(new RegExp(path));
+    }
+  });
+
+  test(`the call panel in a folded column (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await start(page, light);
+    await page.goto(`/chat?room=${ATELIER}`);
+    await page.getByRole('button', { name: 'Rejoindre' }).click();
+    const panel = page.getByRole('region', { name: 'Appel en cours' });
+    await expect(page.getByRole('group', { name: 'Appel en cours' })).toBeVisible();
+    await shot(page, `folded-room-${theme}`);
+    await page
+      .getByRole('link', { name: /Courrier|Mail/ })
+      .first()
+      .click();
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Couper le micro' }).click();
+    await shot(page, `folded-${theme}`);
+    await mock(page, (m) => m.close('removed'));
+    await expect(panel.getByText(/retiré du salon/)).toBeVisible();
+    await shot(page, `folded-failed-${theme}`);
+    await panel.getByRole('button', { name: 'Fermer' }).click();
+    await expect(panel).toBeHidden();
+  });
+
   test(`the dialog of a room (${theme})`, async ({ page }) => {
     await start(page, light);
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'Nouveau salon vocal' }).click();
+    await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Nouveau salon vocal' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Nom du salon').fill('Projet');
     await dialog.getByRole('radio', { name: /Caché/ }).check();
@@ -132,7 +257,7 @@ test('says what went wrong, and what is left of the call', async ({ page }) => {
   await mock(page, (m) => m.close('removed'));
   await expect(page.getByRole('alert')).toContainText('retiré du salon');
   await shot(page, 'removed');
-  // Away from the room, the bar says it too, and closes.
+  // Away from the room, the panel says it too, and closes.
   await page
     .getByRole('link', { name: /Courrier|Mail/ })
     .first()
@@ -183,7 +308,7 @@ test.describe('at phone width', () => {
 
   for (const light of [false, true]) {
     const theme = light ? 'light' : 'dark';
-    test(`the room view and the call bar (${theme})`, async ({ page }) => {
+    test(`the room view (${theme})`, async ({ page }) => {
       await start(page, light);
       await page.goto(`/chat?room=${ATELIER}`);
       await page.getByRole('button', { name: 'Rejoindre' }).click();

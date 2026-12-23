@@ -106,18 +106,18 @@ test('the left column folds to its icons and opens over the page until a click e
   const folder = aside.locator(`a[href="/mail/${ASSO}/Archive"]`);
   await expect(folder).toBeHidden();
   const listX = (await list.boundingBox())?.x;
-  // After the rail (56 px) and the folded column.
-  expect(listX).toBeLessThanOrEqual(56 + 64);
+  // After the rail (48 px) and the folded column.
+  expect(listX).toBeLessThanOrEqual(48 + 64);
   const rail = page.getByRole('navigation', { name: 'Applications' });
-  expect(await rail.boundingBox()).toMatchObject({ x: 0, width: 56 });
+  expect(await rail.boundingBox()).toMatchObject({ x: 0, width: 48 });
 
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   await expect(folder).toBeVisible();
   expect((await aside.boundingBox())?.width).toBeGreaterThanOrEqual(240);
   // The rail stays at the left, uncovered: the open column and its scrim start after it.
-  expect((await aside.boundingBox())?.x).toBe(56);
-  expect(await rail.boundingBox()).toMatchObject({ x: 0, width: 56 });
+  expect((await aside.boundingBox())?.x).toBe(48);
+  expect(await rail.boundingBox()).toMatchObject({ x: 0, width: 48 });
   const probe = await page.evaluate(() =>
     document.elementFromPoint(28, 40)?.closest('nav')?.getAttribute('aria-label'),
   );

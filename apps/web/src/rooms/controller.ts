@@ -328,6 +328,7 @@ export async function join(id: string, name: string) {
     await next.connect(granted.url, granted.token, {
       micId: prefs.micId,
       outId: prefs.outId,
+      denoise: prefs.denoise,
       volumes: prefs.volumes,
     });
   } catch {
@@ -404,6 +405,13 @@ export async function chooseMic(id: string | null) {
   savePrefs(prefs);
   set({ prefs });
   await engine?.setMicDevice(id);
+}
+
+export async function chooseDenoise(on: boolean) {
+  const prefs = { ...get().prefs, denoise: on };
+  savePrefs(prefs);
+  set((s) => ({ prefs, notice: s.notice === 'denoiseFailed' ? null : s.notice }));
+  await engine?.setDenoise(on);
 }
 
 export async function chooseOutput(id: string | null) {

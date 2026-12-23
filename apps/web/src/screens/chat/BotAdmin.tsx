@@ -1,11 +1,10 @@
-// Administration of the bots, for the organisation's admins: create a bot (name and prefix), see its token once with
-// a copy button and what to do with it, renew it, disable the bot, delete it after a confirmation. Loaded when it is
-// opened.
+// Settings > Administration > Bots, for the organisation's admins: create a bot (name and prefix), see its token once
+// with a copy button and what to do with it, renew it, disable the bot, delete it after a confirmation.
 import { ApiError } from '@plimail/client';
 import { CHAT_BOT_NAME_MAX, CHAT_BOTS_PER_ORG } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { type FormEvent, useState } from 'react';
-import { Heading } from 'react-aria-components';
+import { ConfirmDialog, ErrorText, Loading } from '../../settings/kit/Kit.tsx';
 import b from './Bots.module.css';
 import {
   type ChatBot,
@@ -16,7 +15,6 @@ import {
   useSetBotEnabled,
 } from './botsApi.ts';
 import s from './Chat.module.css';
-import { ChatModal, ConfirmDialog } from './Dialogs.tsx';
 import { IconCopy } from './icons.tsx';
 import { tb } from './moreStrings.ts';
 
@@ -130,25 +128,64 @@ function Creator(props: { onCreated: (name: string, token: string) => void; disa
   );
 }
 
-type Asking = { kind: 'renew' | 'disable' | 'delete'; bot: ChatBot } | null;
+type Asking = { kind: 'renew' | 'disable' | 'delete'; bot: ChatBot };
 
-export function BotAdmin(props: { onClose: () => void }) {
-  const bots = useBots(true);
+function Question({
+  asking: { kind, bot },
+  onToken,
+  onClose,
+}: {
+  asking: Asking;
+  onToken: (token: string) => void;
+  onClose: () => void;
+}) {
   const setEnabled = useSetBotEnabled();
   const renew = useRenewBotToken();
   const remove = useDeleteBot();
+  const action = { renew, disable: setEnabled, delete: remove }[kind];
+  const { title, text, label } = {
+    renew: { title: tb.renewTitle, text: tb.renewText, label: tb.renewAction },
+    disable: { title: tb.disableTitle, text: tb.disableText, label: tb.disable },
+    delete: { title: tb.deleteTitle, text: tb.deleteText, label: tb.delete },
+  }[kind];
+  return (
+    <ConfirmDialog
+      open
+      title={title(bot.name)}
+      body={text}
+      confirmLabel={label}
+      pending={action.isPending}
+      error={action.error ? failure(action.error) : null}
+      onCancel={onClose}
+      onConfirm={() => {
+        if (kind === 'disable') setEnabled.mutate({ id: bot.id, enabled: false }, { onSuccess: onClose });
+        else if (kind === 'delete') remove.mutate(bot.id, { onSuccess: onClose });
+        else
+          renew.mutate(bot.id, {
+            onSuccess: (out) => {
+              onToken(out.token);
+              onClose();
+            },
+          });
+      }}
+    />
+  );
+}
+
+export function BotAdmin() {
+  const bots = useBots(true);
+  const setEnabled = useSetBotEnabled();
   const [token, setToken] = useState<{ name: string; token: string } | null>(null);
-  const [asking, setAsking] = useState<Asking>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const list = bots.data?.bots ?? [];
   const full = list.length >= CHAT_BOTS_PER_ORG;
+  if (bots.isPending) return <Loading />;
 
   return (
-    <ChatModal onClose={props.onClose} wide>
-      <Heading slot="title" className={s.dialogTitle}>
-        {tb.manageTitle}
-      </Heading>
-      <p className={b.muted}>{tb.manageIntro}</p>
+    <div className={b.admin}>
       {token && <Token name={token.name} token={token.token} onDone={() => setToken(null)} />}
+      {bots.isError && <ErrorText>{tb.failed}</ErrorText>}
+      {setEnabled.error && <ErrorText>{failure(setEnabled.error)}</ErrorText>}
       {bots.isSuccess && list.length === 0 && <p className={b.muted}>{tb.noBots}</p>}
       <ul className={b.list} aria-label={tb.manageTitle}>
         {list.map((bot) => (
@@ -177,42 +214,13 @@ export function BotAdmin(props: { onClose: () => void }) {
       </ul>
       {full ? <p className={b.muted}>{tb.limit(CHAT_BOTS_PER_ORG)}</p> : null}
       <Creator disabled={full} onCreated={(name, value) => setToken({ name, token: value })} />
-      <div className={s.actions}>
-        <Button onPress={props.onClose}>{tb.close}</Button>
-      </div>
-      {asking?.kind === 'renew' && (
-        <ConfirmDialog
-          title={tb.renewTitle(asking.bot.name)}
-          text={tb.renewText}
-          action={tb.renewAction}
-          failure={failure}
+      {asking && (
+        <Question
+          asking={asking}
+          onToken={(value) => setToken({ name: asking.bot.name, token: value })}
           onClose={() => setAsking(null)}
-          onConfirm={async () => {
-            const out = await renew.mutateAsync(asking.bot.id);
-            setToken({ name: asking.bot.name, token: out.token });
-          }}
         />
       )}
-      {asking?.kind === 'disable' && (
-        <ConfirmDialog
-          title={tb.disableTitle(asking.bot.name)}
-          text={tb.disableText}
-          action={tb.disable}
-          failure={failure}
-          onClose={() => setAsking(null)}
-          onConfirm={() => setEnabled.mutateAsync({ id: asking.bot.id, enabled: false })}
-        />
-      )}
-      {asking?.kind === 'delete' && (
-        <ConfirmDialog
-          title={tb.deleteTitle(asking.bot.name)}
-          text={tb.deleteText}
-          action={tb.delete}
-          failure={failure}
-          onClose={() => setAsking(null)}
-          onConfirm={() => remove.mutateAsync(asking.bot.id)}
-        />
-      )}
-    </ChatModal>
+    </div>
   );
 }

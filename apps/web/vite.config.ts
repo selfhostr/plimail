@@ -83,6 +83,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
   preview: { port: 4173, strictPort: true },
+  // The audio worklet of the voice rooms is loaded as a module.
+  worker: { format: 'es' },
   build: {
     sourcemap: true,
     rollupOptions: {

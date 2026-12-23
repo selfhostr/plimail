@@ -15,6 +15,8 @@ const ACCESS: readonly ChatRoomAccess[] = ['org', 'members', 'hidden'];
 export function RoomDialog(props: {
   members: readonly ChatMember[];
   room?: ChatRoom;
+  /** Opens on the question of the deletion. */
+  deleting?: boolean;
   selfId: string;
   onClose: () => void;
   onSaved?: (room: ChatRoom) => void;
@@ -28,7 +30,7 @@ export function RoomDialog(props: {
   );
   const [limit, setLimit] = useState(props.room?.limit ? String(props.room.limit) : '');
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(props.deleting === true);
   const save = useSaveRoom();
   const remove = useDeleteRoom();
 

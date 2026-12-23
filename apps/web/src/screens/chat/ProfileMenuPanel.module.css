@@ -2,9 +2,9 @@
    with the photo and the name on top and the status in one line that unfolds. Tokens only. */
 
 .popover {
-  width: 240px;
+  width: 316px;
   max-width: calc(100vw - var(--space-8));
-  padding: var(--space-2) var(--space-4);
+  padding: 6px;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-2);
@@ -22,14 +22,14 @@
 .photo {
   position: relative;
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-left: -2px;
-  font-size: var(--fs-xs);
+  width: 36px;
+  height: 36px;
+  font-size: var(--fs-md);
 }
 
 .name {
-  font-weight: var(--fw-medium);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
 }
 
 .pencil {
@@ -92,6 +92,10 @@
   white-space: nowrap;
 }
 
+.wraps {
+  white-space: normal;
+}
+
 .hint {
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
@@ -128,9 +132,9 @@
 .switch {
   position: relative;
   flex: none;
-  width: 30px;
-  height: 18px;
-  border-radius: 9px;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
   background: var(--c-line-strong);
   transition: background 0.15s;
 }
@@ -140,19 +144,20 @@
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: var(--radius-round);
-  background: var(--c-surface-raised);
+  background: var(--c-ink);
   transition: left 0.15s;
 }
 
 .switchOn {
-  background: var(--c-ink);
+  background: var(--c-signal);
 }
 
 .switchOn::after {
-  left: 14px;
+  left: 16px;
+  background: var(--c-on-primary);
 }
 
 .dnd {

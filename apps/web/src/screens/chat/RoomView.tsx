@@ -1,44 +1,36 @@
-// A voice room in the Discussions page: tiles of who is in it (a ring for who speaks, the microphone, a local
-// volume), the shared screens (one large, the others in a strip), the choice of devices, and the controls. The
+// A voice room in the Discussions page: tiles of who is in it (a ring for who speaks, the microphone; a click opens
+// the person's menu), the shared screens (one large, the others in a strip), and one bar with the controls. The
 // call itself lives above the router (rooms/controller.ts); this is its view, and a preview of the room when the
 // user is not in it.
 import { Button, cx, EmptyState, IconButton } from '@plimail/ui';
-import { useNavigate } from '@tanstack/react-router';
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Button as AriaButton,
-  Dialog,
-  DialogTrigger,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Popover,
-} from 'react-aria-components';
-import { CallControls } from '../../rooms/CallControls.tsx';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Dialog, DialogTrigger, Popover } from 'react-aria-components';
+import { CallControls, Tip } from '../../rooms/CallControls.tsx';
 import { joinCall } from '../../rooms/callStore.ts';
 import {
   attachShare,
   canChooseOutput,
+  chooseDenoise,
   chooseMic,
   chooseOutput,
   dismissNotice,
   leave,
   refreshDevices,
-  setVolume,
   startAudio,
   useCall,
 } from '../../rooms/controller.ts';
 import s from '../../rooms/Rooms.module.css';
 import type { RoomPerson, RoomShare } from '../../rooms/types.ts';
+import { clickOpens, type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import { Avatar } from './Avatar.tsx';
-import { type ChatRoom, useMembers, useMuteParticipant, useRemoveParticipant, useRooms } from './api.ts';
+import { type ChatRoom, useRooms } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import b from './Bots.module.css';
 import { safeStatusUrl } from './botCommands.ts';
 import chat from './Chat.module.css';
-import { IconFullscreen, IconLock, IconMicOff, IconMore, IconRoom, IconScreen } from './icons.tsx';
+import { IconFullscreen, IconLock, IconMicOff, IconRoom, IconScreen, IconSliders } from './icons.tsx';
 import { tb } from './moreStrings.ts';
-import { RoomDialog } from './RoomDialog.tsx';
+import { type MenuPerson, usePersonMenu } from './PersonMenu.tsx';
 import { tc } from './strings.ts';
 
 type Tile = {
@@ -134,36 +126,27 @@ function Shares({ shares, people }: { shares: readonly RoomShare[]; people: Reac
   );
 }
 
-const sameTile = (
-  a: { tile: Tile; live: boolean; room: ChatRoom; compact?: boolean; onError: () => void },
-  b: typeof a,
-) =>
-  a.live === b.live &&
+type TileProps = {
+  tile: Tile;
+  room: ChatRoom;
+  compact?: boolean;
+  openPerson: (person: MenuPerson) => (at: MenuPoint) => void;
+};
+
+const sameTile = (a: TileProps, b: TileProps) =>
   a.room === b.room &&
   a.compact === b.compact &&
-  a.onError === b.onError &&
+  a.openPerson === b.openPerson &&
   (Object.keys(a.tile) as (keyof Tile)[]).every((k) => a.tile[k] === b.tile[k]);
 
 /** Memoised on what it shows: a speaker's ring moves one tile, not all of them. */
-const PersonTile = memo(function PersonTile({
-  tile,
-  live,
-  room,
-  compact = false,
-  onError,
-}: {
-  tile: Tile;
-  live: boolean;
-  room: ChatRoom;
-  compact?: boolean;
-  onError: () => void;
-}) {
+const PersonTile = memo(function PersonTile({ tile, room, compact = false, openPerson }: TileProps) {
   const r = tc.rooms;
-  const volume = useCall((c) => c.prefs.volumes[tile.identity] ?? 1);
-  const mute = useMuteParticipant(room.id);
-  const remove = useRemoveParticipant(room.id);
-  const manage = live && !tile.local && room.canManage;
-  const failed = () => onError();
+  const menu = openPerson({
+    name: tile.name,
+    userId: tile.bot ? null : tile.userId,
+    room: { id: room.id, identity: tile.identity, muted: tile.muted, canManage: room.canManage },
+  });
   return (
     <li
       className={cx(s.tile, compact && s.tileCompact, tile.speaking && s.tileSpeaking)}
@@ -174,8 +157,8 @@ const PersonTile = memo(function PersonTile({
       </span>
       <span className={s.tileName}>
         <span>{tile.name}</span>
-        {tile.local && <span className={chat.roomMeta}>({r.you})</span>}
-        {tile.bot && <span className={b.tileBadge}>{tb.room.isBot}</span>}
+        {tile.local && <span className={s.tileYou}>({r.you})</span>}
+        {tile.bot && <span className={b.tileBadge}>{tb.badge}</span>}
         <span className={s.tileFlags}>
           {tile.muted && !tile.bot && (
             <span role="img" aria-label={r.muted} title={r.muted}>
@@ -189,53 +172,18 @@ const PersonTile = memo(function PersonTile({
           )}
         </span>
       </span>
-      {tile.bot && <BotStatus name={tile.name} status={tile.bot.status} />}
       {tile.speaking && <span className={s.srOnly}>{r.speaking}</span>}
-      {live && !tile.local && (
-        <span className={s.tileMenu}>
-          <DialogTrigger>
-            <AriaButton className={chat.toolButton} aria-label={r.personMenu(tile.name)}>
-              <IconMore />
-            </AriaButton>
-            <Popover placement="bottom end" offset={4}>
-              <Dialog aria-label={r.personMenu(tile.name)} className={s.personPanel}>
-                <label className={s.deviceField}>
-                  {r.volume(tile.name)}
-                  <input
-                    type="range"
-                    className={s.volume}
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={Math.round(volume * 100)}
-                    aria-valuetext={`${Math.round(volume * 100)} %`}
-                    onChange={(e) => setVolume(tile.identity, Number(e.target.value) / 100)}
-                  />
-                </label>
-                {manage && (
-                  <>
-                    {!tile.bot && (
-                      <Button
-                        isDisabled={tile.muted}
-                        onPress={() => mute.mutate(tile.identity, { onError: failed })}
-                      >
-                        {r.muteThem}
-                      </Button>
-                    )}
-                    <Button
-                      className={s.panelDanger}
-                      aria-label={tile.bot ? tb.room.removeLabel(tile.name) : undefined}
-                      onPress={() => remove.mutate(tile.identity, { onError: failed })}
-                    >
-                      {tile.bot ? tb.room.remove : r.removeThem}
-                    </Button>
-                  </>
-                )}
-              </Dialog>
-            </Popover>
-          </DialogTrigger>
-        </span>
+      {!tile.local && (
+        <button
+          type="button"
+          className={s.tileButton}
+          aria-label={r.personMenu(tile.name)}
+          aria-haspopup="dialog"
+          onClick={clickOpens(menu)}
+          {...menuOn(menu)}
+        />
       )}
+      {tile.bot && <BotStatus name={tile.name} status={tile.bot.status} />}
     </li>
   );
 }, sameTile);
@@ -247,8 +195,10 @@ function Devices() {
   const prefs = useCall((c) => c.prefs);
   return (
     <DialogTrigger onOpenChange={(open) => open && void refreshDevices()}>
-      <Button>{r.devices}</Button>
-      <Popover placement="bottom end" offset={4}>
+      <Tip text={r.devices}>
+        <IconButton icon={<IconSliders />} aria-label={r.devices} className={s.control} />
+      </Tip>
+      <Popover placement="top" offset={16}>
         <Dialog aria-label={r.devices} className={s.devices}>
           <label className={s.deviceField}>
             {r.microphone}
@@ -264,6 +214,18 @@ function Devices() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className={s.denoise}>
+            <input
+              type="checkbox"
+              checked={prefs.denoise}
+              onChange={(e) => void chooseDenoise(e.target.checked)}
+              aria-describedby="room-denoise-hint"
+            />
+            <span>
+              {r.denoise}
+              <small id="room-denoise-hint">{r.denoiseHint}</small>
+            </span>
           </label>
           {canChooseOutput() && (
             <label className={s.deviceField}>
@@ -288,15 +250,18 @@ function Devices() {
   );
 }
 
+/** The one bar of the room: the call's buttons, with the choice of devices before « leave ». */
+const Controls = () => (
+  <CallControls look="room">
+    <Devices />
+  </CallControls>
+);
+
 export function RoomView({ roomId, selfId }: { roomId: string; selfId: string }) {
   const r = tc.rooms;
-  const navigate = useNavigate();
   const rooms = useRooms(true);
-  const members = useMembers().data?.members ?? [];
   const call = useCall();
-  const [editing, setEditing] = useState(false);
-  const [actionFailed, setActionFailed] = useState(false);
-  const onTileError = useCallback(() => setActionFailed(true), []);
+  const { openPerson, personMenu } = usePersonMenu();
   const room = rooms.data?.rooms.find((x) => x.id === roomId);
 
   if (!room) {
@@ -323,7 +288,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             )}
           </div>
           <div className={s.dock}>
-            {call.phase === 'failed' ? <Button onPress={leave}>{r.dismiss}</Button> : <CallControls large />}
+            {call.phase === 'failed' ? <Button onPress={leave}>{r.dismiss}</Button> : <Controls />}
           </div>
         </div>
       );
@@ -380,7 +345,10 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   const peopleCount = tiles.filter((t) => !t.bot).length;
   const sharing = live && call.shares.length > 0;
   const failed = inThis && call.phase === 'failed' && call.problem !== null;
-  const status = live ? r.state[call.phase === 'reconnecting' ? 'reconnecting' : 'connected'] : '';
+  const status =
+    live && call.phase !== 'connected'
+      ? r.state[call.phase === 'reconnecting' ? 'reconnecting' : 'joining']
+      : '';
 
   return (
     <div className={s.page}>
@@ -388,16 +356,13 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         <IconRoom />
         <h2 className={s.title}>{room.name}</h2>
         <span className={s.sub} role="status">
-          {status}
-          {room.access !== 'org' && !status && r.locked}
-          {room.limit !== null && ` · ${r.count(peopleCount, room.limit)}`}
+          {/* A steady call shows in the controls: only screen readers are told. */}
+          {live && !status ? <span className={s.srOnly}>{r.state.connected}</span> : status}
         </span>
-        {live && <Devices />}
-        {room.canManage && (
-          <Button onPress={() => setEditing(true)} aria-label={`${r.settings} : ${room.name}`}>
-            {r.settings}
-          </Button>
-        )}
+        <span className={s.sub}>
+          {!inThis && room.access !== 'org' && `${r.locked} `}
+          {room.limit !== null && r.count(peopleCount, room.limit)}
+        </span>
       </header>
       <div className={cx(s.body, sharing && s.bodyShare)}>
         {failed && call.problem && (
@@ -406,12 +371,6 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             {room.canJoin && call.problem !== 'gone' && (
               <Button onPress={() => joinCall(room.id, room.name)}>{r.join}</Button>
             )}
-          </p>
-        )}
-        {actionFailed && (
-          <p className={cx(s.alert, s.alertBad)} role="alert">
-            <span className={s.alertText}>{r.actionFailed}</span>
-            <Button onPress={() => setActionFailed(false)}>{r.dismiss}</Button>
           </p>
         )}
         {live && call.notice && (
@@ -432,14 +391,14 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           <Shares
             shares={call.shares}
             people={tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} compact />
+              <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} compact />
             ))}
           />
         )}
         {sharing ? null : tiles.length > 0 ? (
-          <ul className={s.grid} aria-label={r.participants}>
+          <ul className={cx(s.grid, tiles.length > 4 && s.gridMany)} aria-label={r.participants}>
             {tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} />
+              <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} />
             ))}
           </ul>
         ) : (
@@ -448,7 +407,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
       </div>
       <div className={s.dock}>
         {live ? (
-          <CallControls large />
+          <Controls />
         ) : room.canJoin ? (
           <>
             <p className={s.joinHint}>{r.joinHint}</p>
@@ -462,15 +421,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           </p>
         )}
       </div>
-      {editing && (
-        <RoomDialog
-          room={room}
-          members={members}
-          selfId={selfId}
-          onClose={() => setEditing(false)}
-          onDeleted={() => void navigate({ to: '/chat' })}
-        />
-      )}
+      {personMenu}
     </div>
   );
 }

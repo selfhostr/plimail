@@ -12,6 +12,7 @@ export const ad: Shape<typeof fr> = {
     health: 'Zustand',
     audit: 'Protokoll',
     chat: 'Organisationen',
+    bots: 'Bots',
   },
   hints: {
     users: 'Die Konten dieser Instanz: Rollen, Zwei-Faktor-Authentifizierung, Sitzungen und Löschung.',
@@ -24,6 +25,7 @@ export const ad: Shape<typeof fr> = {
       'Der Zustand aller Dienste und E-Mail-Konten. Ein fehlerhaftes Konto erscheint hier, nie stillschweigend.',
     audit: 'Anmeldungen und Aktionen von Administratoren, neueste zuerst.',
     chat: 'Die Organisationen des Chats: Ihre Mitglieder sehen sich und können miteinander schreiben.',
+    bots: 'Ein Bot ist ein Programm Ihrer Organisation. Er liest und schreibt im Bot-Kanal und kann in einem Sprachraum Ton abspielen.',
   },
 
   denied: {

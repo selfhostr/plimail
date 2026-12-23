@@ -89,6 +89,11 @@ describe('request chain', () => {
     expect(res.headers.get('content-security-policy')).toContain(
       "connect-src 'self' wss://mail.example.com wss://rtc.example.com https://rtc.example.com;",
     );
+    expect(res.headers.get('content-security-policy')).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    const { app: without } = createTestApp(createTestDeps({ appUrl: 'https://mail.example.com' }));
+    expect((await without.request('/api/health')).headers.get('content-security-policy')).toContain(
+      "script-src 'self';",
+    );
     expect(res.headers.get('permissions-policy')).toBe(
       'camera=(), microphone=(self), display-capture=(self), geolocation=()',
     );

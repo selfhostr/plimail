@@ -31,6 +31,7 @@ export const n: Shape<typeof fr> = {
   notConfigured:
     'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
   enableError: 'Benachrichtigungen konnten nicht eingeschaltet werden. In einem Moment erneut versuchen.',
+  blocked: 'Benachrichtigungen sind blockiert: in den Website-Einstellungen links der Adresse erlauben.',
   disableError: 'Benachrichtigungen konnten nicht ausgeschaltet werden. In einem Moment erneut versuchen.',
   accountsTitle: 'Nach Konto',
   accountsLabel: 'Konten mit Benachrichtigung',

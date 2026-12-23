@@ -29,6 +29,7 @@ export const n: Shape<typeof fr> = {
   unsupported: 'This browser does not support push notifications (service worker or PushManager missing).',
   notConfigured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',
   enableError: "Couldn't turn on notifications. Try again in a moment.",
+  blocked: 'Notifications are blocked: allow them in the site settings, left of the address.',
   disableError: "Couldn't turn off notifications. Try again in a moment.",
   accountsTitle: 'By account',
   accountsLabel: 'Accounts that notify',

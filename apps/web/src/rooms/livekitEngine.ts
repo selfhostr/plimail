@@ -2,6 +2,7 @@
 import {
   ConnectionState,
   DisconnectReason,
+  LocalAudioTrack,
   type Participant,
   type RemoteParticipant,
   Room,
@@ -9,6 +10,7 @@ import {
   type ScreenShareCaptureOptions,
   Track,
 } from 'livekit-client';
+import type { Denoiser } from './denoise.ts';
 import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
 
 /** Text-friendly sharing: 1080p at 15 fps, detail over motion. */
@@ -63,6 +65,11 @@ export function createLivekitEngine(): RoomEngine {
   /** A full reconnection unpublishes and republishes the tracks, and mutes events come with it: not a manager. */
   let reconnecting = false;
   let quietUntil = 0;
+  let wantDenoise = true;
+  /** One for the call, made with the first microphone that needs it. */
+  let denoiser: Promise<Denoiser> | null = null;
+  /** It failed: not tried again at each opening, only when the person asks. */
+  let denoiseBroken = false;
   const volumes = new Map<string, number>();
   /** The elements of the remote audio tracks, by track: `track.detach()` no longer finds them once unsubscribed. */
   const elements = new Map<string, HTMLMediaElement>();
@@ -147,7 +154,11 @@ export function createLivekitEngine(): RoomEngine {
     .on(RoomEvent.TrackUnmuted, push)
     .on(RoomEvent.TrackPublished, push)
     .on(RoomEvent.TrackUnpublished, push)
-    .on(RoomEvent.LocalTrackPublished, push)
+    .on(RoomEvent.LocalTrackPublished, (pub) => {
+      // A full reconnection publishes the microphone again, and LiveKit drops its processor on the way.
+      if (pub.source === Track.Source.Microphone) void denoise();
+      push();
+    })
     .on(RoomEvent.LocalTrackUnpublished, push)
     .on(RoomEvent.AudioPlaybackStatusChanged, push)
     .on(RoomEvent.TrackSubscribed, (track, pub, p) => {
@@ -203,16 +214,67 @@ export function createLivekitEngine(): RoomEngine {
       if (leaving) return stopLocalTracks();
     }
   };
+  const loadDenoiser = () => {
+    denoiser ??= import('./denoise.ts').then((m) => m.createDenoiser());
+    return denoiser;
+  };
+  /** Puts the noise reduction on the published microphone, or takes it off. Never closes the microphone. */
+  const reconcileDenoise = async () => {
+    const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+    if (!(track instanceof LocalAudioTrack) || leaving) return;
+    const on = wantDenoise && !denoiseBroken;
+    if (on === !!track.getProcessor()) return;
+    try {
+      if (!on) return await track.stopProcessor();
+      const d = await loadDenoiser();
+      if (leaving || !wantDenoise) return;
+      await track.setAudioContext(d.context);
+      await track.setProcessor(d.processor(denoiseFailed));
+    } catch {
+      if (!leaving && on) denoiseFailed();
+    }
+  };
+  const denoise = async () => {
+    if (wantDenoise && !denoiseBroken) {
+      // Outside the chain: closing the microphone never waits for this download.
+      try {
+        await loadDenoiser();
+      } catch {
+        return denoiseFailed();
+      }
+    }
+    micChain = micChain.then(reconcileDenoise);
+    await micChain;
+  };
+  const closeDenoiser = () => {
+    void denoiser?.then(
+      (d) => d.close(),
+      () => {},
+    );
+    denoiser = null;
+  };
+  /** The voice goes on without it, and the person is told. */
+  const denoiseFailed = () => {
+    if (denoiseBroken || leaving) return;
+    denoiseBroken = true;
+    emit({ type: 'notice', notice: 'denoiseFailed' });
+    void denoise().then(closeDenoiser);
+  };
   const mic = (on: boolean) => {
     wantMic = on;
     micChain = micChain.then(reconcileMic).then(push);
+    if (on) void denoise();
     return micChain;
   };
 
   const publishShare = async () => {
+    const ownAudio =
+      'restrictOwnAudio' in ((navigator.mediaDevices?.getSupportedConstraints?.() ?? {}) as object);
     const opts: ScreenShareCaptureOptions = {
-      audio: true,
-      systemAudio: 'include',
+      // The sound of the computer holds the voices of the call: sent back, everyone hears an echo of themselves. A
+      // browser that can take this page's own sound out of it does; elsewhere only a shared tab gives its sound.
+      audio: ownAudio ? { restrictOwnAudio: true } : true,
+      systemAudio: ownAudio ? 'include' : 'exclude',
       selfBrowserSurface: 'exclude',
       contentHint: 'detail',
       resolution: { ...SHARE },
@@ -245,6 +307,9 @@ export function createLivekitEngine(): RoomEngine {
   return {
     async connect(url: string, token: string, o: ConnectOptions) {
       micId = o.micId;
+      wantDenoise = o.denoise;
+      // Fetched while the room connects, to be there when the microphone opens; a failure is told then.
+      if (wantDenoise) loadDenoiser().catch(() => {});
       for (const [identity, v] of Object.entries(o.volumes)) volumes.set(identity, v);
       await room.connect(url, token);
       joined = true;
@@ -257,6 +322,7 @@ export function createLivekitEngine(): RoomEngine {
       leaving = true;
       wantMic = false;
       void room.disconnect().then(stopLocalTracks, stopLocalTracks);
+      closeDenoiser();
       for (const el of elements.values()) el.remove();
       elements.clear();
       audio.remove();
@@ -289,6 +355,11 @@ export function createLivekitEngine(): RoomEngine {
         }
       }
       push();
+    },
+    setDenoise(on) {
+      wantDenoise = on;
+      denoiseBroken = false;
+      return denoise();
     },
     async setOutputDevice(id) {
       try {

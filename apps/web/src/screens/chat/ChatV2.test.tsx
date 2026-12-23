@@ -180,7 +180,7 @@ describe('search', () => {
     await screen.findByRole('heading', { level: 1, name: /support|général/ });
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher dans les messages' }), 'planning');
     const result = await screen.findByRole('button', { name: /noe tu peux valider le planning/ });
-    expect(result.textContent).toContain('#général');
+    expect(result.textContent).toContain('général');
     expect(within(result).getByText('planning').tagName).toBe('MARK');
     await user.click(result);
     // The search closes, the conversation of the message opens, the message is in view and marked for a moment.
@@ -202,15 +202,14 @@ describe('search', () => {
   });
 });
 
-describe('list previews and unread total', () => {
-  it('shows the newest message under each conversation’s name', async () => {
+describe('the rows of the left column', () => {
+  it('are one line: the name, the status and what is unread, no message', async () => {
     await renderApp('/chat');
     const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
     const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
-    expect(claire.textContent).toContain('Tu as un moment pour regarder le devis Favre ?');
-    const general = within(nav).getByRole('link', { name: /général/ });
-    // A file or a GIF is said in a word, and who wrote it comes first in a team.
-    expect(general.textContent).toContain('Julien Favre: Super nouvelle ! GIF');
+    expect(claire.textContent).toContain('Claire Dubois');
+    expect(nav.textContent).not.toContain('Tu as un moment pour regarder le devis Favre ?');
+    expect(nav.textContent).not.toContain('Super nouvelle');
   });
 });
 

@@ -178,23 +178,13 @@ for (const light of [false, true]) {
     await expectDecorationsClear(page, 2);
   });
 
-  test(`the mails: the list and the reading wear the frame of a sender with an address (${theme})`, async ({
-    page,
-  }) => {
+  test(`the mails: a sender wears no frame, for an address can be spoofed (${theme})`, async ({ page }) => {
     await start(page, light, 'phenix');
     await page.goto('/mail');
-    const row = page.locator('[data-row] [data-decoration]').first();
-    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-decoration="phenix"]').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-row]').first()).toBeVisible();
+    await expect(page.locator('[data-row] [data-decoration]')).toHaveCount(0);
     await shot(page, `mails-${theme}`);
-    await expectDecorationsClear(page, 2);
-    await page
-      .locator('[data-row]')
-      .filter({ has: page.locator('[data-decoration]') })
-      .first()
-      .click();
-    await page.waitForLoadState('networkidle');
-    await shot(page, `reading-${theme}`);
-    await expectDecorationsClear(page, 2);
   });
 
   test(`the call tiles keep the speaking ring above the frame (${theme})`, async ({ page }) => {

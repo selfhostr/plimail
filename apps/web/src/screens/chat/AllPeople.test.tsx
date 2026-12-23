@@ -40,7 +40,7 @@ const direct = (peer: { id: string }, name: string, more: object = {}) => ({
     seq: '1',
     authorId: peer.id,
     authorName: name,
-    text: 'Salut',
+    excerpt: 'Salut',
     createdAt: '2026-12-17T08:00:00.000Z',
   },
   notifications: 'all',
@@ -59,7 +59,12 @@ const meBody = (more: object = {}) => ({
 const names = (list: HTMLElement) =>
   within(list)
     .getAllByRole('listitem')
-    .map((li) => li.textContent?.replace(/\d+ message.*$/, '').trim());
+    .map((li) => {
+      const row = li.cloneNode(true) as HTMLElement;
+      // The initials of the photo are not the name.
+      for (const face of row.querySelectorAll('[class*="face"]')) face.remove();
+      return row.textContent?.replace(/\d+ message.*$/, '').trim();
+    });
 
 const zoe = person(uuid(1), 'Zoé Bard');
 const adam = person(uuid(2), 'Adam Zeller');
@@ -83,7 +88,15 @@ describe('the people column', () => {
   it('a click on someone with no conversation opens one, at once, with its message field', async () => {
     const user = userEvent.setup();
     get('chat.members', { members: [you, adam] });
-    get('chat.conversations', { conversations: [] });
+    const conversations: object[] = [];
+    get('chat.conversations', { conversations });
+    server.use(
+      http.post(`*${route('chat.openDirect').path}`, () => {
+        const conversation = direct(adam, 'Adam Zeller', { lastMessage: null, lastMessageAt: null });
+        conversations.push(conversation);
+        return HttpResponse.json({ conversation });
+      }),
+    );
     get('chat.bots', { bots: [], channelId: null });
     get('chat.me', meBody());
     await renderApp('/chat');
@@ -103,7 +116,7 @@ describe('the people column', () => {
     const list = await screen.findByRole('list', { name: 'Personnes' });
     await within(list).findByRole('button', { name: /Béa/ });
     expect(within(list).queryByText('Adam Zeller')).toBeNull();
-    await user.type(screen.getByRole('searchbox', { name: /^Rechercher$/ }), 'adam');
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher' }), 'adam');
     expect(
       await within(screen.getByRole('list', { name: 'Personnes' })).findByRole('button', { name: /Adam/ }),
     ).toBeTruthy();
@@ -121,25 +134,29 @@ describe('the people column', () => {
     await renderApp('/chat');
     const list = await screen.findByRole('list', { name: 'Personnes' });
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(50));
-    await user.type(screen.getByRole('searchbox', { name: /^Rechercher$/ }), 'Gens 11');
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher' }), 'Gens 11');
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(10));
-    await user.clear(screen.getByRole('searchbox', { name: /^Rechercher$/ }));
+    await user.clear(screen.getByRole('searchbox', { name: 'Rechercher' }));
     await user.click(await screen.findByRole('button', { name: 'Voir tout le monde (120)' }));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(120));
     expect(screen.queryByRole('button', { name: /Voir tout le monde/ })).toBeNull();
   });
 
   it('an empty conversation that is not open is not a conversation: its person is among the others', async () => {
-    get('chat.members', { members: [you, adam, bea] });
+    get('chat.members', { members: [you, zoe, adam, bea] });
     get('chat.conversations', {
-      conversations: [direct(bea, 'Béa Aubert', { lastMessage: null, lastMessageAt: null })],
+      // The first is the one that opens by itself.
+      conversations: [
+        direct(zoe, 'Zoé Bard'),
+        direct(bea, 'Béa Aubert', { lastMessage: null, lastMessageAt: null }),
+      ],
     });
     get('chat.bots', { bots: [], channelId: null });
     get('chat.me', meBody());
     await renderApp('/chat');
     const list = await screen.findByRole('list', { name: 'Personnes' });
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
-    expect(within(list).queryAllByRole('link')).toHaveLength(0);
-    expect(names(list)).toEqual(['Adam Zeller', 'Béa Aubert']);
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
+    expect(within(list).queryAllByRole('link')).toHaveLength(1);
+    expect(names(list)).toEqual(['Zoé Bard', 'Adam Zeller', 'Béa Aubert']);
   });
 });

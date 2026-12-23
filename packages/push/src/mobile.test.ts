@@ -52,6 +52,24 @@ describe('mobileNewMailPayload', () => {
     expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, false)).not.toHaveProperty('unreadCount');
   });
 
+  it('carries the icon count next to the mail count, and leaves it out when unknown', () => {
+    const p = mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, false, 9, null, undefined, 12);
+    expect(p).toMatchObject({ unreadCount: 9, badgeCount: 12 });
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, false, 9)).not.toHaveProperty('badgeCount');
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, false, 9, null, undefined, 0)).toHaveProperty(
+      'badgeCount',
+      0,
+    );
+  });
+
+  it('keeps room for the icon count in the previews budget', () => {
+    const long = 'x'.repeat(5000);
+    const big = Number.MAX_SAFE_INTEGER;
+    const p = mobileNewMailPayload('acc', 'INBOX', [msg('m1', long, long)], 1, true, big, long, 1760, big);
+    expect(new TextEncoder().encode(JSON.stringify(p)).length).toBeLessThanOrEqual(1760);
+    expect(p.badgeCount).toBe(big);
+  });
+
   it('adds sender and subject only with previews, within the relay cap', () => {
     const p = mobileNewMailPayload('acc', 'Work/Clients', [msg('m1')], 1, true, 3);
     expect(p).toMatchObject({ from: 'Ann', subject: 'Quarterly numbers' });
@@ -212,7 +230,13 @@ describe('fanOutToDevices', () => {
 
 describe('notifyNewMail with native app installs', () => {
   function setup(
-    over: { muted?: boolean; folders?: string[]; webSubs?: number; snippet?: string | Error } = {},
+    over: {
+      muted?: boolean;
+      folders?: string[];
+      webSubs?: number;
+      snippet?: string | Error;
+      chat?: number | Error;
+    } = {},
   ) {
     const sent: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
     const devices = [device('quiet'), device('chatty', true)];
@@ -246,9 +270,24 @@ describe('notifyNewMail with native app installs', () => {
       },
       send: async (t, body) => void sent.push({ endpoint: t.endpoint, body: JSON.parse(String(body)) }),
       log: { warn: () => {}, error: () => {} },
+      ...(over.chat === undefined
+        ? {}
+        : {
+            chatUnread: async () => {
+              if (over.chat instanceof Error) throw over.chat;
+              return over.chat as number;
+            },
+          }),
     });
     return { notifier, sent };
   }
+
+  it('gives apps and browsers the same badgeCount next to the mail-only unreadCount', async () => {
+    const { notifier, sent } = setup({ chat: 6, webSubs: 1 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
+    expect(sent).toHaveLength(3);
+    for (const s of sent) expect(s.body).toMatchObject({ unreadCount: 4, badgeCount: 10 });
+  });
 
   it('pushes the minimal payload to apps, previews only where asked, even without a browser', async () => {
     const { notifier, sent } = setup();

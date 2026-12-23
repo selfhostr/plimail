@@ -11,6 +11,7 @@ import { soundForEvent } from '../sounds/useSound.ts';
 import { createActivityReporter } from './activity.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { reminderNotify } from './lazy.ts';
+import { liveTap } from './liveTap.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -50,6 +51,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
         }
         closeForEvent(event);
         soundForEvent(queryClient, event);
+        liveTap.onEvent?.(event);
         batcher.push(event);
       },
       invalidateAll: () => {
@@ -66,6 +68,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       if (document.visibilityState === 'visible') manager.revive();
     };
     activity = createActivityReporter({ send: (message) => manager.send(message) });
+    liveTap.send = manager.send;
     manager.start();
     document.addEventListener('visibilitychange', revive);
     window.addEventListener('online', revive);
@@ -73,6 +76,8 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       document.removeEventListener('visibilitychange', revive);
       window.removeEventListener('online', revive);
       activity?.stop();
+      liveTap.send = undefined;
+      liveTap.onEvent?.(null);
       manager.stop();
       batcher.stop();
       setPushUp(false);

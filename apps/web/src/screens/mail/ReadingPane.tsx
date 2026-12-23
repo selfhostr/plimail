@@ -47,7 +47,6 @@ import { usePatchPreferences } from '../../settings/prefs.ts';
 import { folderLabel } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
-import { Frame } from '../chat/decorations/Decoration.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
@@ -785,11 +784,9 @@ function ThreadMessage(
       onClick={onOpen}
       {...intent}
     >
-      <Frame address={m.from_email} size={28}>
-        <span aria-hidden="true" className={s.foldedAvatar}>
-          {initial(from)}
-        </span>
-      </Frame>
+      <span aria-hidden="true" className={s.foldedAvatar}>
+        {initial(from)}
+      </span>
       <span className={s.foldedWho}>
         <span className={s.foldedFrom}>{from}</span>
         {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}

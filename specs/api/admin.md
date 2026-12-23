@@ -549,10 +549,9 @@ account is theirs from its first row. `accounts_changed` (ws.md) goes to them on
 
 What differs from the person's own routes:
 
-- Any change of a host, port, encryption, certificate check or username, IMAP or SMTP, needs the password typed again
-  (400 `password_required`), and the account's own SMTP password too when it has one and the SMTP side changes (400
-  `smtp_password_required`). Removing that SMTP password counts as a change. The same holds for a test of a saved
-  account with other values. A CalDAV or CardDAV account keeps its server and username: another one is another account.
+- The password typed again for a change of the connection, or a test of another one, is the rule of
+  [accounts.update](accounts.md#accountsupdate); the codes here are `password_required` and `smtp_password_required`. A
+  CalDAV or CardDAV account keeps its server and username: another one is another account.
 - The email address of a saved account does not change; the fields that are not the connection (signature, copies,
   folders, notifications) are refused (unknown key: 400).
 - The address of an account the administrator adds is verified like one the person adds: the code goes to the address

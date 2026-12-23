@@ -52,6 +52,7 @@ import { createChatPusher } from './chat/push.ts';
 import { activeSessionIds } from './chat/roomSessions.ts';
 import { createRooms } from './chat/rooms.ts';
 import { settingsOf as conversationSettings } from './chat/settings.ts';
+import { unreadTotalOfUser } from './chat/store.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -233,6 +234,8 @@ if (vapid) {
       devices: new PushDeviceStore(db),
       send: webPushSender(vapid, relay),
       log,
+      // The same count as chat.me's unreadTotal, for the number on the app icon.
+      chatUnread: (userId) => unreadTotalOfUser(db, userId),
     }),
   });
 }
@@ -400,6 +403,13 @@ const chatPush = vapid
       settings: (conversationId) => conversationSettings(db, conversationId),
       isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
       rules: (userId) => new PushStore(db).notifyRules(userId),
+      badge: async (userId) => {
+        const [mail, chat] = await Promise.all([
+          new PushStore(db).unreadCount(userId),
+          unreadTotalOfUser(db, userId),
+        ]);
+        return mail + chat;
+      },
     })
   : undefined;
 // Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays

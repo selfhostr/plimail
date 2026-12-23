@@ -15,7 +15,6 @@ import { firstScreenReady } from '../../app/firstScreen.ts';
 import { useLeaving } from '../../motion/leaving.ts';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
-import { Frame } from '../chat/decorations/Decoration.tsx';
 import { categoryColor, categoryOf } from './actions/categories.ts';
 import x from './actions/Extra.module.css';
 import { useExtra } from './actions/ExtraHost.tsx';
@@ -651,9 +650,8 @@ function MessageRow(
             <IconCheck size="sm" />
           </span>
         ) : (
-          <Frame address={props.email} size={32}>
-            <Favicon email={props.email} />
-          </Frame>
+          // No decoration: nothing here says that the sender is who the address claims (specs/api/chat-decorations.md).
+          <Favicon email={props.email} />
         )}
       </button>
       <span className={s.text}>

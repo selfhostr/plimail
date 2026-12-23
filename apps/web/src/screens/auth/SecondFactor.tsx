@@ -84,10 +84,12 @@ export function SecondFactor({ challenge, onSignedIn, onRestart }: Props) {
   if (codes) {
     return (
       <AuthPage title={a.second.codesTitle} hint={a.second.codesHint}>
-        <RecoveryCodesView codes={codes} />
-        <Button variant="primary" className={s.submit} onPress={onSignedIn}>
-          {a.second.codesDone}
-        </Button>
+        <div className={s.form}>
+          <RecoveryCodesView codes={codes} />
+          <Button variant="primary" className={s.submit} onPress={onSignedIn}>
+            {a.second.codesDone}
+          </Button>
+        </div>
       </AuthPage>
     );
   }

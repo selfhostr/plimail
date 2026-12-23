@@ -91,7 +91,7 @@ test('the avatar stays in the rail whatever the width of the column', async ({ p
   await expect(profile).toBeVisible();
   await expect(page.locator('aside').getByRole('button', { name: /Profil et réglages/ })).toHaveCount(0);
   const before = await profile.boundingBox();
-  expect(before?.x).toBeLessThan(56);
+  expect(before?.x).toBeLessThan(48);
   await page.evaluate(() => localStorage.setItem('plimail.sidebar.width', '200'));
   await page.reload();
   await expect(page.getByRole('region', { name: 'Liste des mails' })).toBeVisible();

@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -104,6 +105,17 @@ class CallServiceTest {
         val stopped = shadowOf(context).nextStoppedService
         assertEquals(CallService::class.java.name, stopped.component!!.className)
         assertNull(shadowOf(context).nextStartedService)
+    }
+
+    @Test
+    fun `a start the system refuses from the background is not a crash and leaves nothing pending`() {
+        CallService.pendingStarts.set(0)
+        val refusing = object : android.content.ContextWrapper(context) {
+            override fun startForegroundService(service: android.content.Intent?) =
+                throw android.app.ForegroundServiceStartNotAllowedException("startForegroundService() not allowed due to mAllowStartForeground false")
+        }
+        assertFalse(ServiceCallHost(refusing).start())
+        assertEquals(0, CallService.pendingStarts.get())
     }
 
     @Test

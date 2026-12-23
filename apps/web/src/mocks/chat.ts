@@ -658,7 +658,7 @@ function nameOf(p: ChatMessage): { heading: string | null; preview: string } {
   if (p.deletedAt) return { heading: null, preview: '' };
   const plain = (l: string) => l.replace(/[*_`#>]/g, '').trim();
   const lines = p.text.split('\n').map(plain).filter(Boolean);
-  const heading = p.title ?? p.card?.title ?? lines[0] ?? null;
+  const heading = p.title ?? p.card?.title ?? lines[0] ?? p.attachments[0]?.filename ?? null;
   const rest = p.title || p.card?.title ? lines : lines.slice(1);
   return { heading, preview: rest.join(' ').slice(0, 140) };
 }

@@ -22,8 +22,8 @@ import Testing
 
     private func room(_ id: String, hidden: Bool = false) -> ChatRoom { ChatRoom(id: id, name: id, hidden: hidden) }
 
-    private func person(_ id: String, _ name: String) -> ChatMember {
-        ChatMember(id: id, username: id, displayName: name)
+    private func person(_ id: String, _ name: String, external: Bool? = nil) -> ChatMember {
+        ChatMember(id: id, username: id, displayName: name, external: external)
     }
 
     // MARK: Decoding
@@ -45,10 +45,13 @@ import Testing
         #expect(odd.notificationChoice == .all)
     }
 
-    @Test func aRoomDecodes() throws {
+    @Test func aRoomAndAMemberDecode() throws {
         let r = try decode(ChatRoom.self, #"{"id":"r","name":"R","hidden":true}"#)
         #expect(r.hidden)
         #expect(try decode(ChatRoom.self, #"{"id":"r","name":"R"}"#).hidden == false)
+        let m = try decode(ChatMember.self, #"{"id":"u","username":"u","role":"member","online":false,"external":true}"#)
+        #expect(m.isExternal)
+        #expect(try decode(ChatMember.self, #"{"id":"u","username":"u","role":"member","online":false}"#).isExternal == false)
     }
 
     @Test func theSettingsRoundTripAsTheServerWritesThem() throws {
@@ -63,7 +66,7 @@ import Testing
         let ana = person("u1", "Ana")
         let dm = direct("d", with: ana, hidden: true)
         let home = ChatHomeList(
-            conversations: [a, b, c, dm], rooms: [room("r1"), room("r2", hidden: true)],
+            conversations: [a, b, c, dm], rooms: [room("r1"), room("r2", hidden: true)], members: [ana], me: "me",
             order: ChatOrder())
         #expect(home.teams.map(\.id) == ["a", "c"])
         #expect(home.rooms.map(\.id) == ["r1"])
@@ -141,10 +144,64 @@ import Testing
     @Test func theHomeListFollowsTheOrderOfTeamsAndRoomsAndKeepsHiddenOnesOut() {
         let home = ChatHomeList(
             conversations: [team("a"), team("b", hidden: true), team("c"), team("d")],
-            rooms: [room("r1"), room("r2"), room("r3")], 
+            rooms: [room("r1"), room("r2"), room("r3")], members: [], me: nil,
             order: ChatOrder(teams: ["d", "b", "a"], rooms: ["r3"]))
         #expect(home.teams.map(\.id) == ["d", "a", "c"])
         #expect(home.hiddenConversations.map(\.id) == ["b"])
         #expect(home.rooms.map(\.id) == ["r3", "r1", "r2"])
+    }
+
+    // MARK: People
+
+    @Test func peopleListTheExistingConversationsFirstThenTheOthersByName() {
+        let zoe = person("u1", "Zoé"), ana = person("u2", "Ana"), luc = person("u3", "Luc"), eve = person("u4", "Eve")
+        let meMember = person("me", "Moi")
+        // The conversations come most recent first: Luc's, then Zoé's.
+        let conversations = [direct("d1", with: luc), team("t"), direct("d2", with: zoe)]
+        let entries = ChatPeopleEntry.entries(
+            members: [zoe, ana, meMember, luc, eve], conversations: conversations, me: "me")
+        #expect(entries.map(\.member.id) == ["u3", "u1", "u2", "u4"])
+        #expect(entries.map { $0.conversation?.id } == ["d1", "d2", nil, nil])
+    }
+
+    @Test func aHiddenDirectMessageIsAmongTheOthersAndKeepsItsConversation() {
+        let ana = person("u1", "Ana"), bob = person("u2", "Bob")
+        let entries = ChatPeopleEntry.entries(
+            members: [bob, ana], conversations: [direct("d", with: bob, hidden: true)], me: "me")
+        #expect(entries.map(\.member.id) == ["u1", "u2"])
+        #expect(entries.last?.conversation?.isHidden == true)
+    }
+
+    @Test func aConversationWithSomeoneWhoLeftIsNotListedAsAPerson() {
+        let gone = person("u9", "Gone"), ana = person("u1", "Ana")
+        let entries = ChatPeopleEntry.entries(members: [ana], conversations: [direct("d", with: gone)], me: "me")
+        #expect(entries.map(\.member.id) == ["u1"])
+    }
+
+    @Test func namesAreComparedWithoutCaseOrAccentsAndTiesFallToTheUsername() {
+        let a = ChatMember(id: "1", username: "zed", displayName: "Émile")
+        let b = ChatMember(id: "2", username: "abe", displayName: "emile")
+        let c = ChatMember(id: "3", username: "fay", displayName: "Eric")
+        let ids = ChatPeopleEntry.entries(members: [c, a, b], conversations: [], me: nil).map(\.member.id)
+        #expect(ids == ["2", "1", "3"])
+    }
+
+    @Test func anExternalUserIsListedAndMarkedWithoutBeingFiltered() {
+        let ext = person("u1", "Claire", external: true), insider = person("u2", "Bob")
+        let entries = ChatPeopleEntry.entries(members: [insider, ext], conversations: [], me: "me")
+        #expect(entries.count == 2)
+        #expect(entries.first { $0.member.id == "u1" }?.member.isExternal == true)
+        #expect(entries.first { $0.member.id == "u2" }?.member.isExternal == false)
+    }
+
+    @Test func anExternalCallerCannotCreateGroupsButSeesEveryone() throws {
+        let me = try decode(
+            ChatMe.self,
+            #"{"org":{"id":"o","name":"O"},"role":"member","userId":"me","unreadTotal":0,"features":{"createChannels":false},"createChannels":false}"#
+        )
+        #expect(me.createChannels == false)
+        let members = [person("u1", "Ana"), person("u2", "Bob", external: true)]
+        let home = ChatHomeList(conversations: [], rooms: [], members: members, me: "me", order: ChatOrder())
+        #expect(home.people.count == 2)
     }
 }

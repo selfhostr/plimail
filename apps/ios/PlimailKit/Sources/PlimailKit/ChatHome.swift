@@ -93,23 +93,64 @@ public struct ChatOrder: Equatable, Sendable {
 public struct ChatHomeList: Equatable, Sendable {
     /// The groups (the bot channel included) that are not hidden, in the user's order.
     public var teams: [ChatConversation]
-    /// The direct messages that are not hidden, as they come.
-    public var directs: [ChatConversation]
     /// The voice rooms that are not hidden, in the user's order.
     public var rooms: [ChatRoom]
     /// Everything the user hid, under « Salons masqués »: groups, direct messages and rooms.
     public var hiddenConversations: [ChatConversation]
     public var hiddenRooms: [ChatRoom]
+    /// The people: the conversations first, then the others.
+    public var people: [ChatPeopleEntry]
 
     public var hiddenCount: Int { hiddenConversations.count + hiddenRooms.count }
 
-    public init(conversations: [ChatConversation], rooms: [ChatRoom], order: ChatOrder) {
+    public init(conversations: [ChatConversation], rooms: [ChatRoom], members: [ChatMember], me: String?, order: ChatOrder) {
         let teams = ChatOrder.sorted(conversations.filter { $0.kind == .team }, by: order.teams)
         let ordered = ChatOrder.sorted(rooms, by: order.rooms)
         self.teams = teams.filter { !$0.isHidden }
-        directs = conversations.filter { $0.kind == .direct && !$0.isHidden }
         self.rooms = ordered.filter { !$0.hidden }
         hiddenConversations = teams.filter(\.isHidden) + conversations.filter { $0.kind == .direct && $0.isHidden }
         hiddenRooms = ordered.filter(\.hidden)
+        people = ChatPeopleEntry.entries(members: members, conversations: conversations, me: me)
+    }
+}
+
+/// A person of the organisation in the « Personnes » section: with the direct message the user already has with them, or
+/// without, in which case it is created at the first message (or the opening), as the web does.
+public struct ChatPeopleEntry: Equatable, Sendable, Identifiable {
+    public var member: ChatMember
+    public var conversation: ChatConversation?
+    public var id: String { member.id }
+
+    public init(member: ChatMember, conversation: ChatConversation? = nil) {
+        self.member = member
+        self.conversation = conversation
+    }
+
+    /// Every member but the user: first those with a direct message that is not hidden, in the order the conversations
+    /// come (the most recent first), then the others (a hidden direct message included, it is shown again by the next
+    /// message) by name. A conversation whose peer is not among `members` (they left) is not listed. An external user is
+    /// given every member by `chat.members`: nothing is filtered here.
+    public static func entries(members: [ChatMember], conversations: [ChatConversation], me: String?) -> [ChatPeopleEntry] {
+        let others = members.filter { $0.id != me }
+        var byId: [String: ChatMember] = [:]
+        for member in others where byId[member.id] == nil { byId[member.id] = member }
+        var directs: [String: ChatConversation] = [:]
+        for conversation in conversations where conversation.kind == .direct {
+            if let peer = conversation.peer?.id, directs[peer] == nil { directs[peer] = conversation }
+        }
+        var seen = Set<String>()
+        var first: [ChatPeopleEntry] = []
+        for conversation in conversations where conversation.kind == .direct && !conversation.isHidden {
+            guard let peer = conversation.peer?.id, let member = byId[peer], seen.insert(peer).inserted else { continue }
+            // The member's own data (status, photo) is fresher than the peer copy a conversation came with.
+            first.append(ChatPeopleEntry(member: member, conversation: conversation))
+        }
+        let rest = others.filter { seen.insert($0.id).inserted }
+            .sorted {
+                let order = $0.name.localizedStandardCompare($1.name)
+                return order == .orderedSame ? $0.username < $1.username : order == .orderedAscending
+            }
+            .map { ChatPeopleEntry(member: $0, conversation: directs[$0.id]) }
+        return first + rest
     }
 }

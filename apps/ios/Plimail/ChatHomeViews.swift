@@ -102,6 +102,51 @@ struct NewDot: View {
     }
 }
 
+/// The mark after the name of someone outside the organisation.
+struct ExternalTag: View {
+    var body: some View {
+        Text("Externe")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Color.surface2, in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// A member the user has no direct message with yet: a tap opens it (it is created then, as « Nouveau message » does).
+struct ChatPersonRow: View {
+    let member: ChatMember
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                ChatPerson(initial: member.initial, userId: member.id, size: 44, fallbackOnline: member.online)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(member.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
+                        if member.isExternal { ExternalTag() }
+                    }
+                    if let job = member.jobTitle, !job.isEmpty {
+                        Text(job).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
+                    } else if member.name != member.username {
+                        Text(member.username).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .background(Color.canvas)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("person-\(member.username)")
+    }
+}
+
 /// « Salons masqués (n) » at the foot of the list: folded, then each with « Afficher ».
 struct ChatHiddenSection: View {
     let conversations: [ChatConversation]

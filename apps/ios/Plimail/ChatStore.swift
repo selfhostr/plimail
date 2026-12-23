@@ -346,7 +346,7 @@ final class ChatStore {
 
     /// What the home list shows: groups and rooms in the user's order, what is hidden apart, then the people.
     var home: ChatHomeList {
-        ChatHomeList(conversations: conversations, rooms: rooms, order: order)
+        ChatHomeList(conversations: conversations, rooms: rooms, members: members, me: me?.userId, order: order)
     }
 
     // MARK: Mute and hide

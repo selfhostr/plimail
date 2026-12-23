@@ -218,9 +218,16 @@ struct ChatView: View {
                     .listRowStyle()
                 }
             }
-            if !home.directs.isEmpty {
-                SectionLabel(text: String(localized: "Messages directs"), top: home.teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
-                ForEach(home.directs) { row($0) }
+            // Every member of the organisation: the conversations the user has first, then the others by name.
+            if !home.people.isEmpty {
+                SectionLabel(text: String(localized: "Personnes"), top: home.teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
+                ForEach(home.people) { entry in
+                    if let conversation = entry.conversation, !conversation.isHidden {
+                        row(conversation)
+                    } else {
+                        ChatPersonRow(member: entry.member) { open(entry.member) }.listRowStyle()
+                    }
+                }
             }
             if home.hiddenCount > 0 {
                 ChatHiddenSection(
@@ -237,11 +244,23 @@ struct ChatView: View {
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
         .overlay {
-            if chat.conversations.isEmpty && !chat.roomsEnabled {
+            if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
                 EmptyState(
                     text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
                     symbol: "bubble.left.and.bubble.right")
                 .accessibilityIdentifier("chatEmpty")
+            }
+        }
+    }
+
+    /// A tap on a person with no conversation yet: it is created, as « Nouveau message » does, and opens.
+    private func open(_ member: ChatMember) {
+        Task {
+            do {
+                let conversation = try await chat.openDirect(with: member)
+                path.append(.conversation(conversation.id))
+            } catch {
+                store.show(String(localized: "La conversation n'a pas pu être ouverte."), isError: true)
             }
         }
     }
@@ -307,6 +326,7 @@ private struct ChatRowView: View {
                         .plimailFont(16, weight: unread > 0 ? .semibold : .regular)
                         .foregroundStyle((quiet || conversation.isMuted) && unread == 0 ? Color.ink2 : Color.ink)
                         .lineLimit(1)
+                    if conversation.peer?.isExternal == true { ExternalTag() }
                     if conversation.isMuted { MutedMark() }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {

@@ -107,12 +107,15 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     /// What the member shows now, as `chat.presence` says it (v2.1); nil from an older server.
     public var status: ChatPresenceStatus?
     public var jobTitle: String?
+    /// Someone outside the organisation (v2.6, `external: true`); absent for everybody else and for an external caller.
+    public var external: Bool?
 
     public init(
         id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false,
         photoUrl: String? = nil, status: ChatPresenceStatus? = nil,
-        jobTitle: String? = nil
+        jobTitle: String? = nil, external: Bool? = nil
     ) {
+        self.external = external
         self.id = id
         self.username = username
         self.displayName = displayName
@@ -128,6 +131,9 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
         let shown = displayName?.trimmingCharacters(in: .whitespaces) ?? ""
         return shown.isEmpty ? username : shown
     }
+
+    /// Whether the person is external to the organisation (the list marks them).
+    public var isExternal: Bool { external == true }
 
     /// The first letter of `name`, in capitals.
     public var initial: String { name.first.map { String($0).uppercased() } ?? "?" }

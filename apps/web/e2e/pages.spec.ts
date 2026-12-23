@@ -32,10 +32,10 @@ async function start(page: Page, theme: 'dark' | 'light') {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-/** Through the profile menu, as a user does: the mock server keeps the saved theme only while the page lives. */
-async function viaMenu(page: Page, item: 'Aide') {
-  await page.getByRole('button', { name: 'Noé Profil et réglages' }).click();
-  await page.getByRole('menuitem', { name: item }).click();
+/** Aide is opened from Réglages > Aide et à propos, no longer from the profile menu (33f253c9b). */
+async function viaHelp(page: Page) {
+  await viaSystem(page);
+  await page.getByRole('button', { name: 'Ouvrir : Aide' }).click();
 }
 
 /** À propos and Quoi de neuf live in Réglages > Système, no longer in the profile menu. */
@@ -49,11 +49,11 @@ async function viaSystem(page: Page) {
 }
 
 for (const theme of ['dark', 'light'] as const) {
-  for (const [path, heading, item] of [['/help', 'Aide', 'Aide']] as const) {
+  for (const [path, heading] of [['/help', 'Aide']] as const) {
     test(`${theme} ${path}: capture, axe, tab title`, async ({ page }) => {
       mkdirSync(outDir, { recursive: true });
       await start(page, theme);
-      await viaMenu(page, item);
+      await viaHelp(page);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await page.waitForLoadState('networkidle');
       await expect(page).toHaveTitle(`${heading} — Plimail`);

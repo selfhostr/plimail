@@ -40,6 +40,9 @@ for (const theme of ['dark', 'light'] as const) {
           `From a@x.test Mon Dec  1 10:00:00 2026\nMessage-ID: <${n}@x>\nSubject: Mail ${n}\n\ncorps\n\n`,
       )
       .join('');
+    // Importer opens a menu whose item opens the window of that import (d7605a279).
+    await page.getByRole('button', { name: 'Importer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Mails (.mbox)' }).click();
     await page
       .getByLabel('Fichier : Mails (.mbox)')
       .setInputFiles({ name: 'boite.mbox', mimeType: 'application/mbox', buffer: Buffer.from(mbox) });

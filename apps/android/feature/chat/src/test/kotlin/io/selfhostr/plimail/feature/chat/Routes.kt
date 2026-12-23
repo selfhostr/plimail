@@ -55,3 +55,8 @@ suspend fun Routes.awaitCalls(route: String, count: Int = 1): List<RecordedReque
         calls(route)
     }
 }
+
+/** Waits (real time, 5 s at most) until someone collects this flow: a `MutableSharedFlow` without replay drops what nobody listens to. */
+suspend fun <T> kotlinx.coroutines.flow.MutableSharedFlow<T>.subscribed() {
+    withContext(Dispatchers.Default) { withTimeout(5_000) { subscriptionCount.first { it > 0 } } }
+}

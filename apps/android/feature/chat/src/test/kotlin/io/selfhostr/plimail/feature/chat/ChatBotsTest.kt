@@ -301,7 +301,8 @@ class ChatBotThreadTest {
         vm.state.until { it.bots.size == 2 }
         routes.reset("GET /api/chat/bots")
         routes.on("GET /api/chat/bots", 200, botsBody(dj.copy(commands = dj.commands + ChatBotCommand("skip", "Passe")), channel = CHANNEL))
-        kotlinx.coroutines.delay(300)
+        // A tick emitted before the view model listens is lost (no replay): wait for the subscription, in real time.
+        ticks.subscribed()
         ticks.emit(Unit)
         val s = vm.state.until { it.bots.size == 1 }
         assertTrue(s.bots.single().commands.any { it.name == "skip" })

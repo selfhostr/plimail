@@ -24,7 +24,7 @@ import { formatSize } from '../compose/draft.ts';
 import { Avatar } from './Avatar.tsx';
 import { UploadFailure, uploadAttachment, useChatFeatures, useDeleteAttachment, useSend } from './api.ts';
 import b from './Bots.module.css';
-import { applyCompletion, type CommandChoice, completions, knownCommand } from './botCommands.ts';
+import { applyCompletion, type CommandChoice, completions, isForBot, knownCommand } from './botCommands.ts';
 import s from './Chat.module.css';
 import { EmojiButton } from './EmojiPicker.tsx';
 import { GifButton } from './GifPicker.tsx';
@@ -32,6 +32,8 @@ import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
+import { TypingLine } from './Typing.tsx';
+import { sayTyping } from './typists.ts';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
 import { canRecord } from './voice.ts';
@@ -392,7 +394,7 @@ export function Composer(props: {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone; the paperclip is the keyboard route
     <div
-      className={cx(s.composerWrap, dragging && s.dropping)}
+      className={cx(s.composerWrap, !props.post && s.typingRoom, dragging && s.dropping)}
       onDragEnter={onDragOver}
       onDragOver={onDragOver}
       onDragLeave={(e) => {
@@ -400,6 +402,7 @@ export function Composer(props: {
       }}
       onDrop={onDrop}
     >
+      {!props.post && <TypingLine conversationId={props.conversationId} parentId={props.parentId} />}
       {dragging && <div className={s.dropHint}>{tc.dropHere}</div>}
       {open && (
         <div id={listId} role="listbox" aria-label={tc.mentionList} className={s.mentions}>
@@ -574,9 +577,12 @@ export function Composer(props: {
                   : undefined
             }
             onChange={(e) => {
-              setText(e.target.value);
+              const value = e.target.value;
+              setText(value);
               setCaret(e.target.selectionStart);
               setActive(0);
+              if (!props.post && value.trim() !== '' && !isForBot(value, props.bots?.list ?? []))
+                sayTyping(props.conversationId, props.parentId);
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}

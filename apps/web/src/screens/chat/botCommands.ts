@@ -61,6 +61,12 @@ export function knownCommand(text: string, bots: readonly ChatBot[]): CommandCho
   return null;
 }
 
+/** The text is a command, or the start of one: what is typed is for a bot, not for the people of the conversation. */
+export const isForBot = (text: string, bots: readonly ChatBot[]): boolean => {
+  const start = text.trimStart();
+  return completions(start, firstWord(start).length, bots).length > 0;
+};
+
 /** A link of a bot's status is opened only when it is an https address. */
 export function safeStatusUrl(url: string | null | undefined): string | null {
   if (!url?.startsWith('https://')) return null;

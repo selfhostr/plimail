@@ -1,0 +1,89 @@
+/* Over the space kept above the message field (.typingRoom in Chat.module.css): it never moves anything. */
+.line {
+  position: absolute;
+  top: 0;
+  right: var(--space-8);
+  left: var(--space-12);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--space-12);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.text {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dots {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+}
+
+.dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Still for those who asked for less motion (styles/global.css stops every animation too). */
+@media (prefers-reduced-motion: no-preference) {
+  .dots > span {
+    animation: typing-dot 1.2s ease-in-out infinite;
+  }
+
+  .dots > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .dots > span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.named {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

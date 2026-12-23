@@ -1473,6 +1473,43 @@ export class ImapMailEngine implements MailEngine {
     // a persistent account (again, after a time poll-only) gets its body index queue back
     if (reason === 'initial' && mode === 'persistent') this.startBodyIndex(accountId);
     if (mode === 'poll-only') await this.indexBodiesOnPoll(accountId, client, own, tickStart);
+    if (mode === 'poll-only') await this.checkSendersOnPoll(accountId, client, own, tickStart);
+  }
+
+  /**
+   * A poll-only account never gets the sender checks of the scheduler (no login of its own past its connection
+   * budget): one batch of them runs here, last in the poll, on the poll's own connection, when the poll is still
+   * well inside its time and not at all when it is slow. One batch per poll, so a backlog drains over a few polls.
+   */
+  private async checkSendersOnPoll(
+    accountId: string,
+    client: ImapFlow,
+    own: ImapFlow,
+    tickStart: number,
+  ): Promise<void> {
+    if (this.closing || !this.started.has(accountId) || !client.usable) return;
+    const left = POLL_INDEX_UNTIL_MS - (Date.now() - tickStart);
+    if (left < POLL_INDEX_MIN_MS) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), left);
+    try {
+      if (!(await hasSenderBacklog(this.db, accountId))) return;
+      await backfillSenders(
+        {
+          db: this.db,
+          log: this.log,
+          withClient: async (_id, fn) => fn(own),
+          lastUserActivity: () => this.bodies.lastUserActivity(),
+          sleep: async () => {},
+        },
+        accountId,
+        { signal: abort.signal, maxBatches: 1 },
+      );
+    } catch (err) {
+      this.log.warn({ err, accountId }, 'sender check on the poll failed');
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

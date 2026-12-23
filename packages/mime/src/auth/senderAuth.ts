@@ -20,6 +20,8 @@ export type ArEntry = {
   spf: string | null;
   /** The `by` host of every Received line above this header, top first; '' for a `by` that is no host name. */
   above: string[];
+  /** The `by` host of the first Received line below this header ('' for no host name, null when none). */
+  belowBy: string | null;
 };
 
 export type AuthStamp = {
@@ -29,6 +31,15 @@ export type AuthStamp = {
   fromDomain: string | null;
   /** The `by` host of the very first Received line ('' when it names no host, null when the block has none). */
   firstReceivedBy: string | null;
+  /** How many Received lines the block has. */
+  receivedCount: number;
+  /**
+   * The address a Postfix-style topmost Received line says the sender authenticated as (`(Authenticated sender: a@b)`,
+   * smtpd_sasl_authenticated_header), read only from the strict shape `authSenderOf` accepts; null otherwise.
+   */
+  authSender: string | null;
+  /** The first From address, lower case. */
+  fromEmail: string;
   /** How many Authentication-Results lines the block has (`entries` keeps the first four). */
   arCount: number;
   entries: ArEntry[];
@@ -134,7 +145,15 @@ function prop(part: string, ptype: string, name: string): string | null {
 
 function entryOf(value: string, above: string[]): ArEntry {
   const parts = lexAuthResults(value);
-  const entry: ArEntry = { id: null, unreadable: parts === null, dmarc: [], dkim: [], spf: null, above };
+  const entry: ArEntry = {
+    id: null,
+    unreadable: parts === null,
+    dmarc: [],
+    dkim: [],
+    spf: null,
+    above,
+    belowBy: null,
+  };
   if (!parts) {
     // Still named, so that it counts as the server's own and the verdict says "unreadable" rather than "other server".
     entry.id = /^\s*([a-z0-9][a-z0-9.-]*)\s*(?:;|\s\d+\s*;)/i.exec(value)?.[1]?.toLowerCase() ?? null;
@@ -162,6 +181,64 @@ function entryOf(value: string, above: string[]): ArEntry {
   return entry;
 }
 
+/**
+ * The address of `(Authenticated sender: a@b)` in a Postfix Received line, or null. The line is read word by word and
+ * comment by comment (comments nest), and only this shape counts: `from <helo> (<client>) [more comments] (Authenticated
+ * sender: <address>) by <host> ... with ESMTPSA|ESMTPA`, the mention being the last comment before `by`, the whole of its
+ * comment and the only one of its kind at that level. What the client chose (the HELO name, the reverse name) can
+ * neither close its own comment and open another (the comment must then end exactly after the address, while Postfix
+ * adds ` [ip]` to the client's), nor hold the mention inside another comment (a nested one is not at this level).
+ * Documented: smtpd_sasl_authenticated_header, http://www.postfix.org/postconf.5.html#smtpd_sasl_authenticated_header
+ */
+export function authSenderOf(value: string, by: string): string | null {
+  if (by === '') return null;
+  const words: string[] = [];
+  const comments: string[] = [];
+  let word = '';
+  let depth = 0;
+  let body = '';
+  const flush = () => {
+    if (word !== '') words.push(word);
+    word = '';
+  };
+  for (const c of value) {
+    if (depth > 0) {
+      if (c === '(') {
+        depth++;
+        body += c;
+      } else if (c === ')') {
+        depth--;
+        if (depth === 0) {
+          comments.push(body);
+          words.push('\u0001');
+          body = '';
+        } else body += c;
+      } else body += c;
+    } else if (c === '(') {
+      flush();
+      depth = 1;
+    } else if (c === ')') return null;
+    else if (/\s/.test(c)) flush();
+    else word += c;
+  }
+  flush();
+  if (depth > 0) return null;
+  // from <helo> ( ... )+ by <host> ...
+  if (words[0]?.toLowerCase() !== 'from' || !words[1] || words[1] === '\u0001') return null;
+  const byAt = words.findIndex((w) => w.toLowerCase() === 'by');
+  if (byAt < 3 || words[byAt + 1]?.toLowerCase().replace(/\.$/, '') !== by) return null;
+  const between = words.slice(2, byAt);
+  if (between.length < 2 || between.some((w) => w !== '\u0001')) return null;
+  const mine = comments.slice(0, between.length);
+  const matches = mine.filter((c) => /^Authenticated sender:/i.test(c));
+  const last = mine[mine.length - 1] ?? '';
+  const m = /^Authenticated sender: ([^\s()<>[\];,"]+@[^\s()<>[\];,"]+)$/i.exec(last);
+  if (!m?.[1] || matches.length !== 1) return null;
+  const withAt = words.findIndex((w) => w.toLowerCase() === 'with');
+  if (withAt < byAt || !/^ESMTPS?A$/i.test(words[withAt + 1] ?? '')) return null;
+  return m[1].toLowerCase();
+}
+
 /** The summary of a raw header block. `fromEmail` is the address of the From header. */
 export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStamp {
   const lines = orderedHeaders(block);
@@ -169,14 +246,22 @@ export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStam
   const entries: ArEntry[] = [];
   let arCount = 0;
   let receivedBy: string | null = null;
+  let authSender: string | null = null;
+  const open: ArEntry[] = [];
   for (const { name, value } of lines) {
     if (name === 'received') {
       const host = receivedByOf(value);
+      if (hosts.length === 0) authSender = authSenderOf(value, host);
       hosts.push(host);
+      for (const e of open.splice(0)) e.belowBy = host;
       if (receivedBy === null && host !== '') receivedBy = host;
     } else if (name === 'authentication-results') {
       arCount++;
-      if (entries.length < MAX_ENTRIES) entries.push(entryOf(value, [...hosts]));
+      if (entries.length < MAX_ENTRIES) {
+        const e = entryOf(value, [...hosts]);
+        entries.push(e);
+        open.push(e);
+      }
     }
   }
   const at = fromEmail.lastIndexOf('@');
@@ -187,7 +272,16 @@ export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStam
           .trim()
           .toLowerCase() || null
       : null;
-  return { receivedBy, firstReceivedBy: hosts[0] ?? null, fromDomain, arCount, entries };
+  return {
+    receivedBy,
+    firstReceivedBy: hosts[0] ?? null,
+    receivedCount: hosts.length,
+    authSender,
+    fromEmail: fromEmail.trim().toLowerCase(),
+    fromDomain,
+    arCount,
+    entries,
+  };
 }
 
 export type SenderReason =
@@ -201,7 +295,8 @@ export type SenderReason =
   | 'not_aligned'
   | 'unreadable'
   | 'not_top'
-  | 'no_receipt';
+  | 'no_receipt'
+  | 'authenticated';
 
 export type SenderVerdict = {
   /** True: the server vouches for the From domain. False: it does not. Null: nothing can be said yet. */
@@ -250,26 +345,55 @@ export function sameServer(a: string, b: string): boolean {
 const STRIPPING_PROVIDERS = new Set(['google.com', ...STAMP_WITHOUT_ID]);
 
 /**
+ * Operators whose server writes its headers directly below its own Received line (the second place), measured on
+ * production mail on 2026-12-23 (names and positions only): Infomaniak mail never has one at the top; two headers
+ * named "mx.infomaniak.com" sit under the Received line "by mda-*.mail.infomaniak.ch", and a third lower. Listed by the
+ * name `operatorOf` gives (the first domain of its group).
+ */
+const SECOND_PLACE_OPERATORS = new Set(['infomaniak.ch']);
+
+/**
  * Whether the server `trusted` vouches for the sender of a mail. `trusted` is the name learnt for the account from
- * its top Received lines (null while none is known). A header is believed in two cases only, and in neither is a name
- * enough on its own (the name is in every Received line a sender has ever seen, so he can write a header with it):
+ * its top Received lines (null while none is known); `hosts` are the other names that server was seen to call itself
+ * (a server that names itself by the recipient's domain). A header is believed in three cases only, and in none is a
+ * name enough on its own (the name is in every Received line a sender has ever seen, so he can write a header with it):
  * - A provider that removes the headers of its own name (`STRIPPING_PROVIDERS`): exactly one header names it, and
  *   every Received line above it is the provider's.
+ * - An operator that writes in the second place (`SECOND_PLACE_OPERATORS`): the highest group of headers, which must
+ *   be directly under one Received line of the operator and above another of the operator's, all named like it. A
+ *   header lower than that group is not read at all.
  * - Anywhere else, a header with no Received line above it, whatever it is called: the receiving server writes its
  *   Received line above everything a sender sent, so the sender cannot write higher. The first Received line below
- *   those headers must name the server (or an alias of it): a server that adds no Received line leaves the sender's
- *   own header at the top. A header lower than that counts for nothing. The headers at the top are read together (one
- *   milter writes DKIM, another DMARC).
+ *   those headers must name the server (or an alias, or a name it was seen to use): a server that adds no Received line
+ *   leaves the sender's own header at the top. A header lower than that counts for nothing. The headers at the top are
+ *   read together (one milter writes DKIM, another DMARC).
  * - Verified: `dmarc=pass` (every DMARC result, and none to the contrary), or `dkim=pass` for a domain of the From
  *   domain's organisation (`aligned`). A header that cannot be read with certainty counts for nothing.
+ * Without any header: a mail with one Received line only, written by the server, that says the sender authenticated
+ * as exactly the address in From (`authSenderOf`) is verified; the mention alone, or ESMTPSA alone, is not enough.
  */
-export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; junk: boolean }): SenderVerdict {
+export function judgeSender(
+  stamp: AuthStamp,
+  ctx: { trusted: string | null; junk: boolean; hosts?: readonly string[] },
+): SenderVerdict {
   const no = (reason: SenderReason, failed = false): SenderVerdict => ({ verified: false, reason, failed });
   if (ctx.junk) return no('junk');
   if (!ctx.trusted) return { verified: null, reason: 'unknown_server', failed: false };
-  if (stamp.arCount === 0) return no('no_header');
   const trusted = ctx.trusted;
+  const names = [trusted, ...(ctx.hosts ?? [])];
+  const isOurs = (host: string | null) => !!host && names.some((n) => sameServer(host, n));
+  if (stamp.arCount === 0) {
+    if (
+      stamp.receivedCount === 1 &&
+      stamp.authSender !== null &&
+      stamp.authSender === stamp.fromEmail &&
+      isOurs(stamp.firstReceivedBy)
+    )
+      return { verified: true, reason: 'authenticated', failed: false };
+    return no('no_header');
+  }
   let seen: Pick<ArEntry, 'dmarc' | 'dkim'>;
+  const operator = operatorOf(trusted);
   if (STRIPPING_PROVIDERS.has(registrableDomain(trusted) ?? '')) {
     const withoutId = STAMP_WITHOUT_ID.has(registrableDomain(trusted) ?? '');
     const ours = stamp.entries.filter((e) => (e.id === null ? withoutId : sameServer(e.id, trusted)));
@@ -278,10 +402,24 @@ export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; jun
     if (entry.unreadable) return no('unreadable');
     if (entry.above.some((host) => host !== '' && !sameServer(host, trusted))) return no('other_server');
     seen = entry;
+  } else if (SECOND_PLACE_OPERATORS.has(operator)) {
+    const place = Math.min(...stamp.entries.map((e) => e.above.length));
+    const group = stamp.entries.filter((e) => e.above.length === place);
+    if (place !== 1) return no('not_top');
+    // More headers than the list holds, and all of them in the group: the end of the group is not seen.
+    if (group.length === stamp.entries.length && stamp.arCount > stamp.entries.length)
+      return no('other_server');
+    if (group.some((e) => e.unreadable)) return no('unreadable');
+    // Every header of the group is the operator's, under one Received of the operator and above another of its own.
+    if (group.some((e) => e.id === null || !sameServer(e.id, trusted))) return no('other_server');
+    if (group.some((e) => e.above.some((h) => h === '' || !sameServer(h, trusted))))
+      return no('other_server');
+    if (group.some((e) => !e.belowBy || !sameServer(e.belowBy, trusted))) return no('no_receipt');
+    seen = { dmarc: group.flatMap((e) => e.dmarc), dkim: group.flatMap((e) => e.dkim) };
   } else {
     const top = stamp.entries.filter((e) => e.above.length === 0);
     if (top.length === 0) return no('not_top');
-    if (!stamp.firstReceivedBy || !sameServer(stamp.firstReceivedBy, trusted)) return no('no_receipt');
+    if (!isOurs(stamp.firstReceivedBy)) return no('no_receipt');
     if (top.some((e) => e.unreadable)) return no('unreadable');
     seen = { dmarc: top.flatMap((e) => e.dmarc), dkim: top.flatMap((e) => e.dkim) };
   }

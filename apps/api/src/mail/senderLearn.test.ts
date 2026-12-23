@@ -190,6 +190,38 @@ describe('the server name an account is judged against', () => {
     expect((await q('SELECT rule FROM sender_account_state'))[0].rule).toBe(SENDER_RULE);
   });
 
+  it('a mail in Sent or Drafts is not judged, not counted and not left for the backfill', async () => {
+    await q(
+      `INSERT INTO folders (account_id, name, path, delimiter, special_use) VALUES ($1, 'Sent', 'Sent', '/', '\\Sent'), ($1, 'Drafts', 'Drafts', '/', '\\Drafts')`,
+      [accountId],
+    );
+    for (let i = 0; i < 5; i++)
+      await q(
+        `INSERT INTO sender_server_votes (account_id, uid, host, received_at) VALUES ($1, $2, $3, now() - interval '2 days')`,
+        [accountId, 70_000 + i, A],
+      );
+    await sync([A]);
+    await sync([A], 'Sent');
+    await sync([A], 'Drafts');
+    expect(await verdicts()).toEqual([true, null, null]);
+    expect(await hasSenderBacklog(t.db, accountId)).toBe(false);
+  });
+
+  it('a host the server names itself by (seen at least three times) is the server for the first Received line', async () => {
+    await sync([A, A, A, A, A, A, A, A]);
+    const other = 'mx.alias.example';
+    await q(
+      `INSERT INTO sender_server_votes (account_id, uid, host, received_at) VALUES ($1, 80001, $2, now()), ($1, 80002, $2, now()), ($1, 80003, $2, now())`,
+      [accountId, other],
+    );
+    await sync([other]);
+    expect((await verdicts()).slice(-1)).toEqual([true]);
+    // A host seen twice, or never, is not.
+    await q(`DELETE FROM sender_server_votes WHERE uid = 80003`);
+    await sync(['mx.never.example']);
+    expect((await verdicts()).slice(-1)).toEqual([false]);
+  });
+
   it('an account never looked at with this rule has a backlog even with no unjudged mail, and not after', async () => {
     await q('DELETE FROM sender_account_state');
     expect(await hasSenderBacklog(t.db, accountId)).toBe(true);

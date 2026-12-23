@@ -8,8 +8,21 @@ import { addressHash, judgeSender, type SenderReason, sameServer, sealMessageId 
 import { sql } from 'kysely';
 import { loadFolderRoles } from './folderList.ts';
 import type { MessageRow } from './rows.ts';
-import { ensureRule, learnedServer, recordVotes } from './senderServer.ts';
+import { ensureRule, knownHosts, learnedServer, recordVotes } from './senderServer.ts';
 import { senderStats } from './senderStats.ts';
+
+/** Sent and Drafts: the folders where a verdict is never wanted. */
+export async function isOutgoingFolder(tx: Database, accountId: string, folder: string): Promise<boolean> {
+  const roles = await loadFolderRoles(tx, accountId);
+  return folder === roles.sent || folder === roles.drafts;
+}
+
+/** The `by` host under the highest Authentication-Results header ('(none)' when it names no host). */
+const topBelow = (stamp: { entries: { above: unknown[]; belowBy: string | null }[] }): string | null => {
+  const place = Math.min(...stamp.entries.map((e) => e.above.length));
+  const first = stamp.entries.find((e) => e.above.length === place);
+  return first ? (first.belowBy ?? '') : null;
+};
 
 /** One verdict per row, in the order of `rows`: true, false, or null (nothing to say, or already decided). */
 export async function judgeRows(
@@ -19,6 +32,8 @@ export async function judgeRows(
   rows: readonly MessageRow[],
 ): Promise<(boolean | null)[]> {
   const out: (boolean | null)[] = rows.map(() => null);
+  // The badge is never shown in what the user sent or is writing: nothing is read, counted or written there.
+  if (await isOutgoingFolder(tx, accountId, folder)) return out;
   const todo = rows.flatMap((r, i) => (r.senderEvidence ? [i] : []));
   if (todo.length === 0) return out;
 
@@ -32,6 +47,7 @@ export async function judgeRows(
     todo.flatMap((i) => (rows[i] ? [rows[i] as MessageRow] : [])),
   );
   const trusted = await learnedServer(tx, accountId);
+  const hosts = trusted ? await knownHosts(tx, accountId) : [];
 
   const decided = await tx
     .selectFrom('messages')
@@ -59,7 +75,7 @@ export async function judgeRows(
     const row = rows[i];
     const evidence = row?.senderEvidence;
     if (!row || !evidence) continue;
-    const verdict = judgeSender(evidence.stamp, { trusted, junk });
+    const verdict = judgeSender(evidence.stamp, { trusted, junk, hosts });
     let verified = verdict.verified;
     let reason: SenderReason = verdict.reason;
     if (verified !== true && verdict.verified !== null && !verdict.failed && !junk && evidence.seal) {
@@ -73,6 +89,16 @@ export async function judgeRows(
       receivedBy: evidence.stamp.receivedBy,
       authservId: evidence.stamp.entries[0]?.id ?? null,
       trusted,
+      noHeader:
+        evidence.stamp.arCount === 0
+          ? {
+              oneReceived: evidence.stamp.receivedCount === 1,
+              authMention: evidence.stamp.authSender !== null,
+              sameAsFrom:
+                evidence.stamp.authSender !== null && evidence.stamp.authSender === evidence.stamp.fromEmail,
+            }
+          : null,
+      belowTop: topBelow(evidence.stamp),
       headers: evidence.stamp.entries.map((e) => ({
         position: e.above.length === 0 ? 'top' : e.above.length === 1 ? 'second' : 'lower',
         id: e.id,

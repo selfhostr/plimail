@@ -24,6 +24,14 @@ export type SenderCounts = {
   authservAtTop: Record<string, number>;
   /** The authserv-id of the headers that sit lower. */
   authservLower: Record<string, number>;
+  /**
+   * Of the mails with no Authentication-Results header at all: how many there are, how many have one Received line
+   * only, how many carry the authenticated-sender mention in the strict shape, and how many of those name the address
+   * of From. Numbers only.
+   */
+  noHeader: { mails: number; oneReceived: number; authMention: number; sameAsFrom: number };
+  /** The `by` host of the Received line right under the highest header (the one that must be the server's). */
+  belowTop: Record<string, number>;
   /** The server name the account was judged against when the last mail was judged. */
   trusted: string | null;
 };
@@ -50,6 +58,8 @@ type Tally = {
   reasons: Partial<Record<SenderReason, number>>;
   receivedBy: Map<string, number>;
   authservId: Map<string, number>;
+  noHeader: { mails: number; oneReceived: number; authMention: number; sameAsFrom: number };
+  belowTop: Map<string, number>;
   position: Map<string, number>;
   authservAtTop: Map<string, number>;
   authservLower: Map<string, number>;
@@ -68,6 +78,8 @@ class SenderStats {
       authservId: string | null;
       trusted: string | null;
       /** One per Authentication-Results header of the mail: where it sits and what it is called. */
+      noHeader?: { oneReceived: boolean; authMention: boolean; sameAsFrom: boolean } | null;
+      belowTop?: string | null;
       headers?: { position: 'top' | 'second' | 'lower'; id: string | null; ours: boolean | null }[];
     },
   ): void {
@@ -78,6 +90,8 @@ class SenderStats {
       reasons: {},
       receivedBy: new Map<string, number>(),
       authservId: new Map<string, number>(),
+      noHeader: { mails: 0, oneReceived: 0, authMention: 0, sameAsFrom: 0 },
+      belowTop: new Map<string, number>(),
       position: new Map<string, number>(),
       authservAtTop: new Map<string, number>(),
       authservLower: new Map<string, number>(),
@@ -91,6 +105,14 @@ class SenderStats {
       bump(c.receivedBy, nameOf(seen.receivedBy, '(none)'));
       bump(c.authservId, nameOf(seen.authservId, '(none)'));
       c.trusted = nameOf(seen.trusted, '(none)');
+      if (seen.noHeader) {
+        c.noHeader.mails++;
+        if (seen.noHeader.oneReceived) c.noHeader.oneReceived++;
+        if (seen.noHeader.authMention) c.noHeader.authMention++;
+        if (seen.noHeader.sameAsFrom) c.noHeader.sameAsFrom++;
+      }
+      if (seen.belowTop !== undefined && seen.belowTop !== null)
+        bump(c.belowTop, nameOf(seen.belowTop, '(none)'));
       if (seen.headers?.length === 0) bump(c.position, 'none');
       for (const h of seen.headers ?? []) {
         bump(c.position, `${h.position}:${h.ours === null ? 'unknown' : h.ours ? 'ours' : 'other'}`);
@@ -108,6 +130,8 @@ class SenderStats {
       reasons: t.reasons,
       receivedBy: top(t.receivedBy),
       authservId: top(t.authservId),
+      noHeader: t.noHeader,
+      belowTop: top(t.belowTop),
       position: Object.fromEntries(t.position),
       authservAtTop: top(t.authservAtTop),
       authservLower: top(t.authservLower),

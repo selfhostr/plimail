@@ -52,7 +52,7 @@
 .site {
   overflow: hidden;
   color: var(--c-ink-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -65,7 +65,7 @@
 }
 
 .title {
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
   line-height: 1.35;
   -webkit-line-clamp: 2;
@@ -73,7 +73,7 @@
 
 .description {
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   line-height: 1.45;
   white-space: pre-line;
   -webkit-line-clamp: 3;

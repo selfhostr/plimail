@@ -59,15 +59,17 @@ describe('the bar of tools', () => {
       id,
       title: id,
       url: `https://media.giphy.com/media/${id}/giphy.gif`,
+      src: `/api/chat/gifs/media?u=${id}`,
       previewSrc: `/api/chat/gifs/media?u=${id}`,
       width: 200,
       height: 200,
     });
     server.use(
       http.get(`*${route('chat.gifSearch').path}`, async ({ request }) => {
-        if (!new URL(request.url).searchParams.get('q')) return HttpResponse.json({ gifs: [gif('premier')] });
+        if (!new URL(request.url).searchParams.get('q'))
+          return HttpResponse.json({ gifs: [gif('premier')], nextOffset: null });
         await gate;
-        return HttpResponse.json({ gifs: [gif('second')] });
+        return HttpResponse.json({ gifs: [gif('second')], nextOffset: null });
       }),
     );
     const { user } = await open();

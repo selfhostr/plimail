@@ -131,6 +131,29 @@ import Testing
         #expect(none.wearer(of: "emeraude", excluding: nil) == nil)
     }
 
+    @Test func anAcceptedChoiceIsAppliedAtOnce() {
+        var dir = directory(
+            [.init(userId: "me", address: "Me@x.ch", decoration: "or"), .init(userId: "u2", address: "u2@x.ch", decoration: "argent")],
+            taken: ["or", "argent", "cyber"])
+        dir.wear("cuivre", userId: "me")
+        #expect(dir.byUser == ["me": "cuivre", "u2": "argent"])
+        #expect(dir.byAddress == ["me@x.ch": "cuivre", "u2@x.ch": "argent"])
+        #expect(dir.taken == ["cuivre", "argent", "cyber"])  // « or » is free again
+        dir.wear("cuivre", userId: "me")
+        #expect(dir.taken == ["cuivre", "argent", "cyber"])
+        dir.wear(nil, userId: "me")
+        #expect(dir.byUser == ["u2": "argent"] && dir.byAddress == ["u2@x.ch": "argent"])
+        #expect(dir.taken == ["argent", "cyber"])
+    }
+
+    @Test func everyImageOfThePickerHasTheSameSide() {
+        for id in ChatDecorations.ids {
+            let size = ChatDecorations.avatarSize(side: 104, id: id)
+            #expect(abs(ChatDecorations.side(avatarSize: size, id: id) - 104) < 0.001)
+            #expect(ChatDecorations.usesBigImage(avatarSize: size))
+        }
+    }
+
     @Test func outcomes() {
         #expect(DecorationPicker.outcome(of: ChatAPIError(status: 409, code: "decoration_taken", takenBy: "u9")) == .taken(by: "u9"))
         #expect(DecorationPicker.outcome(of: ChatAPIError(status: 409, code: "decoration_taken")) == .taken(by: nil))

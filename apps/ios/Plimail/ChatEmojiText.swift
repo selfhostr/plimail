@@ -20,9 +20,9 @@ struct ChatMessageText: View {
     }
 }
 
-/// The emojis of a message drawn one by one, each in a box that never changes size (the web's `BigEmoji`): 48 pt in a 56 pt
-/// box up to three, 32 pt in a 40 pt box up to ten. They move only when the message arrives live, when one is touched,
-/// and (the small pop only) when a reaction is added. An emoji plays the instance's animated file (twice, then the still
+/// The emojis of a message drawn one by one, each in a box that an animation never resizes (the web's `BigEmoji`): 48 pt in
+/// a 56 pt box up to three, 32 pt in a 40 pt box up to ten, both growing with the text size. They move only when the message
+/// arrives live, when one is touched, and (the small pop only) when a reaction is added. An emoji plays the instance's animated file (twice, then the still
 /// emoji is back) when there is one, else the small native pop. Reduce Motion and Low Power Mode: nothing moves. VoiceOver
 /// reads the same text as before.
 private struct ChatEmojiText: View {
@@ -36,13 +36,16 @@ private struct ChatEmojiText: View {
 
     var body: some View {
         let glyphs = EmojiOnly.glyphs(message.shownText)
-        EmojiFlow(spacing: 4) {
+        ChatFlow(spacing: 4) {
             ForEach(Array(glyphs.enumerated()), id: \.offset) { _, glyph in
                 EmojiGlyph(glyph: glyph, size: size, arrival: arrival, reacted: reacted)
+                    // An edit to another emoji: nothing of the one before keeps playing.
+                    .id(glyph)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message.shownText)
+        .accessibilityAddTraits(.isStaticText)
         .onChange(of: reactionTotal) { old, new in if new > old { reacted += 1 } }
         .onAppear {
             if store.chat.takeLiveArrival(message.id) { arrival += 1 }
@@ -70,8 +73,12 @@ private struct EmojiGlyph: View {
         var turn: TimeInterval
     }
 
-    private var box: CGFloat { CGFloat(EmojiAnimation.boxSize(size)) }
-    private var points: CGFloat { CGFloat(EmojiAnimation.fontSize(size)) }
+    /// Dynamic Type: the box grows with the emoji, else a large text would not fit in it.
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+
+    /// Whole points, so that the rows measured and the rows placed never differ by a rounding.
+    private var box: CGFloat { (CGFloat(EmojiAnimation.boxSize(size)) * scale).rounded() }
+    private var points: CGFloat { CGFloat(EmojiAnimation.fontSize(size)) * scale }
 
     var body: some View {
         // Plain values, read before the builders below: the closures hold no view state.
@@ -86,7 +93,11 @@ private struct EmojiGlyph: View {
                     .frame(width: box, height: box)
             } else {
                 Text(glyph)
-                    .plimailFont(points)
+                    .font(.system(size: points))  // already scaled, with its box
+                    // A sequence the system has no single picture for is drawn as several: smaller, never cut.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .keyframeAnimator(initialValue: EmojiPop(), trigger: pulse) { content, pop in
                         content
                             .scaleEffect(CGFloat(pop.scale))
@@ -145,43 +156,6 @@ private struct EmojiGlyph: View {
             try? await Task.sleep(for: .seconds(total))
             if !Task.isCancelled, run?.n == n { run = nil }
         }
-    }
-}
-
-/// Lays the emojis out in rows that wrap, left to right.
-private struct EmojiFlow: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let laid = arrange(width: bounds.width, subviews: subviews)
-        for (index, origin) in laid.origins.enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
-        }
-    }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
-        var origins: [CGPoint] = []
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var widest: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            origins.append(CGPoint(x: x, y: y))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return (CGSize(width: widest, height: y + rowHeight), origins)
     }
 }
 

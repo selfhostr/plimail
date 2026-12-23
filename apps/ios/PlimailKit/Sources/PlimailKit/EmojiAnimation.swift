@@ -29,6 +29,8 @@ public enum EmojiAnimation {
     public static let stillMilliseconds = 900
     /// A turn longer than this is not a file of ours: ignored.
     static let longestTurn = 10_000
+    /// Our files have at most 24 frames; more than this is not one of them.
+    public static let frameLimit = 48
     /// The animations kept decoded at once; the others are decoded again when they play.
     public static let decodedLimit = 8
 
@@ -110,7 +112,13 @@ public struct EmojiAnimationIndex: Sendable {
         return now.timeIntervalSince(failedAt) >= retryAfter
     }
 
-    public mutating func loaded(_ data: Data) { index = EmojiAnimation.Index.parse(data); failedAt = nil }
+    /// An answer without a single file is a failure: an older server sends its web page (200) for a path it does not know.
+    public mutating func loaded(_ data: Data, at now: Date = Date()) {
+        let read = EmojiAnimation.Index.parse(data)
+        guard read != .empty else { return failed(at: now) }
+        index = read
+        failedAt = nil
+    }
     public mutating func failed(at now: Date = Date()) { failedAt = now }
     /// A different account or server: start again.
     public mutating func reset() { index = nil; failedAt = nil }

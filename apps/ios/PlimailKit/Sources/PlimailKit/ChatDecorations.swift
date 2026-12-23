@@ -2,7 +2,7 @@ public import Foundation
 
 // The decoration a member wears around their photo (specs/api/chat-decorations.md), display side: which one a member or a
 // mail address wears, which image and how big, with the same proportions as the web's `Decoration.tsx`. Pure: no view, no
-// request. The picker and the choice (PUT /api/chat/profile/decoration) are not here.
+// request. The picker's cells and outcomes are here too; the calls are in PlimailClient+Decorations.swift.
 
 public enum ChatDecorations {
     /// The fifteen, in the order the picker shows them. An id outside this list is never drawn nor asked for.
@@ -33,6 +33,9 @@ public enum ChatDecorations {
 
     /// The side of the image: it is centred on the avatar, and the hole of its ring is as big as the shrunk photo.
     public static func side(avatarSize: Double, id: String) -> Double { avatarSize * photoShare / hole(of: id) }
+
+    /// The avatar whose decoration is drawn with this side (the picker, where every image has the same one).
+    public static func avatarSize(side: Double, id: String) -> Double { side * hole(of: id) / photoShare }
 
     /// The big image for a photo that large, else the small one.
     public static func usesBigImage(avatarSize: Double) -> Bool { avatarSize * photoShare / defaultHole >= bigFrom }
@@ -98,6 +101,18 @@ public struct DecorationDirectory: Equatable, Sendable {
         byUser = users
         byAddress = addresses
         self.taken = Set((taken ?? Array(users.values)).filter { ChatDecorations.isKnown($0) }).union(users.values)
+    }
+
+    /// The server accepted that `userId` wears `id` (nil: none): the one worn before is free again. The address follows
+    /// when it is known, that is when a decoration was worn before.
+    public mutating func wear(_ id: String?, userId: String) {
+        let id = id.flatMap { ChatDecorations.isKnown($0) ? $0 : nil }
+        if let before = byUser[userId], before != id {
+            taken.remove(before)
+            for (address, worn) in byAddress where worn == before { byAddress[address] = id }
+        }
+        byUser[userId] = id
+        if let id { taken.insert(id) }
     }
 
     /// The member who wears `id` other than `userId` (the caller), when the caller knows of them; nil for nobody, or for

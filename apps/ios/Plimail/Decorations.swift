@@ -4,18 +4,24 @@ import SwiftUI
 import UIKit
 
 /// Who wears which decoration (`chat.decorationDirectory`), read once per session and again on the `profile` event, and
-/// the images that failed to load (not asked for again for the same version). Display only: nothing here writes.
+/// the images that failed to load (asked for again only after the next read of the directory: it may have been the
+/// network). Display only: nothing here writes.
 @MainActor @Observable
 final class DecorationStore {
     static let shared = DecorationStore()
 
     private(set) var directory = DecorationDirectory.empty
     @ObservationIgnored private var client: PlimailClient?
-    @ObservationIgnored private var missing: Set<String> = []
+    /// Observed: an image asked for again (after a read of the directory) shows where it was missing.
+    private var missing: Set<String> = []
+    /// The reads of the directory, numbered: an answer older than what is shown is dropped.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var shownFrom = 0
 
     /// Set by the chat store once signed in; the decorations of another account must not show.
     func use(_ next: PlimailClient?) {
         client = next
+        shownFrom = asked
         directory = .empty
         missing = []
     }
@@ -24,12 +30,26 @@ final class DecorationStore {
     /// is shown (the feature is never an error for the user).
     func reload(enabled: Bool) async {
         guard enabled, let client else {
+            shownFrom = asked
             directory = .empty
             return
         }
-        guard let next = try? await client.chatDecorationDirectory(), next != directory else { return }
-        if next.version != directory.version { missing = [] }
+        asked += 1
+        let turn = asked
+        guard let next = try? await client.chatDecorationDirectory(), turn > shownFrom else { return }
+        shownFrom = turn
+        if !missing.isEmpty { missing = [] }
+        guard next != directory else { return }
         directory = next
+    }
+
+    /// Whether the directory is the one of this session (another account may have signed in meanwhile).
+    func isUsed(by other: PlimailClient) -> Bool { client === other }
+
+    /// The server said that the user wears `id` (nil: none): shown at once, even if the next read fails.
+    func wore(_ id: String?, userId: String) {
+        shownFrom = asked
+        directory.wear(id, userId: userId)
     }
 
     /// The image to draw for a member or an address, at an avatar of `size`; nil for none (so the photo stays as it is).
@@ -59,19 +79,21 @@ private struct DecorationModifier: ViewModifier {
     let address: String?
     /// A decoration to draw whoever wears it (the picker); nil: the one the member or the address wears.
     var forced: String?
+    /// Worn by somebody else (the picker): the image is grey and pale, the photo inside stays readable.
+    var dimmed = false
     let size: CGFloat
     @Binding var active: Bool
     @State private var loaded: UIImage?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func body(content: Content) -> some View {
+    private var found: (id: String, path: String)? {
         let store = DecorationStore.shared
-        let found: (id: String, path: String)?
-        if let forced {
-            found = store.image(id: forced, size: size)
-        } else {
-            found = store.image(userId: userId, address: address, size: size)
-        }
+        if let forced { return store.image(id: forced, size: size) }
+        return store.image(userId: userId, address: address, size: size)
+    }
+
+    func body(content: Content) -> some View {
+        let found = self.found
         let shown = found != nil ? loaded : nil
         content
             .scaleEffect(shown != nil ? CGFloat(ChatDecorations.photoShare) : CGFloat(1))
@@ -94,6 +116,8 @@ private struct DecorationModifier: ViewModifier {
             }
         }
         .frame(width: side, height: side)
+        .grayscale(dimmed ? 1 : 0)
+        .opacity(dimmed ? 0.45 : 1)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -126,7 +150,7 @@ extension View {
     }
 
     /// Draws the decoration `id` around this avatar of `size` points, whoever wears it (the choice of the picker).
-    func decorated(id: String, size: CGFloat) -> some View {
-        modifier(DecorationModifier(userId: nil, address: nil, forced: id, size: size, active: .constant(false)))
+    func decorated(id: String, size: CGFloat, dimmed: Bool = false) -> some View {
+        modifier(DecorationModifier(userId: nil, address: nil, forced: id, dimmed: dimmed, size: size, active: .constant(false)))
     }
 }

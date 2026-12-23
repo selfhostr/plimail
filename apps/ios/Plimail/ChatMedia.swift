@@ -32,6 +32,8 @@ final class ChatMedia {
         }
         loading[path] = task
         let found = await task.value
+        // Another account since: this picture is not kept for it.
+        guard self.client === client else { return found }
         loading[path] = nil
         if let found { cache.setObject(found, forKey: path as NSString) }
         return found

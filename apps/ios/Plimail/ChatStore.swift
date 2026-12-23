@@ -348,11 +348,15 @@ final class ChatStore {
         guard let client, !isSample else { return .failed }
         var outcome = DecorationPicker.Outcome.failed
         do {
-            outcome = .worn(try await client.chatWearDecoration(id))
+            let worn = try await client.chatWearDecoration(id)
+            outcome = .worn(worn)
         } catch {
             outcome = DecorationPicker.outcome(of: error)
         }
-        // The server lost its images: `chat.me` says so, and the entry disappears.
+        // Another account signed in meanwhile: the directory is no longer this one's.
+        guard DecorationStore.shared.isUsed(by: client) else { return outcome }
+        if let userId, outcome == .worn(id) { DecorationStore.shared.wore(id, userId: userId) }
+        // The server lost this image, or all of them: `chat.me` says which are left.
         if outcome == .unavailable { await refreshBadge() }
         await DecorationStore.shared.reload(enabled: features.decorations)
         return outcome

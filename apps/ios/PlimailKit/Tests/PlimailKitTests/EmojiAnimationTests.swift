@@ -1,5 +1,10 @@
 import Foundation
+import PlimailShare
 import Testing
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 @testable import PlimailKit
 
@@ -54,6 +59,19 @@ import Testing
         #expect(kept.needsFetch(at: start))
     }
 
+    @Test func theWebPageOfAnOlderServerIsAFailure() {
+        var kept = EmojiAnimationIndex(retryAfter: 300)
+        let start = Date(timeIntervalSince1970: 5000)
+        kept.loaded(Data("<html>spa</html>".utf8), at: start)
+        #expect(kept.index == nil && kept.current == .empty)
+        #expect(!kept.needsFetch(at: start.addingTimeInterval(10)))
+        #expect(kept.needsFetch(at: start.addingTimeInterval(301)))
+    }
+
+    @Test func glyphsKeepSequencesWhole() {
+        #expect(EmojiOnly.glyphs("🇨🇭🇫🇷 1️⃣👨‍👩‍👧‍👦🏴󠁧󠁢󠁥󠁮󠁧󠁿") == ["🇨🇭", "🇫🇷", "1️⃣", "👨‍👩‍👧‍👦", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"])
+    }
+
     @Test func sizesAreTheWebs() {
         #expect(EmojiAnimation.fontSize(.veryLarge) == 48)
         #expect(EmojiAnimation.boxSize(.veryLarge) == 56)
@@ -75,5 +93,33 @@ import Testing
         let family = "👨‍👩‍👧‍👦"
         #expect(EmojiOnlySize.of(Array(repeating: family, count: 10).joined(separator: " ")) == .large)
         #expect(EmojiOnly.count(String(repeating: " ", count: 399) + "😀") == nil)
+    }
+}
+
+@Suite struct SiteFileTests {
+    private struct Answer: ShareTransport {
+        var status: Int
+        func send(_ request: URLRequest, file: URL?, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, Int) {
+            (Data("x".utf8), status)
+        }
+    }
+
+    @Test func theRequestGoesToTheSiteRootWithoutTheSession() {
+        let request = SiteFile.request("/emoji-anim/1f600.webp", server: URL(string: "https://mail.example.com")!)
+        #expect(request.url?.absoluteString == "https://mail.example.com/emoji-anim/1f600.webp")
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func onlyAMissingFileIsNil() async throws {
+        let server = URL(string: "https://mail.example.com")!
+        #expect(try await SiteFile.fetch("/a", server: server, over: Answer(status: 200)) == Data("x".utf8))
+        #expect(try await SiteFile.fetch("/a", server: server, over: Answer(status: 404)) == nil)
+        // A redirection (not followed), a proxy's sign-in and a server in trouble: an error, never a sign-out.
+        for status in [302, 401, 502] {
+            await #expect(throws: PlimailError.rejected("status\(status)", message: nil)) {
+                try await SiteFile.fetch("/a", server: server, over: Answer(status: status))
+            }
+        }
     }
 }

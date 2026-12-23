@@ -131,3 +131,65 @@ for (const light of [false, true]) {
     await shot(page, `narrow-${theme}`);
   });
 }
+
+for (const theme of ['dark', 'light']) {
+  test(`link previews under a post and its reply (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.addInitScript((theme) => {
+      localStorage.setItem('plimail.mock.theme', theme);
+      localStorage.setItem('plimail.theme', theme);
+    }, theme);
+    await page.goto(`/chat?c=${GENERAL}`);
+    await expect(page.getByRole('list', { name: '#général' })).toBeVisible();
+    await page.evaluate(async () => {
+      const post = async (path: string, body: object) =>
+        (
+          await fetch(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        ).json();
+      const { teams } = await (await fetch('/api/chat/teams')).json();
+      const { team } = await post('/api/chat/teams', {
+        name: 'lectures',
+        memberIds: teams[0].memberIds,
+        posts: true,
+      });
+      const { message } = await post(`/api/chat/conversations/${team.id}/messages`, {
+        title: 'À lire avant lundi',
+        text: 'Un bel article, à lire en entier : https://example.com/journal/escalier',
+      });
+      await post(`/api/chat/conversations/${team.id}/messages`, {
+        parentId: message.id,
+        text: 'Et l’outil dont il parle https://example.com/outil',
+      });
+    });
+    // The mock server lives in the page, which is not loaded again: a message makes it read the rooms again.
+    await incoming(page, 'Nouveau salon');
+    await page.getByRole('link', { name: /lectures/ }).click();
+    await page.getByRole('button', { name: /^À lire avant lundi/ }).click();
+    await expect(page.getByRole('link', { name: /Un escalier/ }).locator('img')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Rabot/ }).locator('img')).toBeVisible();
+    await shot(page, `post-${theme}`);
+    await expect(page.getByRole('textbox', { name: 'Répondre', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Modifier le post' }).click();
+    const cancel = await page.getByRole('button', { name: 'Annuler' }).boundingBox();
+    const save = await page.getByRole('button', { name: 'Enregistrer' }).boundingBox();
+    expect([cancel?.y, cancel?.height]).toEqual([save?.y, save?.height]);
+    await shot(page, `post-edit-${theme}`);
+  });
+
+  test(`the switch of the link previews (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.addInitScript((theme) => {
+      localStorage.setItem('plimail.mock.theme', theme);
+      localStorage.setItem('plimail.theme', theme);
+    }, theme);
+    await page.goto('/settings/admin/services');
+    const toggle = page.getByRole('switch', { name: 'Aperçus des liens' });
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle).toBeChecked();
+    await shot(page, `switch-${theme}`);
+  });
+}

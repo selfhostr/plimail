@@ -418,11 +418,22 @@
   height: 40%;
 }
 
-/* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). */
-.tileSpeaking .tileAvatar {
+/* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). It is drawn
+   above the decoration, which starts where the photo ends. */
+.tileAvatar {
+  position: relative;
+}
+
+.tileSpeaking .tileAvatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: var(--radius-round);
   box-shadow:
     0 0 0 2px var(--c-surface-2),
     0 0 0 5px var(--c-signal);
+  pointer-events: none;
 }
 
 .tileName {

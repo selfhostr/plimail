@@ -1,6 +1,6 @@
 // The menu of a voice room (a right click, the menu key or Shift+F10 on its row): enter or leave it, and for those
-// who manage it change or delete it. A room with none of these for the user has no menu.
-import { IconTrash } from '@plimail/ui';
+// who manage it change or delete it, and for everybody move it up or down in their own order.
+import { IconChevronDown, IconChevronUp, IconTrash } from '@plimail/ui';
 import { Menu, MenuItem, Separator } from 'react-aria-components';
 import { type MenuPoint, PointPopover } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
@@ -9,13 +9,14 @@ import { IconEdit, IconOut, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
 import { tc } from './strings.ts';
 
-export type RoomAction = 'join' | 'leave' | 'edit' | 'delete';
+export type RoomAction = 'join' | 'leave' | 'edit' | 'delete' | 'up' | 'down';
 
-export const hasRoomMenu = (room: ChatRoom, inIt: boolean) => room.canJoin || room.canManage || inIt;
 
 export function RoomMenu({
   room,
   inIt,
+  canUp,
+  canDown,
   at,
   onAction,
   onClose,
@@ -23,6 +24,9 @@ export function RoomMenu({
   room: ChatRoom;
   /** The user is in this room now. */
   inIt: boolean;
+  /** There is a place above / below in the user's own order. */
+  canUp: boolean;
+  canDown: boolean;
   at: MenuPoint;
   onAction: (action: RoomAction) => void;
   onClose: () => void;
@@ -57,6 +61,19 @@ export function RoomMenu({
           <MenuItem id="delete" className={`${p.item} ${p.itemDanger}`}>
             <IconTrash size="md" />
             {r.deleteRoom}
+          </MenuItem>
+        )}
+        {(enters || room.canManage) && (canUp || canDown) && <Separator className={p.separator} />}
+        {canUp && (
+          <MenuItem id="up" className={p.item}>
+            <IconChevronUp size="md" />
+            {tc.moveUp}
+          </MenuItem>
+        )}
+        {canDown && (
+          <MenuItem id="down" className={p.item}>
+            <IconChevronDown size="md" />
+            {tc.moveDown}
           </MenuItem>
         )}
       </Menu>

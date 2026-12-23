@@ -84,8 +84,15 @@
   margin-block: -4px;
 }
 
+/* The name of a setting takes a second line rather than being cut; what a list shows (an address) is still cut. */
+.page div:has(> span > :is(.ctl, fieldset)) > span:first-child > span > span:first-child,
+.page div:has(> span > :is(.ctl, fieldset)) > span:first-child [data-info] > span:first-child {
+  overflow: visible;
+  white-space: normal;
+}
+
 /* A list in the middle of a card is ruled off from the row under it, like any row. */
-.page ul:has(~ div) > li:last-child > div {
+.page ul:not(:last-child):has(~ div) > li:last-child > div {
   border-bottom: 1px solid var(--c-line);
 }
 

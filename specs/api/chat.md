@@ -657,8 +657,12 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.setMember
 
-`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external" }`. Adds the user to the
-organisation, or changes their role. An unknown user or organisation is 404; a user already in another
+`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external", "email"?: string | null }`.
+Adds the user to the organisation, or changes their role. `email` is the person's mail address
+([chat-decorations.md](chat-decorations.md#the-address-of-a-member)): left out it stays, null or empty clears it;
+`400 chat_email_invalid` for a text that is not an address, `409 chat_email_taken` when another person of the
+organisation has it (nothing is changed). `chatAdmin.listMembers` returns it as `email` (null: none); the people who
+know them get a `profile` event. An unknown user or organisation is 404; a user already in another
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
 `external` for the last organisation admin is `409 { "error": "This is the last organisation admin", "code":
 "chat_last_admin" }`. What becoming [external](#external-people) removes is gone, and their call cut, before the answer.

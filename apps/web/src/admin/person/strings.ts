@@ -42,5 +42,6 @@ export const adu = defineStrings('admin.person.strings.adu', {
       `Seule la personne peut se connecter chez ${provider}. Ici, il faut un mot de passe d’application.`,
     fromMail: 'Utiliser un de ses comptes mail',
     senderHint: 'Affiché à ceux qui reçoivent ses messages.',
+    codeSent: 'Code envoyé à cette adresse : la personne le saisit depuis son compte.',
   },
 });

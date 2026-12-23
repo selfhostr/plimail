@@ -40,5 +40,6 @@ export const adu: Shape<typeof fr> = {
       `Only the person can sign in at ${provider}. Here, an app password is needed.`,
     fromMail: 'Use one of their mail accounts',
     senderHint: 'Shown to those who receive their messages.',
+    codeSent: 'Code sent to this address: the person types it from their account.',
   },
 };

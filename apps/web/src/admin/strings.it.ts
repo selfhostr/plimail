@@ -401,6 +401,7 @@ export const ad: Shape<typeof fr> = {
       admin_mail_test: 'Account di posta verificato',
       admin_mail_sync: 'Account di posta risincronizzato',
       admin_mail_delete: 'Account di posta rimosso',
+      admin_mail_verify: 'Account di posta: verifica dell’indirizzo inviata',
       admin_caldav_add: 'Account CalDAV aggiunto',
       admin_caldav_update: 'Account CalDAV modificato',
       admin_caldav_test: 'Account CalDAV verificato',

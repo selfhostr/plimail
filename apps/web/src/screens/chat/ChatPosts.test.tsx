@@ -88,7 +88,7 @@ describe('posts channels', () => {
       await user.keyboard('{Control>}{Enter}{/Control}');
       expect(await screen.findByRole('heading', { level: 2, name: 'Bienvenue' })).toBeTruthy();
       // The room's header carries the way back, and the post has its replies field.
-      await user.type(await screen.findByRole('textbox', { name: 'Écrire à wiki' }), 'Merci !{Enter}');
+      await user.type(await screen.findByRole('textbox', { name: 'Répondre' }), 'Merci !{Enter}');
       const replies = await screen.findByRole('list', { name: '1 réponse' });
       expect(within(replies).getByText('Merci !')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Posts' }));

@@ -83,11 +83,9 @@ export const a: Shape<typeof fr> = {
   },
   verify: {
     title: (email: string) => `Verifica ${email}`,
-    intro: (email: string) =>
-      `Plimail invia un codice a ${email} per assicurarsi che questo indirizzo sia tuo. La condivisione del calendario con questo indirizzo dipende da questo.`,
-    sent: (email: string) =>
-      `Un codice è stato inviato a ${email}. Inseriscilo qui sotto (resta valido per 30 minuti).`,
-    send: 'Invia il codice',
+    checking: 'Verifica…',
+    done: 'Verificato',
+    enter: 'Inserisci il codice',
     resend: 'Invia un nuovo codice',
     confirm: 'Verifica',
     code: 'Codice ricevuto',

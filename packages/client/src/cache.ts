@@ -113,10 +113,13 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   new_messages: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   // A STATUS cycle: no folder and no numbers in the event.
   folder_counts: (e) => ({ invalidate: [counts, foldersOf(e.accountId)] }),
+  // Also sent when the verification of the account's address moved on (`verification`, `verified`).
   account_connected: (e) => ({
+    invalidate: [{ queryKey: ['accounts.list'] }],
     write: (cache) => patchAccount(cache, e.accountId, () => ({ sync_error: null, sync_error_code: null })),
   }),
   account_error: (e) => ({
+    invalidate: [{ queryKey: ['accounts.list'] }],
     write: (cache) =>
       patchAccount(cache, e.accountId, () => ({ sync_error: e.error, sync_error_code: e.code })),
   }),
@@ -263,6 +266,8 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
           { queryKey: ['chat.members'] },
           { queryKey: ['chat.conversationMembers'] },
           { queryKey: ['chat.conversations'] },
+          // Who wears what, and which address is whom (chat-decorations.md): one small table, read again here.
+          { queryKey: ['chat.decorationDirectory'] },
         ],
       };
     }

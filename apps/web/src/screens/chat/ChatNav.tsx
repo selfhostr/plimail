@@ -13,6 +13,7 @@ import { useBots } from './botsApi.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { MarkedName } from './ExternalTag.tsx';
 import { IconHash, IconMessage, IconRoom } from './icons.tsx';
@@ -48,6 +49,15 @@ export function ChatNav() {
   // An older server has no bots: the query fails once and the nav shows nothing of them.
   const bots = useBots(!!me?.org).data?.bots ?? [];
   const [pickedBot, setPickedBot] = useState<string | null>(null);
+  // The user's own order of the teams (Chat order, kept in the preferences); a search turns dragging off.
+  const allTeams = conversations.filter((c) => c.kind === 'team' && !c.bots);
+  const orderedTeams = sortByOrder(allTeams, useChannelOrder('teams').stored);
+  const sort = useSortable(
+    'teams',
+    orderedTeams.map((c) => c.id),
+    new Set(allTeams.map((c) => c.id)),
+    query.trim() === '',
+  );
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
@@ -57,7 +67,7 @@ export function ChatNav() {
 
   const q = query.trim().toLowerCase();
   const match = (text: string) => !q || text.toLowerCase().includes(q);
-  const teams = conversations.filter((c) => c.kind === 'team' && !c.bots && match(c.name));
+  const teams = orderedTeams.filter((c) => match(c.name));
   const directs = conversations.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
   );
@@ -134,7 +144,8 @@ export function ChatNav() {
         {teamsShown && (
           <ul className={n.list} aria-labelledby="chat-teams">
             {teams.map((c) => (
-              <li key={c.id}>
+              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows reorder
+              <li key={c.id} {...sort.row(c.id)}>
                 <NavItem
                   href={`/chat?c=${c.id}`}
                   icon={<ChannelIcon posts={c.posts} />}

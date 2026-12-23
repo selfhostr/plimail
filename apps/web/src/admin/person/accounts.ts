@@ -73,6 +73,8 @@ export function personAccounts(id: string, guard: Guard, gone: () => void): Acco
         write(() => api.call(route('adminAccounts.updateMail'), { params: of(accountId), body })),
       remove: (accountId) =>
         write(() => api.call(route('adminAccounts.removeMail'), { params: of(accountId) })),
+      verify: (accountId) =>
+        read(() => api.call(route('adminAccounts.verifyMail'), { params: of(accountId) })),
       reconnect: (accountId) =>
         read(() => api.call(route('adminAccounts.reconnectMail'), { params: of(accountId) })),
     },

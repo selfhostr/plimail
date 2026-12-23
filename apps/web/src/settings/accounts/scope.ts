@@ -28,7 +28,7 @@ export type MailAccount = Pick<
   | 'sync_status'
   | 'sync_error_code'
 > &
-  Partial<Pick<Account, 'include_in_unified_inbox' | 'verified'>> & {
+  Partial<Pick<Account, 'include_in_unified_inbox' | 'verified' | 'verification'>> & {
     /** Only told to an administrator, who has to type that password again too. */
     smtp_own_password?: boolean;
   };
@@ -82,6 +82,10 @@ export type AccountsScope = {
     create: (body: CallInput<RouteById<'accounts.create'>>['body']) => Promise<MailAccount>;
     update: (id: string, body: CallInput<RouteById<'accounts.update'>>['body']) => Promise<MailAccount>;
     remove: (id: string) => Promise<unknown>;
+    /** Sends the code that proves the address; the server reads it back from the mailbox by itself. */
+    verify: (id: string) => Promise<unknown>;
+    /** Types the code the server did not find: only the person, who has it in their mailbox. */
+    confirm?: (id: string, code: string) => Promise<unknown>;
     reconnect: (
       id: string,
     ) => Promise<{ connection?: 'connected' | 'connecting' | 'failed'; code?: string | null | undefined }>;
@@ -108,6 +112,7 @@ export type AccountsScope = {
     oauthUnavailable: (provider: string) => string;
     fromMail: string;
     senderHint: string;
+    codeSent: string;
   };
 };
 
@@ -137,6 +142,8 @@ export const ownAccounts: AccountsScope = {
     create: (body) => api.call(route('accounts.create'), { body }),
     update: (id, body) => api.call(route('accounts.update'), { params: { id }, body }),
     remove: (id) => api.call(route('accounts.delete'), { params: { id } }),
+    verify: (id) => api.call(route('accounts.sendVerification'), { params: { id } }),
+    confirm: (id, code) => api.call(route('accounts.confirmVerification'), { params: { id }, body: { code } }),
     reconnect: async (id) => {
       const r = await api.call(route('accounts.reconnect'), { params: { id }, query: { wait: '1' } });
       if (!('connection' in r)) return {};

@@ -444,6 +444,14 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
+    table: 'chat_decorations',
+    kind: 'chatDecoration',
+    entity: 'users',
+    v: 1,
+    key: ['user_id'],
+    columns: { user_id: true, worn: true, updated_at: true },
+  },
+  {
     table: 'calendar_reminder_mutes',
     kind: 'calendarReminderMute',
     entity: 'calendars',
@@ -859,6 +867,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   chat_presence_settings: CHAT_V1,
   chat_profile_photos: CHAT_V1,
   chat_profile_details: CHAT_V1,
+  chat_member_addresses: CHAT_V1,
   chat_attachments: CHAT_V1,
   chat_reactions: CHAT_V1,
   chat_message_edits: CHAT_V1,

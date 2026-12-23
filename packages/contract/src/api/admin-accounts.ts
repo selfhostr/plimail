@@ -60,6 +60,8 @@ export const AdminMailAccount = Account.pick({
   enabled: true,
   sync_error_code: true,
   sync_status: true,
+  verified: true,
+  verification: true,
 })
   .extend({
     /** The account has a password of its own for SMTP (else the IMAP one is used). */
@@ -315,6 +317,27 @@ export const adminAccountsRoutes = defineRoutes([
     auth: 'session',
     params: AccountParams,
     responses: { 200: AdminReconnectResult, 400: Refused, ...guarded, 429: ErrorBody },
+    spec: SPEC,
+  },
+  {
+    /**
+     * Sends the code that proves the address, as `accounts.sendVerification`: to the address, read back by the
+     * server from the person's own mailbox. A code it does not find is typed by the person, never here.
+     */
+    id: 'adminAccounts.verifyMail',
+    method: 'POST',
+    path: `${base}/mail-accounts/:accountId/verification`,
+    auth: 'session',
+    params: AccountParams,
+    responses: {
+      200: z.strictObject({ sent: z.literal(true) }),
+      400: Refused,
+      ...guarded,
+      409: Refused,
+      429: Refused,
+      502: Refused,
+      503: Refused,
+    },
     spec: SPEC,
   },
   {

@@ -22,7 +22,7 @@ function collect(): Map<string, RouteContract> {
   const byId = new Map<string, RouteContract>();
   for (const [name, value] of Object.entries(contract)) {
     if (!name.endsWith('Routes') || !Array.isArray(value)) continue;
-    for (const r of value as RouteContract[]) {
+    for (const r of value as unknown as RouteContract[]) {
       if (byId.has(r.id)) throw new Error(`duplicate route id in the contract: ${r.id}`);
       byId.set(r.id, r);
     }

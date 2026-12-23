@@ -327,8 +327,13 @@ export class ProtocolEngine implements MailEngine {
     return opts ? engine.fetchHeaders(ref, opts) : engine.fetchHeaders(ref);
   }
 
-  async findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null> {
-    return this.engineFor(accountId).findUidByMessageId(accountId, folder, messageId);
+  async findUidByMessageId(
+    accountId: string,
+    folder: string,
+    messageId: string,
+    opts?: { since?: Date },
+  ): Promise<number | null> {
+    return this.engineFor(accountId).findUidByMessageId(accountId, folder, messageId, opts);
   }
 
   async findDrafts(accountId: string, folder: string, query: DraftQuery): Promise<MessageRef[]> {

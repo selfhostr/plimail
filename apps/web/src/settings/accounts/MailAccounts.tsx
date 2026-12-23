@@ -25,7 +25,13 @@ import { codeText } from './errors.ts';
 import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 import { syncLines } from './syncStatus.ts';
-import { VerifyAddressDialog } from './VerifyAddress.tsx';
+import {
+  useAddressCheck,
+  useSendCode,
+  useVerificationPoll,
+  VerifyAddressDialog,
+  verifyError,
+} from './VerifyAddress.tsx';
 
 /** It has synced, or said why it does not. */
 const settled = (acc: MailAccount) =>
@@ -53,6 +59,19 @@ function StateOf({
   );
 }
 
+/** Whether the address is proven: nothing for one that was already, else what the server is doing about it. */
+function AddressLine({ account }: { account: MailAccount }) {
+  const { words } = useAccountsScope();
+  const check = useAddressCheck(account);
+  if (check) return <span className={s.noteLine}>{a.verify[check]}</span>;
+  if (account.verified !== false) return null;
+  return (
+    <span className={s.warnLine}>
+      {(account.verification === 'code' && words?.codeSent) || a.mail.unverified}
+    </span>
+  );
+}
+
 export function MailAccounts() {
   const qc = useQueryClient();
   const scope = useAccountsScope();
@@ -63,7 +82,7 @@ export function MailAccounts() {
     ...(own && { staleTime: pushedStale }),
     refetchInterval: (q) =>
       poll
-        ? q.state.data?.some((x) => x.enabled !== false && !settled(x))
+        ? q.state.data?.some((x) => x.verification || (x.enabled !== false && !settled(x)))
           ? poll.connecting
           : poll.idle
         : false,
@@ -73,10 +92,12 @@ export function MailAccounts() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<MailAccount | 'new' | null>(null);
   const [removing, setRemoving] = useState<MailAccount | null>(null);
-  const [verifying, setVerifying] = useState<MailAccount | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
+  const verifying = accounts.data?.find((x) => x.id === verifyingId);
+  useVerificationPoll(accounts.data);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
     return qc.invalidateQueries({ queryKey: scope.mail.key });
@@ -102,6 +123,18 @@ export function MailAccounts() {
     },
     onError: failed,
   });
+  const sendCode = useSendCode();
+  const verify = (acc: MailAccount) => {
+    setNotice(null);
+    sendCode.mutate(acc, {
+      onSuccess: () => {
+        // The server cannot read this mailbox itself (disabled, or read-only): the code is typed at once.
+        const now = qc.getQueryData<MailAccount[]>(scope.mail.key)?.find((x) => x.id === acc.id);
+        if (scope.mail.confirm && now?.verification === 'code') setVerifyingId(acc.id);
+      },
+      onError: (err) => setNotice({ text: scope.why?.(err) ?? verifyError(err), error: true }),
+    });
+  };
   const remove = useMutation({
     mutationFn: (acc: MailAccount) => scope.mail.remove(acc.id),
     onSuccess: () => {
@@ -138,7 +171,7 @@ export function MailAccounts() {
                     <>
                       {acc.email_address} · {server}
                       {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
-                      {acc.verified === false && <span className={s.warnLine}>{a.mail.unverified}</span>}
+                      <AddressLine account={acc} />
                       {lines && (
                         <>
                           <span className={s.errLine}>{lines.error}</span>
@@ -161,13 +194,23 @@ export function MailAccounts() {
                       {a.mail.readOnly}
                     </span>
                   )}
+                  {scope.mail.confirm && acc.verified === false && acc.verification === 'code' && (
+                    <TextButton onPress={() => setVerifyingId(acc.id)}>{a.verify.enter}</TextButton>
+                  )}
                   <StateOf account={acc} sync={state} own={own} />
                   <RowMenu
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
-                      ...(acc.verified === false
-                        ? [{ id: 'verify', label: a.mail.actions.verify, onAction: () => setVerifying(acc) }]
+                      ...(acc.verified === false && (!acc.verification || (!own && acc.verification === 'code'))
+                        ? [
+                            {
+                              id: 'verify',
+                              label: a.mail.actions.verify,
+                              disabled: sendCode.isPending,
+                              onAction: () => verify(acc),
+                            },
+                          ]
                         : []),
                       ...(own
                         ? [
@@ -211,7 +254,7 @@ export function MailAccounts() {
         />
       )}
       {verifying && (
-        <VerifyAddressDialog key={verifying.id} account={verifying} onClose={() => setVerifying(null)} />
+        <VerifyAddressDialog key={verifying.id} account={verifying} onClose={() => setVerifyingId(null)} />
       )}
       <ConfirmDialog
         open={removing !== null}

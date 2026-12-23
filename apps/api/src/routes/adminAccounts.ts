@@ -101,6 +101,8 @@ const mailAccount = (a: Json, row: Pick<AccountRow, 'smtp_auth_pass'> | null | u
   enabled: a.enabled,
   sync_error_code: a.sync_error_code,
   ...(a.sync_status === undefined ? {} : { sync_status: a.sync_status }),
+  verified: a.verified === true,
+  verification: a.verification ?? null,
   smtp_own_password: !!row?.smtp_auth_pass,
 });
 
@@ -428,6 +430,21 @@ export function registerAdminAccountRoutes(api: Api): void {
       // The server's own text stays out: only its kind.
       const code = connection === 'failed' ? (await store.find(who.id, row.id))?.sync_error_code : null;
       return c.json({ connection, ...(code ? { code } : {}) }, 200);
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['adminAccounts.verifyMail'],
+    async (c, { params }) => {
+      const who = await open(c, params.id);
+      if (who instanceof Response) return who;
+      const row = await owned(c, who, params.accountId);
+      if (row instanceof Response) return row;
+      const a = await run(c, who, mail['accounts.sendVerification'], { params: { id: row.id } });
+      if (a instanceof Response) return a;
+      await audit(c, 'admin_mail_verify', who, row.email_address, a.ok);
+      return a.ok ? c.json({ sent: true as const }, 200) : refusal(c, a);
     },
     ADMIN,
   );

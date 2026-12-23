@@ -24,7 +24,7 @@ import { setActiveConversation } from '../../app/activeConversation.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
-import { AuthorName } from './AuthorCard.tsx';
+import { AuthorAvatar, AuthorName } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
   flatten,
@@ -216,7 +216,8 @@ function Conversation({
     }
   }, [messages]);
 
-  // What grows after it is drawn (a picture that loads, the card of a link, the composer) does not take the view off the bottom.
+  // What grows after it is drawn (a picture that loads, the card of a link) or a composer that resizes the list does
+  // not take the view off the bottom.
   const keepAtEnd = useCallback((list: HTMLElement | null) => {
     const el = list?.parentElement;
     if (!list || !el || typeof ResizeObserver === 'undefined') return;
@@ -458,7 +459,7 @@ function Conversation({
                         {g.bot ? (
                           <BotAvatar />
                         ) : (
-                          <Avatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                          <AuthorAvatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
                         )}
                         <div className={s.groupBody}>
                           <div className={s.groupHead}>

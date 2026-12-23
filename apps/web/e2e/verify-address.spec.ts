@@ -1,7 +1,8 @@
-// Réglages > Comptes: an account whose address is not proved yet. « ··· » > Vérifier l'adresse opens the
-// dialog over the settings window, the code is sent and typed back, and the row stops saying so. A server
-// without its own email says why instead of staying silent. The kit's other dialogs (Modifier, Supprimer)
-// open over the window too: they used to be drawn behind it, in the DOM and "visible" but out of sight.
+// Réglages > Comptes: an account whose address is not proved yet. « ··· » > Vérifier l'adresse has the server send
+// itself a code and read it back: the row says so and there is nothing to type. The code is typed only when the
+// server did not find it. A server without its own email says why instead of staying silent. The kit's other
+// dialogs (Modifier, Supprimer) open over the settings window too: they used to be drawn behind it, in the DOM and
+// "visible" but out of sight.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 async function openAccounts(page: Page) {
@@ -9,6 +10,7 @@ async function openAccounts(page: Page) {
     (window as unknown as { __mockUnverified: string[] }).__mockUnverified = [
       'noe@gmail.test',
       'factures@perso.test',
+      'noe@proton.test',
     ];
   });
   await page.goto('/settings/accounts');
@@ -59,29 +61,33 @@ test('verify an address from the row menu', async ({ page }) => {
   await expect(gmail.getByText('Adresse non vérifiée')).toBeVisible();
 
   await openVerify(page, 'Gmail');
-  const dialog = page.getByRole('dialog', { name: 'Vérifier noe@gmail.test' });
-  await expectOnTop(dialog);
+  await expect(gmail.getByText('Vérification…')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Vérifier noe@gmail.test' })).toHaveCount(0);
+  await expect(gmail.getByText('Vérifié', { exact: true })).toBeVisible();
+  await expect(gmail.getByText('Adresse non vérifiée')).toHaveCount(0);
+  await expect(row(page, 'factures@perso.test').getByText('Adresse non vérifiée')).toBeVisible();
+});
 
-  await dialog.getByRole('button', { name: 'Envoyer le code' }).click();
-  await expect(dialog.getByText('Un code a été envoyé à noe@gmail.test')).toBeVisible();
+test('type the code the server did not find', async ({ page }) => {
+  await openAccounts(page);
+  const proton = row(page, 'noe@proton.test');
+  await openVerify(page, 'Proton');
+  await proton.getByRole('button', { name: 'Saisir le code' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Vérifier noe@proton.test' });
+  await expectOnTop(dialog);
   await dialog.getByRole('textbox', { name: 'Code reçu' }).fill('000000');
   await dialog.getByRole('button', { name: 'Vérifier', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText("Ce code n'est pas le bon.");
   await dialog.getByRole('textbox', { name: 'Code reçu' }).fill('424 242');
   await dialog.getByRole('button', { name: 'Vérifier', exact: true }).click();
-
   await expect(dialog).toBeHidden();
-  await expect(gmail.getByText('Adresse non vérifiée')).toHaveCount(0);
-  await expect(row(page, 'factures@perso.test').getByText('Adresse non vérifiée')).toBeVisible();
+  await expect(proton.getByText('Vérifié', { exact: true })).toBeVisible();
 });
 
 test('a server without its own email says so', async ({ page }) => {
   await openAccounts(page);
   await openVerify(page, 'Factures');
-  const dialog = page.getByRole('dialog', { name: 'Vérifier factures@perso.test' });
-  await expectOnTop(dialog);
-  await dialog.getByRole('button', { name: 'Envoyer le code' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText(
+  await expect(page.getByRole('alert')).toHaveText(
     "L'envoi de mails du serveur n'est pas configuré. Demande à son administrateur de le faire.",
   );
 });
@@ -98,12 +104,4 @@ test('Modifier and Supprimer open their dialogs over the settings window', async
   await page.getByRole('button', { name: "Plus d'actions : Perso" }).click();
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
   await expectOnTop(page.getByRole('alertdialog', { name: 'Supprimer le compte Perso ?' }));
-});
-
-test('an unverified row explains itself and offers Vérifier without opening the menu', async ({ page }) => {
-  await openAccounts(page);
-  const gmail = row(page, 'noe@gmail.test');
-  await expect(gmail.getByText(/partage d'agendas avec cette adresse est désactivé/)).toBeVisible();
-  await gmail.getByRole('button', { name: "Vérifier l'adresse noe@gmail.test" }).click();
-  await expectOnTop(page.getByRole('dialog', { name: 'Vérifier noe@gmail.test' }));
 });

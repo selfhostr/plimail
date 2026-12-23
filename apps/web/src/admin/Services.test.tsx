@@ -231,6 +231,35 @@ describe('admin: the transcription', () => {
   });
 });
 
+describe('admin: the link previews', () => {
+  it('are on, and turning them off is saved at once and stays off', async () => {
+    const { user } = await open();
+    const toggle = async () =>
+      within(await screen.findByRole('region', { name: 'Discussions' })).findByRole('switch', {
+        name: 'Aperçus des liens',
+      });
+    const state = async () => (await toggle()).getAttribute('aria-checked');
+    const saved = async () => (await fetch('/api/admin/chat/link-previews')).json();
+    expect(await state()).toBe('true');
+    await user.click(await toggle());
+    await waitFor(async () => expect(await saved()).toEqual({ enabled: false }));
+    await waitFor(async () => expect(await state()).toBe('false'));
+    await user.click(await toggle());
+    await waitFor(async () => expect(await saved()).toEqual({ enabled: true }));
+  });
+
+  it('go back to what is in force when saving fails, and say so', async () => {
+    server.use(
+      http.put('*/api/admin/chat/link-previews', () => HttpResponse.json({ error: 'x' }, { status: 500 })),
+    );
+    const { user } = await open();
+    const region = within(await screen.findByRole('region', { name: 'Discussions' }));
+    await user.click(await region.findByRole('switch', { name: 'Aperçus des liens' }));
+    expect(await region.findByRole('alert')).toBeTruthy();
+    expect((await (await fetch('/api/admin/chat/link-previews')).json()).enabled).toBe(true);
+  });
+});
+
 describe('admin: the Giphy key', () => {
   it('saves a key as a password field, replaces it and deletes it', async () => {
     const { gifs, user } = await open();

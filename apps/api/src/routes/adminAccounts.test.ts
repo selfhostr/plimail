@@ -250,7 +250,7 @@ describe('who may', () => {
 
   it('every write asks for a fresh confirmation; reading, testing and syncing do not', async () => {
     const k = await build();
-    const free = /list|getUser|autodiscover|test|sync|reconnect|discoverDav|mailForCaldav/;
+    const free = /list|getUser|autodiscover|test|sync|reconnect|verify|discoverDav|mailForCaldav/;
     for (const r of everyRoute(k.annId)) {
       const { body } = await k.call(r.method, r.path, r.body);
       expect(body?.code === 'reauth_required', r.id).toBe(!free.test(r.id.split('.')[1] as string));
@@ -581,6 +581,49 @@ describe('the password typed again', () => {
       auth_pass: 'y',
     });
     expect(res.body).toMatchObject({ name: 'Gmail', imap_host: 'imap.example.org', auth_user: null });
+  });
+});
+
+describe('the address of an added account', () => {
+  it('is proven by a code sent to it and read from their mailbox: theirs, told to them, the code to nobody', async () => {
+    const k = await build();
+    const id = await k.seedMail(k.annId);
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: null });
+    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toEqual({ status: 200, body: { sent: true } });
+    const { sent } = k.deps.auth.mailer;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'ann@example.org' });
+    const code = /Code: (\d{8})/.exec(sent[0]?.text ?? '')?.[1] as string;
+    expect(code).toMatch(/^\d{8}$/);
+    // Not readable here: a code is pending, and only Ann can type it.
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: 'code' });
+    expect((await k.ann('POST', `/mail-accounts/${id}/verification/confirm`, { code })).status).toBe(404);
+    expect((await k.call('POST', `/api/accounts/${id}/verification/confirm`, { code })).status).toBe(404);
+    const cookie = await k.cookieOf(k.annId, 'ann');
+    expect(await k.call('POST', `/api/accounts/${id}/verification/confirm`, { code }, { cookie })).toEqual({
+      status: 200,
+      body: { verified: true },
+    });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: true, verification: null });
+    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toMatchObject({
+      status: 409,
+      body: { code: 'already_verified' },
+    });
+    expect(k.answers.join('\n')).not.toContain(code);
+    expect(await k.mailOf(k.adminId)).toEqual([]);
+    expect(k.events.filter((e) => e.userId === k.adminId)).toEqual([]);
+    const log = (await k.call('GET', '/api/admin/auth-events')).body.events;
+    expect(log.filter((e: { event_type: string }) => e.event_type === 'admin_mail_verify')).toMatchObject([
+      { success: false, actor_username: 'root', username: 'ann' },
+      { success: true, actor_username: 'root', username: 'ann', detail: 'ann@example.org' },
+    ]);
+  });
+
+  it('is not proven through the account of someone else', async () => {
+    const k = await build();
+    const own = await k.seedMail(k.adminId, { email_address: 'root@example.org' });
+    expect((await k.ann('POST', `/mail-accounts/${own}/verification`)).status).toBe(404);
+    expect(k.deps.auth.mailer.sent).toEqual([]);
   });
 });
 

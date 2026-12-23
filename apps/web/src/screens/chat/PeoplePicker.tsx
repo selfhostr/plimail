@@ -89,7 +89,7 @@ export function PeoplePicker(
             if (!m) return null;
             return (
               <span key={id} className={s.chip} title={`@${m.username}`}>
-                <Avatar name={nameOf(m)} userId={m.id} plain small />
+                <Avatar name={nameOf(m)} userId={m.id} plain small noDecoration />
                 <span className={s.chipName}>
                   {nameOf(m)}
                   {id === selfId ? ` (${tc.you})` : ''}

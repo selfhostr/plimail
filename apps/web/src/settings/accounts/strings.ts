@@ -81,11 +81,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
   },
   verify: {
     title: (email: string) => `Vérifier ${email}`,
-    intro: (email: string) =>
-      `Plimail envoie un code à ${email} pour s'assurer que cette adresse est bien la vôtre. Le partage d'agendas avec cette adresse en dépend.`,
-    sent: (email: string) =>
-      `Un code a été envoyé à ${email}. Saisissez-le ci-dessous (il reste valable 30 minutes).`,
-    send: 'Envoyer le code',
+    checking: 'Vérification…',
+    done: 'Vérifié',
+    enter: 'Saisir le code',
     resend: 'Renvoyer un code',
     confirm: 'Vérifier',
     code: 'Code reçu',

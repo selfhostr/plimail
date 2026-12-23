@@ -13,6 +13,7 @@ import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import { chatHandlers, setChatBroadcaster } from './chat.ts';
 import { chatBotsHandlers } from './chatBots.ts';
+import { chatDecorationsHandlers } from './chatDecorations.ts';
 import { chatRoomsHandlers } from './chatRooms.ts';
 import { chatTranscriptionHandlers } from './chatTranscription.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
@@ -485,6 +486,7 @@ export const handlers = [
   ...chatHandlers,
   ...chatTranscriptionHandlers,
   ...chatRoomsHandlers,
+  ...chatDecorationsHandlers,
   ...chatBotsHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.

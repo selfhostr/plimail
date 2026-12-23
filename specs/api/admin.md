@@ -555,6 +555,10 @@ What differs from the person's own routes:
   account with other values. A CalDAV or CardDAV account keeps its server and username: another one is another account.
 - The email address of a saved account does not change; the fields that are not the connection (signature, copies,
   folders, notifications) are refused (unknown key: 400).
+- The address of an account the administrator adds is verified like one the person adds: the code goes to the address
+  and the server reads it back from the person's mailbox. `POST …/mail-accounts/:accountId/verification` sends it again
+  (`{ sent: true }`, the refusals of `accounts.sendVerification`; `admin_mail_verify` in the log). A code the server
+  does not find is typed by the person in their own account; there is no route for the administrator to type it.
 - Google and Microsoft: `oauthAvailable` is always false, only the person can sign in there. An existing account can be
   renamed, disabled, reconnected and removed.
 - Answers hold the configuration and the state only: no password (`smtp_own_password` says there is one), no signature,

@@ -395,6 +395,7 @@ export const ad: Shape<typeof fr> = {
       admin_mail_test: 'Mail account tested',
       admin_mail_sync: 'Mail account synced again',
       admin_mail_delete: 'Mail account removed',
+      admin_mail_verify: 'Mail account: address check sent',
       admin_caldav_add: 'CalDAV account added',
       admin_caldav_update: 'CalDAV account changed',
       admin_caldav_test: 'CalDAV account tested',

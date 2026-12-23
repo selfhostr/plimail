@@ -1394,6 +1394,29 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/chat-decorations.md: the decoration a user wears around their avatar (one id; what exists is the
+    // server's folder of images, so no list of ids is fixed here), and the mail address an organisation admin gave to
+    // each member, which only tells the others who an address is so as to draw that person's decoration beside a
+    // mail (it opens no access). New tables only. An address belongs to one member per organisation (compared in its
+    // normalized form, which the code stores); it goes with the membership. The decoration goes with the user.
+    name: '0091_chat_decorations',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_decorations (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        worn        TEXT CHECK (length(worn) BETWEEN 1 AND 32),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_member_addresses (
+        org_id   UUID NOT NULL,
+        user_id  UUID NOT NULL,
+        address  TEXT NOT NULL CHECK (length(address) BETWEEN 3 AND 254 AND address = lower(address)),
+        PRIMARY KEY (org_id, user_id),
+        UNIQUE (org_id, address),
+        FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE
+      )`,
+    ],
+  },
+  {
     // specs/api/chat.md#external-people: people of an organisation who are not its members. `chat_org_people` holds
     // everyone of an org, one org per user: its members (a row of `chat_org_members` each, written here by a trigger)
     // and the external people, who are in this table only (`external`).
@@ -1560,7 +1583,7 @@ export async function applyMigrations(db: Database, options: ApplyMigrationsOpti
       if (delay === undefined) throw new MigrationLockTimeoutError(message, err.migration, table, holders);
       options.log?.warn(
         { migration: err.migration, table, holders },
-        `${message} Trying again in ${delay / 1000} s.`,
+        `$messageTrying again in $delay / 1000s.`,
       );
       await sleep(delay);
     }
@@ -1576,7 +1599,7 @@ async function applyOnce(db: Database, migrations: Migration[], lockTimeoutMs: n
     // `messages` for a while): no lock_timeout on the advisory lock, whatever the role or database sets.
     await sql`SET LOCAL lock_timeout = 0`.execute(trx);
     await sql`SELECT pg_advisory_xact_lock(${LOCK_KEY})`.execute(trx);
-    await sql.raw(`SET LOCAL lock_timeout = ${Math.max(1, Math.round(lockTimeoutMs))}`).execute(trx);
+    await sql.raw(`SET LOCAL lock_timeout = $Math.max(1, Math.round(lockTimeoutMs))`).execute(trx);
     for (const m of migrations) {
       for (const statement of m.statements) {
         if (!(await statementNeeded(trx, statement))) continue;

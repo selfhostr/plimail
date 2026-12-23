@@ -12,6 +12,7 @@ export * from './api/categories.ts';
 export * from './api/chat.ts';
 export * from './api/chat-bot-api.ts';
 export * from './api/chat-bots.ts';
+export * from './api/chat-decorations.ts';
 export * from './api/chat-presence.ts';
 export * from './api/chat-profile.ts';
 export * from './api/chat-rooms.ts';

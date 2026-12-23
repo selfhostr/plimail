@@ -137,6 +137,8 @@ for (const [width, name] of [
   [390, 'phone'],
 ] as const) {
   test(`admin on a ${name}: nothing runs past the edge, the controls share their lines`, async ({ page }) => {
+    // Every page of the administration, one after the other.
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 844 });
     for (const [section, title] of sections) {
       await open(page, section, title, 'dark');

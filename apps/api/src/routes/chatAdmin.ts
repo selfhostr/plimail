@@ -3,7 +3,9 @@
 import { chatAdminRoutes } from '@plimail/contract';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviewsOn, setLinkPreviews } from '../chat/linkPreviewStore.ts';
+import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
 import { audiencesOf } from '../chat/people.ts';
+import { tellProfile } from '../chat/profile.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,
@@ -98,8 +100,17 @@ export function registerChatAdminRoutes(api: Api): void {
       const before = await aware();
       let changed: PlaceChange | null;
       try {
-        changed = await adminSetMember(db, params.id, userId, body.role);
+        changed = await adminSetMember(db, params.id, userId, body.role, body.email);
       } catch (err) {
+        if (err instanceof InvalidAddressError) {
+          return c.json({ error: 'This is not a mail address', code: 'chat_email_invalid' }, 400);
+        }
+        if (err instanceof AddressTakenError) {
+          return c.json(
+            { error: 'Another member of the organisation has this address', code: 'chat_email_taken' },
+            409,
+          );
+        }
         if (err instanceof OtherOrgError) {
           return c.json(
             { error: 'This user is already in another organisation', code: 'chat_other_org' },
@@ -121,6 +132,8 @@ export function registerChatAdminRoutes(api: Api): void {
       }
       // The teams and the people others see changed with a member who came, or became external, or the reverse.
       const told = !was || was.external !== external ? [...before, ...(await aware())] : [];
+      // A new address changes who a mail's frame belongs to: the members read the directory again.
+      await tellProfile(deps, userId);
       tellConversations(deps, [...(external && was && !was.external ? [] : [userId]), ...told]);
       return c.json({ ok: true as const }, 200);
     },

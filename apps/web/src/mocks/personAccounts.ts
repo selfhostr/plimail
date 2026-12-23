@@ -44,6 +44,8 @@ const mailAccount = (over: Partial<Mail>): Mail => ({
     last_error_message: null,
   },
   smtp_own_password: false,
+  verified: true,
+  verification: null,
   ...over,
 });
 
@@ -286,6 +288,13 @@ export const personHandlers: RequestHandler[] = [
     return acc.sync_error_code
       ? { connection: 'failed' as const, code: acc.sync_error_code }
       : { connection: 'connected' as const };
+  }),
+  mockRoute(route('adminAccounts.verifyMail'), ({ params }) => {
+    const acc = findMail(params);
+    if (!acc) return fail(404, 'Account not found');
+    personMock.calls.push({ route: 'verifyMail', user: String(params.id) });
+    acc.verification = 'checking';
+    return { sent: true as const };
   }),
   mockRoute(route('adminAccounts.discoverDav'), async ({ params, request }) => {
     const { accountId } = await body<{ accountId: string }>(request);

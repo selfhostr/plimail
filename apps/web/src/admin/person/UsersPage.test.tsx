@@ -134,6 +134,26 @@ describe('admin: the mail account of a person', () => {
     return screen.findByRole('dialog');
   }
 
+  it('has the address verified for the person, and leaves the code to them', async () => {
+    const account = personMock.accounts[CLAIRE]?.mail[0];
+    if (!account) throw new Error('fixture');
+    account.verified = false;
+    const user = await open(CLAIRE, 'claire');
+    const mail = await group('Comptes mail');
+    await user.click(await within(mail).findByRole('button', { name: /Atelier/ }));
+    await user.click(await screen.findByRole('menuitem', { name: "Vérifier l'adresse" }));
+    expect(await within(mail).findByText('Vérification…')).toBeTruthy();
+    expect(personMock.calls).toEqual([{ route: 'verifyMail', user: CLAIRE }]);
+    expect(accountCalls).toEqual([]);
+    // Read again on its own: nothing is pushed about someone else's account.
+    account.verification = 'code';
+    expect(await within(mail).findByText(/la personne le saisit/, {}, { timeout: 8_000 })).toBeTruthy();
+    expect(within(mail).queryByRole('button', { name: 'Saisir le code' })).toBeNull();
+    account.verified = true;
+    account.verification = null;
+    expect(await within(mail).findByText('Vérifié', {}, { timeout: 40_000 })).toBeTruthy();
+  }, 60_000);
+
   it('never shows a stored password, and wants it again to change the server', async () => {
     confirmed();
     const user = await open(CLAIRE, 'claire');

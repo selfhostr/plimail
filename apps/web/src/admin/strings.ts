@@ -403,6 +403,7 @@ export const ad = defineStrings('admin.strings.ad', {
       admin_mail_test: 'Compte mail testé',
       admin_mail_sync: 'Compte mail resynchronisé',
       admin_mail_delete: 'Compte mail supprimé',
+      admin_mail_verify: 'Compte mail : vérification de l’adresse envoyée',
       admin_caldav_add: 'Compte CalDAV ajouté',
       admin_caldav_update: 'Compte CalDAV modifié',
       admin_caldav_test: 'Compte CalDAV testé',

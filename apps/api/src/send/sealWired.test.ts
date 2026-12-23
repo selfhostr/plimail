@@ -143,7 +143,13 @@ describe('the seal on the real send paths', () => {
     expect((await seals()).map((s) => s.message_id)).toEqual([messageIdOf(deps.smtp.sent[0]?.mail)]);
 
     const other = (await (
-      await call('POST', '/api/mail/send', { accountId, to: [RCPT], subject: 'undone', body: 'b', undoSeconds: 10 })
+      await call('POST', '/api/mail/send', {
+        accountId,
+        to: [RCPT],
+        subject: 'undone',
+        body: 'b',
+        undoSeconds: 10,
+      })
     ).json()) as { pendingId: string };
     expect(await (await call('POST', `/api/mail/send/${other.pendingId}/cancel`)).json()).toEqual({
       cancelled: true,
@@ -164,7 +170,9 @@ describe('the seal on the real send paths', () => {
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
     expect(await seals()).toEqual([]);
-    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id = $1", [id]);
+    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id = $1", [
+      id,
+    ]);
     await sender.tick();
     await sender.idle();
     expect(deps.smtp.sent).toHaveLength(1);

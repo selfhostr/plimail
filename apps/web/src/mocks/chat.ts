@@ -1142,6 +1142,10 @@ export const chatHandlers = [
       { title, parentId },
     );
     c.read.set(fx.me.id, BigInt(message.seq));
+    // Its sender is told too, before the answer: a preview's `edit` always finds the message.
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'message', conversationId: c.id, message: render(message) }),
+    );
     queueTranscripts(message);
     if (c.bots) setTimeout(() => chatState.onBotChannelMessage?.(message), 300);
     return HttpResponse.json({ message: render(message) }, { status: 201 });

@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -177,6 +178,7 @@ function Conversation({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(!target);
   const before = useRef<{ height: number; top: number } | null>(null);
+  const top = useRef(0);
   const last = messages.at(-1);
 
   // The read mark follows the last message shown, once per message.
@@ -201,6 +203,18 @@ function Conversation({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages]);
+
+  // What grows after it is drawn (a picture that loads, the card of a link) does not take the view off the bottom.
+  const keepAtEnd = useCallback((list: HTMLElement | null) => {
+    const el = list?.parentElement;
+    if (!list || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const loadNewer = () => {
     if (history.hasPreviousPage && !history.isFetchingPreviousPage) void history.fetchPreviousPage();
@@ -332,7 +346,10 @@ function Conversation({
               className={s.scroller}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                // Only going up leaves the bottom: the list may have grown since the scroll this event tells of.
+                if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true;
+                else if (el.scrollTop < top.current) stick.current = false;
+                top.current = el.scrollTop;
                 if (el.scrollTop < 120) loadOlder();
                 if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
               }}
@@ -384,7 +401,7 @@ function Conversation({
                   </div>
                 ))
               )}
-              <ol className={s.days} aria-label={title}>
+              <ol ref={keepAtEnd} className={s.days} aria-label={title}>
                 {days.map((d) => (
                   <li key={d.day} className={s.day}>
                     <h2 className={s.dayLabel}>

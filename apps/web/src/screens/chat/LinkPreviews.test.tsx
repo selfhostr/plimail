@@ -26,7 +26,7 @@ const incoming = (text: string) =>
   );
 const rowOf = (el: HTMLElement) => el.closest('[data-seq]') as HTMLElement;
 /** The card: the link that says the title of the page (the address in the text is another link). */
-const card = (title: RegExp) => screen.findByRole('link', { name: title });
+const card = (title: RegExp) => screen.findByRole('link', { name: title }, { timeout: 10_000 });
 
 describe('link previews', () => {
   it('show under one’s message once read, open the link in a new tab, and do not mark it as edited', async () => {

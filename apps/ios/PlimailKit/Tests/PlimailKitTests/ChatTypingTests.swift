@@ -8,7 +8,7 @@ import Testing
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
     private func bot(_ prefix: String, enabled: Bool = true) -> ChatBot {
-        ChatBot(id: "b", name: "Bot", prefix: prefix, commands: [], online: true, enabled: enabled)
+        ChatBot(id: "b", name: "Bot", prefix: prefix, commands: [ChatBotCommand(name: "play", description: "")], online: true, enabled: enabled)
     }
 
     @Test func theFrameCarriesTheParentOnlyInsideAPost() throws {
@@ -40,6 +40,9 @@ import Testing
         #expect(!ChatTyping.isForBot("!play", bots: [bot("!", enabled: false)]))
         #expect(!ChatTyping.isForBot("!play", bots: [bot("")]))
         #expect(ChatTyping.isForBot("  !PLAY x", bots: [bot("!")]))
+        #expect(ChatTyping.isForBot("!", bots: [bot("!")]) && ChatTyping.isForBot("!pl", bots: [bot("!")]))
+        // Only the prefix in common: an ordinary text, as on the web.
+        #expect(!ChatTyping.isForBot("-bonjour", bots: [bot("-")]) && !ChatTyping.isForBot("!!! Attention", bots: [bot("!")]))
     }
 
     @Test func atMostOneSignalEveryFourSecondsPerTarget() {

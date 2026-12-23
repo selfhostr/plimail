@@ -706,6 +706,13 @@ public enum ChatThread {
         return byId.values.sorted { $0.order < $1.order }
     }
 
+    /// The newest page of a thread that was away on an old one, with the messages that arrived live meanwhile (`held`): the
+    /// page wins for a message in both, and a held one older than the page is left out (what lies between is not known).
+    public static func rejoined(_ page: [ChatMessage], held: [ChatMessage]) -> [ChatMessage] {
+        guard let first = page.first else { return merged([], with: held) }
+        return merged(held.filter { $0.order >= first.order }, with: page)
+    }
+
     /// The digits of a read mark, compared as numbers.
     public static func isAfter(_ seq: String, _ mark: String) -> Bool { (Int64(seq) ?? 0) > (Int64(mark) ?? 0) }
 }

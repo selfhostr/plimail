@@ -106,10 +106,17 @@ public struct ChatLegacyQuote: Equatable, Sendable {
     /// The longest start of a quoted text, as the older apps cut it.
     static let cut = 120
 
+    /// Cut in UTF-16 units, as the contract counts: a long line with emojis is otherwise not recognised.
+    static func shortened(_ line: String) -> String {
+        line.utf16.count > cut ? String(decoding: line.utf16.prefix(cut), as: UTF16.self) + "…" : line
+    }
+
     /// The quote a text starts with and what follows it; nil: an ordinary text (`^> ([^\n]{1,200}?): ([^\n]*)\n[ \t]*\n\s*`).
     public static func split(_ text: String) -> ChatLegacyQuote? {
+        // Nearly every message is no quote: said without reading it (this runs for each row that is drawn).
+        guard text.unicodeScalars.starts(with: "> ".unicodeScalars) else { return nil }
         let scalars = Array(text.unicodeScalars)
-        guard scalars.count > 2, scalars[0] == ">", scalars[1] == " " else { return nil }
+        guard scalars.count > 2 else { return nil }
         let lineEnd = scalars[2...].firstIndex(of: "\n") ?? scalars.count
         // The author is the shortest start of the line that is followed by ": ".
         var colon: Int?
@@ -145,14 +152,14 @@ public struct ChatLegacyQuote: Equatable, Sendable {
         guard message.authorName == authorName else { return false }
         let first = message.text.split(separator: "\n", omittingEmptySubsequences: false)
             .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? ""
-        let short = first.count > Self.cut ? String(first.prefix(Self.cut)) + "…" : first
+        let short = Self.shortened(first)
         return short.trimmingCharacters(in: .whitespacesAndNewlines) == excerpt
     }
 
     /// The quote an app that knows nothing of `replyTo` is sent: `> Name: first line`, a blank line, then the answer.
     public static func written(for original: ChatShownReply, text: String) -> String {
         let flat = original.excerpt.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
-        let line = flat.count > cut ? String(flat.prefix(cut)) + "…" : flat
+        let line = shortened(flat)
         return "> \(original.authorName): \(line)\n\n\(text)"
     }
 }

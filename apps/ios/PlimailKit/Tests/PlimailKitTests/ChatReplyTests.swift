@@ -141,6 +141,26 @@ import Testing
         #expect(ChatReplies.shownText(of: both).text == quoted.text, "a real reply keeps its text whole")
     }
 
+    @Test func aLongLineIsCutAsTheContractCountsIt() {
+        // 100 letters and 20 emojis: 140 UTF-16 units, 120 characters. The older apps cut it after 120 units.
+        let line = String(repeating: "x", count: 100) + String(repeating: "😀", count: 20)
+        let quoted = String(repeating: "x", count: 100) + String(repeating: "😀", count: 10) + "…"
+        #expect(ChatLegacyQuote(authorName: "Théo", excerpt: quoted, text: "", prefix: "").isQuoteOf(message("a", seq: 1, text: line)))
+    }
+
+    // MARK: Back from an old page
+
+    @Test func theNewestPageComesBackWithWhatArrivedMeanwhile() {
+        let page = [message("p1", seq: 90, text: "a"), message("p2", seq: 91, text: "after an edit")]
+        let held = [
+            message("old", seq: 50, text: "before the page"), message("p2", seq: 91, text: "b"), message("n", seq: 92, text: "new"),
+        ]
+        let joined = ChatThread.rejoined(page, held: held)
+        #expect(joined.map(\.id) == ["p1", "p2", "n"])
+        #expect(joined[1].text == "after an edit")
+        #expect(ChatThread.rejoined([], held: held).count == 3 && ChatThread.rejoined(page, held: []) == page)
+    }
+
     // MARK: Edit and delete of the original
 
     @Test func theQuoteOfAnEditOrDeleteUpdatesTheRepliesAtHand() {

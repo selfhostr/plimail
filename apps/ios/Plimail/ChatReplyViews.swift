@@ -83,6 +83,8 @@ struct ChatReplyBanner: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 4)
+        // A container: the cross keeps its own identifier.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatReplyBanner")
     }
 }

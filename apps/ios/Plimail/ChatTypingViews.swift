@@ -10,6 +10,8 @@ struct ChatTypingLine: View {
     var parentId: String?
     @Environment(MailStore.self) private var store
     @State private var announcer = TypingAnnouncer()
+    /// Grows with the text size, so that the line is never cut nor drawn over the messages.
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 22
 
     private var typists: [ChatTypists.Typist] { store.chat.typing(conversationId, parentId: parentId) }
 
@@ -26,7 +28,7 @@ struct ChatTypingLine: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
-        .frame(height: 22)
+        .frame(height: height)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
         .accessibilityIdentifier("chatTypingLine")
@@ -58,14 +60,14 @@ struct TypingDots: View {
                 Circle()
                     .fill(Color.ink2)
                     .frame(width: 5, height: 5)
-                    .opacity(opacity(index, at: time))
+                    .opacity(level(index, at: time))
             }
         }
         .accessibilityHidden(true)
     }
 
     /// Each dot is brighter in its turn, a cycle of 1.2 s.
-    private func opacity(_ index: Int, at time: TimeInterval?) -> Double {
+    private func level(_ index: Int, at time: TimeInterval?) -> Double {
         guard let time else { return 0.7 }
         let phase = (time / 1.2 + Double(index) * -0.15).truncatingRemainder(dividingBy: 1)
         return 0.35 + 0.65 * abs(sin(phase * .pi))

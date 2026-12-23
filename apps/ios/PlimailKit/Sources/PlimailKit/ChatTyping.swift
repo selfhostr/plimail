@@ -28,11 +28,11 @@ public enum ChatTyping {
         return !isForBot(new, bots: bots)
     }
 
-    /// The first word starts with the prefix of an enabled bot: a command (or the start of one).
+    /// The first word is a command of an enabled bot, or the start of one (the web's `isForBot`): a word that only begins with
+    /// a prefix (`-bonjour`, `- a list`) is an ordinary text.
     public static func isForBot(_ text: String, bots: [ChatBot]) -> Bool {
-        let word = text.drop { $0.isWhitespace }.prefix { !$0.isWhitespace }.lowercased()
-        guard !word.isEmpty else { return false }
-        return bots.contains { $0.enabled && !$0.prefix.isEmpty && word.hasPrefix($0.prefix) }
+        let word = String(text.drop { $0.isWhitespace }.prefix { !$0.isWhitespace })
+        return !ChatBotRules.suggestions(for: word, bots: bots).isEmpty || ChatBotRules.command(in: word, bots: bots) != nil
     }
 
     /// `key` of a conversation, or of the replies of a post.

@@ -7,9 +7,10 @@
 // "sans clé" 409 `ai_not_configured`.
 // About an event (`context.event`) it says so; "semaine" or "libre" looks into the calendar fixtures (`context.calendar`):
 // a `read` event, then an answer citing the events of the week as `[e1]`.
+// Files (`context.files`) are named in a whole mail; one the mock does not have is a 404, as on the server.
 // Search mode (`context.search`) searches the mail fixtures with each word of 4 letters or more of the request in
 // turn, as the model would, until one finds something: a `search` event for each, then `found` and a sentence.
-import type { AiEventItem, AiFoundMessage, AiRead } from '@plimail/contract';
+import type { AiEventItem, AiFoundMessage, AiRead, SseProposal } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { CHAT_PATH, type ChatRequest } from '../screens/ai/chat.ts';
 import { mockupDecemberEvents, mockupWeekEvents } from './fixtures.ts';
@@ -61,7 +62,31 @@ function searchFor(req: ChatRequest): { queries: string[]; found: AiFoundMessage
   return { queries, found, text };
 }
 
-type Looked = { found: AiFoundMessage[]; events?: AiEventItem[]; read?: AiRead; text: string };
+type Looked = {
+  found: AiFoundMessage[];
+  events?: AiEventItem[];
+  read?: AiRead;
+  proposal?: SseProposal;
+  text: string;
+};
+
+/** The model the mock says it answered with, as OpenRouter names it. */
+export const MOCK_MODEL = 'mistralai/mistral-5-flash';
+
+/** "Mets ... dans mon agenda": an event at the time of one the fixtures have. */
+function proposalFor(): Looked {
+  const there = [...mockupWeekEvents(), ...mockupDecemberEvents()].find((o) => o.summary === 'Dentiste');
+  if (!there) return { found: [], text: 'Quel jour et à quelle heure ?' };
+  const { eventId, recurrenceId, summary, start, end, allDay } = there;
+  return {
+    found: [],
+    text: 'Vérifiez l’événement, puis ajoutez-le. Il tombe en même temps que « Dentiste ».',
+    proposal: {
+      event: { summary: 'Visite du bureau', start, end, allDay: false, location: null, description: null },
+      overlaps: [{ eventId, recurrenceId, summary, start, end, allDay }],
+    },
+  };
+}
 
 const DAY = 86_400_000;
 
@@ -89,7 +114,7 @@ function weekFor(): Looked {
 }
 
 /** The Assistant citing mail it found: `[m1]` for a message of the fixtures, and a mark the server never gave. */
-function citedFor(): Looked {
+function citedFor(withFile = false): Looked {
   const [m] = searchResults(new Date(), 'shadow', { limit: 1 }).messages;
   const found: AiFoundMessage[] = m
     ? [
@@ -105,10 +130,15 @@ function citedFor(): Looked {
           snippet: m.snippet,
           isRead: m.is_read,
           hasAttachments: m.has_attachments,
+          ...(withFile ? { files: [{ part: '2', name: 'rapport-shadow-run.pdf' }] } : {}),
         },
       ]
     : [];
-  return { found, text: 'Le lancement est validé [m1], voir aussi [m7].' };
+  return {
+    found,
+    ...(withFile ? { read: { inbox: 'unread' as const } } : {}),
+    text: withFile ? 'Le rapport est ici : [m1]' : 'Le lancement est validé [m1], voir aussi [m7].',
+  };
 }
 
 function answerTo(req: ChatRequest): string {
@@ -117,6 +147,8 @@ function answerTo(req: ChatRequest): string {
   if (asked.includes('poli')) {
     return 'Bonjour,\n\nMerci beaucoup pour votre message. Je reviens vers vous dès que possible.\n\nBien cordialement,';
   }
+  const names = (req.context.files ?? []).map((id) => givenFiles.get(id));
+  if (names.length) return `Bonjour,\n\nVoici ce que dit ${names.join(' et ')}.\n\nBelle journée,`;
   if (!req.context.draft) {
     if (req.context.event) {
       return asked.includes('invités')
@@ -139,11 +171,45 @@ function answerTo(req: ChatRequest): string {
   return `Voici une proposition : Bonjour, merci pour votre message, je reviens vers vous très vite. (${quoted}.)${re}`;
 }
 
+/** The files the mock received, by id: their name, for its answers. */
+export const givenFiles = new Map<string, string>();
+
 export const aiChatHandlers = [
+  // A file is read by its name here: "scan" has no text, "long" is cut, an image is not read by the model.
+  http.post('*/api/ai/files', async ({ request }) => {
+    const name = decodeURIComponent(request.headers.get('X-Filename') ?? '');
+    const size = (await request.arrayBuffer()).byteLength;
+    if (paceMs) await wait(paceMs * 10);
+    const id = crypto.randomUUID();
+    givenFiles.set(id, name);
+    const image = /\.(png|jpe?g|webp)$/i.test(name);
+    const scan = name.toLowerCase().includes('scan');
+    const pdf = name.toLowerCase().endsWith('.pdf');
+    return HttpResponse.json(
+      {
+        id,
+        name,
+        size,
+        kind: scan ? null : image ? 'image' : pdf ? 'pdf' : 'text',
+        problem: scan ? 'no_text' : image ? 'no_images' : null,
+        truncated: name.toLowerCase().includes('long'),
+        pages: pdf && !scan ? 2 : null,
+      },
+      { status: 201 },
+    );
+  }),
+  http.delete('*/api/ai/files/:id', ({ params }) =>
+    givenFiles.delete(String(params.id))
+      ? HttpResponse.json({ ok: true })
+      : HttpResponse.json({ error: 'File not found' }, { status: 404 }),
+  ),
   http.post(`*${CHAT_PATH}`, async ({ request }) => {
     const body = (await request.json()) as ChatRequest;
     chatRequests.push(body);
     const asked = body.messages.at(-1)?.content.trim().toLowerCase();
+    if (body.context.files?.some((id) => !givenFiles.has(id))) {
+      return HttpResponse.json({ error: 'File not found' }, { status: 404 });
+    }
     if (asked === 'panne') {
       return HttpResponse.json({ error: 'Provider unreachable', code: 'ai_unreachable' }, { status: 502 });
     }
@@ -166,9 +232,13 @@ export const aiChatHandlers = [
     const cites =
       free && asked?.includes('cite')
         ? citedFor()
-        : free && body.context.calendar && /semaine|libre/.test(asked ?? '')
-          ? weekFor()
-          : null;
+        : free && asked?.includes('retrouve')
+          ? citedFor(true)
+          : free && body.context.calendar && /^mets.*agenda/.test(asked ?? '')
+            ? proposalFor()
+            : free && body.context.calendar && /semaine|libre/.test(asked ?? '')
+              ? weekFor()
+              : null;
     const search = body.context.search ? searchFor(body) : null;
     const pieces = (search?.text ?? cites?.text ?? answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
     const stream = new ReadableStream<Uint8Array>({
@@ -190,7 +260,8 @@ export const aiChatHandlers = [
           ctrl.enqueue(
             send('found', { messages: cites.found, ...(cites.events ? { events: cites.events } : {}) }),
           );
-        ctrl.enqueue(enc.encode('event: done\ndata: {}\n\n'));
+        if (cites?.proposal) ctrl.enqueue(send('proposal', cites.proposal));
+        ctrl.enqueue(send('done', { model: MOCK_MODEL }));
         ctrl.close();
       },
     });

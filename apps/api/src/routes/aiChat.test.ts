@@ -255,6 +255,10 @@ describe('ai.chat: reading', () => {
     expect(sent.tools.map((x: { function: { name: string } }) => x.function.name)).toEqual([
       'search_mail',
       'read_mail',
+      'read_attachment',
+      'list_inbox',
+      'find_contact',
+      'plimail_help',
     ]);
     expect(sent.messages[0].content).toContain('reading their mail');
     expect(sent.messages[0].content).not.toContain('is writing an email');

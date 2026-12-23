@@ -10,6 +10,7 @@ import {
 } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { deleteUploads } from '../send/uploads.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -30,9 +31,9 @@ export function titleOf(messages: readonly AiStoredMessage[]): string {
  * The `found` column (jsonb): the list of messages, or, when a message has more than that (the event of a
  * question; the events and the reads of an answer), an object with those fields.
  */
-type Found = Pick<AiStoredMessage, 'found' | 'event' | 'events' | 'reads'>;
-const packed = ({ found, event, events, reads }: AiStoredMessage) =>
-  event || events || reads ? { found, event, events, reads } : found;
+type Found = Pick<AiStoredMessage, 'found' | 'event' | 'events' | 'reads' | 'files'>;
+const packed = ({ found, event, events, reads, files }: AiStoredMessage) =>
+  event || events || reads || files ? { found, event, events, reads, files } : found;
 const unpacked = (v: AiStoredMessage['found'] | Found | null): Found =>
   !v ? {} : Array.isArray(v) ? { found: v } : v;
 
@@ -129,17 +130,39 @@ export async function updateConversation(
   return found ? getConversation(db, userId, id) : null;
 }
 
-export async function deleteConversation(db: Database, userId: string, id: string): Promise<boolean> {
-  if (!UUID.test(id)) return false;
+/** The files given in the user's conversations (one, or all of them): deleted with them. */
+async function filesOf(db: Database, userId: string, id: string | null): Promise<string[]> {
+  const { rows } = await sql<{ id: string }>`
+    SELECT DISTINCT f ->> 'id' AS id
+    FROM ai_conversations c
+    JOIN ai_conversation_messages m ON m.conversation_id = c.id
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(m.found) = 'object' AND jsonb_typeof(m.found -> 'files') = 'array'
+           THEN m.found -> 'files' ELSE '[]'::jsonb END) f
+    WHERE c.user_id = ${userId}::uuid AND (${id}::uuid IS NULL OR c.id = ${id}::uuid)`.execute(db);
+  return rows.map((r) => r.id).filter((v) => UUID.test(v));
+}
+
+/** Deletes a conversation and the files given in it; null when it is not the user's, else those files. */
+export async function deleteConversation(db: Database, userId: string, id: string): Promise<string[] | null> {
+  if (!UUID.test(id)) return null;
+  const files = await filesOf(db, userId, id);
   const { rows } = await sql`
     DELETE FROM ai_conversations WHERE id = ${id}::uuid AND user_id = ${userId}::uuid RETURNING id`.execute(
     db,
   );
-  return rows.length > 0;
+  if (rows.length === 0) return null;
+  await deleteUploads(db, userId, files);
+  return files;
 }
 
-export async function deleteConversations(db: Database, userId: string): Promise<number> {
+export async function deleteConversations(
+  db: Database,
+  userId: string,
+): Promise<{ deleted: number; files: string[] }> {
+  const files = await filesOf(db, userId, null);
   const { rows } = await sql`
     DELETE FROM ai_conversations WHERE user_id = ${userId}::uuid RETURNING id`.execute(db);
-  return rows.length;
+  await deleteUploads(db, userId, files);
+  return { deleted: rows.length, files };
 }

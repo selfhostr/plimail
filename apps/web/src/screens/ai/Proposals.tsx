@@ -1,14 +1,18 @@
 // What "Extraire les tâches" and "Ajouter à l'agenda" propose. Nothing is written until the user confirms,
 // and what is written goes through the Tasks and Agenda routes, as if typed there.
 import { route } from '@plimail/client';
-import type { ProposedEvent, ProposedTask } from '@plimail/contract';
-import { Button } from '@plimail/ui';
+import type { ProposedEvent, ProposedOverlap, ProposedTask } from '@plimail/contract';
+import { Button, IconCalendar } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-aria-components';
 import { api, useCalendars } from '../../app/api.ts';
+import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
+import { whenText } from '../calendar/whenText.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
 import s from './Ai.module.css';
+import { eventHref, eventTitle } from './about.tsx';
 import { dueLabel } from './proposed.ts';
 import { ta } from './strings.ts';
 
@@ -149,10 +153,13 @@ export function TasksProposal({
 
 export function EventProposal({
   event,
+  overlaps,
   settled = false,
   onSettled,
 }: {
   event: ProposedEvent | null;
+  /** What the calendar has at the proposed time already: said while that time is kept. */
+  overlaps: readonly ProposedOverlap[];
   /** Added already, when the proposal is shown again. */
   settled?: boolean;
   onSettled?: () => void;
@@ -171,6 +178,8 @@ export function EventProposal({
         }
       : null,
   );
+  const { zone } = useCalendarView();
+  const [proposed] = useState(form);
   const [calendarId, setCalendarId] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'busy' | 'added' | 'failed'>(settled ? 'added' : 'idle');
   const target = calendarId ?? writable[0]?.id ?? null;
@@ -242,6 +251,18 @@ export function EventProposal({
           />
         </label>
       </fieldset>
+      {overlaps.length && form.start === proposed?.start && form.end === proposed.end ? (
+        <p className={s.overlaps}>
+          {ta.event.overlaps}
+          {overlaps.map((o) => (
+            <Link key={`${o.eventId}:${o.recurrenceId}`} className={s.cite} href={eventHref(o, zone)}>
+              <IconCalendar size="sm" />
+              <span className={s.citeSubject}>{eventTitle(o)}</span>
+              <span className={s.citeDate}>{whenText(o, zone)}</span>
+            </Link>
+          ))}
+        </p>
+      ) : null}
       {state === 'added' ? (
         <p role="status" className={s.ok}>
           {ta.event.added}

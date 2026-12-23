@@ -762,6 +762,8 @@ describe('applying to a database in each state', () => {
       'chat_conversation_members',
       'chat_conversation_settings',
       'chat_conversations',
+      'chat_decorations',
+      'chat_member_addresses',
       'chat_link_previews',
       'chat_message_edits',
       'chat_messages',
@@ -1753,6 +1755,41 @@ describe('0089_user_avatar_color', () => {
     // An index set by hand (a restore) is kept.
     await q("INSERT INTO users (username, avatar_color) VALUES ('kept', 7)");
     expect(await colours(['kept'])).toEqual([7]);
+  });
+});
+
+describe('0091_chat_decorations', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one decoration per user, and one address per member and per organisation, that go with them', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [ann, bob] = [await user('ann'), await user('bob')];
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2), ($1, $3)', [a, ann, bob]);
+    await applyMigrations(t.db);
+    await q('INSERT INTO chat_decorations (user_id, worn) VALUES ($1, $2)', [ann, 'or']);
+    await expect(q('INSERT INTO chat_decorations (user_id) VALUES ($1)', [ann])).rejects.toThrow();
+    await expect(q("UPDATE chat_decorations SET worn = ''")).rejects.toThrow();
+    const address = (org: unknown, who: unknown, text: string) =>
+      q('INSERT INTO chat_member_addresses (org_id, user_id, address) VALUES ($1, $2, $3)', [org, who, text]);
+    await address(a, ann, 'ann@example.test');
+    await expect(address(a, bob, 'ann@example.test')).rejects.toThrow();
+    await expect(address(a, ann, 'other@example.test')).rejects.toThrow();
+    await expect(address(a, bob, 'Bob@Example.test')).rejects.toThrow();
+    await expect(address(b, bob, 'bob@example.test')).rejects.toThrow();
+    await address(a, bob, 'bob@example.test');
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_member_addresses')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM users WHERE id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_decorations')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_member_addresses')).rows[0]?.n).toBe(0);
   });
 });
 

@@ -1,19 +1,25 @@
-// The menu of a text team in the left column: where it notifies, and hiding it. A person's is PersonMenu.tsx, a voice
+// The menu of a text team in the left column: where it notifies, its place, and hiding it. A person's is PersonMenu.tsx, a voice
 // room's RoomMenu.tsx. Its code comes with the first menu opened.
-import { Menu } from 'react-aria-components';
+import { Menu, Separator } from 'react-aria-components';
 import { type MenuPoint, PointPopover } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
 import type { ChatConversation } from './api.ts';
 import m from './Menus.module.css';
-import { settingsItems, useSettingsAction } from './mute.tsx';
+import { HideItem, MoveItems, settingsItems, useSettingsAction } from './mute.tsx';
 import { tc } from './strings.ts';
 
 export default function ConversationMenu({
   conversation,
+  canUp,
+  canDown,
+  onMove,
   at,
   onClose,
 }: {
   conversation: ChatConversation;
+  canUp: boolean;
+  canDown: boolean;
+  onMove: (by: -1 | 1) => void;
   at: MenuPoint;
   onClose: () => void;
 }) {
@@ -27,10 +33,14 @@ export default function ConversationMenu({
         autoFocus="first"
         onAction={(key) => {
           onClose();
-          act(conversation, String(key));
+          if (key === 'up' || key === 'down') onMove(key === 'up' ? -1 : 1);
+          else act(conversation, String(key));
         }}
       >
-        {settingsItems(conversation)}
+        {settingsItems(conversation, false)}
+        <Separator className={p.separator} />
+        <MoveItems canUp={canUp} canDown={canDown} />
+        <HideItem />
       </Menu>
     </PointPopover>
   );

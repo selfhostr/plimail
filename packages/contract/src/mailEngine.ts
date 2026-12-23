@@ -257,8 +257,16 @@ export interface MailEngine {
    */
   fetchHeaders(ref: MessageRef): Promise<Uint8Array>;
   fetchHeaders(ref: MessageRef, opts: { withFlags: true }): Promise<HeadersWithFlags>;
-  /** `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. */
-  findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null>;
+  /**
+   * `UID SEARCH HEADER Message-ID` in one folder: the UID, or null. `since`: only mail the server received since
+   * that day, so a server without a header index does not read a whole large folder.
+   */
+  findUidByMessageId(
+    accountId: string,
+    folder: string,
+    messageId: string,
+    opts?: { since?: Date },
+  ): Promise<number | null>;
   /** Searches a Drafts folder by `In-Reply-To` and `References`: the matching drafts. */
   findDrafts(accountId: string, folder: string, query: DraftQuery): Promise<MessageRef[]>;
   setFlags(refs: MessageRef[], flags: Flag[], mode: 'add' | 'remove'): Promise<void>;

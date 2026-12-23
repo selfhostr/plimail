@@ -25,7 +25,13 @@ import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
 import { a } from './strings.ts';
 import { syncLines } from './syncStatus.ts';
-import { VerifyAddressDialog } from './VerifyAddress.tsx';
+import {
+  useAddressCheck,
+  useSendCode,
+  useVerificationPoll,
+  VerifyAddressDialog,
+  verifyError,
+} from './VerifyAddress.tsx';
 
 function StateOf({ account, sync }: { account: Account; sync: AccountSync | undefined }) {
   if (account.enabled === false) return <Status tone="muted">{a.mail.disabled}</Status>;
@@ -41,6 +47,13 @@ function StateOf({ account, sync }: { account: Account; sync: AccountSync | unde
   );
 }
 
+/** Whether the address is proven: nothing for one that was already, else what the server is doing about it. */
+function AddressLine({ account }: { account: Account }) {
+  const check = useAddressCheck(account);
+  if (check) return <span className={s.noteLine}>{a.verify[check]}</span>;
+  return account.verified === false ? <span className={s.warnLine}>{a.mail.unverified}</span> : null;
+}
+
 export function MailAccounts() {
   const qc = useQueryClient();
   const accounts = useAccounts();
@@ -48,10 +61,12 @@ export function MailAccounts() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Account | 'new' | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
-  const [verifying, setVerifying] = useState<Account | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   // An error is an alert where it shows; the rest is read out by the page's live region.
   useAnnounce(notice && !notice.error ? notice.text : null);
+  const verifying = accounts.data?.find((x) => x.id === verifyingId);
+  useVerificationPoll(accounts.data);
   const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
 
   const toggle = useMutation({
@@ -78,6 +93,18 @@ export function MailAccounts() {
     },
     onError: () => setNotice({ text: a.mail.actionError, error: true }),
   });
+  const sendCode = useSendCode();
+  const verify = (acc: Account) => {
+    setNotice(null);
+    sendCode.mutate(acc, {
+      onSuccess: () => {
+        // The server cannot read this mailbox itself (disabled, or read-only): the code is typed at once.
+        const now = qc.getQueryData<Account[]>(['accounts.list'])?.find((x) => x.id === acc.id);
+        if (now?.verification === 'code') setVerifyingId(acc.id);
+      },
+      onError: (err) => setNotice({ text: verifyError(err), error: true }),
+    });
+  };
   const remove = useMutation({
     mutationFn: (acc: Account) => api.call(route('accounts.delete'), { params: { id: acc.id } }),
     onSuccess: () => {
@@ -114,7 +141,7 @@ export function MailAccounts() {
                     <>
                       {acc.email_address} · {server}
                       {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
-                      {acc.verified === false && <span className={s.warnLine}>{a.mail.unverified}</span>}
+                      <AddressLine account={acc} />
                       {lines && (
                         <>
                           <span className={s.errLine}>{lines.error}</span>
@@ -134,13 +161,23 @@ export function MailAccounts() {
                       {a.mail.readOnly}
                     </span>
                   )}
+                  {acc.verified === false && acc.verification === 'code' && (
+                    <TextButton onPress={() => setVerifyingId(acc.id)}>{a.verify.enter}</TextButton>
+                  )}
                   <StateOf account={acc} sync={state} />
                   <RowMenu
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
-                      ...(acc.verified === false
-                        ? [{ id: 'verify', label: a.mail.actions.verify, onAction: () => setVerifying(acc) }]
+                      ...(acc.verified === false && !acc.verification
+                        ? [
+                            {
+                              id: 'verify',
+                              label: a.mail.actions.verify,
+                              disabled: sendCode.isPending,
+                              onAction: () => verify(acc),
+                            },
+                          ]
                         : []),
                       {
                         id: 'status',
@@ -180,7 +217,7 @@ export function MailAccounts() {
         />
       )}
       {verifying && (
-        <VerifyAddressDialog key={verifying.id} account={verifying} onClose={() => setVerifying(null)} />
+        <VerifyAddressDialog key={verifying.id} account={verifying} onClose={() => setVerifyingId(null)} />
       )}
       <ConfirmDialog
         open={removing !== null}

@@ -26,6 +26,7 @@ import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { previewsOf, removePreview } from './linkPreviewStore.ts';
+import { setMemberAddress } from './memberAddress.ts';
 import { admit, holdMaker, holdOrg, knownTo, type Viewer } from './people.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
@@ -111,6 +112,7 @@ export async function listOrgMembers(db: Database, viewer: Viewer, online: Prese
     LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id
     LEFT JOIN chat_profile_photos ph ON ph.user_id = p.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = p.user_id
+    LEFT JOIN chat_decorations dc ON dc.user_id = p.user_id
     WHERE p.org_id = ${viewer.orgId}::uuid AND ${knownTo(viewer, 'p.user_id')}
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online, viewer));
@@ -168,6 +170,7 @@ export async function listConversationMembers(
     JOIN users u ON u.id = cm.user_id
     LEFT JOIN chat_profile_photos ph ON ph.user_id = cm.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = cm.user_id
+    LEFT JOIN chat_decorations dc ON dc.user_id = cm.user_id
     WHERE cm.org_id = ${viewer.orgId}::uuid AND cm.conversation_id = ${conversationId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online, viewer));
@@ -323,6 +326,7 @@ export async function listConversations(
     LEFT JOIN chat_org_members po ON po.org_id = c.org_id AND po.user_id = p.user_id
     LEFT JOIN chat_profile_photos pph ON pph.user_id = pe.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = pe.user_id
+    LEFT JOIN chat_decorations dc ON dc.user_id = pe.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
@@ -347,6 +351,7 @@ export async function listConversations(
         status_emoji: r.status_emoji,
         status_expires_at: r.status_expires_at,
         job_title: r.job_title,
+        deco_worn: r.deco_worn,
       });
     }
     // Muted or hidden, it counts nowhere, in an app that knows nothing of it either: only `hasNew` says there is more.
@@ -1515,14 +1520,15 @@ export async function adminOrgExists(db: Database, id: string): Promise<boolean>
 
 export async function adminListMembers(db: Database, orgId: string): Promise<ChatAdminMember[]> {
   const { rows } = await sql<
-    Omit<MemberRow, keyof DetailsRow | 'role'> & { role: ChatAdminRole; bots: number }
+    Omit<MemberRow, keyof DetailsRow | 'role'> & { role: ChatAdminRole; bots: number; email: string | null }
   >`
     SELECT u.id, u.username, u.display_name, u.avatar_color,
       (SELECT count(*)::int FROM chat_bots b
         WHERE b.org_id = p.org_id AND b.created_by = p.user_id AND b.enabled) AS bots,
-      CASE WHEN p.external THEN 'external' ELSE m.role END AS role
+      CASE WHEN p.external THEN 'external' ELSE m.role END AS role, a.address AS email
     FROM chat_org_people p JOIN users u ON u.id = p.user_id
     LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id
+    LEFT JOIN chat_member_addresses a ON a.org_id = p.org_id AND a.user_id = p.user_id
     WHERE p.org_id = ${orgId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map((r) => ({
@@ -1531,6 +1537,7 @@ export async function adminListMembers(db: Database, orgId: string): Promise<Cha
     displayName: r.display_name || null,
     ...(r.avatar_color == null ? {} : { avatarColor: r.avatar_color }),
     role: r.role,
+    email: r.email ?? null,
     bots: r.bots,
   }));
 }
@@ -1552,6 +1559,8 @@ export async function adminSetMember(
   orgId: string,
   userId: string,
   role: ChatAdminRole,
+  /** The member's mail address: undefined leaves it, null clears it (chat/memberAddress.ts). */
+  email?: string | null,
 ): Promise<PlaceChange | null> {
   const { rows: user } = await sql`SELECT 1 FROM users WHERE id = ${userId}::uuid`.execute(db);
   if (!user.length) return null;
@@ -1559,12 +1568,15 @@ export async function adminSetMember(
     return await db.transaction().execute(async (trx) => {
       await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR UPDATE`.execute(trx);
       if (role === 'external') {
-        return { disabledBots: await makeExternal(trx, orgId, userId) };
+        const disabledBots = await makeExternal(trx, orgId, userId);
+        if (email !== undefined) await setMemberAddress(trx, orgId, userId, email);
+        return { disabledBots };
       }
       const { rows } = await sql<{ joined: boolean }>`
         INSERT INTO chat_org_members (org_id, user_id, role) VALUES (${orgId}::uuid, ${userId}::uuid, ${role})
         ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role
         RETURNING (xmax = 0) AS joined`.execute(trx);
+      if (email !== undefined) await setMemberAddress(trx, orgId, userId, email);
       // A new member joins the bot channel, if the org has one, with its history read (specs/api/chat-bots.md).
       if (rows[0]?.joined) {
         await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)

@@ -8,20 +8,16 @@ import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
 import {
-  CODE_TTL_MS,
   cleanCode,
   codeHash,
   MAX_ATTEMPTS,
-  newCode,
   normalizeAddress,
   provesAddress,
-  SEND_LIMITS,
   sameHash,
-  sendLimitHit,
   verificationKey,
 } from '../accounts/addressVerification.ts';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
-import { autoVerify, newVerificationMessageId } from '../accounts/autoVerify.ts';
+import { addressVerifier, type VerificationState } from '../accounts/autoVerify.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
 import type { ProbeResult } from '../accounts/probe.ts';
@@ -97,7 +93,7 @@ const nameOf = (name: string, email: string): string => {
 };
 
 /** What the API returns of an account: no password, no token; the signature sanitized on every read. */
-export function publicAccount(a: AccountRow, verified = false) {
+export function publicAccount(a: AccountRow, verified = false, verification: VerificationState = null) {
   return {
     id: a.id,
     name: a.name,
@@ -134,6 +130,7 @@ export function publicAccount(a: AccountRow, verified = false) {
     auto_cc_addresses: a.auto_cc_addresses,
     auto_bcc_addresses: a.auto_bcc_addresses,
     verified,
+    verification,
   };
 }
 
@@ -189,6 +186,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
   const acc = deps.mailAccounts;
   const log = deps.log;
   const engine = deps.engine;
+  const verifier = addressVerifier(deps);
   const serialized = createKeyedSerializer();
   const reconnects = new ReconnectQueue();
   const reindexing = new Set<string>();
@@ -246,7 +244,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
   /** The account as the API returns it, with whether its address is proven. */
   async function shown(row: AccountRow) {
     const [proof] = await store.addressVerifications([row.id]);
-    return withSyncStatus(publicAccount(row, provesAddress(proof, row.email_address)));
+    return withSyncStatus(
+      publicAccount(row, provesAddress(proof, row.email_address), verifier.state(row, proof)),
+    );
   }
 
   /** Adds the engine's live view of the account's sync (`sync_status`). */
@@ -318,7 +318,13 @@ export const registerAccountRoutes: RouteModule = (api) => {
     );
     return c.json(
       rows.map((r) => ({
-        ...withSyncStatus(publicAccount(r, provesAddress(proofs.get(r.id), r.email_address))),
+        ...withSyncStatus(
+          publicAccount(
+            r,
+            provesAddress(proofs.get(r.id), r.email_address),
+            verifier.state(r, proofs.get(r.id)),
+          ),
+        ),
         aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias),
       })),
       200,
@@ -443,6 +449,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (jmap)
         (engine as typeof engine & { register?(id: string, p: string): void }).register?.(account.id, 'jmap');
       connect(account).catch(() => {});
+      // The address is verified on its own, in the background: this answer neither waits for it nor fails with it.
+      verifier.startInBackground(account, rateLimitAddress(clientIp(c)));
       return c.json(withSyncStatus(publicAccount(account)), 200);
     },
     {
@@ -674,13 +682,17 @@ export const registerAccountRoutes: RouteModule = (api) => {
           log.warn({ err, accountId: updated.id }, 'disconnect after disable failed'),
         );
       } else if (reconnects) {
+        const client = rateLimitAddress(clientIp(c));
         serialized(updated.id, async () => {
           await engine.stop(updated.id);
           const fresh = await store.find(userId, updated.id);
           // `reconnect` also clears the connect backoff: a corrected password is tried now, not when an
           // auth failure's backoff ends.
-          if (fresh?.enabled && (fresh.protocol === 'imap' || fresh.protocol === 'jmap'))
+          if (fresh?.enabled && (fresh.protocol === 'imap' || fresh.protocol === 'jmap')) {
+            // Added with a wrong password, corrected now: no code went out yet.
+            verifier.startInBackground(fresh, client);
             await connect(fresh, 'reconnect');
+          }
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
       }
       return c.json(await shown(updated), 200);
@@ -1132,104 +1144,36 @@ export const registerAccountRoutes: RouteModule = (api) => {
   // read (a try is taken before the comparison), so parallel requests cannot get past MAX_ATTEMPTS.
 
   const verifyKey = verificationKey(acc.encryptionKey);
-  const autoEnv = {
-    engine,
-    deps: acc,
-    log,
-    onVerified: (address: string) => syncShareBindings(deps.db, [address]),
-  };
-
-  /** Sends the code through the system email, under a Message-ID the server can find in the INBOX. */
-  const deliverCode = (account: AccountRow, code: string, messageId: string) => {
-    const to = account.email_address.trim();
-    return deps.auth.mailer.send({
-      to,
-      messageId,
-      subject: `Your Plimail verification code: ${code}`,
-      text: [
-        `Someone asked to use ${to} in Plimail.`,
-        '',
-        `Code: ${code}`,
-        '',
-        `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
-      ].join('\n'),
-    });
-  };
-
-  async function saveCode(account: AccountRow, address: string, code: string, now: Date) {
-    const expires = new Date(now.getTime() + CODE_TTL_MS);
-    const pendingHash = codeHash(verifyKey, account.id, address, code);
-    await store.saveSentCode({
-      account_id: account.id,
-      user_id: account.user_id,
-      address,
-      account_email: account.email_address,
-      verified_at: null,
-      code_hash: pendingHash,
-      code_expires_at: expires,
-      attempts: 0,
-    });
-    return { expires, pendingHash };
-  }
 
   api.route(
     sendVerification,
     async (c, { params }) => {
-      const userId = ownerId(c);
-      const account = await store.find(userId, params.id);
+      const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
-      const address = normalizeAddress(account.email_address);
-      if (!address) {
-        return c.json({ error: 'This account has no valid address', code: 'invalid_address' }, 400);
-      }
-      const [previous] = await store.addressVerifications([account.id]);
-      if (provesAddress(previous, account.email_address)) {
-        return c.json({ error: 'This address is already verified', code: 'already_verified' }, 409);
-      }
-      // The send is counted first, then the limits read with it: parallel sends see each other. The log is
-      // per user and per address, so removing and adding the account again starts no new budget.
-      const now = new Date();
-      const reserved = await store.reserveVerificationSend(userId, address, now);
-      const counted = sendLimitHit(await store.verificationSendCounts(userId, address, now));
-      // Per client address last, in memory, so a send refused above does not use that budget.
-      const byIp = counted
-        ? null
-        : acc.rateLimiter.consume(
-            `verification-send-ip:${rateLimitAddress(clientIp(c))}`,
-            SEND_LIMITS.ipHour,
-            3_600_000,
+      const sent = await verifier.send(account, rateLimitAddress(clientIp(c)));
+      if (sent.ok) return c.json({ sent: true as const, expires_at: sent.expiresAt.toISOString() }, 200);
+      switch (sent.reason) {
+        case 'invalid_address':
+          return c.json({ error: 'This account has no valid address', code: sent.reason }, 400);
+        case 'already_verified':
+          return c.json({ error: 'This address is already verified', code: sent.reason }, 409);
+        case 'verification_rate_limited':
+          c.header('Retry-After', String(Math.max(1, Math.ceil(sent.retryMs / 1000))));
+          return c.json(
+            { error: 'Too many codes sent; wait before asking for another', code: sent.reason },
+            429,
           );
-      const hit = counted ?? (byIp?.limited ? { windowMs: byIp.resetMs } : null);
-      if (hit) {
-        await store.releaseVerificationSend(reserved);
-        c.header('Retry-After', String(Math.max(1, Math.ceil(hit.windowMs / 1000))));
-        return c.json(
-          { error: 'Too many codes sent; wait before asking for another', code: 'verification_rate_limited' },
-          429,
-        );
-      }
-      const code = newCode();
-      const messageId = newVerificationMessageId();
-      try {
-        await deliverCode(account, code, messageId);
-      } catch (err) {
-        if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
-          await store.releaseVerificationSend(reserved);
+        case 'system_email_unavailable':
           return c.json(
             {
               error: 'Address verification needs the system email, which is not set up',
-              code: 'system_email_unavailable',
+              code: sent.reason,
             },
             503,
           );
-        }
-        log.warn({ err, accountId: account.id }, 'address verification code not sent');
-        return c.json({ error: 'The code could not be sent', code: 'verification_send_failed' }, 502);
+        default:
+          return c.json({ error: 'The code could not be sent', code: sent.reason }, 502);
       }
-      const { expires, pendingHash } = await saveCode(account, address, code, now);
-      // The server reads the code back from the mailbox itself; the typed code stays the fallback.
-      acc.autoVerify.track?.(autoVerify(autoEnv, { account, address, pendingHash, messageId }));
-      return c.json({ sent: true as const, expires_at: expires.toISOString() }, 200);
     },
     { onInvalid: badId },
   );
@@ -1341,11 +1285,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
               skipped++;
               continue;
             }
-            const code = newCode();
-            const messageId = newVerificationMessageId();
-            await deliverCode(account, code, messageId);
-            const { pendingHash } = await saveCode(account, address, code, new Date());
-            if (await autoVerify(autoEnv, { account, address, pendingHash, messageId })) verified++;
+            const { read } = await verifier.deliver(account, address);
+            if (await read) verified++;
           } catch (err) {
             log.warn({ err, accountId: r.id }, 'address auto-verification failed');
           }

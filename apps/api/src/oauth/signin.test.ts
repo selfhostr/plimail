@@ -276,6 +276,27 @@ describe('code exchange', () => {
     expect(got.subject).toBe(`${MS_CONSUMERS_TENANT}:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`);
   });
 
+  it('says whether the provider answers for the address, so that no mail has to prove it', () => {
+    const common = { ...microsoft, tenantId: 'common' };
+    const g = (over: Record<string, unknown>) =>
+      checkIdToken(google, idToken(googleClaims({ nonce: 'n', ...over }, now)), 'n', now).addressProven;
+    const ms = (over: Record<string, unknown>, tenant?: string) =>
+      checkIdToken(common, idToken(microsoftClaims({ nonce: 'n', ...over }, now, tenant)), 'n', now)
+        .addressProven;
+    expect(g({ email: 'me@gmail.com', hd: undefined })).toBe(true);
+    expect(g({ email: 'me@company.example', hd: 'company.example' })).toBe(true);
+    // A Google account opened on somebody else's domain: Google does not host that mailbox.
+    expect(g({ email: 'me@elsewhere.example', hd: undefined })).toBe(false);
+    expect(g({ email: 'me@gmail.com.evil.example', hd: undefined })).toBe(false);
+    expect(ms({ email: 'b@verified.example', xms_edov: true })).toBe(true);
+    // The sign-in name is not what `xms_edov` speaks of.
+    expect(ms({ email: undefined, preferred_username: 'b@any.example', xms_edov: true })).toBe(false);
+    expect(ms({ preferred_username: 'me@hotmail.com' }, MS_CONSUMERS_TENANT)).toBe(true);
+    expect(ms({ preferred_username: 'me@live.co.uk' }, MS_CONSUMERS_TENANT)).toBe(true);
+    expect(ms({ preferred_username: 'me@elsewhere.example' }, MS_CONSUMERS_TENANT)).toBe(false);
+    expect(ms({ preferred_username: 'me@outlook.evil.example' }, MS_CONSUMERS_TENANT)).toBe(false);
+  });
+
   it('needs the provider subject: Google sub, Microsoft oid', () => {
     expect(() =>
       checkIdToken(google, idToken(googleClaims({ nonce: 'n', sub: undefined }, now)), 'n', now),

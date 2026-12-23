@@ -2,6 +2,7 @@
 // the network), callback, the linked account, then the token refresh on the same row.
 import { decrypt, encrypt } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PgAccountStore } from '../accounts/pgStore.ts';
 import { fakeIdp, googleClaims, idToken, microsoftClaims, TEST_MS_TENANT } from '../oauth/idp.testkit.ts';
 import { createOAuthSignIn, PgOAuthLinkStore } from '../oauth/service.ts';
 import { signInConfig } from '../oauth/signin.ts';
@@ -42,10 +43,11 @@ beforeEach(async () => {
 
 type Ctx = { deps: TestDeps; app: ReturnType<typeof createTestApp>['app']; idp: ReturnType<typeof fakeIdp> };
 
-function build(opts: { appUrl?: string; oauth?: boolean } = {}): Ctx {
+function build(opts: { appUrl?: string; oauth?: boolean; realAccounts?: boolean } = {}): Ctx {
   const deps = createTestDeps({ appUrl: opts.appUrl ?? APP }, t.db);
   deps.users.add(ann);
   deps.users.add(bob);
+  if (opts.realAccounts) deps.mailAccounts.store = new PgAccountStore(t.db) as never;
   const idp = fakeIdp();
   if (opts.oauth !== false) {
     deps.oauth = createOAuthSignIn({
@@ -433,6 +435,33 @@ describe('callback', () => {
     await signIn(ctx, b.cookie, 'google');
     const rows = await accounts();
     expect(rows.map((r) => r.user_id).sort()).toEqual([ann, bob].sort());
+  });
+});
+
+describe('the address of a linked account', () => {
+  async function linked(claims: Record<string, unknown>) {
+    const ctx = build({ realAccounts: true });
+    ctx.deps.mailAccounts.autoVerify = { delaysMs: [1], lateDelaysMs: [], sleep: async () => {} };
+    const { cookie } = await session(ctx, ann);
+    await signIn(ctx, cookie, 'google', '', claims);
+    const verified = async () => {
+      const res = await get(ctx, '/api/accounts', cookie);
+      return (await jsonOf(res))[0].verified as boolean;
+    };
+    return { ctx, verified };
+  }
+
+  it('is verified by the sign-in itself when Google hosts it, with no mail', async () => {
+    const { ctx, verified } = await linked({ email: 'ann@gmail.com', hd: undefined });
+    await vi.waitFor(async () => expect(await verified()).toBe(true));
+    expect(ctx.deps.auth.mailer.sent).toHaveLength(0);
+  });
+
+  it('goes through the code when Google does not host it', async () => {
+    const { ctx, verified } = await linked({ email: 'ann@elsewhere.example', hd: undefined });
+    await vi.waitFor(() => expect(ctx.deps.auth.mailer.sent).toHaveLength(1));
+    expect(ctx.deps.auth.mailer.sent[0]?.to).toBe('ann@elsewhere.example');
+    expect(await verified()).toBe(false);
   });
 });
 

@@ -383,7 +383,11 @@ export function Composer(props: {
 
   // The title line shows once the user is in the field (or has already written something).
   const withTitle = !!props.post && (inside || title !== '' || text !== '' || pending.length > 0);
-  const composerLabel = props.post ? tc.posts.composer(props.name) : tc.composer(props.name);
+  const composerLabel = props.post
+    ? tc.posts.composer(props.name)
+    : props.parentId
+      ? tc.replyTo
+      : tc.composer(props.name);
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drop zone; the paperclip is the keyboard route
@@ -412,7 +416,7 @@ export function Composer(props: {
                 pick(m);
               }}
             >
-              <Avatar name={m.displayName ?? m.username} userId={m.id} plain small />
+              <Avatar name={m.displayName ?? m.username} userId={m.id} plain small noDecoration />
               <span>{m.displayName ?? m.username}</span>
               <span className={s.pickUser}>@{m.username}</span>
             </div>

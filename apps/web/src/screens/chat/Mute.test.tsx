@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setChatBroadcaster } from '../../mocks/chat.ts';
 import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -62,7 +63,10 @@ async function openChat(id: string) {
 
 // Its code comes with the first menu opened: on a busy runner that import outlasts the wait for the menu.
 beforeAll(() => import('./ConversationMenu.tsx'));
-beforeEach(() => mockRooms.reset());
+beforeEach(() => {
+  mockRooms.reset();
+  resetPreferences();
+});
 afterEach(() => setChatBroadcaster(() => {}));
 
 describe('muting', () => {
@@ -202,6 +206,30 @@ describe('hiding', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher' }), 'claire');
     await user.click(await within(list).findByRole('button', { name: /Claire/ }));
     expect(await within(list).findByRole('link', { name: /Claire/ })).toBeTruthy();
+  });
+
+  it('moves a team from the same menu, and one that comes back is where it was', async () => {
+    const user = userEvent.setup();
+    await openChat(GENERAL);
+    const list = await teams();
+    const order = () => within(list).getAllByRole('link').map((a) => /général|support|zone/.exec(a.textContent ?? '')?.[0]);
+    const res = await fetch('/api/chat/teams', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'zone', memberIds: [fx.me.id] }),
+    });
+    expect(res.ok).toBe(true);
+    await waitFor(() => expect(order()).toEqual(['général', 'support', 'zone']));
+    await patch(SUPPORT, { hidden: true });
+    await waitFor(() => expect(order()).toEqual(['général', 'zone']));
+    await user.click(within(list).getByRole('button', { name: 'Actions pour général' }));
+    const menu = await screen.findByRole('menu', { name: 'Actions pour général' });
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Descendre', 'Masquer']);
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(4);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Descendre' }));
+    await waitFor(() => expect(order()).toEqual(['zone', 'général']));
+    await patch(SUPPORT, { hidden: false });
+    await waitFor(() => expect(order()).toEqual(['zone', 'support', 'général']));
   });
 
   it('hides a voice room, with no choice of notifications', async () => {

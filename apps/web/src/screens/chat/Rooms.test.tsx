@@ -291,7 +291,14 @@ describe('the menu of a room', () => {
         .map((i) => i.textContent);
     fireEvent.contextMenu(row, { clientX: 20, clientY: 20 });
     let menu = await screen.findByRole('menu', { name: 'Détente' });
-    expect(names(menu)).toEqual(['Rejoindre', 'Modifier le salon', 'Supprimer le salon', 'Masquer']);
+    expect(names(menu)).toEqual([
+      'Rejoindre',
+      'Modifier le salon',
+      'Supprimer le salon',
+      'Monter',
+      'Descendre',
+      'Masquer',
+    ]);
     await user.click(within(menu).getByRole('menuitem', { name: 'Rejoindre' }));
     await screen.findByRole('group', { name: 'Appel en cours' });
     await waitFor(() => expect(mockRooms.currentId()).toBe(PAUSE));
@@ -307,7 +314,7 @@ describe('the menu of a room', () => {
     await waitFor(() => expect(within(list).queryByRole('link', { name: /Détente/ })).toBeNull());
   });
 
-  it('only enters and hides for a plain member, and only hides a room they can do nothing with', async () => {
+  it('only enters for a plain member, and only moves or hides a room they can do nothing else with', async () => {
     setMyChatRole('member');
     await renderApp('/chat');
     const list = await rooms();
@@ -319,11 +326,11 @@ describe('the menu of a room', () => {
       clientX: 20,
       clientY: 20,
     });
-    expect(await names('Direction')).toEqual(['Masquer']);
+    expect(await names('Direction')).toEqual(['Monter', 'Masquer']);
     await userEvent.setup().keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.contextMenu(within(list).getByRole('link', { name: /Atelier/ }), { clientX: 20, clientY: 20 });
-    expect(await names('Atelier')).toEqual(['Rejoindre', 'Masquer']);
+    expect(await names('Atelier')).toEqual(['Rejoindre', 'Descendre', 'Masquer']);
   });
 });
 

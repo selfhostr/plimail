@@ -7,6 +7,7 @@ import { getActiveCall, joinCall, leaveCall, useActiveCall, useCallLive } from '
 import type { RoomPerson } from '../../rooms/types.ts';
 import { clickOpens, type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import { Avatar } from './Avatar.tsx';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { type ChatMember, type ChatRoom, useRooms } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
@@ -141,9 +142,16 @@ export function RoomsNav({
   const search = useSearch({ strict: false }) as { room?: string };
   const navigate = useNavigate();
   const all = useRooms(enabled).data?.rooms ?? [];
-  // What the user hid is at the foot of the column (HiddenNav).
-  const rooms = all.filter((x) => !x.hidden);
+  const every = sortByOrder(all, useChannelOrder('rooms').stored);
+  // What the user hid is at the foot of the column (HiddenNav), and keeps its place here.
+  const rooms = every.filter((x) => !x.hidden);
   const hide = useHide();
+  const sort = useSortable(
+    'rooms',
+    every.map((x) => x.id),
+    rooms.map((x) => x.id),
+    true,
+  );
   const activeId = useActiveCall()?.id;
   const live = useLivePeople(activeId);
   // A call that failed is still shown: its room is one to enter again, not to leave.
@@ -169,7 +177,8 @@ export function RoomsNav({
           const participants =
             room.id === activeId ? withLive(room.participants, live) : withLive(room.participants, null);
           return (
-            <li key={room.id}>
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
+            <li key={room.id} {...sort.row(room.id)}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
               <div className={cx(n.roomRow, q.holder)} {...menuOn((at) => setMenu({ id: room.id, at }))}>
                 <NavItem
@@ -223,11 +232,14 @@ export function RoomsNav({
         <RoomMenu
           room={menuRoom}
           inIt={running && menuRoom.id === activeId}
+          canUp={sort.can(menuRoom.id, -1)}
+          canDown={sort.can(menuRoom.id, 1)}
           at={menu.at}
           onClose={() => setMenu(null)}
           onAction={(action) => {
             if (action === 'leave') return leaveCall();
             if (action === 'hide') return hide('room', menuRoom.id);
+            if (action === 'up' || action === 'down') return sort.step(menuRoom.id, action === 'up' ? -1 : 1);
             if (action !== 'join') return setEditing({ room: menuRoom, deleting: action === 'delete' });
             joinCall(menuRoom.id, menuRoom.name);
             void navigate({ to: '/chat', search: { room: menuRoom.id } });

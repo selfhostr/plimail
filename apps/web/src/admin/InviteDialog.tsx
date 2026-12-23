@@ -100,7 +100,9 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
       />
       <div className={fields.page}>
         <Row label={d.expiry}>
-          <Select aria-label={d.expiry} value={days} options={d.expiries} onChange={setDays} />
+          <span className={s.pick}>
+            <Select aria-label={d.expiry} value={days} options={d.expiries} onChange={setDays} />
+          </span>
         </Row>
       </div>
     </FormDialog>

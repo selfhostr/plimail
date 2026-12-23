@@ -21,6 +21,7 @@ import { useBots } from './botsApi.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { MarkedName } from './ExternalTag.tsx';
 import { HiddenNav } from './HiddenNav.tsx';
@@ -62,6 +63,16 @@ export function ChatNav() {
   const bots = useBots(!!me?.org).data?.bots ?? [];
   const [menu, setMenu] = useState<{ id: string; at: MenuPoint } | null>(null);
   const [pickedBot, setPickedBot] = useState<string | null>(null);
+  // The user's own order of the teams (Chat order, kept in the preferences); a search turns dragging off.
+  const allTeams = conversations.filter((c) => c.kind === 'team' && !c.bots);
+  const everyTeam = sortByOrder(allTeams, useChannelOrder('teams').stored);
+  const orderedTeams = everyTeam.filter((c) => !c.hidden);
+  const sort = useSortable(
+    'teams',
+    everyTeam.map((c) => c.id),
+    orderedTeams.map((c) => c.id),
+    query.trim() === '',
+  );
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
@@ -73,7 +84,7 @@ export function ChatNav() {
   const match = (text: string) => !typed || text.toLowerCase().includes(typed);
   // What the user hid is at the foot of the column (HiddenNav), whole.
   const shown = conversations.filter((c) => !c.hidden);
-  const teams = shown.filter((c) => c.kind === 'team' && !c.bots && match(c.name));
+  const teams = orderedTeams.filter((c) => match(c.name));
   const directs = shown.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
   );
@@ -155,8 +166,10 @@ export function ChatNav() {
             </h3>
             <ul className={n.list} aria-labelledby="chat-teams">
               {teams.map((c) => (
-                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-                <li key={c.id} className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
+                <li key={c.id} {...sort.row(c.id)}>
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
+                  <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
                   <NavItem
                     href={`/chat?c=${c.id}`}
                     icon={<ChannelIcon posts={c.posts} />}
@@ -168,6 +181,7 @@ export function ChatNav() {
                     {muted(c, c.name)}
                   </NavItem>
                   <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -250,7 +264,14 @@ export function ChatNav() {
       {personMenu}
       {menu && menuTeam && (
         <Suspense fallback={null}>
-          <ConversationMenu conversation={menuTeam} at={menu.at} onClose={() => setMenu(null)} />
+          <ConversationMenu
+            conversation={menuTeam}
+            canUp={sort.can(menuTeam.id, -1)}
+            canDown={sort.can(menuTeam.id, 1)}
+            onMove={(by) => sort.step(menuTeam.id, by)}
+            at={menu.at}
+            onClose={() => setMenu(null)}
+          />
         </Suspense>
       )}
       {creating === 'team' && (

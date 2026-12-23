@@ -226,6 +226,7 @@ if (vapid) {
   startBusPush({
     bus,
     log,
+    verificationMails: () => mailAccounts.verificationMails,
     // Native app installs (push_devices, specs/api/push.md) get the minimal payload through the relay.
     notifier: createNewMailNotifier({
       store: new PushStore(db),
@@ -333,8 +334,9 @@ const hub = createWsHub({
   production: api.production,
   log,
   mail: auth.mail,
-  // Account mute and muted threads take a new message out of the in-app alerts (toast, sound).
-  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
+  // Account mute, muted threads and our own verification mails take a new message out of the in-app alerts
+  // (toast, sound).
+  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db), mailAccounts.verificationMails),
 });
 hub.relay(bus);
 // Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).

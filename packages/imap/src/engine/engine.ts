@@ -907,11 +907,19 @@ export class ImapMailEngine implements MailEngine {
     });
   }
 
-  async findUidByMessageId(accountId: string, folder: string, messageId: string): Promise<number | null> {
+  async findUidByMessageId(
+    accountId: string,
+    folder: string,
+    messageId: string,
+    opts: { since?: Date } = {},
+  ): Promise<number | null> {
     return this.withClient(accountId, async (client) => {
       const lock = await client.getMailboxLock(folder);
       try {
-        const hits = await client.search({ header: { 'message-id': messageId } }, { uid: true });
+        const hits = await client.search(
+          { header: { 'message-id': messageId }, ...(opts.since ? { since: opts.since } : {}) },
+          { uid: true },
+        );
         if (!Array.isArray(hits) || hits.length === 0) return null;
         // SEARCH HEADER matches substrings: keep only an exact Message-ID
         const found = await fetchIdentities(client, hits);

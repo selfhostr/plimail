@@ -356,6 +356,8 @@ type Live = {
   /** Read from LiveKit itself (a reading), not only from a webhook: its session reference is then final. */
   confirmed: boolean;
   tracks: Map<string, { microphone: boolean; screen: boolean; camera: boolean; muted: boolean }>;
+  /** The person turned their sound off (told by their own session, `setDeafened`); lives with this connection. */
+  deafened: boolean;
   /** Tracks reported gone: a late `track_published` of one is ignored. */
   deadTracks: Set<string>;
 };
@@ -384,6 +386,7 @@ const live = (p: LiveKitParticipant, nowMs: number, confirmed = false): Live => 
     seenMs: nowMs,
     confirmed,
     tracks: new Map(),
+    deafened: false,
     deadTracks: new Set(),
   };
   for (const t of p.tracks) setTrack(entry, t);
@@ -413,13 +416,15 @@ const shown = (e: Live): ChatRoomParticipant => ({
   muted: isMuted(e),
   sharingScreen: isSharing(e),
   camera: isFilmed(e),
+  // Absent means no: apps that do not know the field read the same as before.
+  ...(e.deafened ? { deafened: true } : {}),
 });
 
 /** What a room shows of its people, to tell whether a reading changed anything. */
 const signature = (room: LiveRoom | undefined): string =>
   room
     ? [...room.people.values()]
-        .map((e) => `${e.identity}|${e.sid}|${isMuted(e)}|${isSharing(e)}|${isFilmed(e)}`)
+        .map((e) => `${e.identity}|${e.sid}|${isMuted(e)}|${isSharing(e)}|${isFilmed(e)}|${e.deafened}`)
         .sort()
         .join(';')
     : '';
@@ -1089,6 +1094,7 @@ export function createRooms(deps: RoomsDeps) {
           if (kept && kept.sid === p.sid) {
             entry.joinedAtMs = kept.joinedAtMs;
             entry.seenMs = kept.seenMs;
+            entry.deafened = kept.deafened;
           }
           room.people.set(p.identity.toLowerCase(), entry);
         }
@@ -1456,6 +1462,21 @@ export function createRooms(deps: RoomsDeps) {
       if (entry) {
         for (const t of entry.tracks.values()) if (t.microphone) t.muted = true;
         changed(orgId, { enter: roomId });
+      }
+      return true;
+    },
+
+    /**
+     * The person says they turned their sound off or on again. Only their own call counts: the connection in the room
+     * must belong to this session (another device of theirs does not move it). False when it is not so.
+     */
+    setDeafened(roomId: string, userId: string, sessionId: string, deafened: boolean): boolean {
+      const room = roomOf(roomId);
+      const entry = room?.people.get(userId.toLowerCase());
+      if (!room || !entry || entry.kind !== 'member' || entry.sref !== refOf(sessionId)) return false;
+      if (entry.deafened !== deafened) {
+        entry.deafened = deafened;
+        changed(room.orgId, { enter: roomId });
       }
       return true;
     },

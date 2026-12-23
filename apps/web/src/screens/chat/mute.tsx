@@ -2,7 +2,7 @@
 // their left column, the entries of its menus, and how its row says it.
 import { type CallResult, type RouteById, route } from '@plimail/client';
 import type { ChatConversationSettings, ChatNotifications } from '@plimail/contract';
-import { cx, IconButton } from '@plimail/ui';
+import { cx, IconButton, IconChevronDown, IconChevronUp } from '@plimail/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -115,6 +115,24 @@ export function settingsItems(c: ChatConversation, hides = true): ReactNode[] {
     ...(hides ? [<Separator key="line" className={p.separator} />, <HideItem key="hide" />] : []),
   ];
 }
+
+/** « Monter » and « Descendre », in the user's own order (channelOrder.ts): only where there is a place to go. */
+export const MoveItems = ({ canUp, canDown }: { canUp: boolean; canDown: boolean }) => (
+  <>
+    {canUp && (
+      <MenuItem id="up" className={p.item}>
+        <IconChevronUp size="md" />
+        {tc.moveUp}
+      </MenuItem>
+    )}
+    {canDown && (
+      <MenuItem id="down" className={p.item}>
+        <IconChevronDown size="md" />
+        {tc.moveDown}
+      </MenuItem>
+    )}
+  </>
+);
 
 /** « Masquer », in the menu of a conversation and in that of a voice room. */
 export const HideItem = () => (

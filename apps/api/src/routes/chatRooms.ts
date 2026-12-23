@@ -45,6 +45,8 @@ export const ROOM_FORBIDDEN = 'chat_room_forbidden';
 /** Wrong or forged webhooks one address may send per window before 429. */
 /** Joins one person may ask per window before 429. */
 export const JOIN_LIMIT = { max: 20, windowMs: 60 * 1000 };
+/** Sound on/off changes one person may announce per window before 429. */
+export const PRESENCE_LIMIT = { max: 30, windowMs: 10 * 1000 };
 export const ROOMS_HOOK_FAILURE_LIMIT = { max: 60, windowMs: 60 * 1000 };
 
 type Ctx = Context<AppEnv>;
@@ -263,6 +265,25 @@ export function registerChatRoomRoutes(api: Api): void {
       if (err instanceof LiveKitError) return unreachable(c);
       throw err;
     }
+  });
+
+  api.route(byId['chat.roomPresence'], async (c, { params, body }) => {
+    const found = await seen(c, params.id);
+    if (found instanceof Response) return found;
+    const userId = c.get('userId');
+    const sessionId = c.get('session').id;
+    if (!sessionId) return c.json({ error: 'Not authenticated' }, 401);
+    const attempt = deps.auth.limiter.consume(
+      `chat-room-presence:${userId}`,
+      PRESENCE_LIMIT.max,
+      PRESENCE_LIMIT.windowMs,
+    );
+    if (attempt.limited)
+      return tooMany(c, attempt.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+    // Only the call of this very session, in this room: anything else answers as a room that does not exist.
+    return rooms.setDeafened(found.room.id, userId, sessionId, body.deafened)
+      ? c.json({ ok: true as const }, 200)
+      : notFound(c);
   });
 
   api.route(byId['chat.removeRoomParticipant'], async (c, { params }) => {

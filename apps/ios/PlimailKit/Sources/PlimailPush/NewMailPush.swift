@@ -11,6 +11,9 @@ public struct NewMailPush: Decodable, Equatable, Sendable {
     public var count: Int
     public var messageId: String
     public var unreadCount: Int?
+    /// The icon's number: unread mail plus unread chat, left out by a server that does not send it or could not read
+    /// a part. Wins over `unreadCount`, which counts the mail only.
+    public var badgeCount: Int?
     /// Only when the install registered with previews.
     public var from: String?
     public var subject: String?
@@ -62,7 +65,8 @@ public struct MailNotification: Equatable, Sendable {
     public var body: String
     /// iOS groups the notifications of one mail account together.
     public var threadIdentifier: String
-    /// The unread INBOX count over the enabled accounts, when the server could read it.
+    /// The icon's number: the push's `badgeCount` (mail and chat), else its `unreadCount` (the unread INBOX mail), else nil
+    /// (the icon stays as it is).
     public var badge: Int?
     public var link: MailLink?
     /// The folder the mail arrived in, kept in the notification so that a move can be told from a read later.
@@ -102,7 +106,7 @@ public struct MailNotification: Equatable, Sendable {
             body = ""
         }
         threadIdentifier = NotificationKind.mail.threadPrefix + push.accountId.lowercased()
-        badge = push.unreadCount.map { max($0, 0) }
+        badge = (push.badgeCount ?? push.unreadCount).map { max($0, 0) }
         link = MailLink(accountId: push.accountId, messageId: push.messageId)
         folder = push.folder
     }

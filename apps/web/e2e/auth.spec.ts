@@ -107,6 +107,36 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     },
   },
   {
+    name: 'recovery-codes',
+    open: async (page) => {
+      await page.goto('/login');
+      await page.getByLabel("Nom d'utilisateur").fill('enroll');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
+      await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+      await page.getByLabel('Code', { exact: true }).fill('123456');
+      await page.getByRole('button', { name: 'Activer et se connecter' }).click();
+      await expect(h1(page, 'Vos codes de secours')).toBeVisible();
+    },
+  },
+  {
+    name: 'phone',
+    open: async (page) => {
+      await page.goto('/login');
+      await page.getByRole('button', { name: 'Connexion par téléphone' }).click();
+      await expect(page.getByRole('img', { name: 'Code QR de connexion' })).toBeVisible();
+    },
+  },
+  {
+    name: 'new-pin',
+    open: async (page) => {
+      await page.goto('/login?notice=pinForgotten');
+      await page.getByLabel("Nom d'utilisateur").fill('noe');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
+      await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+      await expect(h1(page, 'Nouveau code PIN')).toBeVisible();
+    },
+  },
+  {
     name: 'register',
     open: async (page) => {
       await page.goto('/register?invite=invitation');
@@ -119,6 +149,15 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/forgot');
       await expect(h1(page, 'Mot de passe oublié')).toBeVisible();
+    },
+  },
+  {
+    name: 'forgot-sent',
+    open: async (page) => {
+      await page.goto('/forgot');
+      await page.getByLabel('Adresse de récupération').fill('noe@example.com');
+      await page.getByRole('button', { name: 'Envoyer le lien' }).click();
+      await expect(page.getByRole('status')).toBeVisible();
     },
   },
   {

@@ -533,7 +533,13 @@ const matrix = (c: Crowd): Record<string, Line> => {
 };
 
 /** The routes that list people: the members are in them (the organisation admins are in every team). */
-const PEOPLE = new Set(['chat.members', 'chat.conversationMembers', 'chat.profiles', 'chat.presence']);
+const PEOPLE = new Set([
+  'chat.members',
+  'chat.conversationMembers',
+  'chat.decorationDirectory',
+  'chat.profiles',
+  'chat.presence',
+]);
 
 const SESSION_ROUTES = [
   ...chatRoutes,

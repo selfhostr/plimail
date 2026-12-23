@@ -60,14 +60,16 @@ test('others hear the voice, not the keyboard; the switch works during the call'
     expect(Math.abs(on - off)).toBeLessThan(4);
     expect(Math.abs(again - off)).toBeLessThan(4);
   } else {
-    expect(off - on).toBeGreaterThan(10);
-    expect(off - again).toBeGreaterThan(10);
+    expect(off - on).toBeGreaterThan(20);
+    expect(off - again).toBeGreaterThan(20);
   }
   // Muted then open again: still filtered, and still there.
   await ana.btn('Mute microphone').first().click();
   await ana.btn('Unmute microphone').first().click();
   const reopened = await level();
-  expect(Math.abs(reopened - on)).toBeLessThan(6);
+  console.log(`opened again ${reopened.toFixed(1)} dB`);
+  if (process.env.ROOMS_VOICE) expect(Math.abs(reopened - off)).toBeLessThan(4);
+  else expect(off - reopened).toBeGreaterThan(20);
   await expect(ana.page.getByText('Noise reduction does not work here')).toHaveCount(0);
   expect(errors.filter((e) => /Content Security Policy|wasm/i.test(e))).toEqual([]);
   await browser.close();

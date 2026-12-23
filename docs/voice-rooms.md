@@ -170,14 +170,21 @@ host. This is not tested in the lab: the lab proves the UDP and the TCP paths on
 - Browsers need the page in a secure context (HTTPS) to open the microphone and the screen. The Plimail header
   `Permissions-Policy` already allows both for its own origin.
 
-## Noise reduction
+## Noise reduction and echo
 
-In the browser, each person's microphone goes through RNNoise before it is sent: keyboards, clicks and fans are taken down
-on the speaker's side (12 to 37 dB for typing alone in a real call; keys hit while the person speaks are softened, not
-gone), and nothing goes to a third party. It is on by default; the switch is in the room, under
-"Devices". It adds about 20 ms and about 1 % of a CPU core. It needs `'wasm-unsafe-eval'` in the `script-src` of the
-page, which Plimail sends when LiveKit is configured: a reverse proxy that sets its own `Content-Security-Policy` must
-allow it too. Without it the microphone works and the person is told that the noise reduction does not.
+In the browser, each person's microphone goes through RNNoise and a voice gate before it is sent, on the speaker's side;
+nothing goes to a third party. While nobody speaks, nothing is sent: keys, clicks, rustling. While someone speaks, those
+noises are taken down under the voice. It is on by default; the switch is in the room, under "Devices" (turn it off to
+play music or an instrument, which the gate takes for noise).
+
+- It adds about 60 ms of delay and 5 to 10 % of one CPU core, and a file of about 3 MB, fetched once when a room is
+  joined.
+- It needs `'wasm-unsafe-eval'` in the `script-src` of the page, which Plimail sends when LiveKit is configured: a
+  reverse proxy that sets its own `Content-Security-Policy` must allow it too. Without it the microphone works and the
+  person is told that the noise reduction does not.
+- A shared screen can carry the sound of the computer, voices of the call included. Plimail takes the page's own sound
+  out of it where the browser can (`restrictOwnAudio`, recent Chrome and Edge); elsewhere only a shared tab gives its
+  sound.
 
 ## What it costs
 

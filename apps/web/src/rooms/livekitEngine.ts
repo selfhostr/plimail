@@ -214,6 +214,10 @@ export function createLivekitEngine(): RoomEngine {
       if (leaving) return stopLocalTracks();
     }
   };
+  const loadDenoiser = () => {
+    denoiser ??= import('./denoise.ts').then((m) => m.createDenoiser());
+    return denoiser;
+  };
   /** Puts the noise reduction on the published microphone, or takes it off. Never closes the microphone. */
   const reconcileDenoise = async () => {
     const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
@@ -222,8 +226,7 @@ export function createLivekitEngine(): RoomEngine {
     if (on === !!track.getProcessor()) return;
     try {
       if (!on) return await track.stopProcessor();
-      denoiser ??= import('./denoise.ts').then((m) => m.createDenoiser());
-      const d = await denoiser;
+      const d = await loadDenoiser();
       if (leaving || !wantDenoise) return;
       await track.setAudioContext(d.context);
       await track.setProcessor(d.processor(denoiseFailed));
@@ -231,9 +234,17 @@ export function createLivekitEngine(): RoomEngine {
       if (!leaving && on) denoiseFailed();
     }
   };
-  const denoise = () => {
+  const denoise = async () => {
+    if (wantDenoise && !denoiseBroken) {
+      // Outside the chain: closing the microphone never waits for this download.
+      try {
+        await loadDenoiser();
+      } catch {
+        return denoiseFailed();
+      }
+    }
     micChain = micChain.then(reconcileDenoise);
-    return micChain;
+    await micChain;
   };
   const closeDenoiser = () => {
     void denoiser?.then(
@@ -257,9 +268,13 @@ export function createLivekitEngine(): RoomEngine {
   };
 
   const publishShare = async () => {
+    const ownAudio =
+      'restrictOwnAudio' in ((navigator.mediaDevices?.getSupportedConstraints?.() ?? {}) as object);
     const opts: ScreenShareCaptureOptions = {
-      audio: true,
-      systemAudio: 'include',
+      // The sound of the computer holds the voices of the call: sent back, everyone hears an echo of themselves. A
+      // browser that can take this page's own sound out of it does; elsewhere only a shared tab gives its sound.
+      audio: ownAudio ? { restrictOwnAudio: true } : true,
+      systemAudio: ownAudio ? 'include' : 'exclude',
       selfBrowserSurface: 'exclude',
       contentHint: 'detail',
       resolution: { ...SHARE },
@@ -293,6 +308,8 @@ export function createLivekitEngine(): RoomEngine {
     async connect(url: string, token: string, o: ConnectOptions) {
       micId = o.micId;
       wantDenoise = o.denoise;
+      // Fetched while the room connects, to be there when the microphone opens; a failure is told then.
+      if (wantDenoise) loadDenoiser().catch(() => {});
       for (const [identity, v] of Object.entries(o.volumes)) volumes.set(identity, v);
       await room.connect(url, token);
       joined = true;

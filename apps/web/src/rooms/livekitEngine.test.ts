@@ -170,6 +170,9 @@ async function connected(volumes: Record<string, number> = {}) {
 }
 
 beforeEach(() => {
+  d.create
+    .mockReset()
+    .mockResolvedValue({ context: {}, close: () => {}, processor: () => ({ name: 'test' }) });
   h.rooms.length = 0;
   h.options.length = 0;
 });
@@ -516,6 +519,15 @@ describe('the noise reduction', () => {
     await engine.setMic(true);
     expect(events.filter((e) => e.type === 'notice')).toHaveLength(1);
     expect(fake().micOpen).toBe(true);
+  });
+
+  it('does not hold a mute back while it is being downloaded', async () => {
+    d.create.mockReturnValue(new Promise(() => {}));
+    const { engine } = await connected();
+    micTrack();
+    await engine.setMic(true);
+    await engine.setMic(false);
+    expect(fake().micOpen).toBe(false);
   });
 
   it('is taken off when it breaks during the call: a voice without it, never silence', async () => {

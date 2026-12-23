@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Voice notes of the chat: asked at the first tap on the microphone, never before. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- A phone without a microphone still has the chat; only the button is of no use there. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- The upload of a large shared file goes on when the app is left (ShareWork). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+    </application>
 </manifest>

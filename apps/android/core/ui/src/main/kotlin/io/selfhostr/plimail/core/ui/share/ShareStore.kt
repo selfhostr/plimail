@@ -6,8 +6,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -23,14 +26,14 @@ data class SharedFile(val key: String, val name: String, val type: String, val s
 
 /** Why a shared file was left out. */
 @Serializable
-enum class SkipReason { TooLarge, TooMany, Unreadable, Empty, Refused, NoSpace }
+enum class SkipReason { TooLarge, TooMany, Unreadable, Empty, Refused, NoSpace, StoreFull, Timeout }
 
 @Serializable
 data class SkippedFile(val name: String, val reason: SkipReason)
 
 /** Why a share to a conversation will not go without the user: said on screen, with « Réessayer » and « Supprimer ». */
 @Serializable
-enum class ShareFailure { TooLarge, StorageFull, Closed, Gone, Refused, Unknown }
+enum class ShareFailure { TooLarge, StorageFull, Closed, Gone, Refused, Unknown, TooSlow }
 
 /**
  * A message that was handed to the server without an answer yet: [afterSeq] is the newest message just before it, so a
@@ -51,11 +54,14 @@ data class Outgoing(
     /** The last try did not reach the server; another one comes by itself. */
     val waiting: Boolean = false,
     val failure: ShareFailure? = null,
+    /** How many uploads of the file being sent went far and were cut: past a few, the connection is too slow for it. */
+    val cutUploads: Int = 0,
 )
 
 /**
  * What another app shared, from the copy to the send. [owner] is the session it belongs to, null until the app opened
- * it; [toOpen] is true until the user saw the screen (they may have to unlock or sign in first).
+ * it; [toOpen] is true while its screen is still to be shown (they may have to unlock or sign in first, or it was left
+ * unfinished); [opened] once it was shown a first time.
  */
 @Serializable
 data class SharedItem(
@@ -69,21 +75,30 @@ data class SharedItem(
     val target: String? = null,
     val owner: String? = null,
     val toOpen: Boolean = true,
+    val opened: Boolean = false,
     val outgoing: Outgoing? = null,
 ) {
     val empty: Boolean get() = text.isBlank() && subject.isBlank() && files.isEmpty()
+    val bytes: Long get() = files.sumOf { it.size }
 }
 
 /**
  * The shared items, each a folder of private storage with its copies and an `item.json`. Everything is deleted after
- * the send, a cancel, a sign-out, or [LIFE_MS] at most.
+ * the send, a cancel, a sign-out the user chose ([erase]), or [LIFE_MS] at most. When a session ends by itself they wait
+ * for the same account; another one never sees them. All together they hold at most [maxBytes], as any app of the phone can add to them.
  */
-class ShareStore(private val dir: File, private val now: () -> Long = System::currentTimeMillis) {
+class ShareStore(private val dir: File, private val maxBytes: Long = MAX_BYTES, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private val _items = MutableStateFlow<List<SharedItem>>(emptyList())
 
     /** Every item, the oldest first. */
     val items: StateFlow<List<SharedItem>> = _items.asStateFlow()
+
+    /** Bytes of the copies being made, by item: they count before the item exists. */
+    private val copying = mutableMapOf<String, Long>()
+
+    /** Who is signed in, for [reserve]. */
+    private var current: String? = null
 
     init {
         val read = dir.listFiles().orEmpty().mapNotNull { folder ->
@@ -104,8 +119,28 @@ class ShareStore(private val dir: File, private val now: () -> Long = System::cu
 
     fun file(id: String, key: String): File = File(folder(id), key.also { require(KEY.matches(it)) })
 
+    /**
+     * Room for [bytes] more of the copy [id]; false when the store is full. What another account left waiting goes first:
+     * the user in front cannot see it, so could not make room.
+     */
+    fun reserve(id: String, bytes: Long): Boolean = synchronized(lock) {
+        while (_items.value.sumOf { it.bytes } + copying.values.sum() + bytes > maxBytes) {
+            val other = _items.value.firstOrNull { current != null && it.owner != null && it.owner != current } ?: return false
+            delete(other.id)
+        }
+        copying[id] = (copying[id] ?: 0L) + bytes
+        true
+    }
+
+    /** Whether one more share can be taken: [MAX_ITEMS] at once, whatever their size. */
+    fun hasRoom(): Boolean = _items.value.size < MAX_ITEMS
+
+    /** A file of the copy [id] was given up: its [bytes] are free again. */
+    fun release(id: String, bytes: Long): Unit = synchronized(lock) { copying[id] = ((copying[id] ?: 0L) - bytes).coerceAtLeast(0) }
+
     fun save(item: SharedItem) = synchronized(lock) {
         write(item)
+        copying.remove(item.id)
         _items.value = (_items.value.filterNot { it.id == item.id } + item).sortedBy { it.createdAt }
     }
 
@@ -125,6 +160,7 @@ class ShareStore(private val dir: File, private val now: () -> Long = System::cu
 
     fun delete(id: String): Unit = synchronized(lock) {
         if (!ID.matches(id)) return
+        copying.remove(id)
         _items.value = _items.value.filterNot { it.id == id }
         folder(id).deleteRecursively()
     }
@@ -134,18 +170,58 @@ class ShareStore(private val dir: File, private val now: () -> Long = System::cu
         file(id, key).delete()
     }
 
-    /** The item now belongs to [owner]; false (and it is deleted) when it is someone else's. */
+    /** The item now belongs to [owner]; false when it is gone or someone else's. */
     fun claim(id: String, owner: String): Boolean {
         val item = item(id) ?: return false
-        if (item.owner != null && item.owner != owner) {
-            delete(id)
-            return false
-        }
-        return item.owner != null || tryUpdate(id) { it.copy(owner = owner) } != null
+        return item.owner == owner || item.owner == null && tryUpdate(id) { it.copy(owner = owner) } != null
     }
 
-    /** Only what belongs to [owner] stays, and what nobody opened yet; null: signed out. */
-    fun keepOnly(owner: String?) = _items.value.filter { it.owner != null && it.owner != owner }.forEach { delete(it.id) }
+    /** [owner] is signed in: what was shared before the sign-in is theirs. */
+    fun signedIn(owner: String): Unit = synchronized(lock) {
+        current = owner
+        _items.value.filter { it.owner == null }.forEach { item -> tryUpdate(item.id) { it.copy(owner = owner) } }
+    }
+
+    private val _erased = MutableSharedFlow<String>(extraBufferCapacity = MAX_ITEMS * 2)
+
+    /** The shares [erase] took away, by id: whoever was sending them stops. */
+    val erased: SharedFlow<String> = _erased.asSharedFlow()
+
+    /** What a sign-out by [owner] would delete. */
+    fun waiting(owner: String?): Int = _items.value.count { it.owner == owner && owner != null }
+
+    /**
+     * The user signs out themselves: their shares and the copies go now. [owner] null: the session cannot be read, so
+     * nobody can say which are theirs, and all go.
+     */
+    fun erase(owner: String?) = _items.value.filter { owner == null || it.owner == owner }.forEach {
+        delete(it.id)
+        _erased.tryEmit(it.id)
+    }
+
+    /**
+     * The session ended by itself. What was on screen is offered again at the next sign-in of the same account; what was on its way
+     * to a conversation waits for it.
+     */
+    fun signedOut(): Unit = synchronized(lock) {
+        current = null
+        reopen(_items.value.filter { it.owner != null }.map { it.id })
+    }
+
+    /** Shared while the session could not be read, then ended: nobody can say whose it was. */
+    fun dropUnowned(): Unit = _items.value.filter { it.owner == null }.forEach { delete(it.id) }
+
+    /** The screens of [ids] closed without the user finishing them: they open again. */
+    fun reopen(ids: List<String>): Unit = ids.forEach { id ->
+        if (item(id)?.let { it.outgoing == null && !it.toOpen } == true) tryUpdate(id) { it.copy(toOpen = true) }
+    }
+
+    /** The first screen of [id] is about to show: false when it is gone or someone else's. */
+    fun open(id: String, owner: String): Boolean =
+        claim(id, owner) && tryUpdate(id) { it.copy(toOpen = false, opened = true) } != null
+
+    /** Deletes [id] unless the app showed it meanwhile. */
+    fun deleteUnopened(id: String): Unit = synchronized(lock) { if (item(id)?.opened == false) delete(id) }
 
     fun expired(item: SharedItem): Boolean = now() - item.createdAt >= LIFE_MS || item.createdAt - now() > LIFE_MS
 
@@ -174,13 +250,15 @@ class ShareStore(private val dir: File, private val now: () -> Long = System::cu
 
     companion object {
         const val LIFE_MS = 24 * 60 * 60 * 1000L
+
+        /** 1 GB: a full message to a server at its highest setting (10 files of 100 MB). */
+        const val MAX_BYTES = 1_073_741_824L
+        const val MAX_ITEMS = 50
         private const val ITEM = "item.json"
         private val ID = Regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
         private val KEY = Regex("^f[0-9]{1,3}$")
         private val json = Json { ignoreUnknownKeys = true }
         private val stores = ConcurrentHashMap<String, ShareStore>()
-
-        fun validId(id: String?): Boolean = id != null && ID.matches(id)
 
         /** The app's one store: the entry activity, the screens and the worker see the same items. */
         fun of(context: Context): ShareStore {

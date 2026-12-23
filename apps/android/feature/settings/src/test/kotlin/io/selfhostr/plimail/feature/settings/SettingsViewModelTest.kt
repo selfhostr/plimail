@@ -19,6 +19,11 @@ import java.time.Clock
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.Outgoing
+import io.selfhostr.plimail.core.ui.share.ShareStore
+import io.selfhostr.plimail.core.ui.share.SharedFile
+import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.network.ServerUrl
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
@@ -62,9 +67,9 @@ class SettingsViewModelTest {
     private val groupingPrefs = InMemoryConversationGroupingPrefs()
     private val grouping = ConversationGrouping(groupingPrefs, mock.api<AuthApi>(), mock.api<PreferencesJsonApi>())
 
-    private fun settings() = SettingsViewModel(
+    private fun settings(shares: ShareStore? = null) = SettingsViewModel(
         sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark),
-        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()), grouping,
+        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()), grouping, shares,
     )
 
     @Test
@@ -166,6 +171,36 @@ class SettingsViewModelTest {
         val call = routes.calls("POST /api/auth/logout").single()
         assertEquals("Bearer plmd_t", call.getHeader("Authorization"))
         assertFalse(vm.state.until { !it.signingOut }.signingOut)
+    }
+
+    @Test
+    fun `signing out deletes the waiting shares at once, a session refused by the server keeps them`() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("shares").toFile()
+        val shares = ShareStore(dir)
+        fun share(owner: String): String = shares.newId().also { id ->
+            shares.file(id, "f0").writeText("abc")
+            shares.save(SharedItem(id, 1, files = listOf(SharedFile("f0", "a.txt", "text/plain", 3)), owner = owner, outgoing = Outgoing("Léa", "c1", waiting = true)))
+        }
+        val owner = sessions.state.value.shareOwner!!
+        val kept = share(owner)
+        routes.on("GET /api/auth/devices", 401, """{"error":"no","code":"invalid_token"}""")
+        val vm = settings(shares)
+        assertEquals(1, vm.state.until { it.waitingShares > 0 }.waitingShares)
+        vm.refresh()
+        sessions.state.until { it is AuthState.SignedOut }
+        assertTrue(shares.file(kept, "f0").isFile)
+
+        sessions.signedIn(session)
+        mock.current.set(ServerUrl.parse(mock.server.url("/").toString())!!, "plmd_t")
+        routes.on("POST /api/auth/logout", 200, """{"ok":true}""")
+        val other = share("https://mail.exemple.ch|lea")
+        vm.signOut()
+        // Before the server answers.
+        assertEquals(listOf(other), shares.items.value.map { it.id })
+        assertEquals(listOf(other), dir.list().orEmpty().toList())
+        sessions.state.until { it is AuthState.SignedOut }
+        vm.state.until { !it.signingOut }
+        dir.deleteRecursively()
     }
 
     @Test

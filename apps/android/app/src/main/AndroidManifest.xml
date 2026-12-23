@@ -57,7 +57,7 @@
         </activity>
 
         <!-- « Partager » from any app: this activity copies what is shared into private storage while the system lets it
-             read it, then hands only the copy's id to MainActivity (see ShareEntryActivity). It keeps its history: a
+             read it, then opens MainActivity, which gets nothing from outside (see ShareEntryActivity). It keeps its history: a
              copy of several files goes on while the user looks elsewhere. -->
         <activity
             android:name=".ShareEntryActivity"

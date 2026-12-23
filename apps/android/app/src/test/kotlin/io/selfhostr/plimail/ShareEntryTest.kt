@@ -17,9 +17,14 @@ import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.ui.share.SkipReason
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,6 +53,26 @@ class OutsideProvider : ContentProvider() {
         if (uri.lastPathSegment == "denied.txt") throw SecurityException("no grant")
         val file = File.createTempFile("outside", null).apply { writeText(if (uri.lastPathSegment == "empty.txt") "" else "bonjour") }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0
+}
+
+/** Never answers: not even its file's name (`com.hang`), or never opens it (`com.hang.open`). */
+class HangingProvider : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? {
+        if (uri.authority == "com.hang") Thread.sleep(8_000)
+        return null
+    }
+
+    override fun getType(uri: Uri) = "text/plain"
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        Thread.sleep(8_000)
+        return null
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -109,20 +134,18 @@ class ShareEntryTest {
         val info = context.packageManager.getActivityInfo(ComponentName(context, ShareEntryActivity::class.java), 0)
         assertTrue(info.flags and ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS != 0)
         assertTrue(info.taskAffinity.isNullOrEmpty())
-        assertNull(ShareHandOff.read(send(outside("a.txt")).setClass(context, MainActivity::class.java)))
-        assertNull(ShareHandOff.read(Intent(ShareHandOff.ACTION).putExtra("share_id", "../../x")))
         val main = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), PackageManager.GET_META_DATA)
         assertNotNull(main.metaData.getInt("android.app.shortcuts").takeIf { it != 0 })
     }
 
     @Test
-    fun `copies the files and passes only the id`() {
+    fun `copies the files and passes nothing of the intent`() {
         val started = open(send(outside("photo.png"), outside("b.txt")).putExtra(Intent.EXTRA_SUBJECT, "Titre\nX").putExtra("secret", "leak").putExtra(Intent.EXTRA_SHORTCUT_ID, "c1"))!!
         assertEquals(MainActivity::class.java.name, started.component?.className)
         assertNull(started.data)
         assertNull(started.clipData)
-        assertEquals(setOf("share_id"), started.extras!!.keySet())
-        val item = store.item(ShareHandOff.read(started)!!)!!
+        assertNull(started.extras)
+        val item = store.items.value.single()
         assertEquals("Titre X", item.subject)
         assertEquals("c1", item.target)
         assertEquals(listOf("photo.png", "b.txt"), item.files.map { it.name })
@@ -136,7 +159,8 @@ class ShareEntryTest {
 
     @Test
     fun `text and a link are shared as they are`() {
-        val item = store.item(ShareHandOff.read(open(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://b.ch\u0000").putExtra(Intent.EXTRA_TITLE, "Page")))!!)!!
+        assertNotNull(open(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://b.ch\u0000").putExtra(Intent.EXTRA_TITLE, "Page")))
+        val item = store.items.value.single()
         assertEquals("https://b.ch", item.text)
         assertEquals("Page", item.subject)
     }
@@ -167,19 +191,91 @@ class ShareEntryTest {
     @Test
     fun `what cannot be read is said, the rest goes`() = runBlocking {
         val request = ShareRequest.parse(send(outside("denied.txt"), outside("empty.txt"), Uri.parse("file:///x/y.txt"), outside("ok.txt")))!!
-        val item = store.item(ShareImport(context, store).run(request)!!)!!
+        val item = ShareImport(context, store).copied(request)
         assertEquals(listOf("ok.txt"), item.files.map { it.name })
         assertEquals(listOf(SkipReason.Unreadable, SkipReason.Empty, SkipReason.Refused), item.skipped.map { it.reason })
     }
 
     @Test
     fun `the real size counts, and the number of files is bounded`() = runBlocking {
-        val large = ShareImport(context, store, maxFile = 6).run(ShareRequest("mot", files = listOf(outside("a.txt"))))!!
-        assertEquals(SkipReason.TooLarge, store.item(large)!!.skipped.single().reason)
-        assertFalse(store.file(large, "f0").exists())
-        val many = ShareImport(context, store).run(ShareRequest(files = (0..100).map { outside("$it.txt") }))!!
-        assertEquals(ShareImport.MAX_FILES, store.item(many)!!.files.size)
-        assertEquals(SkipReason.TooMany, store.item(many)!!.skipped.single().reason)
+        val large = ShareImport(context, store, maxFile = 6).copied(ShareRequest("mot", files = listOf(outside("a.txt"))))
+        assertEquals(SkipReason.TooLarge, large.skipped.single().reason)
+        assertFalse(store.file(large.id, "f0").exists())
+        val many = ShareImport(context, store).copied(ShareRequest(files = (0..100).map { outside("$it.txt") }))
+        assertEquals(ShareImport.MAX_FILES, many.files.size)
+        assertEquals(SkipReason.TooMany, many.skipped.single().reason)
+    }
+
+    private suspend fun ShareImport.copied(request: ShareRequest) = store.item((run(request) as ShareCopied.Item).id)!!
+
+    @Test
+    fun `all the shares together are bounded, and the refusal says why`() = runBlocking {
+        val small = ShareStore(File(context.cacheDir, "bounded"), maxBytes = 10)
+        val first = ShareImport(context, small).run(ShareRequest(files = listOf(outside("a.txt"), outside("b.txt")))) as ShareCopied.Item
+        assertEquals(listOf(SkipReason.StoreFull), small.item(first.id)!!.skipped.map { it.reason })
+        assertEquals(ShareCopied.Nothing(SkipReason.StoreFull), ShareImport(context, small).run(ShareRequest(files = listOf(outside("c.txt")))))
+        small.delete(first.id)
+        assertTrue(ShareImport(context, small).run(ShareRequest(files = listOf(outside("c.txt")))) is ShareCopied.Item)
+    }
+
+    @Test
+    fun `a copy made before the activity was killed is not made twice`() {
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "bonjour")
+        val first = Robolectric.buildActivity(ShareEntryActivity::class.java, intent).create()
+        val end = System.currentTimeMillis() + 10_000
+        while (store.items.value.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(10)
+        repeat(20) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        val state = android.os.Bundle()
+        first.saveInstanceState(state)
+        // The process dies here: the first instance is never destroyed.
+        val again = Robolectric.buildActivity(ShareEntryActivity::class.java, intent).setup(state)
+        ShadowLooper.idleMainLooper()
+        assertTrue(again.get().isFinishing)
+        assertEquals(1, store.items.value.size)
+    }
+
+    @Test
+    fun `an app that stops answering ends the copy, not the screen`() = runBlocking {
+        hanging()
+        val result = ShareImport(context, store, patienceMs = 300).run(ShareRequest(files = listOf("a", "b").map { Uri.parse("content://com.hang.open/$it") }))
+        assertEquals(ShareCopied.Nothing(SkipReason.Timeout), result)
+        assertTrue(File(context.noBackupFilesDir, "shares").list().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `cancelling a copy whose source never answers ends it at once`() = runBlocking {
+        hanging()
+        for (authority in listOf("com.hang", "com.hang.open")) {
+            val job = CoroutineScope(Dispatchers.Default).async { ShareImport(context, store).run(ShareRequest(files = listOf(Uri.parse("content://$authority/x")))) }
+            Thread.sleep(1_000)
+            assertTrue("$authority: the copy was over before the cancel", job.isActive)
+            job.cancel()
+            assertEquals("$authority: still blocked after the cancel", true, withTimeoutOrNull(2_000) { job.join(); true })
+            assertTrue(File(context.noBackupFilesDir, "shares").list().orEmpty().isEmpty())
+        }
+    }
+
+    private fun hanging() = listOf("com.hang", "com.hang.open").forEach { authority ->
+        Robolectric.buildContentProvider(HangingProvider::class.java).create(
+            ProviderInfo().also { it.authority = authority; it.packageName = "com.hang"; it.name = HangingProvider::class.java.name; it.grantUriPermissions = true },
+        )
+    }
+
+    @Test
+    fun `a share taken over by the app survives the entry activity`() {
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "bonjour")
+        // Created only: the user left the source app during the copy.
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, intent).create()
+        val end = System.currentTimeMillis() + 10_000
+        while (store.items.value.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(10)
+        repeat(20) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        // Plimail opened from its icon meanwhile showed it; the user sends it, offline.
+        val id = store.items.value.single().id
+        assertTrue(store.open(id, "me"))
+        store.update(id) { it.copy(outgoing = Outgoing("Léa", "c1", waiting = true)) }
+        controller.get().finish()
+        controller.destroy()
+        assertNotNull("the queued share was deleted", store.item(id))
     }
 
     @Test

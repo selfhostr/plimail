@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import io.selfhostr.plimail.core.designsystem.OnAccent
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -189,6 +190,8 @@ private val SkipReason.message: Int
         SkipReason.Empty -> R.string.share_skipped_empty
         SkipReason.Refused -> R.string.share_skipped_refused
         SkipReason.NoSpace -> R.string.share_skipped_space
+        SkipReason.StoreFull -> R.string.share_skipped_full
+        SkipReason.Timeout -> R.string.share_skipped_timeout
     }
 
 @Composable
@@ -265,9 +268,9 @@ private fun MessageBar(state: ShareUiState, actions: ShareActions) {
     val colors = PlimailTheme.colors
     val hint = stringResource(R.string.share_message)
     val shape = RoundedCornerShape(22.dp)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            Modifier.weight(1f).heightIn(min = 44.dp).clip(shape).background(colors.surface2).border(1.dp, colors.line, shape).padding(horizontal = 16.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(colors.surface2).border(1.dp, colors.line, shape).padding(horizontal = 16.dp, vertical = 11.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (state.text.isEmpty()) Text(hint, style = TextStyle(fontSize = 16.sp), color = colors.ink2)
@@ -280,12 +283,25 @@ private fun MessageBar(state: ShareUiState, actions: ShareActions) {
                 modifier = Modifier.fillMaxWidth().testTag("shareText").semantics { contentDescription = hint },
             )
         }
-        val label = state.target?.let { stringResource(R.string.share_send_to, it.name) } ?: stringResource(R.string.chat_send)
-        Box(
-            Modifier.size(Size.touch).clickable(enabled = state.canSend, role = Role.Button, onClick = actions::send)
-                .semantics { contentDescription = label }.testTag("shareSend"),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Symbols.Send, contentDescription = null, tint = if (state.canSend) colors.info else colors.ink3, modifier = Modifier.size(24.dp)) }
+        // The recipient is on the button itself: the list can be scrolled or searched away from the choice.
+        val target = state.target
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Size.touch).clip(shape).background(if (state.canSend) colors.info else colors.surface2)
+                .clickable(enabled = state.canSend, role = Role.Button, onClick = actions::send).padding(horizontal = 16.dp, vertical = 8.dp).testTag("shareSend"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        ) {
+            val ink = if (state.canSend) OnAccent else colors.ink2
+            Text(
+                if (target == null) stringResource(R.string.share_choose) else stringResource(R.string.share_send_to, target.name),
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                color = ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (target != null) Icon(Symbols.Send, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -368,6 +384,7 @@ private val ShareFailure.message: Int
         ShareFailure.Gone -> R.string.share_failed_gone
         ShareFailure.Refused -> R.string.share_failed_refused
         ShareFailure.Unknown -> R.string.share_failed_unknown
+        ShareFailure.TooSlow -> R.string.share_failed_slow
     }
 
 private const val ROWS_SHOWN = 2

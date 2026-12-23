@@ -8,6 +8,11 @@ import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.Outgoing
+import io.selfhostr.plimail.core.ui.share.ShareStore
+import io.selfhostr.plimail.core.ui.share.SharedFile
+import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
@@ -159,4 +164,34 @@ class LockViewModelTest {
         }
         assertEquals("/api/auth/logout", mock.server.takeRequest().path)
     }
+
+    @Test
+    fun `Se deconnecter deletes the waiting shares, five wrong PINs keep them`() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("shares").toFile()
+        val shares = ShareStore(dir)
+        fun share(owner: String): String = shares.newId().also { id ->
+            shares.file(id, "f0").writeText("abc")
+            shares.save(SharedItem(id, 1, files = listOf(SharedFile("f0", "a.txt", "text/plain", 3)), owner = owner, outgoing = Outgoing("Léa", "c1", waiting = true)))
+        }
+        val owner = sessions.state.value.shareOwner!!
+        val vm = LockViewModel(appLock, sessions, mock.api<AuthApi>(), shares)
+        val id = share(owner)
+        assertEquals(1, vm.state.value.waitingShares)
+        mock.enqueueJson(401, """{"error":"no","signedOut":true}""")
+        sessions.state.test {
+            skipItems(1)
+            type(vm, "123456")
+            assertEquals(AuthState.SignedOut, awaitItem())
+            assertTrue(shares.file(id, "f0").isFile)
+            sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_t", "d2", "noe"))
+            skipItems(1)
+            mock.enqueueJson(200, """{"ok":true}""")
+            vm.signOut()
+            assertTrue(dir.list().orEmpty().isEmpty())
+            assertEquals(AuthState.SignedOut, awaitItem())
+        }
+        dir.deleteRecursively()
+    }
+
+    private fun type(vm: LockViewModel, pin: String) = pin.forEach { vm.digit(it.digitToInt()) }
 }

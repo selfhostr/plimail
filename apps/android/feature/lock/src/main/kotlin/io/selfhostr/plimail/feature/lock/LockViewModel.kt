@@ -9,6 +9,8 @@ import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.BiometricRequest
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.UnlockResult
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.ShareStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +32,8 @@ data class LockUiState(
     val error: LockError? = null,
     val biometric: Boolean = false,
     val signingOut: Boolean = false,
+    /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
+    val waitingShares: Int = 0,
 ) {
     /** The dots shown: the known length, else 4 growing with the digits typed, up to 6. */
     val dots: Int get() = pinLength ?: entered.coerceIn(MIN, MAX)
@@ -56,6 +60,7 @@ class LockViewModel @Inject constructor(
     private val appLock: AppLock,
     private val sessions: SessionRepository,
     private val authApi: AuthApi,
+    private val shares: ShareStore? = null,
 ) : ViewModel() {
     private val digits = StringBuilder()
     private val _state = MutableStateFlow(LockUiState())
@@ -67,6 +72,7 @@ class LockViewModel @Inject constructor(
                 _state.update { it.copy(pinLength = s.pinLength, biometric = s.biometric && s.hasPin) }
             }
         }
+        viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
         _state.update { it.copy(initial = sessions.session?.username?.firstOrNull()?.uppercase().orEmpty()) }
     }
 
@@ -118,6 +124,9 @@ class LockViewModel @Inject constructor(
     fun signOut() {
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
+        // First: whatever ends the session during the call, the user asked for a sign-out.
+        val owner = sessions.state.value.shareOwner
+        shares?.erase(owner)
         viewModelScope.launch {
             try {
                 authApi.authLogout(AuthLogoutRequest())
@@ -126,6 +135,8 @@ class LockViewModel @Inject constructor(
             } catch (_: Exception) {
                 // Offline: the token idles out on the server.
             }
+            // Shared since, while the server answered.
+            shares?.erase(owner)
             appLock.signedOut()
             _state.update { it.copy(signingOut = false) }
         }

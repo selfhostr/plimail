@@ -80,11 +80,15 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The icon tapped over a running app that was started by something else (notification, widget, share, mailto).
+        if (savedInstanceState == null && isRedundantLauncherStart(isTaskRoot, intent)) {
+            finish()
+            return
+        }
         // Not on a recreation: the notification's message was opened the first time.
         if (savedInstanceState == null) {
             openFromNotification(intent)
             openMailto(intent)
-            openShare(intent)
         }
         // No mail in screenshots or the recents thumbnail once a PIN is set, nor while locked; set before the
         // first frame, then followed (a PIN set or removed, the lock showing).
@@ -109,12 +113,6 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         openFromNotification(intent)
         openMailto(intent)
-        openShare(intent)
-    }
-
-    /** A copy made by [ShareEntryActivity]: only its id is read. */
-    private fun openShare(intent: Intent?) {
-        ShareHandOff.read(intent)?.let(app::openShare)
     }
 
     /** A link parsed by [MailtoEntryActivity]: only that hand-off is read, never an outside app's own intent. */

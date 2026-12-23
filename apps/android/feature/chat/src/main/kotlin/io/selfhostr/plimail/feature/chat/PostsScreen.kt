@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -134,6 +135,13 @@ internal fun PostsList(state: ChatThreadUiState, actions: ChatThreadActions, onM
     val h24 = uses24Hour()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val away by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    // A new post at the bottom: followed when the reader was there; higher up nothing moves and the arrow says so.
+    val newest = state.postList.firstOrNull()?.id
+    var seenNewest by remember { androidx.compose.runtime.mutableStateOf(newest) }
+    LaunchedEffect(newest) {
+        if (ChatScrollRules.followsNewest(seenNewest, newest, listState.firstVisibleItemIndex)) listState.scrollToItem(0)
+        seenNewest = newest
+    }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("chatPosts"), state = listState, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp)) {
             groups.forEach { (date, rows) ->

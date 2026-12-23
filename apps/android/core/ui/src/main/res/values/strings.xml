@@ -13,4 +13,10 @@
     <string name="notice_channel_chat_description">Un message de la messagerie de votre organisation.</string>
     <string name="notice_channel_calendar">Rappels d\'agenda</string>
     <string name="notice_channel_calendar_description">Les rappels des événements de l\'agenda.</string>
+    <!-- In the confirmation of a sign-out: the shares from other apps not sent yet. -->
+    <plurals name="shares_erased">
+        <item quantity="one">%d envoi en attente sera supprimé.</item>
+        <item quantity="many">%d envois en attente seront supprimés.</item>
+        <item quantity="other">%d envois en attente seront supprimés.</item>
+    </plurals>
 </resources>

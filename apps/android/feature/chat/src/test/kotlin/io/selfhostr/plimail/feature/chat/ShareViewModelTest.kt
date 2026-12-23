@@ -2,6 +2,8 @@ package io.selfhostr.plimail.feature.chat
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.ui.share.Outgoing
@@ -9,6 +11,7 @@ import io.selfhostr.plimail.core.ui.share.ShareFailure
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.ui.share.SharedFile
 import io.selfhostr.plimail.core.ui.share.SharedItem
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+
+private const val OWNER = "https://s.ch|noe"
 
 class ShareViewModelTest {
     @JvmField
@@ -56,7 +61,7 @@ class ShareViewModelTest {
     private fun item(text: String = "", files: Int = 0, target: String? = null): String {
         val id = store.newId()
         val copies = (0 until files).map { store.file(id, "f$it").writeText("abc"); SharedFile("f$it", "n$it.txt", "text/plain", 3) }
-        store.save(SharedItem(id, System.currentTimeMillis(), text, "Titre", copies, target = target, toOpen = false))
+        store.save(SharedItem(id, System.currentTimeMillis(), text, "Titre", copies, target = target, owner = OWNER, toOpen = false))
         return id
     }
 
@@ -114,8 +119,14 @@ class ShareViewModelTest {
         val dropped = item(files = 1)
         val other = vm(dropped)
         other.state.until { !it.loading }
-        other.close()
+        other.onText("pas fini")
         other.clear()
+        // The system took the screen back, or a tab closed it: the share is still there, with its text.
+        assertEquals("pas fini", store.item(dropped)!!.text)
+        val back = vm(dropped)
+        assertEquals("pas fini", back.state.value.text)
+        back.close()
+        back.clear()
         assertNull(store.item(dropped))
         assertFalse(File(dir, dropped).exists())
     }
@@ -147,6 +158,17 @@ class ShareViewModelTest {
     }
 
     @Test
+    fun `a subject alone is not written twice in a mail`() = runTest {
+        answers()
+        val id = item()
+        val vm = vm(id)
+        assertEquals("Titre", vm.state.until { !it.loading }.text)
+        vm.mail()
+        assertEquals("", store.item(id)!!.text)
+        assertEquals("Titre", store.item(id)!!.subject)
+    }
+
+    @Test
     fun `an item already gone closes the screen`() {
         assertEquals(ShareEnd.Closed, vm("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").end.value)
     }
@@ -155,7 +177,10 @@ class ShareViewModelTest {
     fun `a failed share is tried again or deleted from the bar`() = runTest {
         val id = item("a", files = 1)
         store.update(id) { it.copy(outgoing = Outgoing("Léa", DM, failure = ShareFailure.Closed), files = it.files.map { f -> f.copy(attachmentId = "u1") }) }
-        val box = ShareOutboxViewModel(store, scheduler, repository, ShareProgress())
+        val auth = MutableStateFlow<AuthState>(AuthState.SignedIn(StoredSession("https://s.ch", "t", "d", "lea")))
+        val box = ShareOutboxViewModel(store, scheduler, repository, ShareProgress(), auth)
+        assertTrue(box.rows.value.isEmpty())
+        auth.value = AuthState.SignedIn(StoredSession("https://s.ch", "t", "d", "noe"))
         assertEquals(ShareFailure.Closed, box.rows.until { it.isNotEmpty() }.single().failure)
         box.retry(id)
         assertEquals(listOf(id to true), scheduler.sent)

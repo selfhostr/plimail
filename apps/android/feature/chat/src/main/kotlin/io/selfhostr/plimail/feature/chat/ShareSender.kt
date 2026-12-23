@@ -2,7 +2,7 @@ package io.selfhostr.plimail.feature.chat
 
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
-import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.ui.share.Outgoing
@@ -25,9 +25,6 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** Whose shares these are: a sign-in on a server. The same person signing in again is another owner. */
-val StoredSession.shareOwner: String get() = "$serverUrl|$username|$deviceId"
 
 /** A JSON body OkHttp writes once: without it, a connection lost after the request left is tried again silently. */
 internal class OneShotBody(private val bytes: ByteArray) : RequestBody() {
@@ -53,7 +50,8 @@ internal class ShareProgress @Inject constructor() {
     fun done(id: String) = _sent.update { it - id }
 }
 
-internal enum class ShareOutcome { Done, Retry, Failed, Expired }
+/** [Held]: the session ended, or is another account's; the share waits for its own. */
+internal enum class ShareOutcome { Done, Retry, Failed, Expired, Held }
 
 /**
  * Sends a shared item to its conversation, once.
@@ -87,8 +85,8 @@ internal class ShareSender(
         }
         when (val auth = session()) {
             is AuthState.Unavailable -> return ShareOutcome.Retry
-            is AuthState.SignedOut -> return gone(id)
-            is AuthState.SignedIn -> if (item.owner != auth.session.shareOwner) return gone(id)
+            is AuthState.SignedOut -> return ShareOutcome.Held
+            is AuthState.SignedIn -> if (item.owner != auth.session.shareOwner) return ShareOutcome.Held
         }
         progress.set(id, 0f)
         try {
@@ -96,6 +94,8 @@ internal class ShareSender(
             deliver(id)
             ShareOutcome.Done
         } catch (e: CancellationException) {
+            // Stopped by the system, which starts it again later: said as such, with « Réessayer ».
+            tell(id) { it.copy(waiting = true) }
             throw e
         } catch (_: ItemGone) {
             ShareOutcome.Done
@@ -112,17 +112,17 @@ internal class ShareSender(
         }
     }
 
-    private fun gone(id: String): ShareOutcome {
-        store.delete(id)
-        return ShareOutcome.Done
-    }
-
     private fun failed(id: String, why: ShareFailure): ShareOutcome =
         // Not written (no room left): the next try finds the same reason.
         if (tell(id) { it.copy(failure = why, waiting = false) }) ShareOutcome.Failed else notTold(id)
 
     private fun later(id: String): ShareOutcome =
-        if (tell(id) { it.copy(waiting = true) }) ShareOutcome.Retry else notTold(id)
+        when {
+            !tell(id) { it.copy(waiting = true) } -> notTold(id)
+            // The answer that failed was the end of the session.
+            session() is AuthState.SignedOut -> ShareOutcome.Held
+            else -> ShareOutcome.Retry
+        }
 
     private fun tell(id: String, change: (Outgoing) -> Outgoing): Boolean =
         store.tryUpdate(id) { it.copy(outgoing = it.outgoing?.let(change)) } != null
@@ -151,7 +151,7 @@ internal class ShareSender(
         } catch (e: ApiException) {
             if (e.payload?.code == "chat_attachment_invalid") {
                 // Either this very message is there already, or the server dropped files that waited too long.
-                if (arrived(item, me.userId, orDeleted = true)) return sent(item)
+                if (arrived(item, me.userId)) return sent(item)
                 if (item.outgoing?.uploadedAgain == true) throw Refusal(ShareFailure.Refused)
                 store.update(id) { i ->
                     i.copy(files = i.files.map { it.copy(attachmentId = null) }, outgoing = i.outgoing?.copy(attempt = null, uploadedAgain = true))
@@ -171,13 +171,21 @@ internal class ShareSender(
         var before = 0L
         for (file in start.files) {
             if (file.attachmentId == null) {
+                if ((item.outgoing?.cutUploads ?: 0) >= MAX_CUT) throw Refusal(ShareFailure.TooSlow)
                 val source = store.file(item.id, file.key)
-                val body = UploadBody(file.type.toMediaTypeOrNull(), file.size, { source.inputStream() }) { p ->
+                // An upload starts again from its first byte. One that went far is counted as cut until it ends, on the
+                // disk, so that a file this connection cannot finish is not sent over and over for a day.
+                var counted = false
+                val body = UploadBody(file.type.toMediaTypeOrNull(), file.size, { source.inputStream() }, once = true) { p ->
                     progress.set(item.id, (before + p * file.size) / total)
+                    if (!counted && p * file.size >= FAR) {
+                        counted = true
+                        tell(item.id) { it.copy(cutUploads = it.cutUploads + 1) }
+                    }
                 }
                 val uploaded = repository.upload(conversationId, file.name, body)
                 item = store.update(item.id) { i ->
-                    i.copy(files = i.files.map { if (it.key == file.key) it.copy(attachmentId = uploaded.id) else it })
+                    i.copy(files = i.files.map { if (it.key == file.key) it.copy(attachmentId = uploaded.id) else it }, outgoing = i.outgoing?.copy(cutUploads = 0))
                 } ?: throw ItemGone()
             }
             before += file.size
@@ -186,8 +194,11 @@ internal class ShareSender(
         return item
     }
 
-    /** Whether the message of the last attempt is in the conversation: with one of its files, or, without files, with its text. */
-    private suspend fun arrived(item: SharedItem, myId: String, orDeleted: Boolean = false): Boolean {
+    /**
+     * Whether the message of the last attempt is in the conversation: with one of its files, or, without files, with its
+     * text. One of the user's messages deleted since may have been this one: nobody can tell, so the user is asked.
+     */
+    private suspend fun arrived(item: SharedItem, myId: String): Boolean {
         val attempt = item.outgoing?.attempt ?: return false
         val conversationId = item.outgoing?.conversationId ?: return false
         // The server may still be storing a request whose answer was lost.
@@ -197,22 +208,24 @@ internal class ShareSender(
         val text = item.text.toMessage()
         val start = attempt.afterSeq.toLongOrNull() ?: 0L
         var after = start
+        var deleted = false
+        fun missing(): Boolean = if (deleted) throw Refusal(ShareFailure.Unknown) else false
         repeat(PAGES) {
             val page = repository.messagesAfter(conversationId, after.toString(), PAGE).messages
             val found = page.any { m ->
                 m.order > start && m.authorId == myId && when {
-                    m.deleted -> orDeleted
+                    m.deleted -> false.also { deleted = true }
                     files.isNotEmpty() -> m.attachments.any { it.id in files }
                     else -> m.attachments.isEmpty() && m.text.toMessage() == text
                 }
             }
             if (found) return true
-            val last = page.maxOfOrNull { it.order } ?: return false
-            if (page.size < PAGE || last <= after) return false
+            val last = page.maxOfOrNull { it.order } ?: return missing()
+            if (page.size < PAGE || last <= after) return missing()
             after = last
         }
         // Too many messages to read them all. With files the server refuses a second message; with text alone, ask.
-        if (files.isNotEmpty()) return false
+        if (files.isNotEmpty()) return missing()
         throw Refusal(ShareFailure.Unknown)
     }
 
@@ -235,6 +248,10 @@ internal class ShareSender(
         const val SETTLE_MS = 10_000L
         const val PAGE = 100
         const val PAGES = 20
+
+        /** An upload cut after this much counts; below, trying again costs little and the network may just be coming back. */
+        const val FAR = 1024f * 1024
+        const val MAX_CUT = 5
     }
 }
 

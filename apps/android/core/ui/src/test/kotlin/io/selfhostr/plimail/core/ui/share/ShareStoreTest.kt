@@ -2,6 +2,7 @@ package io.selfhostr.plimail.core.ui.share
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -54,24 +55,82 @@ class ShareStoreTest {
     }
 
     @Test
-    fun `a sign-out keeps only what nobody opened yet`() {
+    fun `a session that ends keeps the shares for the same account, to open again`() {
         val store = store()
-        val mine = store.add(owner = "a")
-        val unopened = store.add()
-        store.keepOnly("a")
-        assertEquals(setOf(mine, unopened), store.items.value.map { it.id }.toSet())
-        store.keepOnly(null)
-        assertEquals(listOf(unopened), store.items.value.map { it.id })
+        val before = store.add()
+        store.signedIn("a")
+        assertEquals("a", store.item(before)!!.owner)
+        assertTrue(store.open(before, "a"))
+        assertFalse(store.item(before)!!.toOpen)
+        val sending = store.add(owner = "a", outgoing = Outgoing("Léa", "c1"))
+        store.signedOut()
+        assertEquals(2, store.waiting("a"))
+        assertTrue(store.item(before)!!.toOpen)
+        assertNotNull(store.item(sending))
+        // Another account neither opens nor takes them; the first one finds them again.
+        store.signedIn("b")
+        assertFalse(store.open(before, "b"))
+        assertFalse(store.claim(sending, "b"))
+        store.signedOut()
+        store.signedIn("a")
+        assertTrue(store.open(before, "a"))
     }
 
     @Test
-    fun `another account never opens it`() {
+    fun `a sign-out the user chose deletes that account's shares and files at once`() {
         val store = store()
-        val id = store.add()
-        assertTrue(store.claim(id, "a"))
-        assertTrue(store.claim(id, "a"))
-        assertFalse(store.claim(id, "b"))
-        assertNull(store.item(id))
+        val mine = store.add(owner = "a", outgoing = Outgoing("Léa", "c1", waiting = true))
+        val other = store.add(owner = "b")
+        assertEquals(1, store.waiting("a"))
+        store.erase("a")
+        assertFalse(File(dir, mine).exists())
+        assertEquals(listOf(other), store.items.value.map { it.id })
+        assertEquals(0, store.waiting("a"))
+        // The session could not be read: nobody can tell whose they are.
+        store.erase(null)
+        assertTrue(dir.list().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `what was shared while nobody could be named goes with that session`() {
+        val store = store()
+        val mine = store.add(owner = "a")
+        store.add()
+        store.dropUnowned()
+        assertEquals(listOf(mine), store.items.value.map { it.id })
+    }
+
+    @Test
+    fun `an abandoned entry deletes only what the app never showed`() {
+        val store = store()
+        val unseen = store.add()
+        val seen = store.add()
+        store.open(seen, "a")
+        store.reopen(listOf(seen))
+        store.deleteUnopened(unseen)
+        store.deleteUnopened(seen)
+        assertEquals(listOf(seen), store.items.value.map { it.id })
+    }
+
+    @Test
+    fun `the whole store is bounded, copies being made included`() {
+        val store = ShareStore(dir, maxBytes = 10) { now }
+        val first = store.add()
+        val copy = store.newId()
+        assertTrue(store.reserve(copy, 7))
+        assertFalse(store.reserve(copy, 1))
+        store.release(copy, 7)
+        store.delete(first)
+        assertTrue(store.reserve(copy, 10))
+        store.delete(copy)
+        // Another account's leftovers make room: the user in front could not delete them.
+        val other = store.add(owner = "b")
+        val mine = store.add(owner = "a")
+        store.signedIn("a")
+        assertTrue(store.reserve(store.newId(), 6))
+        assertNull(store.item(other))
+        assertNotNull(store.item(mine))
+        assertFalse(store.reserve(store.newId(), 2))
     }
 
     @Test

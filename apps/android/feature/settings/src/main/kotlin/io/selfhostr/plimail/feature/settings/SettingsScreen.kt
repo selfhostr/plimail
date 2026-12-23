@@ -191,6 +191,11 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.settings_sign_out_title)) },
+            text = if (state.waitingShares > 0) {
+                { Text(pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.shares_erased, state.waitingShares, state.waitingShares)) }
+            } else {
+                null
+            },
             confirmButton = {
                 TextButton(onClick = { confirm = false; actions.signOut() }) {
                     Text(stringResource(R.string.settings_sign_out), color = colors.warningInk)

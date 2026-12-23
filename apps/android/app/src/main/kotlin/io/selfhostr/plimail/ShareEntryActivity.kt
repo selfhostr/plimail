@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -32,6 +33,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.ui.share.ShareStore
+import io.selfhostr.plimail.core.ui.share.SkipReason
 import io.selfhostr.plimail.feature.chat.ShareWork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +42,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Where « Partager » of any app lands. The system lets this activity alone read what is shared, for as long as it lives:
- * it copies everything into private storage, hands the copy's id to [MainActivity] ([ShareHandOff]) and finishes. It
+ * it copies everything into private storage, opens [MainActivity] ([shareHandOff]) and finishes. It
  * shows only that it is copying: no conversation, no account.
  */
 class ShareEntryActivity : ComponentActivity() {
@@ -48,7 +50,7 @@ class ShareEntryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        copy.start(applicationContext, intent)
+        copy.start(applicationContext, intent, savedInstanceState?.getString(COPY_ID))
         setContent { PlimailTheme(dark = isSystemInDarkTheme()) { CopyingCard(onCancel = ::finish) } }
         lifecycleScope.launch {
             // Started only: from the background the system would not let it open the app.
@@ -57,12 +59,12 @@ class ShareEntryActivity : ComponentActivity() {
                     when (state) {
                         ShareCopy.Copying -> Unit
                         is ShareCopy.Ready -> {
-                            startActivity(ShareHandOff.intentFor(this@ShareEntryActivity, state.id))
+                            startActivity(shareHandOff(this@ShareEntryActivity))
                             copy.handedOver()
                             finish()
                         }
-                        ShareCopy.Nothing -> {
-                            Toast.makeText(this@ShareEntryActivity, R.string.share_nothing, Toast.LENGTH_LONG).show()
+                        is ShareCopy.Nothing -> {
+                            Toast.makeText(this@ShareEntryActivity, state.message, Toast.LENGTH_LONG).show()
                             finish()
                         }
                     }
@@ -70,12 +72,22 @@ class ShareEntryActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Killed and started again before the hand-off: the copy made is used, not made twice. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        copy.readyId?.let { outState.putString(COPY_ID, it) }
+    }
+
+    private companion object {
+        const val COPY_ID = "copy"
+    }
 }
 
 internal sealed interface ShareCopy {
     data object Copying : ShareCopy
     data class Ready(val id: String) : ShareCopy
-    data object Nothing : ShareCopy
+    data class Nothing(@param:StringRes val message: Int) : ShareCopy
 }
 
 /** The copy itself: it goes on through a rotation, and stops with the activity. */
@@ -85,26 +97,39 @@ internal class ShareEntryViewModel : ViewModel() {
     val state: StateFlow<ShareCopy> = _state.asStateFlow()
     private var started = false
     private var ready: String? = null
+    val readyId: String? get() = ready
 
-    fun start(app: Context, intent: Intent?) {
+    /** [madeBefore]: the copy a killed instance of the activity had made. */
+    fun start(app: Context, intent: Intent?, madeBefore: String? = null) {
         if (started) return
         started = true
         val store = ShareStore.of(app)
         this.store = store
+        if (madeBefore != null) {
+            // Gone or shown since: the app itself opens then, without a second copy.
+            ready = madeBefore
+            _state.value = ShareCopy.Ready(madeBefore)
+            return
+        }
         val request = ShareRequest.parse(intent)
         if (request == null) {
-            _state.value = ShareCopy.Nothing
+            _state.value = ShareCopy.Nothing(R.string.share_nothing)
             return
         }
         viewModelScope.launch {
-            val id = try {
+            val copied = try {
                 ShareImport(app, store).run(request)
             } catch (_: java.io.IOException) {
-                null
+                ShareCopied.Nothing(SkipReason.NoSpace)
             }
-            if (id != null) ShareWork.expireLater(app, id)
-            ready = id
-            _state.value = if (id != null) ShareCopy.Ready(id) else ShareCopy.Nothing
+            _state.value = when (copied) {
+                is ShareCopied.Item -> {
+                    ready = copied.id
+                    ShareWork.expireLater(app, copied.id)
+                    ShareCopy.Ready(copied.id)
+                }
+                is ShareCopied.Nothing -> ShareCopy.Nothing(copied.reason.message)
+            }
         }
     }
 
@@ -112,10 +137,21 @@ internal class ShareEntryViewModel : ViewModel() {
         ready = null
     }
 
+    /** Left before the hand-off: the copy goes, unless Plimail was opened by its icon meanwhile and showed it. */
     override fun onCleared() {
-        ready?.let { store?.delete(it) }
+        ready?.let { store?.deleteUnopened(it) }
     }
 }
+
+@get:StringRes
+private val SkipReason?.message: Int
+    get() = when (this) {
+        SkipReason.StoreFull -> R.string.share_full
+        SkipReason.Timeout -> R.string.share_timeout
+        SkipReason.NoSpace -> R.string.share_no_space
+        SkipReason.TooLarge -> R.string.share_too_heavy
+        else -> R.string.share_nothing
+    }
 
 @Composable
 private fun CopyingCard(onCancel: () -> Unit) {

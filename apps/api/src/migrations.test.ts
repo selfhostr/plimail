@@ -2153,8 +2153,8 @@ describe('0101_notification_places', () => {
     const account = (name: string, muted: boolean) =>
       id(
         `INSERT INTO email_accounts (user_id, name, email_address, notifications_muted)
-         VALUES ($1, $2, $2 || '@example.org', $3) RETURNING id`,
-        [ann, name, muted],
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [ann, name, `${name}@example.org`, muted],
       );
     const loud = await account('loud', false);
     await account('muted', true);

@@ -1,13 +1,23 @@
 // What a question is about, and what an answer rests on: a mail or an event of the agenda, by its name, always a
 // link that opens it. The card above the field says what goes with the next question (shown = sent, ChatPanel.tsx).
 import type { AiEventItem, AiFoundMessage, AiRead } from '@plimail/contract';
-import { IconButton, IconCalendar, IconClose, IconCompose, IconMail, IconSearch } from '@plimail/ui';
+import {
+  IconButton,
+  IconCalendar,
+  IconClose,
+  IconCompose,
+  IconInbox,
+  IconMail,
+  IconSearch,
+} from '@plimail/ui';
 import type { ReactNode } from 'react';
 import { Link } from 'react-aria-components';
 import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
 import { folderHref } from '../../shell/MailNav.tsx';
 import { whenText } from '../calendar/whenText.ts';
 import { dayLong, isoDay, parseIsoDay, rangeShort, wall } from '../calendar/zone.ts';
+import { IconPaperclip } from '../compose/icons.tsx';
+import { attachmentUrl } from '../mail/attachmentFiles.ts';
 import { rowTime } from '../mail/format.ts';
 import { useThread } from '../mail/queries.ts';
 import s from './Ai.module.css';
@@ -24,7 +34,10 @@ export const mailHref = (m: AiFoundMessage) =>
 export const eventTitle = (e: Pick<AiEventItem, 'summary'>) => e.summary.trim() || a.untitled;
 
 /** The week the event is in, with its details open (`open` is the id the agenda gives an occurrence). */
-export function eventHref(e: AiEventItem, zone: string): string {
+export function eventHref(
+  e: Pick<AiEventItem, 'eventId' | 'recurrenceId' | 'start' | 'allDay'>,
+  zone: string,
+): string {
   const day = e.allDay ? e.start.slice(0, 10) : isoDay(wall(new Date(e.start), zone).day);
   return `/calendar?${new URLSearchParams({ week: day, open: `${e.eventId}:${e.recurrenceId ?? ''}` })}`;
 }
@@ -104,7 +117,18 @@ export const DraftCard = ({ subject }: { subject: string }) => (
 );
 
 /** One line, an icon and a name; a link when it can be opened. */
-function Line({ icon, href, children }: { icon: ReactNode; href?: string; children: ReactNode }) {
+function Line({
+  icon,
+  href,
+  file = false,
+  children,
+}: {
+  icon: ReactNode;
+  href?: string;
+  /** `href` is a file of the server, not a screen of the app. */
+  file?: boolean;
+  children: ReactNode;
+}) {
   const inside = (
     <>
       {icon}
@@ -112,7 +136,7 @@ function Line({ icon, href, children }: { icon: ReactNode; href?: string; childr
     </>
   );
   return href ? (
-    <Link className={s.line} href={href}>
+    <Link className={s.line} href={href} {...(file ? { target: '_blank' } : {})}>
       {inside}
     </Link>
   ) : (
@@ -129,7 +153,7 @@ const MailLine = ({ mail, children }: { mail: AiFoundMessage; children?: ReactNo
 /** Above a question's bubble: what went with it. */
 export function QuestionAbout({ question }: { question: ChatMessage }) {
   const { zone } = useCalendarView();
-  const { draft, mail, event, answered } = question;
+  const { draft, mail, event, answered, files } = question;
   return (
     <>
       {draft !== undefined ? (
@@ -142,6 +166,11 @@ export function QuestionAbout({ question }: { question: ChatMessage }) {
           {eventTitle(event)}
         </Line>
       ) : null}
+      {files?.map((f) => (
+        <Line key={f.id} icon={<IconPaperclip size="sm" />}>
+          {f.name}
+        </Line>
+      ))}
     </>
   );
 }
@@ -157,7 +186,10 @@ function daysText(from: string, to: string): string {
 function readKey(r: AiRead): string {
   if (r.message) return `m:${r.message.id}`;
   if (r.event) return `e:${r.event.eventId}:${r.event.recurrenceId ?? ''}`;
+  if (r.attachment) return `a:${r.attachment.messageId}:${r.attachment.part}`;
   if (r.calendar) return `c:${r.calendar.from}:${r.calendar.to}`;
+  if (r.inbox) return `i:${r.inbox}`;
+  if (r.contact !== undefined) return `p:${r.contact}`;
   return `s:${r.calendarSearch}`;
 }
 
@@ -175,6 +207,15 @@ export function AnswerReads({ reads }: { reads: readonly AiRead[] }) {
               {a.read(eventTitle(r.event))}
             </Line>
           ) : null}
+          {r.attachment ? (
+            <Line
+              icon={<IconPaperclip size="sm" />}
+              href={attachmentUrl(r.attachment.messageId, r.attachment.part)}
+              file
+            >
+              {a.read(r.attachment.name)}
+            </Line>
+          ) : null}
           {r.calendar ? (
             <Line icon={<IconCalendar size="sm" />} href={`/calendar?week=${r.calendar.from}`}>
               {a.calendar(daysText(r.calendar.from, r.calendar.to))}
@@ -182,6 +223,14 @@ export function AnswerReads({ reads }: { reads: readonly AiRead[] }) {
           ) : null}
           {r.calendarSearch !== undefined ? (
             <Line icon={<IconSearch size="sm" />}>{a.searchedCalendar(r.calendarSearch)}</Line>
+          ) : null}
+          {r.inbox ? (
+            <Line icon={<IconInbox size="sm" />} href="/mail">
+              {r.inbox === 'unread' ? a.unread : a.waiting}
+            </Line>
+          ) : null}
+          {r.contact !== undefined ? (
+            <Line icon={<IconSearch size="sm" />}>{a.contacts(r.contact)}</Line>
           ) : null}
         </li>
       ))}

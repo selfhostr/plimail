@@ -96,6 +96,37 @@ export const ta: Shape<typeof fr> = {
     calendar: (days: string) => `Agenda, ${days}`,
     searchedCalendar: (words: string) => `Ricerca nell’agenda: ${words}`,
     searchingCalendar: 'Ricerca nell’agenda…',
+    readingFile: 'Lettura del file…',
+    unread: 'Mail non lette',
+    waiting: 'Mail senza risposta',
+    contacts: (words: string) => `Contatti: ${words}`,
+    searchingContacts: 'Ricerca nei contatti…',
+    readingInbox: 'Lettura della posta in arrivo…',
+    model: (name: string) => `Risposta di ${name}`,
+  },
+  files: {
+    label: 'File inviati con la tua richiesta',
+    add: 'Aggiungi un file',
+    drop: 'Rilascia il file qui',
+    tooMany: (n: number) => `Al massimo ${n} file.`,
+    reading: 'Lettura…',
+    pages: (n: number) => (n === 1 ? '1 pagina' : `${n} pagine`),
+    truncated: 'viene letto solo l’inizio',
+    attach: (name: string) => `Allega «${name}» all’email`,
+    failed: {
+      too_large: 'Troppo grande: 25 MB al massimo',
+      full: 'Troppi file in attesa',
+      failed: 'Invio non riuscito',
+    },
+    problems: {
+      unsupported: 'Illeggibile: questo tipo di file non è supportato',
+      protected: 'Illeggibile: protetto da password',
+      no_text: 'Illeggibile: nessun testo, probabilmente una scansione',
+      broken: 'Illeggibile: file danneggiato',
+      too_large: 'Illeggibile: file troppo voluminoso',
+      busy: 'Illeggibile per ora: riprova',
+      no_images: 'Il modello in uso non legge le immagini',
+    },
   },
   start: {
     titles: {
@@ -164,6 +195,7 @@ export const ta: Shape<typeof fr> = {
     failed: (n: number) => (n === 1 ? 'Impossibile creare 1 attività.' : `Impossibile creare ${n} attività.`),
   },
   event: {
+    overlaps: 'Nello stesso momento:',
     none: 'L’IA non ha trovato appuntamenti in questa email.',
     title: 'Titolo',
     start: 'Inizio',
@@ -186,6 +218,7 @@ export const ta: Shape<typeof fr> = {
     ai_unreachable: 'Il provider non è raggiungibile. Riprova tra un momento.',
     ai_provider_error:
       'Il provider ha rifiutato la richiesta. Controlla la chiave e il modello nelle impostazioni.',
+    file_gone: 'Un file non è più disponibile: aggiungilo di nuovo.',
     network: 'Nessuna connessione al server.',
     unknown: 'L’assistente non ha potuto rispondere.',
   },
@@ -193,7 +226,7 @@ export const ta: Shape<typeof fr> = {
     hint: 'Riassumere, tradurre, scrivere. Finché è disattivato, non viene inviato nulla.',
     enable: 'Attiva l’assistente IA',
     enableHint:
-      'Se attivo, ciò che legge per risponderti (email, bozza, agenda) viene inviato al provider scelto. Mai in automatico.',
+      'Se attivo, ciò che legge per risponderti (email, bozza, agenda, contatti, file, il tuo nome e le tue cartelle) viene inviato al provider scelto. Mai in automatico.',
     provider: 'Provider',
     providerLocal: 'su questo server',
     model: 'Modello',

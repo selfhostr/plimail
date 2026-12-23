@@ -173,6 +173,15 @@ function toolResultsSent(i: number): Array<Record<string, any>> {
     .map((m) => JSON.parse(m.content));
 }
 
+/** The tools the assistant has with no calendar asked for. */
+const MAIL_TOOLS = [
+  'search_mail',
+  'read_mail',
+  'read_attachment',
+  'list_inbox',
+  'find_contact',
+  'plimail_help',
+];
 const toolNames = (i: number) =>
   (bodyOf(fake.requests[i]).tools ?? []).map((x: { function: { name: string } }) => x.function.name);
 
@@ -214,7 +223,7 @@ describe('ai.chat mail tools: search and read', () => {
     const first = bodyOf(fake.requests[0]);
     expect(first.stream).toBe(false);
     expect(first.tool_choice).toBe('auto');
-    expect(toolNames(0)).toEqual(['search_mail', 'read_mail']);
+    expect(toolNames(0)).toEqual(MAIL_TOOLS);
     expect(first.messages[0].content).toContain('read_mail');
     // Nothing of the mailbox with the first call.
     expect(fake.requests[0]?.body).not.toContain('Lisbon');
@@ -288,7 +297,7 @@ describe('ai.chat mail tools: search and read', () => {
     expect(evs.map((e) => e.event)).toEqual(['delta', 'done']);
     const last = bodyOf(fake.requests[0]).messages.at(-1).content as string;
     expect(last).toContain('Shall we meet on Friday?');
-    expect(toolNames(0)).toEqual(['search_mail', 'read_mail']);
+    expect(toolNames(0)).toEqual(MAIL_TOOLS);
   });
 
   it('a wrong date or an unknown account is told to the model, nothing searched', async () => {
@@ -325,7 +334,7 @@ describe('ai.chat mail tools: search and read', () => {
     const evs = await events(await chat(w, askBody('When was the contract signed?')));
     expect(evs.map((e) => e.event)).toEqual(['search', 'read', 'delta', 'done']);
     const third = bodyOf(fake.requests[2]);
-    expect(third.tools.map((x: { name: string }) => x.name)).toEqual(['search_mail', 'read_mail']);
+    expect(third.tools.map((x: { name: string }) => x.name)).toEqual(MAIL_TOOLS);
     const result = third.messages.at(-1).content[0];
     expect(result).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_2' });
     expect(JSON.parse(result.content).text).toBe('Signed on 3 March.');

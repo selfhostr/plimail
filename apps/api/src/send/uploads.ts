@@ -46,6 +46,8 @@ export const uploadType = (header: string | undefined): string => {
   return MIME_RE.test(type) ? type.toLowerCase() : 'application/octet-stream';
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type StoredUpload = {
   id: string;
   filename: string;
@@ -166,6 +168,47 @@ export async function deleteUpload(db: Database, userId: string, id: string): Pr
   return Boolean(gone);
 }
 
+/** Several at once, of this user only. */
+export async function deleteUploads(db: Database, userId: string, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  await tables(db)
+    .deleteFrom('mail_attachment_uploads')
+    .where('id', 'in', [...ids])
+    .where('user_id', '=', userId)
+    .execute();
+}
+
+/**
+ * One live file of the user, kept for another 24 hours; its bytes only when asked. Undefined when it is not theirs
+ * or has expired.
+ */
+export async function useUpload(
+  db: Database,
+  userId: string,
+  id: string,
+  now: Date,
+  withData: boolean,
+): Promise<{ filename: string; contentType: string; size: number; data?: Buffer } | undefined> {
+  if (!UUID.test(id)) return undefined;
+  const row = await tables(db)
+    .updateTable('mail_attachment_uploads')
+    .set({ expires_at: new Date(now.getTime() + UPLOAD_TTL_MS) })
+    .where('id', '=', id)
+    .where('user_id', '=', userId)
+    .where('expires_at', '>', now)
+    .returning(['filename', 'content_type', 'size'])
+    .$if(withData, (q) => q.returning('data'))
+    .executeTakeFirst();
+  return (
+    row && {
+      filename: row.filename,
+      contentType: row.content_type,
+      size: row.size,
+      ...(row.data ? { data: row.data } : {}),
+    }
+  );
+}
+
 export class UploadsError extends Error {
   readonly status: 400 | 404;
   constructor(status: 400 | 404, message: string) {
@@ -173,8 +216,6 @@ export class UploadsError extends Error {
     this.status = status;
   }
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Turns `body.uploadedAttachments` into entries of `body.attachments`, as the composer's own base64 files, so

@@ -88,6 +88,7 @@ describe('openapi.json for client generators', () => {
       search: ref('SseSearch'),
       read: ref('AiRead'),
       found: ref('SseFound'),
+      proposal: ref('SseProposal'),
       done: ref('SseDone'),
       error: ref('SseChatError'),
     });

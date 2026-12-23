@@ -7,7 +7,9 @@
 // events then exactly one `result` (or one `error`) event. Otherwise, and always for `tasks` and `event`,
 // one `AiResult` as JSON. Errors that happen before the first byte are JSON in both cases.
 import { z } from 'zod';
+import { BinaryBody } from '../common.ts';
 import { defineRoutes, ErrorBody } from '../route.ts';
+import { UploadHeaders } from './mail-send.ts';
 
 /** The error codes the assistant answers with. Anything else is shown as a generic failure. */
 export const AiErrorCode = z.enum([
@@ -228,6 +230,21 @@ export const ProposedEvent = z.object({
 });
 export type ProposedEvent = z.infer<typeof ProposedEvent>;
 
+/** The model the provider says it answered with: what ran, whatever the settings ask for. */
+export const AiModelName = z.string().max(200);
+/** Events of the user's calendar a proposal may be shown to overlap. */
+export const AI_OVERLAPS_MAX = 3;
+/** One of them, as `calendar.listEvents` names it. */
+export const ProposedOverlap = z.object({
+  eventId: z.string(),
+  recurrenceId: z.string().nullable(),
+  summary: z.string(),
+  start: z.string(),
+  end: z.string(),
+  allDay: z.boolean(),
+});
+export type ProposedOverlap = z.infer<typeof ProposedOverlap>;
+
 export const AiResult = z.object({
   action: AiAction,
   /** Plain text, never HTML. Empty for `tasks` and `event`. */
@@ -236,6 +253,10 @@ export const AiResult = z.object({
   tasks: z.array(ProposedTask).optional(),
   /** `event`: null when the mail mentions no appointment. Absent for the other actions. */
   event: ProposedEvent.nullable().optional(),
+  /** `event`: what the user's calendar has at that time already. Absent when it is free, or for a whole day. */
+  overlaps: z.array(ProposedOverlap).max(AI_OVERLAPS_MAX).optional(),
+  /** The model that answered, as the provider names it. */
+  model: AiModelName.optional(),
 });
 export type AiResult = z.infer<typeof AiResult>;
 
@@ -260,6 +281,54 @@ export const AiChatMessage = z.object({
   content: z.string().max(AI_CHAT_MAX_CONTENT),
 });
 export type AiChatMessage = z.infer<typeof AiChatMessage>;
+
+// ── Files given to the assistant ──
+
+/** Files of one question at most. */
+export const AI_FILES_MAX = 5;
+/** Bytes of one file at most: as an attachment. */
+export const AI_FILE_MAX_BYTES = 26_214_400;
+/** Characters read of one file, and of all the files of a question together, at most. */
+export const AI_FILE_MAX_CHARS = 80_000;
+export const AI_FILES_MAX_CHARS = 160_000;
+
+export const AiFileKind = z.enum(['pdf', 'docx', 'xlsx', 'text', 'image']);
+export type AiFileKind = z.infer<typeof AiFileKind>;
+
+/** Why a file cannot be used. */
+export const AiFileProblem = z.enum([
+  /** A kind of file the server does not read. */
+  'unsupported',
+  /** Behind a password. */
+  'protected',
+  /** Nothing to read in it: a scanned PDF, an empty file. */
+  'no_text',
+  /** Damaged. */
+  'broken',
+  /** Too large, or too long, to be read. */
+  'too_large',
+  /** The server reads too many files right now: worth another try. */
+  'busy',
+  /** An image, and the model in use takes none. */
+  'no_images',
+]);
+export type AiFileProblem = z.infer<typeof AiFileProblem>;
+
+/** A file given to the assistant: kept 24 hours after its last use, for its owner only. */
+export const AiFile = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.number().int(),
+  /** What its bytes say it is; null when it could not be read. */
+  kind: AiFileKind.nullable(),
+  /** Null: ready. */
+  problem: AiFileProblem.nullable(),
+  /** Only its beginning is read. */
+  truncated: z.boolean(),
+  /** Pages of a PDF. */
+  pages: z.number().int().nullable(),
+});
+export type AiFile = z.infer<typeof AiFile>;
 
 const AiChatMessageRef = z.object({ messageId: z.string().max(100) });
 /** One occurrence of an event, as `calendar.listEvents` names it: `recurrenceId` null outside a series. */
@@ -297,6 +366,11 @@ export const AiChatContext = z.object({
   calendar: z.boolean().optional(),
   /** IANA name: the zone the times of the calendar are given in. UTC when absent. */
   timeZone: z.string().max(64).optional(),
+  /**
+   * Files the user gave (`ai.uploadFile`), by id, without `search`: their text (or the image) goes to the model
+   * as data. One that is not the user's, or is gone, is a 404.
+   */
+  files: z.array(z.string().max(100)).max(AI_FILES_MAX).optional(),
   /**
    * "Chercher dans mes mails": the model may search the user's own mail (a tool the server runs with the
    * user's search) and gets headers and short snippets of what it finds, never a body. Without a `draft` and
@@ -340,8 +414,20 @@ export const AI_CALENDAR_MAX_DAYS = 62;
 export const AI_CALENDAR_MAX_EVENTS = 100;
 /** Characters of the text of the open event given to the model, at most. */
 export const AI_EVENT_MAX_CHARS = 10_000;
+/** Attachments of mails the assistant may read (`read_attachment`) for one message of the user, at most. */
+export const AI_ATTACHMENT_MAX_READS = 3;
+/** Characters of one attachment `read_attachment` gives the model, at most. */
+export const AI_ATTACHMENT_MAX_CHARS = 30_000;
+/** Calls of `list_inbox`, `find_contact` and `plimail_help` for one message of the user, at most in all. */
+export const AI_LOOKUP_MAX_CALLS = 5;
+/** Mails `list_inbox` gives the model at most. */
+export const AI_INBOX_MAX = 30;
 /** Calls of the model for one message of the user, at most (with tools; the last one answers in text). */
-export const AI_ASSISTANT_MAX_ROUNDS = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
+export const AI_ASSISTANT_MAX_ROUNDS =
+  AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + AI_ATTACHMENT_MAX_READS + 2;
+
+/** Attachments a message found by the name of a file is shown with, at most. */
+export const AI_FOUND_FILES_MAX = 3;
 
 /** A message the search found, from the user's own rows (never from the model): what the list shows. */
 export const AiFoundMessage = z.object({
@@ -362,6 +448,11 @@ export const AiFoundMessage = z.object({
   snippet: z.string().nullable(),
   isRead: z.boolean(),
   hasAttachments: z.boolean(),
+  /** Found by the name of a file: those attachments, each at `mail.getAttachment`. */
+  files: z
+    .array(z.object({ part: z.string().max(100), name: z.string().max(1000) }))
+    .max(AI_FOUND_FILES_MAX)
+    .optional(),
 });
 export type AiFoundMessage = z.infer<typeof AiFoundMessage>;
 
@@ -389,6 +480,14 @@ export const AiRead = z.object({
   calendarSearch: z.string().max(AI_SEARCH_MAX_FIELD).optional(),
   /** An event read whole (`read_event`). */
   event: AiEventItem.optional(),
+  /** An attachment (`read_attachment`): its name, and the mail and part it is. */
+  attachment: z
+    .object({ messageId: z.string().max(100), part: z.string().max(100), name: z.string().max(1000) })
+    .optional(),
+  /** The unread mails of the inbox, or those that wait for an answer (`list_inbox`). */
+  inbox: z.enum(['unread', 'waiting']).optional(),
+  /** A name looked for in the contacts (`find_contact`). */
+  contact: z.string().max(AI_SEARCH_MAX_FIELD).optional(),
 });
 export type AiRead = z.infer<typeof AiRead>;
 
@@ -406,8 +505,15 @@ export const SseFound = z.object({
 /** `data` of an `event: read`: what the model reads (`read_mail`, the calendar tools), as it does. */
 export const SseRead = AiRead;
 
-/** `data` of the chat stream's last `event: done`. */
-export const SseDone = z.object({});
+/** `data` of an `event: proposal`: an event the model proposes. Nothing is written until the user creates it. */
+export const SseProposal = z.object({
+  event: ProposedEvent,
+  overlaps: z.array(ProposedOverlap).max(AI_OVERLAPS_MAX).optional(),
+});
+export type SseProposal = z.infer<typeof SseProposal>;
+
+/** `data` of the chat stream's last `event: done`: the model that answered, when the provider names it. */
+export const SseDone = z.object({ model: AiModelName.optional() });
 /** `data` of an `event: error` of the chat stream; `retryAfter` (seconds) only with `ai_quota`. */
 export const SseChatError = SseError.extend({ retryAfter: z.number().int().nullable().optional() });
 /**
@@ -416,7 +522,8 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
  * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. Without a
  * draft (the Assistant of Courrier), `event: search` for each search the model runs, and one `event: found` with
  * the messages (and events) its answer cites, when it cites any. Both send `event: read` (`SseRead`) for each
- * mail the model reads and each look into the calendar. This schema is the raw text.
+ * mail the model reads and each look into the calendar, and the second one `event: proposal` (`SseProposal`) at
+ * most, before `done`. This schema is the raw text.
  */
 export const AiChatStream = z.string();
 
@@ -445,8 +552,15 @@ export const AiStoredMessage = z.object({
   /** Of an answer: what the assistant read for it. */
   reads: z
     .array(AiRead)
-    .max(AI_ASSISTANT_MAX_READS + AI_CALENDAR_MAX_CALLS)
+    .max(AI_ASSISTANT_MAX_READS + AI_CALENDAR_MAX_CALLS + AI_ATTACHMENT_MAX_READS)
     .optional(),
+  /** Of a question: the files it went with. They are deleted with the conversation. */
+  files: z
+    .array(z.object({ id: z.string().max(100), name: z.string().max(200), size: z.number().int() }))
+    .max(AI_FILES_MAX)
+    .optional(),
+  /** Of an answer: the model it came from. */
+  model: AiModelName.optional(),
 });
 export type AiStoredMessage = z.infer<typeof AiStoredMessage>;
 
@@ -568,11 +682,39 @@ export const aiRoutes = defineRoutes([
         search: SseSearch,
         read: SseRead,
         found: SseFound,
+        proposal: SseProposal,
         done: SseDone,
         error: SseChatError,
       },
     },
     spec: 'specs/api/ai.md#aichat',
+  },
+  {
+    id: 'ai.uploadFile',
+    method: 'POST',
+    path: '/api/ai/files',
+    auth: 'session',
+    headers: UploadHeaders,
+    body: BinaryBody,
+    responses: {
+      201: AiFile,
+      400: ErrorBody,
+      403: AiDisabledError,
+      409: AiNotConfiguredError,
+      413: ErrorBody.extend({ maxBytes: z.number().int(), code: z.string().optional() }),
+      415: ErrorBody,
+      429: ErrorBody.extend({ code: z.string().optional() }),
+    },
+    spec: 'specs/api/ai.md#files',
+  },
+  {
+    id: 'ai.deleteFile',
+    method: 'DELETE',
+    path: '/api/ai/files/:id',
+    auth: 'session',
+    params: z.object({ id: z.string() }),
+    responses: { 200: z.object({ ok: z.literal(true) }), 401: ErrorBody, 404: ErrorBody },
+    spec: 'specs/api/ai.md#files',
   },
   {
     id: 'ai.listConversations',
@@ -644,6 +786,8 @@ const [
   listModels,
   run,
   chat,
+  uploadFile,
+  deleteFile,
   listConversations,
   getConversation,
   createConversation,
@@ -661,6 +805,8 @@ export const ai = {
   listModels,
   run,
   chat,
+  uploadFile,
+  deleteFile,
   listConversations,
   getConversation,
   createConversation,

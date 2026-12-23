@@ -63,11 +63,14 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     public var voiceNotes: Bool
     /// Voice rooms are set up on the server (`features.rooms`, specs/api/chat-rooms.md); false when absent.
     public var rooms: Bool
+    /// The server has decorations (`features.decorations` is an object, not null or absent): false otherwise.
+    public var decorations: Bool
 
     public init(
         gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
-        voiceNotes: Bool? = nil, rooms: Bool = false
+        voiceNotes: Bool? = nil, rooms: Bool = false, decorations: Bool = false
     ) {
+        self.decorations = decorations
         self.rooms = rooms
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
@@ -75,7 +78,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         self.voiceNotes = voiceNotes ?? voiceTranscription
     }
 
-    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms }
+    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms, decorations }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -85,6 +88,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         voiceTranscription = transcription ?? false
         voiceNotes = transcription != nil
         rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? false
+        decorations = c.contains(.decorations) && ((try? c.decodeNil(forKey: .decorations)) == false)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -93,6 +97,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
         if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
         if rooms { try c.encode(true, forKey: .rooms) }
+        if decorations { try c.encode(true, forKey: .decorations) }
     }
 }
 

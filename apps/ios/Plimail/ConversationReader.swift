@@ -45,6 +45,7 @@ struct ReaderMailRow: View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
                 InitialAvatar(initial: name.first.map { String($0).uppercased() } ?? "?", size: 32)
+                    .decorated(address: ownSent ? nil : mail.fromEmail, size: 32)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(name)

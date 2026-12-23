@@ -239,6 +239,7 @@ export const tc: Shape<typeof fr> = {
   download: (name: string) => `Scarica ${name}`,
   openImage: (name: string) => `Ingrandisci ${name}`,
   closeImage: 'Chiudi l’immagine',
+  removePreview: (title: string) => `Rimuovi l’anteprima di ${title}`,
   attachments: 'File allegati',
   voice: {
     record: 'Registra una nota vocale',

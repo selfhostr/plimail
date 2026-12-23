@@ -48,7 +48,8 @@ import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
-import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { dayOf, groupMessages, plainText, quoteOf, textParts } from './model.ts';
+import { LinkPreviews } from './LinkPreviews.tsx';
 import { tb } from './moreStrings.ts';
 import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
@@ -616,7 +617,7 @@ function MessageView({
         message.text,
         message.gifs.map((g) => g.url),
       );
-  const parts = message.webhook ? [{ text: message.text }] : splitMentions(shown, usernames, self);
+  const parts = textParts(shown, usernames, self, !message.webhook);
   const editedMark =
     message.editedAt && !bot ? (
       <span
@@ -644,6 +645,11 @@ function MessageView({
             <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
               {p.text}
             </mark>
+          ) : p.href ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+            <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
+              {p.text}
+            </a>
           ) : (
             // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
             <span key={i}>{p.text}</span>
@@ -692,6 +698,12 @@ function MessageView({
         author={message.authorName}
       />
       <GifLinks gifs={message.gifs} />
+      <LinkPreviews
+        previews={message.previews}
+        conversationId={conversationId}
+        messageId={message.id}
+        own={own}
+      />
       <ReactionChips
         reactions={message.reactions}
         selfId={selfId}

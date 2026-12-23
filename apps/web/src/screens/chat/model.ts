@@ -1,6 +1,7 @@
 // What the chat screen computes from the messages: groups by person and day, the parts of a text that mention
 // someone, and the `@word` being typed in the composer. Pure, tested in model.test.ts.
 import type { ChatMessage, ChatReaction } from '@plimail/contract';
+import { splitLinks } from '@plimail/contract/chat-markdown';
 
 /** Consecutive messages of one author closer than this stay in one group. */
 export const GROUP_GAP_MS = 5 * 60_000;
@@ -71,7 +72,7 @@ export function groupMessages(messages: readonly ChatMessage[], inBotChannel = f
   return days;
 }
 
-export type TextPart = { text: string; mention?: { username: string; self: boolean } };
+export type TextPart = { text: string; mention?: { username: string; self: boolean }; href?: string };
 
 /**
  * Characters that continue a username: an `@ann` followed by one of them is not a mention of `ann`
@@ -114,6 +115,16 @@ export function splitMentions(text: string, usernames: readonly string[], self?:
   }
   if (from < text.length) parts.push({ text: text.slice(from) });
   return parts;
+}
+
+/** The parts of a plain message: its web addresses as links, and the mentions of what is left (`mentions` false: none). */
+export function textParts(
+  text: string,
+  usernames: readonly string[],
+  self?: string,
+  mentions = true,
+): TextPart[] {
+  return splitLinks(text).flatMap((p) => (p.href || !mentions ? [p] : splitMentions(p.text, usernames, self)));
 }
 
 /** The `@word` the caret ends, for the mention suggestions: its start and what was typed after the `@`. */

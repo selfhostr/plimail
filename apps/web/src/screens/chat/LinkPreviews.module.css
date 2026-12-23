@@ -1,0 +1,173 @@
+/* The cards under a message that says a link: same surface, border and radius as a file card. */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.item {
+  position: relative;
+  width: min(440px, 100%);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  text-decoration: none;
+}
+
+.card:hover {
+  border-color: var(--c-line-strong);
+  background: var(--c-surface-2);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.withThumb {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.site {
+  overflow: hidden;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title,
+.description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+}
+
+.description {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  white-space: pre-line;
+  -webkit-line-clamp: 3;
+}
+
+/* Without a picture the text is the card (a post on X): more of it. */
+.text:last-child .description {
+  -webkit-line-clamp: 6;
+}
+
+.thumb,
+.large {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-item);
+  background: var(--c-line);
+}
+
+.thumb {
+  width: 72px;
+  height: 72px;
+}
+
+.thumb img,
+.video img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.large img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: cover;
+}
+
+.large.video img {
+  aspect-ratio: 16 / 9;
+}
+
+.play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-round);
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  transform: translate(-50%, -50%);
+}
+
+.remove {
+  position: absolute;
+  top: calc(-1 * var(--space-4));
+  right: calc(-1 * var(--space-4));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: var(--c-surface-raised);
+  color: var(--c-ink-2);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.item:hover .remove,
+.item:focus-within .remove {
+  opacity: 1;
+}
+
+.remove:hover {
+  color: var(--c-ink);
+}
+
+.remove:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* No pointer to hover with: the cross is always there. */
+@media (hover: none) {
+  .remove {
+    opacity: 1;
+  }
+}

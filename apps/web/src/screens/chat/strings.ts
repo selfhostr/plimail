@@ -241,6 +241,7 @@ export const tc = defineStrings('screens.chat.strings.tc', {
   download: (name: string) => `Télécharger ${name}`,
   openImage: (name: string) => `Agrandir ${name}`,
   closeImage: 'Fermer l’image',
+  removePreview: (title: string) => `Retirer l’aperçu de ${title}`,
   attachments: 'Fichiers joints',
   voice: {
     record: 'Enregistrer une note vocale',

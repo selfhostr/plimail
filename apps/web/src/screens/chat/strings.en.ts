@@ -238,6 +238,7 @@ export const tc: Shape<typeof fr> = {
   download: (name: string) => `Download ${name}`,
   openImage: (name: string) => `Enlarge ${name}`,
   closeImage: 'Close the image',
+  removePreview: (title: string) => `Remove the preview of ${title}`,
   attachments: 'Attached files',
   voice: {
     record: 'Record a voice note',

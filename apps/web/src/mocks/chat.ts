@@ -14,6 +14,7 @@ import type {
   ChatConversation,
   ChatGif,
   ChatGifSettings,
+  ChatLinkPreview,
   ChatMember,
   ChatMessage,
   ChatPresence,
@@ -566,6 +567,62 @@ function queueTranscripts(message: ChatMessage) {
   }
 }
 
+/** The pages the mock server knows: a video, a post, an article with a wide picture, a site with a small one. */
+const PAGES: Record<string, Omit<ChatLinkPreview, 'id' | 'url' | 'image'> & { image?: [number, number, boolean] }> = {
+  'https://www.youtube.com/watch?v=aqz-KE-bpKQ': {
+    siteName: 'YouTube',
+    title: 'Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film',
+    description: 'Blender',
+    video: true,
+    image: [480, 360, true],
+  },
+  'https://x.com/atelier/status/123?s=46': {
+    siteName: 'X',
+    title: 'Atelier Martin (@atelier)',
+    description:
+      'Le nouvel atelier ouvre ses portes lundi.\nVenez voir les prototypes, on offre le café et on répond à toutes les questions.',
+    video: false,
+  },
+  'https://example.com/journal/escalier': {
+    siteName: 'Le Journal du bois',
+    title: 'Un escalier sans une seule vis : visite chez les menuisiers qui assemblent tout à la main',
+    description:
+      'Trois générations, un seul établi. Reportage dans un atelier du Jura où chaque marche est ajustée au dixième de millimètre.',
+    video: false,
+    image: [1200, 630, true],
+  },
+  'https://example.com/outil': {
+    siteName: 'example.com',
+    title: 'Rabot n° 4, semelle en fonte',
+    description: 'Livré affûté, avec une lame de rechange.',
+    video: false,
+    image: [400, 400, false],
+  },
+};
+
+/** The previews come after the message, as from the server: an `edit` event that leaves `editedAt` alone. */
+function previewLater(m: ChatMessage) {
+  const found = Object.keys(PAGES).filter((u) => m.text.split(/\s+/).includes(u));
+  if (found.length === 0) return;
+  setTimeout(() => {
+    m.previews = found.map((url) => {
+      seq += 1n;
+      const id = fx.id(6000 + Number(seq));
+      const { image, ...page } = PAGES[url] as (typeof PAGES)[string];
+      const src = `/api/chat/conversations/${m.conversationId}/messages/${m.id}/previews/${id}/image`;
+      return {
+        ...page,
+        id,
+        url,
+        image: image ? { src, width: image[0], height: image[1], large: image[2] } : null,
+      };
+    });
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+    );
+  }, 150);
+}
+
 function post(
   c: Conv,
   author: Person | null,
@@ -611,6 +668,7 @@ function post(
     message.attachments.push(f.attachment);
   }
   s.messages.push(message);
+  previewLater(message);
   return message;
 }
 
@@ -668,7 +726,7 @@ if (typeof window !== 'undefined') {
     remove(messageId: string) {
       const m = db().messages.find((x) => x.id === messageId);
       if (!m) return;
-      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [] });
+      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [], previews: [] });
       m.deletedAt = new Date().toISOString();
       db().reactions.delete(m.id);
       broadcast?.(
@@ -988,9 +1046,27 @@ export const chatHandlers = [
         url: g[0],
         src: `/api/chat/gifs/media?u=${encodeURIComponent(g[0])}`,
       }));
+      m.previews = [];
+      previewLater(m);
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
     }
     return { message: render(m) };
+  }),
+  mockRoute(route('chat.removePreview'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    m.previews = m.previews?.filter((p) => p.id !== params.previewId);
+    broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
+    return { message: render(m) };
+  }),
+  mockRoute(route('chat.previewImage'), ({ params }) => {
+    const m = db().messages.find((x) => x.id === params.messageId);
+    const p = m?.previews?.find((x) => x.id === params.previewId);
+    if (!p) return notFound();
+    const hue = ([...p.url].reduce((n, ch) => n + ch.charCodeAt(0), 0) * 47) % 360;
+    return new HttpResponse(picture('', hue) as BodyInit, { headers: { 'Content-Type': 'image/svg+xml' } });
   }),
   mockRoute(route('chat.deleteMessage'), ({ params }) => {
     const c = mine(params.id);
@@ -1011,7 +1087,7 @@ export const chatHandlers = [
       : [m];
     for (const x of all) {
       if (x.deletedAt) continue;
-      Object.assign(x, { text: '', card: null, mentions: [], attachments: [], gifs: [], title: undefined });
+      Object.assign(x, { text: '', card: null, mentions: [], attachments: [], gifs: [], previews: [], title: undefined });
       x.deletedAt = new Date().toISOString();
       db().reactions.delete(x.id);
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x) }));
@@ -1371,6 +1447,8 @@ export const chatHandlers = [
   }),
 
   // The Giphy key: only whether one is saved, like the server.
+  mockRoute(route('chatAdmin.getLinkPreviews'), () => ({ enabled: true })),
+  mockRoute(route('chatAdmin.setLinkPreviews'), ({ request }) => body<{ enabled: boolean }>(request)),
   mockRoute(route('chatAdmin.getGifs'), () => gifSettings()),
   mockRoute(route('chatAdmin.setGifKey'), () => {
     db().gifKey = true;

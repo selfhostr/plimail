@@ -133,6 +133,9 @@ class NoticesTest {
         }
         Notices.postSummary(context, NoticeKind.Chat, android.R.drawable.ic_dialog_info)
         assertEquals(3, manager.activeNotifications.size)
+        // Stacked, the summary still says the kind's name.
+        val summary = manager.activeNotifications.single { it.tag == "summary:Chat" }.notification
+        assertEquals(context.getString(NoticeKind.Chat.label), summary.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT).toString())
         Notices.cancel(context, NoticeKind.Chat, "chat:a", 3)
         assertEquals(setOf("chat:b", "summary:Chat"), manager.activeNotifications.map { it.tag }.toSet())
         Notices.cancel(context, NoticeKind.Chat, "chat:b", 3)

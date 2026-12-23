@@ -66,13 +66,13 @@ export function RoomMenu({
         {(enters || room.canManage) && (canUp || canDown) && <Separator className={p.separator} />}
         {canUp && (
           <MenuItem id="up" className={p.item}>
-            <IconChevronUp size={16} />
+            <IconChevronUp size="md" />
             {tc.moveUp}
           </MenuItem>
         )}
         {canDown && (
           <MenuItem id="down" className={p.item}>
-            <IconChevronDown size={16} />
+            <IconChevronDown size="md" />
             {tc.moveDown}
           </MenuItem>
         )}

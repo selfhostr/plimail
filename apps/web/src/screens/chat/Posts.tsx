@@ -257,11 +257,21 @@ function PostList(props: {
                         p.authorId === props.selfId ||
                         (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
                         <span className={s.postRowTool}>
-                          <IconButton
-                            icon={<span aria-hidden="true">×</span>}
-                            aria-label={`${tb.postDelete.deletePost} : ${nameOf(p)}`}
-                            onPress={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
-                          />
+                          <MenuTrigger>
+                            <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
+                            <Popover placement="bottom end" offset={6} className={menus.popover}>
+                              <Menu
+                                aria-label={tc.more}
+                                className={pop.menu}
+                                onAction={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
+                              >
+                                <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
+                                  <IconTrash size="md" />
+                                  {tb.postDelete.deletePost}
+                                </MenuItem>
+                              </Menu>
+                            </Popover>
+                          </MenuTrigger>
                         </span>
                       )}
                   </li>

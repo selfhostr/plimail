@@ -133,7 +133,8 @@ describe('posts channels', () => {
       await send(id, { title: 'Keep', text: 'k' });
       await renderApp(`/chat?c=${id}`);
       await row(/^Disk/);
-      await user.click(screen.getByRole('button', { name: /Supprimer le post : Disk/ }));
+      await user.click(screen.getByRole('button', { name: /Plus : Disk/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le post' }));
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('Le post et sa réponse seront supprimés pour tout le monde');
       await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
@@ -229,8 +230,9 @@ describe('posts channels', () => {
     addWebhookPost(id, 'Deploy done', { mine: true });
     addWebhookPost(id, 'Not mine', { mine: false });
     await renderApp(`/chat?c=${id}`);
-    await user.click(await screen.findByRole('button', { name: /Supprimer le post : Deploy done/ }));
-    expect(screen.queryByRole('button', { name: /Supprimer le post : Not mine/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /Plus : Deploy done/ }));
+    expect(screen.queryByRole('button', { name: /Plus : Not mine/ })).toBeNull();
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le post' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('Les réponses des autres restent');
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));

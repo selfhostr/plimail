@@ -38,7 +38,7 @@ async function viaHelp(page: Page) {
   await page.getByRole('button', { name: 'Ouvrir : Aide' }).click();
 }
 
-/** À propos and Quoi de neuf live in Réglages > Système, no longer in the profile menu. */
+/** Aide et à propos lives in Réglages > Système; Quoi de neuf is now a layer opened from the palette (33f253c9b). */
 async function viaSystem(page: Page) {
   await page.keyboard.press('Control+,');
   await page
@@ -78,7 +78,7 @@ for (const theme of ['dark', 'light'] as const) {
     expect(await violations(page)).toEqual([]);
   });
 
-  test(`${theme} profile menu and what's new: capture, axe`, async ({ page }) => {
+  test(`${theme} profile menu and about: capture, axe`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await start(page, theme);
     await page.getByRole('button', { name: 'Noé Profil et réglages' }).click();
@@ -89,8 +89,8 @@ for (const theme of ['dark', 'light'] as const) {
     await page.screenshot({ path: join(outDir, `${theme}-profile-menu.png`) });
     await page.keyboard.press('Escape');
     await viaSystem(page);
-    await expect(page.getByText(/^Version .* de l'application web\.$/)).toBeVisible();
-    await page.screenshot({ path: join(outDir, `${theme}-whatsnew.png`) });
+    await expect(page.getByTestId('web-version')).toBeVisible();
+    await page.screenshot({ path: join(outDir, `${theme}-about.png`) });
     expect(await violations(page)).toEqual([]);
   });
 }

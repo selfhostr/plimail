@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMe } from '../app/api.ts';
-import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import { avatarStyle } from '../avatarStyle.ts';
+import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import {
   Check,
   ConfirmDialog,

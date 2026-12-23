@@ -264,7 +264,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     roleLabel: (name: string) => `Role of ${name}`,
     otherOrg: 'This user is already in another organisation.',
     email: 'Mail address',
-    emailHint: 'Used only to show the person's decoration beside their mails.',
+    emailHint: 'Used only to show the person’s decoration beside their mails.',
     emailTaken: 'Another member already has this address.',
     emailInvalid: 'This is not a mail address.',
     emailLabel: (name: string) => `Mail address of ${name}`,

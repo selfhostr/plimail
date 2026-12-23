@@ -68,7 +68,11 @@ export const chatDecorationsHandlers = [
     if (chatState.off() || !decorationsFeature()) return notFound();
     return {
       version: 'mock',
-      entries: [...worn].map(([userId, decoration]) => ({ userId, address: addresses.get(userId) ?? null, decoration })),
+      entries: [...worn].map(([userId, decoration]) => ({
+        userId,
+        address: addresses.get(userId) ?? null,
+        decoration,
+      })),
     };
   }),
   mockRoute(route('chat.wearDecoration'), async ({ request }) => {

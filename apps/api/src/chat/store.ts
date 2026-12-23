@@ -23,8 +23,8 @@ import { sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
-import { namePost } from './postTitle.ts';
 import { setMemberAddress } from './memberAddress.ts';
+import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
 
@@ -1421,27 +1421,27 @@ export async function adminSetMember(
   const { rows: user } = await sql`SELECT 1 FROM users WHERE id = ${userId}::uuid`.execute(db);
   if (!user.length) return false;
   return await db.transaction().execute(async (trx) => {
-      let rows: { joined: boolean }[];
-      try {
-        ({ rows } = await sql<{ joined: boolean }>`
+    let rows: { joined: boolean }[];
+    try {
+      ({ rows } = await sql<{ joined: boolean }>`
           INSERT INTO chat_org_members (org_id, user_id, role) VALUES (${orgId}::uuid, ${userId}::uuid, ${role})
           ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role
           RETURNING (xmax = 0) AS joined`.execute(trx));
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new OtherOrgError();
-        throw err;
-      }
-      if (email !== undefined) await setMemberAddress(trx, orgId, userId, email);
-      // A new member joins the bot channel, if the org has one, with its history read (specs/api/chat-bots.md).
-      if (rows[0]?.joined) {
-        await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new OtherOrgError();
+      throw err;
+    }
+    if (email !== undefined) await setMemberAddress(trx, orgId, userId, email);
+    // A new member joins the bot channel, if the org has one, with its history read (specs/api/chat-bots.md).
+    if (rows[0]?.joined) {
+      await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
           SELECT bc.org_id, bc.conversation_id, ${userId}::uuid,
             coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = bc.conversation_id), 0)
           FROM chat_bot_channels bc WHERE bc.org_id = ${orgId}::uuid
           ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
-      }
-      return rows.length > 0;
-    });
+    }
+    return rows.length > 0;
+  });
 }
 
 /** Removes the user from the org, with the webhooks they made there (their URLs stop posting at once). */

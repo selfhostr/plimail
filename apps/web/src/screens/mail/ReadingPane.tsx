@@ -27,7 +27,6 @@ import {
   TooltipTrigger,
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
-import { Frame } from '../chat/decorations/Decoration.tsx';
 import { api, useAccounts, useFolders } from '../../app/api.ts';
 import {
   AttachmentBlock,
@@ -48,6 +47,7 @@ import { usePatchPreferences } from '../../settings/prefs.ts';
 import { folderLabel } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';

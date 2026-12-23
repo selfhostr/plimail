@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useMember } from '../api.ts';
 import s from '../Chat.module.css';
-import { initials } from '../model.ts';
 import { useDecorationsFeature } from '../me.ts';
+import { initials } from '../model.ts';
 import { useWearDecoration } from './api.ts';
 import d from './Decorations.module.css';
 import { tdc } from './moreStrings.ts';
@@ -62,7 +62,10 @@ export function DecorationPicker({
                     {photo ? (
                       <img src={photo} alt="" className={s.avatarImg} draggable={false} />
                     ) : (
-                      <span className={s.avatar} style={{ width: '100%', height: '100%', fontSize: '1.1rem' }}>
+                      <span
+                        className={s.avatar}
+                        style={{ width: '100%', height: '100%', fontSize: '1.1rem' }}
+                      >
                         {initials(name)}
                       </span>
                     )}

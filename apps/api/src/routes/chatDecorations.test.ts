@@ -94,7 +94,6 @@ async function world() {
   return { app, deps, root, call, ok, org, sent };
 }
 
-
 const wearing = (w: Awaited<ReturnType<typeof world>>, who: string, decoration: string | null) =>
   w.call(who, 'PUT', '/api/chat/profile/decoration', { decoration });
 
@@ -142,8 +141,12 @@ describe('decorations: wearing', () => {
 });
 
 describe('decorations: the directory and the address of a member', () => {
-  const addressOf = (w: Awaited<ReturnType<typeof world>>, org: string, userId: string, email: string | null) =>
-    w.call(w.root, 'PUT', `/api/admin/chat/orgs/${org}/members/${userId}`, { role: 'member', email });
+  const addressOf = (
+    w: Awaited<ReturnType<typeof world>>,
+    org: string,
+    userId: string,
+    email: string | null,
+  ) => w.call(w.root, 'PUT', `/api/admin/chat/orgs/${org}/members/${userId}`, { role: 'member', email });
   const orgOfUser = async (userId: string) =>
     (await q('SELECT org_id FROM chat_org_members WHERE user_id = $1', [userId]))[0]?.org_id as string;
   const emails = async (w: Awaited<ReturnType<typeof world>>, org: string) =>

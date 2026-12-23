@@ -9,9 +9,9 @@ import {
   IconStar,
 } from '@plimail/ui';
 import { useState } from 'react';
-import { Frame } from '../chat/decorations/Decoration.tsx';
 import { locale } from '../../i18n/core.ts';
 import { t } from '../../strings.ts';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import s from './Detail.module.css';
 import { displayName, FAVORITES, initials, isFavorite } from './model.ts';
 import { saveErrorOf, useContactDetail, useLocalGroups, useSetGroups } from './queries.ts';

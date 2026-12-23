@@ -23,7 +23,9 @@ export function setDirectory(
   state = {
     version,
     byUser: new Map(entries.map((e) => [e.userId, e.decoration])),
-    byAddress: new Map(entries.filter((e) => e.address).map((e) => [addressKey(e.address as string), e.decoration])),
+    byAddress: new Map(
+      entries.filter((e) => e.address).map((e) => [addressKey(e.address as string), e.decoration]),
+    ),
   };
   for (const l of listeners) l();
 }
@@ -34,11 +36,13 @@ const subscribe = (l: () => void) => {
 };
 
 /** The version of the images (their URLs carry it); null while the directory is not loaded or the server has none. */
-export const useDecorationVersion = (): string | null =>
-  useSyncExternalStore(subscribe, () => state.version);
+export const useDecorationVersion = (): string | null => useSyncExternalStore(subscribe, () => state.version);
 
 /** The decoration of a member (by id) or of the person behind a mail address, null for none. */
-export function useDecorationOf(who: { userId?: string | null; address?: string | null }): ChatDecorationId | null {
+export function useDecorationOf(who: {
+  userId?: string | null;
+  address?: string | null;
+}): ChatDecorationId | null {
   return useSyncExternalStore(subscribe, () => {
     if (state.version === null) return null;
     if (who.userId) return state.byUser.get(who.userId) ?? null;

@@ -1,8 +1,9 @@
 // chatAdmin.* (specs/api/chat.md#instance-admin): the instance admin makes the chat organisations by hand and
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
-import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
+import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
+import { tellProfile } from '../chat/profile.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,
@@ -16,7 +17,6 @@ import {
   orgMemberUserIds,
 } from '../chat/store.ts';
 import type { Api } from '../route.ts';
-import { tellProfile } from '../chat/profile.ts';
 import { tellConversations } from './chat.ts';
 
 export function registerChatAdminRoutes(api: Api): void {

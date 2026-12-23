@@ -12,7 +12,12 @@ export function useWearDecoration() {
     mutationFn: (decoration: ChatDecorationId | null) =>
       api.call(route('chat.wearDecoration'), { body: { decoration } }),
     onSuccess: () => {
-      for (const key of ['chat.members', 'chat.conversationMembers', 'chat.conversations', 'chat.decorationDirectory'])
+      for (const key of [
+        'chat.members',
+        'chat.conversationMembers',
+        'chat.conversations',
+        'chat.decorationDirectory',
+      ])
         void qc.invalidateQueries({ queryKey: [key] });
     },
   });

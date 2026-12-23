@@ -15,8 +15,8 @@ import {
   Popover,
 } from 'react-aria-components';
 import { avatarStyle } from '../avatarStyle.ts';
-import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import { useSignOut } from '../screens/auth/queries.ts';
+import { Frame } from '../screens/chat/decorations/Decoration.tsx';
 import p from '../screens/mail/Popover.module.css';
 import { IconLogout } from './icons.tsx';
 import w from './ProfileMenu.module.css';

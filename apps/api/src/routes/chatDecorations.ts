@@ -19,17 +19,16 @@ export function registerChatDecorationRoutes(api: Api): void {
   const { deps } = api;
   const [image, directory, wearRoute] = chatDecorationsRoutes;
   const off = () => ({ error: 'No decoration on this server', code: 'decorations_unavailable' });
-  /** The seat of the caller, or the 404 to answer: in no organisation, or the server has no decoration. */
-  const seat = async (c: Ctx) => {
-    const found = await orgOf(deps.db, c.get('userId'));
-    if (!found) return { refused: c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404) } as const;
-    if (availableIds().size === 0) return { refused: c.json(off(), 404) } as const;
-    return { orgId: found.orgId } as const;
+  /** The 404 to answer, or null: the user is in an organisation and the server has decorations. */
+  const gate = async (c: Ctx) => {
+    if (!(await orgOf(deps.db, c.get('userId')))) return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
+    if (availableIds().size === 0) return c.json(off(), 404);
+    return null;
   };
 
   api.route(image, async (c, { params }) => {
-    const s = await seat(c);
-    if ('refused' in s) return s.refused;
+    const refused = await gate(c);
+    if (refused) return refused;
     const small = params.file.endsWith('-small.webp');
     const id = params.file.replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
     const bytes = imageFile(id, small);
@@ -52,14 +51,19 @@ export function registerChatDecorationRoutes(api: Api): void {
 
   // One small table for the whole session: the clients load it once and read it again on the `profile` event.
   api.route(directory, async (c) => {
-    const s = await seat(c);
-    if ('refused' in s) return s.refused;
-    return c.json({ version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, s.orgId) }, 200);
+    const refused = await gate(c);
+    if (refused) return refused;
+    const found = await orgOf(deps.db, c.get('userId'));
+    if (!found) return c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
+    return c.json(
+      { version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, found.orgId) },
+      200,
+    );
   });
 
   api.route(wearRoute, async (c, { body }) => {
-    const s = await seat(c);
-    if ('refused' in s) return s.refused;
+    const refused = await gate(c);
+    if (refused) return refused;
     if (body.decoration !== null && !availableIds().has(body.decoration)) return c.json(off(), 404);
     await wear(deps.db, c.get('userId'), body.decoration);
     await tellProfile(deps, c.get('userId'));

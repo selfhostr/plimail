@@ -105,7 +105,9 @@ describe('the picker', () => {
     await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
     // The server says what the others see: the member list carries it.
     const members = await (await fetch('/api/chat/members')).json();
-    expect(members.members.filter((m: { decoration: string | null }) => m.decoration === 'mythique')).toHaveLength(1);
+    expect(
+      members.members.filter((m: { decoration: string | null }) => m.decoration === 'mythique'),
+    ).toHaveLength(1);
     await user.click(cell('Or'));
     await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
     expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');

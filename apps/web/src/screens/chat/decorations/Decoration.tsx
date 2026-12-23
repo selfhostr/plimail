@@ -14,7 +14,13 @@ export const FRAME_MIN_SIZE = 24;
 /** From this diameter (px) the 480 px image is used, else the small one. */
 const BIG_FROM = 56;
 
-export function Decoration({ id, big }: { id: ChatDecorationId | null | undefined; big?: boolean | undefined }) {
+export function Decoration({
+  id,
+  big,
+}: {
+  id: ChatDecorationId | null | undefined;
+  big?: boolean | undefined;
+}) {
   const version = useDecorationVersion();
   if (!id || version === null) return null;
   return (

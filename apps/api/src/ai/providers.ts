@@ -7,6 +7,7 @@
 import type { AiProviderConfig } from './config.ts';
 import { AiFailure, failureOfHttp, failureOfStatus, unusableAnswer } from './errors.ts';
 import type { AiHttp, AiHttpResponse } from './http.ts';
+import { reasoningOf } from './modelTraits.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
 /** Room for the answer (and, on models that think, for the thinking before it). */
@@ -14,11 +15,15 @@ export const MAX_OUTPUT_TOKENS = 16_000;
 
 export type Turn = { role: 'user' | 'assistant'; content: string };
 
+/** An image that goes with the user turn, base64. Only for a model that takes images (ai/modelTraits.ts). */
+export type ChatImage = { mime: 'image/jpeg' | 'image/webp'; data: string };
+
 export type Chat = {
   system: string;
   /** Earlier turns of a conversation (`ai.chat`), oldest first, before `user`. Starts with a user turn. */
   history?: Turn[];
   user: string;
+  images?: ChatImage[];
   /** Ask the provider for a JSON object where it supports it (the prompt asks anyway). */
   json: boolean;
 };
@@ -41,7 +46,10 @@ export type ToolUse = {
 };
 
 /** One round of a conversation with tools: the text, the calls, and the assistant turn to send back. */
-export type ToolRound = { text: string; calls: ToolCall[]; assistant: unknown };
+export type ToolRound = { text: string; calls: ToolCall[]; assistant: unknown; model: string | undefined };
+
+/** Filled while an answer is read: the model the provider says it is from, which may not be the one asked for. */
+export type Seen = { model?: string };
 
 export type Target = {
   provider: AiProviderConfig;
@@ -52,8 +60,41 @@ export type Target = {
 
 type Built = { url: string; headers: Record<string, string>; body: string };
 
+/** The user turn, with its images in the shape of the protocol. */
+function userTurn(t: Target, chat: Chat): unknown {
+  const images = chat.images ?? [];
+  if (!images.length) return { role: 'user', content: chat.user };
+  const text = { type: 'text', text: chat.user };
+  switch (t.provider.protocol) {
+    case 'ollama':
+      return { role: 'user', content: chat.user, images: images.map((i) => i.data) };
+    case 'openai':
+      return {
+        role: 'user',
+        content: [
+          text,
+          ...images.map((i) => ({
+            type: 'image_url',
+            image_url: { url: `data:${i.mime};base64,${i.data}` },
+          })),
+        ],
+      };
+    case 'anthropic':
+      return {
+        role: 'user',
+        content: [
+          ...images.map((i) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: i.mime, data: i.data },
+          })),
+          text,
+        ],
+      };
+  }
+}
+
 export function buildRequest(t: Target, chat: Chat, stream: boolean, use?: ToolUse): Built {
-  const turns: unknown[] = [...(chat.history ?? []), { role: 'user', content: chat.user }];
+  const turns: unknown[] = [...(chat.history ?? []), userTurn(t, chat)];
   if (use) turns.push(...use.exchange);
   const messages = [{ role: 'system', content: chat.system }, ...turns];
   const fns = use?.tools.map((x) => ({
@@ -92,6 +133,7 @@ export function buildRequest(t: Target, chat: Chat, stream: boolean, use?: ToolU
           messages,
           stream,
           max_tokens: MAX_OUTPUT_TOKENS,
+          ...reasoningOf(t),
           ...format,
           ...(use ? { tools: fns, tool_choice: use.choice } : {}),
         }),
@@ -166,19 +208,44 @@ const refused = () => new AiFailure(502, 'ai_provider_error', 'The AI provider d
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {});
 
-/** The text of a whole (non-streamed) answer. */
-export async function complete(http: AiHttp, t: Target, chat: Chat, signal?: AbortSignal): Promise<string> {
-  const res = await open(http, t, chat, false, signal);
-  return textOf(t, await readAll(res));
+function see(seen: Seen | undefined, model: unknown): void {
+  if (seen && typeof model === 'string' && model.trim()) seen.model = model.trim().slice(0, 200);
 }
 
-function textOf(t: Target, raw: string): string {
+/** Mistral's models that think answer with a list of chunks, the thinking and the text: only the text is shown. */
+function contentText(content: unknown): unknown {
+  if (!Array.isArray(content)) return content;
+  return (content as unknown[])
+    .map(obj)
+    .filter((x) => x.type === 'text' && typeof x.text === 'string')
+    .map((x) => x.text as string)
+    .join('');
+}
+
+/** The model wrote nothing: its thinking used up the room it had (MAX_OUTPUT_TOKENS). */
+const outOfRoom = () =>
+  new AiFailure(502, 'ai_provider_error', 'The model reached its length limit before it answered');
+
+/** The text of a whole (non-streamed) answer. */
+export async function complete(
+  http: AiHttp,
+  t: Target,
+  chat: Chat,
+  signal?: AbortSignal,
+  seen?: Seen,
+): Promise<string> {
+  const res = await open(http, t, chat, false, signal);
+  return textOf(t, await readAll(res), seen);
+}
+
+function textOf(t: Target, raw: string, seen?: Seen): string {
   let data: Json;
   try {
     data = obj(JSON.parse(raw));
   } catch {
     throw unusableAnswer();
   }
+  see(seen, data.model);
   let text: unknown;
   switch (t.provider.protocol) {
     case 'ollama':
@@ -188,7 +255,8 @@ function textOf(t: Target, raw: string): string {
     case 'openai': {
       const choice = obj((data.choices as unknown[] | undefined)?.[0]);
       if (choice.finish_reason === 'content_filter') throw refused();
-      text = obj(choice.message).content;
+      text = contentText(obj(choice.message).content);
+      if (!text && choice.finish_reason === 'length') throw outOfRoom();
       break;
     }
     case 'anthropic': {
@@ -261,8 +329,14 @@ export async function completeRound(
       }
       assistant = {
         role: 'assistant',
-        content: typeof message.content === 'string' ? message.content : '',
+        // As it came when it holds the thinking: the models that think want it back with the results.
+        content: typeof message.content === 'string' || Array.isArray(message.content) ? message.content : '',
         ...(list.length ? { tool_calls: list } : {}),
+        ...(message.reasoning_details
+          ? { reasoning_details: message.reasoning_details }
+          : typeof message.reasoning === 'string'
+            ? { reasoning: message.reasoning }
+            : {}),
       };
       break;
     }
@@ -279,13 +353,14 @@ export async function completeRound(
       break;
     }
   }
-  const text = calls.length ? textOrEmpty(t, raw) : textOf(t, raw);
-  return { text, calls, assistant };
+  const seen: Seen = {};
+  const text = calls.length ? textOrEmpty(t, raw, seen) : textOf(t, raw, seen);
+  return { text, calls, assistant, model: seen.model };
 }
 
-function textOrEmpty(t: Target, raw: string): string {
+function textOrEmpty(t: Target, raw: string, seen: Seen): string {
   try {
-    return textOf(t, raw);
+    return textOf(t, raw, seen);
   } catch {
     return '';
   }
@@ -361,8 +436,10 @@ const parse = (s: string): Json => {
  * Pieces of text of a streamed answer, as they come. Throws an AiFailure when the provider fails on the
  * way (an error event, a refusal, a cut connection, an unreadable event, no end marker).
  */
-export async function* deltas(t: Target, res: AiHttpResponse): AsyncIterable<string> {
+export async function* deltas(t: Target, res: AiHttpResponse, seen?: Seen): AsyncIterable<string> {
   let finished = false;
+  let written = false;
+  let cut = false;
   try {
     switch (t.provider.protocol) {
       case 'ollama':
@@ -371,6 +448,7 @@ export async function* deltas(t: Target, res: AiHttpResponse): AsyncIterable<str
           const ev = parse(line);
           if (ev.error)
             throw new AiFailure(502, 'ai_provider_error', 'The AI provider failed while answering');
+          see(seen, ev.model);
           const piece = obj(ev.message).content;
           if (typeof piece === 'string' && piece) yield piece;
           if (ev.done === true) finished = true;
@@ -387,8 +465,13 @@ export async function* deltas(t: Target, res: AiHttpResponse): AsyncIterable<str
             throw new AiFailure(502, 'ai_provider_error', 'The AI provider failed while answering');
           const choice = obj((ev.choices as unknown[] | undefined)?.[0]);
           if (choice.finish_reason === 'content_filter') throw refused();
-          const piece = obj(choice.delta).content;
-          if (typeof piece === 'string' && piece) yield piece;
+          see(seen, ev.model);
+          if (choice.finish_reason === 'length') cut = true;
+          const piece = contentText(obj(choice.delta).content);
+          if (typeof piece === 'string' && piece) {
+            written = true;
+            yield piece;
+          }
         }
         break;
       case 'anthropic':
@@ -401,6 +484,7 @@ export async function* deltas(t: Target, res: AiHttpResponse): AsyncIterable<str
             }
             throw new AiFailure(502, 'ai_provider_error', 'The AI provider failed while answering');
           }
+          if (ev.type === 'message_start') see(seen, obj(ev.message).model);
           if (ev.type === 'content_block_delta') {
             const d = obj(ev.delta);
             if (d.type === 'text_delta' && typeof d.text === 'string' && d.text) yield d.text;
@@ -420,4 +504,5 @@ export async function* deltas(t: Target, res: AiHttpResponse): AsyncIterable<str
   }
   if (!finished)
     throw new AiFailure(502, 'ai_unreachable', 'The AI provider stopped before the end of its answer');
+  if (cut && !written) throw outOfRoom();
 }

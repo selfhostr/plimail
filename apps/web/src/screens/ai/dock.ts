@@ -33,6 +33,8 @@ export type DockCompose = {
   anchor: () => HTMLElement | null;
   replace: (text: string) => void;
   insert: (text: string) => void;
+  /** Joins these files to the message, as the paperclip of Écrire does. */
+  attach: (files: File[]) => void;
 };
 
 type DockState = {

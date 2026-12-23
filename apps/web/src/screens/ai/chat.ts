@@ -20,13 +20,17 @@ import {
   type AiRunInput,
   AiErrorCode as Codes,
   type ProposedEvent,
+  type ProposedOverlap,
   type ProposedTask,
   SseDelta,
+  SseDone,
   SseFound,
+  SseProposal,
   SseRead,
   SseSearch,
 } from '@plimail/contract';
 import { eventLine, mailLine, spellCitations } from './citations.ts';
+import { proposedText } from './proposed.ts';
 import { AiRunError, codeOf, errorOf, retryAfterOf, sseParser } from './run.ts';
 
 export const CHAT_PATH = '/api/ai/chat';
@@ -51,6 +55,8 @@ export type ChatMessage = {
   draft?: string;
   /** With a draft: the message it answers went too. `mail` names it when it is known. */
   answered?: boolean;
+  /** A question of the user: the files that went with it. */
+  files?: { id: string; name: string; size: number }[];
   /** A question put by one of the buttons of the empty conversation: which. */
   kind?: string;
   /** A question answered by an action of its own (`ai.run`) rather than by the chat. */
@@ -58,6 +64,10 @@ export type ChatMessage = {
   /** What "Trouver les tâches" and "Ajouter à l'agenda" found, to be created by the user. */
   tasks?: ProposedTask[];
   proposed?: ProposedEvent | null;
+  /** What the calendar has at the time of `proposed` already. */
+  overlaps?: ProposedOverlap[];
+  /** The model that answered, as the provider names it. */
+  model?: string;
   /** The proposal was created: said in its place, so that coming back does not create it twice. */
   outcome?: { created: number; failed: number };
 };
@@ -71,6 +81,8 @@ export type ChatContext = {
   message?: { messageId: string } | null;
   /** The event the question is about, in place of a mail: read by the server in the user's calendars. */
   event?: { eventId: string; recurrenceId: string | null };
+  /** Files the user gave, by id: the server has read them (files.tsx). */
+  files?: string[];
   /** The model may look into the calendar. Without a draft only. */
   calendar?: boolean;
   /** The zone days and times are said in. */
@@ -93,17 +105,34 @@ const MAX_CONTENT = 20_000;
  * An earlier question carries the name of what it was about: the server reads only what is joined now.
  */
 export function wireMessage(m: ChatMessage, last = false): { role: ChatMessage['role']; content: string } {
-  const about = m.mail ? `Mail: ${mailLine(m.mail)}` : m.event ? `Event: ${eventLine(m.event)}` : null;
+  const about = [
+    m.mail && `Mail: ${mailLine(m.mail)}`,
+    m.event && `Event: ${eventLine(m.event)}`,
+    m.files?.length && `Files: ${m.files.map((f) => f.name).join(', ')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
   if (about && !last) return { role: m.role, content: `${m.content}\n\n[${about}]`.slice(0, MAX_CONTENT) };
   // The refs are those of one request: sent again they would name nothing, so they go as what they stood for.
   if (m.cited?.length || m.events?.length)
-    return { role: m.role, content: spellCitations(m.content, m).slice(0, MAX_CONTENT) };
+    return { role: m.role, content: spellCitations(keptText(m), m).slice(0, MAX_CONTENT) };
+  if (m.proposed) return { role: m.role, content: keptText(m).slice(0, MAX_CONTENT) };
   if (!m.found?.length) return { role: m.role, content: m.content };
   const list = m.found.map(mailLine).join('\n');
   return { role: m.role, content: `${m.content}\n\n[Listed:\n${list}]`.slice(0, MAX_CONTENT) };
 }
 
-export type ChatAnswer = { text: string; found?: AiFoundMessage[]; events?: AiEventItem[] };
+/** An answer that proposes an event, in words: its text, then the event, once. */
+export function keptText(m: ChatMessage): string {
+  if (!m.proposed) return m.content;
+  const event = proposedText({ event: m.proposed });
+  return m.content.includes(event) ? m.content : [m.content, event].filter(Boolean).join('\n\n');
+}
+
+export type ChatAnswer = { text: string } & Pick<
+  ChatMessage,
+  'found' | 'events' | 'proposed' | 'overlaps' | 'model'
+>;
 
 export async function streamChat(
   request: ChatRequest,
@@ -170,8 +199,25 @@ export async function streamChat(
     } else if (event === 'found') {
       const list = SseFound.safeParse(json);
       if (!list.success) failure = new AiRunError('unknown', 'unreadable found event');
-      else found = { found: list.data.messages, ...(list.data.events ? { events: list.data.events } : {}) };
+      else {
+        found = {
+          ...found,
+          found: list.data.messages,
+          ...(list.data.events ? { events: list.data.events } : {}),
+        };
+      }
+    } else if (event === 'proposal') {
+      const p = SseProposal.safeParse(json);
+      if (p.success) {
+        found = {
+          ...found,
+          proposed: p.data.event,
+          ...(p.data.overlaps ? { overlaps: p.data.overlaps } : {}),
+        };
+      }
     } else if (event === 'done') {
+      const model = SseDone.safeParse(json).data?.model;
+      if (model) found = { ...found, model };
       finished = true;
     } else if (event === 'error') {
       const code = Codes.safeParse((json as { code?: unknown }).code).success ? codeOf(json) : 'unknown';

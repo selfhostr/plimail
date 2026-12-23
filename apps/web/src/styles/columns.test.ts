@@ -36,7 +36,7 @@ describe('the left columns', () => {
     expect(rule(read('screens/calendar/CalendarNav.module.css'), '.item')).toContain(
       'height: var(--size-nav-item)',
     );
-    expect(read('../../../packages/ui/src/NavItem.module.css')).toContain('height: var(--size-nav-item)');
+    expect(read('../../../packages/ui/src/NavItem.module.css')).toContain('height: var(--nav-row, var(--size-nav-item))');
     const chat = read('screens/chat/ChatNav.module.css');
     expect(rule(chat, '.row')).not.toMatch(/height|padding/);
     expect(rule(chat, '.voice')).toContain('height: var(--size-nav-item)');

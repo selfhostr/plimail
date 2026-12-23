@@ -481,7 +481,7 @@ export function authenticatedAs(
   return (
     more.length === 0 &&
     one?.result === 'pass' &&
-    one.user?.includes('@') &&
+    one.user?.includes('@') === true &&
     fromEmail !== '' &&
     one.user === fromEmail.trim().toLowerCase()
   );

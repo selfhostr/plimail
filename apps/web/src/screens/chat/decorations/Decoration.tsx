@@ -69,7 +69,7 @@ export function Frame({
   userId?: string | null | undefined;
   address?: string | null | undefined;
   size: number;
-  /** The share of the avatar's box the photo keeps (default 0.8): the frame takes the empty room around it. */
+  /** The share of the avatar's box the photo keeps (default 0.75): the frame takes the empty room around it. */
   photo?: number;
   children: ReactNode;
 }) {
@@ -78,7 +78,7 @@ export function Frame({
   return (
     <span className={d.frame} style={photo === undefined ? undefined : ({ '--p': photo } as CSSProperties)}>
       {children}
-      <Decoration id={id} big={(size * (photo ?? 0.8)) / 0.41 >= BIG_FROM} />
+      <Decoration id={id} big={(size * (photo ?? 0.75)) / 0.41 >= BIG_FROM} />
     </span>
   );
 }

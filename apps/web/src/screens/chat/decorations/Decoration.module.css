@@ -4,7 +4,7 @@
    real image below. Neither takes layout room nor catches a click. */
 .decorated,
 .frame {
-  --p: 0.8;
+  --p: 0.75;
   --hole: 0.41;
 }
 

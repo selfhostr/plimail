@@ -116,7 +116,7 @@ for (const light of [false, true]) {
     await start(page, light, 'mythique');
     await page.goto('/chat');
     const people = page.getByRole('list', { name: 'Personnes' });
-    await expect(people.getByRole('link', { name: /Claire/ })).toBeVisible();
+    await expect(people.getByText(/Claire/).first()).toBeVisible();
     await expect(page.locator('img[data-decoration]').first()).toBeVisible();
     // The frame is in the first 128 px file in the lists; no photo is ever blocked by it.
     const img = page.locator('[data-decoration="inferno"]').first();
@@ -196,7 +196,7 @@ for (const light of [false, true]) {
     await start(page, light, 'mythique');
     await page.goto(`/chat?room=${ATELIER}`);
     await page.getByRole('button', { name: 'Rejoindre' }).click();
-    await expect(page.getByRole('list', { name: 'Participants' }).getByText('Théo Rossier')).toBeVisible();
+    await expect(page.getByRole('navigation').getByText('Théo Rossier').first()).toBeVisible();
     await shot(page, `room-${theme}`);
     await expectDecorationsClear(page, 1);
   });

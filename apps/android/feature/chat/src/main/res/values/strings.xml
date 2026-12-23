@@ -10,6 +10,7 @@
     <string name="chat_directs">Personnes</string>
     <string name="chat_error_settings">Ce réglage n’a pas pu être enregistré.</string>
     <string name="chat_notifications">Notifications</string>
+    <string name="chat_notify_usual">Par défaut</string>
     <string name="chat_notify_all">Ordinateur et téléphone</string>
     <string name="chat_notify_computer">Ordinateur seulement</string>
     <string name="chat_notify_phone">Téléphone seulement</string>

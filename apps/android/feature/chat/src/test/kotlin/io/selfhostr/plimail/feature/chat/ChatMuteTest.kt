@@ -119,6 +119,26 @@ class ChatMuteTest {
         assertEquals(listOf("x", "y"), sortByOrder(listOf("x", "y"), emptyList()) { it })
         assertEquals(listOf("y", "x"), sortByOrder(listOf("x", "y"), listOf("zz", "y", "x")) { it })
     }
+
+    @Test
+    fun `the menu marks the default choice only when the server has one`() {
+        assertEquals("Ordinateur · Par défaut", markedLabel("Ordinateur", NOTIFY_COMPUTER, NOTIFY_COMPUTER, "Par défaut"))
+        assertEquals("Aucune", markedLabel("Aucune", NOTIFY_NONE, NOTIFY_COMPUTER, "Par défaut"))
+        assertEquals("Ordinateur", markedLabel("Ordinateur", NOTIFY_COMPUTER, null, "Par défaut"))
+    }
+
+    @Test
+    fun `a refused mute gives back its choice and what it counted`() {
+        val old = team("a", unread = 3).copy(mentioned = true)
+        val shown = old.withSettings(notifications = NOTIFY_NONE)
+        val back = shown.restoringChoices(old)
+        assertEquals(NOTIFY_ALL, back.notifications)
+        assertEquals(3, back.unread)
+        assertTrue(back.mentioned)
+        assertFalse(back.hasNew)
+        // A refused hide too.
+        assertFalse(old.withSettings(hidden = true).restoringChoices(old).hidden)
+    }
 }
 
 /** The menu of a conversation and the bell of its top bar. */

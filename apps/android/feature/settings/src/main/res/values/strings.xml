@@ -344,6 +344,16 @@
     <string name="settings_push_by_account">Par compte</string>
     <string name="settings_push_account_switch">Notifications de %1$s</string>
     <string name="settings_push_accounts_note">Un compte coupé ne notifie plus, ni sur le téléphone ni sur l’ordinateur. Un nouveau compte notifie.</string>
+    <string name="settings_push_by_source">Par source</string>
+    <string name="settings_push_computer">Ordinateur</string>
+    <string name="settings_push_phone_column">Téléphone</string>
+    <string name="settings_push_cell">Notifications de %1$s : %2$s</string>
+    <string name="settings_push_places_note">Chaque compte notifie sur l’ordinateur, sur le téléphone, sur les deux ou nulle part. Changer le téléphone ne change pas l’ordinateur.</string>
+    <string name="settings_push_chat">Messagerie</string>
+    <string name="settings_push_chat_default">Par défaut</string>
+    <string name="settings_push_chat_note">Une conversation sans réglage à elle suit « Par défaut » et change avec lui. Choisir le réglage par défaut dans une conversation la remet à sa suite.</string>
+    <string name="settings_push_chat_all">Toutes les conversations (%1$d)</string>
+    <string name="settings_push_chat_differing">Seulement celles qui diffèrent</string>
     <string name="settings_quiet">Heures calmes</string>
     <string name="settings_quiet_from">De</string>
     <string name="settings_quiet_to">À</string>

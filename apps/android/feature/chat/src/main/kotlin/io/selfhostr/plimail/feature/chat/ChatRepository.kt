@@ -1,8 +1,11 @@
 package io.selfhostr.plimail.feature.chat
 
+import io.selfhostr.plimail.core.network.NotificationPlaces
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.RequestBody
@@ -236,11 +239,32 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
             notifications?.let { put("notifications", JsonPrimitive(it)) }
             hidden?.let { put("hidden", JsonPrimitive(it)) }
         }
-        api.setSettings(id, body).bodyOrThrow()
+        // One after the other in the order of the taps; only the keys given are sent, so none undoes another's.
+        settingsPending.incrementAndGet()
+        try {
+            settingsWrites.withLock { api.setSettings(id, body).bodyOrThrow() }
+        } finally {
+            settingsPending.decrementAndGet()
+        }
     }
+
+    private val settingsWrites = kotlinx.coroutines.sync.Mutex()
+
+    /** The choices asked for and not written yet: while there are some, what is on screen is newer than any list read. */
+    val settingsPending = java.util.concurrent.atomic.AtomicInteger()
 
     /** The user's own order of the teams and rooms; null when the preferences cannot be read (the list then keeps what it had). */
     suspend fun chatOrder(): ChatOrder? = softly { ChatOrder.of(api.preferences().bodyOrThrow()["chatOrder"]) }
+
+    /**
+     * The default of the whole chat (`chatNotifications`), or null when the server may not have it: an older one answers
+     * 200 to the key and drops it, so it counts only when the preferences hold it, or when the accounts say their places
+     * (both came with migration 0101).
+     */
+    suspend fun usualNotifications(): String? = softly {
+        val own = NotificationPlaces.known((api.preferences().bodyOrThrow()["chatNotifications"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        own ?: if (api.accountsRaw().bodyOrThrow().any { (it as? JsonObject)?.get("notifications") is JsonPrimitive }) NotificationPlaces.ALL else null
+    }
 
     suspend fun markRead(conversationId: String, seq: String) {
         api.markRead(conversationId, ReadBody(seq)).bodyOrThrow()

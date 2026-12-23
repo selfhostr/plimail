@@ -75,6 +75,10 @@ internal interface ChatApi {
     @GET("api/auth/preferences")
     suspend fun preferences(): Response<JsonObject>
 
+    /** The accounts as plain JSON: do they say `notifications` (the places), a sign that the server has the chat default. */
+    @GET("api/accounts")
+    suspend fun accountsRaw(): Response<kotlinx.serialization.json.JsonArray>
+
     @POST("api/chat/conversations/{id}/read")
     suspend fun markRead(@Path("id") id: String, @Body body: ReadBody): Response<OkBody>
 

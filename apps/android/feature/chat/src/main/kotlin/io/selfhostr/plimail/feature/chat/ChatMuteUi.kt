@@ -56,19 +56,20 @@ internal fun NewDot(modifier: Modifier = Modifier) {
 
 /** The menu of a row (a long press): where it notifies, then hide or show. [onChoose] gets what changes. */
 @Composable
-internal fun ConversationSettingsMenu(c: ChatConversation, expanded: Boolean, onDismiss: () -> Unit, onChoose: (notifications: String?, hidden: Boolean?) -> Unit) {
+internal fun ConversationSettingsMenu(c: ChatConversation, expanded: Boolean, usual: String?, onDismiss: () -> Unit, onChoose: (notifications: String?, hidden: Boolean?) -> Unit) {
     val labels = mapOf(
         NOTIFY_ALL to stringResource(R.string.chat_notify_all),
         NOTIFY_COMPUTER to stringResource(R.string.chat_notify_computer),
         NOTIFY_PHONE to stringResource(R.string.chat_notify_phone),
         NOTIFY_NONE to stringResource(R.string.chat_notify_none),
     )
+    val marker = stringResource(R.string.chat_notify_usual)
     ThemedMenu(
         expanded = expanded,
         onDismiss = onDismiss,
         sections = listOf(
             NOTIFY_CHOICES.map { choice ->
-                MenuAction(labels.getValue(choice), checked = c.notifications == choice, onClick = { onChoose(choice, null) })
+                MenuAction(markedLabel(labels.getValue(choice), choice, usual, marker), checked = c.notifications == choice, onClick = { onChoose(choice, null) })
             },
             // The bot channel is muted, not hidden (as on the web).
             if (c.bots) emptyList() else listOf(MenuAction(stringResource(if (c.hidden) R.string.chat_show else R.string.chat_hide), onClick = { onChoose(null, !c.hidden) })),
@@ -107,7 +108,7 @@ internal fun HiddenRow(name: String, hasNew: Boolean, id: String, onOpen: () -> 
 
 /** The bell of an open conversation's top bar: the same choices as the row's menu (the bot channel is mute-only). */
 @Composable
-internal fun ThreadBell(c: ChatConversation, actions: ChatThreadActions) {
+internal fun ThreadBell(c: ChatConversation, usual: String?, actions: ChatThreadActions) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val colors = PlimailTheme.colors
     val label = stringResource(R.string.chat_notifications)
@@ -118,6 +119,6 @@ internal fun ThreadBell(c: ChatConversation, actions: ChatThreadActions) {
         ) {
             if (c.muted) MutedBell(Modifier.size(22.dp)) else Icon(Symbols.Notifications, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
         }
-        ConversationSettingsMenu(c, open, { open = false }) { n, h -> actions.setSettings(n, h) }
+        ConversationSettingsMenu(c, open, usual, { open = false }) { n, h -> actions.setSettings(n, h) }
     }
 }

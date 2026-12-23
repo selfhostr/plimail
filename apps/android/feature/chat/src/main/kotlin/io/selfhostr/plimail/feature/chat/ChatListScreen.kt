@@ -186,14 +186,14 @@ private fun ConversationList(state: ChatListUiState, actions: ChatListActions, r
         val people = state.people
         if (teams.isNotEmpty()) {
             item(key = "h:teams") { SectionTitle(stringResource(R.string.chat_teams), first = true) }
-            items(teams, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == teams.last(), state.photos, state.presence, onSettings = actions::setSettings) { actions.open(row.conversation) } }
+            items(teams, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == teams.last(), state.photos, state.presence, usual = state.usual, onSettings = actions::setSettings) { actions.open(row.conversation) } }
         }
         if (people.isNotEmpty()) {
             item(key = "h:directs") { SectionTitle(stringResource(R.string.chat_directs), first = teams.isEmpty()) }
             items(people, key = { it.key }) { entry ->
                 val last = entry == people.last()
                 when (entry) {
-                    is PersonEntry.Existing -> ConversationRowView(entry.row, today, last = last, state.photos, state.presence, onSettings = actions::setSettings) { actions.open(entry.row.conversation) }
+                    is PersonEntry.Existing -> ConversationRowView(entry.row, today, last = last, state.photos, state.presence, usual = state.usual, onSettings = actions::setSettings) { actions.open(entry.row.conversation) }
                     is PersonEntry.Other -> MemberRow(entry.member, state.opening == entry.member.id, last, state.photos[entry.member.id], state.presence[entry.member.id]) { actions.openPerson(entry.member) }
                 }
             }
@@ -234,6 +234,7 @@ private fun ConversationRowView(
     last: Boolean,
     photos: Map<String, String>,
     presence: Map<String, ChatStatus>,
+    usual: String? = null,
     onSettings: (ChatConversation, String?, Boolean?) -> Unit = { _, _, _ -> },
     onClick: () -> Unit,
 ) {
@@ -299,7 +300,7 @@ private fun ConversationRowView(
                 }
             }
             if (!last) RowDivider(Modifier.align(Alignment.BottomCenter))
-            ConversationSettingsMenu(c, menu, { menu = false }) { n, h -> onSettings(c, n, h) }
+            ConversationSettingsMenu(c, menu, usual, { menu = false }) { n, h -> onSettings(c, n, h) }
         }
     }
 }

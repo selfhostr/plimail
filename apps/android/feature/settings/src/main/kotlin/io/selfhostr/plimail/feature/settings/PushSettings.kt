@@ -57,6 +57,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.NotificationPlaces
 import io.selfhostr.plimail.core.push.FcmUnavailableException
 import io.selfhostr.plimail.core.push.NotificationPreview
 import io.selfhostr.plimail.core.push.PushChoice
@@ -198,8 +199,10 @@ fun NotificationsRoute(
     viewModel: AccountsViewModel = hiltViewModel(),
     pushViewModel: PushSettingsViewModel = hiltViewModel(),
     quietViewModel: QuietHoursViewModel = hiltViewModel(),
+    chatDefaultViewModel: ChatDefaultViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val chatDefault by chatDefaultViewModel.state.collectAsStateWithLifecycle()
     val quiet by quietViewModel.state.collectAsStateWithLifecycle()
     val push by pushViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -227,7 +230,7 @@ fun NotificationsRoute(
             runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
-    NotificationsScreen(state, viewModel.actions(onBack), push, pushActions, blocked, quiet, quietViewModel)
+    NotificationsScreen(state, viewModel.actions(onBack), push, pushActions, blocked, quiet, quietViewModel, chatDefault, chatDefaultViewModel)
 }
 
 /**
@@ -245,6 +248,8 @@ fun NotificationsScreen(
     blocked: Boolean = false,
     quiet: QuietHoursUiState = QuietHoursUiState(),
     quietActions: QuietHoursActions = object : QuietHoursActions {},
+    chatDefault: ChatDefaultUiState = ChatDefaultUiState(),
+    chatDefaultActions: ChatDefaultActions = object : ChatDefaultActions {},
 ) {
     SettingsSubScreen(stringResource(R.string.settings_notifications), onBack = actions::back) {
         IosCard {
@@ -273,16 +278,66 @@ fun NotificationsScreen(
         if (state.accounts.isEmpty()) {
             LoadingOrError(state.loading, state.error, actions::retry)
         } else {
-            PageLabel(stringResource(R.string.settings_push_by_account), Modifier.padding(top = 4.dp))
-            IosCard {
-                state.accounts.forEachIndexed { i, a ->
-                    AccountSwitchRow(a, enabled = a.id !in state.saving, line = i < state.accounts.lastIndex) {
-                        actions.setNotifications(a.id, it)
+            if (state.byPlace) {
+                // A server that tells the computer from the phone: one switch for each, and the default of the Messagerie.
+                PageLabel(stringResource(R.string.settings_push_by_source), Modifier.padding(top = 4.dp))
+                IosCard {
+                    state.accounts.forEachIndexed { i, a ->
+                        AccountPlacesRow(a, enabled = a.id !in state.saving, line = i < state.accounts.lastIndex) { place, on ->
+                            actions.setPlace(a.id, place, on)
+                        }
                     }
                 }
+                ErrorLine(state.error)
+                Footnote(stringResource(R.string.settings_push_places_note))
+                val view = chatPlacesView(chatDefault, state.byPlace)
+                if (view.show) {
+                    PageLabel(stringResource(R.string.settings_push_chat), Modifier.padding(top = 4.dp))
+                    IosCard {
+                        if (view.showDefault) {
+                            PlaceSwitches(
+                                title = stringResource(R.string.settings_push_chat_default),
+                                name = stringResource(R.string.settings_push_chat),
+                                choice = chatDefault.choice ?: NotificationPlaces.ALL,
+                                enabled = chatDefault.choice != null,
+                                line = view.lines.isNotEmpty() || view.moreButton,
+                                onChange = chatDefaultActions::setPlace,
+                            )
+                        }
+                        view.lines.forEachIndexed { i, c ->
+                            PlaceSwitches(
+                                title = if (c.isTeam) "# ${c.name}" else c.name,
+                                name = c.name,
+                                choice = c.choice,
+                                enabled = true,
+                                line = i < view.lines.lastIndex || view.moreButton,
+                                onChange = { place, on -> chatDefaultActions.setConversationPlace(c.id, place, on) },
+                            )
+                        }
+                        if (view.moreButton) {
+                            Text(
+                                if (chatDefault.showAll) stringResource(R.string.settings_push_chat_differing) else stringResource(R.string.settings_push_chat_all, view.all),
+                                style = TextStyle(fontSize = 15.sp),
+                                color = PlimailTheme.colors.info,
+                                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = chatDefaultActions::toggleAll).padding(horizontal = 14.dp, vertical = 14.dp),
+                            )
+                        }
+                    }
+                    ErrorLine(chatDefault.error)
+                    if (view.showDefault) Footnote(stringResource(R.string.settings_push_chat_note))
+                }
+            } else {
+                PageLabel(stringResource(R.string.settings_push_by_account), Modifier.padding(top = 4.dp))
+                IosCard {
+                    state.accounts.forEachIndexed { i, a ->
+                        AccountSwitchRow(a, enabled = a.id !in state.saving, line = i < state.accounts.lastIndex) {
+                            actions.setNotifications(a.id, it)
+                        }
+                    }
+                }
+                ErrorLine(state.error)
+                Footnote(stringResource(R.string.settings_push_accounts_note))
             }
-            ErrorLine(state.error)
-            Footnote(stringResource(R.string.settings_push_accounts_note))
         }
 
         IosCard {
@@ -312,6 +367,59 @@ private fun previewExplanation(preview: NotificationPreview): Int = when (previe
     NotificationPreview.Full -> R.string.settings_preview_full_note
     NotificationPreview.Sender -> R.string.settings_preview_sender_note
     NotificationPreview.Hidden -> R.string.settings_preview_hidden_note
+}
+
+/** An account with a switch for the computer and one for the phone (`notifications`). */
+@Composable
+private fun AccountPlacesRow(account: MailAccount, enabled: Boolean, line: Boolean, onChange: (NotifyPlace, Boolean) -> Unit) {
+    val colors = PlimailTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AccountChip(account, 28.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(account.name, style = TextStyle(fontSize = 16.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(account.email, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        PlaceSwitches(title = null, name = account.name, choice = account.choice, enabled = enabled, line = line, onChange = onChange)
+    }
+}
+
+/** « Ordinateur » and « Téléphone »: the two halves of [choice], each a switch (the web's two columns). */
+@Composable
+private fun PlaceSwitches(title: String?, name: String, choice: String, enabled: Boolean, line: Boolean, onChange: (NotifyPlace, Boolean) -> Unit) {
+    val colors = PlimailTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) {
+            Text(title, style = TextStyle(fontSize = 16.sp), color = colors.ink, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            NotifyPlace.entries.forEach { place ->
+                val on = place.of(choice)
+                val placeName = stringResource(if (place == NotifyPlace.Computer) R.string.settings_push_computer else R.string.settings_push_phone_column)
+                val label = stringResource(R.string.settings_push_cell, name, placeName)
+                Row(
+                    Modifier.weight(1f).toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onChange(place, it) })
+                        .semantics { contentDescription = label },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(placeName, style = TextStyle(fontSize = 15.sp), color = colors.ink2)
+                    Switch(
+                        checked = on,
+                        onCheckedChange = null,
+                        enabled = enabled,
+                        colors = SwitchDefaults.colors(checkedTrackColor = colors.info, checkedBorderColor = colors.info),
+                    )
+                }
+            }
+        }
+        if (line) RowLine()
+    }
 }
 
 /** An account: its chip (28, its colour, its two letters), name over address, its switch. */

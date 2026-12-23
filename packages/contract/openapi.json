@@ -33276,6 +33276,9 @@
           "notifications_muted": {
             "type": "boolean"
           },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
           "notificationFolders": {
             "default": [
               "INBOX"
@@ -33652,6 +33655,9 @@
           },
           "notifications_muted": {
             "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
           },
           "notificationFolders": {
             "default": [
@@ -49042,6 +49048,9 @@
           "notifications_muted": {
             "type": "boolean"
           },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
           "auth_user": {
             "type": [
               "string",
@@ -49633,6 +49642,15 @@
           "FR",
           "SA",
           "SU"
+        ]
+      },
+      "ChatNotifications": {
+        "type": "string",
+        "enum": [
+          "all",
+          "computer",
+          "phone",
+          "none"
         ]
       }
     },

@@ -37,6 +37,9 @@ import { tc } from './strings.ts';
 
 const ConversationMenu = lazy(() => import('./ConversationMenu.tsx'));
 
+/** More people than this without a conversation: the first ones, then a button for everyone. */
+const PEOPLE_FIRST = 50;
+
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
 /** A bot's row: its name, and that it is a bot. */
@@ -58,6 +61,7 @@ export function ChatNav() {
   const openDirect = useOpenDirect();
   const { openPerson, personMenu } = usePersonMenu();
   const [query, setQuery] = useState('');
+  const [everyone, setEveryone] = useState(false);
   const [creating, setCreating] = useState<'message' | 'team' | 'room' | null>(null);
   // An older server has no bots: the query fails once and the nav shows nothing of them.
   const bots = useBots(!!me?.org).data?.bots ?? [];
@@ -83,18 +87,24 @@ export function ChatNav() {
   const typed = query.trim().toLowerCase();
   const match = (text: string) => !typed || text.toLowerCase().includes(typed);
   // What the user hid is at the foot of the column (HiddenNav), whole.
-  const shown = conversations.filter((c) => !c.hidden);
+  // A direct message nobody wrote in yet (the server lists it to whoever opened it) is no conversation: its person is
+  // among the others below, unless it is the one open now.
+  const shown = conversations.filter((c) => !c.hidden && (c.kind !== 'direct' || c.lastMessage || search.c === c.id));
   const teams = orderedTeams.filter((c) => match(c.name));
   const directs = shown.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
   );
-  // A person whose conversation is hidden is found by the search, and writing to them shows it again.
-  const withDirect = new Set(shown.flatMap((c) => (c.peer ? [c.peer.id] : [])));
-  const people = typed
-    ? members.filter(
-        (x) => x.id !== me.userId && !withDirect.has(x.id) && (match(nameOf(x)) || match(x.username)),
-      )
-    : [];
+  // Everyone else of the organisation, A to Z, as the server lets this person see them (chat.members). Someone whose
+  // conversation the user hid stays out of the list and is found by the search; writing to them shows it again.
+  const withDirect = new Set(
+    (typed ? shown : conversations.filter((c) => c.kind !== 'direct' || c.lastMessage || search.c === c.id)).flatMap(
+      (c) => (c.peer ? [c.peer.id] : []),
+    ),
+  );
+  const others = members
+    .filter((x) => x.id !== me.userId && !withDirect.has(x.id) && (!typed || match(nameOf(x)) || match(x.username)))
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const people = typed || everyone ? others : others.slice(0, PEOPLE_FIRST);
 
   // The bots share one conversation (specs/api/chat-bots.md#the-bot-channel): each is a way into it. What waits in it
   // is said once, on the first; its count is only of the messages that mention the reader.
@@ -260,6 +270,11 @@ export function ChatNav() {
             </li>
           ))}
         </ul>
+        {!typed && !everyone && others.length > PEOPLE_FIRST && (
+          <button type="button" className={n.seeAll} onClick={() => setEveryone(true)}>
+            {tc.seeEveryone(others.length)}
+          </button>
+        )}
         {botRows.length + directs.length + people.length === 0 && (
           <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noDirects}</p>
         )}

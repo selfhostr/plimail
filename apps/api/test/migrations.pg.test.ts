@@ -67,6 +67,7 @@ describe.skipIf(!url)('applyMigrations on PostgreSQL', () => {
       'email_accounts',
       'account_aliases',
       'account_notification_folders',
+      'account_notification_places',
       'folder_sync_exclusions',
       'users',
       // 0061_sync_more_kinds

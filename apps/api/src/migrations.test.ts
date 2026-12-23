@@ -645,6 +645,7 @@ describe('MIGRATIONS', () => {
     // 0089 adds a nullable column to `users`, a trigger that fills it on insert and the backfill of the existing
     // rows: the old backend never names the column, so it still inserts and reads users after a rollback.
     // 0098 adds a nullable column to chat_message_edits, a table of this backend: an older image ignores it.
+    // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095).
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -653,7 +654,7 @@ describe('MIGRATIONS', () => {
       s.match(/ALTER TABLE/g)?.length === 2 &&
       !/\b(DELETE|UPDATE|INSERT|TRUNCATE|COLUMN|DROP TABLE)\b/i.test(s);
     let repointed = 0;
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098)_/.test(x.name))) {
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0101)_/.test(x.name))) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
         else expect(isAllowedStatement(s), s).toBe(true);
@@ -738,6 +739,7 @@ describe('applying to a database in each state', () => {
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
       'account_deletions',
       'account_notification_folders',
+      'account_notification_places',
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
@@ -2145,7 +2147,7 @@ describe('0101_notification_places', () => {
     const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
     const id = async (text: string, values: unknown[] = []) => (await q(text, values))[0]?.id as string;
     // As before the migration.
-    await q('ALTER TABLE email_accounts DROP COLUMN notification_places');
+    await q('DROP TABLE account_notification_places');
     await q('ALTER TABLE chat_conversation_settings DROP COLUMN everywhere');
     const ann = await id("INSERT INTO users (username) VALUES ('ann') RETURNING id");
     const account = (name: string, muted: boolean) =>
@@ -2173,22 +2175,26 @@ describe('0101_notification_places', () => {
     );
 
     await applyMigrations(t.db);
-    const accounts = () =>
-      q(
-        'SELECT name, notifications_muted AS muted, notification_places AS places FROM email_accounts ORDER BY name',
-      );
-    expect(await accounts()).toEqual([
-      { name: 'loud', muted: false, places: 'all' },
-      { name: 'muted', muted: true, places: 'all' },
+    const places = () => q('SELECT account_id, places FROM account_notification_places');
+    expect(await places()).toEqual([]);
+    expect(await q('SELECT name, notifications_muted AS muted FROM email_accounts ORDER BY name')).toEqual([
+      { name: 'loud', muted: false },
+      { name: 'muted', muted: true },
     ]);
     expect(await q('SELECT notifications, everywhere FROM chat_conversation_settings')).toEqual([
       { notifications: 'phone', everywhere: false },
     ]);
 
-    // A choice made since is kept by the next start; « nowhere » is the mute, not a place.
-    await q("UPDATE email_accounts SET notification_places = 'computer' WHERE id = $1", [loud]);
+    // A choice made since is kept by the next start and tells the offline clients; the mute is not a place.
+    const changes = async () =>
+      (await q("SELECT seq FROM sync_changes WHERE kind = 'account' AND entity_id = $1", [loud]))[0]?.seq;
+    const before = await changes();
+    await q("INSERT INTO account_notification_places (account_id, places) VALUES ($1, 'computer')", [loud]);
+    expect(await changes()).not.toBe(before);
     await applyMigrations(t.db);
-    expect((await accounts())[0]).toMatchObject({ name: 'loud', places: 'computer' });
-    await expect(q("UPDATE email_accounts SET notification_places = 'none'")).rejects.toThrow();
+    expect(await places()).toEqual([{ account_id: loud, places: 'computer' }]);
+    await expect(q("UPDATE account_notification_places SET places = 'none'")).rejects.toThrow();
+    await q('DELETE FROM email_accounts WHERE id = $1', [loud]);
+    expect(await places()).toEqual([]);
   });
 });

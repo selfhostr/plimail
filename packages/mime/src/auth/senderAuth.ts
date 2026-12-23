@@ -139,7 +139,13 @@ export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStam
     }
   }
   const at = fromEmail.lastIndexOf('@');
-  const fromDomain = at > 0 ? fromEmail.slice(at + 1).trim().toLowerCase() || null : null;
+  const fromDomain =
+    at > 0
+      ? fromEmail
+          .slice(at + 1)
+          .trim()
+          .toLowerCase() || null
+      : null;
   return { receivedBy, fromDomain, arCount, entries };
 }
 

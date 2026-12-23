@@ -886,7 +886,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   chat_conversation_settings: CHAT_V1,
   chat_room_hidden: CHAT_V1,
   chat_link_previews: CHAT_V1,
-  sent_seals: 'fingerprints of the mails sent in the last 30 days: they serve the mail cache, which is not carried',
+  sent_seals:
+    'fingerprints of the mails sent in the last 30 days: they serve the mail cache, which is not carried',
   sent_seal_claims: 'what a seal gave to a receiving account: as above',
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,

@@ -49,4 +49,3 @@ export function registrableDomain(domain: string): string | null {
   if (labels.length <= suffixLength) return null;
   return labels.slice(-(suffixLength + 1)).join('.');
 }
-

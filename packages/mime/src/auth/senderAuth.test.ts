@@ -32,7 +32,10 @@ describe('the headers the servers we know write', () => {
 
   it('Exim and Dovecot write nothing by default: not verified, because there is no header', () => {
     const b = block('Received: from out.sender.com by mail.example.org with esmtps (Exim 4.97) id 1abc');
-    expect(judge(b, 'anna@sender.com', 'mail.example.org')).toMatchObject({ verified: false, reason: 'no_header' });
+    expect(judge(b, 'anna@sender.com', 'mail.example.org')).toMatchObject({
+      verified: false,
+      reason: 'no_header',
+    });
   });
 
   it('Google writes it under its own two Received lines, with the DKIM identity as header.i', () => {
@@ -61,7 +64,10 @@ describe('the headers the servers we know write', () => {
     );
     expect(judge(b, 'anna@sender.com', 'AM9PR01MB5678.eurprd01.prod.exchangelabs.com').verified).toBe(true);
     // The same header on a server that is not Microsoft's is only text a sender wrote.
-    expect(judge(b, 'anna@sender.com', 'mail.example.ch')).toMatchObject({ verified: false, reason: 'other_server' });
+    expect(judge(b, 'anna@sender.com', 'mail.example.ch')).toMatchObject({
+      verified: false,
+      reason: 'other_server',
+    });
   });
 
   it('Infomaniak: one header with its host, version number allowed', () => {
@@ -82,8 +88,14 @@ describe('what a sender can write in his own mail', () => {
   ];
 
   it('a pass under the real header is ignored: the first, from the server, says fail', () => {
-    const b = block(...real, 'Authentication-Results: mail.example.ch; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com');
-    expect(judge(b, 'boss@sender.com', 'mail.example.ch')).toMatchObject({ verified: false, reason: 'other_server' });
+    const b = block(
+      ...real,
+      'Authentication-Results: mail.example.ch; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com',
+    );
+    expect(judge(b, 'boss@sender.com', 'mail.example.ch')).toMatchObject({
+      verified: false,
+      reason: 'other_server',
+    });
   });
 
   it('a pass naming another server is not the server of the account', () => {
@@ -91,7 +103,10 @@ describe('what a sender can write in his own mail', () => {
       'Received: from evil.test by mail.example.ch with ESMTP id 7',
       'Authentication-Results: mx.attacker.test; dmarc=pass header.from=sender.com',
     );
-    expect(judge(b, 'boss@sender.com', 'mail.example.ch')).toMatchObject({ verified: false, reason: 'other_server' });
+    expect(judge(b, 'boss@sender.com', 'mail.example.ch')).toMatchObject({
+      verified: false,
+      reason: 'other_server',
+    });
   });
 
   it('a header that was there before another host handed the mail over is not ours', () => {
@@ -120,39 +135,58 @@ describe('what a sender can write in his own mail', () => {
 
 describe('the verdict', () => {
   const header = (rest: string) =>
-    block(`Authentication-Results: mail.example.ch; ${rest}`, 'Received: from a by mail.example.ch with ESMTP id 1');
+    block(
+      `Authentication-Results: mail.example.ch; ${rest}`,
+      'Received: from a by mail.example.ch with ESMTP id 1',
+    );
 
   it('dkim pass for a subdomain of the From organisation is aligned (relaxed)', () => {
-    expect(judge(header('dkim=pass header.d=mail.sender.com'), 'a@sender.com', 'mail.example.ch').verified).toBe(true);
+    expect(
+      judge(header('dkim=pass header.d=mail.sender.com'), 'a@sender.com', 'mail.example.ch').verified,
+    ).toBe(true);
   });
 
   it('dkim pass for another domain is not aligned', () => {
-    expect(judge(header('dkim=pass header.d=mailer.example.net'), 'a@sender.com', 'mail.example.ch')).toMatchObject({
+    expect(
+      judge(header('dkim=pass header.d=mailer.example.net'), 'a@sender.com', 'mail.example.ch'),
+    ).toMatchObject({
       verified: false,
       reason: 'not_aligned',
     });
   });
 
   it('spf alone is not enough', () => {
-    expect(judge(header('spf=pass smtp.mailfrom=sender.com'), 'a@sender.com', 'mail.example.ch')).toMatchObject({
+    expect(
+      judge(header('spf=pass smtp.mailfrom=sender.com'), 'a@sender.com', 'mail.example.ch'),
+    ).toMatchObject({
       verified: false,
       reason: 'no_pass',
     });
   });
 
   it('dmarc pass for another header.from is not aligned', () => {
-    expect(judge(header('dmarc=pass header.from=other.com'), 'a@sender.com', 'mail.example.ch').reason).toBe('not_aligned');
+    expect(judge(header('dmarc=pass header.from=other.com'), 'a@sender.com', 'mail.example.ch').reason).toBe(
+      'not_aligned',
+    );
   });
 
   it('a failure is reported, so that nothing else turns it into a yes', () => {
-    expect(judge(header('dkim=fail header.d=sender.com; dmarc=fail header.from=sender.com'), 'a@sender.com', 'mail.example.ch')).toMatchObject({
+    expect(
+      judge(
+        header('dkim=fail header.d=sender.com; dmarc=fail header.from=sender.com'),
+        'a@sender.com',
+        'mail.example.ch',
+      ),
+    ).toMatchObject({
       verified: false,
       failed: true,
     });
   });
 
   it('the Junk folder never, a server not yet known says unknown', () => {
-    expect(judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'mail.example.ch', true)).toMatchObject({
+    expect(
+      judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'mail.example.ch', true),
+    ).toMatchObject({
       verified: false,
       reason: 'junk',
     });
@@ -163,8 +197,12 @@ describe('the verdict', () => {
   });
 
   it('the server name matches by registrable domain too', () => {
-    expect(judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'imap.example.ch').verified).toBe(true);
-    expect(judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'imap.example.com').verified).toBe(false);
+    expect(
+      judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'imap.example.ch').verified,
+    ).toBe(true);
+    expect(
+      judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'imap.example.com').verified,
+    ).toBe(false);
   });
 });
 
@@ -178,14 +216,27 @@ describe('the seal digest', () => {
     subject: 'Plan  du jour',
   };
   it('is the same for the sent mail and the received one, whatever the case and the order', () => {
-    expect(sealDigest({ ...m, messageId: 'abc@example.ch', from: 'anna@example.ch', subject: 'Plan du jour', date: '2026-12-21T08:00:00.000Z' })).toBe(
-      sealDigest(m),
+    expect(
+      sealDigest({
+        ...m,
+        messageId: 'abc@example.ch',
+        from: 'anna@example.ch',
+        subject: 'Plan du jour',
+        date: '2026-12-21T08:00:00.000Z',
+      }),
+    ).toBe(sealDigest(m));
+    expect(sealDigest({ ...m, to: ['b@x.ch', 'a@x.ch'] })).toBe(
+      sealDigest({ ...m, to: ['a@x.ch', 'b@x.ch'] }),
     );
-    expect(sealDigest({ ...m, to: ['b@x.ch', 'a@x.ch'] })).toBe(sealDigest({ ...m, to: ['a@x.ch', 'b@x.ch'] }));
   });
   it('changes with the sender, a recipient, the subject or the date', () => {
     const base = sealDigest(m);
-    for (const change of [{ from: 'eve@example.ch' }, { to: ['eve@example.ch'] }, { subject: 'Autre' }, { date: '2026-12-21T08:00:05Z' }])
+    for (const change of [
+      { from: 'eve@example.ch' },
+      { to: ['eve@example.ch'] },
+      { subject: 'Autre' },
+      { date: '2026-12-21T08:00:05Z' },
+    ])
       expect(sealDigest({ ...m, ...change })).not.toBe(base);
   });
   it('hashes an address in lower case', () => {

@@ -82,7 +82,7 @@ button.original:focus-visible .start {
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  padding: 0 0 var(--space-4);
+  padding: 0 0 var(--space-4) var(--space-4);
   border-bottom: 1px solid var(--c-line);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);

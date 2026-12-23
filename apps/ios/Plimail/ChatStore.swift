@@ -100,6 +100,7 @@ final class ChatStore {
         isSample = sample
         // The pictures of the chat are fetched with this session; those of another account must not show.
         ChatMedia.shared.use(sample ? nil : client)
+        DecorationStore.shared.use(sample ? nil : client)
         if sample { seedSample() }
     }
 
@@ -162,6 +163,7 @@ final class ChatStore {
             await refreshRooms()
             await loadOrder()
             await refreshBots()
+            await DecorationStore.shared.reload(enabled: features.decorations)
         } catch is CancellationError {
             return
         } catch {

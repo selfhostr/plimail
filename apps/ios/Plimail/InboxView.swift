@@ -564,6 +564,8 @@ struct InboxView: View {
             MessageRow(
                 message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
                 chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
+                decorationAddress: ChatDecorations.mailAddress(
+                    recipients?.first?.email ?? message.fromEmail, junk: inJunk, authenticated: nil),  // lists carry no result
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
         }
@@ -578,6 +580,7 @@ struct InboxView: View {
             ConversationMemberRow(
                 message: message, name: name, part: part, chosen: chosen, client: store.client,
                 labels: store.labels(of: message.labels),
+                decorationAddress: message.isContext ? nil : ChatDecorations.mailAddress(message.fromEmail, junk: inJunk, authenticated: nil),
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
             .inFrame(part)
@@ -1432,6 +1435,8 @@ struct SenderAvatar: View {
     let domain: String?
     let client: PlimailClient?
     let chosen: Bool
+    /// The sender's address, for their decoration (nil: none, as for a junk mail).
+    var address: String?
     @State private var image: UIImage?
 
     var body: some View {
@@ -1451,6 +1456,7 @@ struct SenderAvatar: View {
             }
         }
         .frame(width: 40, height: 40)
+        .decorated(address: chosen ? nil : address, size: 40)
         .accessibilityHidden(true)
         .task(id: domain) {
             guard let domain, let client else { image = nil; return }
@@ -1539,6 +1545,8 @@ struct MessageRow: View {
     var client: PlimailClient?
     /// The message's labels, under its subject.
     var labels: [MailLabel] = []
+    /// Whose decoration the avatar wears (nil: none, as in the Junk folder, where a sender may be spoofed).
+    var decorationAddress: String?
     /// A tap on the avatar: selects the row, as on the web.
     var onAvatarTap: (() -> Void)?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
@@ -1553,7 +1561,7 @@ struct MessageRow: View {
                 initial: shownName.first.map { String($0).uppercased() } ?? message.senderInitial,
                 background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong,
                 domain: recipients != nil ? MessageSummary.faviconDomain(email: recipients?.first?.email) : message.faviconDomain,
-                client: client, chosen: chosen
+                client: client, chosen: chosen, address: decorationAddress
             )
             .contentShape(Circle())
             .onTapGesture { onAvatarTap?() }

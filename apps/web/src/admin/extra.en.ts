@@ -20,7 +20,12 @@ export const adx: Shape<typeof fr> = {
     addMember: 'Add a user',
     pickUser: 'User',
     role: 'Role',
-    roles: { admin: 'Administrator', member: 'Member' },
+    roles: { admin: 'Administrator', member: 'Member', external: 'External user' },
+    lastAdmin: 'This is the last administrator of the organisation.',
+    externalTitle: (name: string) => `Make ${name} external?`,
+    externalText:
+      'This person will be removed from all teams and voice rooms, and a call in progress will be cut. Their private conversations stay.',
+    externalAction: 'Make external',
     remove: 'Remove',
     removeLabel: (name: string) => `Remove ${name}`,
     roleLabel: (name: string) => `Role of ${name}`,

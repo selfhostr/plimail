@@ -22,7 +22,12 @@ export const adx = defineStrings('admin.extra.adx', {
     addMember: 'Ajouter un utilisateur',
     pickUser: 'Utilisateur',
     role: 'Rôle',
-    roles: { admin: 'Administrateur', member: 'Membre' },
+    roles: { admin: 'Administrateur', member: 'Membre', external: 'Utilisateur externe' },
+    lastAdmin: 'C’est le dernier administrateur de l’organisation.',
+    externalTitle: (name: string) => `Passer ${name} en externe ?`,
+    externalText:
+      'Cette personne sera retirée de tous les salons, vocaux compris, et son appel en cours sera coupé. Ses conversations privées restent.',
+    externalAction: 'Passer en externe',
     remove: 'Retirer',
     removeLabel: (name: string) => `Retirer ${name}`,
     roleLabel: (name: string) => `Rôle de ${name}`,

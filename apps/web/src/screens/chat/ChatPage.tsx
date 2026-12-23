@@ -48,6 +48,7 @@ import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
+import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
 import { tb } from './moreStrings.ts';
@@ -93,8 +94,10 @@ export function ChatPage() {
             <EmptyState
               level={1}
               icon={<IconHash />}
-              title={tc.emptyTitle}
-              description={tc.noConversationDescription}
+              title={me.data.features.createChannels === false ? tb.noConversation : tc.emptyTitle}
+              description={
+                me.data.features.createChannels === false ? undefined : tc.noConversationDescription
+              }
             />
           )}
         </div>
@@ -283,6 +286,7 @@ function Conversation({
             )}
           </span>
           <h1 className={s.headTitle}>{conversation.name}</h1>
+          <ExternalTag of={conversation.peer} />
           {inBotChannel && <span className={s.headSub}>{tb.channelSub}</span>}
           {conversation.kind === 'team' && !inBotChannel && members.length > 0 && (
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
@@ -489,6 +493,7 @@ function Conversation({
                     {m.id === selfId ? ` (${tc.you})` : ''}
                   </span>
                 </span>
+                <ExternalTag of={m} />
                 <span className={s.pickUser}>@{m.username}</span>
               </li>
             ))}

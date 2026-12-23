@@ -1,7 +1,10 @@
 // Administration > Organisations: a plain list, and a page for each organisation with its members and its actions.
+import { route } from '@plimail/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 async function open() {
@@ -37,5 +40,35 @@ describe('admin: organisations', () => {
     const again = await screen.findByRole('link', { name: /Atelier Martin/ });
     await waitFor(() => expect(document.activeElement).toBe(again));
     expect(screen.queryByRole('list', { name: 'Membres' })).toBeNull();
+  });
+
+  it('asks before a member becomes external, and says so of the last administrator', async () => {
+    const { user, link } = await open();
+    await user.click(link);
+    const role = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+    await screen.findByRole('list', { name: 'Membres' });
+    const label = 'Rôle de Théo Rossier';
+    expect([...role(label).options].map((o) => o.text)).toEqual([
+      'Membre',
+      'Administrateur',
+      'Utilisateur externe',
+    ]);
+    await user.selectOptions(role(label), 'external');
+    let dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('retirée de tous les salons');
+    // Cancelled: nothing changed.
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(role(label).value).toBe('member');
+    await user.selectOptions(role(label), 'external');
+    dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Passer en externe' }));
+    await waitFor(() => expect(role(label).value).toBe('external'));
+    server.use(
+      http.put(`*${route('chatAdmin.setMember').path}`, () =>
+        HttpResponse.json({ error: 'Last', code: 'chat_last_admin' }, { status: 409 }),
+      ),
+    );
+    await user.selectOptions(role(label), 'member');
+    expect(await screen.findByText('C’est le dernier administrateur de l’organisation.')).toBeTruthy();
   });
 });

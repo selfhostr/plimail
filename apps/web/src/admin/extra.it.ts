@@ -20,7 +20,12 @@ export const adx: Shape<typeof fr> = {
     addMember: 'Aggiungi un utente',
     pickUser: 'Utente',
     role: 'Ruolo',
-    roles: { admin: 'Amministratore', member: 'Membro' },
+    roles: { admin: 'Amministratore', member: 'Membro', external: 'Utente esterno' },
+    lastAdmin: 'È l’ultimo amministratore dell’organizzazione.',
+    externalTitle: (name: string) => `Rendere ${name} esterno?`,
+    externalText:
+      'Questa persona sarà rimossa da tutti i team e dalle stanze vocali, e la chiamata in corso sarà interrotta. Le sue conversazioni private restano.',
+    externalAction: 'Rendi esterno',
     remove: 'Rimuovi',
     removeLabel: (name: string) => `Rimuovi ${name}`,
     roleLabel: (name: string) => `Ruolo di ${name}`,

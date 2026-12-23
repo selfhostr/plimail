@@ -106,7 +106,7 @@ class ChatListViewModelTest {
     }
 
     @Test
-    fun `who is on and who has a photo come with the peers of the list, in one read and without presence or profiles`() = runTest {
+    fun `who is on and who has a photo come with the peers of the list, without presence or profiles`() = runTest {
         routes.on("GET /api/chat/me", 200, ME_IN_ORG)
         val lea = member(LEA, "Léa", "lea", extra = """"photoUrl":"/api/chat/photos/$LEA?v=1","status":"dnd","jobTitle":"Cheffe de projet",""")
         val omar = member(OMAR, "Omar", "omar", extra = """"photoUrl":null,"status":"bogus",""")
@@ -123,7 +123,8 @@ class ChatListViewModelTest {
         assertEquals("Cheffe de projet", s.rows.first().conversation.peer!!.jobTitle)
         assertTrue(routes.calls("GET /api/chat/presence").isEmpty())
         assertTrue(routes.calls("GET /api/chat/profiles").isEmpty())
-        assertTrue(routes.calls("GET /api/chat/members").isEmpty())
+        // The members are read once, for « Personnes »; that they could not be (no such route here) costs the list nothing.
+        assertEquals(1, routes.calls("GET /api/chat/members").size)
     }
 
     @Test

@@ -40,10 +40,10 @@ class ChatLinkPreviewsScreenTest {
     private val thumb = ChatLinkPreview("s", "https://e.org/s", "Example", "Thumb", null, false, ChatPreviewImage("/api/p/s", 200, 200, false))
     private val video = ChatLinkPreview("v", "https://e.org/v", "Tube", "Video", null, true, ChatPreviewImage("/api/p/v", 640, 360, true))
 
-    private fun show(message: ChatMessage, myId: String?, actions: ChatThreadActions = object : ChatThreadActions {}) = compose.setContent {
+    private fun show(message: ChatMessage, myId: String?, actions: ChatThreadActions = object : ChatThreadActions {}, onLongPress: () -> Unit = {}) = compose.setContent {
         PlimailTheme {
             CompositionLocalProvider(LocalChatMedia provides ChatScreenshotTest.FakeMedia, LocalUriHandler provides handler) {
-                LinkPreviewCards(message, myId, actions)
+                LinkPreviewCards(message, myId, actions, onLongPress)
             }
         }
     }
@@ -71,10 +71,13 @@ class ChatLinkPreviewsScreenTest {
 
     @Test
     fun anotherMemberHasNoRemoveChoice() {
-        show(message(text), LEA)
+        var pressed = 0
+        show(message(text), LEA, onLongPress = { pressed++ })
         compose.onNodeWithTag("linkPreview-t").performTouchInput { longClick() }
         compose.onNodeWithTag("removePreview-t").assertDoesNotExist()
+        // The link does not open: the long press is the message's own.
         assertTrue(opened.isEmpty())
+        assertEquals(1, pressed)
     }
 
     @Test

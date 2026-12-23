@@ -103,7 +103,7 @@ class ChatLot4ThreadTest {
         assertTrue(vm.state.value.canSend)
         vm.send()
         val s = vm.state.until { it.editing == null && !it.sending }
-        assertEquals("""{"text":"Salut Léa !"}""", routes.calls("PATCH $one").single().body.readUtf8())
+        assertEquals("""{"text":"Salut Léa !","expectedEditedAt":null}""", routes.calls("PATCH $one").single().body.readUtf8())
         assertEquals("Salut Léa !", s.messages.first { it.id == "m9" }.text)
         assertNotNull(s.messages.first { it.id == "m9" }.editedAt)
         assertEquals("brouillon", s.draft)

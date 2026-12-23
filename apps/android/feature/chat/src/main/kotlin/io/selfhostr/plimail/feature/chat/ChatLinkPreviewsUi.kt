@@ -48,14 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 
-/** The cards of a message's links, under its bubble; the author's long press offers to take one off. */
+/**
+ * The cards of a message's links, under its bubble. A long press offers the author to take one off; for anybody else it is
+ * the message's own ([onLongPress]), never the link opening.
+ */
 @Composable
-internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: ChatThreadActions) {
+internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: ChatThreadActions, onLongPress: () -> Unit = {}) {
     if (message.previews.isEmpty()) return
     val mine = ChatLinkPreviewRules.canRemove(message, myId)
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.previews.forEach { preview ->
-            LinkPreviewCard(preview, onRemove = if (mine) ({ actions.removePreview(message.id, preview.id) }) else null)
+            LinkPreviewCard(preview, onRemove = if (mine) ({ actions.removePreview(message.id, preview.id) }) else null, onLongPress = onLongPress)
         }
     }
 }
@@ -66,7 +69,7 @@ internal fun LinkPreviewCards(message: ChatMessage, myId: String?, actions: Chat
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?) {
+internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?, onLongPress: () -> Unit = {}) {
     val colors = PlimailTheme.colors
     val uri = LocalUriHandler.current
     var failed by remember(preview.id) { mutableStateOf(false) }
@@ -83,7 +86,7 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?) 
                 .combinedClickable(
                     role = Role.Button,
                     onClick = { if (ChatLinkPreviewRules.opens(preview.url)) runCatching { uri.openUri(preview.url) } },
-                    onLongClick = if (onRemove != null) ({ menu = true }) else null,
+                    onLongClick = if (onRemove != null) ({ menu = true }) else onLongPress,
                 )
                 // One element for a screen reader: the site and the title.
                 .clearAndSetSemantics {

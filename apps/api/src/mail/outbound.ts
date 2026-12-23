@@ -12,7 +12,8 @@
 //   a byte cap on the body.
 // One exception, for sender favicons only (`lenient`): plain http is allowed too and the TLS certificate is
 // not verified, since a favicon is a public picture and many small sites serve it over a broken or missing
-// certificate. The address checks above stay on every hop.
+// certificate. The address checks above stay on every hop. The link previews of the chat (`plainHttp`) read http
+// pages too, with the certificate of an https one verified as usual.
 // DNS and the transport are injected: tests never touch the network.
 import { promises as dnsPromises } from 'node:dns';
 import { request as httpRequest } from 'node:http';
@@ -86,6 +87,12 @@ export type GuardedRequest = {
    * verified. The address checks (public addresses only, pinned socket) still apply.
    */
   lenient?: boolean;
+  /** http is allowed on every hop as well as https; a certificate is still verified (chat link previews). */
+  plainHttp?: boolean;
+  /** Asked on every hop, redirects included, before the name is even resolved: false refuses the address. */
+  allow?: (url: URL) => boolean;
+  /** Redirects followed at most (default MAX_REDIRECTS). */
+  maxRedirects?: number;
 };
 
 export type GuardedResponse = {
@@ -125,6 +132,21 @@ export async function checkedAddress(url: URL, resolve: Resolve): Promise<Resolv
   return first;
 }
 
+/** `task`, or a timeout as soon as the deadline passes: a name server that never answers holds nobody. */
+async function untilAborted<T>(task: Promise<T>, deadline: AbortSignal): Promise<T> {
+  let stop = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(new OutboundError('timeout', 'timed out'));
+    if (deadline.aborted) stop();
+    else deadline.addEventListener('abort', stop, { once: true });
+  });
+  try {
+    return await Promise.race([task, aborted]);
+  } finally {
+    deadline.removeEventListener('abort', stop);
+  }
+}
+
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 /** An HTTPS request that refuses private and reserved addresses on every hop. */
@@ -145,10 +167,11 @@ export async function guardedFetch(
   let method = opts.method;
   let body = opts.body;
   for (let hop = 0; ; hop++) {
-    const plainOk = opts.lenient === true && url.protocol === 'http:';
+    const plainOk = (opts.lenient === true || opts.plainHttp === true) && url.protocol === 'http:';
     if (url.protocol !== 'https:' && !plainOk) throw new OutboundError('protocol', 'only https is fetched');
     if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
-    const address = await checkedAddress(url, outbound.resolve);
+    if (opts.allow && !opts.allow(url)) throw new OutboundError('blocked', 'address not allowed');
+    const address = await untilAborted(checkedAddress(url, outbound.resolve), deadline);
     if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
     netMeter.count('https', url.hostname, method);
     const headersDeadline = AbortSignal.timeout(opts.headersTimeoutMs);
@@ -170,7 +193,8 @@ export async function guardedFetch(
     const location = res.headers.get('location');
     if (REDIRECTS.has(res.status) && location && opts.followRedirects !== false) {
       res.cancel();
-      if (hop >= MAX_REDIRECTS) throw new OutboundError('redirects', 'too many redirects');
+      if (hop >= (opts.maxRedirects ?? MAX_REDIRECTS))
+        throw new OutboundError('redirects', 'too many redirects');
       try {
         url = new URL(location, url);
       } catch {

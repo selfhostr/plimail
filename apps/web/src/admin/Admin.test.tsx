@@ -1,13 +1,14 @@
 import { route } from '@plimail/client';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { mockRoute } from '../mocks/settings/route.ts';
 import { renderApp } from '../test/renderApp.tsx';
+import { midnight } from './AuditSection.tsx';
 import { listUsersRoute, statusRoute } from './proposedRoutes.ts';
 
 beforeEach(() => {
@@ -79,12 +80,21 @@ describe('admin: access', () => {
     ).toEqual([
       ['Utilisateurs', '/settings/admin/users'],
       ['Inscriptions', '/settings/admin/signup'],
-      ['E-mail système', '/settings/admin/email'],
-      ['Sauvegarde', '/settings/admin/backup'],
-      ['Assistant IA', '/settings/admin/ai'],
       ['Organisations', '/settings/admin/chat'],
+      ['Services et clés', '/settings/admin/services'],
+      ['E-mail système', '/settings/admin/email'],
       ['Santé', '/settings/admin/health'],
+      ['Sauvegarde', '/settings/admin/backup'],
       ["Journal d'audit", '/settings/admin/audit'],
+    ]);
+    expect(
+      within(group)
+        .getAllByRole('group')
+        .map((g) => [g.getAttribute('aria-label'), within(g).getAllByRole('link').length]),
+    ).toEqual([
+      ['Personnes', 3],
+      ['Services', 2],
+      ['Maintenance', 3],
     ]);
     await user.click(within(group).getByRole('link', { name: 'Santé' }));
     await screen.findByRole('dialog', { name: 'Santé' });
@@ -94,6 +104,15 @@ describe('admin: access', () => {
     expect(after && within(after).getByRole('link', { name: 'Santé' }).getAttribute('aria-current')).toBe(
       'page',
     );
+  });
+
+  it('finds « Services et clés » by what it holds', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/admin/users');
+    await screen.findByRole('heading', { level: 1, name: 'Utilisateurs' });
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher un réglage' }), 'giphy');
+    const group = adminGroup();
+    expect(group && within(group).getAllByRole('link').map((a) => a.textContent)).toEqual(['Services et clés']);
   });
 
   it('no longer has a link out of Réglages in Système', async () => {
@@ -252,14 +271,16 @@ describe('admin: sign-up', () => {
     await open('signup', 'Inscriptions');
     expect(((await screen.findByRole('radio', { name: 'Ouvertes' })) as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByRole('radio', { name: 'Fermées' })).toBeNull();
-    expect(screen.getByText(/« Fermées » n'est pas encore disponible/)).toBeTruthy();
   });
 
   it('splits pending invites from used or expired ones', async () => {
-    await open('signup', 'Inscriptions');
-    const pending = await screen.findByRole('list', { name: 'En attente' });
+    const { user } = await open('signup', 'Inscriptions');
+    const pending = await screen.findByRole('list', { name: 'Invitations en attente' });
     expect(within(pending).getByText('lea.dubois@gmail.com')).toBeTruthy();
     expect(within(pending).queryByText('sam@example.org')).toBeNull();
+    // The past is folded: it is looked up, not read.
+    expect(screen.queryByText('sam@example.org')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Afficher : Utilisées ou expirées/ }));
     const past = screen.getByRole('list', { name: 'Utilisées ou expirées' });
     expect(within(past).getByText(/Utilisée par sam/)).toBeTruthy();
     expect(within(past).getByText('paul.n@outlook.com')).toBeTruthy();
@@ -280,7 +301,7 @@ describe('admin: sign-up', () => {
 
   it('revokes a pending invite after a confirmation', async () => {
     const { user } = await open('signup', 'Inscriptions');
-    const pending = await screen.findByRole('list', { name: 'En attente' });
+    const pending = await screen.findByRole('list', { name: 'Invitations en attente' });
     await user.click(within(pending).getByRole('button', { name: "Plus d'actions : lea.dubois@gmail.com" }));
     await user.click(await screen.findByRole('menuitem', { name: 'Révoquer' }));
     await user.click(
@@ -339,9 +360,47 @@ describe('admin: audit log', () => {
     const list = await screen.findByRole('list', { name: 'Événements' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(10);
     expect(within(list).getByText(/par theo/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '10 événements' })).toBeTruthy();
+    // The server narrows, so the count is of the whole log and not of the rows loaded.
     await user.click(screen.getByRole('radio', { name: 'Échecs' }));
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(await screen.findByRole('heading', { name: '2 événements' })).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
     await user.click(screen.getByRole('radio', { name: 'Actions admin' }));
-    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(await screen.findByRole('heading', { name: '3 événements' })).toBeTruthy();
+  });
+
+  it('downloads what is shown, as CSV or JSON, with whole days of dates', async () => {
+    const saved: string[] = [];
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    const { user } = await open('audit', "Journal d'audit");
+    await user.click(await screen.findByRole('radio', { name: 'Échecs' }));
+    const day = new Date().toLocaleDateString('sv');
+    fireEvent.change(screen.getByLabelText('Du'), { target: { value: '2026-01-05' } });
+    fireEvent.change(screen.getByLabelText('au'), { target: { value: day } });
+    await user.click(await screen.findByRole('button', { name: 'Télécharger' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'CSV (tableur)' }));
+    await waitFor(() => expect(saved).toEqual(['plimail-audit-2026-12-01.csv']));
+    expect(adminMock.exports[0]).toEqual({
+      kind: 'failed',
+      from: new Date(2026, 0, 5).toISOString(),
+      to: midnight(day, 1),
+      format: 'csv',
+      separator: 'semicolon',
+    });
+    adminMock.exportStatus = 429;
+    await user.click(await screen.findByRole('button', { name: 'Télécharger' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'JSON' }));
+    expect(await screen.findByText(/Trop de téléchargements/)).toBeTruthy();
+    expect(adminMock.exports[1]?.format).toBe('json');
+    click.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

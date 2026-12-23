@@ -116,9 +116,9 @@ export const part3: Pick<
     pages: {
       users: 'Users',
       signup: 'Sign-ups',
-      email: 'Email (system)',
+      email: 'System email',
       backup: 'Backup',
-      ai: 'AI assistant',
+      services: 'Services and keys',
       health: 'Health',
       audit: 'Audit log',
       chat: 'Organisations',

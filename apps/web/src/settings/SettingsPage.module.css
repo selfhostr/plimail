@@ -113,6 +113,14 @@
   font-weight: var(--fw-medium);
 }
 
+/* What a few of those pages have in common. */
+.navSub {
+  margin: var(--space-4) 0 0;
+  padding: 0 12px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
 .noMatch {
   margin: var(--space-4) 12px;
   color: var(--c-ink-2);
@@ -266,5 +274,60 @@
 
   .navCol {
     width: 200px;
+  }
+}
+
+/* A phone: the window is the screen, its navigation a strip above the page. */
+@media (max-width: 640px) {
+  .modal {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .dialog {
+    flex-direction: column;
+  }
+
+  .navCol {
+    width: auto;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .search {
+    margin-bottom: var(--space-4);
+  }
+
+  .nav,
+  .navGroup {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .nav a {
+    flex: none;
+  }
+
+  .navHeading,
+  .navSub,
+  .who {
+    display: none;
+  }
+
+  .content {
+    min-height: 0;
+  }
+
+  .head {
+    height: 52px;
+    padding: 0 8px 0 16px;
+  }
+
+  .scroll {
+    padding: 16px;
   }
 }

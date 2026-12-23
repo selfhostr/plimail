@@ -49,7 +49,7 @@ function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
         <Empty>{h.noAccounts}</Empty>
       ) : bad.length === 0 ? (
         <Row label={h.accountsOk(total)}>
-          <Status tone="ok">{h.states.ok}</Status>
+          <Status tone="ok" text>{h.states.ok}</Status>
         </Row>
       ) : (
         <>
@@ -68,12 +68,18 @@ function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
                     </>
                   }
                 >
-                  <Status tone="bad">{h.states.down}</Status>
+                  <Status tone="bad" text>{h.states.down}</Status>
                 </Row>
               </li>
             ))}
           </List>
-          {total > bad.length && <Note>{h.accountsOk(total - bad.length)}</Note>}
+          {total > bad.length && (
+            <Row label={h.accountsOk(total - bad.length)}>
+              <Status tone="ok" text>
+                {h.states.ok}
+              </Status>
+            </Row>
+          )}
         </>
       )}
     </Group>
@@ -103,7 +109,7 @@ function Full({
         }
       >
         <Row label={h.overall}>
-          <Status tone={st.status === 'ok' ? 'ok' : 'warn'}>
+          <Status tone={st.status === 'ok' ? 'ok' : 'warn'} text>
             {st.status === 'ok' ? h.overallOk : h.overallDegraded}
           </Status>
         </Row>
@@ -117,9 +123,9 @@ function Full({
         )}
         <Row label={h.migrations} hint={h.migrationsValue(st.migrations.applied, st.migrations.latest)}>
           {st.migrations.pending > 0 ? (
-            <Status tone="warn">{h.migrationsPending(st.migrations.pending)}</Status>
+            <Status tone="warn" text>{h.migrationsPending(st.migrations.pending)}</Status>
           ) : (
-            <Status tone="ok">{h.states.ok}</Status>
+            <Status tone="ok" text>{h.states.ok}</Status>
           )}
         </Row>
         {st.disk && (
@@ -127,7 +133,7 @@ function Full({
             label={h.disk}
             hint={`${st.disk.path} · ${h.diskValue(bytes(st.disk.freeBytes), bytes(st.disk.totalBytes))}`}
           >
-            <Status tone={diskLow ? 'warn' : 'ok'}>{diskLow ? h.diskLow : h.states.ok}</Status>
+            <Status tone={diskLow ? 'warn' : 'ok'} text>{diskLow ? h.diskLow : h.states.ok}</Status>
           </Row>
         )}
       </Group>
@@ -136,7 +142,7 @@ function Full({
           {st.services.map((sv) => (
             <li key={sv.id}>
               <Row label={h.services[sv.id] ?? sv.id} hint={sv.detail ?? undefined}>
-                <Status tone={tone[sv.state]}>{h.states[sv.state]}</Status>
+                <Status tone={tone[sv.state]} text>{h.states[sv.state]}</Status>
               </Row>
             </li>
           ))}
@@ -170,11 +176,11 @@ function Fallback() {
         <Group title={h.instanceTitle}>
           <Row label={h.overall}>
             {health.data ? (
-              <Status tone={health.data.status === 'ok' ? 'ok' : 'warn'}>
+              <Status tone={health.data.status === 'ok' ? 'ok' : 'warn'} text>
                 {health.data.status === 'ok' ? h.overallOk : h.overallDegraded}
               </Status>
             ) : health.isError ? (
-              <Status tone="bad">{h.states.down}</Status>
+              <Status tone="bad" text>{h.states.down}</Status>
             ) : (
               <span className={s.value}>{k.loading}</span>
             )}

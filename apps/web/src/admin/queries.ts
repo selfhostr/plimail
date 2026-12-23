@@ -1,7 +1,7 @@
 // The administration's reads and writes. Query keys start with the route id, like the rest of the app.
 import { ApiError, route } from '@plimail/client';
-import { type AiInstancePatch, ai } from '@plimail/contract';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type AiInstancePatch, type AuthEventFilter, ai } from '@plimail/contract';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
 import { k } from '../settings/kit/strings.ts';
 import {
@@ -121,14 +121,15 @@ export function useVersion() {
   });
 }
 
-export function useAuthEvents() {
+export function useAuthEvents(filter: AuthEventFilter) {
   return useInfiniteQuery({
-    queryKey: ['admin.getAuthEvents'],
+    queryKey: ['admin.getAuthEvents', filter],
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
       api.call(
         route('admin.getAuthEvents'),
-        { query: { limit: String(PAGE), offset: String(pageParam) } },
+        { query: { ...filter, limit: String(PAGE), offset: String(pageParam) } },
         { signal },
       ),
     getNextPageParam: (last, pages) => {
@@ -301,6 +302,8 @@ export function useUpdateAiInstance() {
       qc.setQueryData(aiInstanceKey, data);
       // What users see (the instance's account, the providers of their own) follows.
       void qc.invalidateQueries({ queryKey: [ai.getSettings.id] });
+      // So does the transcription, on the same account unless it has its own.
+      void qc.invalidateQueries({ queryKey: ['chatAdmin.getTranscription'] });
     },
   });
 }

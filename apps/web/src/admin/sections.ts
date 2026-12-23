@@ -1,25 +1,26 @@
-// The sections of the administration and its title: what the router and the navigation of Réglages need, without
+// The sections of the administration: what the router and the navigation of Réglages need, without
 // the texts of the pages (`strings.ts`), which load with the administration's chunk. Their names in the navigation
 // are `t.admin` of the shell's strings.
 
-export type AdminSectionId = 'users' | 'signup' | 'email' | 'backup' | 'ai' | 'chat' | 'health' | 'audit';
-
-export const adminSectionIds: readonly AdminSectionId[] = [
+/** In the order of the navigation: people, services, maintenance (`adminGroups` in SettingsNav.tsx). */
+export const adminSectionIds = [
   'users',
   'signup',
-  'email',
-  'backup',
-  'ai',
   'chat',
+  'services',
+  'email',
   'health',
+  'backup',
   'audit',
-];
+] as const;
+
+export type AdminSectionId = (typeof adminSectionIds)[number];
 
 /** The page `/settings/admin` and the old `/admin` open on. */
 export const firstAdminSection: AdminSectionId = 'users';
 
-export function isAdminSectionId(value: string): value is AdminSectionId {
-  return (adminSectionIds as readonly string[]).includes(value);
+/** The page an address names; « Assistant IA » became « Services et clés », anything unknown opens the first. */
+export function adminSection(value: string): AdminSectionId {
+  if (value === 'ai') return 'services';
+  return adminSectionIds.find((id) => id === value) ?? firstAdminSection;
 }
-
-export const adminTitle = 'Administration';

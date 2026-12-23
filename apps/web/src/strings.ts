@@ -1094,7 +1094,7 @@ export const t = defineStrings('shell', {
       signup: 'Inscriptions',
       email: 'E-mail système',
       backup: 'Sauvegarde',
-      ai: 'Assistant IA',
+      services: 'Services et clés',
       health: 'Santé',
       audit: "Journal d'audit",
       chat: 'Organisations',

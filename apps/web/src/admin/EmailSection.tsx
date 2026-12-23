@@ -2,16 +2,17 @@ import { type FormEvent, useEffect, useState } from 'react';
 import {
   ConfirmDialog,
   ErrorText,
-  Field,
   Grid,
   Group,
   Loading,
-  Note,
   PrimaryButton,
+  Row,
+  Status,
   TextButton,
 } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
+import { adx } from './extra.ts';
 import {
   errorText,
   isForbidden,
@@ -20,9 +21,11 @@ import {
   useSystemEmail,
   useTestSystemEmail,
 } from './queries.ts';
+import { Setting, TextInput } from './Setting.tsx';
 import { ad } from './strings.ts';
 
 const e = ad.email;
+const x = adx.setting;
 const DEFAULT_PORT = '587';
 
 type Config = { host: string; port: number; user: string; pass: string; fromName: string; fromEmail: string };
@@ -64,84 +67,88 @@ function SmtpForm({ config }: { config: Config | null }) {
     setNotice('');
     test.mutate();
   };
-  const testText = test.isSuccess
-    ? e.testOk
-    : test.error
-      ? test.error instanceof Error && !test.error.message.startsWith('HTTP')
-        ? e.testFailed(test.error.message)
-        : e.testFailed(k.saveError)
-      : '';
 
   return (
     <>
-      <form className={s.form} onSubmit={submit} noValidate aria-label={e.title}>
-        <Field
-          label={e.host}
-          value={host}
-          onChange={setHost}
-          error={hostError}
-          autoComplete="off"
-          isRequired
-        />
-        <div className={s.formRow}>
-          <Field
-            label={e.user}
-            value={user}
-            onChange={setUser}
-            error={userError}
-            autoComplete="off"
-            isRequired
-          />
-          <Field
-            label={e.port}
-            value={port}
-            onChange={setPort}
-            error={portError}
-            inputMode="numeric"
-            isRequired
-          />
-        </div>
-        <Note>{e.portHint}</Note>
-        <Field
-          label={e.pass}
-          type="password"
-          value={pass}
-          onChange={setPass}
-          autoComplete="new-password"
-          hint={hasPassword ? e.passKept : e.passNone}
-        />
-        <div className={s.formRow}>
-          <Field label={e.fromName} value={fromName} onChange={setFromName} placeholder="Plimail" />
-          <span />
-        </div>
-        <Field
-          label={e.fromEmail}
-          type="email"
-          value={fromEmail}
-          onChange={setFromEmail}
-          hint={e.fromEmailHint}
-        />
-        <div className={s.actions}>
-          {config && (
-            <TextButton danger onPress={() => setRemoving(true)}>
-              {e.remove}
-            </TextButton>
-          )}
-          <span className={s.spacer} />
+      <form className={s.rows} onSubmit={submit} noValidate aria-label={e.title}>
+        <Row label={x.state} hint={config ? x.inForce(config.host) : e.notConfigured}>
+          <Status tone={config ? 'ok' : 'warn'} text>
+            {config ? x.active : x.incomplete}
+          </Status>
           {config && (
             <TextButton onPress={runTest} isDisabled={test.isPending || save.isPending}>
-              {test.isPending ? k.pending : e.test}
+              {test.isPending ? adx.test.running : adx.test.run}
+            </TextButton>
+          )}
+        </Row>
+        {(test.isSuccess || test.error) && (
+          <div className={s.said}>
+            {test.isSuccess ? (
+              <Status tone="ok" live>
+                {e.testOk}
+              </Status>
+            ) : (
+              <ErrorText>{e.testFailed(errorText(test.error))}</ErrorText>
+            )}
+          </div>
+        )}
+        <Setting label={e.host} error={hostError}>
+          {(aria) => (
+            <TextInput {...aria} required value={host} onChange={setHost} autoComplete="off" />
+          )}
+        </Setting>
+        <Setting label={e.port} info={e.portHint} error={portError}>
+          {(aria) => <TextInput {...aria} required value={port} onChange={setPort} inputMode="numeric" />}
+        </Setting>
+        <Setting label={e.user} error={userError}>
+          {(aria) => (
+            <TextInput {...aria} required value={user} onChange={setUser} autoComplete="off" />
+          )}
+        </Setting>
+        <Setting
+          label={e.pass}
+          hint={hasPassword ? e.passStored : undefined}
+          info={hasPassword ? e.passKept : undefined}
+        >
+          {(aria) => (
+            <TextInput
+              {...aria}
+              type="password"
+              value={pass}
+              onChange={setPass}
+              autoComplete="new-password"
+              placeholder={hasPassword ? '••••••••' : undefined}
+            />
+          )}
+        </Setting>
+        <Setting label={e.fromName}>
+          {(aria) => <TextInput {...aria} value={fromName} onChange={setFromName} placeholder="Plimail" />}
+        </Setting>
+        <Setting label={e.fromEmail}>
+          {(aria) => (
+            <TextInput
+              {...aria}
+              type="email"
+              value={fromEmail}
+              onChange={setFromEmail}
+              placeholder={user.trim() || e.fromEmailHint}
+            />
+          )}
+        </Setting>
+        <div className={s.actions}>
+          <p role="status" className={s.notice}>
+            {notice}
+          </p>
+          {config && (
+            <TextButton danger onPress={() => setRemoving(true)} aria-label={e.remove}>
+              {k.remove}
             </TextButton>
           )}
           <PrimaryButton type="submit" isDisabled={save.isPending}>
             {save.isPending ? k.pending : e.save}
           </PrimaryButton>
         </div>
-        <p role="status" className={s.notice}>
-          {notice || (test.isSuccess ? testText : '')}
-        </p>
         {save.error && <ErrorText>{errorText(save.error)}</ErrorText>}
-        {test.error && <ErrorText>{testText}</ErrorText>}
       </form>
       <ConfirmDialog
         open={removing}
@@ -183,9 +190,6 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
       <Group
         title={e.title}
         info={e.info}
-        hint={
-          mail.data ? (mail.data.config ? e.configured(mail.data.config.host) : e.notConfigured) : undefined
-        }
         wide
       >
         {mail.isPending ? (

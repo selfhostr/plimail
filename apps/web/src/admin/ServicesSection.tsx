@@ -1,0 +1,366 @@
+// Administration > Services et clés: the outside services this instance pays for or has a key for, in one place.
+// The assistant's account and its model, the transcription of the voice notes (the same account unless another is
+// given), the GIF search. A key goes to the server and never comes back; « Tester » asks the service itself.
+import { ApiError } from '@plimail/client';
+import type { AiInstanceSettingsData, AiModel, AiTestReason, ChatTranscriptionTest } from '@plimail/contract';
+import { useEffect, useState } from 'react';
+import { useAnnounce } from '../a11y/announce.ts';
+import { formatNumber } from '../i18n/core.ts';
+import { Select, Toggle } from '../settings/Controls.tsx';
+import { ErrorText, Grid, Group, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
+import { k } from '../settings/kit/strings.ts';
+import { adx } from './extra.ts';
+import { errorText, isForbidden, useAiInstance, useUpdateAiInstance } from './queries.ts';
+import { KeySetting, type ModelChoice, ModelSetting, Setting, TextSetting } from './Setting.tsx';
+import {
+  useAiModels,
+  useGifKey,
+  useSaveGifKey,
+  useTestAssistant,
+  useTestTranscription,
+  useTranscription,
+  useUpdateTranscription,
+} from './services.ts';
+import { ad } from './strings.ts';
+
+const t = ad.ai;
+const x = adx.setting;
+const v = adx.transcription;
+
+const usd = (n: number) => formatNumber(n, { maximumSignificantDigits: 3 });
+
+/** What a model costs, in the unit its service bills: an hour of audio, or tokens read and written. */
+function price(m: AiModel, kind: 'chat' | 'transcription'): string {
+  const p = adx.price;
+  if (kind === 'transcription') {
+    if (m.pricePerHour === null) return p.unknown;
+    return m.pricePerHour === 0 ? p.free : p.hour(usd(m.pricePerHour));
+  }
+  if (m.priceIn === null || m.priceOut === null) return p.unknown;
+  return m.priceIn + m.priceOut === 0 ? p.free : p.tokens(usd(m.priceIn), usd(m.priceOut));
+}
+
+function useChoices(kind: 'chat' | 'transcription', address: string | null | undefined): ModelChoice[] {
+  const models = useAiModels(kind, address);
+  return (models.data?.models ?? []).map((m) => ({ id: m.id, price: price(m, kind) }));
+}
+
+/** The state of a service, the model that answers, and the button that asks it. */
+function StateRow({
+  tone,
+  word,
+  detail,
+  onTest,
+  testing,
+}: {
+  tone: 'ok' | 'warn' | 'muted';
+  word: string;
+  detail: string;
+  onTest: (() => void) | null;
+  testing: boolean;
+}) {
+  return (
+    <Row label={x.state} hint={detail}>
+      <Status tone={tone} text>
+        {word}
+      </Status>
+      {onTest && (
+        <TextButton onPress={onTest} isDisabled={testing}>
+          {testing ? adx.test.running : adx.test.run}
+        </TextButton>
+      )}
+    </Row>
+  );
+}
+
+/** What a test came to, on one line: what was asked, what came of it, how long it took. */
+function ResultRow({ label, ok, detail, ms }: { label: string; ok: boolean; detail: string; ms: number }) {
+  const time = adx.test.seconds(formatNumber(ms / 1000, { maximumFractionDigits: 1 }));
+  useAnnounce(`${label} : ${detail}`);
+  return (
+    <Row label={label} hint={detail}>
+      <Status tone={ok ? 'ok' : 'bad'} text>
+        {ok ? time : adx.test.failed}
+      </Status>
+    </Row>
+  );
+}
+
+/** A test that did not run: refused by the server's limit, or no answer from it. */
+function TestError({ error }: { error: unknown }) {
+  if (!error) return null;
+  const limited = error instanceof ApiError && error.status === 429;
+  return <ErrorText>{limited ? adx.test.tooMany : errorText(error)}</ErrorText>;
+}
+
+const reasonText = (r: AiTestReason | null) => adx.test.reasons[r ?? 'error'];
+
+// ── The assistant ───────────────────────────────────────────────────────────
+
+/**
+ * The assistant of the instance: the account everyone uses (provider, address, key and the model, imposed), and
+ * whether users may connect their own instead. Until it is saved here, the environment gives the defaults.
+ */
+function Assistant({ data }: { data: AiInstanceSettingsData }) {
+  const update = useUpdateAiInstance();
+  const test = useTestAssistant();
+  const provider = data.providers.find((p) => p.id === data.provider) ?? null;
+  const address = `${data.provider} ${data.baseUrl}`;
+  const choices = useChoices('chat', address);
+  const model = data.model ?? provider?.defaultModel ?? '';
+  const missing = [
+    !provider ? t.missingProvider : '',
+    provider?.needsBaseUrl && !data.baseUrl ? t.missingAddress : '',
+    provider && !model ? t.missingModel : '',
+    provider?.needsKey && !data.hasKey ? t.missingKey : '',
+  ].filter(Boolean);
+  const save = (body: Parameters<typeof update.mutate>[0]) => {
+    test.reset();
+    update.mutate(body);
+  };
+  const personal = data.providers.filter((p) => data.personalProviders.includes(p.id)).map((p) => p.label);
+  const result = test.data;
+  return (
+    <Group
+      title={t.title}
+      info={data.fromEnvironment ? `${t.info} ${t.environmentNote}` : t.info}
+      hint={data.fromEnvironment ? t.fromEnvironment : undefined}
+      wide
+    >
+      <StateRow
+        tone={data.ready ? 'ok' : 'warn'}
+        word={data.ready ? x.active : x.incomplete}
+        detail={data.ready ? x.inForce(model) : (missing[0] ?? '')}
+        onTest={data.ready ? () => test.mutate() : null}
+        testing={test.isPending}
+      />
+      {result && (
+        <ResultRow
+          label={adx.test.assistant}
+          ok={result.ok}
+          detail={result.ok ? (result.model ?? model) : reasonText(result.reason)}
+          ms={result.ms}
+        />
+      )}
+      <TestError error={test.error} />
+      <Setting label={t.provider}>
+        {(aria) => (
+          <Select<string>
+            {...aria}
+            value={data.provider ?? ''}
+            onChange={(id) => save({ provider: id || null })}
+            options={[
+              { value: '', label: t.none },
+              ...data.providers.map((p) => ({
+                value: p.id,
+                label: p.local ? `${p.label}, ${t.local}` : p.label,
+              })),
+            ]}
+          />
+        )}
+      </Setting>
+      {provider?.needsBaseUrl && (
+        <TextSetting
+          key={`${provider.id}-address`}
+          label={t.address}
+          info={t.addressHint}
+          value={data.baseUrl ?? ''}
+          placeholder="https://"
+          onSave={(baseUrl) => save({ baseUrl })}
+        />
+      )}
+      {provider?.needsKey && (
+        <KeySetting
+          key={`${provider.id}-key`}
+          label={x.key}
+          info={t.keyHint}
+          hasKey={data.hasKey}
+          onSave={(apiKey) => save({ apiKey })}
+        />
+      )}
+      {provider && (
+        <ModelSetting
+          key={`${provider.id}-model`}
+          label={x.model}
+          info={t.modelHint(provider.defaultModel)}
+          value={model}
+          fallback={provider.defaultModel ?? ''}
+          choices={choices}
+          saved={data.ready && update.isSuccess && update.variables.model !== undefined}
+          onSave={(m) => save({ model: m })}
+        />
+      )}
+      <Setting
+        label={t.allowPersonal}
+        info={t.allowPersonalHint}
+        hint={data.allowPersonal && personal.length ? personal.join(', ') : undefined}
+      >
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={data.allowPersonal}
+            onChange={(allowPersonal) => save({ allowPersonal })}
+          />
+        )}
+      </Setting>
+      {update.isError && <ErrorText>{errorText(update.error)}</ErrorText>}
+    </Group>
+  );
+}
+
+// ── The transcription ───────────────────────────────────────────────────────
+
+function formatDetail(f: ChatTranscriptionTest['formats'][number]): string {
+  const name = f.model ?? '';
+  if (!f.ok) return reasonText(f.reason);
+  if (f.reason === 'format') return adx.test.otherFormat(name);
+  if (f.reason === 'model') return adx.test.otherModel(name);
+  return adx.test.by(name);
+}
+
+/**
+ * The speech-to-text service of the voice notes (specs/api/chat-voice.md#the-transcription-service). On the
+ * assistant's account there is only a model to choose; another service brings its address, then its key, which is
+ * bound to that address.
+ */
+function Transcription({ assistantAddress }: { assistantAddress: string | null }) {
+  const state = useTranscription();
+  const update = useUpdateTranscription();
+  const test = useTestTranscription();
+  // « Un autre service » just chosen: its address is asked for, and nothing changes until it is given.
+  const [asking, setAsking] = useState(false);
+  const data = state.data;
+  const choices = useChoices(
+    'transcription',
+    // The list is the service's in force: another address is another list.
+    data && `${data.baseUrl ?? assistantAddress}`,
+  );
+  if (state.isPending) return <Loading />;
+  if (!data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  const own = asking || data.baseUrl !== null;
+  const model = data.model ?? data.defaultModel;
+  const save = (body: Parameters<typeof update.mutate>[0]) => {
+    test.reset();
+    update.mutate(body);
+  };
+  const badUrl = update.error instanceof ApiError && update.error.code === 'invalid_base_url';
+  return (
+    <>
+      <StateRow
+        tone={data.ready ? 'ok' : data.baseUrl ? 'warn' : 'muted'}
+        word={data.ready ? x.active : data.baseUrl ? x.incomplete : x.off}
+        detail={data.ready ? x.inForce(model) : data.baseUrl ? v.incomplete : v.none}
+        onTest={data.ready ? () => test.mutate() : null}
+        testing={test.isPending}
+      />
+      {test.data && test.data.formats.length > 0 && (
+        <List label={adx.test.run}>
+          {test.data.formats.map((f) => (
+            <li key={f.format}>
+              <ResultRow label={adx.test.formats[f.format]} ok={f.ok} detail={formatDetail(f)} ms={f.ms} />
+            </li>
+          ))}
+        </List>
+      )}
+      {test.data?.reason && <ErrorText>{reasonText(test.data.reason)}</ErrorText>}
+      <TestError error={test.error} />
+      <Setting label={v.service} info={v.serviceInfo}>
+        {(aria) => (
+          <Select<'shared' | 'own'>
+            {...aria}
+            value={own ? 'own' : 'shared'}
+            onChange={(next) => {
+              setAsking(next === 'own');
+              // The model goes with the service that has it.
+              if (next === 'shared' && data.baseUrl) save({ baseUrl: null, model: null });
+            }}
+            options={[
+              { value: 'shared', label: data.shared === 'environment' ? v.environment : v.shared },
+              { value: 'own', label: v.other },
+            ]}
+          />
+        )}
+      </Setting>
+      {own && (
+        <TextSetting
+          label={v.address}
+          info={v.addressInfo}
+          value={data.baseUrl ?? ''}
+          placeholder="https://"
+          autoFocus={asking && !data.baseUrl}
+          error={badUrl ? v.invalidUrl : null}
+          // A first address starts from its own default model: the one saved is a name of the other service.
+          onSave={(baseUrl) => baseUrl && save(data.baseUrl ? { baseUrl } : { baseUrl, model: null })}
+        />
+      )}
+      {data.baseUrl && (
+        <KeySetting
+          key={data.baseUrl}
+          label={x.key}
+          info={v.keyInfo}
+          hasKey={data.hasKey}
+          onSave={(apiKey) => save({ apiKey })}
+        />
+      )}
+      {(!own || data.baseUrl) && (
+        <ModelSetting
+          key={data.baseUrl ?? 'shared'}
+          label={x.model}
+          info={v.modelInfo}
+          value={model}
+          fallback={data.defaultModel}
+          choices={choices}
+          saved={data.ready && update.isSuccess && !!update.variables.model}
+          onSave={(m) => save({ model: m })}
+        />
+      )}
+      {update.isError && !badUrl && <ErrorText>{errorText(update.error)}</ErrorText>}
+    </>
+  );
+}
+
+// ── The GIF search ──────────────────────────────────────────────────────────
+
+function Gifs() {
+  const g = adx.gif;
+  const state = useGifKey();
+  const save = useSaveGifKey();
+  if (state.isPending) return <Loading />;
+  if (!state.data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  const { source } = state.data;
+  return (
+    <>
+      <KeySetting
+        label={g.key}
+        info={g.info}
+        hint={source === 'environment' ? g.environment : source === 'database' ? undefined : g.none}
+        hasKey={source === 'database'}
+        onSave={(key) => save.mutate(key)}
+      />
+      {save.isError && <ErrorText>{errorText(save.error)}</ErrorText>}
+    </>
+  );
+}
+
+export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
+  const instance = useAiInstance();
+  useEffect(() => {
+    if (isForbidden(instance.error)) onForbidden();
+  }, [instance.error, onForbidden]);
+  if (instance.isPending) return <Loading />;
+  if (isForbidden(instance.error)) return null;
+  return (
+    <Grid>
+      {instance.data ? <Assistant data={instance.data} /> : <ErrorText>{t.loadError}</ErrorText>}
+      <Group title={v.title} info={v.info} wide>
+        <Transcription
+          // The provider and its address: what decides where the shared account sends a note.
+          assistantAddress={`${instance.data?.provider} ${instance.data?.baseUrl}`}
+        />
+      </Group>
+      <Group title={adx.gif.title} wide>
+        <Gifs />
+      </Group>
+    </Grid>
+  );
+}

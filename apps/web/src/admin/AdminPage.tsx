@@ -3,26 +3,26 @@ import { type ComponentType, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { useMe } from '../app/api.ts';
 import { Loading } from '../settings/kit/Kit.tsx';
-import page from '../settings/SettingsPage.module.css';
 import s from './Admin.module.css';
-import { AiSection } from './AiSection.tsx';
 import { AuditSection } from './AuditSection.tsx';
 import { BackupSection } from './BackupSection.tsx';
 import { ChatSection } from './ChatSection.tsx';
 import { EmailSection } from './EmailSection.tsx';
 import { HealthSection } from './HealthSection.tsx';
+import { ServicesSection } from './ServicesSection.tsx';
 import { SignupSection } from './SignupSection.tsx';
-import { type AdminSectionId, ad } from './strings.ts';
+import type { AdminSectionId } from './sections.ts';
+import { ad } from './strings.ts';
 import { UsersSection } from './UsersSection.tsx';
 
 const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>> = {
   users: UsersSection,
-  backup: BackupSection,
-  ai: AiSection,
-  chat: ChatSection,
   signup: SignupSection,
+  chat: ChatSection,
+  services: ServicesSection,
   email: EmailSection,
   health: HealthSection,
+  backup: BackupSection,
   audit: AuditSection,
 };
 
@@ -56,9 +56,8 @@ export function AdminPage({ section }: { section: AdminSectionId }) {
   if (!me.data.user.isAdmin || forbidden) return <AccessDenied />;
   const Content = content[section];
   return (
-    <>
-      <p className={page.partSub}>{ad.hints[section]}</p>
+    <div className={s.page}>
       <Content onForbidden={() => setForbidden(true)} />
-    </>
+    </div>
   );
 }

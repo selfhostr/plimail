@@ -163,7 +163,8 @@ for (const light of [false, true]) {
     await start(page, { light });
     await page.goto('/settings/admin/chat');
     const dialog = page.getByRole('dialog', { name: 'Organisations' });
-    await expect(dialog.getByText('Atelier Martin', { exact: true })).toBeVisible();
+    await dialog.getByRole('link', { name: /Atelier Martin/ }).click();
+    await expect(dialog.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
     await expect(dialog.getByText('Théo Rossier')).toBeVisible();
     await shot(page, `admin-orgs-${light ? 'light' : 'dark'}`);
   });

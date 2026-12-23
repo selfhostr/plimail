@@ -1,18 +1,182 @@
 /* The administration, in the language of the settings (apps/web/e2e/mockups/Reglages.dc.html, settings/kit). Only
-   what the kit does not have: the search bar, the user avatar and tags, the invite link. */
+   what the kit does not have: the shared width of the controls, the toolbars, the user avatar, the invite link. */
 
-.toolbar {
+/* The width the pages measure themselves by: the settings window is narrow well before the screen is. */
+.page {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* The control of a row: one width on every page, so the fields start on one line and end on another. What is
+   narrower than it (a switch, two buttons) ends on that second line. */
+.ctl {
   display: flex;
+  flex-direction: column;
   align-items: flex-end;
+  gap: var(--space-2);
+  width: min(320px, 55cqi);
+}
+
+.ctl > :is(input, select, form, .combo, .keyForm) {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.ctl > [role="alert"] {
+  align-self: stretch;
+}
+
+/* On a phone the control goes under its label. */
+@container (max-width: 420px) {
+  .page div:has(> span > .ctl) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .page div:has(> span > .ctl > span:has(> [role="switch"])) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ctl {
+    width: 100%;
+  }
+}
+
+/* A key: typed on the left, saved on the right, within the width of a field. */
+.keyForm {
+  display: flex;
   gap: var(--space-4);
 }
 
-.search {
-  width: 360px;
+.keyForm input {
+  flex: 1;
 }
 
-.spacer {
+.keyForm button {
+  height: var(--size-control);
+}
+
+.buttons {
+  display: inline-flex;
+  gap: var(--space-4);
+}
+
+/* The model: a field with its list behind an arrow. */
+.combo {
+  position: relative;
+}
+
+.combo input {
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+
+.comboBtn {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.comboBtn[data-hovered],
+.comboBtn[aria-expanded="true"] {
+  color: var(--c-ink);
+}
+
+.models {
+  box-sizing: border-box;
+  width: max(var(--trigger-width), min(420px, calc(100vw - 48px)));
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+
+.modelList {
+  max-height: 300px;
+  padding: var(--space-2) var(--space-4);
+  outline: none;
+  overflow: auto;
+}
+
+.model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--density-row) 8px;
+  border-radius: var(--radius-control);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  outline: none;
+}
+
+.model[data-focused],
+.model[data-hovered] {
+  background: var(--c-line-strong);
+}
+
+.model[data-selected] {
+  font-weight: var(--fw-semibold);
+}
+
+.modelId {
+  overflow-wrap: anywhere;
+}
+
+.price {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-regular);
+}
+
+/* What narrows a list, on the left, and what adds to it, on the right. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+
+.search {
   flex: 1;
+  min-width: 180px;
+}
+
+.toolbar > button {
+  height: var(--size-control);
+}
+
+.dates {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.date input {
+  width: 138px;
+  color-scheme: inherit;
 }
 
 /* An announcement line: empty until an action says what it did. */
@@ -130,18 +294,17 @@
   outline-offset: 2px;
 }
 
-/* A form held in a group's card: fields stacked with the padding of a row. */
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-6);
+/* A form that is rows of the card: its fields are laid like any setting, its buttons close it. */
+.page :is(form, div).rows {
+  margin: 0;
 }
 
-.formRow {
-  display: grid;
-  grid-template-columns: 1fr 140px;
-  gap: var(--space-6);
+.rows + .rows {
+  border-top: 1px solid var(--c-line);
+}
+
+.rows > :is(p, ul, h3) {
+  margin: var(--space-4) 16px;
 }
 
 .actions {
@@ -149,6 +312,94 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-4);
+  padding: var(--space-6) 16px;
+}
+
+.actions > .notice {
+  flex: 1;
+  margin: 0;
+}
+
+.said {
+  padding: var(--space-4) 16px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.said p {
+  margin: 0;
+}
+
+/* The browser's own file field: its button drawn as ours. */
+.file {
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+}
+
+.file::file-selector-button {
+  height: var(--size-app-button);
+  margin-right: var(--space-4);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+/* An organisation: the whole line opens it. */
+.orgLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--size-control);
+  padding: var(--density-row) 16px;
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+
+li:last-child > .orgLink {
+  border-bottom: 0;
+}
+
+.orgLink:hover {
+  background: var(--c-surface-2);
+}
+
+.orgLink:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.orgName {
+  overflow: hidden;
+  color: var(--c-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orgCount {
+  font-size: var(--fs-sm);
+}
+
+.orgHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-10);
+}
+
+.orgTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  outline: none;
+  overflow-wrap: anywhere;
 }
 
 .warnings {
@@ -157,11 +408,4 @@
   color: var(--c-ink-2);
   font-size: var(--fs-md);
   line-height: 1.5;
-}
-
-.fileLabel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  font-size: var(--fs-md);
 }

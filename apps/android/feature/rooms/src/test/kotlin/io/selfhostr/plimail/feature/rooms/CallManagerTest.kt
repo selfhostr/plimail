@@ -32,12 +32,15 @@ class CallManagerTest {
         val host = FakeHost()
         val online = MutableStateFlow(true)
         val engines = mutableListOf<FakeRoomEngine>()
+
+        /** What each new engine starts with (a stuck negotiation, remote microphones to hear). */
+        var configure: (FakeRoomEngine) -> Unit = {}
         private val roomTicks = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         fun tick() { roomTicks.tryEmit(Unit) }
         val manager = CallManager(
             RoomsRepository(api),
             RoomTicks { roomTicks },
-            RoomEngineFactory { FakeRoomEngine().also { engines += it } },
+            RoomEngineFactory { FakeRoomEngine().also { engines += it; configure(it) } },
             host,
             auth,
             online,
@@ -1131,6 +1134,122 @@ class CallManagerTest {
         advanceTimeBy(60_000)
         runCurrent()
         assertTrue(r.manager.state.value.micMuted)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    // ---- a call that says connected and carries nothing
+
+    private fun TestScope.stuckFor(seconds: Int) {
+        advanceTimeBy(seconds * 1_000L)
+        runCurrent()
+    }
+
+    @Test
+    fun `a microphone that sends nothing is repaired by rejoining, shown as reconnecting, and all is kept`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val phases = mutableListOf<CallPhase>()
+        backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) { r.manager.state.collect { phases += it.phase } }
+        r.engine.stuck = true
+        stuckFor(14)
+        assertEquals(2, r.engines.size)
+        assertTrue(r.engines[0].calls.contains("disconnect"))
+        assertTrue(phases.contains(CallPhase.Reconnecting))
+        // Never "Connecté" between the old engine's end and the new one's connection.
+        val firstBack = phases.indexOf(CallPhase.Reconnecting)
+        assertEquals(CallPhase.Connected, phases.last())
+        assertEquals(CallPhase.Connected, phases[firstBack - 1])
+        assertFalse(r.manager.state.value.micMuted)
+        assertTrue(r.engine.sending)
+        assertNull(r.manager.state.value.notice)
+        // Two joins asked of the server, one room.
+        assertEquals(listOf("join:r1", "join:r1"), r.api.sent.filter { it.startsWith("join") })
+    }
+
+    @Test
+    fun `a closed microphone stays closed through the repair`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        r.configure = { it.remoteTracks = 1 }
+        r.engine.remoteTracks = 1
+        r.engine.stuck = true
+        stuckFor(14)
+        assertEquals(2, r.engines.size)
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.sending)
+        assertFalse(r.engines.last().calls.contains("mic:true"))
+    }
+
+    @Test
+    fun `the repair keeps the sound off, the camera, the volumes and the route`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.Snapshot(RoomSnapshot(listOf(person("u1", local = true), person("u2")))))
+        runCurrent()
+        cameraOn(r)
+        r.manager.setVolume("u2", 0.4f)
+        r.manager.selectRoute(RouteKind.Speaker)
+        r.manager.toggleDeafen()
+        runCurrent()
+        r.configure = { it.remoteTracks = 1 }
+        r.engine.remoteTracks = 1
+        r.engine.stuck = true
+        stuckFor(14)
+        assertEquals(2, r.engines.size)
+        assertTrue(r.manager.state.value.deafened)
+        assertTrue(r.manager.state.value.micMuted)
+        assertTrue(r.engine.isDeaf)
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+        assertEquals(0.4f, r.engine.volumes["u2"])
+        assertEquals(RouteKind.Speaker, r.engine.route)
+        assertEquals(true, r.api.presenceSent.last().second)
+    }
+
+    @Test
+    fun `after two repairs the call says the truth with a notice, and does not rejoin again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.stuck = true }
+        r.engine.stuck = true
+        stuckFor(120)
+        assertEquals(3, r.engines.size)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        stuckFor(300)
+        assertEquals(3, r.engines.size)
+        // The button: rejoin by hand, the notice goes, a new engine, and all starts over.
+        r.configure = {}
+        r.manager.rejoin()
+        runCurrent()
+        assertEquals(4, r.engines.size)
+        assertNull(r.manager.state.value.notice)
+        stuckFor(60)
+        assertEquals(4, r.engines.size)
+    }
+
+    @Test
+    fun `nothing is repaired without network, in a phone call, or while joining`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.stuck = true
+        r.online.value = false
+        stuckFor(60)
+        assertEquals(1, r.engines.size)
+        r.online.value = true
+        runCurrent()
+        r.engine.emit(EngineEvent.AudioFocus(lost = true))
+        stuckFor(60)
+        assertEquals(1, r.engines.size)
+        // Joining: the health is not read before the connection.
+        val j = rig()
+        j.manager.join("r1", "Atelier", true)
+        assertEquals(0, j.engines.size)
+    }
+
+    @Test
+    fun `a call that carries sound is left alone for a long time`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.remoteTracks = 1 }
+        stuckFor(600)
+        assertEquals(1, r.engines.size)
         assertNull(r.manager.state.value.notice)
     }
 

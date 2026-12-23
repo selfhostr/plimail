@@ -100,6 +100,9 @@ internal interface CallActions {
     fun dismissNotice() {}
     fun openAppSettings() {}
     fun retry() {}
+
+    /** Rejoins the room, keeping the microphone, camera, sound and volumes (the notice of a call that carries nothing). */
+    fun rejoin() {}
 }
 
 /** The permissions a call can use and does not have yet, to ask together when the user enters a room. */
@@ -241,6 +244,7 @@ internal fun CallRoute(
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
             }
             override fun retry() = joinWithPermissions()
+            override fun rejoin() = viewModel.rejoin()
         },
     )
     }
@@ -315,6 +319,14 @@ private fun Notice(notice: CallNotice, actions: CallActions) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(stringResource(notice.message), style = TextStyle(fontSize = 14.sp), color = colors.inkBody)
+            if (notice == CallNotice.Stuck) {
+                Text(
+                    stringResource(R.string.rooms_rejoin),
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.info,
+                    modifier = Modifier.padding(top = 6.dp).clickable(role = Role.Button, onClick = actions::rejoin).testTag("callRejoin"),
+                )
+            }
             if (notice == CallNotice.MicDenied || notice == CallNotice.CameraDenied) {
                 Text(
                     stringResource(R.string.rooms_open_settings),

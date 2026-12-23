@@ -46,7 +46,16 @@ enum class CallProblem {
 enum class CallNotice {
     MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed, NoiseFailed,
     CameraDenied, NoCamera, CameraFailed, CameraUnsupported,
+
+    /** Connected, and nothing passes (the call was repaired twice): the notice offers to rejoin. */
+    Stuck,
 }
+
+/**
+ * Packets of the call: [micSent] on the own microphone track (when [micPublished]), and [remoteReceived] on the remote
+ * microphones that are subscribed and not muted by their sender ([remoteTracks] of them).
+ */
+data class EngineHealth(val micPublished: Boolean, val micSent: Long, val remoteTracks: Int, val remoteReceived: Long)
 
 /** How a camera change ended. [Off] and [On] are the states now; the others leave the camera off. */
 enum class CameraResult { On, Off, Denied, NoCamera, Unsupported, Failed }
@@ -156,6 +165,9 @@ interface RoomEngine {
      * republishes the track. False when it could not be done: the previous setting is then still the one in force.
      */
     suspend fun setNoiseReduction(on: Boolean): Boolean
+
+    /** What really passes on the wire, from the media stack's statistics; null when it cannot be read. */
+    suspend fun health(): EngineHealth? = null
 
     /**
      * Opens ([on]) or really stops (the capture ends, the light goes out) the phone's camera. Needs the CAMERA permission,

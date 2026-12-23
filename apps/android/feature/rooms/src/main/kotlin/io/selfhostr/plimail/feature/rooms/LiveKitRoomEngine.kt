@@ -39,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -483,6 +484,32 @@ internal class LiveKitRoomEngine(
         if (track.options != want) track.applyOptions(want)
     }
 
+    override suspend fun health(): EngineHealth? {
+        val r = room ?: return null
+        suspend fun packets(track: io.livekit.android.room.track.Track, type: String, member: String): Long? {
+            val report = withTimeoutOrNull(STATS_TIMEOUT_MS) { track.getRTCStats() } ?: return null
+            return report.statsMap.values
+                .filter { it.type == type && it.members["kind"] == "audio" }
+                .sumOf { (it.members[member] as? Number)?.toLong() ?: 0L }
+        }
+        val micTrack = r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+        // A reading that fails is no reading: the caller judges nothing from it.
+        val sent = if (micTrack == null) 0L else packets(micTrack, "outbound-rtp", "packetsSent") ?: return null
+        var tracks = 0
+        var received = 0L
+        for (p in r.remoteParticipants.values) {
+            // A bot may stop sending when it plays nothing; only people count.
+            if (p.identity?.value?.startsWith("bot:") == true) continue
+            for ((pub, track) in p.audioTrackPublications) {
+                val t = track as? RemoteAudioTrack ?: continue
+                if (!pub.subscribed || pub.muted) continue
+                tracks++
+                received += packets(t, "inbound-rtp", "packetsReceived") ?: return null
+            }
+        }
+        return EngineHealth(micPublished = micTrack != null, micSent = sent, remoteTracks = tracks, remoteReceived = received)
+    }
+
     override fun setDeafened(on: Boolean) {
         deafened = on
         room?.setSpeakerMute(on)
@@ -636,6 +663,7 @@ internal class LiveKitRoomEngine(
 
         /** How often the pictures are looked at, and how long a subscription stays off before it is asked for again. */
         const val WATCH_PERIOD_MS = 1_000L
+        const val STATS_TIMEOUT_MS = 2_000L
         const val RESUBSCRIBE_GAP_MS = 700L
     }
 }

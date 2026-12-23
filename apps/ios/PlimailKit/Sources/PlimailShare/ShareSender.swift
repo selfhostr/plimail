@@ -1,6 +1,6 @@
 public import Foundation
 
-/// What sending a share asks of the server (PlimailClient in the app, a fake in the tests).
+/// What sending a share asks of the server (ShareHTTPServer, or a fake in the tests).
 public protocol ShareServer: Sendable {
     func shareContext() async throws(ShareServerError) -> ShareContext
     /// The direct message with a person, created the first time.
@@ -106,9 +106,28 @@ public struct ShareSender: Sendable {
             outbox.release(job)
             return .notClaimed
         }
+        return await run(&job, prepare: prepare, progress: progress) { outbox.release($0) }
+    }
+
+    /// Sends, from the extension, the share it holds. Whatever stops it, the share is the app's when this returns.
+    public func send(
+        _ claimed: ShareJob, lease: ShareLease, prepare: @Sendable (inout ShareJob) -> Void = { _ in },
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async -> ShareResult {
+        var job = claimed
+        // The lock is held to the end: `release` gives it back last, and a sent share is erased under it.
+        let result = await run(&job, prepare: prepare, progress: progress) { outbox.release($0, lease) }
+        withExtendedLifetime(lease) {}
+        return result
+    }
+
+    private func run(
+        _ job: inout ShareJob, prepare: @Sendable (inout ShareJob) -> Void, progress: @escaping @Sendable (Double) -> Void,
+        release: (ShareJob) -> Void
+    ) async -> ShareResult {
         do {
             let conversationId = try await deliver(&job, prepare: prepare, progress: progress)
-            outbox.finish(id)
+            outbox.finish(job.id)
             return .sent(conversationId: conversationId)
         } catch {
             job.failure = error
@@ -116,7 +135,7 @@ public struct ShareSender: Sendable {
             // An answer lost a moment ago is not looked for before it had the time to land.
             let settled = job.attempt.map { $0.startedAt.addingTimeInterval(ShareDelivery.settle) } ?? .distantPast
             job.nextTry = max(now().addingTimeInterval(ShareRetry.delay(after: job.tries)), error == .unconfirmed ? settled : .distantPast)
-            outbox.release(job)
+            release(job)
             return .kept(error)
         }
     }
@@ -178,6 +197,8 @@ public struct ShareSender: Sendable {
             done += Double(file.size)
         }
 
+        // Stopped (the extension is closing): better before the message is asked than in doubt after.
+        if Task.isCancelled { throw .server }
         let lastSeq = try await ask { () async throws(ShareServerError) in
             try await server.shareNewestSeq(conversationId: conversationId)
         }
@@ -220,7 +241,7 @@ public struct ShareSender: Sendable {
     static func failure(_ error: ShareServerError) -> ShareFailure {
         switch error {
         case .offline: .offline
-        case .lost, .status(408), .status(429), .status(500...): .server
+        case .lost, .status(300..<400), .status(408), .status(429), .status(500...): .server
         case .signedOut, .status(401): .signedOut
         case .status(413): .problem("Le serveur refuse un fichier : il est trop volumineux.")
         case .status: .refused

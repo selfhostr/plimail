@@ -4,11 +4,13 @@ public import Foundation
 ///
 ///     Share/staging/<id>/   the extension writes it here
 ///     Share/ready/<id>/     finished: the extension moved it here, and no longer touches it
-///     Share/claimed/<id>/   the app is sending it, or has it open in the composer
+///     Share/claimed/<id>/   being sent, or open in the app's composer
 ///
-/// Moving a folder from `ready` to `claimed` is the claim: of two attempts, one finds nothing to move. Only the app
-/// claims, and only the app writes a job once it is ready. An app that died leaves its claims in `claimed`: `recover`,
-/// once at launch, puts them back, with what they had written of their progress.
+/// Moving a folder from `ready` to `claimed` is the claim: of two attempts, one finds nothing to move, and only the one
+/// who claimed writes the job. The extension claims only the share it just made, as it commits it, with a lock on it
+/// (ShareLease): the app never sees it free. Whoever stops gives it back to `ready`. An extension that died is known by its
+/// lock (`takeOver`); an app that died left its claims without one, and puts them back at its next launch (`recover`). In
+/// both cases the share keeps what was written of its progress.
 public struct ShareOutbox: Sendable {
     public let root: URL
 
@@ -81,8 +83,31 @@ public struct ShareOutbox: Sendable {
     public func commit(_ job: ShareJob) throws {
         let from = folder(.staging, job.id)
         try write(job, in: from)
+        // Left by a `commitClaimed` that failed.
+        try? FileManager.default.removeItem(at: from.appendingPathComponent(ShareLease.fileName))
         try makeFolder(folder(.ready))
         try FileManager.default.moveItem(at: from, to: folder(.ready, job.id))
+    }
+
+    /// The share is complete and the extension sends it itself: claimed as it appears. Nil when it could not be; the share
+    /// is then still being prepared.
+    public func commitClaimed(_ job: ShareJob) throws -> ShareLease? {
+        let from = folder(.staging, job.id)
+        try write(job, in: from)
+        try makeFolder(folder(.claimed))
+        guard let lease = ShareLease.take(in: from) else { return nil }
+        try FileManager.default.moveItem(at: from, to: folder(.claimed, job.id))
+        return lease
+    }
+
+    /// The extension gives its share to the app. The lock file goes while the lock is held and before the move: a claim of
+    /// the app's never has one.
+    func release(_ job: ShareJob, _ lease: ShareLease) {
+        withExtendedLifetime(lease) {
+            try? update(job)
+            try? FileManager.default.removeItem(at: folder(.claimed, job.id).appendingPathComponent(ShareLease.fileName))
+            giveBack(job.id)
+        }
     }
 
     /// Cancelled before « Envoyer ».
@@ -99,7 +124,10 @@ public struct ShareOutbox: Sendable {
 
     /// Takes a share: nil when somebody has it, or it is gone. Nobody else gets it until `release`.
     public func claim(_ id: UUID) -> ShareJob? {
-        guard (try? makeFolder(folder(.claimed))) != nil,
+        // Whatever left a lock file on a free share: a claim without one is never taken for the extension's.
+        let stray = folder(.ready, id).appendingPathComponent(ShareLease.fileName)
+        try? FileManager.default.removeItem(at: stray)
+        guard !FileManager.default.fileExists(atPath: stray.path), (try? makeFolder(folder(.claimed))) != nil,
             (try? FileManager.default.moveItem(at: folder(.ready, id), to: folder(.claimed, id))) != nil
         else { return nil }
         guard let job = read(.claimed, id) else {
@@ -115,7 +143,7 @@ public struct ShareOutbox: Sendable {
     /// Gives a claimed share back, to be tried again.
     public func release(_ job: ShareJob) {
         try? update(job)
-        try? FileManager.default.moveItem(at: folder(.claimed, job.id), to: folder(.ready, job.id))
+        giveBack(job.id)
     }
 
     /// A claimed share is done, or given up: its files go.
@@ -176,13 +204,37 @@ public struct ShareOutbox: Sendable {
         try update(job)
     }
 
-    /// At launch, before anything is claimed: what a dead app had claimed waits again.
-    public func recover() {
-        for id in ids(.claimed) {
-            if (try? FileManager.default.moveItem(at: folder(.claimed, id), to: folder(.ready, id))) == nil {
-                try? FileManager.default.removeItem(at: folder(.claimed, id))
+    /// The shares the extension was sending when it died wait again. True while one is still being sent there.
+    @discardableResult
+    public func takeOver() -> Bool {
+        var busy = false
+        for id in ids(.claimed) where hasLock(id) {
+            guard let lease = ShareLease.takeOver(in: folder(.claimed, id)) else {
+                busy = busy || hasLock(id)
+                continue
+            }
+            withExtendedLifetime(lease) {
+                try? FileManager.default.removeItem(at: folder(.claimed, id).appendingPathComponent(ShareLease.fileName))
+                giveBack(id)
             }
         }
+        return busy
+    }
+
+    private func hasLock(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: folder(.claimed, id).appendingPathComponent(ShareLease.fileName).path)
+    }
+
+    /// At launch of the app, before it claims anything: what a dead app or a dead extension had claimed waits again.
+    public func recover() {
+        takeOver()
+        for id in ids(.claimed) where !hasLock(id) { giveBack(id) }
+    }
+
+    /// From `claimed` to `ready`, which is not there yet when no share ever waited.
+    private func giveBack(_ id: UUID) {
+        try? makeFolder(folder(.ready))
+        try? FileManager.default.moveItem(at: folder(.claimed, id), to: folder(.ready, id))
     }
 
     /// Erases what is older than a day, and what an extension that died left half written. Says how many shares went.

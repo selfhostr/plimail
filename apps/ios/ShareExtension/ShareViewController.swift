@@ -6,23 +6,28 @@ import UserNotifications
 
 // « Partager › Plimail » from another app.
 //
-// The design. The extension does not send: it hands a job to the app.
+// The design. The extension sends a conversation's share at once; everything else, and whatever it could not finish, is a job
+// for the app.
 //
-//  1. Session. The device token stays where it is, in the app's own Keychain group, which this process cannot read. To send
-//     from here it would have to go in a group shared with the extension: one more process reading the whole session, for
-//     every share. So the extension has no client, no address of the server and no network (it links PlimailShare only).
-//     The price: the message leaves when Plimail opens. The extension says so, and leaves a notification that opens it.
-//  2. The job. The files are copied, never loaded, into `Share/staging/<id>` of the App Group's container, with a job.json
+//  1. Session. The device token and the server's address are one item of a Keychain group that the app and this extension
+//     alone have (`<PLIMAIL_BUNDLE_ID>.session`). The app writes it (SessionVault), this process only reads it
+//     (SharedSessionItem.read), for each request; it goes in a header, never in a file, an address or a log.
+//  2. Sending, in the foreground, with the progress on the screen. A background URLSession would outlive this process, but a
+//     message takes several requests, each made from the answer of the one before, and iOS would write the header with the
+//     token to its own files. So this process sends while it is there, with the time iOS grants after it leaves the screen,
+//     and hands the job to the app when it cannot finish.
+//  3. The job. The files are copied, never loaded, into `Share/staging/<id>` of the App Group's container, with a job.json
 //     (ShareJob: ids, texts, clean names, no name of a conversation); one rename to `Share/ready` makes the job visible,
 //     whole. The names other apps give are never paths: on disk a file is `file-0`, `file-1`…
-//  3. Once only. The app alone claims a job, by renaming its folder to `Share/claimed` (of two claims one fails). It writes
-//     down each uploaded file, then the message it is about to ask for; if the answer is lost, or the app is killed, it
-//     reads the conversation before it sends anything again, and asks the user when that does not settle it (ShareSender).
+//  4. Once only. A job is claimed by renaming its folder to `Share/claimed`. This process claims its own as it makes it, with
+//     a file lock that dies with it (ShareLease): until then the app cannot take it. Whoever sends writes down each uploaded
+//     file, then the message it is about to ask for; if the answer is lost, or the sender killed, the next one reads the
+//     conversation before it sends anything again, not before 90 seconds, and asks the user when in doubt (ShareSender).
 //     A mail only opens the composer, after any draft already open, and its job goes when the composer closes.
-//  4. The app lock. What this process may show is in `Share/directory.json`, written by the app: with a code on the account
-//     (or while the app does not know) the file holds no name at all, and the conversation is chosen in the app, unlocked.
-//     Signed out there is no file: the share waits for the sign-in.
-//  5. Erased: when sent, when the composer closes, when cancelled, at sign-out, and after 24 hours, the next
+//  5. The app lock. What this process may show is in `Share/directory.json`, written by the app: with a code on the account
+//     (or while the app does not know) the file holds no name at all, and the conversation is chosen in the app, unlocked,
+//     which sends. Signed out there is no file: the share waits for the sign-in.
+//  6. Erased: when sent, when the composer closes, when cancelled, at sign-out, and after 24 hours, the next
 //     time the app or the extension runs.
 
 final class ShareViewController: UIViewController {
@@ -61,6 +66,7 @@ final class ShareModel {
     enum Phase: Equatable {
         case loading
         case editing
+        case sending
         /// Handed over: what to do next.
         case done(String)
         /// Nothing can be kept here.
@@ -82,7 +88,10 @@ final class ShareModel {
 
     private let outbox = ShareOutbox.main
     private let id = UUID()
+    /// How far the files are (0 to 1).
+    private(set) var progress = 0.0
     @ObservationIgnored private var cancelled = false
+    @ObservationIgnored private var sending: Task<Void, Never>?
 
     // MARK: Reading what is shared
 
@@ -273,8 +282,16 @@ final class ShareModel {
 
     func send() {
         guard canSend, let destination, let outbox else { return }
+        let job = job(to: destination)
+        // Read again: the lock may have been set since. Without a session here (a build without the group), the app sends.
+        if destination.isChat, let account = outbox.directory(), !account.isLocked, account.owner == job.owner,
+            SharedSessionItem.read() != nil, SharePhotos.fit(job, in: outbox), let lease = try? outbox.commitClaimed(job)
+        {
+            sendNow(job, lease: lease, owner: account.owner, outbox: outbox)
+            return
+        }
         do {
-            try outbox.commit(job(to: destination))
+            try outbox.commit(job)
         } catch {
             failure = ShareFailure.storage.text
             return
@@ -292,6 +309,52 @@ final class ShareModel {
         phase = .done(next)
         Self.notify(id, destination)
     }
+
+    private func sendNow(_ job: ShareJob, lease: ShareLease, owner: String, outbox: ShareOutbox) {
+        phase = .sending
+        let sender = ShareSender(outbox: outbox, server: ShareHTTPServer(owner: owner, session: { SharedSessionItem.read() }))
+        let task = Task {
+            let result = await sender.send(job, lease: lease, prepare: SharePhotos.jpegs(outbox)) { share in
+                Task { @MainActor in self.report(share) }
+            }
+            self.sent(result, job)
+        }
+        sending = task
+        // Off the screen, iOS still leaves some time; when it is over the share goes to the app.
+        let done = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Plimail share") { @Sendable expired in
+            if expired { task.cancel() } else { done.wait() }
+        }
+        Task {
+            await task.value
+            done.signal()
+        }
+    }
+
+    private func report(_ share: Double) { progress = max(progress, share) }
+
+    private func sent(_ result: ShareResult, _ job: ShareJob) {
+        sending = nil
+        switch result {
+        case .sent:
+            phase = .done(String(localized: "Message envoyé."))
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                self.finish()
+            }
+            return
+        case .kept(.signedOut):
+            phase = .done(String(localized: "Reconnectez-vous dans Plimail. Votre partage est gardé 24 heures."))
+        case .kept(let failure) where !failure.isAutomatic:
+            phase = .done(String(localized: "\(failure.text) Votre partage est gardé 24 heures dans Plimail."))
+        case .kept, .notClaimed:
+            phase = .done(String(localized: "Votre message n'est pas encore parti. Plimail s'en charge dès qu'il s'ouvre."))
+        }
+        Self.notify(job.id, job.destination)
+    }
+
+    /// « Continuer dans Plimail » : stops here, the app goes on from what is already uploaded.
+    func handOver() { sending?.cancel() }
 
     /// The way to the app: a share extension may not open it. No name and nothing of the content; without the permission
     /// nothing shows, and the screen has said what to do.
@@ -325,6 +388,7 @@ struct ShareForm: View {
                 switch model.phase {
                 case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .editing: form
+                case .sending: sending
                 case .done(let text): message("checkmark.circle", text) { model.finish() }
                 case .closed(let text): message("exclamationmark.circle", text) { model.cancel() }
                 }
@@ -345,6 +409,16 @@ struct ShareForm: View {
             }
         }
         .tint(.primary)
+    }
+
+    private var sending: some View {
+        VStack(spacing: 20) {
+            Text("Envoi…").accessibilityIdentifier("shareSending")
+            ProgressView(value: model.progress)
+            Button("Continuer dans Plimail") { model.handOver() }.buttonStyle(.bordered).accessibilityIdentifier("shareHandOver")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var form: some View {

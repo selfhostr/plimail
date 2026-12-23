@@ -6,10 +6,10 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// What other apps shared to Plimail (ShareExtension/ShareViewController.swift says how it gets here): the app sends it, or
-/// opens it in the composer, once signed in and unlocked. One share at a time, claimed first (ShareOutbox), so that none is
-/// sent twice; what did not go stays on the phone for a day and shows in `ShareBar`. It also writes what the extension may
-/// show of the account (ShareDirectory).
+/// What other apps shared to Plimail (ShareExtension/ShareViewController.swift says how it gets here): the app opens a mail
+/// in the composer, and sends to a conversation what the extension did not send itself, once signed in and unlocked. One
+/// share at a time, claimed first (ShareOutbox), so that none is sent twice; what did not go stays on the phone for a day
+/// and shows in `ShareBar`. It also writes what the extension may show of the account (ShareDirectory).
 @MainActor @Observable
 final class ShareInbox {
     static let shared = ShareInbox()
@@ -101,13 +101,15 @@ final class ShareInbox {
     func pump() {
         guard let outbox, let store, let model, let owner, !model.locked else { return }
         composerMayHaveClosed()
+        // What the extension was sending when it was closed or killed; one it still sends is looked at again soon.
+        let extensionSends = outbox.takeOver()
         waiting = outbox.waiting()
         present()
         timer?.cancel()
         timer = nil
         guard task == nil else { return }
         guard let next = waiting.first(where: { ShareRetry.isDue($0, at: .now, nudged: nudged.contains($0.id)) }) else {
-            waitForNextTry()
+            waitForNextTry(extensionSends: extensionSends)
             return
         }
         let id = next.id
@@ -115,7 +117,8 @@ final class ShareInbox {
         waiting.removeAll { $0.id == id }
         sending = id
         progress = 0
-        let sender = ShareSender(outbox: outbox, server: store.client)
+        let client = store.client
+        let sender = ShareSender(outbox: outbox, server: ShareHTTPServer(owner: owner, session: { client.shareSession() }))
         // Leaving the app right after must not cut a short upload.
         let background = BackgroundTime("Plimail partage")
         task = Task {
@@ -127,8 +130,9 @@ final class ShareInbox {
         }
     }
 
-    private func waitForNextTry() {
-        let times = waiting.filter { $0.destination.isChat && $0.failure?.isAutomatic == true }.compactMap(\.nextTry)
+    private func waitForNextTry(extensionSends: Bool) {
+        var times = waiting.filter { $0.destination.isChat && $0.failure?.isAutomatic == true }.compactMap(\.nextTry)
+        if extensionSends { times.append(.now.addingTimeInterval(10)) }
         guard let first = times.min() else { return }
         timer = Task {
             // Never in a tight loop, even for a time already past.

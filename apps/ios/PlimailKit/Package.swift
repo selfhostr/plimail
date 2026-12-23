@@ -15,7 +15,7 @@ let package = Package(
         // dependency, for the widget extension.
         .library(name: "PlimailWidgetData", targets: ["PlimailWidgetData"]),
         // What is shared to Plimail from another app: the jobs in the App Group's container, their rules and their sending.
-        // No dependency and no session, for the share extension.
+        // No dependency, for the share extension; it reads the shared session and never writes it.
         .library(name: "PlimailShare", targets: ["PlimailShare"]),
     ],
     dependencies: [

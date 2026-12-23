@@ -109,8 +109,8 @@ targets:
       base:
         INFOPLIST_FILE: Broadcast/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-  # « Partager » from another app (ShareExtension/ShareViewController.swift says how): it puts the share in the App Group's
-  # container and the app sends it. It links PlimailShare only: no API client, no session. Bundle `<PLIMAIL_BUNDLE_ID>.share`.
+  # « Partager » from another app (ShareExtension/ShareViewController.swift says how): it sends to a conversation
+  # itself, with the session it reads in a Keychain group of the app's, and leaves the rest to the app in the App Group's container. Bundle `<PLIMAIL_BUNDLE_ID>.share`.
   ShareExtension:
     type: app-extension
     platform: iOS

@@ -44,6 +44,9 @@ public struct ShareDirectory: Codable, Equatable, Sendable {
     /// Empty with the app lock on.
     public let places: [Place]
 
+    /// Which account on which server a share belongs to.
+    public static func owner(serverURL: URL, userId: String) -> String { userId.lowercased() + "@" + serverURL.absoluteString }
+
     public init(owner: String, isLocked: Bool, hasChat: Bool, maxFileBytes: Int?, places: [Place]) {
         self.owner = owner
         self.isLocked = isLocked

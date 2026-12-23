@@ -179,7 +179,7 @@ public enum ShareFailure: Error, Codable, Equatable, Sendable {
         case .problem(let text): text
         case .refused: "La conversation n'existe plus ou refuse ce message."
         case .noChat: "La messagerie n'est pas disponible pour ce compte."
-        case .signedOut: "Reconnectez-vous pour l'envoyer."
+        case .signedOut: "Reconnectez-vous dans Plimail : il est gardé jusque-là."
         case .storage: "Le téléphone n'a plus de place."
         }
     }

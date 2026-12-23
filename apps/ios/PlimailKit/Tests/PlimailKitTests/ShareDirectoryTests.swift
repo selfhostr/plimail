@@ -35,15 +35,4 @@ import Testing
             #expect(locked.isLocked && locked.places.isEmpty && locked.hasChat && locked.maxFileBytes == 25 << 20)
         }
     }
-
-    @Test func whatAnErrorSaysOfTheRequest() {
-        #expect(ShareServerError(URLError(.notConnectedToInternet)) == .offline)
-        #expect(ShareServerError(URLError(.timedOut)) == .lost)
-        #expect(ShareServerError(URLError(.networkConnectionLost)) == .lost)
-        #expect(ShareServerError(URLError(.cancelled)) == .lost)
-        #expect(ShareServerError(PlimailError.rejected("status413", message: nil)) == .status(413))
-        #expect(ShareServerError(PlimailError.rejected("response", message: nil)) == .lost)
-        #expect(ShareServerError(PlimailError.unauthorized(nil)) == .signedOut)
-        #expect(ShareServerError(ChatAPIError(status: 404, code: "chat_not_found")) == .status(404))
-    }
 }

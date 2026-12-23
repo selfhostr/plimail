@@ -18,7 +18,10 @@
 // loses a column. To remove the feature by hand: DROP the triggers `plimail_sync_*`, then the functions
 // `public.plimail_sync_*`, the two tables and the sequence `plimail_sync_seq`.
 
-/** Message columns a change of which reaches the client (the list row of `mail.listMessages`). */
+/**
+ * Message columns a change of which reaches the client (the list row of `mail.listMessages`). Only columns of the base
+ * schema: a column a later migration adds gets its own trigger there (SYNC_SENDER_VERIFIED_TRIGGER).
+ */
 const MESSAGE_COLUMNS = [
   'account_id',
   'folder',
@@ -40,7 +43,6 @@ const MESSAGE_COLUMNS = [
   'is_deleted',
   'has_attachments',
   'delivery_addresses',
-  'sender_verified',
   'category',
   'list_unsubscribe',
   'list_unsubscribe_post',
@@ -222,6 +224,13 @@ const tableTriggers = (table: string, fn: string, updateFn: string, when: string
   `CREATE OR REPLACE TRIGGER plimail_sync_${table}_del AFTER DELETE ON ${table}
     REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.${fn}()`,
 ];
+
+/**
+ * `sender_verified` is a column of 0102: 0056 runs before it, so its trigger cannot name the column (the start of every
+ * existing database would fail). A trigger of its own, made by 0102 after the column.
+ */
+export const SYNC_SENDER_VERIFIED_TRIGGER = `CREATE OR REPLACE TRIGGER plimail_sync_messages_verified AFTER UPDATE ON messages
+    FOR EACH ROW WHEN (${changed(['sender_verified'])}) EXECUTE FUNCTION public.plimail_sync_message_update()`;
 
 export const SYNC_CHANGES_STATEMENTS: string[] = [
   'CREATE SEQUENCE IF NOT EXISTS plimail_sync_seq',

@@ -365,8 +365,7 @@ CREATE TABLE public.email_accounts (
     oauth_tenant_id character varying(255),
     sync_error_code character varying(64),
     notifications_muted boolean DEFAULT false NOT NULL,
-    signature_id uuid,
-    trusted_authserv_id text
+    signature_id uuid
 );
 
 
@@ -577,8 +576,7 @@ CREATE TABLE public.messages (
     bcc_addresses jsonb,
     provider_msgid text,
     reaction_parts jsonb,
-    reaction_emoji text,
-    sender_verified boolean
+    reaction_emoji text
 );
 
 

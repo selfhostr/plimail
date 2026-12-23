@@ -14,7 +14,7 @@ import {
   SchemaRefusedError,
   serverVersionError,
 } from './baseline.ts';
-import { applyMigrations } from './migrations.ts';
+import { applyMigrations, MIGRATIONS } from './migrations.ts';
 import { OLD_BACKEND_MIGRATIONS } from './oldMigrations.ts';
 import { registerAdminSettingsRoutes } from './routes/adminSettings.ts';
 import { PGLITE_EXTENSIONS } from './testing/db.ts';
@@ -122,6 +122,21 @@ describe('ensureBaseSchema', () => {
         'registration_open',
       ].sort(),
     );
+  });
+
+  it('holds no column a migration adds: an existing database, which lacks it, must start the same way', async () => {
+    const { db } = emptyPglite();
+    await ensureBaseSchema(db);
+    const added = MIGRATIONS.flatMap((m) => m.statements).flatMap((s) => {
+      const m = /^\s*ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/.exec(s);
+      return m ? [`${m[1]}.${m[2]}`] : [];
+    });
+    expect(added).toContain('messages.sender_verified');
+    const { rows } = await client.query<{ c: string }>(
+      "SELECT table_name || '.' || column_name AS c FROM information_schema.columns WHERE table_schema = 'public'",
+    );
+    const base = new Set(rows.map((r) => r.c));
+    expect(added.filter((c) => base.has(c))).toEqual([]);
   });
 
   it('records the old backend migrations, so a rollback does not replay them (0051 is not idempotent)', async () => {

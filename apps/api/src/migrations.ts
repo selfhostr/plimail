@@ -22,7 +22,12 @@ import {
   recordStatement,
   statementNeeded,
 } from './migrationLocks.ts';
-import { SYNC_CHANGES_STATEMENTS, SYNC_MORE_STATEMENTS, SYNC_TRUNCATE_STATEMENTS } from './sync/schema.ts';
+import {
+  SYNC_CHANGES_STATEMENTS,
+  SYNC_MORE_STATEMENTS,
+  SYNC_SENDER_VERIFIED_TRIGGER,
+  SYNC_TRUNCATE_STATEMENTS,
+} from './sync/schema.ts';
 
 export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
@@ -1658,6 +1663,7 @@ const APP_MIGRATIONS: Migration[] = [
     name: '0102_sender_verified',
     statements: [
       'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN',
+      SYNC_SENDER_VERIFIED_TRIGGER,
       'ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS trusted_authserv_id TEXT',
       `CREATE TABLE IF NOT EXISTS sent_seals (
         message_id TEXT NOT NULL,

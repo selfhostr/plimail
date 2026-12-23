@@ -218,6 +218,11 @@ describe('sync.changes', { timeout: 180_000 }, () => {
       op: 'upsert',
       payload: { is_read: true, is_starred: true },
     });
+    cursor = r.cursor;
+    // The verdict on the sender (0102), written after the message: a trigger of its own.
+    await q('UPDATE messages SET sender_verified = true WHERE id = $1', [id]);
+    r = await drain(u.cookie, cursor);
+    expect(r.changes.map((c) => [c.kind, c.id])).toEqual([['message', id]]);
   });
 
   it('a deleted, soft-deleted or placeholder message is a delete', async () => {

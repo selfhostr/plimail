@@ -33,22 +33,29 @@ function GifGrid({ onPick }: { onPick: (gif: ChatGif) => void }) {
         onChange={(e) => setText(e.target.value)}
       />
       <p className={s.gifHead}>{q ? tc.gifResults : tc.gifTrending}</p>
-      <ul className={s.gifGrid} aria-label={tc.gifResults} aria-busy={results.isFetching}>
-        {gifs.map((g) => (
-          <li key={g.id}>
-            <button
-              type="button"
-              className={s.gifCell}
-              aria-label={tc.gifSend(g.title || g.id)}
-              onClick={() => onPick(g)}
-            >
-              <img src={g.previewSrc} alt="" loading="lazy" className={s.gifCellImage} />
-            </button>
-          </li>
-        ))}
-      </ul>
-      {results.isError && <p className={s.gifNote}>{tc.gifError}</p>}
-      {results.isSuccess && gifs.length === 0 && <p className={s.gifNote}>{tc.gifNone}</p>}
+      {/* One height whatever the search brings, so the panel never moves under the pointer. */}
+      <div className={s.gifResults}>
+        {results.isError ? (
+          <p className={s.gifNote}>{tc.gifError}</p>
+        ) : results.isSuccess && gifs.length === 0 ? (
+          <p className={s.gifNote}>{tc.gifNone}</p>
+        ) : (
+          <ul className={s.gifGrid} aria-label={tc.gifResults} aria-busy={results.isFetching}>
+            {gifs.map((g) => (
+              <li key={g.id}>
+                <button
+                  type="button"
+                  className={s.gifCell}
+                  aria-label={tc.gifSend(g.title || g.id)}
+                  onClick={() => onPick(g)}
+                >
+                  <img src={g.previewSrc} alt="" loading="lazy" className={s.gifCellImage} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

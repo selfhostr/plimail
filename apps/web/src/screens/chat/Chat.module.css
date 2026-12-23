@@ -330,21 +330,8 @@
   gap: var(--space-4);
   padding: var(--space-6) var(--space-8);
   border: 1px solid var(--c-line);
-  border-left: 3px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface);
-}
-
-.card_ok {
-  border-left-color: var(--c-signal);
-}
-
-.card_warn {
-  border-left-color: var(--c-advisory);
-}
-
-.card_bad {
-  border-left-color: var(--c-warning);
 }
 
 .cardHead {
@@ -442,6 +429,7 @@
 .sendButton {
   display: inline-flex;
   flex-shrink: 0;
+  margin-left: auto;
   align-items: center;
   justify-content: center;
   width: var(--size-control);
@@ -1661,6 +1649,12 @@
   font-size: var(--fs-sm);
 }
 
+.gifResults {
+  height: 320px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
 .gifGrid {
   margin: 0;
   padding: 0;
@@ -1668,8 +1662,6 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-2);
-  max-height: 320px;
-  overflow-y: auto;
 }
 
 .gifCell {
@@ -1807,13 +1799,6 @@
 .correctButton:disabled {
   color: var(--c-ink-3);
   cursor: default;
-}
-
-.enterHint {
-  margin-left: auto;
-  padding-right: var(--space-4);
-  color: var(--c-ink-3);
-  font-size: var(--fs-xs);
 }
 
 .composerField {

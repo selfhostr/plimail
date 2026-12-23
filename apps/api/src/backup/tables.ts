@@ -241,7 +241,6 @@ export const RECORDS: readonly RecordSpec[] = [
       oauth_tenant_id: true,
       sync_error_code: true,
       notifications_muted: true,
-      notification_places: true,
       signature_id: true,
     },
     dropped: { last_sync: 'the mail cache is not carried: the account syncs again' },
@@ -328,6 +327,14 @@ export const RECORDS: readonly RecordSpec[] = [
     v: 1,
     key: ['account_id'],
     columns: { account_id: true, folders: true },
+  },
+  {
+    table: 'account_notification_places',
+    kind: 'accountNotificationPlaces',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    columns: { account_id: true, places: true },
   },
   {
     table: 'oauth_account_identities',

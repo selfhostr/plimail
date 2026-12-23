@@ -160,8 +160,9 @@ final class AccountSignInUITests: XCTestCase {
         XCTAssertTrue(text("signInOffline", app).waitForExistence(timeout: 15))
         XCTAssertTrue(code(app).exists)
         XCTAssertTrue(MockServerControl.setSignIn("outcome=done"))
-        tap(app.buttons["signInRetry"], in: app)
-        XCTAssertTrue(app.buttons["addAccountRow"].waitForExistence(timeout: 20))
+        // The app tries again by itself (the screen says so), so the button can be gone before it is tapped: the sign-in
+        // simply has to end.
+        XCTAssertTrue(app.buttons["addAccountRow"].waitForExistence(timeout: 75), "the sign-in ends by itself")
     }
 
     /// Gmail: the two steps, then the app password alone, sent without the spaces Google shows.

@@ -13,12 +13,12 @@ final class NotificationPlacesUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchSignedIn(_ appearance: String = "light") -> XCUIApplication {
+    private func launchSignedIn(_ appearance: String = "light", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(mockURL)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
             "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-appearance", appearance,
-        ]
+        ] + extra
         app.launch()
         let scan = app.buttons["scanQRButton"]
         XCTAssertTrue(scan.waitForExistence(timeout: 15))
@@ -80,6 +80,27 @@ final class NotificationPlacesUITests: XCTestCase {
         phone.tap()
         XCTAssertTrue(waitForAccount("phone"), "phone back on, the computer still off")
         screenshot("places-phone-only")
+    }
+
+    /// With the largest text the two switches are one under the other (AnyLayout), each whole and inside the screen.
+    @MainActor
+    func testTheTwoSwitchesStackWithTheLargestText() throws {
+        XCTAssertTrue(MockServerControl.setNotificationPlaces(true))
+        let app = launchSignedIn(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        openNotifications(app)
+        let phone = element(app, "accountNotifications-\(personal)-phone")
+        let computer = element(app, "accountNotifications-\(personal)-computer")
+        for _ in 0..<6 where !phone.exists { app.swipeUp() }
+        XCTAssertTrue(computer.waitForExistence(timeout: 20) && phone.waitForExistence(timeout: 20))
+        let width = app.windows.firstMatch.frame.width
+        for toggle in [computer, phone] {
+            XCTAssertTrue(toggle.frame.minX >= 0 && toggle.frame.maxX <= width, "inside the screen: \(toggle.frame)")
+        }
+        XCTAssertLessThanOrEqual(computer.frame.maxY, phone.frame.minY + 1, "one under the other, not side by side")
+        XCTAssertEqual(computer.frame.minX, phone.frame.minX, accuracy: 1, "same left edge")
+        screenshot("places-xxxl")
+        phone.tap()
+        XCTAssertTrue(waitForAccount("computer"), "and it still writes its own place")
     }
 
     /// A server before the places: today's single switch, nothing else.

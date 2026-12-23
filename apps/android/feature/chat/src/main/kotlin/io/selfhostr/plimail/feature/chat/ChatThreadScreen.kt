@@ -626,7 +626,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                         message.card?.let { CardBody(it, ink) }
                     }
                 }
-                if (!message.deleted) LinkPreviewCards(message, state.myId, actions)
+                if (!message.deleted) LinkPreviewCards(message, state.myId, actions, onLongPress = { onReact(message.id) })
             }
             if (!message.deleted && message.reactions.isNotEmpty()) {
                 ReactionChips(message, item.mine, onNames = onNames) { emoji -> actions.toggleReaction(message.id, emoji) }

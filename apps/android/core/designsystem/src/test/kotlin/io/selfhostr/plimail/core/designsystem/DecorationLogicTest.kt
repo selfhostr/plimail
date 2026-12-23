@@ -63,8 +63,10 @@ class DecorationLogicTest {
 
     @Test
     fun `the small image under 64 dp of frame, the big one from there`() {
-        assertFalse(usesBigImage(40f))
-        assertFalse(usesBigImage(48f))
+        // The web's rule: size * 0.75 / 0.41 >= 64, so from an avatar of 35 dp.
+        assertFalse(usesBigImage(26f))
+        assertFalse(usesBigImage(34f))
+        assertTrue(usesBigImage(35f))
         assertTrue(usesBigImage(72f))
     }
 

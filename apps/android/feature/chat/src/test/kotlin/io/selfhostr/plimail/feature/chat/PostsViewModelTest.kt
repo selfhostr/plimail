@@ -280,7 +280,11 @@ class PostsViewModelTest {
         routes.on("PATCH $base/messages/p1", 200, """{"message":${titled("p1", LEA, "Léa", "Mon texte", "Mon titre", editedAt = "2026-12-23T12:00:00.000Z")}}""")
         vm.overwriteNewerPost()
         vm.state.until { it.postEdit == null }
-        val body = routes.calls("PATCH $base/messages/p1").single().body.readUtf8()
+        // The refused save, then the one over the new version.
+        val saves = routes.calls("PATCH $base/messages/p1").map { it.body.readUtf8() }
+        assertEquals(2, saves.size)
+        assertTrue(saves[0].contains(""""expectedEditedAt":null"""), saves[0])
+        val body = saves[1]
         assertTrue(body.contains(""""expectedEditedAt":"2026-12-23T11:00:00.000Z""""), body)
     }
 

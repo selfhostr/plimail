@@ -290,7 +290,7 @@ internal fun PostHeader(state: ChatThreadUiState, actions: ChatThreadActions, on
             post.gifs.forEach { gif -> GifPicture(gif, onView) }
             if (body.isNotBlank()) MarkdownView(body, colors.ink)
             post.card?.let { CardBody(it, colors.ink, showTitle = false) }
-            LinkPreviewCards(post, state.myId, actions)
+            LinkPreviewCards(post, state.myId, actions, onLongPress = { onReact(post.id) })
             if (post.reactions.isNotEmpty()) {
                 ReactionChips(post, mine = false, onNames = onNames) { emoji -> actions.toggleReaction(post.id, emoji) }
             }

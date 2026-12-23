@@ -17,7 +17,7 @@ import {
   renewBotToken,
   updateBot,
 } from '../chat/bots.ts';
-import { conversationOf, orgMemberUserIds, orgOf, placeOf } from '../chat/store.ts';
+import { conversationOf, ExternalRefusedError, orgMemberUserIds, orgOf, placeOf } from '../chat/store.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 import { CHAT_ADMIN_REQUIRED, notFound, tell, tellConversations } from './chat.ts';
@@ -40,6 +40,13 @@ export async function tellBots(deps: AppDeps, orgId: string): Promise<void> {
   }
 }
 
+/** Cuts the bots a change of the org's people disabled, and tells its members. */
+export async function cutBots(deps: AppDeps, orgId: string, botIds: readonly string[]): Promise<void> {
+  if (botIds.length === 0) return;
+  for (const id of botIds) await cutBot(deps, id);
+  await tellBots(deps, orgId);
+}
+
 /** A bot that is disabled, deleted or has a new token: its long polls end and it leaves its voice room. */
 export async function cutBot(deps: AppDeps, botId: string): Promise<void> {
   deps.botPolls?.end(botId);
@@ -58,6 +65,7 @@ export function registerChatBotRoutes(api: Api): void {
     [R in (typeof chatBotRoutes)[number] as R['id']]: R;
   };
   const taken = (c: Ctx, err: unknown): Response | null => {
+    if (err instanceof ExternalRefusedError) return adminRequired(c);
     if (err instanceof BotExistsError) {
       return c.json({ error: 'A bot with this name already exists', code: BOT_EXISTS }, 409);
     }

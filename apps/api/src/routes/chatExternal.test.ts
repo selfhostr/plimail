@@ -179,6 +179,9 @@ async function crowded(w: World) {
   const hook = await w.ok(peer, 'POST', `/api/chat/conversations/${secretTeam}/webhooks`, {
     name: 'hook-secret',
   });
+  const sharedHook = await w.ok(peer, 'POST', `/api/chat/conversations/${shared}/webhooks`, {
+    name: 'hook-secret of the shared team',
+  });
   for (const who of [boss, stranger, peer]) {
     await w.ok(who, 'PUT', '/api/chat/profile/photo', new Uint8Array(PNG), { 'content-type': 'image/png' });
   }
@@ -201,6 +204,7 @@ async function crowded(w: World) {
     secretPost,
     secretFile: file.attachment.id as string,
     secretHook: hook.webhook.id as string,
+    sharedHook: sharedHook.webhook.id as string,
     direct: direct.id as string,
     directMessage,
     sharedMessage,
@@ -228,6 +232,7 @@ const leaks = (c: Crowd, text: string): string[] =>
     c.secretPost,
     c.secretFile,
     c.secretHook,
+    c.sharedHook,
   ].filter((s) => text.toLowerCase().includes(s.toLowerCase()));
 
 type Ask = { path: string; body?: unknown; headers?: Row };
@@ -366,11 +371,15 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [{ path: '/api/chat/gifs/media?u=https%3A%2F%2Fexample.test%2Fa.gif', status: 0 }],
     },
     'chat.webhooks': {
-      mine: [{ path: conv(c.shared, '/webhooks'), status: 200 }],
+      mine: [{ path: conv(c.shared, '/webhooks'), status: 404 }],
       hidden: inConversation('/webhooks'),
     },
-    'chat.createWebhook': { hidden: inConversation('/webhooks', { name: 'mine' }) },
+    'chat.createWebhook': {
+      mine: [{ path: conv(c.shared, '/webhooks'), body: { name: 'mine' }, status: 404 }],
+      hidden: inConversation('/webhooks', { name: 'mine' }),
+    },
     'chat.revokeWebhook': {
+      mine: [{ path: conv(c.shared, `/webhooks/${c.sharedHook}`), status: 404 }],
       hidden: viaOwn(c.secretHook, (id) => ({ path: conv(c.shared, `/webhooks/${id}`) })),
     },
     'chat.rooms': { mine: [{ path: '/api/chat/rooms', status: 200 }] },
@@ -557,24 +566,36 @@ describe('the matrix of an external person', () => {
     expect(told.has(c.other)).toBe(false);
   });
 
-  it('is not told who reacted, made a webhook or created a room once they are not there', async () => {
+  it('is not told who reacted or created a room once they are not there, nor of any webhook', async () => {
     const w = await world();
     const c = await crowded(w);
     const everyone = [c.boss, c.stranger, c.peer, c.guest, c.x];
     await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, { memberIds: everyone });
     await w.ok(c.stranger, 'PUT', conv(c.shared, `/messages/${c.sharedMessage}/reactions/%F0%9F%91%8D`));
-    await w.ok(c.stranger, 'POST', conv(c.shared, '/webhooks'), { name: 'Tickets' });
     await w.ok(c.boss, 'PATCH', `/api/chat/teams/${c.shared}`, {
       memberIds: everyone.filter((i) => i !== c.stranger && i !== c.boss),
     });
     const seen = async (who: string) => {
       const { messages } = await w.ok(who, 'GET', conv(c.shared, '/messages'));
-      const { webhooks } = await w.ok(who, 'GET', conv(c.shared, '/webhooks'));
-      return JSON.stringify([messages, webhooks]);
+      return JSON.stringify(messages);
     };
     expect(leaks(c, await seen(c.x))).toEqual([]);
     expect(await seen(c.x)).toContain('"count":1');
     expect(await seen(c.peer)).toContain(c.stranger);
+    // The webhooks of a team they are in answer what those of an unknown team do, and stay.
+    for (const [method, rest, body] of [
+      ['GET', '/webhooks', undefined],
+      ['POST', '/webhooks', { name: 'mine' }],
+      ['DELETE', `/webhooks/${c.sharedHook}`, undefined],
+    ] as const) {
+      const theirs = await w.call(c.x, method, conv(c.shared, rest), body);
+      const unknown = await w.call(c.x, method, conv(UNKNOWN, rest), body);
+      expect([theirs.status, await theirs.text()], method).toEqual([unknown.status, await unknown.text()]);
+      expect(theirs.status).toBe(404);
+    }
+    expect((await w.ok(c.peer, 'GET', conv(c.shared, '/webhooks'))).webhooks.map((h: Row) => h.id)).toEqual([
+      c.sharedHook,
+    ]);
   });
 });
 
@@ -654,7 +675,9 @@ describe('a row that should not be', () => {
     lk.calls.length = 0;
     await w.connect(c.openRoom, c.x);
     await w.deps.rooms?.recheck();
-    expect(lk.calls.filter((x) => x.method === 'RemoveParticipant').map((x) => x.body.identity)).toContain(c.x);
+    expect(lk.calls.filter((x) => x.method === 'RemoveParticipant').map((x) => x.body.identity)).toContain(
+      c.x,
+    );
   });
 });
 
@@ -677,8 +700,11 @@ describe('from member to external and back', () => {
     expect(lk.calls.filter((x) => x.method === 'RemoveParticipant').map((x) => x.body.identity)).toEqual([
       c.stranger,
     ]);
-    expect(w.eventsOf(c.stranger)).toContainEqual({ type: 'chat', kind: 'conversations' });
+    // Their open tabs are told to empty what they keep, before anything is read again; the others only to read.
+    const reset = { type: 'chat', kind: 'conversations', reset: true };
+    expect(w.eventsOf(c.stranger).find((e) => e.type === 'chat' && e.kind === 'conversations')).toEqual(reset);
     expect(w.eventsOf(c.peer)).toContainEqual({ type: 'chat', kind: 'conversations' });
+    expect(w.eventsOf(c.peer)).not.toContainEqual(reset);
     const { conversations } = await w.ok(c.stranger, 'GET', '/api/chat/conversations');
     expect(conversations.map((x: Row) => x.id)).toEqual([conversation.id]);
     expect((await w.ok(c.stranger, 'GET', '/api/chat/members')).members.map((m: Row) => m.id).sort()).toEqual(
@@ -712,10 +738,59 @@ describe('from member to external and back', () => {
       c.openRoom,
     );
     // What they had made is no longer theirs to manage.
-    expect((await w.call(c.stranger, 'PATCH', `/api/chat/teams/${team.id}`, { name: 'Again' })).status).toBe(403);
-    expect((await w.call(c.stranger, 'PATCH', `/api/chat/rooms/${c.openRoom}`, { name: 'Again' })).status).toBe(
+    expect((await w.call(c.stranger, 'PATCH', `/api/chat/teams/${team.id}`, { name: 'Again' })).status).toBe(
       403,
     );
+    expect(
+      (await w.call(c.stranger, 'PATCH', `/api/chat/rooms/${c.openRoom}`, { name: 'Again' })).status,
+    ).toBe(403);
+  });
+
+  it('disables the bots they made and cuts them, whether they become external or leave', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    const bots = async () =>
+      Object.fromEntries(
+        (await w.ok(c.boss, 'GET', '/api/chat/bots')).bots.map((b: Row) => [b.name, b.enabled]),
+      );
+    const listed = async (who: string) =>
+      (await w.ok(w.root, 'GET', `/api/admin/chat/orgs/${w.org}/members`)).members.find(
+        (m: Row) => m.userId === who,
+      ).bots;
+    const me = (token: string) =>
+      w.call(c.x, 'GET', '/api/bot/me', undefined, { authorization: `Bearer ${token}` });
+    for (const leave of [
+      () => w.set(c.peer, 'external'),
+      () => w.call(w.root, 'DELETE', `/api/admin/chat/orgs/${w.org}/members/${c.peer}`),
+    ]) {
+      await w.set(c.peer, 'admin');
+      await q('DELETE FROM chat_bots WHERE created_by = $1', [c.peer]);
+      const made = await w.ok(c.peer, 'POST', '/api/chat/bots', { name: 'Theirs', prefix: '?' });
+      expect((await me(made.token)).status).toBe(200);
+      expect(await listed(c.peer)).toBe(1);
+      const ended: string[] = [];
+      const left: string[] = [];
+      const polls = w.deps.botPolls as NonNullable<typeof w.deps.botPolls>;
+      const rooms = w.deps.rooms as NonNullable<typeof w.deps.rooms>;
+      const [end, botEnded] = [polls.end.bind(polls), rooms.botEnded.bind(rooms)];
+      polls.end = (id) => {
+        ended.push(id);
+        end(id);
+      };
+      rooms.botEnded = async (id) => {
+        left.push(id);
+        await botEnded(id);
+      };
+      w.sent.length = 0;
+      expect((await leave()).status).toBe(200);
+      Object.assign(polls, { end });
+      Object.assign(rooms, { botEnded });
+      expect([ended, left]).toEqual([[made.bot.id], [made.bot.id]]);
+      expect((await me(made.token)).status).toBe(401);
+      expect(await bots()).toEqual({ 'Bot-Secret': true, Theirs: false });
+      expect(w.eventsOf(c.boss)).toContainEqual({ type: 'chat', kind: 'bots' });
+      expect(w.eventsOf(c.peer)).toContainEqual({ type: 'chat', kind: 'conversations', reset: true });
+    }
   });
 
   it('refuses the last organisation admin, and leaves them as they were', async () => {

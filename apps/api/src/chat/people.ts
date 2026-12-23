@@ -114,22 +114,53 @@ export async function orgPeopleIds(db: Database, orgId: string): Promise<string[
 export class ExternalRefusedError extends Error {}
 
 /**
+ * Holds the org as it is until the transaction ends: whoever joins it, leaves it or becomes external waits, and is
+ * waited for. Every write below takes its locks in one order, so that two of them never wait for each other: the org,
+ * its people, their memberships, the webhooks and bots, then the team or the room itself.
+ */
+export async function holdOrg(trx: Database, orgId: string): Promise<void> {
+  await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR KEY SHARE`.execute(trx);
+}
+
+/** Only a member of the org makes a team, a room or a bot: asked again once the org is held. */
+export async function holdMaker(trx: Database, orgId: string, userId: string): Promise<void> {
+  await holdOrg(trx, orgId);
+  const { rows } = await sql`SELECT 1 FROM chat_org_members
+    WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(trx);
+  if (rows.length === 0) throw new ExternalRefusedError();
+}
+
+/** Holds these people of the org as they are until the transaction ends, and says who is external now. */
+export async function holdPeople(
+  trx: Database,
+  orgId: string,
+  userIds: readonly string[],
+): Promise<{ user_id: string; external: boolean }[]> {
+  if (userIds.length === 0) return [];
+  const { rows } = await sql<{ user_id: string; external: boolean }>`
+    SELECT user_id, external FROM chat_org_people
+    WHERE org_id = ${orgId}::uuid AND user_id = ANY(${[...userIds]}::uuid[])
+    ORDER BY user_id FOR SHARE`.execute(trx);
+  return rows;
+}
+
+/**
  * Holds these people as they are until the transaction ends (someone being made external at this moment is seen as
- * such) and refuses the external ones, unless `allowed` or already in (`present`). Returns those of the org.
+ * such) and refuses the external ones, unless `allowed` or already in: `present` is asked once they are held, or it
+ * would still name someone just taken out. Returns those of the org.
  */
 export async function admit(
   trx: Database,
   orgId: string,
   userIds: readonly string[],
   allowed: boolean,
-  present: readonly string[],
+  present: () => Promise<readonly string[]>,
 ): Promise<string[]> {
-  if (userIds.length === 0) return [];
-  const { rows } = await sql<{ user_id: string; external: boolean }>`
-    SELECT user_id, external FROM chat_org_people
-    WHERE org_id = ${orgId}::uuid AND user_id = ANY(${[...userIds]}::uuid[])
-    ORDER BY user_id FOR SHARE`.execute(trx);
-  const inside = new Set(present);
-  if (!allowed && rows.some((r) => r.external && !inside.has(r.user_id))) throw new ExternalRefusedError();
+  const rows = await holdPeople(trx, orgId, userIds);
+  const outside = rows.filter((r) => r.external);
+  if (!allowed && outside.length > 0) {
+    const inside = new Set(await present());
+    if (outside.some((r) => !inside.has(r.user_id))) throw new ExternalRefusedError();
+  }
   return rows.map((r) => r.user_id);
 }

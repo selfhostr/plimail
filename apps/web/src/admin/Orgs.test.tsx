@@ -71,4 +71,45 @@ describe('admin: organisations', () => {
     await user.selectOptions(role(label), 'member');
     expect(await screen.findByText('C’est le dernier administrateur de l’organisation.')).toBeTruthy();
   });
+
+  it('says that the bots of a member are disabled, when they become external or are removed', async () => {
+    const theo = { userId: 'u-theo', username: 'theo', displayName: 'Théo Rossier', avatarColor: 1 };
+    const lea = { userId: 'u-lea', username: 'lea', displayName: 'Léa Blanc', avatarColor: 1 };
+    const removed: string[] = [];
+    server.use(
+      http.get(`*${route('chatAdmin.listMembers').path}`, () =>
+        HttpResponse.json({
+          members: [
+            { ...theo, role: 'member', bots: 2 },
+            { ...lea, role: 'member', bots: 0 },
+          ],
+        }),
+      ),
+      http.delete(`*${route('chatAdmin.removeMember').path}`, ({ params }) => {
+        removed.push(String(params.userId));
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const { user, link } = await open();
+    await user.click(link);
+    await screen.findByRole('list', { name: 'Membres' });
+    const ask = async (name: string) => {
+      await user.selectOptions(screen.getByRole('combobox', { name: `Rôle de ${name}` }), 'external');
+      const dialog = await screen.findByRole('alertdialog');
+      const { textContent } = dialog;
+      await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+      return textContent;
+    };
+    expect(await ask('Théo Rossier')).toContain('Ses bots seront désactivés.');
+    expect(await ask('Léa Blanc')).not.toContain('bots');
+    // Removing asks only when there is something to say.
+    await user.click(screen.getByRole('button', { name: 'Retirer Léa Blanc' }));
+    await waitFor(() => expect(removed).toEqual(['u-lea']));
+    await user.click(screen.getByRole('button', { name: 'Retirer Théo Rossier' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('Ses bots seront désactivés.');
+    expect(dialog.textContent).not.toContain('retirée de tous les salons');
+    await user.click(within(dialog).getByRole('button', { name: 'Retirer' }));
+    await waitFor(() => expect(removed).toEqual(['u-lea', 'u-theo']));
+  });
 });

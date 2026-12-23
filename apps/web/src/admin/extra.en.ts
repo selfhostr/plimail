@@ -27,6 +27,8 @@ export const adx: Shape<typeof fr> = {
     externalText:
       'This person will be removed from all teams and voice rooms, and a call in progress will be cut. Their private conversations stay.',
     externalAction: 'Make external',
+    botsText: 'Their bots will be disabled.',
+    removeTitle: (name: string) => `Remove ${name}?`,
     remove: 'Remove',
     removeLabel: (name: string) => `Remove ${name}`,
     roleLabel: (name: string) => `Role of ${name}`,

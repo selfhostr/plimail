@@ -293,6 +293,8 @@ export const ChatAdminMember = z.object({
   /** The colour of the member's avatar (auth.md#avatar-colour). */
   avatarColor: AvatarColor,
   role: ChatAdminRole,
+  /** How many enabled bots they made: those are disabled when they become external or leave. */
+  bots: z.number().int().optional(),
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;
 

@@ -29,6 +29,8 @@ export const adx = defineStrings('admin.extra.adx', {
     externalText:
       'Cette personne sera retirée de tous les salons, vocaux compris, et son appel en cours sera coupé. Ses conversations privées restent.',
     externalAction: 'Passer en externe',
+    botsText: 'Ses bots seront désactivés.',
+    removeTitle: (name: string) => `Retirer ${name} ?`,
     remove: 'Retirer',
     removeLabel: (name: string) => `Retirer ${name}`,
     roleLabel: (name: string) => `Rôle de ${name}`,

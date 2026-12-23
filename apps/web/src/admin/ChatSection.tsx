@@ -34,6 +34,8 @@ const ORGS = { to: '/settings/admin/$page', params: { page: 'chat' } } as const;
 const orgsKey = ['chatAdmin.listOrgs'] as const;
 const membersKey = (id: string) => ['chatAdmin.listMembers', { id }] as const;
 
+type Leaving = { userId: string; name: string; bots: boolean; removed?: boolean };
+
 const roleOptions = () =>
   (['member', 'admin', 'external'] as const).map((r) => ({ value: r, label: adx.orgs.roles[r] }));
 
@@ -174,8 +176,8 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  /** The member about to become external. */
-  const [leaving, setLeaving] = useState<{ userId: string; name: string } | null>(null);
+  /** The member about to become external, or to be removed with bots of theirs. */
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Another page: the reader starts at its title, as after any navigation.
   useEffect(() => title.current?.focus(), []);
@@ -245,7 +247,7 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
                         options={roleOptions()}
                         onChange={(role) => {
                           if (role === m.role) return;
-                          if (role === 'external') setLeaving({ userId: m.userId, name });
+                          if (role === 'external') setLeaving({ userId: m.userId, name, bots: !!m.bots });
                           else setRole.mutate({ userId: m.userId, role });
                         }}
                       />
@@ -253,7 +255,11 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
                     <TextButton
                       danger
                       aria-label={g.removeLabel(name)}
-                      onPress={() => remove.mutate(m.userId)}
+                      onPress={() =>
+                        m.bots
+                          ? setLeaving({ userId: m.userId, name, bots: true, removed: true })
+                          : remove.mutate(m.userId)
+                      }
                     >
                       {g.remove}
                     </TextButton>
@@ -274,14 +280,16 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
       {renaming && <OrgDialog org={org} onClose={() => setRenaming(false)} />}
       <ConfirmDialog
         open={!!leaving}
-        title={g.externalTitle(leaving?.name ?? '')}
-        body={g.externalText}
-        confirmLabel={g.externalAction}
-        pending={setRole.isPending}
+        title={(leaving?.removed ? g.removeTitle : g.externalTitle)(leaving?.name ?? '')}
+        body={[!leaving?.removed && g.externalText, leaving?.bots && g.botsText].filter(Boolean).join(' ')}
+        confirmLabel={leaving?.removed ? g.remove : g.externalAction}
+        pending={setRole.isPending || remove.isPending}
         onCancel={() => setLeaving(null)}
         onConfirm={() => {
           if (!leaving) return;
-          setRole.mutate({ userId: leaving.userId, role: 'external' }, { onSettled: () => setLeaving(null) });
+          const done = { onSettled: () => setLeaving(null) };
+          if (leaving.removed) remove.mutate(leaving.userId, done);
+          else setRole.mutate({ userId: leaving.userId, role: 'external' }, done);
         }}
       />
       <ConfirmDialog

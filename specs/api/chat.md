@@ -41,7 +41,8 @@ member of the organisation », it is not them, except as said here.
   (`placeOf` instead of `orgOf`, `apps/api/src/chat/people.ts`).
 - **What they are in.** Nothing by default: no team, voice room or bot channel takes them in by itself. An organisation
   admin puts them in a team, or in a voice room whose `access` is `members` or `hidden`; there they are like any
-  other member of it, its history and webhooks included. Anyone else who manages the team or the room may leave them
+  other member of it, its history included, but for its webhooks: they neither see, make nor revoke any (`404
+  chat_not_found`, as for an unknown team). Anyone else who manages the team or the room may leave them
   in or take them out, and gets `403 chat_admin_required` for putting one in. They are never in a room of
   `access: org`.
 - **Whom they know.** Themselves, and the people they share a conversation or a voice room with, now. Anyone else, and
@@ -53,9 +54,13 @@ member of the organisation », it is not them, except as said here.
   false`) and manage none (`403`, as an ordinary member of it).
 - **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
   they are in no room, and no answer or event sent to an external person says that someone is external.
+- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they do not
+  know answers, and lists, as an address nobody here has.
 - **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
 - **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
-  ends their call, and deletes the webhooks they made; their direct messages stay. Becoming a member again is
+  ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin
+  may enable one again); their direct messages stay. Their open tabs empty what they keep of the chat (`reset` of the
+  `conversations` event). Becoming a member again is
   joining: the bot channel, the rooms open to the organisation, and what an admin had put them in.
 
 ## Visibility and security
@@ -562,8 +567,8 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.listMembers
 
-`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role }[] }`; `role` is `admin`,
-`member` or `external`.
+`GET /api/admin/chat/orgs/:id/members`. 200 `{ "members": { userId, username, displayName, role, bots }[] }`; `role` is `admin`,
+`member` or `external`; `bots` counts the enabled bots they made, which removing them or making them external disables.
 
 ## chatAdmin.setMember
 
@@ -572,13 +577,14 @@ organisation, or changes their role. An unknown user or organisation is 404; a u
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
 `external` for the last organisation admin is `409 { "error": "This is the last organisation admin", "code":
 "chat_last_admin" }`. What becoming [external](#external-people) removes is gone, and their call cut, before the answer.
-200 `{ "ok": true }`; the user gets a `conversations` event, and so do those who know them when they joined, became
+200 `{ "ok": true }`; the user gets a `conversations` event (with `reset` when they became external), and so do those who know them when they joined, became
 external or became a member.
 
 ## chatAdmin.removeMember
 
 `DELETE /api/admin/chat/orgs/:id/members/:userId`. Removes the user from the organisation and its
-conversations. 200 `{ "ok": true }`; the user gets a `conversations` event.
+conversations, deletes their webhooks and disables their bots. 200 `{ "ok": true }`; the user gets a `conversations`
+event with `reset`.
 
 ## chatAdmin.getGifs
 

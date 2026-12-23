@@ -55,6 +55,7 @@ import {
   placeOf,
   postWithReplies,
   revokeWebhook,
+  SenderGoneError,
   TeamExistsError,
   teamFor,
   touchWebhook,
@@ -103,6 +104,11 @@ export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEv
 
 export function tellConversations(deps: AppDeps, userIds: Iterable<string>): void {
   tell(deps, userIds, { type: 'chat', kind: 'conversations' });
+}
+
+/** Someone lost what they saw of the org: their open tabs empty what they keep of the chat before reading again. */
+export function tellReset(deps: AppDeps, userId: string): void {
+  tell(deps, [userId], { type: 'chat', kind: 'conversations', reset: true });
 }
 
 /** The largest chat file (CHAT_ATTACHMENT_MAX_BYTES). */
@@ -494,9 +500,11 @@ export function registerChatRoutes(api: Api): void {
       if (err instanceof UnknownAttachmentError) {
         return c.json({ error: 'Unknown attachment', code: 'chat_attachment_invalid' }, 400);
       }
+      if (err instanceof SenderGoneError) return notFound(c);
       throw err;
     }
-    const memberIds = people.map((p) => p.id);
+    // Who is in it now: someone may have left it while the message was written.
+    const memberIds = await conversationMemberIds(db, orgId, params.id);
     // Voice notes: their first transcription status (and the queued jobs) before anyone is told of the message.
     message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
@@ -545,10 +553,13 @@ export function registerChatRoutes(api: Api): void {
     return c.json({ ok: true as const }, 200);
   });
 
-  /** A team the caller is a member of (webhooks exist for teams only). */
+  /**
+   * A team the caller is a member of (webhooks exist for teams only). An external person has none to see: a
+   * webhook posts under another name, and its creator and address are the organisation's business.
+   */
   async function inTeam(c: Ctx, id: string) {
     const found = await inConversation(c, id);
-    return found?.conversation.kind === 'team' ? found : null;
+    return found?.conversation.kind === 'team' && !found.seat.external ? found : null;
   }
 
   api.route(webhooks, async (c, { params }) => {
@@ -561,13 +572,9 @@ export function registerChatRoutes(api: Api): void {
     const found = await inTeam(c, params.id);
     if (!found) return notFound(c);
     try {
-      const { webhook, token } = await createWebhook(
-        db,
-        found.seat.orgId,
-        params.id,
-        c.get('userId'),
-        body.name,
-      );
+      const made = await createWebhook(db, found.seat.orgId, params.id, c.get('userId'), body.name);
+      if (!made) return notFound(c);
+      const { webhook, token } = made;
       const base = deps.config.appUrl ?? new URL(c.req.url).origin;
       deps.log.info({ webhookId: webhook.id, conversationId: params.id }, 'chat webhook created');
       return c.json({ webhook, url: `${base}/api/chat/hooks/${token}` }, 201);
@@ -638,18 +645,25 @@ export function registerChatRoutes(api: Api): void {
         if (state === 'invalid') return bad('chat_reply_to_invalid', 'Not a post of this webhook');
         parentId = body.replyTo;
       }
-      const message = await insertMessage(db, target.orgId, target.conversationId, {
-        authorId: null,
-        authorName: target.name,
-        webhookId: target.id,
-        text: body.text,
-        card,
-        mentions: [],
-        ...(conversation?.posts && parentId === undefined && body.title !== undefined
-          ? { title: body.title }
-          : {}),
-        ...(parentId !== undefined ? { parentId } : {}),
-      });
+      let message: ChatMessage;
+      try {
+        message = await insertMessage(db, target.orgId, target.conversationId, {
+          authorId: null,
+          authorName: target.name,
+          webhookId: target.id,
+          text: body.text,
+          card,
+          mentions: [],
+          ...(conversation?.posts && parentId === undefined && body.title !== undefined
+            ? { title: body.title }
+            : {}),
+          ...(parentId !== undefined ? { parentId } : {}),
+        });
+      } catch (err) {
+        // Revoked since its token was read.
+        if (err instanceof SenderGoneError) return c.json({ error: 'Not found' }, 404);
+        throw err;
+      }
       await touchWebhook(db, target.id);
       const memberIds = await conversationMemberIds(db, target.orgId, target.conversationId);
       tell(deps, memberIds, {

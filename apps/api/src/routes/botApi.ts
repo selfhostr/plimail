@@ -33,6 +33,7 @@ import {
   messageOf,
   NO_VIEWER,
   orgMemberUserIds,
+  SenderGoneError,
 } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import { refusalLog } from '../refusalLog.ts';
@@ -193,16 +194,26 @@ export function registerBotApiRoutes(api: Api): void {
     if (slow) return slow;
     const channelId = await channelOf(bot);
     const people = await botChannelMemberIds(db, bot.orgId, channelId);
-    const message = await insertMessage(db, bot.orgId, channelId, {
-      authorId: null,
-      authorName: bot.name,
-      webhookId: null,
-      botId: bot.id,
-      text: body.text,
-      card: body.card ?? null,
-      mentions: findMentions(body.text, people),
-    });
-    const memberIds = people.map((p) => p.id);
+    let message: ChatMessage;
+    try {
+      message = await insertMessage(db, bot.orgId, channelId, {
+        authorId: null,
+        authorName: bot.name,
+        webhookId: null,
+        botId: bot.id,
+        text: body.text,
+        card: body.card ?? null,
+        mentions: findMentions(body.text, people),
+      });
+    } catch (err) {
+      // Disabled or deleted since its token was read.
+      if (err instanceof SenderGoneError) {
+        return c.json({ error: 'Invalid bot token', code: BOT_TOKEN_INVALID }, 401);
+      }
+      throw err;
+    }
+    // Who is in the channel now: someone may have left it while the message was written.
+    const memberIds = (await botChannelMemberIds(db, bot.orgId, channelId)).map((p) => p.id);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: channelId, message });
     // The channel is quiet: only a member the message names is pushed.
     pushMessage(deps, { id: channelId, kind: 'team', name: null, bots: true }, message, memberIds);
@@ -226,7 +237,7 @@ export function registerBotApiRoutes(api: Api): void {
     const message = await messageOf(db, bot.orgId, channelId, params.id, NO_VIEWER);
     if (!message) return notFound(c);
     // One reading for everyone; only a message with reactions needs one per member (each sees their own `me`).
-    const members = people.map((p) => p.id);
+    const members = (await botChannelMemberIds(db, bot.orgId, channelId)).map((p) => p.id);
     if (message.reactions.length === 0) {
       tell(deps, members, { type: 'chat', kind: 'edit', conversationId: channelId, message });
     } else {

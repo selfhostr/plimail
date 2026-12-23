@@ -15,10 +15,12 @@ import {
   LastAdminError,
   OtherOrgError,
   orgPeopleIds,
+  type PlaceChange,
   placeOf,
 } from '../chat/store.ts';
 import type { Api } from '../route.ts';
-import { tellConversations } from './chat.ts';
+import { tellConversations, tellReset } from './chat.ts';
+import { cutBots } from './chatBots.ts';
 
 export function registerChatAdminRoutes(api: Api): void {
   const { deps } = api;
@@ -91,8 +93,9 @@ export function registerChatAdminRoutes(api: Api): void {
       const aware = async () => (await audiencesOf(db, params.id, [userId])).get(userId) ?? [];
       const was = await placeOf(db, userId);
       const before = await aware();
+      let changed: PlaceChange | null;
       try {
-        if (!(await adminSetMember(db, params.id, userId, body.role))) return c.json(notFound, 404);
+        changed = await adminSetMember(db, params.id, userId, body.role);
       } catch (err) {
         if (err instanceof OtherOrgError) {
           return c.json(
@@ -105,14 +108,17 @@ export function registerChatAdminRoutes(api: Api): void {
         }
         throw err;
       }
+      if (!changed) return c.json(notFound, 404);
       const external = body.role === 'external';
       if (external && was && !was.external) {
+        tellReset(deps, userId);
+        await cutBots(deps, params.id, changed.disabledBots);
         // Out of the voice rooms before the answer; a call that cannot be ended now is retried by the reading.
         await deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       }
       // The teams and the people others see changed with a member who came, or became external, or the reverse.
       const told = !was || was.external !== external ? [...before, ...(await aware())] : [];
-      tellConversations(deps, [userId, ...told]);
+      tellConversations(deps, [...(external && was && !was.external ? [] : [userId]), ...told]);
       return c.json({ ok: true as const }, 200);
     },
     admin,
@@ -121,8 +127,10 @@ export function registerChatAdminRoutes(api: Api): void {
   api.route(
     removeMember,
     async (c, { params }) => {
-      if (!(await adminRemoveMember(db, params.id, params.userId))) return c.json(notFound, 404);
-      tellConversations(deps, [params.userId]);
+      const changed = await adminRemoveMember(db, params.id, params.userId);
+      if (!changed) return c.json(notFound, 404);
+      tellReset(deps, params.userId);
+      await cutBots(deps, params.id, changed.disabledBots);
       void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       return c.json({ ok: true as const }, 200);
     },

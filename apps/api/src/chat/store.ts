@@ -24,7 +24,7 @@ import { sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
-import { admit, knownTo, type Viewer } from './people.ts';
+import { admit, holdMaker, holdOrg, knownTo, type Viewer } from './people.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
@@ -432,6 +432,7 @@ export async function createTeam(
 ): Promise<ChatTeam> {
   try {
     return await db.transaction().execute(async (trx) => {
+      await holdMaker(trx, orgId, createdBy);
       const { rows } = await sql<{ id: string }>`
         INSERT INTO chat_conversations (org_id, kind, name, created_by)
         VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
@@ -467,16 +468,17 @@ async function setTeamMembers(
   externals: boolean,
 ) {
   const ids = [...new Set(memberIds)];
-  await admit(db, orgId, ids, externals, await conversationMemberIds(db, orgId, teamId));
-  // Who leaves the team takes their webhooks with them: their URLs stop posting at once.
-  await sql`
-    DELETE FROM chat_webhooks
-    WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
-      AND created_by IS NOT NULL AND NOT (created_by = ANY(${ids}::uuid[]))`.execute(db);
+  await admit(db, orgId, ids, externals, () => conversationMemberIds(db, orgId, teamId));
   await sql`
     DELETE FROM chat_conversation_members
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
       AND NOT (user_id = ANY(${ids}::uuid[]))`.execute(db);
+  // Who leaves the team takes their webhooks with them: their URLs stop posting at once. After their membership,
+  // which a webhook being made holds (createWebhook): that webhook is then here to be deleted.
+  await sql`
+    DELETE FROM chat_webhooks
+    WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
+      AND created_by IS NOT NULL AND NOT (created_by = ANY(${ids}::uuid[]))`.execute(db);
   if (ids.length === 0) return;
   // New members start with everything read: they see the history without a wall of unread.
   await sql`
@@ -496,12 +498,13 @@ export async function updateTeam(
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
+      await holdOrg(trx, orgId);
+      if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
       if (change.name !== undefined) {
         await sql`UPDATE chat_conversations SET name = ${change.name}
           WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team'`.execute(trx);
       }
       if (change.posts !== undefined) await setPostsChannel(trx, orgId, teamId, change.posts);
-      if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new TeamExistsError();
@@ -738,6 +741,32 @@ export type NewMessage = {
   botId?: string | null;
 };
 
+/** The author left the conversation, or the webhook or the bot is gone, since the request was let in. */
+export class SenderGoneError extends Error {}
+
+/** Who writes the message may still write it, and stays so until the transaction ends. */
+async function holdSender(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  m: NewMessage,
+): Promise<void> {
+  await holdOrg(trx, orgId);
+  const { rows } = await (m.authorId
+    ? // In the mode of the read mark's update at the end: two messages at once follow one another.
+      sql`SELECT 1 FROM chat_conversation_members
+        WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
+          AND user_id = ${m.authorId}::uuid FOR NO KEY UPDATE`
+    : m.botId
+      ? sql`SELECT 1 FROM chat_bots
+          WHERE id = ${m.botId}::uuid AND org_id = ${orgId}::uuid AND enabled FOR SHARE`
+      : sql`SELECT 1 FROM chat_webhooks
+          WHERE id = ${m.webhookId}::uuid AND conversation_id = ${conversationId}::uuid FOR KEY SHARE`
+  ).execute(trx);
+  if (rows.length === 0) throw new SenderGoneError();
+}
+
+/** SenderGoneError when its author may not write it any more. */
 export async function insertMessage(
   db: Database,
   orgId: string,
@@ -745,6 +774,7 @@ export async function insertMessage(
   m: NewMessage,
 ): Promise<ChatMessage> {
   return db.transaction().execute(async (trx) => {
+    await holdSender(trx, orgId, conversationId, m);
     const { rows } = await sql<MessageRow>`
       WITH ins AS (
         INSERT INTO chat_messages
@@ -1287,7 +1317,6 @@ const webhook = (r: WebhookRow): ChatWebhook => ({
   mine: r.mine === true,
 });
 
-/** An external viewer is not given the name of a creator who is not in the team. */
 export async function listWebhooks(
   db: Database,
   orgId: string,
@@ -1296,10 +1325,7 @@ export async function listWebhooks(
 ): Promise<ChatWebhook[]> {
   const { rows } = await sql<WebhookRow>`
     SELECT w.id, w.name, w.created_at, w.last_used_at, (w.created_by = ${viewerId}::uuid) AS mine,
-      CASE WHEN NOT EXISTS (SELECT 1 FROM chat_org_people v WHERE v.user_id = ${viewerId}::uuid AND v.external)
-          OR EXISTS (SELECT 1 FROM chat_conversation_members cm
-            WHERE cm.conversation_id = w.conversation_id AND cm.user_id = w.created_by)
-        THEN coalesce(nullif(u.display_name, ''), u.username) END AS created_by
+      coalesce(nullif(u.display_name, ''), u.username) AS created_by
     FROM chat_webhooks w LEFT JOIN users u ON u.id = w.created_by
     WHERE w.org_id = ${orgId}::uuid AND w.conversation_id = ${teamId}::uuid
     ORDER BY w.created_at DESC, w.id`.execute(db);
@@ -1308,15 +1334,24 @@ export async function listWebhooks(
 
 export class WebhookLimitError extends Error {}
 
+/** Null when the user is not a member of the team (any more), or is external. */
 export async function createWebhook(
   db: Database,
   orgId: string,
   teamId: string,
   userId: string,
   name: string,
-): Promise<{ webhook: ChatWebhook; token: string }> {
+): Promise<{ webhook: ChatWebhook; token: string } | null> {
   const token = newWebhookToken();
   return db.transaction().execute(async (trx) => {
+    await holdOrg(trx, orgId);
+    // Their membership is held: whoever takes them out waits, then deletes this webhook with the others.
+    const { rows: member } = await sql`
+      SELECT 1 FROM chat_conversation_members cm
+      JOIN chat_org_members m ON m.org_id = cm.org_id AND m.user_id = cm.user_id
+      WHERE cm.org_id = ${orgId}::uuid AND cm.conversation_id = ${teamId}::uuid
+        AND cm.user_id = ${userId}::uuid FOR SHARE OF cm`.execute(trx);
+    if (member.length === 0) return null;
     // Serializes the count per team: two creations at once cannot pass the limit together.
     await sql`SELECT id FROM chat_conversations WHERE id = ${teamId}::uuid FOR UPDATE`.execute(trx);
     const { rows: n } = await sql<{ n: number }>`SELECT count(*)::int AS n FROM chat_webhooks
@@ -1416,8 +1451,12 @@ export async function adminOrgExists(db: Database, id: string): Promise<boolean>
 }
 
 export async function adminListMembers(db: Database, orgId: string): Promise<ChatAdminMember[]> {
-  const { rows } = await sql<Omit<MemberRow, keyof DetailsRow | 'role'> & { role: ChatAdminRole }>`
+  const { rows } = await sql<
+    Omit<MemberRow, keyof DetailsRow | 'role'> & { role: ChatAdminRole; bots: number }
+  >`
     SELECT u.id, u.username, u.display_name, u.avatar_color,
+      (SELECT count(*)::int FROM chat_bots b
+        WHERE b.org_id = p.org_id AND b.created_by = p.user_id AND b.enabled) AS bots,
       CASE WHEN p.external THEN 'external' ELSE m.role END AS role
     FROM chat_org_people p JOIN users u ON u.id = p.user_id
     LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id
@@ -1429,31 +1468,35 @@ export async function adminListMembers(db: Database, orgId: string): Promise<Cha
     displayName: r.display_name || null,
     ...(r.avatar_color == null ? {} : { avatarColor: r.avatar_color }),
     role: r.role,
+    bots: r.bots,
   }));
 }
 
 /** The org would be left without an admin. */
 export class LastAdminError extends Error {}
 
+/** What a change of place in the org did besides: the bots it disabled, whose connections the caller cuts. */
+export type PlaceChange = { disabledBots: string[] };
+
 /**
- * Adds the user to the org or changes their role. False when the user does not exist. `external` takes a member out
- * of every team and voice room, with the webhooks they made; their direct messages stay. The org's row is held, so
- * that a bot channel made at the same time does not take them in.
+ * Adds the user to the org or changes their role. Null when the user does not exist. `external` takes a member out
+ * of every team and voice room, with the webhooks they made, and disables the bots they made (they know their
+ * tokens); their direct messages stay. The org's row is held, so that a bot channel made at the same time does not
+ * take them in.
  */
 export async function adminSetMember(
   db: Database,
   orgId: string,
   userId: string,
   role: ChatAdminRole,
-): Promise<boolean> {
+): Promise<PlaceChange | null> {
   const { rows: user } = await sql`SELECT 1 FROM users WHERE id = ${userId}::uuid`.execute(db);
-  if (!user.length) return false;
+  if (!user.length) return null;
   try {
     return await db.transaction().execute(async (trx) => {
       await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR UPDATE`.execute(trx);
       if (role === 'external') {
-        await makeExternal(trx, orgId, userId);
-        return true;
+        return { disabledBots: await makeExternal(trx, orgId, userId) };
       }
       const { rows } = await sql<{ joined: boolean }>`
         INSERT INTO chat_org_members (org_id, user_id, role) VALUES (${orgId}::uuid, ${userId}::uuid, ${role})
@@ -1467,7 +1510,7 @@ export async function adminSetMember(
           FROM chat_bot_channels bc WHERE bc.org_id = ${orgId}::uuid
           ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
       }
-      return rows.length > 0;
+      return { disabledBots: [] };
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new OtherOrgError();
@@ -1475,11 +1518,18 @@ export async function adminSetMember(
   }
 }
 
+/** Disables the bots this person made in the org; their ids. */
+async function disableBotsOf(trx: Database, orgId: string, userId: string): Promise<string[]> {
+  const { rows } = await sql<{ id: string }>`UPDATE chat_bots SET enabled = FALSE
+    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid AND enabled RETURNING id`.execute(trx);
+  return rows.map((b) => b.id);
+}
+
 /**
  * Someone new is only written as external; an external person is left as they are, in what an admin put them in. A
  * member goes: the mark first, so that their row of `chat_org_members` leaves without the rest (its trigger, 0092).
  */
-async function makeExternal(trx: Database, orgId: string, userId: string): Promise<void> {
+async function makeExternal(trx: Database, orgId: string, userId: string): Promise<string[]> {
   const { rows } = await sql<{ role: ChatRole; admins: number }>`
     SELECT role, (SELECT count(*)::int FROM chat_org_members a WHERE a.org_id = ${orgId}::uuid AND a.role = 'admin') AS admins
     FROM chat_org_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(trx);
@@ -1487,38 +1537,49 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
   if (was?.role === 'admin' && was.admins <= 1) throw new LastAdminError();
   await sql`INSERT INTO chat_org_people (org_id, user_id, external) VALUES (${orgId}::uuid, ${userId}::uuid, TRUE)
     ON CONFLICT (org_id, user_id) DO UPDATE SET external = TRUE`.execute(trx);
-  if (!was) return;
+  if (!was) return [];
   await sql`DELETE FROM chat_org_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
-    trx,
-  );
-  await sql`DELETE FROM chat_webhooks WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(
     trx,
   );
   await sql`DELETE FROM chat_conversation_members m USING chat_conversations c
     WHERE c.id = m.conversation_id AND c.kind = 'team'
       AND m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid`.execute(trx);
-  await sql`DELETE FROM chat_room_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
+  // After the memberships, which a webhook being made holds (createWebhook): it is then here to be deleted.
+  await sql`DELETE FROM chat_webhooks WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(
     trx,
   );
+  const bots = await disableBotsOf(trx, orgId, userId);
   // What they made has no creator any more: its creator manages it, and stays in a room they made.
   await sql`UPDATE chat_conversations SET created_by = NULL
     WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
   await sql`UPDATE chat_rooms SET created_by = NULL
     WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+  await sql`DELETE FROM chat_room_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
+    trx,
+  );
+  return bots;
 }
 
-/** Removes the user from the org, with the webhooks they made there (their URLs stop posting at once). */
-export async function adminRemoveMember(db: Database, orgId: string, userId: string): Promise<boolean> {
+/**
+ * Removes the user from the org, with the webhooks they made there (their URLs stop posting at once); the bots they
+ * made are disabled. Null when they are not of the org.
+ */
+export async function adminRemoveMember(
+  db: Database,
+  orgId: string,
+  userId: string,
+): Promise<PlaceChange | null> {
   return db.transaction().execute(async (trx) => {
+    await sql`SELECT 1 FROM chat_orgs WHERE id = ${orgId}::uuid FOR UPDATE`.execute(trx);
     const { rows } = await sql`DELETE FROM chat_org_members
       WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid RETURNING user_id`.execute(trx);
     // A member's row of `chat_org_people` went with it; an external person has only that one.
     const { rows: external } = await sql`DELETE FROM chat_org_people
       WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid RETURNING user_id`.execute(trx);
-    if (!rows.length && !external.length) return false;
+    if (!rows.length && !external.length) return null;
     await sql`DELETE FROM chat_webhooks WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(
       trx,
     );
-    return true;
+    return { disabledBots: await disableBotsOf(trx, orgId, userId) };
   });
 }

@@ -11,7 +11,7 @@ import {
   mayEditChatMessage,
 } from '@plimail/contract';
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
@@ -30,7 +30,9 @@ import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
+import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
+import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
@@ -262,18 +264,40 @@ function PostList(props: {
 }) {
   const posts = usePosts(props.conversationId);
   const [deleting, setDeleting] = useState<{ id: string; post: boolean; replies: number } | null>(null);
-  const list = posts.data?.pages.flatMap((p) => p.posts) ?? [];
+  // The server gives the latest activity first; the list reads like the messages: the newest at the bottom.
+  const list = useMemo(() => (posts.data?.pages.flatMap((p) => p.posts) ?? []).reverse(), [posts.data]);
   const pane = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const ids = useMemo(() => list.map((p) => p.id), [list]);
+  const view = useScrollView({ key: `posts:${props.conversationId}`, scroller, attr: 'data-post', ids });
+  const older = () => {
+    if (!posts.hasNextPage || posts.isFetchingNextPage) return;
+    view.beforeOlder();
+    void posts.fetchNextPage();
+  };
   const restored = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the rows are there
   useEffect(() => {
     if (restored.current || !props.restore || list.length === 0) return;
     restored.current = true;
-    pane.current?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)?.focus();
+    pane.current?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)?.focus({ preventScroll: true });
   }, [list.length]);
   return (
     <div className={s.postsPane} ref={pane}>
-      <div className={s.postsScroll}>
+      <div className={s.scrollFrame}>
+      <div
+        className={s.postsScroll}
+        ref={scroller}
+        onScroll={(e) => {
+          view.onScroll();
+          if (e.currentTarget.scrollTop < 120) older();
+        }}
+      >
+        {posts.hasNextPage && (
+          <button type="button" className={s.older} disabled={posts.isFetchingNextPage} onClick={older}>
+            {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
+          </button>
+        )}
         {posts.isPending && <p className={s.note}>{tc.loading}</p>}
         {posts.isError && (
           <p className={s.note}>
@@ -284,7 +308,7 @@ function PostList(props: {
           </p>
         )}
         {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
-        <ul className={s.postList} aria-label={tc.posts.list}>
+        <ul ref={view.watch} className={s.postList} aria-label={tc.posts.list}>
           {byDay(list).map(([day, rows]) => (
             <li key={day} className={s.postDay}>
               <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
@@ -332,16 +356,8 @@ function PostList(props: {
             </li>
           ))}
         </ul>
-        {posts.hasNextPage && (
-          <button
-            type="button"
-            className={s.older}
-            disabled={posts.isFetchingNextPage}
-            onClick={() => void posts.fetchNextPage()}
-          >
-            {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
-          </button>
-        )}
+      </div>
+      {view.far && <ToLatest label={tc.toLastPost} count={view.newer} onPress={() => view.toEnd(true)} />}
       </div>
       {/* Writing a post: the field of a message; the title line and « Publier » show once the user is in it. */}
       <Composer
@@ -389,11 +405,23 @@ function PostView(props: {
   const loaded = !!post && !post.deletedAt;
   const editingPost = !!post && props.editing === post.id && mayEditMessage(post, props.viewer);
   useEffect(() => {
-    if (loaded && !editingPost) heading.current?.focus();
+    if (loaded && !editingPost) heading.current?.focus({ preventScroll: true });
   }, [loaded, editingPost]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => (post ? [post.id, ...replies.map((r) => r.id)] : []), [post, replies]);
+  // A post opens at its top the first time, and where it was left when it comes back.
+  const scroll = useScrollView({
+    key: `post:${props.postId}`,
+    scroller,
+    attr: 'data-item',
+    ids: items,
+    startAtTop: true,
+  });
   return (
     <div className={s.postsPane}>
-      <div className={s.postsScroll}>
+      <div className={s.scrollFrame}>
+      <div className={s.postsScroll} ref={scroller} onScroll={scroll.onScroll}>
+      <div ref={scroll.watch}>
         {view.isPending && <p className={s.note}>{tc.loading}</p>}
         {view.isError && (
           <p className={s.note}>
@@ -404,7 +432,7 @@ function PostView(props: {
           </p>
         )}
         {post && (
-          <article className={s.postFull} aria-label={title}>
+          <article className={s.postFull} aria-label={title} data-item={post.id}>
             {editingPost ? (
               <PostEditor
                 conversationId={props.conversationId}
@@ -442,7 +470,7 @@ function PostView(props: {
         {post && (
           <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
             {replies.map((r) => (
-              <li key={r.id} className={s.reply}>
+              <li key={r.id} className={s.reply} data-item={r.id}>
                 {props.editing === r.id && mayEditMessage(r, props.viewer) ? (
                   <PostEditor
                     conversationId={props.conversationId}
@@ -461,6 +489,9 @@ function PostView(props: {
             ))}
           </ol>
         )}
+      </div>
+      </div>
+      {scroll.far && <ToLatest label={tc.toLastPost} count={scroll.newer} onPress={() => scroll.toEnd(true)} />}
       </div>
       {post && !post.deletedAt && (
         <Composer

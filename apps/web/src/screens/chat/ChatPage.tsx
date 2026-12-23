@@ -11,10 +11,8 @@ import {
   type KeyboardEvent,
   lazy,
   Suspense,
-  useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,6 +57,8 @@ import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
+import { ToLatest } from './ToLatest.tsx';
+import { useScrollView } from './scrollView.ts';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { WebhookCard } from './WebhookCard.tsx';
 import { Webhooks } from './Webhooks.tsx';
@@ -186,9 +186,9 @@ function Conversation({
   const usernames = useMemo(() => members.map((m) => m.username), [members]);
   const self = members.find((m) => m.id === selfId)?.username;
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(!target);
-  const before = useRef<{ height: number; top: number } | null>(null);
-  const top = useRef(0);
+  const seqs = useMemo(() => messages.map((m) => m.seq), [messages]);
+  const view = useScrollView({ key: `chat:${id}`, scroller, attr: 'data-seq', ids: seqs, hold: !!target });
+  const stick = view.stuck;
   const last = messages.at(-1);
 
   // The read mark follows the last message shown, once per message.
@@ -201,40 +201,15 @@ function Conversation({
     markRead.mutate({ id, seq: last.seq });
   }, [last, id, conversation.lastReadSeq, conversation.unread, markRead, history.hasPreviousPage]);
 
-  // At the bottom, a new message keeps the view at the bottom; an older page keeps the messages in place.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the messages change, reads the DOM only
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (before.current) {
-      el.scrollTop = el.scrollHeight - before.current.height + before.current.top;
-      before.current = null;
-    } else if (stick.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages]);
-
-  // What grows after it is drawn (a picture that loads, the card of a link) or a composer that resizes the list does
-  // not take the view off the bottom.
-  const keepAtEnd = useCallback((list: HTMLElement | null) => {
-    const el = list?.parentElement;
-    if (!list || !el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight;
-    });
-    observer.observe(list);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const keepAtEnd = view.watch;
 
   const loadNewer = () => {
     if (history.hasPreviousPage && !history.isFetchingPreviousPage) void history.fetchPreviousPage();
   };
 
   const loadOlder = () => {
-    const el = scroller.current;
-    if (!history.hasNextPage || history.isFetchingNextPage || !el) return;
-    before.current = { height: el.scrollHeight, top: el.scrollTop };
+    if (!history.hasNextPage || history.isFetchingNextPage || !scroller.current) return;
+    view.beforeOlder();
     void history.fetchNextPage();
   };
 
@@ -386,15 +361,13 @@ function Conversation({
           />
         ) : (
           <>
+            <div className={s.scrollFrame}>
             <div
               ref={scroller}
               className={s.scroller}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                // Only going up leaves the bottom: the list may have grown since the scroll this event tells of.
-                if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) stick.current = true;
-                else if (el.scrollTop < top.current) stick.current = false;
-                top.current = el.scrollTop;
+                view.onScroll();
                 if (el.scrollTop < 120) loadOlder();
                 if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
               }}
@@ -505,23 +478,23 @@ function Conversation({
                 ))}
               </ol>
             </div>
+            {(view.far || around) && (
+              <ToLatest
+                label={tc.toLastMessage}
+                count={view.newer}
+                onPress={() => {
+                  if (around) {
+                    setHeld(undefined);
+                    stick.current = true;
+                  } else view.toEnd(true);
+                }}
+              />
+            )}
+            </div>
             {reactError && (
               <p className={cx(s.note, s.error)} role="alert">
                 {tc.reactionFailed}
               </p>
-            )}
-            {around && (
-              <div className={s.olderBar} role="status">
-                <span>{tc.viewingOlder}</span>
-                <Button
-                  onPress={() => {
-                    setHeld(undefined);
-                    stick.current = true;
-                  }}
-                >
-                  {tc.backToLatest}
-                </Button>
-              </div>
             )}
             <Composer
               conversationId={id}

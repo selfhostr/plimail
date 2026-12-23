@@ -118,6 +118,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   deleted: 'Message deleted',
   viewingOlder: 'You are viewing older messages.',
   backToLatest: 'Back to the latest messages',
+  toLastMessage: 'Back to the last message',
+  toLastPost: 'Back to the last post',
   reactionOthers: (n: number) => `${n} other${n > 1 ? 's' : ''}`,
   messageActions: 'Message actions',
   statuses: { online: 'Online', away: 'Away', dnd: 'Do not disturb', offline: 'Offline' },

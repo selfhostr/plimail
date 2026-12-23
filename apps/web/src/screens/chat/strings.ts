@@ -120,6 +120,8 @@ const base = defineStrings('screens.chat.strings.tc', {
   deleted: 'Message supprimé',
   viewingOlder: 'Vous consultez des messages plus anciens.',
   backToLatest: 'Revenir aux derniers messages',
+  toLastMessage: 'Revenir au dernier message',
+  toLastPost: 'Revenir au dernier post',
   reactionOthers: (n: number) => `${n} autre${n > 1 ? 's' : ''}`,
   messageActions: 'Actions sur le message',
   statuses: { online: 'En ligne', away: 'Absent', dnd: 'Ne pas déranger', offline: 'Hors ligne' },

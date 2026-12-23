@@ -64,7 +64,7 @@ and the photo's other headers; `If-None-Match` naming the ETag answers `304`.
 
 ## chat.decorationDirectory
 
-`GET /api/chat/decorations/directory`. 200 `{ "entries": [{ "userId", "address": string | null, "decoration": id }] }`:
+`GET /api/chat/decorations/directory`. 200 `{ "version": string, "entries": [{ "userId", "address": string | null, "decoration": id }] }` (`version`: that of the images, for their URLs):
 the members of the caller's organisation who wear a decoration the server has, with the address an admin gave them.
 The clients load it once per session and read it again on the `profile` event; there is no request per mail.
 

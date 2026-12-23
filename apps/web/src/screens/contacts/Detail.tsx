@@ -9,6 +9,7 @@ import {
   IconStar,
 } from '@plimail/ui';
 import { useState } from 'react';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import { locale } from '../../i18n/core.ts';
 import { t } from '../../strings.ts';
 import s from './Detail.module.css';
@@ -102,9 +103,11 @@ export function Detail({
         {photo ? (
           <img src={photo} alt="" className={s.photo} />
         ) : (
-          <span className={s.avatar} aria-hidden="true">
-            {initials(name)}
-          </span>
+          <Frame address={email} size={72}>
+            <span className={s.avatar} aria-hidden="true">
+              {initials(name)}
+            </span>
+          </Frame>
         )}
         <h2 className={s.name}>{name}</h2>
         {contact.organization && <span className={s.org}>{contact.organization}</span>}

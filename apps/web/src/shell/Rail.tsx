@@ -14,7 +14,7 @@ import { RailTip } from './RailTip.tsx';
 const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
 // Counts the day of use and tells of a new decoration; a chunk of its own, loaded once the user is known to be in an
 // organisation.
-const DecorationWatcher = lazy(() => import('../screens/chat/decorations/DecorationWatcher.tsx'));
+const DecorationDirectory = lazy(() => import('../screens/chat/decorations/DecorationDirectory.tsx'));
 
 export type AppId = 'mail' | 'calendar' | 'contacts' | 'chat' | 'settings';
 
@@ -40,6 +40,7 @@ export function Rail({ app }: { app: AppId }) {
     className: s.profile,
     avatarClass: s.avatar,
     color: user?.avatarColor,
+    userId: user?.id,
     open: menuOpen,
     onOpenChange: setMenuOpen,
   };
@@ -100,7 +101,7 @@ export function Rail({ app }: { app: AppId }) {
       </div>
       {chatOn && decorationsOn && (
         <Suspense fallback={null}>
-          <DecorationWatcher />
+          <DecorationDirectory />
         </Suspense>
       )}
     </nav>

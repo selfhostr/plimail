@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { type ChatDecorationId, chatDecorationsRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
-import { availableIds, imageFile } from '../chat/decorationFiles.ts';
+import { availableIds, decorationsFeature, imageFile } from '../chat/decorationFiles.ts';
 import { directoryOf, wear } from '../chat/decorations.ts';
 import { tellProfile } from '../chat/profile.ts';
 import { orgOf } from '../chat/store.ts';
@@ -54,7 +54,7 @@ export function registerChatDecorationRoutes(api: Api): void {
   api.route(directory, async (c) => {
     const s = await seat(c);
     if ('refused' in s) return s.refused;
-    return c.json({ entries: await directoryOf(deps.db, s.orgId) }, 200);
+    return c.json({ version: decorationsFeature()?.version ?? '', entries: await directoryOf(deps.db, s.orgId) }, 200);
   });
 
   api.route(wearRoute, async (c, { body }) => {

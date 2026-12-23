@@ -2,7 +2,7 @@
 // instance admin creates them by hand and adds existing users, each as an organisation admin or a member; the
 // members of an organisation see Discussions and each other, nobody else does.
 import { ApiError, route } from '@plimail/client';
-import type { ChatAdminOrg, ChatRole } from '@plimail/contract';
+import type { ChatAdminMember, ChatAdminOrg, ChatRole } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../app/api.ts';
@@ -198,6 +198,69 @@ function OrgDialog({ org, onClose }: { org?: ChatAdminOrg; onClose: () => void }
   );
 }
 
+/** What a refused `chatAdmin.setMember` says. */
+function addressError(err: unknown): string {
+  const g = tc.admin;
+  if (err instanceof ApiError) {
+    if (err.code === 'chat_other_org') return g.otherOrg;
+    if (err.code === 'chat_email_taken') return g.emailTaken;
+    if (err.code === 'chat_email_invalid') return g.emailInvalid;
+  }
+  return g.failed;
+}
+
+/** The mail address of a member: the one the others' mails are told by (specs/api/chat-decorations.md). */
+function AddressDialog({
+  orgId,
+  member,
+  onClose,
+}: {
+  orgId: string;
+  member: ChatAdminMember;
+  onClose: () => void;
+}) {
+  const g = tc.admin;
+  const refresh = useRefresh();
+  const [email, setEmail] = useState(member.email ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () =>
+      api.call(route('chatAdmin.setMember'), {
+        params: { id: orgId, userId: member.userId },
+        body: { role: member.role, email: email.trim() || null },
+      }),
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+    onError: (err) => setError(addressError(err)),
+  });
+  return (
+    <FormDialog
+      open
+      title={g.emailLabel(member.displayName ?? member.username)}
+      submitLabel={k.save}
+      pending={save.isPending}
+      canSubmit
+      error={error}
+      onClose={onClose}
+      onSubmit={() => save.mutate()}
+    >
+      <Field
+        label={g.email}
+        type="email"
+        value={email}
+        onChange={(v) => {
+          setEmail(v);
+          setError(null);
+        }}
+        hint={g.emailHint}
+        autoFocus
+      />
+    </FormDialog>
+  );
+}
+
 function AddMemberDialog({
   orgId,
   taken,
@@ -214,17 +277,20 @@ function AddMemberDialog({
   const free = all.filter((u) => !taken.has(u.id));
   const [userId, setUserId] = useState('');
   const [role, setRole] = useState<ChatRole>('member');
+  const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const picked = userId || free[0]?.id || '';
   const add = useMutation({
     mutationFn: () =>
-      api.call(route('chatAdmin.setMember'), { params: { id: orgId, userId: picked }, body: { role } }),
+      api.call(route('chatAdmin.setMember'), {
+        params: { id: orgId, userId: picked },
+        body: { role, ...(email.trim() ? { email: email.trim() } : {}) },
+      }),
     onSuccess: () => {
       refresh();
       onClose();
     },
-    onError: (err) =>
-      setError(err instanceof ApiError && err.code === 'chat_other_org' ? g.otherOrg : g.failed),
+    onError: (err) => setError(addressError(err)),
   });
   return (
     <FormDialog
@@ -260,6 +326,7 @@ function AddMemberDialog({
               onChange={setRole}
             />
           </Row>
+          <Field label={g.email} type="email" value={email} onChange={setEmail} hint={g.emailHint} />
         </>
       )}
     </FormDialog>
@@ -271,6 +338,7 @@ function Members({ org }: { org: ChatAdminOrg }) {
   const members = useOrgMembers(org.id);
   const refresh = useRefresh();
   const [adding, setAdding] = useState(false);
+  const [addressOf, setAddressOf] = useState<ChatAdminMember | null>(null);
   const [error, setError] = useState<string | null>(null);
   const setRole = useMutation({
     mutationFn: (v: { userId: string; role: ChatRole }) =>
@@ -305,13 +373,16 @@ function Members({ org }: { org: ChatAdminOrg }) {
             const name = m.displayName ?? m.username;
             return (
               <li key={m.userId}>
-                <Row label={name} hint={`@${m.username}`}>
+                <Row label={name} hint={m.email ? `@${m.username} · ${m.email}` : `@${m.username}`}>
                   <Select
                     aria-label={g.roleLabel(name)}
                     value={m.role}
                     options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
                     onChange={(role) => setRole.mutate({ userId: m.userId, role })}
                   />
+                  <TextButton aria-label={g.emailLabel(name)} onPress={() => setAddressOf(m)}>
+                    {g.email}
+                  </TextButton>
                   <TextButton danger aria-label={g.removeLabel(name)} onPress={() => remove.mutate(m.userId)}>
                     {g.remove}
                   </TextButton>
@@ -321,6 +392,7 @@ function Members({ org }: { org: ChatAdminOrg }) {
           })}
         </List>
       )}
+      {addressOf && <AddressDialog orgId={org.id} member={addressOf} onClose={() => setAddressOf(null)} />}
       {adding && (
         <AddMemberDialog
           orgId={org.id}

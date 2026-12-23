@@ -24,6 +24,7 @@ import {
   useUpdatePresenceSettings,
 } from './api.ts';
 import s from './Chat.module.css';
+import { Frame } from './decorations/Decoration.tsx';
 import { DecorationPicker } from './decorations/DecorationPicker.tsx';
 import { tdc } from './decorations/moreStrings.ts';
 import { IconBell } from './icons.tsx';
@@ -136,9 +137,11 @@ function Panel({
         aria-controls="profile-menu-photo"
         onClick={() => setPhotoOpen(!photoOpen)}
       >
-        <span className={m.photo} aria-hidden="true">
-          <Avatar name={name} userId={userId} fill plain noDecoration />
-        </span>
+        <Frame userId={userId} size={36}>
+          <span className={m.photo} aria-hidden="true">
+            <Avatar name={name} userId={userId} fill plain noDecoration />
+          </span>
+        </Frame>
         <span className={cx(m.grow, m.name)}>{name}</span>
         <span className="sr-only">{tc.profile.editPhoto}</span>
         <span className={m.pencil}>

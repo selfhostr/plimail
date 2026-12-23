@@ -27,6 +27,7 @@ import {
   TooltipTrigger,
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import { api, useAccounts, useFolders } from '../../app/api.ts';
 import {
   AttachmentBlock,
@@ -784,9 +785,11 @@ function ThreadMessage(
       onClick={onOpen}
       {...intent}
     >
-      <span aria-hidden="true" className={s.foldedAvatar}>
-        {initial(from)}
-      </span>
+      <Frame address={m.from_email} size={28}>
+        <span aria-hidden="true" className={s.foldedAvatar}>
+          {initial(from)}
+        </span>
+      </Frame>
       <span className={s.foldedWho}>
         <span className={s.foldedFrom}>{from}</span>
         {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}

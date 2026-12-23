@@ -1,39 +1,16 @@
-// The decoration picker (profile menu of the Messagerie): the fifteen around the user's own photo, « none », and
-// the lock line of those still to come. A click wears one at once; what is locked cannot be pressed.
-import { CHAT_DECORATIONS, type ChatDecorationItem } from '@plimail/contract';
+// The decoration picker, next to the change of photo in the profile menu: the decorations of the server around the
+// user's own photo (or their initial), « none », a click chooses and shows at once.
 import { Button, cx } from '@plimail/ui';
 import { useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useMember } from '../api.ts';
 import s from '../Chat.module.css';
-import { useDecorationsFeature } from '../me.ts';
 import { initials } from '../model.ts';
-import { useDecorations, useWearDecoration } from './api.ts';
+import { useDecorationsFeature } from '../me.ts';
+import { useWearDecoration } from './api.ts';
 import d from './Decorations.module.css';
-import { decorationUrl } from './decorations.ts';
 import { tdc } from './moreStrings.ts';
-
-/** Why a decoration cannot be worn yet. */
-export function lockLine(item: ChatDecorationItem): string | null {
-  if (item.state === 'reserved') return tdc.reserved;
-  if (item.state === 'locked') return item.inDays === 1 ? tdc.tomorrow : tdc.inDays(item.inDays ?? 0);
-  return null;
-}
-
-/** The user's own photo (or initials) in the middle of a picture. */
-function Photo({ name, url }: { name: string; url: string | null }) {
-  return (
-    <span className={d.photo}>
-      {url ? (
-        <img src={url} alt="" className={s.avatarImg} draggable={false} />
-      ) : (
-        <span className={s.avatar} style={{ width: '100%', height: '100%', fontSize: '1.1rem' }}>
-          {initials(name)}
-        </span>
-      )}
-    </span>
-  );
-}
+import { decorationUrl } from './store.ts';
 
 export function DecorationPicker({
   userId,
@@ -44,20 +21,14 @@ export function DecorationPicker({
   name: string;
   onClose: () => void;
 }) {
-  const state = useDecorations();
   const feature = useDecorationsFeature();
+  const member = useMember(userId);
   const wear = useWearDecoration();
-  const photo = useMember(userId)?.photoUrl ?? null;
   const [error, setError] = useState<string | null>(null);
-  const items =
-    state.data?.items ??
-    CHAT_DECORATIONS.filter((id) => feature?.available.has(id)).map((id) => ({
-      id,
-      state: 'locked' as const,
-      inDays: 1,
-    }));
-  const worn = state.data?.worn ?? null;
-  const choose = (id: ChatDecorationItem['id'] | null) => {
+  const photo = member?.photoUrl ?? null;
+  const worn = member?.decoration ?? null;
+  const ids = [...(feature?.available ?? [])];
+  const choose = (id: (typeof ids)[number] | null) => {
     setError(null);
     wear.mutate(id, { onError: () => setError(tdc.failed) });
   };
@@ -76,41 +47,38 @@ export function DecorationPicker({
             {tdc.title}
           </Heading>
           <div className={d.grid} role="radiogroup" aria-label={tdc.title}>
-            {items.map((item) => {
-              const line = lockLine(item);
-              const on = worn === item.id;
-              const locked = item.state !== 'unlocked';
-              return (
-                // biome-ignore lint/a11y/useSemanticElements: a picture radio, drawn as a card
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  aria-disabled={locked}
-                  className={d.cell}
-                  onClick={() => {
-                    if (!locked) choose(item.id);
-                  }}
-                >
-                  <span className={d.stage}>
-                    <Photo name={name} url={photo} />
-                    <img
-                      src={decorationUrl(item.id, true, feature?.version ?? '')}
-                      alt=""
-                      className={d.picture}
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                    />
+            {ids.map((id) => (
+              // biome-ignore lint/a11y/useSemanticElements: a picture radio, drawn as a card
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={worn === id}
+                className={d.cell}
+                onClick={() => choose(id)}
+              >
+                <span className={d.stage}>
+                  <span className={d.photo}>
+                    {photo ? (
+                      <img src={photo} alt="" className={s.avatarImg} draggable={false} />
+                    ) : (
+                      <span className={s.avatar} style={{ width: '100%', height: '100%', fontSize: '1.1rem' }}>
+                        {initials(name)}
+                      </span>
+                    )}
                   </span>
-                  <span className={d.name}>{tdc.names[item.id]}</span>
-                  <span className={d.sub} data-state={on ? 'worn' : undefined}>
-                    {on ? tdc.worn : line}
-                  </span>
-                </button>
-              );
-            })}
+                  <img
+                    src={decorationUrl(id, true, feature?.version ?? '')}
+                    alt=""
+                    className={d.picture}
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                  />
+                </span>
+                <span className={d.name}>{tdc.names[id]}</span>
+              </button>
+            ))}
           </div>
           {error && (
             <p className={s.error} role="alert">

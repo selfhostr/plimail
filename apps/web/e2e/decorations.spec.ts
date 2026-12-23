@@ -1,6 +1,6 @@
 // The decorations of the Messagerie in a real Chromium against the mock server (src/mocks/chatDecorations.ts): around
 // the photos in the conversation, the list and the call tiles, the card of an author and its large photo, the picker of
-// the profile menu, and the notice of a new one, in both themes. `DECO_SHOTS` (a folder) is where the screenshots go.
+// the profile menu, the lists and the reading of mails, in both themes. `DECO_SHOTS` (a folder) is where the screenshots go.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
@@ -9,17 +9,17 @@ const NOW = new Date('2026-12-23T10:00:00+01:00');
 const ATELIER = '00000000-0000-4000-8000-000000007101';
 const shots = process.env.DECO_SHOTS ?? join(import.meta.dirname, '..', 'test-results', 'decorations');
 
-async function start(page: Page, light: boolean, scenario?: Record<string, unknown>) {
+async function start(page: Page, light: boolean, mine?: string) {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript(
-    ({ light, scenario }) => {
+    ({ light, mine }) => {
       if (light) {
         localStorage.setItem('plimail.mock.theme', 'light');
         localStorage.setItem('plimail.theme', 'light');
       }
-      if (scenario) localStorage.setItem('plimail.mock.deco', JSON.stringify(scenario));
+      if (mine) localStorage.setItem('plimail.mock.deco', mine);
     },
-    { light, scenario },
+    { light, mine },
   );
 }
 
@@ -33,7 +33,7 @@ for (const light of [false, true]) {
   const theme = light ? 'light' : 'dark';
 
   test(`in the conversation, the list, the card and the large photo (${theme})`, async ({ page }) => {
-    await start(page, light, { mine: 'cosmos' });
+    await start(page, light, 'cosmos');
     await page.goto('/chat');
     const people = page.getByRole('list', { name: 'Personnes' });
     await expect(people.getByRole('link', { name: /Théo/ })).toBeVisible();
@@ -58,34 +58,37 @@ for (const light of [false, true]) {
   });
 
   test(`the picker of the profile menu (${theme})`, async ({ page }) => {
-    await start(page, light, { days: 4 });
+    await start(page, light);
     await page.goto('/chat');
     await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
     await page.getByRole('menuitem', { name: /Décoration/ }).click();
     const grid = page.getByRole('radiogroup', { name: 'Décoration' });
     await expect(grid).toBeVisible();
+    await expect(grid.getByRole('radio')).toHaveCount(15);
+    await page.getByRole('radio', { name: /^Mythique/ }).click();
+    await expect(page.getByRole('radio', { name: /^Mythique/ })).toHaveAttribute('aria-checked', 'true');
     await page.getByRole('radio', { name: /^Diamant/ }).click();
     await expect(page.getByRole('radio', { name: /^Diamant/ })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: /^Foudre/ })).toHaveAttribute('aria-disabled', 'false');
-    await expect(page.getByRole('radio', { name: /^Inferno/ })).toContainText('Demain');
-    await expect(page.getByRole('radio', { name: /^Mythique/ })).toContainText('Réservée aux contributeurs');
     await page.waitForLoadState('networkidle');
-    await shot(page, `grid-${theme}`);
+    await shot(page, `choice-${theme}`);
     await page.keyboard.press('Escape');
     await expect(grid).toBeHidden();
-    // Worn at once: the photo in the conversation carries it.
+    // Worn at once: the rail and the conversation carry it.
     await expect(page.locator('[data-decoration="diamant"]').first()).toBeVisible();
+    await shot(page, `rail-${theme}`);
   });
 
-  test(`the notice of a new decoration, told once (${theme})`, async ({ page }) => {
-    await start(page, light, { days: 2, counted: false });
-    await page.goto('/chat');
-    const notice = page.getByText('Nouvelle décoration : Foudre');
-    await expect(notice).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: 'Porter' })).toBeVisible();
-    await shot(page, `notice-${theme}`);
-    await page.getByRole('button', { name: 'Porter' }).click();
-    await expect(page.locator('[data-decoration="foudre"]').first()).toBeVisible();
+  test(`the mails: the list and the reading wear the frame of a sender with an address (${theme})`, async ({
+    page,
+  }) => {
+    await start(page, light, 'cosmos');
+    await page.goto('/mail');
+    const row = page.locator('[data-row] [data-decoration]').first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await shot(page, `mails-${theme}`);
+    await page.locator('[data-row]').filter({ has: page.locator('[data-decoration]') }).first().click();
+    await page.waitForLoadState('networkidle');
+    await shot(page, `reading-${theme}`);
   });
 
   test(`the call tiles keep the speaking ring above the frame (${theme})`, async ({ page }) => {

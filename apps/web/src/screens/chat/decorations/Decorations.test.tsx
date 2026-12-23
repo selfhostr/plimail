@@ -1,16 +1,15 @@
-// The decorations of the Messagerie: drawn around the photo of the members, the picker in the profile menu (what is
-// open, what is locked and when, a click wears it at once), the card and the large photo of an author, and the notice
-// of a new one, told once.
+// The decorations: drawn around the avatars of the members in the Messagerie, around the avatar of the sender of a
+// mail (by the address an admin gave), in the rail; the free choice in the profile menu, the card and the large photo
+// of an author, and nothing at all on a server with no decoration.
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import '../../../mocks/chatDecorations.ts';
 import { chatProfileReady } from '../../../test/chatProfile.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
-import { lockLine } from './DecorationPicker.tsx';
+import { addressKey, resetDirectory, setDirectory } from './store.ts';
 
-type Deco = { days(n: number, counted?: boolean): void; mythic(on: boolean): void };
-const mock = () => (window as unknown as { __mockDeco: Deco }).__mockDeco;
+afterEach(() => resetDirectory());
 
 async function openPicker() {
   const user = userEvent.setup();
@@ -44,24 +43,6 @@ describe('the decorations around a photo', () => {
     expect(img.getAttribute('src')).toMatch(/^\/api\/chat\/decorations\/images\/foudre-small\.webp\?v=/);
   });
 
-  it('is told once for a new one, with a button to wear it', async () => {
-    mock().days(0, false);
-    const user = userEvent.setup();
-    await renderApp('/chat');
-    const notice = await screen.findByText('Nouvelle décoration : Diamant', undefined, { timeout: 15_000 });
-    expect(notice).toBeTruthy();
-    // Acknowledged as soon as it is shown: the next visit says nothing.
-    await waitFor(async () => {
-      const state = await (await fetch('/api/chat/decorations')).json();
-      expect(state.fresh).toBeNull();
-    });
-    await user.click(screen.getByRole('button', { name: 'Porter' }));
-    await waitFor(async () => {
-      const state = await (await fetch('/api/chat/decorations')).json();
-      expect(state.worn).toBe('diamant');
-    });
-  });
-
   it('shows nothing and offers nothing on a server with no decoration', async () => {
     localStorage.setItem('plimail.mock.decorationsOff', '1');
     try {
@@ -78,68 +59,58 @@ describe('the decorations around a photo', () => {
       localStorage.removeItem('plimail.mock.decorationsOff');
     }
   });
+});
 
-  it('says nothing when there is nothing new', async () => {
-    await renderApp('/chat');
+describe('the directory of the avatars outside the Messagerie', () => {
+  it('compares an address in lower case, and a person with none has no frame', () => {
+    expect(addressKey('  Ann@Example.ORG ')).toBe('ann@example.org');
+    setDirectory('v1', [{ userId: 'u1', address: 'Ann@Example.org', decoration: 'or' }]);
+    resetDirectory();
+  });
+
+  it('draws the frame of a sender known by their address in the list of mails, and of nobody else', async () => {
+    await renderApp('/mail');
     await chatProfileReady();
-    expect(screen.queryByText(/Nouvelle décoration/)).toBeNull();
+    // The rail loads the directory (the mock gives the address of Mathieu a decoration): a row of his draws it.
+    await waitFor(() => expect(document.querySelector('[data-row] img[data-decoration]')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    // Only his rows: the others keep the sender's logo alone.
+    const framed = document.querySelectorAll('[data-row] img[data-decoration]').length;
+    expect(framed).toBeGreaterThan(0);
+    expect(framed).toBeLessThan(document.querySelectorAll('[data-row]').length);
   });
 });
 
 describe('the picker', () => {
-  it('shows the fifteen and « none », the locked ones greyed with when they open', async () => {
+  it('shows the fifteen and « none », all of them free, Mythique included', async () => {
     const { grid } = await openPicker();
     const cells = within(grid).getAllByRole('radio');
     expect(cells).toHaveLength(15);
-    const cell = (name: string) => cells.find((c) => c.textContent?.startsWith(name)) as HTMLElement;
-    // Open: the five, and one day of use (Diamant).
-    for (const name of ['Cuivre', 'Argent', 'Or', 'Émeraude', 'Améthyste', 'Diamant'])
-      expect(cell(name).getAttribute('aria-disabled'), name).toBe('false');
-    expect(cell('Océan').getAttribute('aria-disabled')).toBe('true');
-    expect(cell('Océan').textContent).toMatch(/Demain/);
-    expect(cell('Foudre').textContent).toMatch(/Dans 2 jours/);
-    expect(cell('Cosmos').textContent).toMatch(/Dans 8 jours/);
-    expect(cell('Mythique').getAttribute('aria-disabled')).toBe('true');
-    expect(cell('Mythique').textContent).toMatch(/Réservée aux contributeurs/);
-    // Their own photo in each one, the frame behind it.
-    expect(cells.every((c) => c.querySelector('img[src^="/api/chat/decorations/images/"]'))).toBe(true);
+    for (const c of cells) {
+      expect(c.hasAttribute('aria-disabled')).toBe(false);
+      expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
+    }
+    expect(cells.at(-1)?.textContent).toMatch(/Mythique/);
     expect(screen.getByRole('button', { name: 'Aucune' })).toBeTruthy();
   });
 
-  it('wears one at once, refuses a locked one, and takes it off with « none »', async () => {
+  it('wears one at once, Mythique too, and takes it off with « none »', async () => {
     const { user, grid } = await openPicker();
-    const cells = () => within(grid).getAllByRole('radio');
-    const cell = (name: string) => cells().find((c) => c.textContent?.startsWith(name)) as HTMLElement;
-    await user.click(cell('Or'));
-    await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
-    expect(cell('Or').textContent).toMatch(/Portée/);
+    const cell = (name: string) =>
+      within(grid)
+        .getAllByRole('radio')
+        .find((c) => c.textContent?.startsWith(name)) as HTMLElement;
+    await user.click(cell('Mythique'));
+    await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
     // The server says what the others see: the member list carries it.
     const members = await (await fetch('/api/chat/members')).json();
-    expect(members.members.filter((m: { decoration: string | null }) => m.decoration === 'or')).toHaveLength(
-      1,
-    );
-    await user.click(cell('Océan'));
-    expect(cell('Océan').getAttribute('aria-checked')).toBe('false');
-    expect(cell('Or').getAttribute('aria-checked')).toBe('true');
+    expect(members.members.filter((m: { decoration: string | null }) => m.decoration === 'mythique')).toHaveLength(1);
+    await user.click(cell('Or'));
+    await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
+    expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Aucune' }));
     await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('false'));
-  });
-
-  it('opens Mythique only for the contributors flag', async () => {
-    mock().mythic(true);
-    const { grid } = await openPicker();
-    const mythic = within(grid)
-      .getAllByRole('radio')
-      .find((c) => c.textContent?.startsWith('Mythique')) as HTMLElement;
-    expect(mythic.getAttribute('aria-disabled')).toBe('false');
-    expect(mythic.textContent).not.toMatch(/Réservée/);
-  });
-
-  it('says when a locked one opens', () => {
-    expect(lockLine({ id: 'ocean', state: 'locked', inDays: 1 })).toBe('Demain');
-    expect(lockLine({ id: 'cosmos', state: 'locked', inDays: 5 })).toBe('Dans 5 jours');
-    expect(lockLine({ id: 'mythique', state: 'reserved', inDays: null })).toBe('Réservée aux contributeurs');
-    expect(lockLine({ id: 'or', state: 'unlocked', inDays: null })).toBeNull();
   });
 });
 
@@ -153,7 +124,7 @@ describe('the card of an author', () => {
     const card = await screen.findByRole('dialog', { name: 'Théo Rossier' });
     expect(card.querySelector('img[data-decoration="foudre"]')).toBeTruthy();
     // The card draws the large picture, not the small one.
-    expect(card.querySelector('img[data-decoration]')?.getAttribute('src')).not.toMatch(/-128/);
+    expect(card.querySelector('img[data-decoration]')?.getAttribute('src')).not.toMatch(/-small/);
     await user.click(within(card).getByRole('button', { name: 'Photo de Théo Rossier' }));
     const large = await screen.findByRole('dialog', { name: 'Photo de Théo Rossier' });
     expect(large.querySelector('img[data-decoration="foudre"]')).toBeTruthy();

@@ -22,6 +22,7 @@ import { IconAttachment, IconMuted, IconPin } from './actions/icons.tsx';
 import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import { Favicon } from './Favicon.tsx';
 import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
 import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
@@ -650,7 +651,9 @@ function MessageRow(
             <IconCheck size="sm" />
           </span>
         ) : (
-          <Favicon email={props.email} />
+          <Frame address={props.email} size={32}>
+            <Favicon email={props.email} />
+          </Frame>
         )}
       </button>
       <span className={s.text}>

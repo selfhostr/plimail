@@ -1,15 +1,8 @@
-// The decorations' mock server (specs/api/chat-decorations.md), in memory: what the others wear, the caller's days of
-// use and their picks, with the server's rules (five open, one more a day, Mythique for the flag). `window.__mockDeco`
-// drives it from a scenario: days of use, the flag, what someone else wears (a `profile` event).
+// The decorations' mock server (specs/api/chat-decorations.md), in memory: what the members wear, the free choice of
+// the caller, and the directory with the addresses an admin gave (made-up ones, of the mock's mails). `window.__mockDeco`
+// drives it from a scenario: someone else wears another one (a `profile` event).
 import { route } from '@plimail/client';
-import {
-  CHAT_DECORATION_RESERVED,
-  CHAT_DECORATIONS,
-  CHAT_DECORATIONS_DAILY,
-  CHAT_DECORATIONS_START,
-  type ChatDecorationId,
-  type ChatDecorations,
-} from '@plimail/contract';
+import { CHAT_DECORATIONS, type ChatDecorationId } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { chatState } from './chat.ts';
 import * as fx from './fixtures.ts';
@@ -19,78 +12,31 @@ const uid = (n: number) => fx.id(900 + n);
 const tellProfile = (userId: string) =>
   chatState.send(JSON.stringify({ type: 'chat', kind: 'profile', userId }));
 
-/** What the other members wear (the caller's own is in `me`). */
-const worn = new Map<string, ChatDecorationId>([
+const SEED = [
   [uid(1), 'foudre'],
   [uid(2), 'samourai'],
   [uid(3), 'ocean'],
+] as const;
+/** The addresses the admin gave: those of the senders of the mock's mails (made up, none is real). */
+export const addresses = new Map<string, string>([
+  [uid(1), 'mathieu@selfhostr.test'],
+  [uid(2), 'ann@example.org'],
+  [uid(3), 'sophie.martin@perso.test'],
 ]);
-// One day of use already counted and told: a page of the mock opens with no notice unless a scenario asks for one.
-const me = { worn: null as ChatDecorationId | null, days: 1, seen: 1, mythic: false, counted: true };
 
-/**
- * `localStorage['plimail.mock.deco']`, JSON `{ days, counted, mythic, mine }`, sets the start of a page load (the mock
- * lives in the page: a scenario that needs a state from the first request sets it before the app loads).
- */
-function fromStorage() {
-  try {
-    const raw = globalThis.localStorage?.getItem('plimail.mock.deco');
-    if (!raw) return;
-    const s = JSON.parse(raw) as {
-      days?: number;
-      counted?: boolean;
-      mythic?: boolean;
-      mine?: ChatDecorationId;
-    };
-    if (typeof s.days === 'number') {
-      me.days = s.days;
-      me.seen = s.days;
-    }
-    if (typeof s.counted === 'boolean') me.counted = s.counted;
-    if (s.mythic) me.mythic = true;
-    if (s.mine) me.worn = s.mine;
-  } catch {
-    // A malformed value is no scenario.
-  }
-}
+/** What the members wear (the caller included). */
+const worn = new Map<string, ChatDecorationId>(SEED);
 
-/** Tests: start again. */
+/** Tests: start again. `localStorage['plimail.mock.deco']` (an id) is what the caller wears at the start of a page. */
 export function resetDecorations() {
   worn.clear();
-  for (const [k, v] of [
-    [uid(1), 'foudre'],
-    [uid(2), 'samourai'],
-    [uid(3), 'ocean'],
-  ] as const)
-    worn.set(k, v);
-  Object.assign(me, { worn: null, days: 1, seen: 1, mythic: false, counted: true });
-  fromStorage();
+  for (const [k, v] of SEED) worn.set(k, v);
+  const mine = globalThis.localStorage?.getItem('plimail.mock.deco') as ChatDecorationId | null;
+  if (mine && CHAT_DECORATIONS.includes(mine)) worn.set(fx.me.id, mine);
 }
-
-const open = (): ChatDecorationId[] => [
-  ...CHAT_DECORATIONS_START,
-  ...CHAT_DECORATIONS_DAILY.slice(0, me.days),
-  ...(me.mythic ? [CHAT_DECORATION_RESERVED as ChatDecorationId] : []),
-];
 
 /** The decoration a member wears, as the member lists say it. */
-export const decorationOf = (userId: string): ChatDecorationId | null =>
-  userId === fx.me.id ? me.worn : (worn.get(userId) ?? null);
-
-function stateOf(): ChatDecorations {
-  const days = Math.min(me.days, CHAT_DECORATIONS_DAILY.length);
-  return {
-    worn: me.worn,
-    items: CHAT_DECORATIONS.map((id) =>
-      open().includes(id)
-        ? { id, state: 'unlocked' as const, inDays: null }
-        : id === CHAT_DECORATION_RESERVED
-          ? { id, state: 'reserved' as const, inDays: null }
-          : { id, state: 'locked' as const, inDays: CHAT_DECORATIONS_DAILY.indexOf(id) - days + 1 },
-    ),
-    fresh: days > me.seen ? (CHAT_DECORATIONS_DAILY[days - 1] ?? null) : null,
-  };
-}
+export const decorationOf = (userId: string): ChatDecorationId | null => worn.get(userId) ?? null;
 
 /** What chat.me says: every decoration, unless `localStorage['plimail.mock.decorationsOff']` is `1` (a server with none). */
 export function decorationsFeature() {
@@ -118,53 +64,32 @@ export const chatDecorationsHandlers = [
     if (chatState.off() || !decorationsFeature() || !CHAT_DECORATIONS.includes(id)) return notFound();
     return new HttpResponse(picture(id), { headers: { 'Content-Type': 'image/svg+xml' } });
   }),
-  mockRoute(route('chat.decorations'), () => (chatState.off() ? notFound() : stateOf())),
-  mockRoute(route('chat.decorationsVisit'), () => {
-    if (chatState.off()) return notFound();
-    // One day a visit of this page: the next load counts the next day only when a scenario says so.
-    if (!me.counted) {
-      me.counted = true;
-      me.days += 1;
-    }
-    return stateOf();
+  mockRoute(route('chat.decorationDirectory'), () => {
+    if (chatState.off() || !decorationsFeature()) return notFound();
+    return {
+      version: 'mock',
+      entries: [...worn].map(([userId, decoration]) => ({ userId, address: addresses.get(userId) ?? null, decoration })),
+    };
   }),
   mockRoute(route('chat.wearDecoration'), async ({ request }) => {
-    if (chatState.off()) return notFound();
+    if (chatState.off() || !decorationsFeature()) return notFound();
     const b = await body<{ decoration: ChatDecorationId | null }>(request);
-    if (b.decoration !== null && !open().includes(b.decoration))
-      return fail(403, 'This decoration is not unlocked', { code: 'decoration_locked' });
-    me.worn = b.decoration;
+    if (b.decoration) worn.set(fx.me.id, b.decoration);
+    else worn.delete(fx.me.id);
     tellProfile(fx.me.id);
-    return stateOf();
-  }),
-  mockRoute(route('chat.decorationsSeen'), () => {
-    if (chatState.off()) return notFound();
-    me.seen = Math.min(me.days, CHAT_DECORATIONS_DAILY.length);
-    return { ok: true };
+    return { decoration: b.decoration };
   }),
 ];
 
-fromStorage();
+resetDecorations();
 
 if (typeof window !== 'undefined') {
   (window as unknown as { __mockDeco: unknown }).__mockDeco = {
-    /** The caller's days of use so far, all told; with `counted` false the next visit counts one more (a notice). */
-    days(n: number, counted = true) {
-      me.days = n;
-      me.seen = n;
-      me.counted = counted;
-    },
-    mythic(on: boolean) {
-      me.mythic = on;
-    },
     /** Someone else wears a decoration (or none): the `profile` event. */
     wear(userId: string, id: ChatDecorationId | null) {
       if (id) worn.set(userId, id);
       else worn.delete(userId);
       tellProfile(userId);
-    },
-    wearMine(id: ChatDecorationId | null) {
-      me.worn = id;
     },
   };
 }

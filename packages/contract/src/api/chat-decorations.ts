@@ -79,7 +79,15 @@ export const chatDecorationsRoutes = defineRoutes([
     method: 'GET',
     path: '/api/chat/decorations/directory',
     auth: 'session',
-    responses: { 200: z.object({ entries: z.array(ChatDecorationEntry) }), 401: ErrorBody, 404: CodedErrorBody },
+    responses: {
+      200: z.object({
+        /** The version of the images (`ChatDecorationsFeature.version`): the clients build their URLs with it. */
+        version: z.string(),
+        entries: z.array(ChatDecorationEntry),
+      }),
+      401: ErrorBody,
+      404: CodedErrorBody,
+    },
     spec: `${SPEC}#chatdecorationdirectory`,
   },
   {

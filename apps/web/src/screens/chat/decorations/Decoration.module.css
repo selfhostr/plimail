@@ -16,3 +16,11 @@
 .root {
   isolation: isolate;
 }
+
+/* Around an avatar that is not positioned itself. */
+.frame {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  isolation: isolate;
+}

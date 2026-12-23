@@ -85,6 +85,12 @@ export type Test =
 export const passed = (t: Test | null) =>
   t?.state === 'jmap' ? t.probe.ok : t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
+/** Google shows an app password in four groups of four letters: the spaces are only there to read it. */
+export const typedPassword = (password: string, imapHost: string) =>
+  imapHost.trim().toLowerCase() === 'imap.gmail.com' && /^\s*(?:[a-z]{4}\s+){3}[a-z]{4}\s*$/i.test(password)
+    ? password.replace(/\s+/g, '')
+    : password;
+
 export function useAccountForm(
   account: MailAccount | null,
   onSaved: (account: SavedAccount) => void,
@@ -117,8 +123,11 @@ export function useAccountForm(
   };
   const [showServer, setShowServer] = useState(!adding);
   const [discovered, setDiscovered] = useState<Discovered | null>(null);
-  // Adding: the address first, then either the provider's own page or the password form.
-  const [step, setStep] = useState<'address' | 'details'>(adding ? 'address' : 'details');
+  // Adding: the address first, then the provider's own page, a code to type at Microsoft, or the password form.
+  // `blocked`: a Microsoft account this server has no app for, and Microsoft takes no password.
+  const [step, setStep] = useState<'address' | 'details' | 'code' | 'blocked'>(
+    adding ? 'address' : 'details',
+  );
   /** The provider whose page the browser is leaving for. */
   const [redirecting, setRedirecting] = useState<OAuthProvider | null>(null);
   // Back from the provider's page (the browser restores this one): the form is usable again.
@@ -155,6 +164,7 @@ export function useAccountForm(
     ...((adding || draft.smtpSecurity !== first.smtpSecurity) && { smtp_tls: draft.smtpSecurity }),
   };
   const jmap = draft.protocol === 'jmap';
+  const password = typedPassword(draft.password, draft.imapHost);
   const refresh = () => {
     // The mail accounts a calendar can be added from.
     void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
@@ -166,10 +176,13 @@ export function useAccountForm(
     onSuccess: (r, email) => {
       setDiscovered(r);
       setDetectError(null);
-      // Google and Microsoft: no password, the provider's own sign-in page takes over.
-      if (!jmap && r.oauth && r.oauthAvailable) {
+      if (!jmap && r.oauth && r.signIn === 'redirect') {
         setRedirecting(r.oauth);
         navigation.go(oauthStartHref(r.oauth, { from, email }));
+        return;
+      }
+      if (r.signIn === 'code' || r.signIn === 'unavailable') {
+        setStep(r.signIn === 'code' ? 'code' : 'blocked');
         return;
       }
       setStep('details');
@@ -237,7 +250,7 @@ export function useAccountForm(
         smtp_host: smtpHost || null,
         ...(smtpHost && smtpServer),
         auth_user: draft.user.trim() || draft.email.trim(),
-        ...(draft.password && { auth_pass: draft.password }),
+        ...(password && { auth_pass: password }),
         smtp_auth_user: draft.smtpUser.trim() || null,
         ...(draft.smtpPassword && { smtp_auth_pass: draft.smtpPassword }),
       });
@@ -288,7 +301,7 @@ export function useAccountForm(
             smtp_tls: draft.smtpSecurity,
           }),
           auth_user: draft.user.trim() || draft.email.trim(),
-          auth_pass: draft.password,
+          auth_pass: password,
           smtp_auth_user: smtpUser,
         });
       }
@@ -307,7 +320,7 @@ export function useAccountForm(
             smtp_host: draft.smtpHost.trim() || null,
             ...smtpServer,
             smtp_auth_user: smtpUser,
-            ...(draft.password && { auth_pass: draft.password }),
+            ...(password && { auth_pass: password }),
             ...(draft.smtpPassword && { smtp_auth_pass: draft.smtpPassword }),
           }),
       });
@@ -364,11 +377,16 @@ export function useAccountForm(
     save.mutate();
   }
 
-  /** The address is a Google or Microsoft one but this server cannot sign it in: a password it is. */
-  const oauthUnavailable = discovered?.oauth && !discovered.oauthAvailable ? discovered.oauth : null;
   const changeAddress = () => {
     setDiscovered(null);
     setStep('address');
+  };
+  /** The mailbox is not at Microsoft after all: its servers are typed. */
+  const typeServers = () => {
+    setDiscovered(null);
+    setDraft((d) => ({ ...d, name: d.name || d.email.trim(), user: d.email.trim() }));
+    setShowServer(true);
+    setStep('details');
   };
 
   return {
@@ -377,8 +395,8 @@ export function useAccountForm(
     oauth,
     step,
     redirecting,
-    oauthUnavailable,
     changeAddress,
+    typeServers,
     current,
     draft,
     set,

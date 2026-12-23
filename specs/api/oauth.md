@@ -1,23 +1,30 @@
 # OAuth sign-in of Google and Microsoft mail accounts
 
-Linking a Gmail or Microsoft 365 / Outlook.com account without a password: the authorization code flow with
-PKCE. Implementation: `apps/api/src/routes/oauth.ts`, `apps/api/src/oauth/signin.ts` (provider side),
-`apps/api/src/oauth/service.ts` (account storage, revocation). Contract: `packages/contract/src/api/oauth.ts`.
+Linking a mail account without giving Plimail a password. Two ways:
+
+- **a code** for the personal accounts of Microsoft (Outlook.com, Hotmail, Live, MSN), with the app of the release:
+  nothing for the host to set up. See "Sign-in with a code";
+- **the provider's page** (authorization code flow with PKCE) for Microsoft 365 and for Google, with the instance's
+  own app. See "Flow".
+
+Gmail without a Google app takes an app password, like any IMAP account. Implementation:
+`apps/api/src/routes/oauth.ts`, `apps/api/src/oauth/method.ts` (which way), `apps/api/src/oauth/device.ts` (the
+code), `apps/api/src/oauth/signin.ts` (the provider's page), `apps/api/src/oauth/service.ts` (account storage,
+revocation). Contract: `packages/contract/src/api/oauth.ts`.
 The refresh of the stored tokens is unchanged: `specs/api/accounts.md`, "OAuth access tokens". The IMAP
 engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
 
 ## Configuration and when the sign-in is offered
 
-- Clients: from the environment: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional
-  `MS_CLIENT_SECRET`, `MS_TENANT_ID` (default `common`). There is no page and no route to set them: the
-  administration no longer has « Google et Microsoft », and `integrations.save` and `integrations.delete` are
-  gone (`POST` and `DELETE /api/integrations/:provider` answer `404`). What an older version saved stays and is
-  still read: one `integration_config` row per provider, the secret encrypted with `ENCRYPTION_KEY`. A provider
-  with such a row (a client id) is taken whole from it (its secret, its tenant, default `common`), never mixed
-  with the environment's values (`mergeOAuthClients`). Read once at start; nothing writes the table, nothing
-  deletes it, and no migration touches it. The sign-in and the token refresh use these clients, so the accounts
-  already linked keep refreshing. Accounts linked before keep refreshing with the client id they recorded
-  (Microsoft).
+- The instance's own Microsoft app: Settings > Administration > Services et clés > Microsoft 365
+  (`integrations.saveMicrosoft`, `integrations.deleteMicrosoft`), one `integration_config` row, the secret encrypted
+  with `ENCRYPTION_KEY`; else the environment: `MS_CLIENT_ID`, optional `MS_CLIENT_SECRET`, `MS_TENANT_ID` (default
+  `common`). The sign-in and the token refresh use a saved app at once, without a restart.
+- Google's: the environment, `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`, or a row an older version saved, which is
+  only read. There is no page and no route to set it.
+- A provider with a row (a client id) is taken whole from it (its secret, its tenant, default `common`), never mixed
+  with the environment's values (`mergeOAuthClients`). No migration touches the table. Accounts linked before keep
+  refreshing with the client id they recorded (Microsoft).
 - Redirect URI: always `<origin of APP_URL>/oauth/<provider>/callback`. Never taken from the request or a
   header. `APP_URL` must be `https:` (or `http:` on `localhost`, `127.0.0.1`, `[::1]` for development) and
   carry no credentials; otherwise no sign-in is offered. `GOOGLE_REDIRECT_URI` and `MS_REDIRECT_URI` of the
@@ -27,16 +34,69 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
   a public client: no secret is sent and the account is stored `oauth_public_client = true`, so its refresh
   sends none either.
 - A provider that is not offered: `integrations.status` says `configured: false`, `accounts.autodiscover` says
-  `oauthAvailable: false` (the front then asks for a password and says the sign-in is not available on this
-  server), and its start route redirects with `oauth_error=not_configured`.
+  a `signIn` other than `redirect`, and its start route redirects with `oauth_error=not_configured`.
 
 ## One way in: the address
 
-Adding an account starts with the address alone (`specs/api/accounts.md#accountsautodiscover`). The front
-calls `accounts.autodiscover`; when it answers `provider` `google` or `microsoft` with `oauthAvailable: true`,
-the browser goes to `GET /oauth/<provider>?email=<address>&from=<settings|app>` and the account is linked by
-the flow below. Otherwise the usual IMAP/SMTP form, pre-filled, asks for a password. There are no separate
-« Connect a Google / Microsoft account » buttons. Repairing an existing account (`accountId`) is unchanged.
+Adding an account starts with the address alone (`specs/api/accounts.md#accountsautodiscover`). The answer of
+`accounts.autodiscover` says what to show, in `signIn` (`oauth/method.ts` decides, nothing else does):
+
+| The address                                        | `signIn`                                                                                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google, with a Google client                       | `redirect`: the browser goes to `GET /oauth/google?email=<address>&from=<settings or app>`                                                              |
+| Google, without one                                | `password`: an app password, with the steps to create it                                                                                                |
+| Microsoft, personal (`microsoftAccount: personal`) | `code` when the release ships its app; else `redirect` with an own app whose tenant takes personal accounts (`common`, `consumers`); else `unavailable` |
+| Microsoft 365 (`microsoftAccount: work`)           | `redirect` with the instance's own app (a tenant other than `consumers`); else `unavailable`                                                            |
+| Any other                                          | `password`                                                                                                                                              |
+
+`unavailable` never leads to a password: Microsoft ended them for Outlook.com on 16 September 2024 and for Exchange
+Online before that. The front says that an administrator has to set Microsoft 365 up, with a link to that section
+for an administrator. `personal` is a domain of Outlook.com (known by name, or by its MX
+`*.olc.protection.outlook.com`); a personal account opened on another address is found by nothing and gets the usual
+form. For someone else's account (`adminAccounts.autodiscover`), signing in is the person's own: a Microsoft address
+is `unavailable`, a Google one `password`.
+
+## Sign-in with a code
+
+The OAuth 2.0 device authorization grant (RFC 8628), as Microsoft documents it
+(learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code). The app is the release's
+(`BUILTIN_APPS.microsoft` in `oauth/builtin.ts`), a public client: its id is not a secret, there is no secret and no
+redirect URI, so it works whatever the address of the instance (plain HTTP on a local network included) and never
+goes through the relay. While the id is the `REPLACE_WITH_...` placeholder, nothing is offered. Not offered either
+with `OAUTH_REFRESH_DISABLED` (shadow run: Microsoft is never contacted).
+
+1. `oauth.deviceStart` asks `https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` for a code with the
+   scopes `openid email profile https://outlook.office.com/IMAP.AccessAsUser.All
+   https://outlook.office.com/SMTP.Send offline_access`. The client gets the short code, Microsoft's page (refused
+   unless `https` on `microsoft.com`, `microsoftonline.com` or `live.com`), and an id of ours.
+2. The person opens the page, types the code, signs in and accepts. Microsoft shows them the name of the app.
+3. The client calls `oauth.deviceCheck` every `interval` seconds. The server asks the token endpoint at most once per
+   interval, whatever the client does; `slow_down` adds 5 seconds for good; without an answer (timeout, 5xx, 429) the
+   wait doubles up to 60 seconds, then goes back. Nothing polls in the background: a sign-in nobody waits for links
+   nothing.
+4. Granted: the `id_token` is checked as in "Flow", step 4 (no `nonce`: this grant has none), with tenant
+   `consumers`, then the account is linked as in step 5 and connected as in step 6. The address is the token's, never
+   what was typed. The account records the app's client id, tenant `consumers` and `oauth_public_client`, so its
+   refresh uses them whatever app the instance has. It sends through `smtp-mail.outlook.com`, the server Microsoft
+   names for Outlook.com.
+
+Rules:
+
+- The device code and the tokens stay on the server, in memory until the account is stored: never in an answer, in
+  the session row or in the log.
+- A sign-in answers only the session and the user that started it. One per user: starting again replaces it. A
+  restart of the server ends it.
+- It lives as long as Microsoft says, 15 minutes at most. Starts share the budget of the other sign-ins (10 per user
+  and minute).
+- A locked screen is refused (`423`, as all of `/api`), and the session is read again once Microsoft answered: locked
+  or signed out meanwhile, nothing is linked (`locked`). Cancelled or replaced meanwhile: nothing either.
+- Signing in again (`accountId`) follows the repair rules of step 5: another account is `wrong_account`.
+- Residual risk, inherent to the grant: someone can start a sign-in on their own instance and talk a person into
+  typing the code. Microsoft's page names the app and asks for confirmation before it grants anything.
+
+An Outlook.com mailbox refuses IMAP until its owner allows it (Settings > Mail > Forwarding and IMAP; off by
+default). The account is linked all the same; its connection then fails with `ms_imap_disabled_personal`, and once
+IMAP is on a reconnect is enough, without a new code.
 
 ## Flow
 
@@ -112,10 +172,12 @@ the flow below. Otherwise the usual IMAP/SMTP form, pre-filled, asks for a passw
 `/oauth/*` is behind the session middleware but not the CSRF guard (browser navigations): the state bound to
 the session is the CSRF protection of the callback, and the start only sends the user to the provider.
 
-## The selfhostr relay (built-in Google and Microsoft apps)
+## The selfhostr relay (built-in Google app)
 
-Without a client of its own, an instance uses the selfhostr apps, so nobody has to create a Google or Microsoft
-app to link a mailbox. Providers accept only registered redirect URIs and one instance cannot register its own
+Not deployed today, and no Google app ships: Gmail takes an app password. Microsoft does not use it (its built-in app
+signs in with a code); the relay's own code still knows both providers.
+
+Without a client of its own, an instance uses the selfhostr app, so nobody has to create one to link a mailbox. Providers accept only registered redirect URIs and one instance cannot register its own
 address in somebody else's app, so every instance uses the same fixed one,
 `https://auth.selfhostr.io/oauth/<provider>/callback`, served by `apps/oauth-relay`. The relay forwards the
 browser to the instance that started the flow. It never sees a token, a password or the PKCE verifier: the code
@@ -123,14 +185,13 @@ exchange stays on the instance (step 3 of "Flow"), with `redirect_uri` = the rel
 
 ### Which client is used
 
-Per provider, first match: a client saved by an admin, then the environment (`GOOGLE_CLIENT_ID`, `MS_CLIENT_ID`;
-a provider with a client id set is "own", even incomplete: it is never completed with the built-in one), then
-the built-in app of the release (`apps/api/src/oauth/builtin.ts`: Google client id and secret, Microsoft client
-id with tenant `common`, no secret). The built-in apps need `OAUTH_RELAY_URL` (default
-`https://auth.selfhostr.io`; empty, `off`, `0` or `false` turns them off; an origin, `https:`, or `http:` on
+For Google, first match: a saved client, then the environment (`GOOGLE_CLIENT_ID`; with a client id set it is
+"own", even incomplete: it is never completed with the built-in one), then the built-in app of the release
+(`apps/api/src/oauth/builtin.ts`: client id and secret). The built-in app needs `OAUTH_RELAY_URL` (default
+`https://auth.selfhostr.io`; empty, `off`, `0` or `false` turns it off; an origin, `https:`, or `http:` on
 localhost) and a usable `APP_URL`. An own client keeps the old redirect URI (`<origin of APP_URL>/oauth/<provider>/callback`)
 and never touches the relay. The token refresh uses the same client as the sign-in (the built-in one is placed
-in `clients`), and a Microsoft account records its `oauth_client_id` as before.
+in `clients`).
 `integrations.list` says `source: "builtin"` and `redirectUri` = the relay URL for a built-in client.
 Google's secret ships in the source: for a distributed app it is not a secret (as in Thunderbird); it only
 identifies the app. Never a real value in a test or an example.
@@ -204,26 +265,24 @@ the state is already used, the user starts again. An expired state (user took ov
   clients remain available to those who do not accept this.
 - Denial of service: registrations are rate limited per address and capped; a state is 100 bytes in memory.
 
-### Microsoft: what the registration must be
+## Microsoft: what the registrations must be
 
-Microsoft documents `https` redirect URIs as valid for every HTTP-based platform, without a query string for an
-app that also signs in personal accounts (ours has none, state and code are added by Microsoft, not registered).
-A public client may redeem a code with PKCE and no secret only when the app registration has "Allow public client
-flows" on and the redirect URI is registered under the platform "Mobile and desktop applications" (custom
-redirect URI). Under the "Web" platform Microsoft demands a client secret at redemption (`AADSTS7000218`), and
-under "Single-page application" it redeems only from a browser (`AADSTS9002327`), so neither fits. Working
-setup: platform "Mobile and desktop applications" with the relay URL, public client flows on, no secret (as an
-instance with its own app already runs, `oauth_public_client`). Fallback if Microsoft refuses it in practice: a
-"Web" platform with a client secret shipped like Google's. Also needed: audience "any organization and personal
-accounts", the optional claim `xms_edov` on the ID token, and publisher verification (without it, many work
-tenants block user consent).
+- **The app of the release** (sign-in with a code), created once by whoever publishes Plimail: supported account types
+  "Personal accounts only", "Allow public client flows" on, no redirect URI and no secret. The value to put in
+  `BUILTIN_APPS.microsoft.clientId` is its Application (client) ID.
+- **The app of an instance** (Microsoft 365), created by its administrator in their directory: a "Web" platform with
+  the redirect URI the administration shows and a client secret; or "Mobile and desktop applications" with the same
+  URI, public client flows on and no secret. Tenant: the directory's ID for the organization alone, `common` for any.
+  Delegated permissions `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid`, `email`, `profile`, and the
+  optional claim `xms_edov` on the ID token (step 4 of "Flow" refuses a work address without it).
 
 ## Sign in again (reauth)
 
 An account whose refresh fails for good is marked `sync_error_code = oauth_reauth` (or `oauth_app_config`)
 by the TokenProvider (`specs/api/accounts.md`). The front shows it in the account banners and on the status
-page with a "Se reconnecter" link to `GET /oauth/<provider>?accountId=<id>&user=<id>`: the flow above with the
-repair rules. The IMAP engine forces a refresh when the server rejects a token (`AUTHENTICATE failed`) and
+page with a "Se reconnecter" link to `GET /oauth/<provider>?accountId=<id>`: the flow above with the repair rules. For
+a personal Microsoft account the route sends the browser to `/settings/accounts?signin=<id>` instead (302), where the
+front starts a sign-in with a code; a native app calls `oauth.deviceStart` with the account's id. The IMAP engine forces a refresh when the server rejects a token (`AUTHENTICATE failed`) and
 before expiry (5 minutes), as before.
 
 ## Removal
@@ -262,10 +321,50 @@ sign-in asks for.
 
 Source: `backend/src/routes/integrations.js` l. 104-117 (the old answer had another shape and a masked secret).
 
-## integrations.save and integrations.delete
+## integrations.saveMicrosoft
 
-Removed. `POST /api/integrations/:provider` and `DELETE /api/integrations/:provider` answer `404`, whoever calls
-them: the clients come from the environment or from what an older version saved (see "Configuration").
+`PUT /api/integrations/microsoft`. Admin. The instance's own Microsoft app.
+
+Body `{ "clientId": string, "clientSecret"?: string | null, "tenantId"?: string }`. `clientSecret`: a string replaces
+the stored one, absent keeps it, null removes it (a public client). `tenantId`: absent keeps it, blank means `common`.
+Another `clientId` starts without the secret and the tenant of the one before: they belonged to it. Saving the
+environment's own client id takes its secret and tenant over.
+
+`200`: the new `integrations.list`. `400 { error, code }`: `client_id` (blank, or characters other than printable
+ASCII) or `tenant` (not a plain name). Google has no such route (`404`).
+
+## integrations.deleteMicrosoft
+
+`DELETE /api/integrations/microsoft`. Admin. Removes the saved app: back to the environment's, or to none. `200`: the
+new `integrations.list`.
+
+## oauth.deviceStart
+
+`POST /api/oauth/microsoft/device`. Session. Body `{ "accountId"?: string }` (sign that account in again).
+
+`200` `{ "id", "userCode", "verificationUri", "expiresIn", "interval" }`, seconds for the last two. `404`
+`account_not_found`: not a Microsoft account of this user. `409` `not_configured`. `429` `limit`, with `Retry-After`.
+`502` `provider`: Microsoft gave no usable code. Errors are `{ error, code }`. `Cache-Control: no-store`.
+
+## oauth.deviceCheck
+
+`POST /api/oauth/microsoft/device/:id/check`. Session. A POST: it may link the account.
+
+`200`, one of:
+
+- `{ "status": "pending", "retryAfter": <seconds> }`;
+- `{ "status": "done", "accountId", "email", "created" }`;
+- `{ "status": "failed", "error", "signedInAs"?, "expected"? }`, `error` one of `locked`, `expired`, `denied`,
+  `provider`, `exchange`, `identity`, `no_refresh_token`, `scope`, `account_not_found`, `wrong_account` (with the two
+  addresses), `exists`, `limit`, `failed`. The person starts again.
+
+An outcome is answered again until the code would have expired. `404`: no such sign-in for this session (cancelled,
+replaced, or the server restarted): start again.
+
+## oauth.deviceCancel
+
+`DELETE /api/oauth/microsoft/device/:id`. Session. `200 { "ok": true }`: nothing will be linked, even if Microsoft is
+granting it at that moment. `404` as above.
 
 ## oauth.result
 

@@ -152,6 +152,8 @@ describe('accounts contract', () => {
       oauth: null,
       provider: 'imap',
       oauthAvailable: false,
+      signIn: 'password',
+      microsoftAccount: null,
       caldavUrl: 'https://dav.example.org/',
     };
     expect(AutodiscoverResult.parse(found)).toBeTruthy();
@@ -162,12 +164,13 @@ describe('accounts contract', () => {
         oauth: 'google',
         provider: 'google',
         oauthAvailable: true,
+        signIn: 'redirect',
         caldavUrl: null,
       }),
     ).toBeTruthy();
     // The front decides between the provider's page and the password form on these two.
     expect(AutodiscoverResult.safeParse({ ...found, provider: 'yahoo' }).success).toBe(false);
-    expect(AutodiscoverResult.safeParse({ ...found, oauthAvailable: undefined }).success).toBe(false);
+    expect(AutodiscoverResult.safeParse({ ...found, signIn: undefined }).success).toBe(false);
   });
 
   it('accepts the three reconnect reports', () => {

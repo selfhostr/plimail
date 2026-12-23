@@ -11,6 +11,17 @@ export function hasOAuthParams(): boolean {
   return q.has('oauth_error') || q.has('oauth_success') || q.has('oauth_result');
 }
 
+/** The account a « Reconnecter » link asks to sign in again with a code, once: it leaves the address. */
+export function takeSignIn(): string | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const id = url.searchParams.get('signin');
+  if (!id) return null;
+  url.searchParams.delete('signin');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  return id;
+}
+
 /**
  * The address of the start route: a browser navigation, not a fetch. It names the account to sign in again
  * and the page to come back to.

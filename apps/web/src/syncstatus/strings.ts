@@ -125,7 +125,7 @@ export const ts = defineStrings('syncstatus.strings.ts', {
       hint: "Le fournisseur demande de vous reconnecter pour redonner l'accès à Plimail.",
     },
     oauth_app_config: {
-      title: 'Connexion OAuth mal configurée',
+      title: 'Connexion mal configurée',
       hint: "Le fournisseur refuse l'application configurée sur ce serveur Plimail. Contactez l'administrateur.",
     },
     ms_imap_disabled_personal: {

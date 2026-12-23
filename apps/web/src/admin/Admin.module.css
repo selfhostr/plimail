@@ -554,3 +554,8 @@ li:last-child > .orgLink {
 .page .wholeLabel [class] > span:first-child:not([data-info]) {
   white-space: normal;
 }
+
+/* A link in the clothes of a text button. */
+.guide {
+  text-decoration: none;
+}

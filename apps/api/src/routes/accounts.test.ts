@@ -1162,6 +1162,8 @@ describe('accounts', () => {
         oauth: null,
         provider: 'imap',
         oauthAvailable: false,
+        signIn: 'password',
+        microsoftAccount: null,
         caldavUrl: null,
       });
       expect(urls).toEqual(
@@ -1262,7 +1264,9 @@ describe('accounts', () => {
 
     describe('the provider of an address (one sign-in screen)', () => {
       const offered = (deps: { oauth?: unknown }, ...which: string[]) => {
-        deps.oauth = { config: Object.fromEntries(which.map((p) => [p, { clientId: 'id' }])) };
+        deps.oauth = {
+          config: Object.fromEntries(which.map((p) => [p, { clientId: 'id', tenantId: 'common' }])),
+        };
       };
       const noNetwork = (deps: Awaited<ReturnType<typeof setup>>['deps']) => {
         deps.mailAccounts.discoveryDns = dns({
@@ -1360,7 +1364,11 @@ describe('accounts', () => {
         });
         deps.oauth = undefined;
         const none = await call('POST', '/api/accounts/autodiscover', { email: 'me@outlook.com' });
-        expect(none.json).toMatchObject({ provider: 'microsoft', oauthAvailable: false });
+        expect(none.json).toMatchObject({
+          provider: 'microsoft',
+          oauthAvailable: false,
+          signIn: 'unavailable',
+        });
       });
 
       it('does not reach a private host named by a lookalike domain', async () => {

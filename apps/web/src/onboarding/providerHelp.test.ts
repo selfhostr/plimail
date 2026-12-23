@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { helpProviderOf, portHint, providerHelpOf } from './providerHelp.ts';
+import { typedPassword } from '../settings/accounts/useAccountForm.ts';
+import { t } from '../strings.ts';
+import { helpProviderOf, portHint } from './providerHelp.ts';
 
 describe('helpProviderOf', () => {
   it.each([
     ['a@gmail.com', 'google'],
     ['a@googlemail.com', 'google'],
-    ['a@outlook.fr', 'microsoft'],
-    ['a@hotmail.com', 'microsoft'],
     ['a@icloud.com', 'icloud'],
     ['a@proton.me', 'proton'],
     ['a@pm.me', 'proton'],
@@ -17,15 +17,27 @@ describe('helpProviderOf', () => {
     expect(helpProviderOf('a@exemple.ch')).toBeNull();
     expect(helpProviderOf('a@')).toBeNull();
     expect(helpProviderOf('gmail.com')).toBeNull();
-    expect(providerHelpOf('a@exemple.ch')).toBeNull();
+    // Microsoft takes no password at all: there is none to help with.
+    expect(helpProviderOf('a@outlook.fr')).toBeNull();
+    // A company's domain at Google.
+    expect(helpProviderOf('a@exemple.ch', 'google')).toBe('google');
+    expect(helpProviderOf('a@exemple.ch', 'imap')).toBeNull();
   });
 
-  it('gives each provider at least one help link over https', () => {
-    for (const e of ['a@gmail.com', 'a@outlook.com', 'a@icloud.com', 'a@proton.me']) {
-      const help = providerHelpOf(e);
-      expect(help?.links.length).toBeGreaterThan(0);
-      for (const [, href] of help?.links ?? []) expect(href.startsWith('https://')).toBe(true);
+  it('gives each provider at least one step, over https', () => {
+    for (const p of ['google', 'icloud', 'proton', 'yahoo'] as const) {
+      const { links } = t.providerHelp[p];
+      expect(links.length).toBeGreaterThan(0);
+      for (const [, href] of links) expect(href.startsWith('https://')).toBe(true);
     }
+  });
+});
+
+describe('typedPassword', () => {
+  it('takes the spaces out of an app password of Google, and of nothing else', () => {
+    expect(typedPassword(' abcd efgh ijkl mnop ', 'imap.gmail.com')).toBe('abcdefghijklmnop');
+    expect(typedPassword('my own pass word', 'imap.gmail.com')).toBe('my own pass word');
+    expect(typedPassword('abcd efgh ijkl mnop', 'imap.exemple.ch')).toBe('abcd efgh ijkl mnop');
   });
 });
 

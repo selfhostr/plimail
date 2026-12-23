@@ -12,6 +12,23 @@ import { baseline } from './coverage-baseline.ts';
  * 401 is not listed per route: the unauthenticated probe of the run covers it for every session route.
  */
 const justified: readonly Exemption[] = [
+  // The sign-in with a code: past its input checks it asks Microsoft.
+  ...(
+    [
+      ['oauth.deviceStart', ['success', 404, 409, 429, 502]],
+      ['oauth.deviceCheck', ['success']],
+      ['oauth.deviceCancel', ['success']],
+    ] as const
+  ).flatMap(([route, wants]) =>
+    wants.map(
+      (want): Exemption => ({
+        route,
+        want,
+        reason:
+          'would ask Microsoft for a code: apps/api routes/oauthDevice.test.ts covers it with a fake Microsoft',
+      }),
+    ),
+  ),
   {
     route: 'chat.summarizeVoice',
     want: 'success',

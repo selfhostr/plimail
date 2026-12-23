@@ -403,12 +403,12 @@ export const part3: Pick<
       hint: 'The authorization given to Plimail has expired or was revoked. Reconnect the account.',
     },
     oauth_config: {
-      title: 'OAuth app misconfigured',
-      hint: 'The server administrator must fix the OAuth configuration for this provider.',
+      title: 'Sign-in not set up correctly',
+      hint: 'The administrator of this server has to fix the sign-in with this provider.',
     },
     ms_imap: {
-      title: 'IMAP disabled at Microsoft',
-      hint: 'Microsoft blocks IMAP access for this account. Enable it in the Microsoft account settings or ask its administrator.',
+      title: 'Access blocked at Microsoft',
+      hint: 'In the Outlook.com settings: Mail, Forwarding and IMAP, then turn on “Let devices and apps use IMAP”. For a work account, ask its administrator.',
     },
     invalid_server: {
       title: 'Server settings rejected',
@@ -427,36 +427,16 @@ export const part3: Pick<
     title: (name: string) => `Help for ${name}`,
     google: {
       name: 'Gmail',
-      intro:
-        'Gmail does not accept your usual password. You need to enable IMAP, then create an app password (2-step verification must be on).',
+      intro: 'Gmail asks for an app password, not your usual password.',
       links: [
-        ['Enable IMAP in Gmail', 'https://support.google.com/mail/answer/7126229'],
+        ['Turn on 2-Step Verification', 'https://myaccount.google.com/signinoptions/two-step-verification'],
         ['Create an app password', 'https://myaccount.google.com/apppasswords'],
-      ],
-    },
-    microsoft: {
-      name: 'Outlook',
-      intro:
-        'Outlook, Hotmail and Microsoft 365 often reject the usual password. Enable IMAP, and create an app password if 2-step verification is on. A work account may be blocked by its administrator.',
-      links: [
-        [
-          'Enable IMAP in Outlook',
-          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
-        ],
-        [
-          'Microsoft app password',
-          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
-        ],
       ],
     },
     icloud: {
       name: 'iCloud',
-      intro:
-        'iCloud requires an app password, never your Apple password. Create it in your Apple ID settings, under Sign-In and Security.',
-      links: [
-        ['Create an Apple app password', 'https://support.apple.com/fr-fr/102654'],
-        ['iCloud IMAP settings', 'https://support.apple.com/fr-fr/102525'],
-      ],
+      intro: 'iCloud asks for an app password, not your Apple password.',
+      links: [['Create an app password', 'https://support.apple.com/102654']],
     },
     proton: {
       name: 'Proton Mail',
@@ -469,8 +449,8 @@ export const part3: Pick<
     },
     yahoo: {
       name: 'Yahoo',
-      intro: 'Yahoo requires an app password. Create it in your account security settings.',
-      links: [['Yahoo app password', 'https://help.yahoo.com/kb/SLN15241.html']],
+      intro: 'Yahoo asks for an app password, not your usual password.',
+      links: [['Create an app password', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },
   portHint: {
@@ -506,6 +486,7 @@ export const part3: Pick<
     lookupFailed: 'The lookup failed. Enter the server settings by hand.',
     foundVia: (source: string) => `Settings found (${source}).`,
     password: 'Password',
+    appPassword: 'App password',
     passwordHint: 'Encrypted on the server, never sent back to the browser.',
     server: 'Server settings (advanced)',
     username: 'Username',

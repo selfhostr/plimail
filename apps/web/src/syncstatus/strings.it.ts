@@ -126,7 +126,7 @@ export const ts: Shape<typeof fr> = {
       hint: 'Il provider chiede di accedere di nuovo per ridare accesso a Plimail.',
     },
     oauth_app_config: {
-      title: 'Accesso OAuth configurato male',
+      title: 'Accesso configurato male',
       hint: "Il provider rifiuta l'applicazione configurata su questo server Plimail. Contatta l'amministratore.",
     },
     ms_imap_disabled_personal: {

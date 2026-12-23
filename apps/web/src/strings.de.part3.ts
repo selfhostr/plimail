@@ -413,12 +413,12 @@ export const part3: Pick<
       hint: 'Die Plimail erteilte Autorisierung ist abgelaufen oder wurde widerrufen. Verbinde das Konto neu.',
     },
     oauth_config: {
-      title: 'OAuth-App falsch konfiguriert',
-      hint: 'Der Serveradministrator muss die OAuth-Konfiguration für diesen Anbieter korrigieren.',
+      title: 'Anmeldung falsch eingerichtet',
+      hint: 'Der Administrator dieses Servers muss die Anmeldung bei diesem Anbieter korrigieren.',
     },
     ms_imap: {
-      title: 'IMAP bei Microsoft deaktiviert',
-      hint: 'Microsoft blockiert den IMAP-Zugriff für dieses Konto. Aktiviere ihn in den Microsoft-Kontoeinstellungen oder wende dich an den Administrator.',
+      title: 'Zugriff bei Microsoft blockiert',
+      hint: 'In den Einstellungen von Outlook.com: E-Mail, Weiterleitung und IMAP, dann «Geräte und Apps können IMAP verwenden» aktivieren. Bei einem Geschäftskonto hilft dessen Administrator.',
     },
     invalid_server: {
       title: 'Servereinstellungen abgelehnt',
@@ -437,36 +437,19 @@ export const part3: Pick<
     title: (name: string) => `Hilfe für ${name}`,
     google: {
       name: 'Gmail',
-      intro:
-        'Gmail akzeptiert dein übliches Passwort nicht. Du musst IMAP aktivieren und dann ein App-Passwort erstellen (die Bestätigung in zwei Schritten muss aktiviert sein).',
+      intro: 'Gmail verlangt ein App-Passwort, nicht Ihr übliches Passwort.',
       links: [
-        ['IMAP in Gmail aktivieren', 'https://support.google.com/mail/answer/7126229'],
+        [
+          'Bestätigung in zwei Schritten aktivieren',
+          'https://myaccount.google.com/signinoptions/two-step-verification',
+        ],
         ['App-Passwort erstellen', 'https://myaccount.google.com/apppasswords'],
-      ],
-    },
-    microsoft: {
-      name: 'Outlook',
-      intro:
-        'Outlook, Hotmail und Microsoft 365 lehnen das übliche Passwort oft ab. Aktiviere IMAP und erstelle ein App-Passwort, wenn die Bestätigung in zwei Schritten aktiv ist. Ein Geschäftskonto kann vom Administrator blockiert sein.',
-      links: [
-        [
-          'IMAP in Outlook aktivieren',
-          'https://support.microsoft.com/fr-fr/office/pop-imap-et-smtp-d-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040',
-        ],
-        [
-          'Microsoft-App-Passwort',
-          'https://support.microsoft.com/fr-fr/account-billing/gérer-les-mots-de-passe-d-application-pour-la-vérification-en-deux-étapes-d6dc8c6d-4bf7-4851-ad95-6d07799387e9',
-        ],
       ],
     },
     icloud: {
       name: 'iCloud',
-      intro:
-        'iCloud verlangt ein App-Passwort, niemals dein Apple-Passwort. Erstelle es in deinen Apple-ID-Einstellungen unter Anmeldung und Sicherheit.',
-      links: [
-        ['Apple-App-Passwort erstellen', 'https://support.apple.com/fr-fr/102654'],
-        ['iCloud-IMAP-Einstellungen', 'https://support.apple.com/fr-fr/102525'],
-      ],
+      intro: 'iCloud verlangt ein App-Passwort, nicht Ihr Apple-Passwort.',
+      links: [['App-Passwort erstellen', 'https://support.apple.com/102654']],
     },
     proton: {
       name: 'Proton Mail',
@@ -482,8 +465,8 @@ export const part3: Pick<
     },
     yahoo: {
       name: 'Yahoo',
-      intro: 'Yahoo verlangt ein App-Passwort. Erstelle es in den Sicherheitseinstellungen deines Kontos.',
-      links: [['Yahoo-App-Passwort', 'https://help.yahoo.com/kb/SLN15241.html']],
+      intro: 'Yahoo verlangt ein App-Passwort, nicht Ihr übliches Passwort.',
+      links: [['App-Passwort erstellen', 'https://help.yahoo.com/kb/SLN15241.html']],
     },
   },
   portHint: {
@@ -520,6 +503,7 @@ export const part3: Pick<
     lookupFailed: 'Die Suche ist fehlgeschlagen. Gib die Servereinstellungen von Hand ein.',
     foundVia: (source: string) => `Einstellungen gefunden (${source}).`,
     password: 'Passwort',
+    appPassword: 'App-Passwort',
     passwordHint: 'Auf dem Server verschlüsselt, wird nie an den Browser zurückgesendet.',
     server: 'Servereinstellungen (erweitert)',
     username: 'Benutzername',

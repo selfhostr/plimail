@@ -61,6 +61,9 @@ export type SignInClient = {
   relay?: { url: string; origin: string };
 };
 
+/** Who the tokens are asked for: what the token answer and its id_token are checked against. */
+export type TokenClient = Pick<SignInClient, 'provider' | 'clientId' | 'clientSecret' | 'tenantId'>;
+
 export type SignInConfig = Partial<Record<Provider, SignInClient>>;
 
 /**
@@ -104,7 +107,7 @@ export function signInConfig(
     out.google = { provider: 'google', clientId: g.clientId, clientSecret: g.clientSecret, ...gw };
   }
   const m = clients.microsoft;
-  const mw = where('microsoft', m.builtin === true);
+  const mw = where('microsoft', false);
   if (m.clientId && TENANT_RE.test(m.tenantId) && mw) {
     out.microsoft = {
       provider: 'microsoft',
@@ -194,9 +197,9 @@ export type SignedIn = {
   publicClient: boolean;
 };
 
-type TokenAnswer = Record<string, unknown>;
+export type TokenAnswer = Record<string, unknown>;
 
-async function postForm(
+export async function postForm(
   doFetch: typeof fetch,
   url: string,
   form: Record<string, string>,
@@ -240,13 +243,16 @@ const googleOwnsAddress = (email: string, hd: string | null) =>
   hd !== null || /@(gmail|googlemail)\.com$/i.test(email);
 
 /** The mail domains Microsoft gives to personal accounts. */
-const MICROSOFT_MAIL_RE = /@((outlook|hotmail|live)\.[a-z]{2,3}(\.[a-z]{2})?|msn\.com)$/i;
+export const MICROSOFT_MAIL_RE = /@((outlook|hotmail|live)\.[a-z]{2,3}(\.[a-z]{2})?|msn\.com)$/i;
 
-/** The address and name the id_token proves, or a SignInError('identity'). */
+/**
+ * The address and name the id_token proves, or a SignInError('identity'). `nonce` null: a sign-in with a code, whose
+ * request carries none (RFC 8628); the device code the server kept is what ties the answer to it.
+ */
 export function checkIdToken(
-  client: SignInClient,
+  client: TokenClient,
   idToken: unknown,
-  nonce: string,
+  nonce: string | null,
   nowMs: number,
 ): { email: string; name: string | null; subject: string; addressProven: boolean } {
   const fail = (why: string): never => {
@@ -262,7 +268,7 @@ export function checkIdToken(
   if (!Number.isFinite(exp) || exp + SKEW_S < now) fail('expired');
   const iat = Number(c.iat);
   if (Number.isFinite(iat) && iat - SKEW_S > now) fail('issued in the future');
-  if (c.nonce !== nonce) fail('nonce');
+  if (nonce !== null && c.nonce !== nonce) fail('nonce');
 
   if (client.provider === 'google') {
     if (!GOOGLE_ISSUERS.has(String(c.iss))) fail('issuer');
@@ -357,11 +363,23 @@ export async function exchangeCode(opts: {
       throw new SignInError('scope', 'the mail permission was not granted');
     }
   }
+  return signedInFrom(client, a, opts.nonce, now());
+}
+
+/** What a granted token answer gives: the tokens, and who signed in. Throws SignInError. */
+export function signedInFrom(
+  client: TokenClient,
+  a: TokenAnswer,
+  nonce: string | null,
+  nowMs: number,
+): SignedIn {
+  const accessToken = str(a.access_token);
+  if (!accessToken) throw new SignInError('exchange', 'the provider sent no access token');
   const refreshToken = str(a.refresh_token);
   if (!refreshToken) {
     throw new SignInError('no_refresh_token', 'the provider sent no refresh token');
   }
-  const { email, name, subject, addressProven } = checkIdToken(client, a.id_token, opts.nonce, now());
+  const { email, name, subject, addressProven } = checkIdToken(client, a.id_token, nonce, nowMs);
   const expiresIn = Number(a.expires_in);
   return {
     provider: client.provider,
@@ -369,7 +387,7 @@ export async function exchangeCode(opts: {
     email,
     addressProven,
     name,
-    accessToken: a.access_token,
+    accessToken,
     refreshToken,
     expiresIn: Number.isFinite(expiresIn) && expiresIn > 0 ? Math.min(expiresIn, 86_400) : 3600,
     clientId: client.clientId,

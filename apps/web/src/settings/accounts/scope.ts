@@ -109,7 +109,8 @@ export type AccountsScope = {
     davEmpty: string;
     removeMail: (name: string, email: string) => string;
     addressHint: string;
-    oauthUnavailable: (provider: string) => string;
+    /** Why a Microsoft account cannot be added from here. */
+    microsoft: string;
     fromMail: string;
     senderHint: string;
     codeSent: string;

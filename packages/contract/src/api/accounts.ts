@@ -242,6 +242,14 @@ export const DiscoveredServer = z.object({
   tls: z.enum(['SSL', 'STARTTLS']),
 });
 
+/**
+ * What to show after the address: `redirect` the provider's own page (`oauth.googleStart`, `oauth.microsoftStart`),
+ * `code` a code to type at Microsoft (`oauth.deviceStart`), `password` the usual form, `unavailable` nothing this
+ * server can sign in: Microsoft takes no password and no Microsoft app is set up here for this kind of account.
+ */
+export const AutodiscoverSignIn = z.enum(['redirect', 'code', 'password', 'unavailable']);
+export type AutodiscoverSignIn = z.infer<typeof AutodiscoverSignIn>;
+
 export const AutodiscoverResult = z.object({
   source: z.enum(['ispdb', 'autoconfig', 'wellknown', 'srv', 'mx', 'mx-ispdb', 'guess']),
   domain: z.string(),
@@ -252,8 +260,11 @@ export const AutodiscoverResult = z.object({
   oauth: z.enum(['google', 'microsoft']).nullable(),
   /** Who hosts the mailbox: `google` and `microsoft` have a provider sign-in, `imap` takes a password. Same as `oauth`, with `imap` for null. */
   provider: z.enum(['google', 'microsoft', 'imap']),
-  /** This server can sign that provider in (client configured, APP_URL usable). False for `imap`. */
+  /** The same as `signIn` being `redirect`. */
   oauthAvailable: z.boolean(),
+  signIn: AutodiscoverSignIn,
+  /** A Microsoft account: `personal` (Outlook.com, Hotmail, Live, MSN) or `work` (Microsoft 365); null for any other. */
+  microsoftAccount: z.enum(['personal', 'work']).nullable(),
   caldavUrl: z.string().nullable(),
 });
 

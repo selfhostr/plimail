@@ -113,3 +113,39 @@
   white-space: nowrap;
   cursor: help;
 }
+
+/* Signing in with Microsoft: a sentence, the code to type there, and the wait. */
+.say {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-regular);
+  line-height: 1.5;
+}
+
+strong.say {
+  font-weight: var(--fw-medium);
+}
+
+.codeLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+}
+
+.code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--c-ink);
+  font-size: 28px;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  user-select: all;
+}

@@ -26,12 +26,12 @@ async function toServerStep(user: ReturnType<typeof userEvent.setup>, email: str
   await startFlow(user);
   await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), email);
   await user.click(screen.getByRole('button', { name: 'Continuer' }));
-  await screen.findByLabelText('Mot de passe');
+  await screen.findByLabelText(/^Mot de passe/);
   return queryClient;
 }
 
 async function connect(user: ReturnType<typeof userEvent.setup>, password: string) {
-  await user.type(screen.getByLabelText('Mot de passe'), password);
+  await user.type(screen.getByLabelText(/^Mot de passe/), password);
   await user.click(screen.getByRole('button', { name: 'Se connecter' }));
 }
 
@@ -111,12 +111,48 @@ describe('first run', () => {
       expect(screen.queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
     });
 
-    it('shows the password step and says why when the server has no sign-in for it', async () => {
-      oauthOffered.microsoft = false;
+    const withAddress = async (user: ReturnType<typeof userEvent.setup>, email: string) => {
+      await renderApp('/mail');
+      await startFlow(user);
+      await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), email);
+      await user.click(screen.getByRole('button', { name: 'Continuer' }));
+    };
+
+    it('signs an Outlook.com account in with a code, then goes on by itself', async () => {
       const user = userEvent.setup();
-      await toServerStep(user, 'marie@outlook.com');
-      expect(screen.getByText(/La connexion Microsoft n'est pas disponible sur ce serveur/)).toBeTruthy();
+      await withAddress(user, 'marie@outlook.com');
+      expect((await screen.findByLabelText('Code à saisir chez Microsoft')).textContent).toBe('KX7PQ2MD');
+      expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
+      expect(
+        await screen.findByRole('list', { name: 'Dossiers à synchroniser' }, { timeout: 5_000 }),
+      ).toBeTruthy();
+      expect(listAccounts().map((x) => x.email_address)).toEqual(['marie@outlook.com']);
+      expect(calls('oauth.deviceCancel')).toHaveLength(0);
       expect(go).not.toHaveBeenCalled();
+    });
+
+    it('gives the code up when the person goes back', async () => {
+      const user = userEvent.setup();
+      await withAddress(user, 'marie@outlook.com');
+      await screen.findByLabelText('Code à saisir chez Microsoft');
+      await user.click(screen.getByRole('button', { name: 'Retour' }));
+      expect(screen.getByRole('textbox', { name: 'Adresse e-mail' })).toBeTruthy();
+      await waitFor(() => expect(calls('oauth.deviceCancel')).toHaveLength(1));
+    });
+
+    it('sends an administrator with a work account to the settings of Microsoft 365', async () => {
+      const user = userEvent.setup();
+      await withAddress(user, 'marie@entreprise.test');
+      expect(await screen.findByText(/est un compte professionnel Microsoft 365/)).toBeTruthy();
+      expect(screen.queryByLabelText(/Mot de passe/)).toBeNull();
+      // The mailbox may be elsewhere: its servers are typed, with nothing said to have failed.
+      await user.click(screen.getByRole('button', { name: 'Saisir un autre serveur' }));
+      expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('');
+      expect(screen.queryByText(/La recherche a échoué/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Retour' }));
+      await user.click(await screen.findByRole('button', { name: 'Continuer' }));
+      await user.click(await screen.findByRole('button', { name: 'Activer Microsoft 365' }));
+      expect(await screen.findByRole('dialog', { name: 'Services et clés' })).toBeTruthy();
     });
   });
 
@@ -286,12 +322,20 @@ describe('first run', () => {
     expect(screen.getByRole('button', { name: 'Réessayer' })).toBeTruthy();
   });
 
-  it('explains Gmail before the password is asked, with the links to enable IMAP and make an app password', async () => {
+  it('gives the steps to the app password of Gmail, one per line, right above its field', async () => {
     const user = userEvent.setup();
     await toServerStep(user, 'noe@gmail.com');
     const help = screen.getByRole('region', { name: 'Aide pour Gmail' });
-    expect(within(help).getByRole('link', { name: 'Activer IMAP dans Gmail' })).toBeTruthy();
-    expect(within(help).getByRole('link', { name: 'Créer un mot de passe d’application' })).toBeTruthy();
+    expect(
+      within(help)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Activer la validation en deux étapes', 'Créer un mot de passe d’application']);
+    // IMAP is always on at Gmail since January 2025: nothing to turn on.
+    expect(help.textContent).not.toContain('IMAP');
+    expect(screen.getByLabelText('Mot de passe d’application')).toBeTruthy();
+    expect(screen.queryByText(/Réglages trouvés/)).toBeNull();
+    expect(screen.queryByText(/pas disponible sur ce serveur/)).toBeNull();
   });
 
   it('tells a Proton user to run Bridge and which settings to type', async () => {

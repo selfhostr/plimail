@@ -205,6 +205,14 @@ export function allSettings(): Setting[] {
       [adx.transcription.title, 'voice', x.state, adx.transcription.service, x.model],
       [adx.gif.title, null, [adx.gif.key, 'links']],
       [adx.chat.title, null, [adx.chat.linkPreviews, 'links']],
+      [
+        adx.microsoft.title,
+        'accounts',
+        adx.microsoft.returnAddress,
+        adx.microsoft.clientId,
+        adx.microsoft.secret,
+        adx.microsoft.tenant,
+      ],
     ),
     ...page({ admin: 'email' }, [
       ad.email.title,

@@ -124,7 +124,7 @@ export const ts: Shape<typeof fr> = {
       hint: 'The provider asks you to sign in again to give Plimail access back.',
     },
     oauth_app_config: {
-      title: 'OAuth sign-in misconfigured',
+      title: 'Sign-in not set up correctly',
       hint: 'The provider refuses the application configured on this Plimail server. Contact the administrator.',
     },
     ms_imap_disabled_personal: {

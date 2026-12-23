@@ -7,6 +7,8 @@
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import { XMLParser } from 'fast-xml-parser';
+import { PERSONAL_MICROSOFT_SMTP } from '../oauth/service.ts';
+import { MICROSOFT_MAIL_RE } from '../oauth/signin.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHostLiteral } from './hosts.ts';
 import type { FetchText } from './safeFetch.ts';
 
@@ -35,6 +37,8 @@ export type DiscoveryResult = {
   username: string;
   smtpUsername: string | null;
   oauth: 'google' | 'microsoft' | null;
+  /** Outlook.com, Hotmail, Live and MSN are `personal`, a domain at Microsoft 365 is `work`; null elsewhere. */
+  microsoftAccount: 'personal' | 'work' | null;
   caldavUrl: string | null;
   /**
    * Internal, not sent to the web: `caldavUrl` came from the `_caldavs._tcp` SRV record, which DNS without
@@ -175,6 +179,14 @@ const MX_PROVIDERS = [
     smtp: { host: 'smtp.gmail.com', port: 587, tls: 'STARTTLS' as const },
   },
   {
+    // Where the domains of Outlook.com itself (hotmail.*, live.*) receive their mail.
+    test: /\.olc\.protection\.outlook\.com$/,
+    oauth: 'microsoft' as const,
+    personal: true,
+    imap: { host: 'outlook.office365.com', port: 993, tls: 'SSL' as const },
+    smtp: { host: PERSONAL_MICROSOFT_SMTP, port: 587, tls: 'STARTTLS' as const },
+  },
+  {
     test: /\.mail\.protection\.outlook\.com$/,
     oauth: 'microsoft' as const,
     imap: { host: 'outlook.office365.com', port: 993, tls: 'SSL' as const },
@@ -183,7 +195,8 @@ const MX_PROVIDERS = [
 ];
 
 const GOOGLE_SERVERS = MX_PROVIDERS[0] as (typeof MX_PROVIDERS)[number];
-const MICROSOFT_SERVERS = MX_PROVIDERS[1] as (typeof MX_PROVIDERS)[number];
+const OUTLOOK_COM_SERVERS = MX_PROVIDERS[1] as (typeof MX_PROVIDERS)[number];
+const MICROSOFT_SERVERS = MX_PROVIDERS[2] as (typeof MX_PROVIDERS)[number];
 
 /**
  * Addresses that are Google or Microsoft whatever DNS says, so the commonest ones are known without a lookup
@@ -268,6 +281,8 @@ type Found = {
   smtpUsername?: string | null;
   caldavUrl?: string | null;
   oauth?: 'google' | 'microsoft';
+  /** Microsoft only: an address of Outlook.com, not of an organization. */
+  personal?: boolean;
 };
 
 /** Implicit TLS first whatever the document's order (a document often lists 143 before 993), then STARTTLS. */
@@ -351,7 +366,14 @@ async function fromMx(
     .sort((a, b) => a.priority - b.priority)[0];
   const exchange = mx?.exchange.toLowerCase().replace(/\.+$/, '');
   const provider = exchange ? MX_PROVIDERS.find((p) => p.test.test(exchange)) : undefined;
-  if (provider) return { source: 'mx', imap: provider.imap, smtp: provider.smtp, oauth: provider.oauth };
+  if (provider)
+    return {
+      source: 'mx',
+      imap: provider.imap,
+      smtp: provider.smtp,
+      oauth: provider.oauth,
+      personal: 'personal' in provider,
+    };
   if (await microsoftByAutodiscover(domain, ctx).catch(() => false))
     return { source: 'mx', imap: MICROSOFT_SERVERS.imap, smtp: MICROSOFT_SERVERS.smtp, oauth: 'microsoft' };
   if (!exchange) return null;
@@ -390,7 +412,7 @@ export async function discoverAccountSettings(email: string, ctx: Ctx): Promise<
   // The best-known domains need no lookup: nothing is requested, so nothing can be slow or fail.
   const known = KNOWN_DOMAINS.get(domain);
   if (known) {
-    const p = known === 'google' ? GOOGLE_SERVERS : MICROSOFT_SERVERS;
+    const p = known === 'google' ? GOOGLE_SERVERS : OUTLOOK_COM_SERVERS;
     return {
       source: 'ispdb',
       domain,
@@ -399,6 +421,7 @@ export async function discoverAccountSettings(email: string, ctx: Ctx): Promise<
       username: who.address,
       smtpUsername: null,
       oauth: known,
+      microsoftAccount: known === 'microsoft' ? 'personal' : null,
       caldavUrl: null,
     };
   }
@@ -431,6 +454,12 @@ export async function discoverAccountSettings(email: string, ctx: Ctx): Promise<
     username,
     smtpUsername: found.smtpUsername && found.smtpUsername !== username ? found.smtpUsername : null,
     oauth,
+    microsoftAccount:
+      oauth !== 'microsoft'
+        ? null
+        : found.personal || MICROSOFT_MAIL_RE.test(who.address)
+          ? 'personal'
+          : 'work',
     // A provider with its own sign-in has no CalDAV to reach with a password.
     caldavUrl: oauth ? null : (found.caldavUrl ?? caldavSrv ?? null),
     caldavFromSrv: !oauth && !found.caldavUrl && !!caldavSrv,

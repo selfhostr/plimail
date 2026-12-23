@@ -1,7 +1,6 @@
-// The Google and Microsoft OAuth clients, read only (integrations.list): the environment, or a row an older
-// version saved in `integration_config` (kept, so linked accounts keep refreshing), on a real schema (PGlite).
-// The routes that wrote the table are gone: they answer 404 and the table is never touched.
-import { encrypt } from '@plimail/core';
+// The Google and Microsoft OAuth clients (integrations.*): the environment, or a row of `integration_config`, on a
+// real schema (PGlite). An admin sets Microsoft's; Google's is only read.
+import { decrypt, encrypt } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createOAuthSignIn, PgOAuthLinkStore } from '../oauth/service.ts';
 import { createOAuthSettings, type OAuthSettings } from '../oauth/settings.ts';
@@ -74,19 +73,98 @@ describe('integrations: admin only', () => {
   });
 });
 
-describe('integrations: the save and delete routes are gone', () => {
-  it('answers 404 to an admin, and stores and removes nothing', async () => {
-    await t.pool.query(`INSERT INTO integration_config (provider, config) VALUES ('microsoft', $1)`, [
-      JSON.stringify({ clientId: 'kept' }),
-    ]);
+describe('integrations: the instance’s own Microsoft app', () => {
+  const PATH = '/api/integrations/microsoft';
+
+  it('is for administrators, and Google has no such route', async () => {
+    const { call, user, admin } = await build();
+    expect((await call('PUT', PATH, user, { clientId: 'x' })).status).toBe(403);
+    expect((await call('DELETE', PATH, user)).status).toBe(403);
+    expect((await call('PUT', '/api/integrations/google', admin, { clientId: 'x' })).status).toBe(404);
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it('is saved with its secret encrypted, never sent back, and used at once', async () => {
+    const { call, admin, settings } = await build();
+    expect((await call('GET', '/oauth/microsoft', admin)).headers.get('location')).toContain(
+      'not_configured',
+    );
+    const res = await call('PUT', PATH, admin, {
+      clientId: ' app-1 ',
+      clientSecret: 'the-secret-value',
+      tenantId: 'contoso.example',
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('the-secret-value');
+    expect(JSON.parse(text).microsoft).toMatchObject({
+      clientId: 'app-1',
+      secretSet: true,
+      tenantId: 'contoso.example',
+      source: 'settings',
+      configured: true,
+      redirectUri: `${APP}/oauth/microsoft/callback`,
+    });
+    const [row] = await rows();
+    expect(row.config.clientSecret).toMatch(/^enc:/);
+    expect(decrypt(row.config.clientSecret, KEY)).toBe('the-secret-value');
+    expect(row.user_id).toBeNull();
+    // The refresh of the tokens reads the same object.
+    expect(settings.clients.microsoft).toMatchObject({ clientId: 'app-1', clientSecret: 'the-secret-value' });
+    const start = await call('GET', '/oauth/microsoft', admin);
+    expect(start.headers.get('location')).toContain(
+      'https://login.microsoftonline.com/contoso.example/oauth2/v2.0/authorize?client_id=app-1',
+    );
+  });
+
+  it('keeps what is not sent, and drops the secret and the tenant with the application', async () => {
+    const { call, admin, settings } = await build();
+    const put = (body: object) => call('PUT', PATH, admin, body);
+    await put({ clientId: 'app-1', clientSecret: 's-1', tenantId: 'contoso.example' });
+    await put({ clientId: 'app-1', tenantId: '' });
+    expect(settings.clients.microsoft).toEqual({
+      clientId: 'app-1',
+      clientSecret: 's-1',
+      tenantId: 'common',
+    });
+    await put({ clientId: 'app-1', clientSecret: null });
+    expect(settings.clients.microsoft.clientSecret).toBeUndefined();
+    await put({ clientId: 'app-1', clientSecret: 's-2', tenantId: 'contoso.example' });
+    await put({ clientId: 'app-2' });
+    expect(settings.clients.microsoft).toEqual({
+      clientId: 'app-2',
+      clientSecret: undefined,
+      tenantId: 'common',
+    });
+  });
+
+  it('takes over the environment’s app when it is the same one, and gives it back when removed', async () => {
+    const { call, admin, settings } = await build(ENV);
+    await call('PUT', PATH, admin, { clientId: 'env-ms-id', tenantId: 'other.example' });
+    expect(settings.clients.microsoft).toEqual({
+      clientId: 'env-ms-id',
+      clientSecret: 'env-ms-secret',
+      tenantId: 'other.example',
+    });
+    expect((await jsonOf(await call('DELETE', PATH, admin))).microsoft).toMatchObject({
+      source: 'environment',
+      tenantId: 'contoso.onmicrosoft.com',
+    });
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it('refuses an ID or a directory that cannot be one', async () => {
     const { call, admin } = await build();
-    for (const provider of ['google', 'microsoft']) {
-      expect((await call('POST', `/api/integrations/${provider}`, admin, { clientId: 'x' })).status).toBe(
-        404,
-      );
-      expect((await call('DELETE', `/api/integrations/${provider}`, admin)).status).toBe(404);
+    for (const [body, code] of [
+      [{ clientId: '  ' }, 'client_id'],
+      [{ clientId: 'a b' }, 'client_id'],
+      [{ clientId: 'app', tenantId: 'a/b' }, 'tenant'],
+    ] as const) {
+      const res = await call('PUT', PATH, admin, body);
+      expect(res.status).toBe(400);
+      expect((await jsonOf(res)).code).toBe(code);
     }
-    expect((await rows()).map((r) => r.config.clientId)).toEqual(['kept']);
+    expect(await rows()).toHaveLength(0);
   });
 });
 

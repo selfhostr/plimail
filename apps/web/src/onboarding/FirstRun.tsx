@@ -21,6 +21,10 @@ export function FirstRun({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={null}>
       <AddAccountFlow
+        onLeave={() => {
+          setRunning(false);
+          setDismissed(true);
+        }}
         onDone={() => {
           void queryClient.invalidateQueries({ queryKey: ['mail.unreadCounts'] });
           setRunning(false);

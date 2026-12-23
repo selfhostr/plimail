@@ -5,10 +5,10 @@ import { InfoTip } from '../settings/kit/InfoTip.tsx';
 import { FailureNotice } from '../status/FailureNotice.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
-import { appPasswordProvider, describeFailure, type FailureView } from './errors.ts';
+import { describeFailure, type FailureView } from './errors.ts';
 import s from './Onboarding.module.css';
 import { ProviderHelp } from './ProviderHelp.tsx';
-import { portHint } from './providerHelp.ts';
+import { helpProviderOf, portHint, takesAppPassword } from './providerHelp.ts';
 
 /** What the connection test said, as a failure the person can act on; null while it has not failed. */
 export function failureOf(test: Test | null, email: string): FailureView | null {
@@ -94,8 +94,9 @@ export function ServerStep({
   test,
   busy,
   manual,
+  lookupFailed,
   source,
-  oauth,
+  host,
   onSubmit,
   onBack,
 }: {
@@ -104,9 +105,12 @@ export function ServerStep({
   email: string;
   test: Test | null;
   busy: boolean;
+  /** The servers are typed: they show at once. */
   manual: boolean;
+  lookupFailed: boolean;
   source: string | null;
-  oauth: ReactNode;
+  /** Who hosts the mailbox, as the lookup says. */
+  host: string | null;
   onSubmit: () => void;
   onBack: () => void;
 }) {
@@ -119,7 +123,8 @@ export function ServerStep({
       onSubmit();
     }
   }, [trusting, draft.skipVerify, onSubmit]);
-  const provider = appPasswordProvider(email);
+  const known = helpProviderOf(email, host);
+  const password = known && takesAppPassword(known) ? t.onboarding.appPassword : t.onboarding.password;
   const failure = failureOf(test, email);
   const serverWrong = failure?.action === 'server' || failure?.kind === 'invalid_server';
   const passwordWrong = failure?.action === 'password';
@@ -129,9 +134,9 @@ export function ServerStep({
   };
   return (
     <form className={s.form} onSubmit={submit} aria-label={t.onboarding.steps[1]}>
-      {manual ? (
+      {lookupFailed ? (
         <p className={s.notice}>{t.onboarding.lookupFailed}</p>
-      ) : source ? (
+      ) : source && !known ? (
         <p className={s.notice}>{t.onboarding.foundVia(source)}</p>
       ) : null}
       {busy && (
@@ -156,19 +161,14 @@ export function ServerStep({
           {failure.action === 'trust' && <p className={s.warn}>{t.onboarding.trustWarn}</p>}
         </div>
       )}
-      <ProviderHelp email={email} />
-      {oauth}
-      <Field
-        label={t.onboarding.password}
-        hint={provider ? t.appPasswordHint[provider] : undefined}
-        info={provider ? undefined : t.onboarding.passwordHint}
-      >
+      {known && <ProviderHelp provider={known} />}
+      <Field label={password} info={known ? undefined : t.onboarding.passwordHint}>
         <input
           className={s.input}
           type="password"
           autoComplete="off"
           required
-          aria-label={t.onboarding.password}
+          aria-label={password}
           aria-invalid={passwordWrong || undefined}
           value={draft.password}
           onChange={(e) => set('password', e.target.value)}

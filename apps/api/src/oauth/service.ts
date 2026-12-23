@@ -5,9 +5,12 @@
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt, scrubEmails } from '@plimail/core';
 import { sql } from 'kysely';
-import { registerRelayState } from './builtin.ts';
+import { BUILTIN_APPS, type BuiltinApps, isShipped, registerRelayState } from './builtin.ts';
+import { DeviceFlows } from './device.ts';
 import {
   exchangeCode,
+  MICROSOFT_MAIL_RE,
+  MS_CONSUMERS_TENANT,
   type Provider,
   revokeGoogleToken,
   type SignedIn,
@@ -33,12 +36,21 @@ export const PROVIDER_SERVERS: Record<
   },
 };
 
+/** Outlook.com names another server for sending than Microsoft 365 does. */
+export const PERSONAL_MICROSOFT_SMTP = 'smtp-mail.outlook.com';
+
 export type LinkResult =
   | { ok: true; accountId: string; email: string; created: boolean }
   | { ok: false; error: 'account_not_found' | 'exists' | 'limit' }
   | { ok: false; error: 'wrong_account'; signedInAs: string; expected: string };
 
-export type OwnedAccount = { id: string; email_address: string; oauth_provider: string | null };
+export type OwnedAccount = {
+  id: string;
+  email_address: string;
+  oauth_provider: string | null;
+  /** A personal Microsoft account (Outlook.com, Hotmail...), not one of an organization. */
+  personalMicrosoft: boolean;
+};
 
 export interface OAuthLinkStore {
   /** The account when it is the user's. */
@@ -83,12 +95,26 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
 
   async owned(userId: string, accountId: string): Promise<OwnedAccount | null> {
     const row = await this.db
-      .selectFrom('email_accounts')
-      .select(['id', 'email_address', 'oauth_provider'])
-      .where('id', '=', accountId)
-      .where('user_id', '=', userId)
+      .withTables<IdentitiesDb>()
+      .selectFrom('email_accounts as a')
+      .leftJoin('oauth_account_identities as i', 'i.account_id', 'a.id')
+      .select(['a.id', 'a.email_address', 'a.oauth_provider', 'a.oauth_tenant_id', 'i.subject'])
+      .where('a.id', '=', accountId)
+      .where('a.user_id', '=', userId)
       .executeTakeFirst();
-    return row ?? null;
+    if (!row) return null;
+    const { id, email_address, oauth_provider } = row;
+    return {
+      id,
+      email_address,
+      oauth_provider,
+      personalMicrosoft:
+        oauth_provider === 'microsoft' &&
+        (row.oauth_tenant_id === 'consumers' ||
+          (row.subject
+            ? row.subject.startsWith(`${MS_CONSUMERS_TENANT}:`)
+            : MICROSOFT_MAIL_RE.test(email_address))),
+    };
   }
 
   async link(userId: string, s: SignedIn, repairId: string | null, maxAccounts: number): Promise<LinkResult> {
@@ -182,7 +208,9 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
           imap_host: servers.imapHost,
           imap_port: 993,
           imap_tls: true,
-          smtp_host: servers.smtpHost,
+          smtp_host: s.subject.startsWith(`${MS_CONSUMERS_TENANT}:`)
+            ? PERSONAL_MICROSOFT_SMTP
+            : servers.smtpHost,
           smtp_port: 587,
           smtp_tls: 'STARTTLS',
           auth_user: email,
@@ -249,6 +277,8 @@ export type OAuthSignIn = {
   /** The providers offered now: read at each request, so a change on the admin page applies at once. */
   readonly config: SignInConfig;
   exchange(client: SignInClient, code: string, verifier: string, nonce: string): Promise<SignedIn>;
+  /** The sign-in with a code of personal Microsoft accounts; null when this release ships no app for it. */
+  readonly device: DeviceFlows | null;
   /** A built-in app: tells the relay where this flow's browser goes back to. False: do not send the browser away. */
   registerState(client: SignInClient, state: string): Promise<boolean>;
   store: OAuthLinkStore;
@@ -272,10 +302,25 @@ export function createOAuthSignIn(opts: {
   fetch?: typeof fetch;
   now?: () => number;
   env?: NodeJS.ProcessEnv;
+  /** The apps of the release; tests pass their own. */
+  builtin?: BuiltinApps;
 }): OAuthSignIn {
   const { store, log } = opts;
   const config = opts.config;
+  const app = (opts.builtin ?? BUILTIN_APPS).microsoft;
+  const flows = isShipped(app, 'microsoft')
+    ? new DeviceFlows({
+        clientId: app.clientId,
+        log,
+        ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        ...(opts.now ? { now: opts.now } : {}),
+      })
+    : null;
   return {
+    get device() {
+      // The shadow run never contacts Microsoft.
+      return oauthRefreshDisabled(opts.env ?? process.env) ? null : flows;
+    },
     get config() {
       return typeof config === 'function' ? config() : config;
     },

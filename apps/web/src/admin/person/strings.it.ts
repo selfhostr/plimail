@@ -36,8 +36,7 @@ export const adu: Shape<typeof fr> = {
     removeMail: (name: string, email: string) =>
       `${name} (${email}) scompare da Plimail per questa persona. La sua posta resta sul server.`,
     addressHint: 'Gmail e Outlook senza password: solo la persona può aggiungerli, dal proprio account.',
-    oauthUnavailable: (provider: string) =>
-      `Solo la persona può accedere presso ${provider}. Qui serve una password per le app.`,
+    microsoft: 'Solo la persona può collegare un account Microsoft, dalle proprie impostazioni.',
     fromMail: 'Usa uno dei suoi account di posta',
     senderHint: 'Mostrato a chi riceve i suoi messaggi.',
     codeSent: 'Codice inviato a questo indirizzo: la persona lo inserisce dal suo account.',

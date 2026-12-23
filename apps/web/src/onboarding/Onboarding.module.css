@@ -157,6 +157,14 @@
   margin-top: var(--space-10);
 }
 
+.microsoft {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-8);
+  max-width: 520px;
+}
+
 .notice {
   margin: 0 0 var(--space-8);
   color: var(--c-ink-2);
@@ -260,32 +268,25 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-bottom: var(--space-8);
   padding: var(--space-6) var(--space-8);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);
   background: var(--c-surface-2);
 }
 
-.helpTitle {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
 .helpText {
   margin: 0;
-  color: var(--c-ink-2);
+  color: var(--c-ink);
   font-size: var(--fs-md);
   line-height: 1.5;
 }
 
-.helpLinks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.helpSteps {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding-left: 1.4em;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.9;
 }
 
 .labelLine {
@@ -401,4 +402,24 @@
 .themeName {
   color: var(--c-ink);
   font-size: var(--fs-md);
+}
+
+/* A phone: the form takes the whole width, one thing under the other. */
+@media (max-width: 700px) {
+  .rail {
+    display: none;
+  }
+
+  .scroll {
+    padding: 24px 16px 32px;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
 }

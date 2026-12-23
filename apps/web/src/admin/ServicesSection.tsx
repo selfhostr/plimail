@@ -1,6 +1,6 @@
 // Administration > Services et clés: the outside services this instance pays for or has a key for, in one place.
 // The assistant's account and its model, the transcription of the voice notes (the same account unless another is
-// given), the GIF search. A key goes to the server and never comes back; « Tester » asks the service itself.
+// given), the GIF search, the app that signs Microsoft 365 accounts in. A key goes to the server and never comes back; « Tester » asks the service itself.
 import { ApiError } from '@plimail/client';
 import type { AiInstanceSettingsData, AiModel, AiTestReason, ChatTranscriptionTest } from '@plimail/contract';
 import { useEffect, useState } from 'react';
@@ -10,6 +10,7 @@ import { Select, Toggle } from '../settings/Controls.tsx';
 import { ErrorText, Grid, Group, List, Loading, Row, Status, TextButton } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
 import { adx } from './extra.ts';
+import { Microsoft365 } from './Microsoft365.tsx';
 import { errorText, isForbidden, useAiInstance, useUpdateAiInstance } from './queries.ts';
 import { KeySetting, type ModelChoice, ModelSetting, Setting, TextSetting } from './Setting.tsx';
 import {
@@ -384,6 +385,7 @@ export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
       <Group title={adx.chat.title} wide>
         <LinkPreviewsSetting />
       </Group>
+      <Microsoft365 />
     </Grid>
   );
 }

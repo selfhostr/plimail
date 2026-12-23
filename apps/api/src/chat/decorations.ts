@@ -21,8 +21,10 @@ export function wornOf(r: DecorationRow): ChatDecorationId | null {
 
 /** Someone else of the organisation wears the decoration (`holder`: their user id, if it could be read). */
 export class DecorationTakenError extends Error {
-  constructor(readonly holder: string | null) {
+  readonly holder: string | null;
+  constructor(holder: string | null) {
     super('decoration_taken');
+    this.holder = holder;
   }
 }
 

@@ -94,7 +94,12 @@ object Notices {
     /** The sound of a channel nobody touched: the system's own default. */
     private val SystemDefaultSound: Uri = Settings.System.DEFAULT_NOTIFICATION_URI
 
-    fun soundUri(context: Context, kind: NoticeKind): Uri = Uri.parse("android.resource://${context.packageName}/${kind.sound}")
+    /**
+     * By name, never by number: Android keeps the uri of a channel for good, and a resource's number changes from one
+     * build of the app to the next.
+     */
+    fun soundUri(context: Context, kind: NoticeKind): Uri =
+        Uri.parse("android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(kind.sound)}")
 
     /**
      * What the channel of [kind] starts with, given the [old] channel it replaces (null when there was none):
@@ -125,7 +130,8 @@ object Notices {
     fun ensureChannel(context: Context, kind: NoticeKind) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val old = manager.getNotificationChannel(kind.legacyChannelId)
-        if (manager.getNotificationChannel(kind.channelId) == null) {
+        val existing = manager.getNotificationChannel(kind.channelId)
+        if (existing == null) {
             val settings = settingsFor(kind, soundUri(context, kind), old)
             val channel = NotificationChannel(kind.channelId, context.getString(kind.channelName), settings.importance)
             channel.description = context.getString(kind.channelDescription)
@@ -141,8 +147,9 @@ object Notices {
             channel.lockscreenVisibility = settings.lockscreenVisibility
             manager.createNotificationChannel(channel)
         } else {
+            // Its own importance: Android lowers a channel the user never touched to the one given here.
             manager.createNotificationChannel(
-                NotificationChannel(kind.channelId, context.getString(kind.channelName), NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(kind.channelId, context.getString(kind.channelName), existing.importance)
                     .also { it.description = context.getString(kind.channelDescription) },
             )
         }
@@ -184,11 +191,28 @@ object Notices {
         kind.color?.let { builder.setColor(it) }
         val summary = builder.build()
         try {
-            NotificationManagerCompat.from(context).notify("summary:${kind.name}", SUMMARY_ID, summary)
+            NotificationManagerCompat.from(context).notify(summaryTag(kind), SUMMARY_ID, summary)
         } catch (_: SecurityException) {
             // The permission was taken back between the check and here.
         }
     }
+
+    /**
+     * Takes a notification of [kind] off, and the summary of its group with the last one: Android leaves a summary the
+     * app posted on screen, alone, when the app itself removes what it grouped.
+     */
+    fun cancel(context: Context, kind: NoticeKind, tag: String, id: Int) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(tag, id)
+        val group = kind.group ?: return
+        // The removal is not immediate: the one just taken off may still be listed.
+        val left = manager.activeNotifications.any {
+            it.notification.group == group && it.tag != summaryTag(kind) && !(it.tag == tag && it.id == id)
+        }
+        if (!left) manager.cancel(summaryTag(kind), SUMMARY_ID)
+    }
+
+    private fun summaryTag(kind: NoticeKind) = "summary:${kind.name}"
 
     private const val SUMMARY_ID = 3
 }

@@ -141,7 +141,7 @@ class ChatNotifier(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val tag = tag(payload.conversationId)
         val shown = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == ChatFocus.NOTIFICATION_ID } ?: return
-        if (payload.removes(shown.notification.extras.getString(EXTRA_SHOWN_MESSAGE))) manager.cancel(tag, ChatFocus.NOTIFICATION_ID)
+        if (payload.removes(shown.notification.extras.getString(EXTRA_SHOWN_MESSAGE))) Notices.cancel(context, NoticeKind.Chat, tag, ChatFocus.NOTIFICATION_ID)
     }
 
     private fun openIntent(conversationId: String, name: String): PendingIntent? {

@@ -22,7 +22,12 @@ import javax.inject.Singleton
 
 /** `chat.decorationDirectory` (specs/api/chat-decorations.md): the members who wear a decoration the server has. */
 @Serializable
-internal data class DecorationDirectory(val version: String, val entries: List<DecorationDirectoryEntry> = emptyList())
+internal data class DecorationDirectory(
+    val version: String,
+    val entries: List<DecorationDirectoryEntry> = emptyList(),
+    /** Every decoration worn in the organisation, the wearers the caller does not know of included; absent from an older server. */
+    val taken: List<String>? = null,
+)
 
 @Serializable
 internal data class DecorationDirectoryEntry(val userId: String, val address: String? = null, val decoration: String)
@@ -48,14 +53,20 @@ internal class ChatDecorations @Inject constructor(
     private val failedAt = HashMap<String, Long>()
     private val imageLock = Mutex()
 
-    override suspend fun refresh() {
+    @Volatile
+    private var generation = 0
+
+    override suspend fun refresh(force: Boolean) {
         lock.withLock {
             val now = System.currentTimeMillis()
-            if (readAt != 0L && now - readAt < wait) return
+            if (!force && readAt != 0L && now - readAt < wait) return
             readAt = now
             wait = RETRY_MS
+            val mine = generation
             try {
                 val answer = api.decorationDirectory()
+                // The account or server changed meanwhile: this answer is the old one's.
+                if (mine != generation) return
                 val directory = if (answer.isSuccessful) answer.body() else null
                 if (directory != null) {
                     wait = FRESH_MS
@@ -75,6 +86,8 @@ internal class ChatDecorations @Inject constructor(
     }
 
     override fun reset() {
+        generation++
+        media.reset()
         state.value = DecorationBook.EMPTY
         readAt = 0L
         wait = 0L
@@ -90,8 +103,10 @@ internal class ChatDecorations @Inject constructor(
         // One read at a time: a list of fifty rows asks for the same few images together.
         return imageLock.withLock {
             synchronized(images) { images[key] }?.let { return@withLock it }
+            val mine = generation
             val picture = media.picture(decorationPath(id, big, version), maxPx = if (big) 480 else 128, animate = false)
             val bitmap = (picture as? ChatPicture.Still)?.bitmap
+            if (mine != generation) return@withLock null
             synchronized(images) {
                 if (bitmap != null) images[key] = bitmap else failedAt[key] = System.currentTimeMillis()
             }
@@ -103,7 +118,7 @@ internal class ChatDecorations @Inject constructor(
         const val FRESH_MS = 45_000L
         const val RETRY_MS = 15_000L
         const val ABSENT_MS = 5 * 60_000L
-        const val RETRY_IMAGE_MS = 60_000L
+        const val RETRY_IMAGE_MS = 10_000L
         val GONE = setOf(401, 403, 404)
     }
 }

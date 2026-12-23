@@ -78,6 +78,9 @@ internal interface ProfileActions {
     fun removePhoto() {}
     fun dismissProfileError() {}
     fun openSettings() {}
+    fun openDecorations() {}
+    fun wearDecoration(id: String?) {}
+    fun dismissDecorationNotice() {}
 }
 
 /**
@@ -125,6 +128,9 @@ internal fun ProfileRoute(
         viewModel.refresh()
         onPauseOrDispose {}
     }
+    // The decoration worn changed (here, or taken from under the user): the avatars of the app read the directory again at once.
+    val decorationSource = io.selfhostr.plimail.core.designsystem.LocalDecorations.current
+    LaunchedEffect(state.mine.decoration) { decorationSource?.refresh(force = true) }
     CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
         ProfileScreen(
             state,
@@ -139,6 +145,9 @@ internal fun ProfileRoute(
                 override fun removePhoto() = viewModel.removePhoto()
                 override fun dismissProfileError() = viewModel.dismissProfileError()
                 override fun openSettings() = onOpenSettings()
+                override fun openDecorations() = viewModel.openDecorations()
+                override fun wearDecoration(id: String?) = viewModel.wearDecoration(id)
+                override fun dismissDecorationNotice() = viewModel.dismissDecorationNotice()
             },
             chatPhoto,
         )
@@ -217,6 +226,11 @@ private fun ProfileCard(state: MyProfileState, actions: ProfileActions, chatPhot
         }
         mine.error?.let { ChatNotice(stringResource(it.message)) }
         if (state.chatOn) {
+            val decorations = state.decorations
+            if (decorations != null && chatPhoto) {
+                RowDivider()
+                DecorationRow(state, decorations, actions)
+            }
             RowDivider()
             StatusMenuRow(mine, actions)
             RowDivider()

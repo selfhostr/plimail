@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { senderStats } from './senderStats.ts';
 
-const seen = (receivedBy: string | null, authservId: string | null, trusted: string | null = 'mx.example.ch') => ({
+const seen = (
+  receivedBy: string | null,
+  authservId: string | null,
+  trusted: string | null = 'mx.example.ch',
+) => ({
   receivedBy,
   authservId,
   trusted,
@@ -25,7 +29,8 @@ describe('senderStats', () => {
   });
 
   it('keeps ten names at most and never anything that is not a host name', () => {
-    for (let i = 0; i < 30; i++) senderStats.record('a2', null, 'unknown_server', seen(`h${i}.example.ch`, null));
+    for (let i = 0; i < 30; i++)
+      senderStats.record('a2', null, 'unknown_server', seen(`h${i}.example.ch`, null));
     senderStats.record('a2', null, 'unknown_server', seen('anna@secret.test', 'x y; dmarc=pass'));
     const c = senderStats.takeOne('a2');
     expect(Object.keys(c?.receivedBy ?? {}).length).toBeLessThanOrEqual(10);

@@ -22,7 +22,8 @@ const MAX_TRACKED = 40;
 const NAME = /^[a-z0-9][a-z0-9.-]{0,98}$/;
 
 /** A name worth logging: a host-looking word (this comes from a header, so never anything else). */
-const nameOf = (v: string | null | undefined, none: string): string => (!v ? none : NAME.test(v) ? v : '(other)');
+const nameOf = (v: string | null | undefined, none: string): string =>
+  !v ? none : NAME.test(v) ? v : '(other)';
 
 function bump(into: Map<string, number>, key: string): void {
   if (into.has(key) || into.size < MAX_TRACKED) into.set(key, (into.get(key) ?? 0) + 1);

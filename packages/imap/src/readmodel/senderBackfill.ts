@@ -7,8 +7,8 @@ import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { isProviderRefusal } from '../body/prefetch.ts';
 import { rowFromHeaders } from '../sync/exec/rows.ts';
-import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import { senderStats } from '../sync/exec/senderStats.ts';
+import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import {
   SNIPPET_BATCH_SIZE,
   SNIPPET_MAX_BATCHES_PER_RUN,

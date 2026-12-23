@@ -52,6 +52,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `categorization_enabled`                  | boolean                       | V1.1 feature flag, see `v1-1-empty.md`                                                                                                                                                                   |
 | `auto_cc_addresses`, `auto_bcc_addresses` | string[]                      | automatic recipients, see below                                                                                                                                                                          |
 | `verified`                                | boolean                       | true once the user proved they receive mail at `email_address`, see Address verification. New, absent from the old backend                                                                               |
+| `verification`                            | "checking", "code" or null    | what the server does about an unverified address, see Address verification                                                                                                                               |
 
 `GET /api/accounts` adds `aliases` (array of alias objects, oldest first) to each account. `POST` and `PUT`
 return the account without `aliases`.
@@ -351,7 +352,7 @@ failure is logged and recorded in `sync_error`, it never fails the request). If 
 sanitized, stored, and adopted into the signature library as an entry named `Name (address)` (just the
 address when the name is empty or equals it) and assigned to the account; the response then carries that
 `signature_id` and the entry's HTML. If adoption fails the account keeps its signature copy and no library
-entry (logged only).
+entry (logged only). The address verification then starts by itself, see Address verification.
 
 Sharp edges: the connection is not tested before saving. A wrong password is created fine and shows up as
 `sync_error_code: "auth_failed"` on the account. There is no separate "test connection" route; the front
@@ -750,7 +751,25 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
 
 - **Proof.** A code of 8 digits goes to `email_address` through the instance's **system email** (the admin's
   `system_email_config`), never through the account's own SMTP server: that server is the user's choice and
-  would see the code. The user types the code back.
+  would see the code. Plimail reads the code back from the mailbox itself; the user types it when it cannot.
+- **By itself.** Adding an account (`accounts.create`, `oauth` sign-in), or correcting the login of one no code was
+  ever sent for, starts it in the background: once the account is connected (up to 2 minutes; a refused login
+  gets no mail), the code goes out within the send limits. No system email: nothing happens. The answer of the
+  route never waits for it nor fails because of it. JMAP accounts (read-only) and disabled ones are left alone.
+- **Reading back.** After each send, Plimail searches INBOX, then up to two junk folders (special use first), for
+  the random `Message-ID` it sent the mail under: 14 times over 90 seconds, then once a minute for 28 minutes. The
+  code in the mail must be the one sent under that `Message-ID`; the address is then verified and that one mail is
+  deleted (UIDVALIDITY and `Message-ID` checked before the expunge), with its row. The mail of an
+  earlier send proves the address as well, and is deleted too, also when the code was typed meanwhile. A system
+  email provider that rewrites the `Message-ID` leaves the code to type. A restart of the server stops the
+  reading.
+- **`verification`** of an account: `checking` while the first phase runs, `code` when a code is pending and was not
+  found (it can be typed), else null. Every change comes with an `account_connected` event.
+- **No alert.** That mail is taken out of `alertMessages` and of the pushes, recognised by its account and its
+  whole subject, code included (`accounts/verificationMails.ts`). Other mail of the same moment still alerts.
+- **Provider sign-in.** A Google sign-in of a Gmail or Workspace address, a Microsoft work account whose address is
+  the `email` claim with `xms_edov`, and a personal Microsoft account at outlook, hotmail, live or msn prove the
+  address: verified with no mail. Any other goes through the code.
 - **Which address.** Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
   local part and an IDNA (ASCII) domain, both lower case. An address with a non-ASCII local part, spaces,
   quotes or a list cannot be verified (`invalid_address`).

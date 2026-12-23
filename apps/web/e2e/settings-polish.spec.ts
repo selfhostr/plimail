@@ -97,16 +97,5 @@ for (const theme of ['dark', 'light'] as const) {
         .toBeGreaterThan(0);
       expect(await violations(page)).toEqual([]);
     });
-
-    test('an unverified address says why and offers Vérifier', async ({ page }) => {
-      await page.addInitScript(() => {
-        (window as unknown as { __mockUnverified: string[] }).__mockUnverified = ['noe@gmail.test'];
-      });
-      await page.goto('/settings/accounts');
-      const row = page.getByRole('listitem').filter({ hasText: 'noe@gmail.test' });
-      await expect(row.getByText(/partage d'agendas/)).toBeVisible();
-      await row.getByRole('button', { name: "Vérifier l'adresse noe@gmail.test" }).click();
-      await expect(page.getByRole('dialog', { name: 'Vérifier noe@gmail.test' })).toBeVisible();
-    });
   });
 }

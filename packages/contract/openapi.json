@@ -40701,6 +40701,17 @@
           "verified": {
             "type": "boolean"
           },
+          "verification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "checking",
+              "code",
+              null
+            ]
+          },
           "sync_status": {
             "$ref": "#/components/schemas/AccountSyncStatus"
           }
@@ -41137,6 +41148,17 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "verification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "checking",
+              "code",
+              null
+            ]
           },
           "sync_status": {
             "$ref": "#/components/schemas/AccountSyncStatus"
@@ -56672,6 +56694,17 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "verification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "checking",
+              "code",
+              null
+            ]
           },
           "sync_status": {
             "$ref": "#/components/schemas/AccountSyncStatus"

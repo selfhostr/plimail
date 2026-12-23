@@ -3,8 +3,9 @@
 // that was just added, the folder choice, and a simulated first sync on `/ws`.
 // `globalThis.__mockNoAccounts = true` (set before the page loads) starts with no account;
 // `__mockBrokenAccount = true` puts the second one in an `auth_failed` error.
-// `__mockUnverified = ['noe@gmail.test', ...]` leaves those addresses unverified until a code is confirmed
-// (the code is always 424242); `factures@perso.test` then stands for a server whose own email is not set up.
+// `__mockUnverified = ['noe@gmail.test', ...]` leaves those addresses unverified until they are verified from the
+// menu: the server then finds its code by itself after a few seconds, except for `noe@proton.test`, whose code is
+// typed (always 424242); `factures@perso.test` stands for a server whose own email is not set up.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import * as fx from './fixtures.ts';
@@ -14,7 +15,10 @@ let synced: string[] | null = null;
 /** Accounts whose address was proved through the mock since the page loaded. */
 const verifiedNow = new Set<string>();
 const pendingCode = new Set<string>();
+const checking = new Set<string>();
+const CHECK_MS = 2_500;
 const VERIFY_CODE = '424242';
+const TYPED_CODE = 'noe@proton.test';
 const NO_SYSTEM_EMAIL = 'factures@perso.test';
 const syncing = new Set<string>();
 /** The folder paths each `setSyncedFolders` call sent. */
@@ -27,6 +31,7 @@ export function resetOnboardingMock() {
   syncedFolderCalls.length = 0;
   verifiedNow.clear();
   pendingCode.clear();
+  checking.clear();
 }
 
 export function listAccounts() {
@@ -45,7 +50,17 @@ export function listAccounts() {
   const all = [...(flags.__mockNoAccounts ? [] : base), ...createdMailAccounts()];
   const unverified = flags.__mockUnverified ?? [];
   return all.map((a) =>
-    unverified.includes(a.email_address) && !verifiedNow.has(a.id) ? { ...a, verified: false } : a,
+    unverified.includes(a.email_address) && !verifiedNow.has(a.id)
+      ? {
+          ...a,
+          verified: false,
+          verification: checking.has(a.id)
+            ? ('checking' as const)
+            : pendingCode.has(a.id)
+              ? ('code' as const)
+              : null,
+        }
+      : a,
   );
 }
 
@@ -106,7 +121,14 @@ export const onboardingHandlers = [
     if (!acc) return errorOf(404, 'not_found');
     if (acc.verified !== false) return errorOf(409, 'already_verified');
     if (acc.email_address === NO_SYSTEM_EMAIL) return errorOf(503, 'system_email_unavailable');
-    pendingCode.add(acc.id);
+    checking.add(acc.id);
+    setTimeout(() => {
+      // Reset meanwhile: another test.
+      if (!checking.delete(acc.id)) return;
+      if (acc.email_address === TYPED_CODE) pendingCode.add(acc.id);
+      else verifiedNow.add(acc.id);
+      pushEvent({ type: 'account_connected', accountId: acc.id });
+    }, CHECK_MS);
     return HttpResponse.json({ sent: true, expires_at: new Date(Date.now() + 30 * 60_000).toISOString() });
   }),
   http.post(p('accounts.confirmVerification'), async ({ request, params }) => {

@@ -141,13 +141,13 @@ const table: Row[] = [
   {
     name: 'account_connected',
     event: { type: 'account_connected', accountId: A },
-    invalidates: [],
+    invalidates: ['accounts'],
     accountA: { sync_error: null, sync_error_code: null },
   },
   {
     name: 'account_error',
     event: { type: 'account_error', accountId: A, error: 'Authentication failed', code: 'auth_failed' },
-    invalidates: [],
+    invalidates: ['accounts'],
     accountA: { sync_error: 'Authentication failed', sync_error_code: 'auth_failed' },
   },
   {

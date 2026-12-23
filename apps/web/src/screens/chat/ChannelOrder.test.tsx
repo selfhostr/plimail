@@ -24,7 +24,7 @@ const withOrder = (chatOrder: unknown) =>
   server.use(http.get('*/api/auth/preferences', () => HttpResponse.json({ ...fx.preferences, chatOrder })));
 
 describe('the order of the teams', () => {
-  it('is the column's own until the user arranges it', async () => {
+  it('keeps the default order until the user arranges it', async () => {
     await renderApp('/chat');
     await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ });
     expect(names(teams())).toEqual(['général', 'support']);

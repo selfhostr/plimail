@@ -138,11 +138,23 @@ export function useAccountForm(
     const code = codeOf(err);
     if (code === 'smtp_password_required') setSmtpPasswordError(a.form.passwordAgain);
     else if (code === 'password_required') setPasswordError(a.form.passwordAgain);
-    else if (code === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
+    else if (code === 'password_required_for_host') {
+      // The server says which one; an older one only knew of the host.
+      const which = (err as ApiError).body as { password?: unknown };
+      if (which.password === 'smtp') setSmtpPasswordError(a.form.passwordAgain);
+      else setPasswordError(a.form.passwordAgain);
+    }
     else return false;
     return true;
   };
   const current = account;
+  // What the form shows for a port or an encryption the account does not say (or says « none ») is not a choice of the
+  // user: it is sent once they change it.
+  const [first] = useState(draft);
+  const smtpServer = {
+    ...((adding || draft.smtpPort !== first.smtpPort) && { smtp_port: Number(draft.smtpPort) }),
+    ...((adding || draft.smtpSecurity !== first.smtpSecurity) && { smtp_tls: draft.smtpSecurity }),
+  };
   const jmap = draft.protocol === 'jmap';
   const refresh = () => {
     // The mail accounts a calendar can be added from.
@@ -224,7 +236,7 @@ export function useAccountForm(
         imap_port: Number(draft.imapPort),
         imap_skip_tls_verify: draft.skipVerify,
         smtp_host: smtpHost || null,
-        ...(smtpHost && { smtp_port: Number(draft.smtpPort), smtp_tls: draft.smtpSecurity }),
+        ...(smtpHost && smtpServer),
         auth_user: draft.user.trim() || draft.email.trim(),
         ...(draft.password && { auth_pass: draft.password }),
         smtp_auth_user: draft.smtpUser.trim() || null,
@@ -234,7 +246,7 @@ export function useAccountForm(
       result = { state: 'done', imap: r.imap, smtp: r.smtp };
     } catch (err) {
       const status = statusOf(err);
-      if (codeOf(err) !== 'password_required_for_host' && passwordMissing(err)) {
+      if (passwordMissing(err)) {
         setTest(null);
         return { state: 'invalid', message: '' };
       }
@@ -294,8 +306,7 @@ export function useAccountForm(
             imap_port: port,
             imap_skip_tls_verify: draft.skipVerify,
             smtp_host: draft.smtpHost.trim() || null,
-            smtp_port: smtpPort,
-            smtp_tls: draft.smtpSecurity,
+            ...smtpServer,
             smtp_auth_user: smtpUser,
             ...(draft.password && { auth_pass: draft.password }),
             ...(draft.smtpPassword && { smtp_auth_pass: draft.smtpPassword }),

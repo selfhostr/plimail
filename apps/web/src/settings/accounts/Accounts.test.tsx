@@ -752,19 +752,37 @@ describe('edit an account', () => {
     expect(calls('accounts.update')).toHaveLength(0);
   });
 
-  it('shows the server answer when it still refuses a host change', async () => {
+  it('says on the field which password the server asks for again', async () => {
     const { user, dialog } = await edit('Perso');
+    let password = 'imap';
     server.use(
       http.put('*/api/accounts/:id', () =>
         HttpResponse.json(
-          { error: 'Password required', code: 'password_required_for_host' },
+          { error: 'Password required', code: 'password_required_for_host', password },
           { status: 400 },
         ),
       ),
     );
     await user.type(within(dialog).getByLabelText('Nom du compte'), ' bis');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect(await within(dialog).findByText(/saisissez à nouveau le mot de passe/)).toBeTruthy();
+    const again = /Ressaisissez le mot de passe pour changer la connexion/;
+    expect(await within(dialog).findByText(again)).toBeTruthy();
+    expect(within(dialog).getByLabelText('Mot de passe').getAttribute('aria-invalid')).toBe('true');
+    // A test of the connection answers the same way.
+    password = 'smtp';
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText(/Mot de passe SMTP/).getAttribute('aria-invalid')).toBe('true'),
+    );
+  });
+
+  it('does not send an encryption it only guessed, so that a new name asks for no password', async () => {
+    const { user, dialog } = await edit('Perso');
+    await user.type(within(dialog).getByLabelText('Nom du compte'), ' bis');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(nestedDialog()).toBeNull());
+    expect(calls('accounts.update')[0]?.body).not.toHaveProperty('smtp_tls');
+    expect(calls('accounts.update')[0]?.body).not.toHaveProperty('smtp_port');
   });
 
   it('saves the name, the sender name and the unified inbox flag', async () => {

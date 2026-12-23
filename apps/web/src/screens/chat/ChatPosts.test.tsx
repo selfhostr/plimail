@@ -61,7 +61,7 @@ describe('posts channels', () => {
     expect(conversations.find((c) => c.name === 'général')?.posts).toBe(false);
   });
 
-  it('lists posts with their reply counts, the newest activity first', async () => {
+  it('lists posts with their reply counts, the newest activity last, like the messages', async () => {
     const id = await makeChannel('forum');
     const old = await send(id, { title: 'Premier', text: 'a' });
     await send(id, { title: 'Second', text: 'b' });
@@ -71,9 +71,9 @@ describe('posts channels', () => {
     const rows = within(list)
       .getAllByRole('button')
       .filter((b) => !b.getAttribute('aria-label')?.startsWith('Plus'));
-    expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Premier', 'Second']);
-    expect(rows[0]?.getAttribute('aria-label')).toContain('1 réponse');
-    expect(rows[1]?.getAttribute('aria-label')).not.toContain('réponse');
+    expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Second', 'Premier']);
+    expect(rows[1]?.getAttribute('aria-label')).toContain('1 réponse');
+    expect(rows[0]?.getAttribute('aria-label')).not.toContain('réponse');
   });
 
   describe('writing a post', () => {

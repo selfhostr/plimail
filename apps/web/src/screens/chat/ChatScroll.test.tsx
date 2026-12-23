@@ -26,8 +26,16 @@ const send = (id: string, body: object) =>
 function measure(el: HTMLElement, o: { height: number; client: number; top: number }) {
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => o.height });
   Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => o.client });
-  Object.defineProperty(el, 'scrollTop', { configurable: true, get: () => o.top, set: (v: number) => void (o.top = v) });
-  el.scrollTo = ((arg: ScrollToOptions) => void (o.top = arg.top ?? 0)) as typeof el.scrollTo;
+  Object.defineProperty(el, 'scrollTop', {
+    configurable: true,
+    get: () => o.top,
+    set: (v: number) => {
+      o.top = v;
+    },
+  });
+  el.scrollTo = ((arg: ScrollToOptions) => {
+    o.top = arg.top ?? 0;
+  }) as typeof el.scrollTo;
 }
 
 beforeEach(() => forgetScrollMemory());

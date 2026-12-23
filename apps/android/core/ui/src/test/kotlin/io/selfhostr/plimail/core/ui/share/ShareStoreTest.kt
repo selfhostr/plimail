@@ -63,7 +63,8 @@ class ShareStoreTest {
         assertTrue(store.open(before, "a"))
         assertFalse(store.item(before)!!.toOpen)
         val sending = store.add(owner = "a", outgoing = Outgoing("Léa", "c1"))
-        assertTrue(store.signedOut())
+        store.signedOut()
+        assertEquals(2, store.waiting("a"))
         assertTrue(store.item(before)!!.toOpen)
         assertNotNull(store.item(sending))
         // Another account neither opens nor takes them; the first one finds them again.
@@ -73,6 +74,21 @@ class ShareStoreTest {
         store.signedOut()
         store.signedIn("a")
         assertTrue(store.open(before, "a"))
+    }
+
+    @Test
+    fun `a sign-out the user chose deletes that account's shares and files at once`() {
+        val store = store()
+        val mine = store.add(owner = "a", outgoing = Outgoing("Léa", "c1", waiting = true))
+        val other = store.add(owner = "b")
+        assertEquals(1, store.waiting("a"))
+        store.erase("a")
+        assertFalse(File(dir, mine).exists())
+        assertEquals(listOf(other), store.items.value.map { it.id })
+        assertEquals(0, store.waiting("a"))
+        // The session could not be read: nobody can tell whose they are.
+        store.erase(null)
+        assertTrue(dir.list().orEmpty().isEmpty())
     }
 
     @Test

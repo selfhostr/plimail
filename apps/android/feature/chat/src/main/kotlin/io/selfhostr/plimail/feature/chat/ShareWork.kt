@@ -31,6 +31,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.ui.NoticeKind
 import io.selfhostr.plimail.core.ui.Notices
@@ -108,7 +109,7 @@ object ShareWork {
     }
 
     /**
-     * Follows the session for the whole app. When it ends, the shares wait for the same account to come back, a day at
+     * Follows the session for the whole app. When it ends by itself, the shares wait for the same account to come back, a day at
      * most, and a notification says so; signed in, its shares go on. Called once by the application.
      */
     fun follow(context: Context, auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -120,6 +121,7 @@ object ShareWork {
                 resume(app)
             }
         }
+        scope.launch { ShareStore.of(app).erased.collect { cancel(app, it) } }
         scope.launch {
             // Shared while signed in, even with the app locked: this account's.
             ShareStore.of(app).items.collect { items -> if (items.any { it.owner == null }) auth.value.shareOwner?.let(ShareStore.of(app)::signedIn) }
@@ -142,7 +144,6 @@ object ShareWork {
 /** The session's side of [ShareWork.follow]: [onStop] for each share no longer sent, [onHeld] when some wait for a sign-in. */
 internal suspend fun followShares(auth: StateFlow<AuthState>, store: ShareStore, onStop: (String) -> Unit, onHeld: () -> Unit, onSignedIn: () -> Unit) {
     var unreadable = false
-    var ended = false
     var owner: String? = null
     auth.collect { state ->
         when (state) {
@@ -151,14 +152,15 @@ internal suspend fun followShares(auth: StateFlow<AuthState>, store: ShareStore,
                 if (unreadable) store.dropUnowned()
                 unreadable = false
                 val sending = store.items.value.filter { it.outgoing != null }
-                // Said once, when it ends: not at each start of a signed out app.
-                if (store.signedOut() && ended) onHeld()
+                store.signedOut()
+                // Said once, when it ends: not at each start of a signed out app. After a sign-out the user chose nothing
+                // is left to say (ShareStore.erase).
+                if (store.waiting(owner) > 0) onHeld()
                 sending.forEach { onStop(it.id) }
-                ended = false
+                owner = null
             }
             is AuthState.SignedIn -> {
                 unreadable = false
-                ended = true
                 val next = state.session.shareOwner
                 if (owner != null && owner != next) store.signedOut()
                 owner = next

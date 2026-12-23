@@ -52,6 +52,13 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun `the sign-out confirmation says the waiting shares go`() {
+        compose.setContent { PlimailTheme { SettingsScreen(state.copy(waitingShares = 1), Recorder()) } }
+        compose.onNodeWithTag("signOutButton").performScrollTo().performClick()
+        compose.onNodeWithText("1 envoi en attente sera supprimé.").assertIsDisplayed()
+    }
+
+    @Test
     fun `the conversation switch is off by default and turns grouping on`() {
         val actions = Recorder()
         compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }

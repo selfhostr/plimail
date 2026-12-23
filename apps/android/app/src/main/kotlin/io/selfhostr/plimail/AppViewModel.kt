@@ -17,7 +17,7 @@ import io.selfhostr.plimail.core.ui.share.SharedItem
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.EventToOpen
-import io.selfhostr.plimail.feature.chat.shareOwner
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.feature.compose.MailtoLink
 import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -115,6 +115,8 @@ class AppViewModel @Inject constructor(
 
     /** `auth.logout` with the token revokes the device on the server; the local copy goes either way. */
     fun signOut() {
+        val owner = owner()
+        shares.erase(owner)
         viewModelScope.launch {
             // While the token still works; the logout would drop the install anyway, not the relay entry.
             withTimeoutOrNull(PUSH_SIGN_OUT_MS) { push.signOut() }
@@ -125,6 +127,8 @@ class AppViewModel @Inject constructor(
             } catch (_: Exception) {
                 // Offline or already revoked: the token stays listed in Réglages > Sécurité until it idles out.
             }
+            // Shared since, while the server answered.
+            shares.erase(owner)
             sessions.signOut()
         }
     }

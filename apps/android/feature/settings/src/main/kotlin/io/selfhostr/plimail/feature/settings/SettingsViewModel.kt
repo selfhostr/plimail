@@ -11,6 +11,8 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.auth.LockSettings
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.shareOwner
+import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -31,6 +33,8 @@ data class SettingsUiState(
     val theme: ThemeMode = ThemeMode.System,
     val lock: LockSettings = LockSettings(),
     val signingOut: Boolean = false,
+    /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
+    val waitingShares: Int = 0,
     /** « Regrouper les mails par conversation »: off by default, as on the web. */
     val groupConversations: Boolean = false,
 )
@@ -44,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val appearance: AppearanceStore,
     private val appLock: AppLock,
     private val grouping: ConversationGrouping,
+    private val shares: ShareStore? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -56,6 +61,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
         viewModelScope.launch { grouping.grouped.collect { g -> _state.update { it.copy(groupConversations = g) } } }
         viewModelScope.launch { grouping.refresh() }
+        viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
     }
 
     /** The switch changes at once; the mail list is read again in the new kind of rows. */
@@ -85,6 +91,9 @@ class SettingsViewModel @Inject constructor(
     fun signOut() {
         if (_state.value.signingOut) return
         _state.update { it.copy(signingOut = true) }
+        // First: whatever ends the session during the call, the user asked for a sign-out.
+        val owner = sessions.state.value.shareOwner
+        shares?.erase(owner)
         viewModelScope.launch {
             try {
                 authApi.authLogout(AuthLogoutRequest())
@@ -93,6 +102,8 @@ class SettingsViewModel @Inject constructor(
             } catch (_: Exception) {
                 // Offline or already revoked: the token idles out on the server.
             }
+            // Shared since, while the server answered.
+            shares?.erase(owner)
             sessions.signOut()
             _state.update { it.copy(signingOut = false) }
         }

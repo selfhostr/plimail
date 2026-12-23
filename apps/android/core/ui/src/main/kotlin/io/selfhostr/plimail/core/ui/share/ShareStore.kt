@@ -6,8 +6,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -81,8 +84,8 @@ data class SharedItem(
 
 /**
  * The shared items, each a folder of private storage with its copies and an `item.json`. Everything is deleted after
- * the send, a cancel, or [LIFE_MS] at most. When a session ends they wait for the same account; another one never sees
- * them. All together they hold at most [maxBytes], as any app of the phone can add to them.
+ * the send, a cancel, a sign-out the user chose ([erase]), or [LIFE_MS] at most. When a session ends by itself they wait
+ * for the same account; another one never sees them. All together they hold at most [maxBytes], as any app of the phone can add to them.
  */
 class ShareStore(private val dir: File, private val maxBytes: Long = MAX_BYTES, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
@@ -179,14 +182,30 @@ class ShareStore(private val dir: File, private val maxBytes: Long = MAX_BYTES, 
         _items.value.filter { it.owner == null }.forEach { item -> tryUpdate(item.id) { it.copy(owner = owner) } }
     }
 
+    private val _erased = MutableSharedFlow<String>(extraBufferCapacity = MAX_ITEMS * 2)
+
+    /** The shares [erase] took away, by id: whoever was sending them stops. */
+    val erased: SharedFlow<String> = _erased.asSharedFlow()
+
+    /** What a sign-out by [owner] would delete. */
+    fun waiting(owner: String?): Int = _items.value.count { it.owner == owner && owner != null }
+
     /**
-     * The session ended. What was on screen is offered again at the next sign-in of the same account; what was on its way
-     * to a conversation waits for it. Answers whether anything waits.
+     * The user signs out themselves: their shares and the copies go now. [owner] null: the session cannot be read, so
+     * nobody can say which are theirs, and all go.
      */
-    fun signedOut(): Boolean = synchronized(lock) {
+    fun erase(owner: String?) = _items.value.filter { owner == null || it.owner == owner }.forEach {
+        delete(it.id)
+        _erased.tryEmit(it.id)
+    }
+
+    /**
+     * The session ended by itself. What was on screen is offered again at the next sign-in of the same account; what was on its way
+     * to a conversation waits for it.
+     */
+    fun signedOut(): Unit = synchronized(lock) {
         current = null
         reopen(_items.value.filter { it.owner != null }.map { it.id })
-        _items.value.any { it.owner != null }
     }
 
     /** Shared while the session could not be read, then ended: nobody can say whose it was. */

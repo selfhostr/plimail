@@ -20,7 +20,7 @@ import io.selfhostr.plimail.core.push.NotificationPreview
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
-import io.selfhostr.plimail.feature.chat.shareOwner
+import io.selfhostr.plimail.core.auth.shareOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged

@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -219,7 +220,10 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.lock_sign_out_title)) },
-            text = { Text(stringResource(R.string.lock_sign_out_body)) },
+            text = {
+                val body = stringResource(R.string.lock_sign_out_body)
+                Text(if (state.waitingShares > 0) body + " " + pluralStringResource(io.selfhostr.plimail.core.ui.R.plurals.shares_erased, state.waitingShares, state.waitingShares) else body)
+            },
             confirmButton = {
                 TextButton(onClick = { confirm = false; actions.signOut() }) { Text(stringResource(R.string.lock_sign_out), color = colors.warningInk) }
             },

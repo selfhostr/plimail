@@ -19,7 +19,7 @@ import io.selfhostr.plimail.feature.chat.ChatGraph
 import io.selfhostr.plimail.feature.chat.ChatListDestination
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import io.selfhostr.plimail.feature.chat.ShareDestination
-import io.selfhostr.plimail.feature.chat.shareOwner
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.feature.compose.ComposeDestination
 import io.selfhostr.plimail.feature.maillist.InboxDestination
 import io.selfhostr.plimail.feature.maillist.MailGraph

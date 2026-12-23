@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.feature.chat
 
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MockServer
@@ -283,6 +284,12 @@ class ShareSenderTest {
         state.value = AuthState.SignedIn(session.copy(deviceId = "d2"))
         assertEquals(listOf("stop", "in", "held", "stop", "in"), events)
         assertNotNull(store.item(id))
+        // The user signs out: erased first, so nothing is kept nor said.
+        events.clear()
+        store.erase(session.shareOwner)
+        state.value = AuthState.SignedOut
+        assertTrue(events.isEmpty())
+        assertTrue(dir.list().orEmpty().isEmpty())
         job.cancel()
     }
 

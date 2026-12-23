@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.ShareFailure

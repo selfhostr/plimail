@@ -2,7 +2,7 @@ package io.selfhostr.plimail.feature.chat
 
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
-import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.ui.share.Outgoing
@@ -25,12 +25,6 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** Whose shares these are: an account of a server. The same person signing in again finds them. */
-val StoredSession.shareOwner: String get() = "$serverUrl|$username"
-
-/** The owner signed in now, null when nobody is (or it cannot be read). */
-val AuthState.shareOwner: String? get() = (this as? AuthState.SignedIn)?.session?.shareOwner
 
 /** A JSON body OkHttp writes once: without it, a connection lost after the request left is tried again silently. */
 internal class OneShotBody(private val bytes: ByteArray) : RequestBody() {

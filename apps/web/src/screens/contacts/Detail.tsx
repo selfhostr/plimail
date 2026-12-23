@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { locale } from '../../i18n/core.ts';
 import { t } from '../../strings.ts';
+import { Frame } from '../chat/decorations/Decoration.tsx';
 import s from './Detail.module.css';
 import { displayName, FAVORITES, initials, isFavorite } from './model.ts';
 import { saveErrorOf, useContactDetail, useLocalGroups, useSetGroups } from './queries.ts';
@@ -102,9 +103,11 @@ export function Detail({
         {photo ? (
           <img src={photo} alt="" className={s.photo} />
         ) : (
-          <span className={s.avatar} aria-hidden="true">
-            {initials(name)}
-          </span>
+          <Frame address={email} size={72}>
+            <span className={s.avatar} aria-hidden="true">
+              {initials(name)}
+            </span>
+          </Frame>
         )}
         <h2 className={s.name}>{name}</h2>
         {contact.organization && <span className={s.org}>{contact.organization}</span>}

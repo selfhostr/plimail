@@ -12,6 +12,7 @@ import calendar from './calendar.ts';
 import categories from './categories.ts';
 import chat from './chat.ts';
 import chatBots from './chat-bots.ts';
+import chatDecorations from './chat-decorations.ts';
 import chatPresence from './chat-presence.ts';
 import chatProfile from './chat-profile.ts';
 import chatRooms from './chat-rooms.ts';
@@ -54,6 +55,7 @@ const domainFiles: readonly DomainFixtures[] = [
   chat,
   chatBots,
   chatProfile,
+  chatDecorations,
   chatPresence,
   chatRooms,
   chatVoice,

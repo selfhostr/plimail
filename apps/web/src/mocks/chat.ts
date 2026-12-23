@@ -26,6 +26,7 @@ import type {
 } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
+import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
 import * as fx from './fixtures.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
@@ -433,6 +434,7 @@ function db() {
 /** Tests: start again from the fixture. */
 export function resetChat() {
   state = null;
+  resetDecorations();
 }
 
 let broadcast: ((message: string) => void) | null = null;
@@ -469,6 +471,7 @@ const member = (p: Person): ChatMember => ({
   status: shown(p).status,
   customStatus: customOf(p),
   jobTitle: p.jobTitle ?? null,
+  decoration: decorationOf(p.id),
 });
 
 /** A status that ended is not returned, like the server. */
@@ -947,6 +950,7 @@ export const chatHandlers = [
             maxAttachmentBytes: MAX_BYTES,
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
+            decorations: decorationsFeature(),
           },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
@@ -1413,6 +1417,7 @@ export const chatHandlers = [
             photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
             customStatus: customOf(p),
             jobTitle: p.jobTitle ?? null,
+            decoration: decorationOf(p.id),
           })),
         },
   ),
@@ -1566,14 +1571,25 @@ export const chatHandlers = [
             username: p.username,
             displayName: p.displayName,
             role: s.roles.get(p.id) ?? 'member',
+            email: addresses.get(p.id) ?? null,
           }),
         ),
     };
   }),
   mockRoute(route('chatAdmin.setMember'), async ({ request, params }) => {
     const s = db();
-    const { role } = await body<{ role: ChatAdminRole }>(request);
+    const { role, email } = await body<{ role: ChatAdminRole; email?: string | null }>(request);
     const userId = String(params.userId);
+    if (email !== undefined) {
+      const address = (email ?? '').trim().toLowerCase();
+      if (address && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))
+        return fail(400, 'This is not a mail address', { code: 'chat_email_invalid' });
+      if (address && [...addresses].some(([id, a]) => a === address && id !== userId))
+        return fail(409, 'Another member has this address', { code: 'chat_email_taken' });
+      if (address) addresses.set(userId, address);
+      else addresses.delete(userId);
+      chatState.send(JSON.stringify({ type: 'chat', kind: 'profile', userId }));
+    }
     if (params.id !== ORG.id && s.roles.has(userId))
       return fail(409, 'This user is already in another organisation', { code: 'chat_other_org' });
     if (params.id === ORG.id) {

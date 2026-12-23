@@ -12,6 +12,7 @@ import {
   OkBody,
 } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { ChatDecorationId } from './chat-decorations.ts';
 
 const SPEC = 'specs/api/chat-profile.md';
 
@@ -53,6 +54,8 @@ export const ChatProfile = z.object({
   customStatus: ChatCustomStatus.nullable().optional(),
   /** The job title ("Manager"); null: none. Always sent by the server. */
   jobTitle: z.string().nullable().optional(),
+  /** The decoration worn around the photo (specs/api/chat-decorations.md); null: none. Always sent by the server. */
+  decoration: ChatDecorationId.nullable().optional(),
 });
 export type ChatProfile = z.infer<typeof ChatProfile>;
 

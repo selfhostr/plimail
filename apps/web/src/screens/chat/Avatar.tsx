@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { avatarStyle } from '../../avatarStyle.ts';
 import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
+import { Decoration, decorationRoot } from './decorations/Decoration.tsx';
 import { initials, type Status } from './model.ts';
 import { tc } from './strings.ts';
 
@@ -35,6 +36,8 @@ export function Avatar({
   plain,
   fill,
   noPhoto,
+  noDecoration,
+  bigDecoration,
 }: {
   name: string;
   userId?: string | undefined;
@@ -46,6 +49,10 @@ export function Avatar({
   fill?: boolean;
   /** The initials even when the member has a photo: the chat photo is shown in the chat only. */
   noPhoto?: boolean;
+  /** No decoration around it (where the frame would sit on its neighbours). */
+  noDecoration?: boolean;
+  /** The 480 px decoration, for a photo of more than ~60 px. */
+  bigDecoration?: boolean;
 }) {
   const member = useMember(userId);
   const photo = noPhoto ? null : member?.photoUrl || null;
@@ -55,7 +62,7 @@ export function Avatar({
   const showPhoto = photo && failed !== photo;
   return (
     <span
-      className={cx(s.avatar, small && s.avatarSmall, fill && s.avatarFill)}
+      className={cx(s.avatar, decorationRoot, small && s.avatarSmall, fill && s.avatarFill)}
       aria-hidden={status === null}
       style={showPhoto ? undefined : avatarStyle(member?.avatarColor)}
     >
@@ -66,6 +73,7 @@ export function Avatar({
       ) : (
         initials(name)
       )}
+      {!noDecoration && <Decoration id={member?.decoration} big={bigDecoration} />}
       {status && <Presence status={status} />}
     </span>
   );

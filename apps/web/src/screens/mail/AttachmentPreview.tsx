@@ -42,7 +42,15 @@ type State =
   | { status: 'large' };
 
 /** Reads the attachment and turns it into something to show; a PDF's document is released when the viewer leaves. */
-function useLoaded(messageId: string, a: Attachment, kind: NonImageKind | null): State {
+/** Where a file comes from when it is not a mail's attachment (a file of the Messagerie): its address and its bytes. */
+export type FileSource = { href: string; load: (signal: AbortSignal) => Promise<Uint8Array> };
+
+function useLoaded(
+  messageId: string,
+  a: Attachment,
+  kind: NonImageKind | null,
+  source?: FileSource,
+): State {
   const [state, setState] = useState<State>({ status: kind ? 'loading' : 'failed' });
   useEffect(() => {
     if (!kind) return;
@@ -55,12 +63,13 @@ function useLoaded(messageId: string, a: Attachment, kind: NonImageKind | null):
     setState({ status: 'loading' });
     void (async () => {
       try {
-        const bytes = await api.call(
-          route('mail.getAttachment'),
-          { params: { id: messageId, part: a.part } },
-          { signal: abort.signal },
-        );
-        const data = bytes as Uint8Array;
+        const data = source
+          ? await source.load(abort.signal)
+          : ((await api.call(
+              route('mail.getAttachment'),
+              { params: { id: messageId, part: a.part } },
+              { signal: abort.signal },
+            )) as Uint8Array);
         if (data.byteLength > MAX_PREVIEW_BYTES) {
           if (!abort.signal.aborted) setState({ status: 'large' });
           return;
@@ -86,7 +95,8 @@ function useLoaded(messageId: string, a: Attachment, kind: NonImageKind | null):
       abort.abort();
       if (loaded?.type === 'pdf') loaded.destroy();
     };
-  }, [messageId, a.part, a.size, kind]);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the source is a new object each render; its address names it
+  }, [messageId, a.part, a.size, kind, source?.href]);
   return state;
 }
 
@@ -126,14 +136,16 @@ function Viewer({
   messageId,
   attachment,
   onClose,
+  source,
 }: {
   messageId: string;
   attachment: Attachment;
   onClose: () => void;
+  source?: FileSource | undefined;
 }) {
   const kind = previewKind(attachment);
-  const href = attachmentUrl(messageId, attachment.part);
-  const state = useLoaded(messageId, attachment, kind === 'image' ? null : kind);
+  const href = source?.href ?? attachmentUrl(messageId, attachment.part);
+  const state = useLoaded(messageId, attachment, kind === 'image' ? null : kind, source);
   const [page, setPage] = useState(0);
   const [zoomIx, setZoomIx] = useState(ONE);
   const zoom = ZOOMS[zoomIx] as number;
@@ -264,10 +276,13 @@ export function AttachmentPreview({
   messageId,
   attachment,
   onClose,
+  source,
 }: {
   messageId: string;
   attachment: Attachment | null;
   onClose: () => void;
+  /** Set for a file of the Messagerie: the viewer reads it from there, not from a mail. */
+  source?: FileSource | undefined;
 }) {
   return (
     <ModalOverlay
@@ -285,6 +300,7 @@ export function AttachmentPreview({
             messageId={messageId}
             attachment={attachment}
             onClose={onClose}
+            source={source}
           />
         ) : null}
       </Modal>

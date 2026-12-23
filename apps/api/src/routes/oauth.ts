@@ -3,6 +3,9 @@
 // provider; the callback takes the flow out of the session (one use), exchanges the code, links the account
 // and sends the browser back with only a short code in the URL. The outcome waits in the session for
 // `oauth.result`.
+//
+// The personal accounts of Microsoft sign in with a code instead (oauth/device.ts): plain JSON under `/api`, where
+// the CSRF guard and the screen lock hold.
 import { oauthRoutes } from '@plimail/contract';
 import { scrubEmails } from '@plimail/core';
 import type { Context } from 'hono';
@@ -12,8 +15,10 @@ import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import type { AppEnv } from '../env.ts';
 import { sessionUser } from '../guards.ts';
+import type { DeviceOutcome, DeviceOwner } from '../oauth/device.ts';
+import { signInMethod } from '../oauth/method.ts';
 import type { LinkResult } from '../oauth/service.ts';
-import { authorizeUrl, newFlowSecrets, type Provider, SignInError } from '../oauth/signin.ts';
+import { authorizeUrl, newFlowSecrets, type Provider, type SignedIn, SignInError } from '../oauth/signin.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import type { Session } from '../session.ts';
 import { MAX_ACCOUNTS_PER_USER } from './accounts.ts';
@@ -88,6 +93,9 @@ function storeFlows(session: Session, flows: Record<string, PendingFlow>): void 
 
 const back = (from: From) => (from === 'settings' ? '/settings/accounts' : '/');
 
+/** The web's page that signs an account in again with a code. */
+export const codePage = (accountId: string) => `/settings/accounts?signin=${accountId}`;
+
 export function registerOAuthRoutes(api: Api): void {
   const { deps } = api;
   const now = () => Date.now();
@@ -119,10 +127,31 @@ export function registerOAuthRoutes(api: Api): void {
     );
   });
 
-  // ── The clients in use: from the environment, or a row an older version saved (read only) ──
+  // ── The clients in use, and the instance's own Microsoft app ──
   const ADMIN: RouteOptions = { guard: 'admin' };
 
   api.route(pick('integrations.list'), (c) => c.json(deps.oauthSettings.view(), 200), ADMIN);
+
+  api.route(
+    pick('integrations.saveMicrosoft'),
+    async (c, { body }) => {
+      const out = await deps.oauthSettings.saveMicrosoft(body);
+      if ('error' in out) return c.json(out, 400);
+      deps.log.info({ by: c.get('userId') }, 'Microsoft app saved');
+      return c.json(out, 200);
+    },
+    ADMIN,
+  );
+
+  api.route(
+    pick('integrations.deleteMicrosoft'),
+    async (c) => {
+      const out = await deps.oauthSettings.removeMicrosoft();
+      deps.log.info({ by: c.get('userId') }, 'Microsoft app removed');
+      return c.json(out, 200);
+    },
+    ADMIN,
+  );
 
   api.route(result, (c) => {
     const session = c.get('session');
@@ -147,6 +176,128 @@ export function registerOAuthRoutes(api: Api): void {
     return c.redirect(`${back(from)}?${query}`, 302);
   }
 
+  /** Stores who signed in as an account of the user, then connects it in the background. Throws nothing. */
+  async function link(
+    c: Context<AppEnv>,
+    userId: string,
+    signedIn: SignedIn,
+    repairId: string | null,
+  ): Promise<LinkResult | { ok: false; error: 'failed' }> {
+    const { provider } = signedIn;
+    let linked: LinkResult;
+    try {
+      if (!deps.oauth) return { ok: false, error: 'failed' };
+      linked = await deps.oauth.store.link(userId, signedIn, repairId, MAX_ACCOUNTS_PER_USER);
+    } catch (err) {
+      deps.log.error({ provider, err }, 'OAuth sign-in failed');
+      return { ok: false, error: 'failed' };
+    }
+    if (!linked.ok) return linked;
+    const { accountId, email, created } = linked;
+    deps.log.info({ provider, accountId, created }, 'OAuth account linked');
+    // The engine connects in the background: a repaired account forgets its error and backoff first.
+    void (created ? deps.engine.start(accountId) : deps.engine.reconnect(accountId))
+      .then(async () => {
+        if (deps.engine.health(accountId).connected)
+          await deps.mailAccounts.store.setSyncError(accountId, null, null);
+      })
+      .catch(async (err: unknown) => {
+        const detail = err instanceof Error ? err.message : String(err);
+        deps.log.warn({ err, accountId }, 'OAuth account connection failed');
+        const code = classifyAccountError(
+          { oauth_provider: provider, email_address: email, oauth_tenant_id: signedIn.tenantId },
+          detail,
+          { oauth: { freshToken: true } },
+        );
+        await deps.mailAccounts.store.setSyncError(accountId, detail, code).catch(() => {});
+      });
+    // The address: proven by the sign-in itself when the provider hosts it, else by a code Plimail reads back.
+    const address = rateLimitAddress(clientIp(c));
+    void deps.mailAccounts.store
+      .find(userId, accountId)
+      .then((account) => {
+        if (!account) return;
+        if (signedIn.addressProven) return addressVerifier(deps).markProven(account);
+        addressVerifier(deps).startInBackground(account, address);
+      })
+      .catch((err: unknown) => deps.log.warn({ err, accountId }, 'address verification not started'));
+    return linked;
+  }
+
+  const startsLeft = (userId: string) =>
+    deps.mailAccounts.rateLimiter.consume(`oauth-start:${userId}`, STARTS_PER_MINUTE, 60_000);
+
+  // ── Sign-in with a code: the personal accounts of Microsoft ──
+
+  /** Signed in and not locked, as the store has it now: Microsoft may have taken seconds to answer. */
+  async function stillOpen(session: Session): Promise<boolean> {
+    // A native app's session is its token: no screen lock, and nothing stored.
+    if (session.deviceId) return true;
+    const stored = session.id ? await deps.sessions.get(session.id) : null;
+    return stored?.data.userId === session.userId && stored?.data.locked !== true;
+  }
+
+  const ownerOf = (c: Context<AppEnv>): DeviceOwner => ({
+    userId: c.get('userId'),
+    sessionId: c.get('session').id ?? '',
+  });
+  const NO_CODE = { error: 'This code is no longer in use' };
+
+  api.route(pick('oauth.deviceStart'), async (c, { body }) => {
+    c.header('Cache-Control', 'no-store');
+    const owner = ownerOf(c);
+    const device = deps.oauth?.device;
+    if (!deps.oauth || !device)
+      return c.json({ error: 'This sign-in is not available on this server', code: 'not_configured' }, 409);
+    const rate = startsLeft(owner.userId);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+      return c.json({ error: 'Too many sign-ins, try again in a minute', code: 'limit' }, 429);
+    }
+    let accountId: string | null = null;
+    if (body.accountId) {
+      const owned = UUID_RE.test(body.accountId)
+        ? await deps.oauth.store.owned(owner.userId, body.accountId)
+        : null;
+      if (owned?.oauth_provider !== 'microsoft')
+        return c.json({ error: 'Account not found', code: 'account_not_found' }, 404);
+      accountId = owned.id;
+    }
+    const code = await device.start(owner, accountId);
+    if (!code) return c.json({ error: 'Microsoft did not answer', code: 'provider' }, 502);
+    return c.json(code, 200);
+  });
+
+  api.route(pick('oauth.deviceCheck'), async (c, { params }) => {
+    c.header('Cache-Control', 'no-store');
+    const session = c.get('session');
+    const owner = ownerOf(c);
+    const state = await deps.oauth?.device?.check(
+      owner,
+      params.id,
+      async (signedIn, accountId): Promise<DeviceOutcome> => {
+        // Locked or signed out meanwhile: someone else may be at the keyboard. Nothing is linked.
+        if (!(await stillOpen(session))) return { status: 'failed', error: 'locked' };
+        const linked = await link(c, owner.userId, signedIn, accountId);
+        if (linked.ok) {
+          const { ok: _, ...account } = linked;
+          return { status: 'done', ...account };
+        }
+        const { ok: _, ...refusal } = linked;
+        return { status: 'failed', ...refusal };
+      },
+    );
+    return state ? c.json(state, 200) : c.json(NO_CODE, 404);
+  });
+
+  api.route(pick('oauth.deviceCancel'), (c, { params }) =>
+    deps.oauth?.device?.cancel(ownerOf(c), params.id)
+      ? c.json({ ok: true as const }, 200)
+      : c.json(NO_CODE, 404),
+  );
+
+  // ── Sign-in on the provider's page ──
+
   for (const provider of ['google', 'microsoft'] as const) {
     api.route(starts[provider], async (c, { query }) => {
       const session = c.get('session');
@@ -154,10 +305,10 @@ export function registerOAuthRoutes(api: Api): void {
       const from: From = query.from ?? 'app';
       const fail = (error: ErrorCode) => finish(c, from, { ok: false, provider, error });
       const client = deps.oauth?.config[provider];
-      if (!deps.oauth || !client) return fail('not_configured');
+      if (!deps.oauth || !(client || (provider === 'microsoft' && deps.oauth.device)))
+        return fail('not_configured');
       if (session.data.locked === true) return fail('locked');
-      const rate = deps.mailAccounts.rateLimiter.consume(`oauth-start:${userId}`, STARTS_PER_MINUTE, 60_000);
-      if (rate.limited) return fail('limit');
+      if (startsLeft(userId).limited) return fail('limit');
       let loginHint: string | null = null;
       let accountId: string | null = null;
       if (query.accountId !== undefined && query.accountId !== '') {
@@ -165,12 +316,17 @@ export function registerOAuthRoutes(api: Api): void {
           ? await deps.oauth.store.owned(userId, query.accountId)
           : null;
         if (!owned || owned.oauth_provider !== provider) return fail('account_not_found');
+        if (signInMethod(deps.oauth, provider, owned.personalMicrosoft) === 'code') {
+          c.header('Cache-Control', 'no-store');
+          return c.redirect(codePage(owned.id), 302);
+        }
         accountId = owned.id;
         loginHint = owned.email_address;
       } else if (query.email && EMAIL_HINT_RE.test(query.email.trim())) {
         // A new account: the address typed on the first screen, so the provider opens on it.
         loginHint = query.email.trim();
       }
+      if (!client) return fail('not_configured');
       const secrets = newFlowSecrets();
       // A built-in app comes back through the relay: it must know where, before the browser leaves.
       if (client.relay && !(await deps.oauth.registerState(client, secrets.state))) return fail('provider');
@@ -223,12 +379,9 @@ export function registerOAuthRoutes(api: Api): void {
       if (!deps.oauth || !client) return fail('not_configured');
       if (!query.code) return fail('provider');
 
-      let linked: LinkResult;
-      let addressProven = false;
+      let signedIn: SignedIn;
       try {
-        const signedIn = await deps.oauth.exchange(client, query.code, flow.verifier, flow.nonce);
-        addressProven = signedIn.addressProven === true;
-        linked = await deps.oauth.store.link(user.id, signedIn, flow.accountId, MAX_ACCOUNTS_PER_USER);
+        signedIn = await deps.oauth.exchange(client, query.code, flow.verifier, flow.nonce);
       } catch (err) {
         if (err instanceof SignInError) {
           deps.log.warn({ provider, code: err.code, err: scrubEmails(err.message) }, 'OAuth sign-in refused');
@@ -237,42 +390,12 @@ export function registerOAuthRoutes(api: Api): void {
         deps.log.error({ provider, err }, 'OAuth sign-in failed');
         return fail('failed');
       }
+      const linked = await link(c, user.id, signedIn, flow.accountId);
       if (!linked.ok) {
         return linked.error === 'wrong_account'
           ? fail('wrong_account', { signedInAs: linked.signedInAs, expected: linked.expected })
           : fail(linked.error);
       }
-      deps.log.info(
-        { provider, accountId: linked.accountId, created: linked.created },
-        'OAuth account linked',
-      );
-      // The engine connects in the background: a repaired account forgets its error and backoff first.
-      void (linked.created ? deps.engine.start(linked.accountId) : deps.engine.reconnect(linked.accountId))
-        .then(async () => {
-          if (deps.engine.health(linked.accountId).connected)
-            await deps.mailAccounts.store.setSyncError(linked.accountId, null, null);
-        })
-        .catch(async (err: unknown) => {
-          const detail = err instanceof Error ? err.message : String(err);
-          deps.log.warn({ err, accountId: linked.accountId }, 'OAuth account connection failed');
-          const code = classifyAccountError(
-            { oauth_provider: provider, email_address: linked.email },
-            detail,
-            { oauth: { freshToken: true } },
-          );
-          await deps.mailAccounts.store.setSyncError(linked.accountId, detail, code).catch(() => {});
-        });
-      // The address: proven by the sign-in itself when the provider hosts it, else by a code Plimail reads back.
-      const { accountId } = linked;
-      const address = rateLimitAddress(clientIp(c));
-      void deps.mailAccounts.store
-        .find(user.id, accountId)
-        .then((account) => {
-          if (!account) return;
-          if (addressProven) return addressVerifier(deps).markProven(account);
-          addressVerifier(deps).startInBackground(account, address);
-        })
-        .catch((err: unknown) => deps.log.warn({ err, accountId }, 'address verification not started'));
       return finish(c, flow.from, {
         ok: true,
         provider,

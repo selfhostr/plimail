@@ -1,9 +1,12 @@
-// The selfhostr apps built into a release, and the relay they sign in through (specs/api/oauth.md, "The selfhostr
-// relay"). An instance with no client of its own uses these; the relay forwards the provider's redirect back to it.
+// The apps built into a release.
 //
-// The values below are placeholders until the apps are created: a `REPLACE_` value is never offered. Google's
-// secret is not secret for a distributed app (as in Thunderbird): it identifies the app, it does not protect a
-// user. Microsoft's app is a public client (PKCE, no secret).
+// - Microsoft: a public client for personal accounts (Outlook.com, Hotmail, Live, MSN), signed in with a code
+//   (oauth/device.ts, specs/api/oauth.md, "Sign-in with a code"). No redirect, so no relay and nothing for the host
+//   to set up. Its id is the only value to replace here.
+// - Google: signed in through the relay (specs/api/oauth.md, "The selfhostr relay"), for an instance with no client
+//   of its own. Its secret is not secret for a distributed app: it identifies the app, it does not protect a user.
+//
+// The values below are placeholders until the apps are created: a `REPLACE_` value is never offered.
 
 import { scrubEmails } from '@plimail/core';
 import type { Provider, SignInClient } from './signin.ts';

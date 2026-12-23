@@ -1476,6 +1476,14 @@ const EXEMPT: Record<string, string> = {
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'oauth.microsoftStart':
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
+  'integrations.saveMicrosoft':
+    'administrator only; the ids are those of an application at Microsoft, not of anything a user owns (routes/oauthSettings.test.ts)',
+  'oauth.deviceStart':
+    'another user’s accountId answers 404 account_not_found and Microsoft is not asked (routes/oauthDevice.test.ts, "refuses the account of someone else"); no engine, SMTP or CalDAV',
+  'oauth.deviceCheck':
+    'sign-in ids are random and kept per user and session in memory; another user reads 404 (routes/oauthDevice.test.ts, "answers only the session that started it")',
+  'oauth.deviceCancel':
+    'sign-in ids are random and kept per user and session in memory; another user reads 404 (routes/oauthDevice.test.ts, "answers only the session that started it")',
   'apiTokens.revoke':
     'the delete is scoped to the session user in SQL; another user’s token answers 404 and stays usable (apiTokens.test.ts, "deletes the own token only"); no engine, SMTP or CalDAV',
   'mailSend.sendStatus':

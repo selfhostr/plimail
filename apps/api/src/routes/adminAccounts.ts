@@ -291,7 +291,8 @@ export function registerAdminAccountRoutes(api: Api): void {
       if (a instanceof Response) return a;
       if (!a.ok) return refusal(c, a);
       // Signing in at Google or Microsoft is the person's own: never offered here.
-      return c.json({ ...a.body, oauthAvailable: false } as never, 200);
+      const signIn = a.body.provider === 'microsoft' ? 'unavailable' : 'password';
+      return c.json({ ...a.body, oauthAvailable: false, signIn } as never, 200);
     },
     ADMIN,
   );

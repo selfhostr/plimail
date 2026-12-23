@@ -46,6 +46,7 @@ import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
+import { signInMethod } from '../oauth/method.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import { byId } from './helpers.ts';
@@ -514,13 +515,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         });
         if (!found) return c.json({ error: BAD_ADDRESS }, 400);
         const { caldavFromSrv: _internal, ...answer } = found;
-        const provider = answer.oauth ?? 'imap';
+        const signIn = signInMethod(deps.oauth, answer.oauth, answer.microsoftAccount === 'personal');
         return c.json(
-          {
-            ...answer,
-            provider,
-            oauthAvailable: provider !== 'imap' && Boolean(deps.oauth?.config[provider]),
-          },
+          { ...answer, provider: answer.oauth ?? 'imap', signIn, oauthAvailable: signIn === 'redirect' },
           200,
         );
       } catch (err) {

@@ -1,11 +1,11 @@
-// The built-in selfhostr apps, signed in through the relay (specs/api/oauth.md, "The selfhostr relay"), on a real
+// The built-in Google app, signed in through the relay (specs/api/oauth.md, "The selfhostr relay"), on a real
 // schema (PGlite): the relay and the providers are fakes, never the network. The relay's own behaviour is tested
 // in apps/oauth-relay.
 import { createHash } from 'node:crypto';
 import { encrypt } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BUILTIN_APPS, type BuiltinApps, relayUrlFromEnv } from '../oauth/builtin.ts';
-import { fakeIdp, googleClaims, idToken, microsoftClaims } from '../oauth/idp.testkit.ts';
+import { fakeIdp, googleClaims, idToken } from '../oauth/idp.testkit.ts';
 import { createOAuthSignIn, PgOAuthLinkStore } from '../oauth/service.ts';
 import { createOAuthSettings } from '../oauth/settings.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -77,66 +77,54 @@ async function build(
   return { deps, settings, idp, registered, get };
 }
 
-const claimsOf = (provider: 'google' | 'microsoft', nonce: string) =>
-  provider === 'google'
-    ? googleClaims({ nonce, aud: 'dummy-builtin-google-id' })
-    : microsoftClaims({ nonce, aud: 'dummy-builtin-ms-id' });
-
 describe('built-in app through the relay', () => {
-  it.each(['google', 'microsoft'] as const)(
-    '%s: registers the flow, redirects to the relay',
-    async (provider) => {
-      const { get, registered } = await build();
-      const res = await get(`/oauth/${provider}`);
-      expect(res.status).toBe(302);
-      const auth = new URL(res.headers.get('location') as string);
-      expect(auth.searchParams.get('client_id')).toBe(APPS[provider].clientId);
-      expect(auth.searchParams.get('redirect_uri')).toBe(`${RELAY}/oauth/${provider}/callback`);
-      expect(registered).toEqual([{ state: auth.searchParams.get('state'), provider, origin: APP }]);
-    },
-  );
+  it('registers the flow, redirects to the relay', async () => {
+    const { get, registered } = await build();
+    const res = await get('/oauth/google');
+    expect(res.status).toBe(302);
+    const auth = new URL(res.headers.get('location') as string);
+    expect(auth.searchParams.get('client_id')).toBe(APPS.google.clientId);
+    expect(auth.searchParams.get('redirect_uri')).toBe(`${RELAY}/oauth/google/callback`);
+    expect(registered).toEqual([{ state: auth.searchParams.get('state'), provider: 'google', origin: APP }]);
+  });
 
-  it.each([
-    ['google', true],
-    ['microsoft', false],
-  ] as const)(
-    '%s: the exchange is on the instance, with the verifier and the relay redirect_uri',
-    async (provider, secret) => {
-      const { get, idp } = await build();
-      const auth = new URL((await get(`/oauth/${provider}`)).headers.get('location') as string);
-      const nonce = auth.searchParams.get('nonce') as string;
-      idp.answers.push({
-        body: {
-          access_token: 'a',
-          refresh_token: 'r',
-          expires_in: 3600,
-          id_token: idToken(claimsOf(provider, nonce)),
-          ...(provider === 'google' ? { scope: 'openid email https://mail.google.com/' } : {}),
-        },
-      });
-      // What the relay does: the browser comes back to the instance's own callback with code and state.
-      const back = await get(
-        `/oauth/${provider}/callback?code=the-code&state=${auth.searchParams.get('state')}`,
-      );
-      expect(back.headers.get('location')).toContain('oauth_success');
-      expect(idp.calls).toHaveLength(1);
-      const form = idp.calls[0]?.form ?? {};
-      expect(form.redirect_uri).toBe(`${RELAY}/oauth/${provider}/callback`);
-      expect(form.code).toBe('the-code');
-      expect(
-        createHash('sha256')
-          .update(form.code_verifier ?? '')
-          .digest('base64url'),
-      ).toBe(auth.searchParams.get('code_challenge'));
-      expect(form.client_id).toBe(APPS[provider].clientId);
-      expect('client_secret' in form).toBe(secret);
-      const rows = (await t.pool.query('SELECT oauth_client_id, oauth_public_client FROM email_accounts'))
-        .rows;
-      expect(rows).toHaveLength(1);
-      if (provider === 'microsoft')
-        expect(rows[0]).toMatchObject({ oauth_client_id: 'dummy-builtin-ms-id', oauth_public_client: true });
-    },
-  );
+  it('Microsoft’s never goes through it: its app signs in with a code, on Microsoft’s own page', async () => {
+    const { get, registered, settings } = await build();
+    expect(settings.signIn().microsoft).toBeUndefined();
+    expect(settings.view().microsoft).toMatchObject({ source: 'none', clientId: null, configured: false });
+    expect((await get('/oauth/microsoft')).headers.get('location')).toContain('oauth_error=not_configured');
+    expect(registered).toEqual([]);
+  });
+
+  it('the exchange is on the instance, with the verifier and the relay redirect_uri', async () => {
+    const { get, idp } = await build();
+    const auth = new URL((await get('/oauth/google')).headers.get('location') as string);
+    const nonce = auth.searchParams.get('nonce') as string;
+    idp.answers.push({
+      body: {
+        access_token: 'a',
+        refresh_token: 'r',
+        expires_in: 3600,
+        id_token: idToken(googleClaims({ nonce, aud: 'dummy-builtin-google-id' })),
+        scope: 'openid email https://mail.google.com/',
+      },
+    });
+    // What the relay does: the browser comes back to the instance's own callback with code and state.
+    const back = await get(`/oauth/google/callback?code=the-code&state=${auth.searchParams.get('state')}`);
+    expect(back.headers.get('location')).toContain('oauth_success');
+    expect(idp.calls).toHaveLength(1);
+    const form = idp.calls[0]?.form ?? {};
+    expect(form.redirect_uri).toBe(`${RELAY}/oauth/google/callback`);
+    expect(form.code).toBe('the-code');
+    expect(
+      createHash('sha256')
+        .update(form.code_verifier ?? '')
+        .digest('base64url'),
+    ).toBe(auth.searchParams.get('code_challenge'));
+    expect(form.client_id).toBe(APPS.google.clientId);
+    expect(form.client_secret).toBe(APPS.google.clientSecret);
+    expect((await t.pool.query('SELECT id FROM email_accounts')).rows).toHaveLength(1);
+  });
 
   it('does not send the browser away when the relay refuses or is unreachable, and keeps no flow', async () => {
     for (const relayStatus of [503, -1]) {
@@ -164,7 +152,6 @@ describe('built-in app through the relay', () => {
       configured: true,
       redirectUri: `${RELAY}/oauth/google/callback`,
     });
-    expect(view.microsoft).toMatchObject({ source: 'builtin', tenantId: 'common' });
     expect(JSON.stringify(view)).not.toContain('dummy-builtin-google-secret');
   });
 });

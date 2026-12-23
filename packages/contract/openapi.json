@@ -40002,6 +40002,354 @@
         }
       }
     },
+    "/api/integrations/microsoft": {
+      "put": {
+        "operationId": "integrations_saveMicrosoft",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationssavemicrosoft",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MicrosoftIntegrationBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MicrosoftIntegrationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "integrations_deleteMicrosoft",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationsdeletemicrosoft",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/oauth/microsoft/device": {
+      "post": {
+        "operationId": "oauth_deviceStart",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthdevicestart",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSignInBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInCode"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/oauth/microsoft/device/{id}/check": {
+      "post": {
+        "operationId": "oauth_deviceCheck",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthdevicecheck",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSignInStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/oauth/microsoft/device/{id}": {
+      "delete": {
+        "operationId": "oauth_deviceCancel",
+        "tags": [
+          "oauth"
+        ],
+        "description": "specs/api/oauth.md#oauthdevicecancel",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/oauth/result": {
       "get": {
         "operationId": "oauth_result",
@@ -48010,6 +48358,20 @@
           "oauthAvailable": {
             "type": "boolean"
           },
+          "signIn": {
+            "$ref": "#/components/schemas/AutodiscoverSignIn"
+          },
+          "microsoftAccount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "personal",
+              "work",
+              null
+            ]
+          },
           "caldavUrl": {
             "type": [
               "string",
@@ -48027,7 +48389,18 @@
           "oauth",
           "provider",
           "oauthAvailable",
+          "signIn",
+          "microsoftAccount",
           "caldavUrl"
+        ]
+      },
+      "AutodiscoverSignIn": {
+        "type": "string",
+        "enum": [
+          "redirect",
+          "code",
+          "password",
+          "unavailable"
         ]
       },
       "Autoreply": {
@@ -52629,6 +53002,158 @@
           "user"
         ]
       },
+      "DeviceSignInBody": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "DeviceSignInCode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userCode": {
+            "type": "string"
+          },
+          "verificationUri": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number"
+          },
+          "interval": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "userCode",
+          "verificationUri",
+          "expiresIn",
+          "interval"
+        ]
+      },
+      "DeviceSignInDone": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "done"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "accountId",
+          "email",
+          "created"
+        ]
+      },
+      "DeviceSignInError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "DeviceSignInErrorCode": {
+        "type": "string",
+        "enum": [
+          "locked",
+          "expired",
+          "denied",
+          "provider",
+          "exchange",
+          "identity",
+          "no_refresh_token",
+          "scope",
+          "account_not_found",
+          "wrong_account",
+          "exists",
+          "limit",
+          "failed"
+        ]
+      },
+      "DeviceSignInFailed": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "failed"
+          },
+          "error": {
+            "$ref": "#/components/schemas/DeviceSignInErrorCode"
+          },
+          "signedInAs": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "error"
+        ]
+      },
+      "DeviceSignInPending": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "pending"
+          },
+          "retryAfter": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "status",
+          "retryAfter"
+        ]
+      },
+      "DeviceSignInStatus": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DeviceSignInPending"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceSignInDone"
+          },
+          {
+            "$ref": "#/components/schemas/DeviceSignInFailed"
+          }
+        ],
+        "type": "object",
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "pending": "#/components/schemas/DeviceSignInPending",
+            "done": "#/components/schemas/DeviceSignInDone",
+            "failed": "#/components/schemas/DeviceSignInFailed"
+          }
+        }
+      },
       "DiagnosticsAccount": {
         "type": "object",
         "properties": {
@@ -55547,6 +56072,43 @@
           "hasLockPin",
           "lockPinLength",
           "locked"
+        ]
+      },
+      "MicrosoftIntegrationBody": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048
+          },
+          "tenantId": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "MicrosoftIntegrationError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "MobilePlatform": {

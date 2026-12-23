@@ -76,17 +76,26 @@ describe('external people', () => {
     expect(within(dialog).queryByRole('option', { name: /Visiteur/ })).toBeNull();
   });
 
-  it('see a chat without teams or rooms, and nothing that names what they are', async () => {
-    get('chat.members', { members: [person(fx.me.id, 'Moi')] });
+  it('see a chat without teams or rooms, may write to the members, and read nothing that names what they are', async () => {
+    get('chat.members', { members: [person(fx.me.id, 'Moi'), person('m2', 'Collègue')] });
     get('chat.conversations', { conversations: [] });
     get('chat.bots', { bots: [], channelId: null });
     get('chat.me', me('member', { createChannels: false }));
+    const user = userEvent.setup();
     await renderApp('/chat');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Aucune conversation' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Aucune discussion ouverte' })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('list', { name: 'Personnes' })).toBeTruthy());
     expect(screen.queryByRole('list', { name: 'Salons' })).toBeNull();
     expect(screen.queryByText(/Salons|Aucune équipe/)).toBeNull();
-    expect(document.querySelector('[data-create]')).toBeNull();
+    // The one thing they start: a message to someone, found in the search of the column too.
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher' }), 'coll');
+    const people = screen.getByRole('list', { name: 'Personnes' });
+    expect(await within(people).findByRole('button', { name: /Collègue/ })).toBeTruthy();
+    await user.click(document.querySelector('[data-create]') as HTMLElement);
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Nouveau message']);
+    await user.click(screen.getByRole('menuitem', { name: 'Nouveau message' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau message' });
+    expect(within(dialog).getByRole('option', { name: /Collègue/ })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/externe/i);
   });
 

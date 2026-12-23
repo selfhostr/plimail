@@ -718,6 +718,12 @@ if (typeof window !== 'undefined') {
   (window as unknown as { __mockChat: unknown }).__mockChat = {
     /** A webhook's post in a posts channel, for a look at the list (screenshots). */
     hookPost: addWebhookPost,
+    /** Someone with no conversation at all, as a member or an external person (screenshots). */
+    fresh(role: ChatAdminRole = 'member') {
+      setMyChatRole(role);
+      db().convs = [];
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    },
     incoming(conversationId: string, text: string, username = 'theo') {
       const c = db().convs.find((x) => x.id === conversationId);
       const author = db().people.find((p) => p.username === username) ?? null;

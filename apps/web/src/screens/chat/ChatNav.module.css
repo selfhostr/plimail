@@ -374,3 +374,21 @@
 [data-sort][data-dragging] {
   opacity: 0.5;
 }
+
+.seeAll {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.seeAll:hover {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}

@@ -9,6 +9,7 @@ const base = defineStrings('screens.chat.strings.tc', {
   newTeam: 'Nouvelle équipe',
   newDirect: 'Nouveau message direct',
   noTeams: 'Aucune équipe pour le moment.',
+  seeEveryone: (n: number) => `Voir tout le monde (${n})`,
   noDirects: 'Aucune personne.',
   noMatch: 'Aucun résultat.',
   people: 'Personnes',

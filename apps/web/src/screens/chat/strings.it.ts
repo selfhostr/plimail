@@ -8,6 +8,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   newTeam: 'Nuovo team',
   newDirect: 'Nuovo messaggio diretto',
   noTeams: 'Ancora nessun team.',
+  seeEveryone: (n: number) => `Mostra tutti (${n})`,
   noDirects: 'Ancora nessuno.',
   noMatch: 'Nessun risultato.',
   people: 'Persone',

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.merge
 import io.selfhostr.plimail.feature.rooms.BotTicks
 import io.selfhostr.plimail.feature.rooms.ChatLive
 import io.selfhostr.plimail.feature.rooms.LiveEvent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -81,9 +82,11 @@ internal object NoBotTicks : BotTicks {
     override fun edits(): kotlinx.coroutines.flow.Flow<String> = emptyFlow()
 }
 
-/** No socket for the open conversation. */
+/** No socket for the open conversation: no one is seen typing, nothing is said. */
 internal object NoChatLive : ChatLive {
     override fun events(): kotlinx.coroutines.flow.Flow<LiveEvent> = emptyFlow()
+
+    override fun sendTyping(conversationId: String, parentId: String?): Boolean = false
 }
 
 /** Where "Aller dans #bots" goes: the channel, and the text it takes along. */
@@ -177,6 +180,8 @@ data class ChatThreadUiState(
     val postDeleted: Boolean = false,
     /** The message being answered: a bar above the field says so, and the next message carries its id (`replyTo`). */
     val replyingTo: ChatMessage? = null,
+    /** Who is typing here (this conversation, or the replies of the open post), first to start first. */
+    val typing: List<Typist> = emptyList(),
     /** The `seq` of a message the screen is to bring into view and mark for a moment (the original of a reply), once. */
     val focusSeq: String? = null,
     /** The page shown was read around an old message: the newest messages are not in [messages] (and nothing is marked read). */
@@ -185,6 +190,8 @@ data class ChatThreadUiState(
 ) {
     /** The bar above the field: the message being answered as it is now (it may have been edited or deleted meanwhile). */
     internal val replyBar: ChatReplies.Shown? get() = replyingTo?.let { ChatReplies.shownAsOriginal(messages.firstOrNull { m -> m.id == it.id } ?: it) }
+
+    internal val typingLine: TypingLine get() = ChatTyping.line(typing)
 
     /** « Répondre » is offered on a message of an ordinary conversation: not in a posts channel, not on a deleted one, not while editing. */
     internal fun canReply(message: ChatMessage): Boolean = editing == null && !postsList && ChatReplies.canReplyTo(message, inPostsChannel)
@@ -307,6 +314,13 @@ internal class ChatThreadViewModel @Inject constructor(
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
 
+    // The open conversation on the socket (see [follow]): only while its screen is on the front.
+    private var following = false
+    private val typists = HashMap<String, Job>()
+    private val typingThrottle = TypingThrottle()
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+    internal var typingExpireMs: Long = ChatTyping.EXPIRE_MS
+
     /** The `editedAt` the composer's edit opened, sent so that a change in between is caught; and whether the user chose to overwrite. */
     private var editExpected: String? = null
     private var editOverwrite = false
@@ -357,9 +371,11 @@ internal class ChatThreadViewModel @Inject constructor(
                 _state.update {
                     // The first read says whether older messages exist; later ones only add.
                     val first = it.messages.isEmpty()
+                    val known = it.messages.mapTo(HashSet()) { m -> m.id }
                     it.copy(
                         myId = myId,
                         features = features,
+                        typing = page.messages.filter { m -> m.id !in known }.fold(it.typing) { list, m -> if (m.authorId != null && m.parentId == postId) forgetTypist(list, m.authorId) else list },
                         messages = mergeMessages(it.messages, page.messages),
                         hasMore = if (first) page.hasMore else it.hasMore,
                         loading = false,
@@ -548,26 +564,86 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
-    fun onDraft(value: String) = _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+    fun onDraft(value: String) {
+        val before = _state.value.draft
+        _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+        announceTyping(before, value)
+    }
 
     // --- The socket of the open conversation ---
 
     /**
-     * Follows the socket for this conversation until cancelled: an edit or a delete (the replies at hand show the
-     * original's new state) and each reconnection (nothing is replayed: the thread is read again). The screen calls it
+     * Follows the socket for this conversation until cancelled: who is typing, the messages that arrive (read at once, the
+     * poll stays as the fallback), an edit or a delete (the replies at hand show the original's new state) and each
+     * reconnection (nothing is replayed: the thread is read again and who was typing is forgotten). The screen calls it
      * only while it is on the front (`repeatOnLifecycle(STARTED)`): the socket then closes with the last screen that
-     * needs it.
+     * needs it, and nothing is sent from the background.
      */
-    suspend fun follow() = live.events().collect { onLive(it) }
+    suspend fun follow() {
+        following = true
+        try {
+            live.events().collect { onLive(it) }
+        } finally {
+            following = false
+            typingThrottle.reset()
+            clearTyping()
+        }
+    }
 
     private fun onLive(event: LiveEvent) {
         when (event) {
-            LiveEvent.Reconnected -> sync()
+            LiveEvent.Reconnected -> {
+                clearTyping()
+                sync()
+            }
+            is LiveEvent.Typing -> noteTyping(event)
+            is LiveEvent.Posted -> if (event.conversationId == id) {
+                val author = event.authorId
+                if (author != null && event.parentId == postId) removeTypist(author)
+                if (event.authorId == null || event.authorId != _state.value.myId) sync()
+            }
             is LiveEvent.Edited -> if (event.conversationId == id) sync()
             is LiveEvent.Quote -> if (event.conversationId == id) {
                 ChatReplies.parseQuote(event.quote)?.let { q -> _state.update { it.copy(messages = ChatReplies.applyQuote(it.messages, q)) } }
             }
         }
+    }
+
+    private fun noteTyping(event: LiveEvent.Typing) {
+        val s = _state.value
+        if (event.userId == s.myId || !ChatTyping.belongsHere(event.conversationId, event.parentId, id, postId, postsList)) return
+        _state.update { it.copy(typing = ChatTyping.note(it.typing, Typist(event.userId, event.name))) }
+        typists.remove(event.userId)?.cancel()
+        typists[event.userId] = viewModelScope.launch {
+            delay(typingExpireMs)
+            removeTypist(event.userId)
+        }
+    }
+
+    private fun removeTypist(userId: String) {
+        typists.remove(userId)?.cancel()
+        _state.update { it.copy(typing = ChatTyping.remove(it.typing, userId)) }
+    }
+
+    private fun forgetTypist(list: List<Typist>, userId: String): List<Typist> {
+        if (list.none { it.userId == userId }) return list
+        typists.remove(userId)?.cancel()
+        return ChatTyping.remove(list, userId)
+    }
+
+    private fun clearTyping() {
+        typists.values.forEach { it.cancel() }
+        typists.clear()
+        _state.update { if (it.typing.isEmpty()) it else it.copy(typing = emptyList()) }
+    }
+
+    /** The user typed: said at most every 4 s, and only in the cases of the spec (see [ChatTyping.isTyping]). */
+    private fun announceTyping(before: String, after: String) {
+        if (!following) return
+        val s = _state.value
+        val forBot = ChatBotRules.command(after.trim(), s.bots) != null || (s.isBotChannel && s.suggestions.isNotEmpty())
+        if (!ChatTyping.isTyping(before, after, editing = s.editing != null, newPost = s.postsList, forBot = forBot)) return
+        typingThrottle.tryNow(clock()) { live.sendTyping(id, postId) }
     }
 
     // --- Replies ---

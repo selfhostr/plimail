@@ -112,6 +112,24 @@ class RoomsEventsTest {
     }
 
     @Test
+    fun `a typing frame gives its conversation, post, person and name`() {
+        val t = typingFrame("""{"type":"chat_typing","conversationId":"c1","parentId":null,"userId":"u1","name":"Léa"}""")
+        assertEquals(ChatFrame.Typing("c1", null, "u1", "Léa"), t)
+        assertEquals("p1", typingFrame("""{"type":"chat_typing","conversationId":"c1","parentId":"p1","userId":"u1","name":"Léa"}""")?.parentId)
+        for (frame in listOf("", """{"type":"chat","kind":"typing"}""", """{"type":"chat_typing","userId":"u1"}""", """{"type":"chat_typing","conversationId":"c1"}""", "[]")) {
+            assertNull(typingFrame(frame), frame)
+        }
+    }
+
+    @Test
+    fun `a message frame says who posted where`() {
+        val f = postedFrame("""{"type":"chat","kind":"message","conversationId":"c1","message":{"id":"m","authorId":"u1","parentId":null,"conversationId":"c1"}}""")
+        assertEquals(ChatFrame.Posted("c1", "u1", null), f)
+        assertEquals("p9", postedFrame("""{"type":"chat","kind":"message","conversationId":"c1","message":{"authorId":"u1","parentId":"p9"}}""")?.parentId)
+        assertNull(postedFrame("""{"type":"chat","kind":"edit","conversationId":"c1","message":{"authorId":"u1"}}"""))
+    }
+
+    @Test
     fun `an edit or a delete frame with a quote gives it, one without gives nothing`() {
         val edit = quoteFrame("""{"type":"chat","kind":"edit","conversationId":"c1","message":{"id":"m"},"quote":{"id":"m","seq":"4","excerpt":"Salut","deleted":false}}""")
         assertEquals("c1", edit?.conversationId)
@@ -122,22 +140,33 @@ class RoomsEventsTest {
     }
 
     @Test
-    fun `live events are the frames a chat screen follows`() = kotlinx.coroutines.runBlocking {
+    fun `what the phone says of typing is the frame of the spec`() {
+        assertEquals("""{"type":"typing","conversationId":"c1"}""", typingPayload("c1", null))
+        assertEquals("""{"type":"typing","conversationId":"c1","parentId":"p1"}""", typingPayload("c1", "p1"))
+    }
+
+    @Test
+    fun `live events are the frames a chat screen follows, and the signal goes through the sender`() = kotlinx.coroutines.runBlocking {
         val bus = MutableSharedFlow<ChatFrame>(extraBufferCapacity = 16)
+        val sent = mutableListOf<String>()
         val scope = CoroutineScope(Job() + Dispatchers.Default)
-        val events = RoomsEvents(flow { bus.collect { emit(it) } }, scope)
+        val events = RoomsEvents(flow { bus.collect { emit(it) } }, scope) { sent += it; true }
         val got = mutableListOf<LiveEvent>()
         val job = scope.launch { events.events().collect { got += it } }
         delay(200)
         bus.emit(ChatFrame.Rooms)
         bus.emit(ChatFrame.Open)
+        bus.emit(ChatFrame.Typing("c1", null, "u1", "Léa"))
+        bus.emit(ChatFrame.Posted("c1", "u1", null))
         bus.emit(ChatFrame.Edit("c1"))
         bus.emit(ChatFrame.Quote("c1", "{}"))
-        withTimeout(5_000) { while (got.size < 3) delay(10) }
+        withTimeout(5_000) { while (got.size < 5) delay(10) }
         assertEquals(
-            listOf(LiveEvent.Reconnected, LiveEvent.Edited("c1"), LiveEvent.Quote("c1", "{}")),
+            listOf(LiveEvent.Reconnected, LiveEvent.Typing("c1", null, "u1", "Léa"), LiveEvent.Posted("c1", "u1", null), LiveEvent.Edited("c1"), LiveEvent.Quote("c1", "{}")),
             got.toList(),
         )
+        assertTrue(events.sendTyping("c1", "p1"))
+        assertEquals(listOf("""{"type":"typing","conversationId":"c1","parentId":"p1"}"""), sent)
         job.cancel()
         scope.cancel()
     }

@@ -23,6 +23,8 @@ private class FakeLive : ChatLive {
     val bus = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 64)
 
     override fun events() = bus
+
+    override fun sendTyping(conversationId: String, parentId: String?): Boolean = false
 }
 
 /** « Répondre » in the thread's view model. */

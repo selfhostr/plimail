@@ -325,6 +325,10 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                     state.postsList -> PostsList(state, actions, onMenu = { rowMenu = it })
                     else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it }, onNames = { naming = it })
                 }
+                // Over the list, never in it: it moves nothing.
+                if (state.mode != ThreadMode.PostList && state.typing.isNotEmpty()) {
+                    TypingPill(state.typing, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 6.dp))
+                }
                 if (state.detached) BackToLatest(actions::backToLatest, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp))
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }

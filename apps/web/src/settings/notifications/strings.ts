@@ -27,7 +27,8 @@ export const n = defineStrings('settings.notifications.strings.n', {
     'Activez-les pour être prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie, même onglet fermé.',
   onHelp:
     'Ce navigateur est prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie.',
-  openHelp: 'Le push ne marche pas dans ce navigateur : les notifications n’arrivent que tant que Plimail est ouvert dans un onglet, même en arrière-plan.',
+  openHelp:
+    'Le push ne marche pas dans ce navigateur : les notifications n’arrivent que tant que Plimail est ouvert dans un onglet, même en arrière-plan.',
   deniedHelp:
     "Ce navigateur bloque les notifications de Plimail : rien n'arrivera tant qu'elles sont bloquées. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',

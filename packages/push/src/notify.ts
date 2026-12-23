@@ -363,22 +363,26 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
         }),
       );
       const claimed = list;
-      const apps = send && devices
-        ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
-            JSON.stringify(
-              mobileNewMailPayload(
-                accountId,
-                folder,
-                claimed,
-                count,
-                d.previews,
-                payload.unreadCount,
-                snippet,
-                payloadBudget(d),
-              ),
-            ),
-          )
-        : Promise.resolve(0);
+      const apps =
+        send && devices
+          ? fanOutToDevices(
+              { devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) },
+              userId,
+              (d) =>
+                JSON.stringify(
+                  mobileNewMailPayload(
+                    accountId,
+                    folder,
+                    claimed,
+                    count,
+                    d.previews,
+                    payload.unreadCount,
+                    snippet,
+                    payloadBudget(d),
+                  ),
+                ),
+            )
+          : Promise.resolve(0);
       const [, appsReached] = await Promise.all([browsers, apps]);
       delivered = reached + appsReached > 0;
       if (dead.length > 0) {

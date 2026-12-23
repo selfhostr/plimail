@@ -123,17 +123,20 @@ describe('settings notifications, this browser', () => {
     ['NotSupportedError', false, /ou pas dans une fenêtre privée/, true],
     ['InvalidAccessError', false, /a refusé de s’abonner/, true],
     ['NotAllowedError', false, /Notifications bloquées/, false],
-  ])('%s (Brave: %s) has its own words, and the page notifies by itself: %s', async (fails, brave, words, own) => {
-    fakeEnv({ fails, brave });
-    const user = userEvent.setup();
-    await renderApp('/settings/notifications');
-    await user.click(await screen.findByRole('button', { name: 'Activer' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(words);
-    expect(alert.textContent).toContain(fails);
-    expect(screen.queryByText('Tant que Plimail est ouvert') !== null).toBe(own);
-    expect(screen.queryByRole('button', { name: 'Copier l’adresse' }) !== null).toBe(brave);
-  });
+  ])(
+    '%s (Brave: %s) has its own words, and the page notifies by itself: %s',
+    async (fails, brave, words, own) => {
+      fakeEnv({ fails, brave });
+      const user = userEvent.setup();
+      await renderApp('/settings/notifications');
+      await user.click(await screen.findByRole('button', { name: 'Activer' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toMatch(words);
+      expect(alert.textContent).toContain(fails);
+      expect(screen.queryByText('Tant que Plimail est ouvert') !== null).toBe(own);
+      expect(screen.queryByRole('button', { name: 'Copier l’adresse' }) !== null).toBe(brave);
+    },
+  );
 
   it.each([
     [401, /session a expiré/],
@@ -141,9 +144,7 @@ describe('settings notifications, this browser', () => {
     [500, /n’a pas pu enregistrer/],
   ])('a %i of the server is not the fault of the browser', async (status, words) => {
     fakeEnv();
-    server.use(
-      http.post('*/api/auth/push/subscribe', () => HttpResponse.json({ error: 'x' }, { status })),
-    );
+    server.use(http.post('*/api/auth/push/subscribe', () => HttpResponse.json({ error: 'x' }, { status })));
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
     await user.click(await screen.findByRole('button', { name: 'Activer' }));

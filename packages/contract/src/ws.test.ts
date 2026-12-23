@@ -218,6 +218,10 @@ const examples: Record<WsServerEventType, unknown[]> = {
       presence: { userId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', status: 'dnd', source: 'calendar' },
     },
   ],
+  push: [
+    { type: 'push', id: 'p1', payload: { title: 'Ann', body: 'Lunch?', url: '/?m=m1', messageId: 'm1', count: 1 } },
+    { type: 'push', id: 'p2', payload: { kind: 'chat_message', title: 'support', key: 'chat:c1', mention: true } },
+  ],
   calendar_reminder: [
     {
       type: 'calendar_reminder',

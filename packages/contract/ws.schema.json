@@ -89,6 +89,9 @@
             "null"
           ],
           "maxLength": 64
+        },
+        "notify": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1232,6 +1235,30 @@
         "type"
       ]
     },
+    "WsPush": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "push"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "payload"
+      ]
+    },
     "WsQrPairing": {
       "type": "object",
       "properties": {
@@ -1418,6 +1445,9 @@
         },
         {
           "$ref": "#/$defs/WsCalendarReminder"
+        },
+        {
+          "$ref": "#/$defs/WsPush"
         }
       ],
       "type": "object",
@@ -1451,7 +1481,8 @@
           "notification": "#/$defs/WsNotification",
           "qr_pairing": "#/$defs/WsQrPairing",
           "chat": "#/$defs/WsChat",
-          "calendar_reminder": "#/$defs/WsCalendarReminder"
+          "calendar_reminder": "#/$defs/WsCalendarReminder",
+          "push": "#/$defs/WsPush"
         }
       }
     },

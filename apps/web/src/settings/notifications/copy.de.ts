@@ -2,11 +2,14 @@ export const pt = {
   causes: {
     blocked: 'Benachrichtigungen sind blockiert: in den Website-Einstellungen links der Adresse erlauben.',
     dismissed: 'Die Frage des Browsers blieb unbeantwortet. Erneut versuchen und „Zulassen“ wählen.',
-    service: 'Der Benachrichtigungsdienst dieses Browsers antwortet nicht: Er ist ausgeschaltet oder wird vom Netzwerk blockiert.',
-    brave: 'Brave liefert seinen Benachrichtigungsdienst ausgeschaltet aus. Unter brave://settings/privacy „Google-Dienste für Push-Nachrichten verwenden“ einschalten, dann Brave neu starten.',
+    service:
+      'Der Benachrichtigungsdienst dieses Browsers antwortet nicht: Er ist ausgeschaltet oder wird vom Netzwerk blockiert.',
+    brave:
+      'Brave liefert seinen Benachrichtigungsdienst ausgeschaltet aus. Unter brave://settings/privacy „Google-Dienste für Push-Nachrichten verwenden“ einschalten, dann Brave neu starten.',
     unsupported: 'Dieser Browser kennt keine Push-Benachrichtigungen, oder nicht in einem privaten Fenster.',
     browser: 'Dieser Browser hat das Abonnieren der Benachrichtigungen abgelehnt.',
-    not_configured: 'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
+    not_configured:
+      'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
     session: 'Die Sitzung ist abgelaufen. Erneut anmelden, dann noch einmal versuchen.',
     refused: 'Der Server hat diesen Browser nicht angenommen.',
     server: 'Der Server konnte diesen Browser nicht registrieren. In einem Moment erneut versuchen.',

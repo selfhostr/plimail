@@ -119,6 +119,7 @@ const stamped = { last_sync: new Date(NOW).toISOString() };
 const table: Row[] = [
   { name: 'connected', event: { type: 'connected' }, invalidates: [] },
   { name: 'pong', event: { type: 'pong' }, invalidates: [] },
+  { name: 'push', event: { type: 'push', id: 'p1', payload: { title: 'Ann' } }, invalidates: [] },
   { name: 'exists_hint', event: { type: 'exists_hint', accountId: A, delta: 1 }, invalidates: [] },
   {
     name: 'new_messages',

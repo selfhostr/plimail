@@ -13,8 +13,8 @@ import {
   offlineRenderKey,
   PREFS_CACHE,
   PREFS_KEY,
-  parsePrefs,
   type PushData,
+  parsePrefs,
   parsePush,
   SHELL_CACHE,
   shellPage,
@@ -192,19 +192,19 @@ async function pageSounds(windows: WindowClient[], kind: string): Promise<boolea
 /** Shows what a push brought, whichever way it came. Never rejects. */
 function show(data: PushData): Promise<void> {
   return (async () => {
-      const unread = unreadCountOf(data);
-      const prefs = await readPrefs();
-      if (prefs.noBadge) await sw.navigator.clearAppBadge?.();
-      else if (unread !== null && sw.navigator.setAppBadge) {
-        await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
-      }
-      const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      // A new mail has its own sound in the page already (sounds/useSound.ts), chosen in the settings.
-      const kind = kindOf(data);
-      const silent = kind !== 'mail' && (await pageSounds(windows, kind));
-      if (appIsInForeground(windows)) return;
-      const card = cardFor(data, prefs, { now: new Date(), locale: sw.navigator.language });
-      await sw.registration.showNotification(card.title, { ...card.options, ...(silent && { silent }) });
+    const unread = unreadCountOf(data);
+    const prefs = await readPrefs();
+    if (prefs.noBadge) await sw.navigator.clearAppBadge?.();
+    else if (unread !== null && sw.navigator.setAppBadge) {
+      await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
+    }
+    const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // A new mail has its own sound in the page already (sounds/useSound.ts), chosen in the settings.
+    const kind = kindOf(data);
+    const silent = kind !== 'mail' && (await pageSounds(windows, kind));
+    if (appIsInForeground(windows)) return;
+    const card = cardFor(data, prefs, { now: new Date(), locale: sw.navigator.language });
+    await sw.registration.showNotification(card.title, { ...card.options, ...(silent && { silent }) });
   })().catch((err) => console.error('push: not shown', err));
 }
 

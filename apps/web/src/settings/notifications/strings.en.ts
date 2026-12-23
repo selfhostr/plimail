@@ -27,7 +27,8 @@ export const n: Shape<typeof fr> = {
   offHelp:
     'Turn them on to hear of new mail, calendar reminders and chat messages, even with the tab closed.',
   onHelp: 'This browser is told of new mail, calendar reminders and chat messages.',
-  openHelp: 'Push does not work in this browser: notifications only arrive while Plimail is open in a tab, even in the background.',
+  openHelp:
+    'Push does not work in this browser: notifications only arrive while Plimail is open in a tab, even in the background.',
   deniedHelp:
     'This browser blocks Plimail notifications, so nothing will arrive while they are blocked. Allow them in the site settings (the icon to the left of the address), then reload the page.',
   unsupported: 'This browser does not support push notifications (service worker or PushManager missing).',

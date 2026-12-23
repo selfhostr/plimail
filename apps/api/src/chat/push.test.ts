@@ -486,7 +486,7 @@ describe('chat read push', () => {
 });
 
 describe('an open page that shows the notifications itself', () => {
-  const quiet = { devices: {}, noRelay: true, live: [BOB] } as const;
+  const quiet = { devices: {}, noRelay: true, live: [BOB] };
 
   it('gets the payload of a browser, without VAPID keys too', async () => {
     const s = setup({ ...quiet, browsers: false });
@@ -500,8 +500,8 @@ describe('an open page that shows the notifications itself', () => {
   });
 
   it('is held back by everything that holds back a browser', async () => {
-    const muted = { muted: true, hidden: false, notifications: 'all' } as unknown as ChatConversationSettings;
-    const phone = { muted: false, hidden: false, notifications: 'phone' } as unknown as ChatConversationSettings;
+    const muted = { notifications: 'none', hidden: false } as const;
+    const phone = { notifications: 'phone', hidden: false } as const;
     for (const over of [
       { dnd: [BOB] },
       { quiet: [BOB] },
@@ -517,8 +517,8 @@ describe('an open page that shows the notifications itself', () => {
   });
 
   it('still gets a conversation kept for the computer', async () => {
-    const computer = { muted: false, hidden: false, notifications: 'computer' };
-    const s = setup({ ...quiet, settings: { [BOB]: computer as unknown as ChatConversationSettings } });
+    const computer = { notifications: 'computer', hidden: false } as const;
+    const s = setup({ ...quiet, settings: { [BOB]: computer } });
     await s.pusher.notify(msg(), [BOB]);
     expect(s.live).toHaveLength(1);
   });

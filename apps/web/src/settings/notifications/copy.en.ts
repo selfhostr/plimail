@@ -2,8 +2,10 @@ export const pt = {
   causes: {
     blocked: 'Notifications are blocked: allow them in the site settings, left of the address.',
     dismissed: 'The browser’s question was left unanswered. Try again, then choose “Allow”.',
-    service: 'This browser’s notification service does not answer: it is turned off, or blocked by the network.',
-    brave: 'Brave ships with its notification service turned off. At brave://settings/privacy, turn on “Use Google services for push messaging”, then restart Brave.',
+    service:
+      'This browser’s notification service does not answer: it is turned off, or blocked by the network.',
+    brave:
+      'Brave ships with its notification service turned off. At brave://settings/privacy, turn on “Use Google services for push messaging”, then restart Brave.',
     unsupported: 'This browser has no push notifications, or not in a private window.',
     browser: 'This browser refused to subscribe to notifications.',
     not_configured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',

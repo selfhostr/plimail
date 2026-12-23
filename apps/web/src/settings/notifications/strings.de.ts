@@ -27,7 +27,8 @@ export const n: Shape<typeof fr> = {
   offHelp:
     'Einschalten, um über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert zu werden, auch bei geschlossenem Tab.',
   onHelp: 'Dieser Browser wird über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert.',
-  openHelp: 'Push funktioniert in diesem Browser nicht: Benachrichtigungen kommen nur, solange Plimail in einem Tab geöffnet ist, auch im Hintergrund.',
+  openHelp:
+    'Push funktioniert in diesem Browser nicht: Benachrichtigungen kommen nur, solange Plimail in einem Tab geöffnet ist, auch im Hintergrund.',
   deniedHelp:
     'Dieser Browser blockiert die Benachrichtigungen von Plimail, solange kommt nichts an. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
   unsupported:

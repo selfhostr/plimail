@@ -5,6 +5,7 @@ import {
   type Card,
   cardFor,
   defaultPrefs,
+  firstTime,
   INLINE_CACHE,
   inlineImageKey,
   parsePrefs,
@@ -13,7 +14,6 @@ import {
   strategyFor,
   targetPath,
   unreadCountOf,
-  firstTime,
 } from './swCore.ts';
 
 const origin = 'https://mail.example.test';

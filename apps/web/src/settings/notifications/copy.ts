@@ -4,12 +4,16 @@ import { defineStrings } from '../../i18n/core.ts';
 export const pt = defineStrings('settings.notifications.copy.pt', {
   causes: {
     blocked: 'Notifications bloquées : autorisez-les dans les réglages du site, à gauche de l’adresse.',
-    dismissed: 'La question du navigateur est restée sans réponse. Recommencez, puis choisissez « Autoriser ».',
-    service: 'Le service de notifications de ce navigateur ne répond pas : il est coupé, ou bloqué par le réseau.',
-    brave: 'Brave coupe son service de notifications par défaut. À l’adresse brave://settings/privacy, activez « Utiliser les services Google pour la messagerie push », puis redémarrez Brave.',
+    dismissed:
+      'La question du navigateur est restée sans réponse. Recommencez, puis choisissez « Autoriser ».',
+    service:
+      'Le service de notifications de ce navigateur ne répond pas : il est coupé, ou bloqué par le réseau.',
+    brave:
+      'Brave coupe son service de notifications par défaut. À l’adresse brave://settings/privacy, activez « Utiliser les services Google pour la messagerie push », puis redémarrez Brave.',
     unsupported: 'Ce navigateur ne gère pas les notifications push, ou pas dans une fenêtre privée.',
     browser: 'Ce navigateur a refusé de s’abonner aux notifications.',
-    not_configured: 'Le push n’est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.',
+    not_configured:
+      'Le push n’est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.',
     session: 'Votre session a expiré. Reconnectez-vous, puis réessayez.',
     refused: 'Le serveur a refusé d’enregistrer ce navigateur.',
     server: 'Le serveur n’a pas pu enregistrer ce navigateur. Réessayez dans un instant.',

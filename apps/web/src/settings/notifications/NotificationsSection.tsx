@@ -18,7 +18,8 @@ function BrowserPush() {
   const failure = error ?? (state.kind === 'off' || state.kind === 'open' ? known : null);
   const canEnable = state.kind === 'ask' || state.kind === 'off';
 
-  const tone = state.kind === 'on' ? 'ok' : state.kind === 'denied' || state.kind === 'open' ? 'warn' : 'muted';
+  const tone =
+    state.kind === 'on' ? 'ok' : state.kind === 'denied' || state.kind === 'open' ? 'warn' : 'muted';
   const help =
     state.kind === 'ask' || state.kind === 'off'
       ? n.offHelp
@@ -48,9 +49,7 @@ function BrowserPush() {
           </TextButton>
         )}
       </Row>
-      {failure && (
-        <PushProblem failure={failure} open={state.kind === 'open'} alert={error !== null} />
-      )}
+      {failure && <PushProblem failure={failure} open={state.kind === 'open'} alert={error !== null} />}
       {failure?.cause === 'brave' && (
         <Row label={BRAVE_SETTINGS}>
           <CopyBraveAddress />

@@ -61,13 +61,15 @@ function setup(
       any: () => over.live ?? false,
       send: (_userId, payload) => live.push(payload) && 1,
     },
-    send: over.noKeys ? null : async (target, body) => {
-      // An array fails once per entry, then sends.
-      const f = failures.get(target.endpoint);
-      if (Array.isArray(f) && f.length > 0) throw f.shift();
-      if (f && !Array.isArray(f)) throw f;
-      sent.push({ target, body: JSON.parse(String(body)) });
-    },
+    send: over.noKeys
+      ? null
+      : async (target, body) => {
+          // An array fails once per entry, then sends.
+          const f = failures.get(target.endpoint);
+          if (Array.isArray(f) && f.length > 0) throw f.shift();
+          if (f && !Array.isArray(f)) throw f;
+          sent.push({ target, body: JSON.parse(String(body)) });
+        },
     log: {
       warn: (o: unknown) => void logs.push(`warn ${(o as { err?: Error }).err?.message ?? ''}`),
       error: () => void logs.push('error'),

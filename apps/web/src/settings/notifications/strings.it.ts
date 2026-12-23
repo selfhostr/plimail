@@ -27,7 +27,8 @@ export const n: Shape<typeof fr> = {
   offHelp:
     'Attivale per essere avvisato di nuove mail, promemoria del calendario e messaggi della chat, anche a scheda chiusa.',
   onHelp: 'Questo browser è avvisato di nuove mail, promemoria del calendario e messaggi della chat.',
-  openHelp: 'Il push non funziona in questo browser: le notifiche arrivano solo finché Plimail è aperto in una scheda, anche in secondo piano.',
+  openHelp:
+    'Il push non funziona in questo browser: le notifiche arrivano solo finché Plimail è aperto in una scheda, anche in secondo piano.',
   deniedHelp:
     "Questo browser blocca le notifiche di Plimail, quindi non arriverà nulla finché restano bloccate. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
   unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',

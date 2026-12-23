@@ -3,10 +3,12 @@ export const pt = {
     blocked: 'Notifiche bloccate: consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
     dismissed: 'La domanda del browser è rimasta senza risposta. Riprova e scegli «Consenti».',
     service: 'Il servizio di notifiche di questo browser non risponde: è disattivato o bloccato dalla rete.',
-    brave: 'Brave disattiva il suo servizio di notifiche per impostazione predefinita. All’indirizzo brave://settings/privacy attiva «Usa i servizi Google per la messaggistica push», poi riavvia Brave.',
+    brave:
+      'Brave disattiva il suo servizio di notifiche per impostazione predefinita. All’indirizzo brave://settings/privacy attiva «Usa i servizi Google per la messaggistica push», poi riavvia Brave.',
     unsupported: 'Questo browser non gestisce le notifiche push, o non in una finestra privata.',
     browser: 'Questo browser ha rifiutato l’abbonamento alle notifiche.',
-    not_configured: 'Il push non è configurato su questo server: chiedi all’amministratore di definire le chiavi VAPID.',
+    not_configured:
+      'Il push non è configurato su questo server: chiedi all’amministratore di definire le chiavi VAPID.',
     session: 'La sessione è scaduta. Accedi di nuovo, poi riprova.',
     refused: 'Il server ha rifiutato di registrare questo browser.',
     server: 'Il server non ha potuto registrare questo browser. Riprova tra un momento.',

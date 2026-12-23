@@ -18,7 +18,8 @@ const DEBOUNCE_MS = 300;
 
 /** `markdown`: said in a posts channel, whose texts are Markdown: its marks are not part of what it says. */
 function excerptOf(m: ChatMessage, markdown: boolean): string {
-  if (m.text.trim() !== '') return markdown ? plainText(m.text) : (splitLegacyChatQuote(m.text)?.text ?? m.text);
+  if (m.text.trim() !== '')
+    return markdown ? plainText(m.text) : (splitLegacyChatQuote(m.text)?.text ?? m.text);
   // A voice note is found by what was said: show that.
   const said = m.attachments.find((a) => a.voice?.transcript.text)?.voice?.transcript.text;
   return said ? `🎤 ${said}` : m.attachments.map((a) => a.filename).join(', ');

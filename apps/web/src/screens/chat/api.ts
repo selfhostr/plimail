@@ -143,7 +143,13 @@ export function flatten(pages: readonly MessagesPage[] | undefined): ChatMessage
 export function useSend(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { text: string; attachmentIds?: string[]; title?: string; parentId?: string; replyTo?: string }) =>
+    mutationFn: (v: {
+      text: string;
+      attachmentIds?: string[];
+      title?: string;
+      parentId?: string;
+      replyTo?: string;
+    }) =>
       api.call(route('chat.send'), {
         params: { id },
         body: {

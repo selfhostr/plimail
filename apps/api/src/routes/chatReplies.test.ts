@@ -61,7 +61,9 @@ async function world() {
   const { org } = await ok(root, 'POST', '/api/admin/chat/orgs', { name: `Replies ${n}` });
   const [ann, bob, cat] = [await user('ann'), await user('bob'), await user('cat')];
   for (const id of [ann, bob, cat])
-    await ok(root, 'PUT', `/api/admin/chat/orgs/${org.id}/members/${id}`, { role: id === ann ? 'admin' : 'member' });
+    await ok(root, 'PUT', `/api/admin/chat/orgs/${org.id}/members/${id}`, {
+      role: id === ann ? 'admin' : 'member',
+    });
   const team = async (name: string, memberIds: string[], posts = false): Promise<string> =>
     (await ok(ann, 'POST', '/api/chat/teams', { name, memberIds, posts })).team.id;
   const at = (conversation: string, rest = '') => `/api/chat/conversations/${conversation}/messages${rest}`;
@@ -89,7 +91,9 @@ describe('chat.send with replyTo', () => {
     };
     const reply = await w.say(w.bob, w.main, { text: 'yes please', replyTo: first.id });
     expect(reply).toMatchObject({ text: 'yes please', parentId: null, replyTo: expected });
-    const events = w.sent.flatMap(([, e]) => (e.type === 'chat' && e.message?.id === reply.id ? [e.message] : []));
+    const events = w.sent.flatMap(([, e]) =>
+      e.type === 'chat' && e.message?.id === reply.id ? [e.message] : [],
+    );
     expect(events).toHaveLength(3);
     for (const m of events) expect(m.replyTo).toEqual(expected);
     expect((await w.last(w.cat, w.main)).replyTo).toEqual(expected);
@@ -139,7 +143,9 @@ describe('chat.send with replyTo', () => {
       );
     expect(await bare(voice)).toMatchObject({ excerpt: '', attachment: 'voice' });
     const old = await w.say(w.ann, w.main, { text: '> Bob: Lunch?\n\nWith pleasure' });
-    expect((await w.say(w.bob, w.main, { text: 'ok', replyTo: old.id })).replyTo?.excerpt).toBe('With pleasure');
+    expect((await w.say(w.bob, w.main, { text: 'ok', replyTo: old.id })).replyTo?.excerpt).toBe(
+      'With pleasure',
+    );
     // The list of conversations too.
     await w.say(w.ann, w.main, { text: '> Bob: Lunch?\n\nAt one' });
     const { conversations } = await w.ok(w.cat, 'GET', '/api/chat/conversations');
@@ -164,7 +170,9 @@ describe('the original changes', () => {
     expect(quotes()[0]).toMatchObject(gone);
     expect((await w.last(w.cat, w.main)).replyTo).toMatchObject(gone);
     // Whatever the row still holds: a deleted message says nothing.
-    await q("UPDATE chat_messages SET body = 'secret plan', card = '{\"title\":\"secret\"}' WHERE id = $1", [first.id]);
+    await q('UPDATE chat_messages SET body = \'secret plan\', card = \'{"title":"secret"}\' WHERE id = $1', [
+      first.id,
+    ]);
     expect(JSON.stringify(await w.last(w.cat, w.main))).not.toContain('secret');
   });
 
@@ -186,7 +194,8 @@ describe('who is told', () => {
     expect(reply.mentions).toEqual([w.ann]);
     expect(w.pushed.at(-1)).toMatchObject({ mentions: [w.ann], excerpt: 'two' });
     const mentioned = async (who: string) =>
-      (await w.ok(who, 'GET', '/api/chat/conversations')).conversations.find((c: Row) => c.id === w.main).mentioned;
+      (await w.ok(who, 'GET', '/api/chat/conversations')).conversations.find((c: Row) => c.id === w.main)
+        .mentioned;
     expect(await mentioned(w.ann)).toBe(true);
     expect(await mentioned(w.cat)).toBe(false);
     const { message } = await w.ok(w.bob, 'PATCH', w.at(w.main, `/${reply.id}`), { text: 'three' });
@@ -205,7 +214,9 @@ describe('who is told', () => {
     });
     const first = await w.say(w.ann, w.main, { text: 'one' });
     const [name] = await q('SELECT username FROM users WHERE id = $1', [w.ann]);
-    expect((await w.say(w.bob, w.main, { text: `@${name?.username} yes`, replyTo: first.id })).mentions).toEqual([w.ann]);
+    expect(
+      (await w.say(w.bob, w.main, { text: `@${name?.username} yes`, replyTo: first.id })).mentions,
+    ).toEqual([w.ann]);
     const left = await w.say(w.cat, w.main, { text: 'bye' });
     await q('DELETE FROM chat_conversation_members WHERE user_id = $1', [w.cat]);
     expect((await w.say(w.bob, w.main, { text: 'bye', replyTo: left.id })).mentions).toEqual([]);

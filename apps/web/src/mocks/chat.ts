@@ -6,7 +6,6 @@
 // no GIF provider key: `features.gifs` is false. Files, reactions, GIF search, search, presence and chat photos
 // are kept in memory too (pictures are small SVGs served in place of PNGs).
 import { route } from '@plimail/client';
-import { type ChatReplyTo, editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
@@ -26,6 +25,7 @@ import type {
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
+import { type ChatReplyTo, editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
@@ -349,7 +349,16 @@ function seed() {
       false,
       pdfBytes(['Plan de l’atelier', 'Page deux']),
     ),
-    file(general, photoMsg, theo, 'devis-favre.pdf', 'application/pdf', 96_256, false, pdfBytes(['Devis Favre'])),
+    file(
+      general,
+      photoMsg,
+      theo,
+      'devis-favre.pdf',
+      'application/pdf',
+      96_256,
+      false,
+      pdfBytes(['Devis Favre']),
+    ),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
     gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],
@@ -669,7 +678,13 @@ function previewLater(m: ChatMessage) {
       };
     });
     broadcast?.(
-      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m), quote: quoteOf(m.id) ?? undefined }),
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: m.conversationId,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
     );
   }, 150);
 }
@@ -702,7 +717,8 @@ function post(
     )
     .map((p) => p.id);
   const answered = extra.replyTo ? quoteOf(extra.replyTo) : null;
-  if (answered?.authorId && answered.authorId !== author?.id && !answered.deleted) mentions.push(answered.authorId);
+  if (answered?.authorId && answered.authorId !== author?.id && !answered.deleted)
+    mentions.push(answered.authorId);
   const message: ChatMessage = {
     id: fx.id(9000 + Number(seq)),
     seq: String(seq),
@@ -787,7 +803,13 @@ if (typeof window !== 'undefined') {
       m.text = text;
       m.editedAt = new Date().toISOString();
       broadcast?.(
-        JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m), quote: quoteOf(m.id) ?? undefined }),
+        JSON.stringify({
+          type: 'chat',
+          kind: 'edit',
+          conversationId: m.conversationId,
+          message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
+        }),
       );
     },
     /** Someone else deleted one of their messages: the `delete` event. */
@@ -802,7 +824,8 @@ if (typeof window !== 'undefined') {
           type: 'chat',
           kind: 'delete',
           conversationId: m.conversationId,
-          message: render(m), quote: quoteOf(m.id) ?? undefined,
+          message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
         }),
       );
     },
@@ -897,7 +920,13 @@ export const chatState = {
     m.text = text;
     m.card = card;
     broadcast?.(
-      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m), quote: quoteOf(m.id) ?? undefined }),
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: m.conversationId,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
     );
     return m;
   },
@@ -1149,7 +1178,15 @@ export const chatHandlers = [
       }));
       m.previews = [];
       previewLater(m);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m), quote: quoteOf(m.id) ?? undefined }));
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'edit',
+          conversationId: c.id,
+          message: render(m),
+          quote: quoteOf(m.id) ?? undefined,
+        }),
+      );
     }
     return { message: render(m) };
   }),
@@ -1159,7 +1196,15 @@ export const chatHandlers = [
     if (!c || !m) return notFound();
     if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
     m.previews = m.previews?.filter((p) => p.id !== params.previewId);
-    broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m), quote: quoteOf(m.id) ?? undefined }));
+    broadcast?.(
+      JSON.stringify({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: c.id,
+        message: render(m),
+        quote: quoteOf(m.id) ?? undefined,
+      }),
+    );
     return { message: render(m) };
   }),
   mockRoute(route('chat.previewImage'), ({ params }) => {
@@ -1199,7 +1244,15 @@ export const chatHandlers = [
       });
       x.deletedAt = new Date().toISOString();
       db().reactions.delete(x.id);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x), quote: quoteOf(x.id) ?? undefined }));
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'delete',
+          conversationId: c.id,
+          message: render(x),
+          quote: quoteOf(x.id) ?? undefined,
+        }),
+      );
     }
     return { message: render(m) };
   }),

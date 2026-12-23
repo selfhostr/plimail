@@ -846,13 +846,13 @@ describe('chat edit and delete', () => {
     });
     const shown = () =>
       qc
-        .getQueryData<{ pages: { messages: { replyTo?: object | null }[] }[] }>(['chat.messages', { id: 'c1' }])
+        .getQueryData<{ pages: { messages: { replyTo?: object | null }[] }[] }>([
+          'chat.messages',
+          { id: 'c1' },
+        ])
         ?.pages[0]?.messages.map((m) => m.replyTo ?? null);
     const change = (kind: string, message: object, q: object) =>
-      applyEvent(
-        qc,
-        WsServerEvent.parse({ type: 'chat', kind, conversationId: 'c1', message, quote: q }),
-      );
+      applyEvent(qc, WsServerEvent.parse({ type: 'chat', kind, conversationId: 'c1', message, quote: q }));
     await change('edit', stored('après', { editedAt: '2026-12-17T10:05:00.000Z' }), quote('m1', 'après'));
     expect(shown()).toEqual([null, quote('m1', 'après'), quote('m2', 'oui')]);
     await change('delete', stored('', { deletedAt: '2026-12-17T10:06:00.000Z' }), quote('m1', '', true));

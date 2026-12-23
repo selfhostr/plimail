@@ -204,9 +204,15 @@ describe('what a message answers', () => {
   it('says what stands for the text of an original that has none, and never a deleted text', () => {
     const file = (voice: unknown) => [{ id: 'a', voice }] as unknown as ChatMessage['attachments'];
     const bare = { ...first, text: '' };
-    expect(shownAsOriginal({ ...bare, attachments: file(null) })).toMatchObject({ excerpt: '', attachment: 'file' });
+    expect(shownAsOriginal({ ...bare, attachments: file(null) })).toMatchObject({
+      excerpt: '',
+      attachment: 'file',
+    });
     expect(shownAsOriginal({ ...bare, attachments: file({ durationMs: 1 }) }).attachment).toBe('voice');
-    expect(shownAsOriginal({ ...bare, text: 'https://g/x.gif', gifs: [{ url: 'https://g/x.gif', src: '' }] }).excerpt).toBe('GIF');
+    expect(
+      shownAsOriginal({ ...bare, text: 'https://g/x.gif', gifs: [{ url: 'https://g/x.gif', src: '' }] })
+        .excerpt,
+    ).toBe('GIF');
     expect(shownAsOriginal({ ...first, deletedAt: at })).toMatchObject({ excerpt: '', deleted: true });
   });
 

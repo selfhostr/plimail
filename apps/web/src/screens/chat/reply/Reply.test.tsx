@@ -25,11 +25,17 @@ async function open() {
   await screen.findByText(COFFEE);
   const sent: Record<string, unknown>[] = [];
   server.events.on('request:start', async ({ request }) => {
-    if (request.method === 'POST' && request.url.endsWith('/messages')) sent.push(await request.clone().json());
+    if (request.method === 'POST' && request.url.endsWith('/messages'))
+      sent.push(await request.clone().json());
   });
   return { user, sent, field: screen.getByRole('textbox', { name: /Écrire à/ }) as HTMLTextAreaElement };
 }
-const rowOf = (text: string) => screen.getByText(text).closest('[data-seq]') as HTMLElement;
+/** The message of this text: the line of a reply to it, which has the same words, is not in a row. */
+const rowOf = (text: string) =>
+  screen
+    .getAllByText(text)
+    .map((el) => el.closest('[data-seq]'))
+    .find(Boolean) as HTMLElement;
 const articleOf = (text: string) => screen.getByText(text).closest('article') as HTMLElement;
 const answer = async (user: ReturnType<typeof userEvent.setup>, text: string) =>
   user.click(within(rowOf(text)).getByRole('button', { name: 'Répondre' }));
@@ -84,7 +90,9 @@ describe('writing a reply', () => {
     await user.click(screen.getByRole('link', { name: /général/ }));
     await screen.findByRole('heading', { level: 1, name: 'général' });
     expect(cancel()).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: /Écrire à/ }) as HTMLTextAreaElement).value).toBe('Plus tard');
+    expect((screen.getByRole('textbox', { name: /Écrire à/ }) as HTMLTextAreaElement).value).toBe(
+      'Plus tard',
+    );
     // Left as it was found: the drafts live as long as the page.
     await user.click(cancel() as HTMLElement);
     await user.clear(screen.getByRole('textbox', { name: /Écrire à/ }));
@@ -179,7 +187,9 @@ describe('an answer written by an older app', () => {
     act(() => mock().incoming(GENERAL, `> Théo Rossier: ${COFFEE}\n\nOui !`, 'noe'));
     await screen.findByText('Oui !');
     await user.click(within(rowOf('Oui !')).getByRole('button', { name: 'Modifier' }));
-    const editor = (await screen.findByRole('textbox', { name: 'Modifier le message' })) as HTMLTextAreaElement;
+    const editor = (await screen.findByRole('textbox', {
+      name: 'Modifier le message',
+    })) as HTMLTextAreaElement;
     expect(editor.value).toBe('Oui !');
     await user.type(editor, ' Merci{Enter}');
     await screen.findByText('Oui ! Merci');

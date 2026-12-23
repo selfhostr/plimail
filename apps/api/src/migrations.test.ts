@@ -2086,7 +2086,9 @@ describe('0099_chat_replies', () => {
     await expect(reply(third, first)).rejects.toThrow();
     await applyMigrations(t.db);
     const left = async () =>
-      (await q('SELECT message_id FROM chat_message_replies ORDER BY message_id')).rows.map((r) => r.message_id);
+      (await q('SELECT message_id FROM chat_message_replies ORDER BY message_id')).rows.map(
+        (r) => r.message_id,
+      );
     expect(await left()).toEqual([second, third].sort());
     await q('DELETE FROM chat_messages WHERE id = $1', [first]);
     expect(await left()).toEqual([third]);

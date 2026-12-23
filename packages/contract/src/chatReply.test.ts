@@ -13,7 +13,11 @@ describe('splitLegacyChatQuote', () => {
     });
     expect(`${quote?.prefix}${quote?.text}`).toBe(text);
     // The original had no text (a file): the name only.
-    expect(splitLegacyChatQuote('> Théo: \n\nMerci')).toMatchObject({ authorName: 'Théo', excerpt: '', text: 'Merci' });
+    expect(splitLegacyChatQuote('> Théo: \n\nMerci')).toMatchObject({
+      authorName: 'Théo',
+      excerpt: '',
+      text: 'Merci',
+    });
     // A colon in the quoted text stays there.
     expect(splitLegacyChatQuote('> Théo: heure: 15 h\n\nok')).toMatchObject({ excerpt: 'heure: 15 h' });
   });
@@ -39,8 +43,8 @@ describe('isLegacyQuoteOf', () => {
     expect(isLegacyQuoteOf(quote, { authorName: 'Claire', text: 'Pause café ?' })).toBe(false);
     expect(isLegacyQuoteOf(quote, { authorName: 'Théo', text: 'Pause' })).toBe(false);
     const long = 'x'.repeat(200);
-    expect(isLegacyQuoteOf({ authorName: 'T', excerpt: `${'x'.repeat(120)}…` }, { authorName: 'T', text: long })).toBe(
-      true,
-    );
+    expect(
+      isLegacyQuoteOf({ authorName: 'T', excerpt: `${'x'.repeat(120)}…` }, { authorName: 'T', text: long }),
+    ).toBe(true);
   });
 });

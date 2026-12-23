@@ -7,9 +7,9 @@ import { Avatar } from '../Avatar.tsx';
 import { BotAvatar } from '../BotAvatar.tsx';
 import c from '../Chat.module.css';
 import type { ShownReply } from '../model.ts';
-import s from './Reply.module.css';
-import { tr } from './moreStrings.ts';
 import { tc } from '../strings.ts';
+import { tr } from './moreStrings.ts';
+import s from './Reply.module.css';
 
 /** The message each conversation is answering, kept like its draft: a switch to another one and back keeps it. */
 const answering = new Map<string, ChatMessage>();

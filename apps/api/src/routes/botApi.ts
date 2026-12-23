@@ -268,7 +268,13 @@ export function registerBotApiRoutes(api: Api): void {
       for (const userId of members) {
         const shown = await messageOf(db, bot.orgId, channelId, params.id, userId);
         if (shown)
-          tell(deps, [userId], { type: 'chat', kind: 'edit', conversationId: channelId, message: shown, quote });
+          tell(deps, [userId], {
+            type: 'chat',
+            kind: 'edit',
+            conversationId: channelId,
+            message: shown,
+            quote,
+          });
       }
     }
     readNew();

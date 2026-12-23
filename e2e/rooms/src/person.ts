@@ -159,7 +159,13 @@ export async function roomView(who: APIRequestContext, roomId: string) {
   const res = await who.get('/api/chat/rooms');
   const rooms = (await res.json()).rooms as {
     id: string;
-    participants: { identity: string; muted: boolean; sharingScreen: boolean; name: string }[];
+    participants: {
+      identity: string;
+      muted: boolean;
+      sharingScreen: boolean;
+      camera: boolean;
+      name: string;
+    }[];
   }[];
   return rooms.find((r) => r.id === roomId)?.participants ?? [];
 }

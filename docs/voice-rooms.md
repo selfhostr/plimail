@@ -167,8 +167,8 @@ host. This is not tested in the lab: the lab proves the UDP and the TCP paths on
 - A room holds 50 people at most, and a screen is received by every listener at the quality the sender gives: very large
   rooms with several screens are not the target of this setup.
 - Every person receives each other microphone, so downstream bandwidth grows with the square of the speakers; see below.
-- Browsers need the page in a secure context (HTTPS) to open the microphone and the screen. The Plimail header
-  `Permissions-Policy` already allows both for its own origin.
+- Browsers need the page in a secure context (HTTPS) to open the microphone, the camera and the screen. The Plimail header
+  `Permissions-Policy` already allows them for its own origin.
 
 ## Noise reduction and echo
 
@@ -198,6 +198,9 @@ https://docs.livekit.io/transport/self-hosting/benchmark/ : use them for large s
   encoding included. Each other person receives it: with N people, the server sends at most N x (N - 1) streams.
   10 people all speaking at once: 90 streams, about 7 Mbit/s out. The usual case (one or two speak, the others are
   silent and send nothing) is a small fraction of that.
+- One camera (720p, up to 30 images a second) sends up to about 2 Mbit/s, in several sizes; each viewer receives the
+  size its tile needs, and nothing while the tile is out of sight. A dozen cameras in one room is a real load: count
+  1 to 2 Mbit/s of uplink of the server per camera and per viewer who shows it large (an estimate, not a measure).
 - One 1080p screen: the lab measured only 90 to 250 kbit/s, but its screen is a still desktop, so that is the floor.
   For moving content, livekit-client's own 1080p presets are about 3 Mbit/s at 15 fps and 5 Mbit/s at 30 fps (an
   estimate from its source, not measured here), and the server sends a copy to each viewer. 1 sharer and 9 viewers:

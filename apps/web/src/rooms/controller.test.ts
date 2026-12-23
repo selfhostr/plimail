@@ -17,6 +17,7 @@ import {
   problemOf,
   setEngineFactory,
   setVolume,
+  toggleCamera,
   toggleDeafen,
   toggleMute,
   toggleShare,
@@ -242,9 +243,12 @@ describe('the engine contract', () => {
     const e: RoomEngine = createFakeEngine();
     expect(Object.keys(e).sort()).toEqual(
       [
+        'attachCamera',
         'attachShare',
         'connect',
         'disconnect',
+        'setCamera',
+        'setCameraDevice',
         'setDeafened',
         'setDenoise',
         'setMic',
@@ -263,7 +267,12 @@ describe('the engine contract', () => {
 /** An engine the test drives by hand. */
 function stub() {
   const listeners = new Set<(e: EngineEvent) => void>();
-  const calls = { mic: [] as boolean[], connect: [] as ConnectOptions[], disconnect: 0 };
+  const calls = {
+    mic: [] as boolean[],
+    camera: [] as boolean[],
+    connect: [] as ConnectOptions[],
+    disconnect: 0,
+  };
   const engine: RoomEngine = {
     async connect(_u, _t, o) {
       calls.connect.push(o);
@@ -281,6 +290,11 @@ function stub() {
     async setOutputDevice() {},
     async startShare() {},
     async stopShare() {},
+    async setCamera(on) {
+      calls.camera.push(on);
+    },
+    async setCameraDevice() {},
+    attachCamera: () => () => {},
     attachShare: () => () => {},
     async startAudio() {},
     subscribe(l) {
@@ -292,13 +306,14 @@ function stub() {
     for (const l of listeners) l(e);
   };
   const snap = (
-    people: { id: string; muted?: boolean; local?: boolean; speaking?: boolean }[],
+    people: { id: string; muted?: boolean; local?: boolean; speaking?: boolean; camera?: string }[],
   ): Snapshot => ({
     people: people.map((p) => ({
       identity: p.id,
       name: p.id,
       local: p.local ?? false,
       muted: p.muted ?? false,
+      camera: p.camera ?? null,
       speaking: p.speaking ?? false,
       sharing: false,
     })),
@@ -376,6 +391,41 @@ describe('the microphone and what the screen says of it', () => {
     }
   });
 
+  it('has the camera off at a join, shows the wish while the browser asks, then what the camera does', async () => {
+    const t = stub();
+    let answer: () => void = () => {};
+    t.engine.setCamera = (on) => {
+      t.calls.camera.push(on);
+      return new Promise<void>((r) => {
+        answer = r;
+      });
+    };
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    expect(state().camera).toBe(false);
+    expect(t.calls.camera).toEqual([]);
+    const me = (camera?: string) => t.snap([{ id: 'me', local: true, ...(camera && { camera }) }]);
+    const asked = toggleCamera();
+    t.emit({ type: 'snapshot', snapshot: me() });
+    expect(state().camera).toBe(true);
+    // Refused: the button says off again.
+    answer();
+    await asked;
+    expect(state().camera).toBe(false);
+    const again = toggleCamera();
+    t.emit({ type: 'snapshot', snapshot: me('TR_1') });
+    answer();
+    await again;
+    expect(state().camera).toBe(true);
+    // Unplugged.
+    t.emit({ type: 'snapshot', snapshot: me() });
+    expect(state().camera).toBe(false);
+    // Another call does not open it by itself.
+    await join(ATELIER, 'Atelier');
+    expect(state().camera).toBe(false);
+    expect(t.calls.camera).toEqual([true, true]);
+  });
+
   it('keeps a deafened person deafened through a reconnection', async () => {
     const t = stub();
     setEngineFactory(async () => t.engine);
@@ -419,6 +469,7 @@ describe('why a call was closed as "removed"', () => {
       joinedAt: '2026-01-01T00:00:00Z',
       muted: false,
       sharingScreen: false,
+      camera: false,
     })),
     ...over,
   });

@@ -1,7 +1,7 @@
 // The media of the mock build and of the Playwright scenarios: no server, no network. Who is in the room comes
 // from the mock server (mocks/chatRooms.ts, driven by `window.__mockRooms`); a share is a canvas drawn here.
 // `localStorage['plimail.mock.micDenied']` = `1` refuses the microphone, `noMic` = `1` has none,
-// `shareDenied` = `1` refuses the screen; `playbackBlocked` = `1` starts with the browser's autoplay block.
+// `shareDenied` = `1` refuses the screen, `camDenied` = `1` the camera; `playbackBlocked` = `1` starts with the browser's autoplay block.
 
 import { mockRooms } from '../mocks/chatRooms.ts';
 import * as fx from '../mocks/fixtures.ts';
@@ -44,6 +44,7 @@ export function createFakeEngine(): RoomEngine {
         muted: p.muted,
         speaking: p.speaking,
         sharing: p.sharingScreen,
+        camera: p.camera ? `cam-${p.identity}` : null,
       })),
       shares,
       playbackBlocked: blocked,
@@ -95,6 +96,35 @@ export function createFakeEngine(): RoomEngine {
     },
     async stopShare() {
       mockRooms.setMine({ sharingScreen: false });
+    },
+    async setCamera(on) {
+      if (on && flag('camDenied')) {
+        emit({ type: 'notice', notice: 'camDenied' });
+        return;
+      }
+      mockRooms.setMine({ camera: on });
+    },
+    async setCameraDevice() {},
+    attachCamera(identity, el) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const g = canvas.getContext('2d');
+      const hue = [...identity].reduce((n, c) => (n * 7 + c.charCodeAt(0)) % 360, 0);
+      if (g) {
+        g.fillStyle = `hsl(${hue} 25% 32%)`;
+        g.fillRect(0, 0, 640, 360);
+        g.fillStyle = `hsl(${hue} 30% 62%)`;
+        g.beginPath();
+        g.arc(320, 150, 70, 0, 7);
+        g.ellipse(320, 360, 150, 120, 0, 0, 7);
+        g.fill();
+      }
+      if (typeof canvas.captureStream === 'function') el.srcObject = canvas.captureStream(5);
+      void el.play?.().catch(() => {});
+      return () => {
+        el.srcObject = null;
+      };
     },
     attachShare(id, el) {
       const canvas = document.createElement('canvas');

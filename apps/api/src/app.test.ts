@@ -48,7 +48,7 @@ describe('request chain', () => {
     expect(plain.headers.get('x-frame-options')).toBe('DENY');
     expect(plain.headers.get('referrer-policy')).toBe('same-origin');
     expect(plain.headers.get('permissions-policy')).toBe(
-      'camera=(), microphone=(self), display-capture=(self), geolocation=()',
+      'camera=(self), microphone=(self), display-capture=(self), geolocation=()',
     );
     expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' ws://localhost:3000;");
     expect(plain.headers.get('strict-transport-security')).toBeNull();
@@ -77,7 +77,7 @@ describe('request chain', () => {
     );
   });
 
-  it('adds the LiveKit address to connect-src and lets the page use the microphone and the screen', async () => {
+  it('adds the LiveKit address to connect-src and lets the page use the microphone, the camera and the screen', async () => {
     const livekit = {
       url: 'http://livekit:7880',
       publicUrl: 'wss://rtc.example.com',
@@ -95,7 +95,7 @@ describe('request chain', () => {
       "script-src 'self';",
     );
     expect(res.headers.get('permissions-policy')).toBe(
-      'camera=(), microphone=(self), display-capture=(self), geolocation=()',
+      'camera=(self), microphone=(self), display-capture=(self), geolocation=()',
     );
     const { app: dev } = createTestApp(
       createTestDeps({

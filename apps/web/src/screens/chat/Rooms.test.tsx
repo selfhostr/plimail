@@ -317,7 +317,7 @@ describe('the menu of a room', () => {
     });
     const locked = await screen.findByRole('menu', { name: 'Direction' });
     expect(within(locked).queryByRole('menuitem', { name: 'Rejoindre' })).toBeNull();
-    expect(within(locked).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Monter', 'Descendre']);
+    expect(within(locked).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Monter']);
     await userEvent.setup().keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.contextMenu(within(list).getByRole('link', { name: /Atelier/ }), { clientX: 20, clientY: 20 });

@@ -17,14 +17,14 @@ beforeEach(() => {
   resetPreferences();
 });
 
-const names = (list: HTMLElement) => within(list).getAllByRole('link').map((a) => (a.textContent ?? '').replace(/\d+$/, '').trim());
+const names = (list: HTMLElement) => within(list).getAllByRole('link').map((a) => (a.textContent ?? '').replace(/\d+.*$/, '').trim());
 const teams = () => screen.getByRole('list', { name: 'Salons' });
 const lastPatch = () => [...preferencePatches].reverse().find((p) => 'chatOrder' in p)?.chatOrder;
 const withOrder = (chatOrder: unknown) =>
   server.use(http.get('*/api/auth/preferences', () => HttpResponse.json({ ...fx.preferences, chatOrder })));
 
 describe('the order of the teams', () => {
-  it('is the column\u2019s own until the user arranges it', async () => {
+  it('is the column's own until the user arranges it', async () => {
     await renderApp('/chat');
     await within(await screen.findByRole('list', { name: 'Salons' })).findByRole('link', { name: /général/ });
     expect(names(teams())).toEqual(['général', 'support']);

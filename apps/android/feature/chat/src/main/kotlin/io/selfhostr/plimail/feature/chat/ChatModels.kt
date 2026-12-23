@@ -111,6 +111,9 @@ data class ChatMessage(
     val attachments: List<ChatAttachment> = emptyList(),
     val reactions: List<ChatReaction> = emptyList(),
     val gifs: List<ChatGifLink> = emptyList(),
+    /** v2.6: the cards of its links, up to 3; empty for an older server, a bad entry being dropped (ChatLinkPreviews.kt). */
+    @kotlinx.serialization.Serializable(with = LinkPreviewsSerializer::class)
+    val previews: List<ChatLinkPreview> = emptyList(),
     /** v2.1: when the author last changed the text, and when they deleted the message (null for neither). */
     val editedAt: String? = null,
     val deletedAt: String? = null,

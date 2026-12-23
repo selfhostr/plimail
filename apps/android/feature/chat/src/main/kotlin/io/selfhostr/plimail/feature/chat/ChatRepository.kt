@@ -108,6 +108,9 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun delete(conversationId: String, messageId: String): ChatMessage =
         api.deleteMessage(conversationId, messageId).bodyOrThrow().message
 
+    suspend fun removePreview(conversationId: String, messageId: String, previewId: String): ChatMessage =
+        api.removePreview(conversationId, messageId, previewId).bodyOrThrow().message
+
     /** Uploads [body] as one file of the conversation, not yet sent with a message. */
     suspend fun upload(conversationId: String, filename: String, body: RequestBody): ChatAttachment =
         api.uploadAttachment(conversationId, headerName(filename), body).bodyOrThrow().attachment

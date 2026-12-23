@@ -652,6 +652,23 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
+    /** The author takes a link card off their message; the answer is the message as everyone now sees it. */
+    fun removePreview(messageId: String, previewId: String) {
+        val s = _state.value
+        val message = s.messages.firstOrNull { it.id == messageId } ?: return
+        if (!ChatLinkPreviewRules.canRemove(message, s.myId)) return
+        viewModelScope.launch {
+            try {
+                val changed = repository.removePreview(id, messageId, previewId)
+                _state.update { it.copy(messages = mergeMessages(it.messages, listOf(changed))) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toChatError(ChatError.PreviewRemove)) }
+            }
+        }
+    }
+
     // --- Files ---
 
     /** Files from the Photo Picker or the document picker: each is described, checked against the limits, and uploaded. */

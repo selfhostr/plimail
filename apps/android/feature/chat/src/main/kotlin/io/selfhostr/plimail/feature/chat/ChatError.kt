@@ -37,6 +37,7 @@ enum class ChatError(@StringRes val message: Int) {
     MessageEmpty(R.string.chat_error_message_empty),
     Edit(R.string.chat_error_edit),
     Delete(R.string.chat_error_delete),
+    PreviewRemove(R.string.chat_error_preview),
     Create(R.string.chat_error_create),
     React(R.string.chat_error_react),
     Attach(R.string.chat_error_attach),

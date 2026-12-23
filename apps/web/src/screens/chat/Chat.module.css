@@ -2854,6 +2854,13 @@
   gap: var(--space-4);
 }
 
+/* The two buttons of the bar share one size: the primary one is taller elsewhere. */
+.postEditBar > button {
+  height: var(--size-app-button);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-control);
+}
+
 /* Bigger messages (noe/chat-big): a 40 px photo, name and text one step above the interface's, the time on the small
    step, more air between the groups, and the whole width (no column in the middle). Last in the file on purpose. */
 

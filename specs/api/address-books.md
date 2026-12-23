@@ -218,6 +218,13 @@ clears `lastError`. 200: the account. Unknown or foreign id: 404.
   row whose etag changed since it started (or that appeared or went away), and the next sync settles it with
   the server, which has the route's version.
 
+## addressBooks.testAccount
+
+`POST /api/address-books/accounts/:id/test`. Body `{ password? }`. Signs in to the account's own server (never another
+one) with that password, or the stored one, and lists its address books. Nothing is saved or synced. 200 `{ ok: true }`
+or `{ ok: false, error }`, worded as in `addressBooks.addAccount`. Unknown or foreign id: 404. More than 10 tests a
+minute, CalDAV ones included: 429 with `Retry-After`.
+
 ## addressBooks.removeAccount
 
 `DELETE /api/address-books/accounts/:id`. 200 `{ ok: true }`; its books and cards go with it (local only,

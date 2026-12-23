@@ -1,6 +1,7 @@
 export * from './api/accounts.ts';
 export * from './api/address-books.ts';
 export * from './api/admin.ts';
+export * from './api/admin-accounts.ts';
 export * from './api/ai.ts';
 export * from './api/api-tokens.ts';
 export * from './api/auth.ts';

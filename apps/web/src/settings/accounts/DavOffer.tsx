@@ -2,13 +2,13 @@
 // own password (`dav.discover`), offered as two boxes that start unticked. Ticked ones are created through the
 // usual routes (`calendar.addAccountFromMail`, `addressBooks.addAccount` with the mail account): the password
 // stays on the server. Used by Réglages > Comptes (a second dialog) and the first-run page (a section).
-import { type CallResult, type RouteById, route } from '@plimail/client';
+import type { CallResult, RouteById } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../../app/api.ts';
 import { Check, Field, Status } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { codeOf, statusOf } from './errors.ts';
+import { useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 
 export type DavDiscovery = CallResult<RouteById<'dav.discover'>>;
@@ -33,9 +33,10 @@ export function targetOf(found: DavDiscovery | undefined, kind: 'caldav' | 'card
 
 export function useDavOffer(accountId: string) {
   const qc = useQueryClient();
+  const scope = useAccountsScope();
   const discovery = useQuery({
-    queryKey: ['dav.discover', accountId],
-    queryFn: ({ signal }) => api.call(route('dav.discover'), { body: { accountId } }, { signal }),
+    queryKey: scope.dav.discoverKey(accountId),
+    queryFn: ({ signal }) => scope.dav.discover(accountId, signal),
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
@@ -64,20 +65,20 @@ export function useDavOffer(accountId: string) {
           ? a.davOffer.wrongPassword
           : statusOf(err) === 429
             ? a.davOffer.tooMany
-            : fallback;
+            : (scope.why?.(err) ?? fallback);
       const confirm = (t: DavTarget) => (t.suggested ? { confirmPassword } : {});
       if (wantCalendar && calTarget) {
-        await api
-          .call(route('calendar.addAccountFromMail'), {
-            body: { accountId, serverUrl: calTarget.serverUrl, ...confirm(calTarget) },
-          })
+        await scope.dav
+          .calendarFromMail({ accountId, serverUrl: calTarget.serverUrl, ...confirm(calTarget) })
           .then(() => done.add('caldav'))
           .catch((err) => failed.push(why(err, a.davOffer.calendarError)));
       }
       if (wantContacts && cardTarget) {
-        await api
-          .call(route('addressBooks.addAccount'), {
-            body: { serverUrl: cardTarget.serverUrl, mailAccountId: accountId, ...confirm(cardTarget) },
+        await scope.dav
+          .contactsFromMail({
+            serverUrl: cardTarget.serverUrl,
+            mailAccountId: accountId,
+            ...confirm(cardTarget),
           })
           .then(() => done.add('carddav'))
           .catch((err) => failed.push(why(err, a.davOffer.contactsError)));
@@ -87,8 +88,8 @@ export function useDavOffer(accountId: string) {
     },
     onSuccess: (failed) => {
       setErrors(failed);
-      void qc.invalidateQueries({ queryKey: ['calendar.listAccounts'] });
-      void qc.invalidateQueries({ queryKey: ['addressBooks.listAccounts'] });
+      void qc.invalidateQueries({ queryKey: scope.caldav.key });
+      void qc.invalidateQueries({ queryKey: scope.carddav.key });
     },
   });
 

@@ -444,6 +444,19 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [{ path: conv(c.shared, `/webhooks/${c.sharedHook}`), status: 404 }],
       hidden: viaOwn(c.secretHook, (id) => ({ path: conv(c.shared, `/webhooks/${id}`) })),
     },
+    'chat.setConversationSettings': {
+      mine: [
+        { path: conv(c.shared, '/settings'), body: { notifications: 'none' }, status: 200 },
+        { path: conv(c.direct, '/settings'), body: { notifications: 'phone' }, status: 200 },
+      ],
+      hidden: inConversation('/settings', { notifications: 'none', hidden: true }),
+    },
+    'chat.setRoomSettings': {
+      hidden: {
+        ids: rooms,
+        ask: (id) => ({ path: `/api/chat/rooms/${id}/settings`, body: { hidden: true } }),
+      },
+    },
     'chat.rooms': { mine: [{ path: '/api/chat/rooms', status: 200 }] },
     'chat.createRoom': {
       mine: [{ path: '/api/chat/rooms', body: { name: 'open-secret', access: 'org' }, status: 404 }],
@@ -453,6 +466,12 @@ const matrix = (c: Crowd): Record<string, Line> => {
     },
     'chat.deleteRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}` }) } },
     'chat.joinRoom': { hidden: { ids: rooms, ask: (id) => ({ path: `/api/chat/rooms/${id}/join` }) } },
+    'chat.roomPresence': {
+      hidden: {
+        ids: rooms,
+        ask: (id) => ({ path: `/api/chat/rooms/${id}/presence`, body: { deafened: true } }),
+      },
+    },
     'chat.muteRoomParticipant': {
       hidden: {
         ids: rooms,
@@ -579,6 +598,29 @@ describe('the matrix of an external person', () => {
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),
     );
+  });
+
+  it('mutes the conversations they are in for themselves alone, and leaves no choice elsewhere', async () => {
+    const w = await world();
+    const c = await crowded(w);
+    await w.ok(c.x, 'PATCH', conv(c.shared, '/settings'), { notifications: 'none' });
+    for (const id of [c.secretTeam, c.secretPosts, c.botChannel])
+      expect((await w.call(c.x, 'PATCH', conv(id, '/settings'), { hidden: true })).status).toBe(404);
+    expect(
+      (await w.call(c.x, 'PATCH', `/api/chat/rooms/${c.openRoom}/settings`, { hidden: true })).status,
+    ).toBe(404);
+    const chosen = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find(
+        (x) => x.id === c.shared,
+      )?.notifications;
+    expect(await chosen(c.x)).toBe('none');
+    expect(await chosen(c.peer)).toBe('all');
+    const theirs = 'user_id = ANY($1::uuid[])';
+    const people = [c.x, c.boss, c.stranger, c.other, c.peer];
+    expect(await q(`SELECT user_id FROM chat_conversation_settings WHERE ${theirs}`, [people])).toEqual([
+      { user_id: c.x },
+    ]);
+    expect(await q(`SELECT 1 FROM chat_room_hidden WHERE ${theirs}`, [people])).toEqual([]);
   });
 
   it('sees the link previews of what they share, and takes them off their own messages only', async () => {
@@ -744,6 +786,23 @@ describe('what an administrator opens to an external person', () => {
     await w.ok(c.boss, 'PATCH', room, { access: 'org' });
     expect((await w.ok(c.x, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
     expect((await w.call(c.x, 'POST', `${room}/join`)).status).toBe(404);
+  });
+
+  it('hides a room they are in for themselves, and forgets it once it is closed to them', async () => {
+    const w = await world();
+    const [boss, x] = [await w.add('boss', 'admin'), await w.add('x', 'external')];
+    const { room } = await w.ok(boss, 'POST', '/api/chat/rooms', {
+      name: 'Call',
+      access: 'members',
+      memberIds: [x],
+    });
+    const path = `/api/chat/rooms/${room.id}`;
+    await w.ok(x, 'PATCH', `${path}/settings`, { hidden: true });
+    const hidden = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/rooms')).rooms as Row[])[0]?.hidden;
+    expect([await hidden(x), await hidden(boss)]).toEqual([true, false]);
+    await w.ok(boss, 'PATCH', path, { access: 'org' });
+    expect(await q('SELECT 1 FROM chat_room_hidden WHERE room_id = $1', [room.id])).toEqual([]);
   });
 });
 

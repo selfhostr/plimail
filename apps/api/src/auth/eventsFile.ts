@@ -24,6 +24,11 @@ const selected = (db: Database, f: AuthEventFilter) =>
   db
     .selectFrom('auth_events')
     .select(['id', 'event_type', 'username', 'user_id', 'actor_username', 'ip', 'success', 'created_at'])
+    .select(
+      sql<string | null>`(SELECT d.detail FROM auth_event_details d WHERE d.event_id = auth_events.id)`.as(
+        'detail',
+      ),
+    )
     .where(narrowed(f));
 
 /** The events the filter keeps, most recent first. */
@@ -76,6 +81,7 @@ const COLUMNS = [
   'ip',
   'success',
   'user_id',
+  'detail',
 ] as const;
 
 export async function* authEventsCsv(
@@ -88,7 +94,15 @@ export async function* authEventsCsv(
   for await (const rows of batches(db, f)) {
     yield rows
       .map((e) => {
-        const cells = [e.event_type, e.username, e.actor_username, e.ip, String(e.success), e.user_id];
+        const cells = [
+          e.event_type,
+          e.username,
+          e.actor_username,
+          e.ip,
+          String(e.success),
+          e.user_id,
+          e.detail,
+        ];
         return `${[csvDate(e.created_at), ...cells.map((v) => csvCell(v ?? ''))].join(separator)}\r\n`;
       })
       .join('');

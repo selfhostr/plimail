@@ -95,6 +95,14 @@ purpose (names are unique per organisation, and a renamed duplicate would be wor
 
 `PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list. 200 `{ "room" }`.
 
+## chat.setRoomSettings
+
+`PATCH /api/chat/rooms/:id/settings`. Body `{ "hidden": boolean }`: takes the room off the caller's own list, or puts it
+back ([chat.md#mute-and-hide](chat.md#mute-and-hide)); nothing to do with `access: "hidden"`, and nobody else is told.
+200 `{ "settings": { "hidden" } }`. Any room the caller sees; another is `404 chat_not_found`. `ChatRoom.hidden` gives it
+back in [chat.rooms](#chatrooms). Being taken out of the room, no longer seeing it or leaving the organisation clears it.
+Sends the `chat` event `rooms` to the caller's own sockets.
+
 ## chat.deleteRoom
 
 `DELETE /api/chat/rooms/:id`. Everyone in it is disconnected. 200 `{ "ok": true }`.
@@ -111,6 +119,16 @@ are in it (the caller coming back does not count). `429 rate_limited` past 20 jo
 
 `POST /api/chat/rooms/:id/participants/:identity/mute`. A manager who may enter the room mutes someone's microphone;
 they can open it again themselves. 200 `{ "ok": true }`. Not in the room: `404 chat_not_found`.
+
+## chat.roomPresence
+
+`POST /api/chat/rooms/:id/presence`, body `{ "deafened": boolean }`. The caller says that they turned their sound off
+(`true`) or on again, in the room they are in. It is per session: only the connection that carries the caller's own session
+counts, so a second device in the room does not move it. Not in that room with this session, or a room the caller does not see:
+`404 chat_not_found`. `429 rate_limited` past 30 calls in 10 seconds for one person. 200 `{ "ok": true }`. Nothing is stored: the
+state is in memory, ends with the connection, survives the periodic reading of LiveKit, and the client sends it again after a
+reconnection. `ChatRoomParticipant.deafened` is `true` for someone with their sound off and absent otherwise (absent
+means no, so older apps are unaffected); the person's `muted` is true as well. It is shown with the same `rooms` WebSocket event.
 
 ## chat.removeRoomParticipant
 

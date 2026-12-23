@@ -15,7 +15,9 @@ import { KeySetting, type ModelChoice, ModelSetting, Setting, TextSetting } from
 import {
   useAiModels,
   useGifKey,
+  useLinkPreviews,
   useSaveGifKey,
+  useSetLinkPreviews,
   useTestAssistant,
   useTestTranscription,
   useTranscription,
@@ -337,6 +339,29 @@ function Gifs() {
   );
 }
 
+// ── The link previews of the chat ───────────────────────────────────────────
+
+function LinkPreviewsSetting() {
+  const state = useLinkPreviews();
+  const save = useSetLinkPreviews();
+  if (state.isPending) return <Loading />;
+  if (!state.data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  return (
+    <>
+      <Setting label={adx.chat.linkPreviews}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={save.isPending ? save.variables : state.data.enabled}
+            onChange={(enabled) => save.mutate(enabled)}
+          />
+        )}
+      </Setting>
+      {save.isError && <ErrorText>{errorText(save.error)}</ErrorText>}
+    </>
+  );
+}
+
 export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
   const instance = useAiInstance();
   useEffect(() => {
@@ -355,6 +380,9 @@ export function ServicesSection({ onForbidden }: { onForbidden: () => void }) {
       </Group>
       <Group title={adx.gif.title} wide>
         <Gifs />
+      </Group>
+      <Group title={adx.chat.title} wide>
+        <LinkPreviewsSetting />
       </Group>
     </Grid>
   );

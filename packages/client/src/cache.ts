@@ -96,6 +96,13 @@ function patchAccount(cache: CacheClient, id: string, patch: (a: Account) => Par
   });
 }
 
+const ACCOUNT_GROUPS = { mail: 'accounts.', calendar: 'calendar.', contacts: 'addressBooks.' } as const;
+
+/** Every query of a group of routes, by the prefix of their ids. */
+const groupOf = (prefix: string): InvalidateQueryFilters => ({
+  predicate: (q) => String(q.queryKey[0]).startsWith(prefix),
+});
+
 /** One row per event of the contract: a new event fails the typecheck until it is mapped here. */
 const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Effect } = {
   connected: () => ({}),
@@ -106,13 +113,18 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   new_messages: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   // A STATUS cycle: no folder and no numbers in the event.
   folder_counts: (e) => ({ invalidate: [counts, foldersOf(e.accountId)] }),
+  // Also sent when the verification of the account's address moved on (`verification`, `verified`).
   account_connected: (e) => ({
+    invalidate: [{ queryKey: ['accounts.list'] }],
     write: (cache) => patchAccount(cache, e.accountId, () => ({ sync_error: null, sync_error_code: null })),
   }),
   account_error: (e) => ({
+    invalidate: [{ queryKey: ['accounts.list'] }],
     write: (cache) =>
       patchAccount(cache, e.accountId, () => ({ sync_error: e.error, sync_error_code: e.code })),
   }),
+  // An administrator changed an account, or a calendar or CardDAV account ended its first sync.
+  accounts_changed: (e) => ({ invalidate: [groupOf(ACCOUNT_GROUPS[e.kind])] }),
   folders_synced: (e) => ({ invalidate: [foldersOf(e.accountId)], synced: e.accountId }),
   sync_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   flags_synced: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),

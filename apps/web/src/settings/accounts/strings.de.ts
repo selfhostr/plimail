@@ -83,11 +83,9 @@ export const a: Shape<typeof fr> = {
   },
   verify: {
     title: (email: string) => `${email} verifizieren`,
-    intro: (email: string) =>
-      `Plimail sendet einen Code an ${email}, um sicherzustellen, dass diese Adresse Ihnen gehört. Das Teilen von Kalendern mit dieser Adresse hängt davon ab.`,
-    sent: (email: string) =>
-      `Ein Code wurde an ${email} gesendet. Geben Sie ihn unten ein (er bleibt 30 Minuten gültig).`,
-    send: 'Code senden',
+    checking: 'Wird verifiziert…',
+    done: 'Verifiziert',
+    enter: 'Code eingeben',
     resend: 'Neuen Code senden',
     confirm: 'Verifizieren',
     code: 'Erhaltener Code',
@@ -148,6 +146,8 @@ export const a: Shape<typeof fr> = {
     senderHint: 'Wird den Empfängern Ihrer Nachrichten angezeigt.',
     password: 'Passwort',
     passwordKeep: 'Leer lassen, um das aktuelle Passwort beizubehalten.',
+    passwordAgain: 'Geben Sie das Passwort erneut ein, um die Verbindung zu ändern.',
+    smtpPassword: 'SMTP-Passwort',
     passwordRequired: 'Der Server hat sich geändert: Geben Sie das Passwort erneut ein.',
     color: 'Farbe',
     unified: 'In den gemeinsamen Posteingang aufnehmen',
@@ -266,6 +266,8 @@ export const a: Shape<typeof fr> = {
     syncing: 'Synchronisierung läuft…',
     syncDone: (name: string) => `${name}: synchronisiert.`,
     syncFailed: (name: string, e: string) => `${name}: Die Synchronisierung ist fehlgeschlagen. ${e}`,
+    testOk: (name: string) => `${name}: Die Verbindung funktioniert.`,
+    testFailed: (name: string, e: string) => `${name}: Die Verbindung ist fehlgeschlagen. ${e}`,
     syncRunning: (name: string) => `${name}: Es läuft bereits eine Synchronisierung.`,
     syncRate: 'Zu viele Synchronisierungen. Versuchen Sie es in einer Minute erneut.',
     actionError: 'Die Aktion ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
@@ -304,6 +306,7 @@ export const a: Shape<typeof fr> = {
       add: 'Adressbuch hinzufügen',
       addTitle: 'CardDAV-Konto hinzufügen',
       editTitle: (n: string) => `${n} bearbeiten`,
+      books: (n: number) => (n === 1 ? '1 Adressbuch' : `${n} Adressbücher`),
       count: (n: number, contacts: number) =>
         `${n === 1 ? '1 Adressbuch' : `${n} Adressbücher`}, ${contacts === 1 ? '1 Kontakt' : `${contacts} Kontakte`}`,
       removeTitle: (n: string) => `CardDAV-Konto ${n} löschen?`,

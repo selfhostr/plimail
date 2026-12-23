@@ -132,6 +132,13 @@ export const WsAccountError = event('account_error', {
   error: z.string(),
   code: AccountErrorCode,
 });
+/**
+ * An account of the user was added, changed or removed outside this client: by an administrator
+ * (specs/api/admin.md#admin-user-accounts), or its first sync ended (`calendar`, `contacts`). Read the accounts again.
+ */
+export const WsAccountsChanged = event('accounts_changed', {
+  kind: z.enum(['mail', 'calendar', 'contacts']),
+});
 export const WsFoldersSynced = event('folders_synced', { accountId });
 /** accountId is null after a manual sync of every account. */
 export const WsSyncComplete = event('sync_complete', { accountId: accountId.nullable() });
@@ -250,6 +257,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsFolderCounts,
   WsAccountConnected,
   WsAccountError,
+  WsAccountsChanged,
   WsFoldersSynced,
   WsSyncComplete,
   WsFlagsSynced,

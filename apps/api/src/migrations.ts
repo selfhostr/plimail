@@ -1473,6 +1473,61 @@ const APP_MIGRATIONS: Migration[] = [
       END $$`,
     ],
   },
+  {
+    // specs/api/admin.md#admin-user-accounts. Two new tables and a trigger, nothing existing altered: the old
+    // backend ignores them after a rollback.
+    // `user_mfa_exemptions`: a row means « two-factor is not required of this person », while an administrator
+    // prepares their account under `mfa_enforcement = required`. It ends by itself: the trigger removes it when
+    // the person's `totp_enabled` becomes true, whatever wrote it (settings, sign-in enrollment on the web or in
+    // an app). Turning two-factor off again later does not bring the exemption back.
+    // `auth_event_details`: what an administrator's action was about (an account's address and server, never a
+    // secret), beside `auth_events`, whose shape the old backend shares. It goes with the event.
+    name: '0093_admin_user_accounts',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS user_mfa_exemptions (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE OR REPLACE FUNCTION public.plimail_mfa_exemption_ends() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          DELETE FROM user_mfa_exemptions WHERE user_id = NEW.id;
+          RETURN NULL;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_mfa_exemption_ends
+        AFTER UPDATE OF totp_enabled ON users
+        FOR EACH ROW WHEN (NEW.totp_enabled) EXECUTE FUNCTION public.plimail_mfa_exemption_ends()`,
+      `CREATE TABLE IF NOT EXISTS auth_event_details (
+        event_id  BIGINT PRIMARY KEY REFERENCES auth_events(id) ON DELETE CASCADE,
+        detail    TEXT NOT NULL CHECK (length(detail) BETWEEN 1 AND 500)
+      )`,
+    ],
+  },
+  {
+    // specs/api/chat.md#mute-and-hide: what a member chose for one conversation, on which devices it notifies
+    // them and whether their list shows it. No row: everything, shown. The row hangs on the membership, so leaving
+    // or being taken out of a conversation (or the organisation) clears it. `chat_room_hidden`: the voice rooms a
+    // person took off their list (a row: hidden). A room open to the organisation has no membership to hang it on:
+    // adminRemoveMember (chat/store.ts) clears the rows of who leaves the organisation.
+    // New tables only: an older image ignores them.
+    name: '0095_chat_mute',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_conversation_settings (
+        conversation_id  UUID NOT NULL,
+        user_id          UUID NOT NULL,
+        notifications    TEXT NOT NULL DEFAULT 'all' CHECK (notifications IN ('all', 'computer', 'phone', 'none')),
+        hidden           BOOLEAN NOT NULL DEFAULT FALSE,
+        PRIMARY KEY (conversation_id, user_id),
+        FOREIGN KEY (conversation_id, user_id)
+          REFERENCES chat_conversation_members(conversation_id, user_id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_room_hidden (
+        room_id  UUID NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        PRIMARY KEY (room_id, user_id)
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_room_hidden_user_idx ON chat_room_hidden (user_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

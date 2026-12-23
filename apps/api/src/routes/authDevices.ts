@@ -32,6 +32,7 @@ import {
   type UserRow,
 } from '../auth/http.ts';
 import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import {
   normalizeRecoveryCode,
@@ -329,7 +330,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
 
       const pending = { name, platform: platform as DevicePlatform, epoch: user.session_epoch };
       const policy = await readSettings(deps.db, ['mfa_enforcement']);
-      const required = (policy.mfa_enforcement ?? 'off') === 'required';
+      const required = await mfaRequiredOf(deps.db, user.id, policy);
       // No trusted-device skip: a device token outlives any browser trust, so the second factor is always asked.
       const challenge = async (method: Challenge['method'], ttlMs: number) => {
         const value = randomBytes(32).toString('base64url');

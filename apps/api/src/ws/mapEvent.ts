@@ -3,6 +3,7 @@
 import type { EngineEvent, WsServerEvent } from '@plimail/contract';
 import { isMutedThread, type PushStore } from '@plimail/push';
 import type { AccountStore } from '../accounts/store.ts';
+import type { VerificationMails } from '../accounts/verificationMails.ts';
 
 /** Pending `folder_counts` timers, one per user and account. */
 export type FolderCountsCoalescer = Map<string, ReturnType<typeof setTimeout>>;
@@ -26,12 +27,17 @@ export type MutedThreadSource = Pick<PushStore, 'notifyRules' | 'threadIds'>;
  * `messages` and `count` still flow so the list refreshes. The flag is read fresh from the store, so a
  * mute applies without a reconnect. An account that is gone alerts nothing. With `rules`, a message of a
  * muted thread is taken out of the alerts too (no toast, no sound); quiet hours do not apply here, the app
- * is open. When the rules cannot be read, the alerts go out unchanged.
+ * is open. When the rules cannot be read, the alerts go out unchanged. A verification mail Plimail is about to
+ * read and delete itself (`mails`) alerts nothing either.
  */
-export function muteAwareMapper(store: Pick<AccountStore, 'find'>, rules?: MutedThreadSource) {
+export function muteAwareMapper(
+  store: Pick<AccountStore, 'find'>,
+  rules?: MutedThreadSource,
+  mails?: VerificationMails,
+) {
   return async (userId: string, event: EngineEvent): Promise<WsServerEvent | null> => {
-    const frame = engineEventToWs(event);
-    if (!frame || frame.type !== 'new_messages' || frame.alertCount === 0) return frame;
+    const frame = engineEventToWs(mails ? mails.quiet(event) : event);
+    if (frame?.type !== 'new_messages' || frame.alertCount === 0) return frame;
     const account = await store.find(userId, frame.accountId);
     if (!account || account.notifications_muted) return { ...frame, alertMessages: [], alertCount: 0 };
     if (!rules || frame.alertMessages.length === 0) return frame;

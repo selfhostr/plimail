@@ -108,6 +108,7 @@ export const adx: Shape<typeof fr> = {
     incomplete: 'Key missing',
     invalidUrl: 'The address must be an https URL on a public host.',
   },
+  chat: { title: 'Discussions', linkPreviews: 'Link previews' },
   gif: {
     title: 'GIFs',
     key: 'Giphy key',

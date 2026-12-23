@@ -168,8 +168,8 @@ export const IconMicOff = ({ size = 18 }: { size?: number }) => (
 );
 
 /** Headphones, and headphones crossed out. */
-export const IconHeadphones = ({ off = false }: { off?: boolean }) => (
-  <Svg>
+export const IconHeadphones = ({ off = false, size }: { off?: boolean; size?: number }) => (
+  <Svg size={size}>
     <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
     <rect x="3.5" y="14" width="4" height="6" rx="1.5" />
     <rect x="16.5" y="14" width="4" height="6" rx="1.5" />
@@ -241,6 +241,20 @@ export const IconSliders = () => (
 export const IconBell = () => (
   <Svg>
     <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" />
+  </Svg>
+);
+
+/** A bell struck through: muted. */
+export const IconBellOff = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M8.2 4.9A6 6 0 0 1 18 8c0 3 .5 5 1.2 6.2M6.2 7.2 6 8c0 7-3 8-3 8h13M10 20a2 2 0 0 0 4 0M4 3l16 17" />
+  </Svg>
+);
+
+/** An eye struck through: off the list. */
+export const IconHide = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M9.9 5.2A9 9 0 0 1 12 5c6 0 9 7 9 7a15 15 0 0 1-2.4 3.4M6.3 6.7A15 15 0 0 0 3 12s3 7 9 7a8.5 8.5 0 0 0 4.5-1.3M10 10a2.9 2.9 0 0 0 4 4M4 3l16 17" />
   </Svg>
 );
 

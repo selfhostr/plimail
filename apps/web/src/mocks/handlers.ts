@@ -28,6 +28,7 @@ import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
+import { personHandlers } from './personAccounts.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
@@ -481,6 +482,7 @@ export const handlers = [
   ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
+  ...personHandlers,
   ...chatHandlers,
   ...chatTranscriptionHandlers,
   ...chatRoomsHandlers,

@@ -2,26 +2,40 @@
 // unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
 import { Button, cx, IconCompose, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { menuOn } from '../calendar/ContextMenu.tsx';
+import { type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
 import { Avatar } from './Avatar.tsx';
-import { type ChatMember, useChatMe, useConversations, useMembers, useOpenDirect, useRooms } from './api.ts';
+import {
+  type ChatConversation,
+  type ChatMember,
+  useChatMe,
+  useConversations,
+  useMembers,
+  useOpenDirect,
+  useRooms,
+} from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import { useBots } from './botsApi.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
+import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { MarkedName } from './ExternalTag.tsx';
+import { HiddenNav } from './HiddenNav.tsx';
 import { IconHash, IconMessage, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
+import q from './mute.module.css';
+import { isMuted, MoreButton, MutedName } from './mute.tsx';
 import { usePersonMenu } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
 import { RoomsNav } from './RoomsNav.tsx';
 import { tc } from './strings.ts';
+
+const ConversationMenu = lazy(() => import('./ConversationMenu.tsx'));
 
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
@@ -47,7 +61,18 @@ export function ChatNav() {
   const [creating, setCreating] = useState<'message' | 'team' | 'room' | null>(null);
   // An older server has no bots: the query fails once and the nav shows nothing of them.
   const bots = useBots(!!me?.org).data?.bots ?? [];
+  const [menu, setMenu] = useState<{ id: string; at: MenuPoint } | null>(null);
   const [pickedBot, setPickedBot] = useState<string | null>(null);
+  // The user's own order of the teams (Chat order, kept in the preferences); a search turns dragging off.
+  const allTeams = conversations.filter((c) => c.kind === 'team' && !c.bots);
+  const everyTeam = sortByOrder(allTeams, useChannelOrder('teams').stored);
+  const orderedTeams = everyTeam.filter((c) => !c.hidden);
+  const sort = useSortable(
+    'teams',
+    everyTeam.map((c) => c.id),
+    orderedTeams.map((c) => c.id),
+    query.trim() === '',
+  );
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
@@ -55,14 +80,17 @@ export function ChatNav() {
   const creates = me.features.createChannels !== false;
   const teamsShown = creates || conversations.some((c) => c.kind === 'team' && !c.bots);
 
-  const q = query.trim().toLowerCase();
-  const match = (text: string) => !q || text.toLowerCase().includes(q);
-  const teams = conversations.filter((c) => c.kind === 'team' && !c.bots && match(c.name));
-  const directs = conversations.filter(
+  const typed = query.trim().toLowerCase();
+  const match = (text: string) => !typed || text.toLowerCase().includes(typed);
+  // What the user hid is at the foot of the column (HiddenNav), whole.
+  const shown = conversations.filter((c) => !c.hidden);
+  const teams = orderedTeams.filter((c) => match(c.name));
+  const directs = shown.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
   );
-  const withDirect = new Set(conversations.flatMap((c) => (c.peer ? [c.peer.id] : [])));
-  const people = q
+  // A person whose conversation is hidden is found by the search, and writing to them shows it again.
+  const withDirect = new Set(shown.flatMap((c) => (c.peer ? [c.peer.id] : [])));
+  const people = typed
     ? members.filter(
         (x) => x.id !== me.userId && !withDirect.has(x.id) && (match(nameOf(x)) || match(x.username)),
       )
@@ -70,7 +98,7 @@ export function ChatNav() {
 
   // The bots share one conversation (specs/api/chat-bots.md#the-bot-channel): each is a way into it. What waits in it
   // is said once, on the first; its count is only of the messages that mention the reader.
-  const channel = conversations.find((c) => c.bots);
+  const channel = shown.find((c) => c.bots);
   const known = bots.filter((b) => b.enabled);
   const botRows = channel
     ? (known.length > 0 ? known : [{ id: channel.id, name: channel.name, online: false }]).filter(
@@ -78,6 +106,11 @@ export function ChatNav() {
       )
     : [];
   const shownBot = botRows.find((b) => b.id === pickedBot) ?? botRows[0];
+
+  // Read again at each render: the menu follows a team that changes, and goes with one that is no longer there.
+  const menuTeam = menu && teams.find((c) => c.id === menu.id);
+  const muted = (c: ChatConversation, name: ReactNode) =>
+    isMuted(c) ? <MutedName hasNew={c.hasNew}>{name}</MutedName> : name;
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
@@ -127,29 +160,36 @@ export function ChatNav() {
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
         {teamsShown && (
-          <h3 className={n.title} id="chat-teams">
-            {tc.teams}
-          </h3>
+          <>
+            <h3 className={n.title} id="chat-teams">
+              {tc.teams}
+            </h3>
+            <ul className={n.list} aria-labelledby="chat-teams">
+              {teams.map((c) => (
+                // biome-ignore lint/a11y/noNoninteractiveElementInteractions: dragging is a mouse shortcut, Alt + arrows and the menu reorder
+                <li key={c.id} {...sort.row(c.id)}>
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
+                  <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
+                    <NavItem
+                      href={`/chat?c=${c.id}`}
+                      icon={<ChannelIcon posts={c.posts} />}
+                      isActive={search.c === c.id}
+                      count={c.unread}
+                      countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                      className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                    >
+                      {muted(c, c.name)}
+                    </NavItem>
+                    <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {teams.length === 0 && (typed || !conversations.some((c) => c.kind === 'team' && !c.bots)) && (
+              <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noTeams}</p>
+            )}
+          </>
         )}
-        {teamsShown && (
-          <ul className={n.list} aria-labelledby="chat-teams">
-            {teams.map((c) => (
-              <li key={c.id}>
-                <NavItem
-                  href={`/chat?c=${c.id}`}
-                  icon={<ChannelIcon posts={c.posts} />}
-                  isActive={search.c === c.id}
-                  count={c.unread}
-                  countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                  className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-                >
-                  {c.name}
-                </NavItem>
-              </li>
-            ))}
-          </ul>
-        )}
-        {teamsShown && teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
         <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
         <h3 className={n.title} id="chat-people">
           {tc.people}
@@ -158,7 +198,7 @@ export function ChatNav() {
           {channel &&
             botRows.map((b) => (
               // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
-              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null }))}>
+              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null, conversation: channel }))}>
                 <NavItem
                   href={`/chat?c=${channel.id}`}
                   icon={
@@ -172,7 +212,7 @@ export function ChatNav() {
                   countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
                   className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
                 >
-                  <BotName name={b.name} />
+                  {muted(channel, <BotName name={b.name} />)}
                 </NavItem>
               </li>
             ))}
@@ -180,6 +220,7 @@ export function ChatNav() {
             // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
             <li
               key={c.id}
+              className={q.holder}
               {...(c.peer && menuOn(openPerson({ name: c.name, userId: c.peer.id, conversation: c })))}
             >
               <NavItem
@@ -200,8 +241,14 @@ export function ChatNav() {
                 countLabel={tc.unread}
                 className={cx(n.row, c.unread > 0 && n.unread)}
               >
-                <MarkedName name={c.name} of={c.peer} />
+                {muted(c, <MarkedName name={c.name} of={c.peer} />)}
               </NavItem>
+              {c.peer && (
+                <MoreButton
+                  name={c.name}
+                  open={openPerson({ name: c.name, userId: c.peer.id, conversation: c })}
+                />
+              )}
             </li>
           ))}
           {people.map((x) => (
@@ -216,10 +263,23 @@ export function ChatNav() {
           ))}
         </ul>
         {botRows.length + directs.length + people.length === 0 && (
-          <p className={s.navEmpty}>{q ? tc.noMatch : tc.noDirects}</p>
+          <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noDirects}</p>
         )}
+        <HiddenNav conversations={conversations} rooms={rooms} match={match} />
       </nav>
       {personMenu}
+      {menu && menuTeam && (
+        <Suspense fallback={null}>
+          <ConversationMenu
+            conversation={menuTeam}
+            canUp={sort.can(menuTeam.id, -1)}
+            canDown={sort.can(menuTeam.id, 1)}
+            onMove={(by) => sort.step(menuTeam.id, by)}
+            at={menu.at}
+            onClose={() => setMenu(null)}
+          />
+        </Suspense>
+      )}
       {creating === 'team' && (
         <TeamDialog
           members={members}

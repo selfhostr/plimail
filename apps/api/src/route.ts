@@ -38,6 +38,11 @@ export type RouteHandler<C extends RouteContract> = (
 export type Api = {
   deps: AppDeps;
   route<const C extends RouteContract>(contract: C, handler: RouteHandler<C>, opts?: RouteOptions): void;
+  /**
+   * The handler registered for `contract`, without its guards nor its validation: what
+   * routes/adminAccounts.ts runs as another user, so that both share one logic, one queue and one cache.
+   */
+  handler<const C extends RouteContract>(contract: C): RouteHandler<C>;
 };
 
 /** A domain module: `export function registerFooRoutes(api: Api) { api.route(...) }`. */
@@ -124,13 +129,20 @@ export type CreateApiOptions = {
 
 export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptions = {}): Api {
   const seen = new Map<string, string>();
+  const handlers = new Map<string, unknown>();
   return {
     deps,
+    handler<const C extends RouteContract>(contract: C) {
+      const found = handlers.get(contract.id);
+      if (!found) throw new Error(`route ${contract.id} is not registered`);
+      return found as RouteHandler<C>;
+    },
     route(contract, handler, ropts = {}) {
       const key = `${contract.method} ${contract.path}`;
       const other = seen.get(key) ?? [...seen.values()].find((id) => id === contract.id);
       if (other) throw new Error(`route ${contract.id} (${key}) is registered twice (${other})`);
       seen.set(key, contract.id);
+      handlers.set(contract.id, handler);
 
       // An API token reaches only the routes of its allowlist, whatever their own guard.
       const guards: MiddlewareHandler<AppEnv>[] = [apiTokenGate(contract.id)];

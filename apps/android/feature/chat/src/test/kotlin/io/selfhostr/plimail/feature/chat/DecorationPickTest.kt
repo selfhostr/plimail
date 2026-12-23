@@ -193,4 +193,13 @@ class DecorationPickViewModelTest {
         vm.wearDecoration("cuivre")
         assertTrue(routes.calls("PUT /api/chat/profile/decoration").isEmpty())
     }
+
+    @Test
+    fun `a refusal puts the worn one back after showing the choice at once`() = runTest {
+        open("cuivre")
+        routes.on("PUT /api/chat/profile/decoration", 409, """{"error":"taken","code":"decoration_taken","takenBy":null}""")
+        vm.wearDecoration("argent")
+        vm.state.until { it.decorations?.notice != null }
+        assertEquals("cuivre", vm.state.value.mine.decoration)
+    }
 }

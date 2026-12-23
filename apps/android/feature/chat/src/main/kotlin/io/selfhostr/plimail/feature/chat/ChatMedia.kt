@@ -68,6 +68,9 @@ internal interface ChatMedia {
      * play; null when it cannot be read or the system cannot play it (before Android 9). The caller stops it and lets it go.
      */
     suspend fun emojiAnimation(name: String, px: Int): Drawable? = null
+
+    /** Another account or server: what was read for the last one is dropped, and its answers still on the way are ignored. */
+    fun reset() {}
 }
 
 /** No picture: previews, and screens whose pictures are not the point. */
@@ -95,9 +98,21 @@ internal class ChatMediaLoader @Inject constructor(
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
+    @Volatile
+    private var generation = 0
+
+    override fun reset() {
+        generation++
+        bytes.evictAll()
+        emojiIndex.reset()
+    }
+
     private suspend fun fetch(path: String): ByteArray {
         bytes.get(path)?.let { return it }
+        val mine = generation
         val read = withContext(Dispatchers.IO) { api.download(path).bodyOrThrow().use { it.bytes() } }
+        // An answer of the account or server left behind is not kept, nor handed on.
+        if (mine != generation) throw IllegalStateException("another account")
         if (read.size <= MAX_CACHED) bytes.put(path, read)
         return read
     }
@@ -121,8 +136,13 @@ internal class ChatMediaLoader @Inject constructor(
         // The same rule as [canDecodeAnimatedWebp], spelt out so that lint sees the guard.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         return try {
-            val data = fetch(emojiAnimationPath(name))
-            if (data.size > MAX_EMOJI_BYTES) return null
+            val path = emojiAnimationPath(name)
+            val mine = generation
+            val data = bytes.get(path) ?: withContext(Dispatchers.IO) {
+                // Public, without the session: a page answered with a 200 is not a file and is never kept.
+                api.download(path).bodyOrThrow().use { it.bytes() }
+            }.also { if (mine == generation && looksLikeWebp(it) && it.size <= MAX_EMOJI_BYTES) bytes.put(path, it) }
+            if (mine != generation || data.size > MAX_EMOJI_BYTES || !looksLikeWebp(data)) return null
             withContext(Dispatchers.Default) {
                 val drawable = (decode(data, px, animate = true) as? ChatPicture.Animated)?.drawable
                 // The file plays its turns and stops, whatever loop count it carries.

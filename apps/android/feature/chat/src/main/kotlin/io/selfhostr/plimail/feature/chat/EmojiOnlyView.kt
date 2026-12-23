@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -35,7 +37,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -137,8 +141,18 @@ private fun EmojiGlyph(glyph: String, box: EmojiBox, arrives: Boolean, onLongCli
     var current by remember { mutableStateOf<EmojiRun?>(null) }
     val plays = remember { intArrayOf(0) }
     val job = remember { arrayOfNulls<Job>(1) }
-    val px = with(density) { box.boxDp.dp.roundToPx() }
-    val fontSp = with(density) { box.fontDp.dp.toSp() }
+    // The boxes follow the user's font size, as the web's follow the text size: sp, not dp.
+    val boxDp = with(density) { box.boxDp.sp.toDp() }
+    val px = with(density) { boxDp.roundToPx() }
+    val fontSp = box.fontDp.sp
+    var shrink by remember(glyph) { mutableStateOf(1f) }
+    DisposableEffect(Unit) {
+        onDispose {
+            // An edit or a scroll away: the animation under way stops.
+            job[0]?.cancel()
+            (current?.drawable as? DrawableAnimatable)?.stop()
+        }
+    }
 
     // One play: the instance's file when it has one for this emoji, else the still emoji's small movement.
     suspend fun play(onArrival: Boolean) {
@@ -172,7 +186,7 @@ private fun EmojiGlyph(glyph: String, box: EmojiBox, arrives: Boolean, onLongCli
 
     val playing = current
     Box(
-        Modifier.size(box.boxDp.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+        Modifier.size(boxDp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -183,8 +197,13 @@ private fun EmojiGlyph(glyph: String, box: EmojiBox, arrives: Boolean, onLongCli
     ) {
         Text(
             glyph,
-            style = TextStyle(fontSize = fontSp, lineHeight = fontSp),
-            modifier = Modifier.graphicsLayer { alpha = if (playing != null) 0f else 1f },
+            style = TextStyle(fontSize = fontSp * shrink, lineHeight = fontSp * shrink),
+            softWrap = false,
+            maxLines = 1,
+            overflow = TextOverflow.Visible,
+            // A sequence this phone draws wider than its box (an emoji it does not know, drawn as several) shrinks to fit.
+            onTextLayout = { layout -> if (layout.size.width > px && px > 0) shrink = (shrink * px / layout.size.width).coerceAtLeast(0.3f) },
+            modifier = Modifier.wrapContentSize(unbounded = true).graphicsLayer { alpha = if (playing != null) 0f else 1f },
         )
         if (playing != null) {
             key(playing.n) {

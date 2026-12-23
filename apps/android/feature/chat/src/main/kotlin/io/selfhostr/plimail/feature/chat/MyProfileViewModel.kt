@@ -150,17 +150,22 @@ class MyProfileViewModel @Inject internal constructor(
         viewModelScope.launch { readDecorations() }
     }
 
+    private var decorationReads = 0
+
     private suspend fun readDecorations() {
+        val seq = ++decorationReads
         val (members, directory) = coroutineScope {
             val m = async { repository.membersOrNull() }
             val d = async { repository.decorationDirectory() }
             m.await() to d.await()
         }
+        // A later read was started meanwhile (the picker opened again, a choice was made): this answer may be older, drop it.
+        if (seq != decorationReads) return
         _state.update { s ->
             val ui = s.decorations ?: return@update s
             val mineId = s.mine.userId
             val own = if (members != null && mineId != null) members.firstOrNull { it.id.equals(mineId, ignoreCase = true) }?.decoration else null
-            val worn = if (members != null && mineId != null && !s.mine.busy) own else s.mine.decoration
+            val worn = if (members != null && mineId != null && !ui.busy) own else s.mine.decoration
             s.copy(
                 mine = s.mine.copy(decoration = worn),
                 decorations = ui.copy(
@@ -175,7 +180,9 @@ class MyProfileViewModel @Inject internal constructor(
     fun wearDecoration(id: String?) {
         val ui = _state.value.decorations ?: return
         if (ui.busy || _state.value.mine.decoration == id) return
-        _state.update { it.copy(decorations = it.decorations?.copy(busy = true, notice = null)) }
+        // The choice shows at once; a refusal or a failure puts the worn one back.
+        val before = _state.value.mine.decoration
+        _state.update { it.copy(mine = it.mine.copy(decoration = id), decorations = it.decorations?.copy(busy = true, notice = null)) }
         viewModelScope.launch {
             try {
                 when (val result = repository.wearDecoration(id)) {
@@ -184,6 +191,7 @@ class MyProfileViewModel @Inject internal constructor(
                         readDecorations()
                     }
                     is DecorationWear.Taken -> {
+                        _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false)) }
                         readDecorations()
                         _state.update { s ->
                             s.copy(decorations = s.decorations?.copy(busy = false, notice = DecorationNotice.JustTaken(takenByName(result.by, s.decorations.members))))
@@ -194,12 +202,12 @@ class MyProfileViewModel @Inject internal constructor(
                 throw e
             } catch (e: ApiException) {
                 if (e.status == 404 && e.payload?.code == "decorations_unavailable") {
-                    _state.update { it.copy(decorations = null) }
+                    _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = null) }
                 } else {
-                    _state.update { it.copy(decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
+                    _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
                 }
             } catch (_: Exception) {
-                _state.update { it.copy(decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
+                _state.update { it.copy(mine = it.mine.copy(decoration = before), decorations = it.decorations?.copy(busy = false, notice = DecorationNotice.Failed)) }
             }
         }
     }

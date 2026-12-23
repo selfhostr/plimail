@@ -158,6 +158,13 @@
     <string name="settings_signature_delete_title">Supprimer cette signature ?</string>
     <string name="settings_signature_delete">Supprimer la signature</string>
 
+    <string name="settings_about">À propos</string>
+    <string name="about_emoji_title">Émojis animés</string>
+    <string name="about_emoji_credit">Animated Noto Emoji, © Google LLC. Licence Creative Commons Attribution 4.0 International (CC BY 4.0).</string>
+    <string name="about_emoji_changes">Modifications : chaque émoji a été réduit à 80 x 80 pixels, limité à 24 images au plus et réencodé en WebP animé qui se joue deux fois puis s’arrête, nommé d’après son code Unicode. L’animation est par ailleurs celle de Google. Les fichiers viennent de votre serveur et ne sont pas contenus dans l’application ; ils servent pour un émoji envoyé seul dans un message, quand il arrive ou qu’on le touche.</string>
+    <string name="about_emoji_source">Source : fonts.gstatic.com/s/e/notoemoji (googlefonts.github.io/noto-emoji-animation)</string>
+    <string name="about_emoji_source_link">Ouvrir la source</string>
+    <string name="about_emoji_licence_link">Ouvrir la licence</string>
     <string name="settings_pgp">Clés PGP</string>
     <string name="settings_pgp_key">Clé</string>
     <string name="settings_pgp_own">Vos clés</string>

@@ -112,8 +112,57 @@ class EmojiAnimTest {
         assertTrue(cache.get().isEmpty())
         assertEquals(1, reads)
         fail = false
-        now += EmojiIndexCache.RETRY_MS
+        // A network failure says nothing about the instance: asked again soon.
+        now += EmojiIndexCache.RETRY_NETWORK_MS
         assertEquals(mapOf("1f44d" to 792), cache.get())
         assertEquals(2, reads)
+    }
+
+    @Test
+    fun `a page answered with a 200 is no index, asked again after five minutes`() = kotlinx.coroutines.test.runTest {
+        var now = 1_000L
+        var reads = 0
+        val cache = EmojiIndexCache(read = { reads++; "<html><body>login</body></html>" }, now = { now })
+        assertTrue(cache.get().isEmpty())
+        now += EmojiIndexCache.RETRY_MS - 1
+        cache.get()
+        assertEquals(1, reads)
+        now += 1
+        cache.get()
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun `a refused redirect or a 404 waits five minutes, an empty object is a valid index`() = kotlinx.coroutines.test.runTest {
+        var now = 1_000L
+        var reads = 0
+        val refused = EmojiIndexCache(read = { reads++; throw io.selfhostr.plimail.core.network.RedirectRefusedException() }, now = { now })
+        refused.get()
+        now += EmojiIndexCache.RETRY_NETWORK_MS
+        refused.get()
+        assertEquals(1, reads)
+        val empty = EmojiIndexCache(read = { "{}" }, now = { now })
+        assertTrue(empty.get().isEmpty())
+        assertNull(parseEmojiIndexOrNull("<html>"))
+        assertEquals(emptyMap<String, Int>(), parseEmojiIndexOrNull("{}"))
+    }
+
+    @Test
+    fun `an answer that comes after a reset is the old account's and is dropped`() = kotlinx.coroutines.test.runTest {
+        lateinit var cache: EmojiIndexCache
+        var reads = 0
+        cache = EmojiIndexCache(read = { reads++; cache.reset(); """{"1f44d":792}""" })
+        assertTrue(cache.get().isEmpty())
+        // Not remembered either: the next read asks again.
+        cache.get()
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun `only a real WebP is a file`() {
+        val webp = "RIFF".toByteArray() + byteArrayOf(1, 2, 3, 4) + "WEBPVP8 ".toByteArray()
+        assertTrue(looksLikeWebp(webp))
+        assertFalse(looksLikeWebp("<!doctype html><html>".toByteArray()))
+        assertFalse(looksLikeWebp(ByteArray(0)))
     }
 }

@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +40,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -51,14 +53,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.selfhostr.plimail.core.designsystem.DECORATION_PHOTO_SHARE
 import io.selfhostr.plimail.core.designsystem.LocalDecorations
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
-import io.selfhostr.plimail.core.designsystem.decorationDiameter
-import io.selfhostr.plimail.core.designsystem.usesBigImage
+import io.selfhostr.plimail.core.designsystem.ringHole
 
 /** The name of a decoration, from the web's list; an id the app does not know is shown as it is. */
 @StringRes
@@ -121,25 +121,28 @@ internal fun DecorationPickerDialog(state: MyProfileState, ui: DecorationsUi, ac
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.decoration_title)) },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()).testTag("decorationPicker")) {
-                cells.chunked(COLUMNS).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { cell ->
-                            DecorationCellView(cell, ui.version, state, !ui.busy) { actions.wearDecoration(cell.id) }
-                        }
-                        repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
-                    }
-                }
+            // The notice stays above the scrolling grid, so it is seen on a small screen.
+            Column(Modifier.fillMaxWidth()) {
                 when (val notice = ui.notice) {
                     null -> Unit
                     is DecorationNotice.JustTaken -> Text(
                         if (notice.name != null) stringResource(R.string.decoration_just_taken, notice.name) else stringResource(R.string.decoration_just_taken_unknown),
-                        style = TextStyle(fontSize = 14.sp), color = colors.warningInk, modifier = Modifier.padding(top = 8.dp).testTag("decorationNotice"),
+                        style = TextStyle(fontSize = 14.sp), color = colors.warningInk, modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("decorationNotice"),
                     )
                     DecorationNotice.Failed -> Text(
                         stringResource(R.string.decoration_failed),
-                        style = TextStyle(fontSize = 14.sp), color = colors.warningInk, modifier = Modifier.padding(top = 8.dp).testTag("decorationNotice"),
+                        style = TextStyle(fontSize = 14.sp), color = colors.warningInk, modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("decorationNotice"),
                     )
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("decorationPicker")) {
+                    cells.chunked(COLUMNS).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { cell ->
+                                DecorationCellView(cell, ui.version, state, !ui.busy) { actions.wearDecoration(cell.id) }
+                            }
+                            repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
+                        }
+                    }
                 }
             }
         },
@@ -207,11 +210,12 @@ private fun androidx.compose.foundation.layout.RowScope.DecorationCellView(
 private fun DecorationStage(id: String, version: String, size: Dp, photoPath: String?, initial: String, plain: Boolean) {
     val colors = PlimailTheme.colors
     val source = LocalDecorations.current
-    val big = usesBigImage(size.value)
-    val frame by produceState<ImageBitmap?>(null, source, id, version, big) { value = source?.image(id, big, version) }
+    // The ring takes the whole stage, the photo the hole of the ring: nothing overflows into the next cell.
+    val frame by produceState<ImageBitmap?>(null, source, id, version) { value = source?.image(id, true, version) }
+    val hole = ringHole(id)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.matchParentSize().graphicsLayer(scaleX = DECORATION_PHOTO_SHARE, scaleY = DECORATION_PHOTO_SHARE).clip(CircleShape)
+            Modifier.matchParentSize().graphicsLayer(scaleX = hole, scaleY = hole).clip(CircleShape)
                 .background(if (plain) colors.ink3 else colors.selected),
             contentAlignment = Alignment.Center,
         ) {
@@ -221,7 +225,7 @@ private fun DecorationStage(id: String, version: String, size: Dp, photoPath: St
             }
         }
         frame?.let {
-            Image(it, contentDescription = null, modifier = Modifier.requiredSize(decorationDiameter(size.value, id).dp), contentScale = ContentScale.Fit)
+            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
     }
 }

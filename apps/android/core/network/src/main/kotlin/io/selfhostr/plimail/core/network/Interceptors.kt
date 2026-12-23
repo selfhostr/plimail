@@ -41,9 +41,31 @@ class RequestedWithInterceptor : Interceptor {
     }
 }
 
+/**
+ * Files the site serves to anyone (the animated emoji under `/emoji-anim/`): they carry no session token, and a redirect
+ * is refused (a login page in front of the site must not be followed, nor read as a file).
+ */
+fun isPublicPath(url: okhttp3.HttpUrl): Boolean = url.pathSegments.contains("emoji-anim")
+
+/** A redirect on a public file: refused, the file is then missing for now. */
+class RedirectRefusedException : java.io.IOException("Redirect refused for a public file")
+
+/** Network interceptor: a redirect answer to a public file is an error, never followed. */
+class PublicNoRedirectInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (isPublicPath(chain.request().url) && response.isRedirect) {
+            response.close()
+            throw RedirectRefusedException()
+        }
+        return response
+    }
+}
+
 /** `Authorization: Bearer <device token>` once the device is signed in. Never a cookie (spec: Device tokens). */
 class BearerInterceptor(private val current: CurrentServer) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
+        if (isPublicPath(chain.request().url)) return chain.proceed(chain.request())
         val token = current.bearer ?: return chain.proceed(chain.request())
         val request = chain.request().newBuilder().header("Authorization", "Bearer $token").build()
         return chain.proceed(request)

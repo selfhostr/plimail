@@ -83,30 +83,63 @@ internal fun EmojiSize.box(): EmojiBox? = when (this) {
     EmojiSize.Ordinary -> null
 }
 
+/** The body of `index.json` when it is a JSON object (an empty one is an instance with no animation), else null (a page, a login, junk). */
+internal fun parseEmojiIndexOrNull(body: String?): Map<String, Int>? {
+    if (body.isNullOrBlank()) return null
+    if (runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull() == null) return null
+    return parseEmojiIndex(body)
+}
+
+/** An animated WebP starts with `RIFF`, four bytes of size, then `WEBP`: a page or a login answered with a 200 is not one. */
+internal fun looksLikeWebp(data: ByteArray): Boolean =
+    data.size > 12 && data[0] == 'R'.code.toByte() && data[1] == 'I'.code.toByte() && data[2] == 'F'.code.toByte() && data[3] == 'F'.code.toByte() &&
+        data[8] == 'W'.code.toByte() && data[9] == 'E'.code.toByte() && data[10] == 'B'.code.toByte() && data[11] == 'P'.code.toByte()
+
 /**
- * The instance's `index.json`, read through [read] (the body, or an exception) and kept: for [FRESH_MS] after a read, and
- * for [RETRY_MS] after a failure (an older server has no such file, or the phone was offline), which is then an empty index.
+ * The instance's `index.json`, read through [read] (the body, or an exception) and kept: for [FRESH_MS] after a read.
+ * A failure is an empty index, asked again after [RETRY_MS] when the instance answered wrongly (no such file, a page, a
+ * refused redirect) and after [RETRY_NETWORK_MS] when the network failed, which says nothing about the instance.
+ * [reset] (another account or server) drops what is known, and an answer still on its way is dropped.
  */
 internal class EmojiIndexCache(private val read: suspend () -> String, private val now: () -> Long = System::currentTimeMillis) {
     private val lock = kotlinx.coroutines.sync.Mutex()
     private var index: Map<String, Int> = emptyMap()
     private var readAt = 0L
-    private var ok = false
+    private var wait = 0L
+
+    @Volatile
+    private var generation = 0
+
+    fun reset() {
+        generation++
+        index = emptyMap()
+        readAt = 0L
+    }
 
     suspend fun get(): Map<String, Int> = lock.withLock {
         val at = now()
-        if (readAt == 0L || at - readAt >= if (ok) FRESH_MS else RETRY_MS) {
+        if (readAt == 0L || at - readAt >= wait) {
+            val mine = generation
             readAt = at
+            var next: Map<String, Int> = emptyMap()
             try {
-                index = parseEmojiIndex(read())
-                ok = true
+                next = parseEmojiIndexOrNull(read()) ?: throw IllegalStateException("not an index")
+                wait = FRESH_MS
             } catch (e: kotlinx.coroutines.CancellationException) {
                 readAt = 0L
                 throw e
+            } catch (_: io.selfhostr.plimail.core.network.RedirectRefusedException) {
+                wait = RETRY_MS
+            } catch (_: java.io.IOException) {
+                wait = RETRY_NETWORK_MS
             } catch (_: Exception) {
-                index = emptyMap()
-                ok = false
+                wait = RETRY_MS
             }
+            if (mine != generation) {
+                readAt = 0L
+                return@withLock emptyMap()
+            }
+            index = next
         }
         index
     }
@@ -114,5 +147,6 @@ internal class EmojiIndexCache(private val read: suspend () -> String, private v
     companion object {
         const val FRESH_MS = 30 * 60_000L
         const val RETRY_MS = 5 * 60_000L
+        const val RETRY_NETWORK_MS = 30_000L
     }
 }

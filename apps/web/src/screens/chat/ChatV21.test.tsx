@@ -188,7 +188,7 @@ describe('search results', () => {
     expect(around).toHaveLength(1);
     expect(queries.filter((q) => q.has('before'))).toEqual([]);
     // A view on older messages says so, and goes back to the latest.
-    expect(screen.getByText('Vous consultez des messages plus anciens.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Revenir au dernier message' })).toBeTruthy();
     server.events.removeAllListeners();
   });
 
@@ -199,8 +199,8 @@ describe('search results', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher dans les messages' }), 'planning');
     await user.click(await screen.findByRole('button', { name: /noe tu peux valider le planning/ }));
     await screen.findByText(/valider le planning/);
-    await user.click(await screen.findByRole('button', { name: 'Revenir aux derniers messages' }));
-    await waitFor(() => expect(screen.queryByText('Vous consultez des messages plus anciens.')).toBeNull());
+    await user.click(await screen.findByRole('button', { name: 'Revenir au dernier message' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revenir au dernier message' })).toBeNull());
   });
 });
 

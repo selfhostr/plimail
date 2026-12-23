@@ -2928,3 +2928,45 @@
 .pickUser {
   font-size: var(--fs-md);
 }
+
+/* The list and the arrow that returns to its end: the arrow sits centred just above the field. */
+.scrollFrame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.toLatest {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 40px;
+  height: 40px;
+  padding: 0 var(--space-3);
+  transform: translateX(-50%);
+  border: 1px solid var(--c-line);
+  border-radius: 20px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  box-shadow: var(--shadow-pop, 0 4px 14px rgb(0 0 0 / 0.25));
+  cursor: pointer;
+}
+
+.toLatest:hover {
+  background: var(--c-surface-2, var(--c-surface));
+}
+
+.toLatest:focus-visible {
+  outline: 2px solid var(--c-focus, currentColor);
+  outline-offset: 2px;
+}
+
+.toLatestN {
+  font: 600 var(--fs-sm) var(--font-ui);
+}

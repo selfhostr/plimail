@@ -91,6 +91,8 @@ export type RoomRecord = {
   external: boolean;
   /** The caller is one of the room's members. */
   isMember: boolean;
+  /** The caller took it off their list (specs/api/chat.md#mute-and-hide). */
+  hidden: boolean;
   memberIds: string[];
 };
 
@@ -104,6 +106,7 @@ type Row = {
   role: ChatRole;
   external: boolean;
   is_member: boolean;
+  is_hidden: boolean;
   member_ids: string[] | null;
 };
 
@@ -117,6 +120,7 @@ const record = (r: Row): RoomRecord => ({
   role: r.role,
   external: r.external,
   isMember: r.is_member,
+  hidden: r.is_hidden,
   memberIds: r.member_ids ?? [],
 });
 
@@ -134,6 +138,7 @@ const PERSON = sql`chat_org_people p LEFT JOIN chat_org_members m ON m.org_id = 
 const ROOM_COLUMNS = sql`r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by,
   coalesce(m.role, 'member') AS role, (m.user_id IS NULL) AS external,
   EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = p.user_id) AS is_member,
+  EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = p.user_id) AS is_hidden,
   (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids`;
 
 /** The caller's rooms of their org (`seesRoom`). */
@@ -189,10 +194,13 @@ async function setMembers(
   externals: boolean,
 ) {
   const ids = [...new Set(memberIds.map((i) => i.toLowerCase()))];
+  // Who is taken out of the room loses what they chose for it (their list, `chat_room_hidden`).
+  await sql`WITH gone AS (
+      DELETE FROM chat_room_members WHERE room_id = ${roomId}::uuid AND NOT (user_id = ANY(${ids}::uuid[]))
+      RETURNING user_id)
+    DELETE FROM chat_room_hidden h USING gone
+    WHERE h.room_id = ${roomId}::uuid AND h.user_id = gone.user_id`.execute(db);
   await addMembers(db, orgId, roomId, ids, externals);
-  await sql`DELETE FROM chat_room_members WHERE room_id = ${roomId}::uuid AND NOT (user_id = ANY(${ids}::uuid[]))`.execute(
-    db,
-  );
 }
 
 /**
@@ -283,6 +291,10 @@ export async function updateRoomRow(
           await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator], externals);
         } else if (change.access) await addMembers(trx, room.orgId, room.id, creator, false);
       }
+      // A room that is no longer there for someone keeps nothing of them.
+      await sql`DELETE FROM chat_room_hidden h WHERE h.room_id = ${room.id}::uuid AND NOT EXISTS (
+        SELECT 1 FROM ${PERSON} JOIN chat_rooms r ON r.org_id = p.org_id
+        WHERE r.id = h.room_id AND p.user_id = h.user_id AND ${seesRoom})`.execute(trx);
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new RoomNameTakenError();
@@ -1373,6 +1385,7 @@ export function createRooms(deps: RoomsDeps) {
         // A manager sees the members to change them; a caller who may not enter sees no one.
         memberIds: r.access !== 'org' && (canJoin || canManage) ? r.memberIds : [],
         participants: canJoin ? participants(r.id) : [],
+        hidden: r.hidden,
       };
     },
 

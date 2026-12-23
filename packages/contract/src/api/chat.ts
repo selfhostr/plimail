@@ -97,6 +97,14 @@ export type ChatLastMessage = z.infer<typeof ChatLastMessage>;
 /** Longest `excerpt` of a last message or a chat push, in characters (graphemes are not cut). */
 export const CHAT_EXCERPT_MAX = 140;
 
+/** Where a conversation notifies its reader (specs/api/chat.md#mute-and-hide): `computer` is a browser, `phone` an app. */
+export const ChatNotifications = z.enum(['all', 'computer', 'phone', 'none']);
+export type ChatNotifications = z.infer<typeof ChatNotifications>;
+
+/** What the caller chose for one conversation. */
+export const ChatConversationSettings = z.object({ notifications: ChatNotifications, hidden: z.boolean() });
+export type ChatConversationSettings = z.infer<typeof ChatConversationSettings>;
+
 export const ChatConversation = z.object({
   id: z.string(),
   kind: z.enum(['team', 'direct']),
@@ -113,6 +121,12 @@ export const ChatConversation = z.object({
   posts: z.boolean().optional(),
   /** The organisation's bot channel (specs/api/chat-bots.md#the-bot-channel). Since v2.5. */
   bots: z.boolean().optional(),
+  /** The caller's own choice (specs/api/chat.md#mute-and-hide). Since v2.6. */
+  notifications: ChatNotifications.optional(),
+  /** The caller took it off their list. Since v2.6. */
+  hidden: z.boolean().optional(),
+  /** Muted (`none`) or hidden, `unread` is 0 and `mentioned` false: this says that something is unread. Since v2.6. */
+  hasNew: z.boolean().optional(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 
@@ -743,6 +757,21 @@ export const chatRoutes = defineRoutes([
     body: z.object({ seq: Seq }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
     spec: `${SPEC}#chatmarkread`,
+  },
+  {
+    id: 'chat.setConversationSettings',
+    method: 'PATCH',
+    path: '/api/chat/conversations/:id/settings',
+    auth: 'session',
+    params: IdParams,
+    body: z.object({ notifications: ChatNotifications.optional(), hidden: z.boolean().optional() }),
+    responses: {
+      200: z.object({ settings: ChatConversationSettings }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatsetconversationsettings`,
   },
   {
     id: 'chat.uploadAttachment',

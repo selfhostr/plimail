@@ -201,7 +201,11 @@ function onEvent(e: EngineEvent) {
       first = true;
       quietUntil = Date.now() + QUIET_MS;
     }
-    return set({ phase: e.state });
+    set({ phase: e.state });
+    // A new connection of the same call is a new participant for the server: it must hear of the sound being off again.
+    const roomId = get().roomId;
+    if (e.state === 'connected' && roomId && get().deafened) void announceDeafened(roomId, true).catch(() => {});
+    return;
   }
   if (e.type === 'micClosed') return set({ micMuted: true });
   if (e.type === 'notice') {
@@ -250,7 +254,7 @@ function onEvent(e: EngineEvent) {
   first = false;
   heard = now;
   for (const p of people) lastNames.set(p.identity, p.name);
-  set({ people, shares, playbackBlocked, announcement });
+  set({ people: markSelf(people), shares, playbackBlocked, announcement });
   reconcileMic();
   if (camPending === 0) followCamera();
 }
@@ -383,10 +387,36 @@ export async function toggleMute() {
   await wantMic(open);
 }
 
+/**
+ * Tells the others whether the sound is off (chat.roomPresence). Best effort: a failure leaves the call as it is. The
+ * server may not have heard of the connection yet (its webhook is a moment behind a join): asked again a few times.
+ */
+async function announceDeafened(roomId: string, deafened: boolean, tries = 4): Promise<void> {
+  for (let i = 0; i < tries; i++) {
+    if (get().roomId !== roomId || get().deafened !== deafened) return;
+    try {
+      await api.call(route('chat.roomPresence'), { params: { id: roomId }, body: { deafened } });
+      return;
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 404) return;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+
+/** The local person's own state rides on their entry of the list, so that the screens read one place. */
+function markSelf(people: RoomPerson[]): RoomPerson[] {
+  const deafened = get().deafened;
+  return people.map((p) => (p.local && p.deafened !== deafened ? { ...p, deafened } : p));
+}
+
 export async function toggleDeafen() {
   if (!engine) return;
   const deafened = !get().deafened;
   engine.setDeafened(deafened);
+  const roomId = get().roomId;
+  if (roomId) void announceDeafened(roomId, deafened).catch(() => {});
+  set({ people: markSelf(get().people) });
   if (deafened) {
     mutedBeforeDeafen = get().micMuted;
     set({ deafened, micMuted: true });

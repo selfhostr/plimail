@@ -3,7 +3,7 @@
 // drives it from a scenario: someone else wears another one (a `profile` event).
 import { route } from '@plimail/client';
 import { CHAT_DECORATIONS, type ChatDecorationId } from '@plimail/contract';
-import { HttpResponse } from 'msw';
+import { bypass, HttpResponse } from 'msw';
 import { chatState } from './chat.ts';
 import * as fx from './fixtures.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
@@ -13,9 +13,9 @@ const tellProfile = (userId: string) =>
   chatState.send(JSON.stringify({ type: 'chat', kind: 'profile', userId }));
 
 const SEED = [
-  [uid(1), 'foudre'],
-  [uid(2), 'samourai'],
-  [uid(3), 'ocean'],
+  [uid(1), 'inferno'],
+  [uid(2), 'diamant'],
+  [uid(3), 'mythique'],
 ] as const;
 /** The addresses the admin gave: those of the senders of the mock's mails (made up, none is real). */
 export const addresses = new Map<string, string>([
@@ -59,9 +59,16 @@ function picture(id: ChatDecorationId): string {
 const notFound = () => fail(404, 'Not found', { code: 'chat_not_found' });
 
 export const chatDecorationsHandlers = [
-  mockRoute(route('chat.decorationImage'), ({ params }) => {
-    const id = String(params.file).replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
+  mockRoute(route('chat.decorationImage'), async ({ params }) => {
+    const file = String(params.file);
+    const id = file.replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
     if (chatState.off() || !decorationsFeature() || !CHAT_DECORATIONS.includes(id)) return notFound();
+    // The screenshots are taken with the real images, put next to the build by hand (`public/deco-real`, never in git).
+    if (globalThis.localStorage?.getItem('plimail.mock.decoReal') === '1') {
+      const real = await fetch(bypass(`/deco-real/${file}`));
+      if (real.ok && real.headers.get('content-type')?.startsWith('image/'))
+        return new HttpResponse(await real.arrayBuffer(), { headers: { 'Content-Type': 'image/webp' } });
+    }
     return new HttpResponse(picture(id), { headers: { 'Content-Type': 'image/svg+xml' } });
   }),
   mockRoute(route('chat.decorationDirectory'), () => {

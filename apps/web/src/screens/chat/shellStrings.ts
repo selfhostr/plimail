@@ -34,6 +34,7 @@ export const tcs = defineStrings('screens.chat.shellStrings.tcs', {
     count: (n: number, limit: number) => `${n} sur ${limit}`,
     inRoom: (n: number) => (n === 0 ? 'Personne' : `${n} personne${n > 1 ? 's' : ''}`),
     muted: 'Micro coupé',
+    deafened: 'Son coupé',
     sharing: 'Partage son écran',
     speaking: 'Parle',
     you: 'vous',

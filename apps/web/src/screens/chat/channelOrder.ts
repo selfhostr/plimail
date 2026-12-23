@@ -24,19 +24,20 @@ export function chatOrder(value: unknown): ChatOrder {
 export function sortByOrder<T extends { id: string }>(items: readonly T[], order: readonly string[]): T[] {
   if (order.length === 0) return [...items];
   const rank = new Map(order.map((id, i) => [id, i]));
-  const listed = items.filter((x) => rank.has(x.id)).sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  const listed = items
+    .filter((x) => rank.has(x.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
   return [...listed, ...items.filter((x) => !rank.has(x.id))];
 }
 
 /**
- * The section's list to store once `id` sits at index `to` among `shown` (the ids in the order displayed). The whole
- * visible group is written, so it keeps that order whatever the default becomes. `known` are all the ids that exist
- * (a hidden one stays listed after the others); ids that no longer exist are dropped. Null when nothing changes.
+ * The section's list to store once `id` sits at index `to` among `shown` (the ids in the order displayed). `all` are
+ * the ids that exist, in the user's order, the ones they hid included: a hidden one keeps its place, and all of them
+ * are written, so they keep that order whatever the default becomes. Null when nothing changes.
  */
 export function placeId(
-  stored: readonly string[],
+  all: readonly string[],
   shown: readonly string[],
-  known: ReadonlySet<string>,
   id: string,
   to: number,
 ): string[] | null {
@@ -44,34 +45,35 @@ export function placeId(
   const moved = moveId(shown, from, to);
   if (from < 0 || moved.join() === shown.join()) return null;
   const inShown = new Set(shown);
-  return [...moved, ...stored.filter((x) => known.has(x) && !inShown.has(x))];
+  const next = moved.values();
+  return all.map((x) => (inShown.has(x) ? (next.next().value ?? x) : x));
 }
 
 /** Writes the order of one section: the cache changes at once and goes back if the server refuses. */
 export function useChannelOrder(section: Section) {
   const query = usePreferencesQuery();
   const patch = usePatchPreferences();
-  const all = chatOrder(query.data?.chatOrder);
+  const order = chatOrder(query.data?.chatOrder);
   return {
-    stored: all[section],
-    move: (shown: readonly string[], known: ReadonlySet<string>, id: string, to: number): boolean => {
-      const next = placeId(all[section], shown, known, id, to);
+    stored: order[section],
+    move: (all: readonly string[], shown: readonly string[], id: string, to: number): boolean => {
+      const next = placeId(all, shown, id, to);
       if (!next) return false;
-      patch.mutate({ chatOrder: { ...all, [section]: next } } satisfies Prefs);
+      patch.mutate({ chatOrder: { ...order, [section]: next } } satisfies Prefs);
       return true;
     },
   };
 }
 
 /**
- * The handlers of the rows of one section (spread on each row's `li`). `shown` are the ids in the order displayed;
+ * The handlers of the rows of one section (spread on each row's `li`). `all` and `shown` as in `placeId`;
  * dragging is off (`enabled` false) while the list is filtered by a search. The drop mark is the `data-drop`
  * attribute (before or after), the dragged row has `data-dragging`.
  */
 export function useSortable(
   section: Section,
+  all: readonly string[],
   shown: readonly string[],
-  known: ReadonlySet<string>,
   enabled: boolean,
 ) {
   const order = useChannelOrder(section);
@@ -79,10 +81,14 @@ export function useSortable(
   const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
   const type = `application/x-plimail-chat-${section}`;
   const go = (id: string, to: number) => {
-    if (!order.move(shown, known, id, to)) return;
+    if (!order.move(all, shown, id, to)) return;
     // The row moves in the DOM: its link gives the focus back, so the keys can go on.
     requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(`[data-sort="${section}"][data-id="${CSS.escape(id)}"] a, [data-sort="${section}"][data-id="${CSS.escape(id)}"] button`)?.focus(),
+      document
+        .querySelector<HTMLElement>(
+          `[data-sort="${section}"][data-id="${CSS.escape(id)}"] a, [data-sort="${section}"][data-id="${CSS.escape(id)}"] button`,
+        )
+        ?.focus(),
     );
   };
   const end = () => {

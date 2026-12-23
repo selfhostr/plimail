@@ -1,4 +1,5 @@
 // The chat push rules (specs/api/chat.md#push-notifications): one test per rule, on a fake device table and sender.
+import type { ChatConversationSettings } from '@plimail/contract';
 import type { PushDeviceTarget } from '@plimail/push';
 import { describe, expect, it } from 'vitest';
 import { type ChatPushMessage, chatWebPushBody, createChatPusher } from './push.ts';
@@ -40,6 +41,8 @@ function setup(opts: {
   noRelay?: boolean;
   /** Endpoint names a push service answers with this status. */
   failing?: Record<string, number>;
+  /** What each user chose for the conversation; an error: it cannot be read. */
+  settings?: Record<string, ChatConversationSettings> | Error;
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
@@ -107,6 +110,14 @@ function setup(opts: {
       const a = opts.attention?.[u];
       return typeof a === 'function' ? a(c) : (a ?? null);
     },
+    ...(opts.settings
+      ? {
+          settings: async () => {
+            if (opts.settings instanceof Error) throw opts.settings;
+            return new Map(Object.entries(opts.settings ?? {}));
+          },
+        }
+      : {}),
     isDoNotDisturb: (u) => (opts.dnd ?? []).includes(u),
     rules: async (u) => ({
       quietHours: (opts.quiet ?? []).includes(u)
@@ -334,6 +345,74 @@ describe('chat push', () => {
       expect(s.removed).toEqual([1]);
       expect(s.web.map((w) => w.endpoint)).toEqual(['ok']);
     });
+  });
+});
+
+describe('muted, hidden, or on one kind of device only', () => {
+  const on = (notifications: ChatConversationSettings['notifications'], hidden = false) => ({
+    [BOB]: { notifications, hidden },
+  });
+  const both = () => ({
+    devices: { [BOB]: [device('iphone', { platform: 'ios' }), device('pixel')], [CAROL]: [device('d-c')] },
+    browsers: { [BOB]: ['wb'], [CAROL]: ['wc'] },
+  });
+  const phones = ['iphone', 'pixel'];
+  /** What reaches Bob, by choice, page seen and hiding: [outcome, phones, browsers]. */
+  const cases: Array<
+    [ChatConversationSettings['notifications'], boolean, 'active' | null, string, string[], string[]]
+  > = [
+    ['all', false, null, 'sent', phones, ['wb']],
+    ['computer', false, null, 'sent', [], ['wb']],
+    ['phone', false, null, 'sent', phones, []],
+    ['none', false, null, 'muted', [], []],
+    ['all', false, 'active', 'sent', phones, []],
+    ['computer', false, 'active', 'active', [], []],
+    ['phone', false, 'active', 'sent', phones, []],
+    ['none', false, 'active', 'muted', [], []],
+    ['all', true, null, 'muted', [], []],
+    ['computer', true, null, 'muted', [], []],
+    ['phone', true, null, 'muted', [], []],
+    ['none', true, null, 'muted', [], []],
+  ];
+  it.each(cases)('%s, hidden %s, page %s: %s', async (choice, hidden, page, outcome, apps, web) => {
+    const s = setup({
+      ...both(),
+      settings: on(choice, hidden),
+      ...(page ? { attention: { [BOB]: page } } : {}),
+    });
+    const out = await s.pusher.notify(msg(), [AUTHOR, BOB, CAROL]);
+    expect(out.get(BOB)).toBe(outcome);
+    const to = (list: Array<{ userId: string }>) => list.filter((x) => x.userId === BOB);
+    expect((to(s.bodies) as typeof s.bodies).map((b) => b.device)).toEqual(apps);
+    expect((to(s.web) as typeof s.web).map((w) => w.endpoint)).toEqual(web);
+    // What Bob chose is Bob's: Carol, who chose nothing, gets it everywhere.
+    expect(out.get(CAROL)).toBe('sent');
+    expect(s.bodies.filter((b) => b.userId === CAROL)).toHaveLength(1);
+    expect(s.web.filter((w) => w.userId === CAROL)).toHaveLength(1);
+  });
+
+  it('a mention does not get through a mute, nor to the kind of device left out', async () => {
+    const muted = setup({ ...both(), settings: on('none') });
+    expect((await muted.pusher.notify(msg({ mentions: [BOB] }), [BOB])).get(BOB)).toBe('muted');
+    expect([...muted.bodies, ...muted.web]).toEqual([]);
+    const computer = setup({ ...both(), settings: on('computer') });
+    await computer.pusher.notify(msg({ mentions: [BOB] }), [BOB]);
+    expect(computer.bodies).toEqual([]);
+    expect(computer.web).toHaveLength(1);
+  });
+
+  it('still takes a notification shown before the mute off the phones', async () => {
+    const settings: Record<string, ChatConversationSettings> = {};
+    const s = setup({ ...both(), settings });
+    await s.pusher.notify(msg(), [BOB]);
+    settings[BOB] = { notifications: 'none', hidden: false };
+    expect(await s.pusher.read(BOB, msg().conversationId, '10')).toBeGreaterThan(0);
+  });
+
+  it('notifies as usual when the choices cannot be read', async () => {
+    const s = setup({ ...both(), settings: new Error('database') });
+    expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
+    expect(s.web).toHaveLength(1);
   });
 });
 

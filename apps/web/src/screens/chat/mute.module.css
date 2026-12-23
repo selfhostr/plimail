@@ -1,0 +1,182 @@
+/* Muted and hidden conversations and rooms in the left column of the Discussions screen. */
+
+/* The place of the check of the current choice, held for the others. */
+.check {
+  display: flex;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink-3);
+}
+
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bell {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--c-ink-2);
+}
+
+.end {
+  margin-inline: auto var(--space-4);
+}
+
+.hiddenRow {
+  display: flex;
+  align-items: center;
+}
+
+.hiddenRow > a {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The menu button of a row, over its end: it shows with the pointer or the keyboard on the row. */
+.holder {
+  position: relative;
+}
+
+.more {
+  position: absolute;
+  inset: 0 3px 0 auto;
+  margin-block: auto;
+  opacity: 0;
+}
+
+.holder:hover > .more,
+.holder:has(:focus-visible) > .more,
+.more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* Another button (the pencil of a voice room) stands before it. */
+.holder > .before {
+  right: 33px;
+}
+
+/* The name makes way for it, and what stood there (the count, the dot) hides under it. */
+.holder:hover > a,
+.holder:has(:focus-visible) > a {
+  padding-right: 36px;
+}
+
+.holder:hover > a > span[aria-hidden="true"]:not(:first-child),
+.holder:has(:focus-visible) > a > span[aria-hidden="true"]:not(:first-child),
+.holder:hover > a .end,
+.holder:has(:focus-visible) > a .end {
+  display: none;
+}
+
+.holder:has(.before):hover > a,
+.holder:has(.before):has(:focus-visible) > a {
+  padding-right: 64px;
+}
+
+@media (hover: none) {
+  .more {
+    opacity: 1;
+  }
+
+  .holder > a {
+    padding-right: 36px;
+  }
+
+  .holder:has(.before) > a {
+    padding-right: 64px;
+  }
+
+  .holder:hover > a > span[aria-hidden="true"]:not(:first-child),
+  .holder:hover > a .end {
+    display: block;
+  }
+}
+
+/* « Salons masqués (n) », at the foot of the column. */
+.fold {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-8);
+  padding: var(--space-2) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-3);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+}
+
+.fold:hover {
+  color: var(--c-ink);
+}
+
+.fold:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.fold svg {
+  transition: transform 120ms;
+}
+
+.fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.hiddenName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.show {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+}
+
+.show:hover {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.show:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+[data-compact] .more,
+[data-compact] .fold,
+[data-compact] .hidden {
+  display: none;
+}
+
+[data-compact] .holder > a,
+[data-compact] .holder:hover > a,
+[data-compact] .holder:has(:focus-visible) > a {
+  padding: 0;
+}

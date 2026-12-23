@@ -20,6 +20,9 @@ struct ChatMessageActions: View {
     let message: ChatMessage
     /// The user wrote it: it can be edited and deleted.
     var isMine = false
+    /// What deleting it asks (nil: the user may not delete it). The author, a manager in a posts channel, and the person
+    /// who made a webhook for its messages may.
+    var deletePrompt: ChatDeletePrompt?
     let react: (String) -> Void
     var edit: () -> Void = {}
     var delete: () -> Void = {}
@@ -28,10 +31,12 @@ struct ChatMessageActions: View {
     @State private var confirmingDelete = false
 
     /// The sheet's height: the emoji row, then a row for each thing the message can do.
-    static func height(for message: ChatMessage, isMine: Bool) -> CGFloat {
+    static func height(for message: ChatMessage, isMine: Bool, canDelete: Bool) -> CGFloat {
         var rows = message.text.isEmpty ? 0 : 1
-        if isMine { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) + 1 }
-        return 154 + CGFloat(rows) * 54
+        if isMine { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) }
+        if canDelete { rows += 1 }
+        // The confirmation is taller than a row: its title and text wrap on several lines.
+        return 154 + CGFloat(rows) * 54 + (canDelete ? 110 : 0)
     }
 
     static let common = ["👍", "❤️", "😂", "😮", "😢", "🎉"]
@@ -103,13 +108,16 @@ struct ChatMessageActions: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("chatCopyText")
                 }
-                if isMine, confirmingDelete {
+                if let deletePrompt, confirmingDelete {
                     RowDivider()
                     VStack(spacing: 0) {
-                        Text("Supprimer ce message pour tout le monde ?")
-                            .plimailFont(15).foregroundStyle(Color.ink2)
+                        Text(deletePrompt.title).plimailFont(16, weight: .semibold).foregroundStyle(Color.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20).padding(.top, 12)
+                        Text(deletePrompt.text)
+                            .plimailFont(15).foregroundStyle(Color.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20).padding(.top, 4)
                         HStack(spacing: 12) {
                             Button { confirmingDelete = false } label: {
                                 Text("Annuler").plimailFont(16, weight: .medium).foregroundStyle(Color.ink)
@@ -131,17 +139,19 @@ struct ChatMessageActions: View {
                         }
                         .padding(.horizontal, 20).padding(.vertical, 12)
                     }
-                } else if isMine {
-                    if !message.text.isEmpty || !message.attachments.isEmpty {
+                } else {
+                    if isMine, !message.text.isEmpty || !message.attachments.isEmpty {
                         RowDivider()
                         actionRow("Modifier", symbol: "pencil", identifier: "chatEditMessage") {
                             edit()
                             dismiss()
                         }
                     }
+                    if deletePrompt != nil {
                     RowDivider()
                     actionRow("Supprimer", symbol: "trash", identifier: "chatDeleteMessage", destructive: true) {
                         withAnimation { confirmingDelete = true }
+                    }
                     }
                 }
             }

@@ -146,14 +146,18 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public var createdBy: String?
     /// The organisation's bot channel (v2.5, absent on an older server): quiet, and the only place the bots read.
     public var bots: Bool?
+    /// A posts channel (absent on an older server): its main view is a list of posts, answered by replies.
+    public var posts: Bool?
 
+    public var isPostsChannel: Bool { posts == true }
     public var isBotChannel: Bool { bots == true }
 
     public init(
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
         lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
-        createdBy: String? = nil, bots: Bool? = nil
+        createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil
     ) {
+        self.posts = posts
         self.bots = bots
         self.lastMessage = lastMessage
         self.createdBy = createdBy
@@ -402,13 +406,19 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var deletedAt: Date?
     /// The bot that wrote it (v2.5); nil for a person, a webhook, or a bot since deleted.
     public var botId: String?
+    /// The webhook that wrote it (nil for a person): the key into `ChatWebhook.id`.
+    public var webhookId: String?
+    /// The post a reply answers (posts channels only); nil for a post or an ordinary message.
+    public var parentId: String?
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
         reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil,
-        botId: String? = nil
+        botId: String? = nil, webhookId: String? = nil, parentId: String? = nil
     ) {
+        self.webhookId = webhookId
+        self.parentId = parentId
         self.botId = botId
         self.editedAt = editedAt
         self.deletedAt = deletedAt
@@ -428,7 +438,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, deletedAt, botId
+        case editedAt, deletedAt, botId, webhookId, parentId
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -449,6 +459,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         editedAt = try c.decodeIfPresent(Date.self, forKey: .editedAt)
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         botId = try c.decodeIfPresent(String.self, forKey: .botId)
+        webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
+        parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
     }
 
     /// Written by a bot of the organisation.
@@ -691,7 +703,7 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "chat_team_manager_required": "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier."
         case "chat_admin_required": "Seul un administrateur de l'organisation peut le faire."
         case "chat_team_exists": "Un groupe porte déjà ce nom."
-        case "chat_not_author": "Vous ne pouvez modifier que vos propres messages."
+        case "chat_not_author": "Vous ne pouvez modifier ou supprimer que vos propres messages."
         case "chat_message_webhook": "Ce message vient d'un webhook : il ne peut pas être modifié."
         case "chat_message_deleted": "Ce message a été supprimé."
         case "chat_message_empty": "Le message ne peut pas être vide."

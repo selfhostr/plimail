@@ -255,8 +255,9 @@ struct NotificationsView: View {
     @State private var loaded = false
     @State private var failure: String?
     @State private var preview = PushCenter.shared.preview
-    /// The accounts whose notifications are off (`notifications_muted`, shared with the web).
-    @State private var muted: Set<String> = []
+    /// Where each account notifies, the computer and the phone apart (`notifications`; on an older server only on or off,
+    /// `notifications_muted`, shared with the web).
+    @State private var places: [String: AccountNotification] = [:]
     @State private var mutedLoaded = false
 
     var body: some View {
@@ -286,17 +287,28 @@ struct NotificationsView: View {
                     .accessibilityAddTraits(.isHeader)
                 Card {
                     ForEach(store.accounts) { account in
-                        HStack(spacing: 12) {
-                            AccountChip(account: account, size: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
-                                Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                AccountChip(account: account, size: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
+                                    Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
+                                }
+                                Spacer()
+                                if places[account.id]?.knowsPlaces != true {
+                                    Toggle(String(localized: "Notifications de \(account.name)"), isOn: notifies(account.id))
+                                        .labelsHidden()
+                                        .tint(Color.info)
+                                        .accessibilityIdentifier("accountNotifications-\(account.id)")
+                                }
                             }
-                            Spacer()
-                            Toggle(String(localized: "Notifications de \(account.name)"), isOn: notifies(account.id))
-                                .labelsHidden()
-                                .tint(Color.info)
-                                .accessibilityIdentifier("accountNotifications-\(account.id)")
+                            if let place = places[account.id], place.knowsPlaces {
+                                PlaceSwitches(
+                                    name: account.name, choice: place.choice, identifier: "accountNotifications-\(account.id)"
+                                ) { phone, computer in
+                                    Task { await setPlace(account.id, phone: phone, computer: computer) }
+                                }
+                            }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -306,8 +318,9 @@ struct NotificationsView: View {
                 .disabled(!mutedLoaded)
                 Footnote(
                     text: String(
-                        localized: "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie."))
+                        localized: "Chaque compte notifie sur l'ordinateur, sur l'iPhone ou sur les deux. Sans aucun des deux, il ne notifie plus. Un nouveau compte notifie partout."))
             }
+            if store.chat.phase == .ready { ChatPlacesSection() }
             Card {
                 HStack {
                     Text("Heures calmes").plimailFont(16).foregroundStyle(Color.ink)
@@ -416,36 +429,48 @@ struct NotificationsView: View {
         let store = self.store
         let model = self.model
         guard store.sample == nil else {
+            places = Dictionary(
+                store.accounts.map { ($0.id, AccountNotification(id: $0.id, choice: .all, knowsPlaces: true)) },
+                uniquingKeysWith: { _, last in last })
             mutedLoaded = true
             return
         }
         do {
-            muted = try await store.client.mutedAccountIds()
+            places = Dictionary(
+                try await store.client.accountNotifications().map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
             mutedLoaded = true
         } catch {
             failure = model.failure(error)
         }
     }
 
+    /// The one switch of an older server, on or off.
     private func notifies(_ id: String) -> Binding<Bool> {
         Binding(
-            get: { !muted.contains(id) },
-            set: { on in
-                if on { muted.remove(id) } else { muted.insert(id) }
-                Task { await setNotifications(id, on: on) }
-            })
+            get: { places[id]?.choice != .off },
+            set: { on in Task { await setPlace(id, phone: on, computer: nil) } })
     }
 
-    private func setNotifications(_ id: String, on: Bool) async {
+    /// Sets one place of an account. The other one is read from the server just before the write, so that what the computer
+    /// changed meanwhile stays; the switches then show what the server holds.
+    private func setPlace(_ id: String, phone: Bool?, computer: Bool?) async {
         let store = self.store
         let model = self.model
+        let before = places[id] ?? AccountNotification(id: id, choice: .all, knowsPlaces: false)
+        places[id] = before.applying(phone: phone, computer: computer)
         guard store.sample == nil else { return }
         do {
-            try await store.client.setNotifications(accountId: id, on: on)
+            if let stored = try await store.client.setAccountNotifications(id: id, phone: phone, computer: computer) {
+                places[id] = stored
+            }
             failure = nil
         } catch {
-            // The switch goes back to what the server holds.
-            if on { muted.insert(id) } else { muted.remove(id) }
+            // The switches go back to what the server holds.
+            if let list = try? await store.client.accountNotifications() {
+                places = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            } else {
+                places[id] = before
+            }
             failure = model.failure(error)
         }
     }

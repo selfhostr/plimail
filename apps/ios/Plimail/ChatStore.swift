@@ -68,6 +68,9 @@ final class ChatStore {
     private(set) var members: [ChatMember] = []
     /// The order the user gave the groups and the voice rooms (the `chatOrder` preference, read only here).
     private(set) var order = ChatOrder()
+    /// Where the conversations without a choice of their own notify (the `chatNotifications` preference): the menus say
+    /// which choice is the default, and Réglages › Notifications changes it.
+    private(set) var usualNotifications = ChatNotifications.all
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
     /// the conversations' peers came with, until they are read again.
     private(set) var presence: [String: ChatPresence] = [:]
@@ -385,10 +388,14 @@ final class ChatStore {
         }
     }
 
-    /// The user's own order; a server without it, or a failure, keeps what is there.
+    /// The user's own order and the default of the chat's notifications; a server without them, or a failure, keeps what
+    /// is there.
     func loadOrder() async {
         guard let client, !isSample else { return }
-        if let read = try? await client.chatOrder() { order = read }
+        if let read = try? await client.chatHomePreferences() {
+            order = read.order
+            usualNotifications = read.usual
+        }
     }
 
     /// What the home list shows: groups and rooms in the user's order, what is hidden apart, then the people.
@@ -406,6 +413,46 @@ final class ChatStore {
         do {
             try await client.chatSetConversationSettings(id: id, notifications: notifications, hidden: hidden)
             // The server counts again what is unread once the choice is lifted.
+            await refresh()
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
+    }
+
+    /// Sets the phone's switch or the computer's of a conversation. The other one is taken from what the server holds now,
+    /// not from what this phone last read: the computer may have changed it meanwhile.
+    func setPlace(_ id: String, phone: Bool? = nil, computer: Bool? = nil) async -> Bool {
+        var current = conversation(id)?.notificationChoice
+        if let client, !isSample {
+            guard let fresh = try? await client.chatConversations().first(where: { $0.id == id }) else { return false }
+            current = fresh.notificationChoice
+        }
+        guard let current else { return false }
+        let next = current.setting(phone: phone ?? current.phone).setting(computer: computer ?? current.computer)
+        return await setSettings(id, notifications: next)
+    }
+
+    /// Sets the phone's switch or the computer's of the default of the whole chat, on the same terms. The conversations
+    /// that follow it change with it, here at once and then as the server counts them.
+    func setUsualPlace(phone: Bool? = nil, computer: Bool? = nil) async -> Bool {
+        let before = usualNotifications
+        func apply(_ next: ChatNotifications) {
+            for index in conversations.indices where conversations[index].followsDefault(before) {
+                conversations[index] = conversations[index].applying(notifications: next)
+            }
+            usualNotifications = next
+        }
+        guard let client, !isSample else {
+            apply(before.setting(phone: phone ?? before.phone).setting(computer: computer ?? before.computer))
+            return true
+        }
+        do {
+            let current = try await client.chatDefaultNotifications()
+            let next = current.setting(phone: phone ?? current.phone).setting(computer: computer ?? current.computer)
+            apply(next)
+            try await client.setChatDefaultNotifications(phone: phone, computer: computer)
             await refresh()
             return true
         } catch {

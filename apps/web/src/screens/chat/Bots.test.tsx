@@ -1,7 +1,7 @@
 // The bots of the team chat on the screen, against the mock server (mocks/chat.ts, mocks/chatBots.ts): the bot
 // channel in the list, its messages and its completion, the notice of a command typed elsewhere, the administration,
 // and a bot's tile in a voice room.
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BOT_CHANNEL_ID, DJ_ID } from '../../mocks/botsData.ts';
@@ -12,6 +12,9 @@ import * as fx from '../../mocks/fixtures.ts';
 import { leave, setEngineFactory } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+
+// The whole app and its lazy pages load in these tests: a second is not enough on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 
 const SUPPORT = fx.id(7101);
 const ATELIER = fx.id(7101);

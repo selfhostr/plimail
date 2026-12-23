@@ -12,11 +12,32 @@ export function toTheme(stored: string | undefined): Theme {
   return 'dark';
 }
 
-export function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
+/** Keeps the choice for the next page load and for the next time the app is shown, without painting it now. */
+export function rememberTheme(theme: Theme) {
   try {
     localStorage.setItem(KEY, theme);
   } catch {
     // storage blocked: the theme still applies, just not before first paint next time
   }
+}
+
+export function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  rememberTheme(theme);
+}
+
+/** Signed out, the page follows the computer of whoever is in front of it, whatever was chosen here before. */
+export function showSignedOutTheme() {
+  document.documentElement.dataset.theme = 'system';
+}
+
+/** The app of a signed-in user comes on screen: in the theme they chose, as it was last known here. */
+export function showChosenTheme() {
+  let stored: string | undefined;
+  try {
+    stored = localStorage.getItem(KEY) ?? undefined;
+  } catch {
+    // storage blocked: the default, until the preferences arrive
+  }
+  document.documentElement.dataset.theme = toTheme(stored);
 }

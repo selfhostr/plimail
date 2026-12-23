@@ -91,10 +91,6 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     suspend fun messagesAfter(conversationId: String, seq: String, limit: Int = PAGE): MessagesPage =
         api.messages(conversationId, limit = limit, after = seq).bodyOrThrow()
 
-    /** The [limit] messages just after [after], oldest first. */
-    suspend fun messagesAfter(conversationId: String, after: String, limit: Int): List<ChatMessage> =
-        api.messagesAfter(conversationId, after, limit).bodyOrThrow().messages
-
     /** [send], but written to the network once at most: a lost answer comes back as an error, never as a second message. */
     suspend fun sendOnce(conversationId: String, text: String, attachmentIds: List<String>): ChatMessage {
         val json = PlimailHttp.requestJson.encodeToString(SendBody.serializer(), SendBody(text, attachmentIds.takeIf { it.isNotEmpty() }))

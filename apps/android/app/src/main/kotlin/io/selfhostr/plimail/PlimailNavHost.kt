@@ -272,7 +272,7 @@ fun PlimailNavHost(
                     val writing = runCatching { navController.getBackStackEntry<ComposeDestination>() }.isSuccess
                     if (!writing) {
                         onTab(MainTab.Chat)
-                        if (chat != null) navController.navigate(chat) { launchSingleTop = true }
+                        if (chat != null) navController.openThread(chat)
                     }
                 },
             )

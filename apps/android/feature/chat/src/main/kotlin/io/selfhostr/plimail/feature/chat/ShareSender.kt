@@ -198,7 +198,7 @@ internal class ShareSender(
         val start = attempt.afterSeq.toLongOrNull() ?: 0L
         var after = start
         repeat(PAGES) {
-            val page = repository.messagesAfter(conversationId, after.toString(), PAGE)
+            val page = repository.messagesAfter(conversationId, after.toString(), PAGE).messages
             val found = page.any { m ->
                 m.order > start && m.authorId == myId && when {
                     m.deleted -> orDeleted

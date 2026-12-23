@@ -59,10 +59,6 @@ internal interface ChatApi {
     @POST("api/chat/conversations/{id}/messages")
     suspend fun send(@Path("id") id: String, @Body body: SendBody): Response<MessageResponse>
 
-    /** The messages just after [after], oldest first (v2.1; an older server answers the newest ones). */
-    @GET("api/chat/conversations/{id}/messages")
-    suspend fun messagesAfter(@Path("id") id: String, @Query("after") after: String, @Query("limit") limit: Int): Response<MessagesPage>
-
     /** The same send with a body written by the caller, for one that OkHttp must not repeat by itself (ShareSender). */
     @POST("api/chat/conversations/{id}/messages")
     suspend fun sendRaw(@Path("id") id: String, @Body body: RequestBody): Response<MessageResponse>

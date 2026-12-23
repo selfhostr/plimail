@@ -131,7 +131,9 @@ describe('sender_verified at sync', () => {
   beforeAll(async () => {
     t = await createTestDb();
     userId = (
-      await q(`INSERT INTO users (username, password_hash) VALUES ('sv-' || gen_random_uuid(), 'x') RETURNING id`)
+      await q(
+        `INSERT INTO users (username, password_hash) VALUES ('sv-' || gen_random_uuid(), 'x') RETURNING id`,
+      )
     )[0].id;
     accountId = (
       await q(`INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'm', $2) RETURNING id`, [
@@ -195,7 +197,12 @@ describe('sender_verified at sync', () => {
         [accountId],
       );
       await sync([{ mid: '<spam@sender.com>', top: [AR_PASS], folder: 'Junk' }]);
-      await sync([{ mid: '<nopass@sender.com>', top: [`Authentication-Results: ${SERVER}; spf=pass smtp.mailfrom=sender.com`] }]);
+      await sync([
+        {
+          mid: '<nopass@sender.com>',
+          top: [`Authentication-Results: ${SERVER}; spf=pass smtp.mailfrom=sender.com`],
+        },
+      ]);
       expect(await verdicts()).toEqual({ '<spam@sender.com>': false, '<nopass@sender.com>': false });
     });
 
@@ -252,7 +259,10 @@ describe('sender_verified at sync', () => {
       await seal({ mid: '<s6@example.ch>', to: [ME] });
       await sync([{ mid: '<s6@example.ch>', from: colleague, to: [ME] }]);
       await sync([{ mid: '<s6@example.ch>', from: colleague, to: [ME], folder: 'Archive' }]);
-      const rows = await q('SELECT folder, sender_verified FROM messages WHERE account_id = $1 ORDER BY folder', [accountId]);
+      const rows = await q(
+        'SELECT folder, sender_verified FROM messages WHERE account_id = $1 ORDER BY folder',
+        [accountId],
+      );
       expect(rows.map((r) => [r.folder, r.sender_verified])).toEqual([
         ['Archive', false],
         ['INBOX', true],
@@ -274,7 +284,9 @@ describe('sender_verified at sync', () => {
           mid: '<s8@example.ch>',
           from: colleague,
           to: [ME],
-          top: [`Authentication-Results: ${SERVER}; dkim=fail header.d=example.ch; dmarc=fail header.from=example.ch`],
+          top: [
+            `Authentication-Results: ${SERVER}; dkim=fail header.d=example.ch; dmarc=fail header.from=example.ch`,
+          ],
         },
       ]);
       expect(await verdicts()).toEqual({ '<s8@example.ch>': false });
@@ -288,7 +300,12 @@ describe('sender_verified at sync', () => {
     });
 
     it('is read the same on the sending side as on the receiving side', async () => {
-      const built = await seal({ mid: '<s10@example.ch>', to: ['Bob <bob@example.ch>'], cc: ['carl@example.ch'], subject: 'Été à Zürich' });
+      const built = await seal({
+        mid: '<s10@example.ch>',
+        to: ['Bob <bob@example.ch>'],
+        cc: ['carl@example.ch'],
+        subject: 'Été à Zürich',
+      });
       const raw = await renderRaw(built.mail);
       const evidence = evidenceOf(raw, parseHeadersOnly(raw));
       expect(evidence?.seal).toBe(sealOf(built).digest);

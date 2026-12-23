@@ -119,9 +119,12 @@ async function expectDecorationsClear(page: Page, min = 1) {
 /** The conversation opens scrolled to its last message: show its beginning, where the first photo is whole. */
 async function toTop(page: Page) {
   await page.locator('img[data-decoration]').first().waitFor();
-  await page.locator('[class*="_scroller_"]').first().evaluate((e) => {
-    e.scrollTop = 0;
-  });
+  await page
+    .locator('[class*="_scroller_"]')
+    .first()
+    .evaluate((e) => {
+      e.scrollTop = 0;
+    });
 }
 
 async function shot(page: Page, name: string) {

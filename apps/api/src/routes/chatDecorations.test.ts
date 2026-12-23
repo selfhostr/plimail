@@ -310,8 +310,12 @@ describe("decorations: the images are the server's files", () => {
 
 describe('decorations: unique in an organisation', () => {
   const worn = async (w: Awaited<ReturnType<typeof world>>, who: string) =>
-    ((await w.ok(who, 'GET', '/api/chat/members')).members as Array<{ id: string; decoration: string | null }>)
-      .find((m) => m.id === who)?.decoration ?? null;
+    (
+      (await w.ok(who, 'GET', '/api/chat/members')).members as Array<{
+        id: string;
+        decoration: string | null;
+      }>
+    ).find((m) => m.id === who)?.decoration ?? null;
 
   it('gives a decoration to the first who wears it, for all fifteen, and refuses the second with 409', async () => {
     const w = await world();

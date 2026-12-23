@@ -5,7 +5,15 @@
 // - With it: a throwaway database created on that server (the lab Postgres, `pnpm lab:up`), dropped by `close()`.
 // Each call returns a fresh, empty database. See apps/api/test/README.md.
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -57,14 +65,19 @@ const pgliteOptions = () => ({
 /** Every PGlite starts from a copy of one database that the real startup path (base schema + all migrations) built once: replaying
  * about a hundred migrations took ~4 s per test. The copy is the data directory as a tarball, so each test still owns a whole
  * database and nothing is shared between tests. Tests of the migrations themselves keep the real path: they build their own PGlite. */
-const SOURCE_ROOTS = [join(dirname(fileURLToPath(import.meta.url)), '..'), join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'packages', 'core', 'src')];
+const SOURCE_ROOTS = [
+  join(dirname(fileURLToPath(import.meta.url)), '..'),
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'packages', 'core', 'src'),
+];
 
 /** A hash of everything the startup path reads: the sources of the API and of core (minus tests), the base schema dump, the
  * PGlite version. A change to any of them makes a new template, so a stale one can never serve. */
 function templateKey(): string {
   const hash = createHash('sha256');
   const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : 1,
+    )) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== 'node_modules') walk(path);

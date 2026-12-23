@@ -189,7 +189,10 @@ describe('text the sender chose, copied by the real server into its header', () 
   });
 
   it('an unclosed quote or parenthesis makes the whole header unreadable', () => {
-    for (const tail of ['smtp.mailfrom="x@evil.test; dmarc=pass header.from=bank.com', 'smtp.mailfrom=x (y; dmarc=pass header.from=bank.com']) {
+    for (const tail of [
+      'smtp.mailfrom="x@evil.test; dmarc=pass header.from=bank.com',
+      'smtp.mailfrom=x (y; dmarc=pass header.from=bank.com',
+    ]) {
       const v = verdict([`Authentication-Results: ${host};`, `\tspf=pass ${tail}`]);
       expect(v).toMatchObject({ verified: false, reason: 'unreadable' });
     }
@@ -214,7 +217,10 @@ describe('text the sender chose, copied by the real server into its header', () 
   });
 
   it('a repeated header.d is no domain at all', () => {
-    const v = verdict([`Authentication-Results: ${host};`, '\tdkim=pass header.d=bank.com header.d=bank.com']);
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tdkim=pass header.d=bank.com header.d=bank.com',
+    ]);
     expect(v.verified).toBe(false);
   });
 

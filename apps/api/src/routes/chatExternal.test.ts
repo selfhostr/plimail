@@ -8,9 +8,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CHAT_DECORATIONS,
   type ChatMember,
   chatBotRoutes,
-  CHAT_DECORATIONS,
   chatDecorationsRoutes,
   chatPresenceRoutes,
   chatProfileRoutes,

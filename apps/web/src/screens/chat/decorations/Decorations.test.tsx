@@ -95,7 +95,9 @@ describe('the directory of the avatars outside the Messagerie', () => {
     await waitFor(() => expect(within(list).getAllByRole('link').length).toBeGreaterThan(1));
     const known = renderHook(() => useDecorationOf({ address: 'mathieu@selfhostr.test' }));
     await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
-    const others = [...list.querySelectorAll('[data-row]')].filter((r) => !/Mathieu/.test(r.textContent ?? ''));
+    const others = [...list.querySelectorAll('[data-row]')].filter(
+      (r) => !/Mathieu/.test(r.textContent ?? ''),
+    );
     expect(others.length).toBeGreaterThan(0);
     for (const r of others) expect(r.querySelector('[data-decoration]')).toBeNull();
   });

@@ -54,7 +54,9 @@ export async function wear(db: Database, userId: string, id: ChatDecorationId | 
 /** Every decoration worn in the viewer's organisation, whoever wears it (the wearers they cannot know of included). */
 export async function takenIn(db: Database, orgId: string): Promise<ChatDecorationId[]> {
   const { rows } = await sql<{ worn: string }>`
-    SELECT DISTINCT worn FROM chat_decorations WHERE org_id = ${orgId}::uuid AND worn IS NOT NULL`.execute(db);
+    SELECT DISTINCT worn FROM chat_decorations WHERE org_id = ${orgId}::uuid AND worn IS NOT NULL`.execute(
+    db,
+  );
   return CHAT_DECORATIONS.filter((id) => availableIds().has(id) && rows.some((r) => r.worn === id));
 }
 

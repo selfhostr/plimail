@@ -42,11 +42,15 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(dialog).toBeHidden();
     const id = await page.evaluate(async () => {
       const l = await fetch('/api/chat/conversations').then((r) => r.json());
-      return (l.conversations as { id: string; name: string }[]).find((c) => c.name === 'chantiers')?.id as string;
+      return (l.conversations as { id: string; name: string }[]).find((c) => c.name === 'chantiers')
+        ?.id as string;
     });
     for (let i = 1; i <= 30; i++) {
       await page.clock.setFixedTime(new Date(Date.parse('2026-12-17T08:00:00+01:00') + i * 60_000));
-      await post(page, id, { title: `Chantier ${i}`, text: `Détail du chantier numéro ${i}, ligne un.\nLigne deux du chantier ${i}.` });
+      await post(page, id, {
+        title: `Chantier ${i}`,
+        text: `Détail du chantier numéro ${i}, ligne un.\nLigne deux du chantier ${i}.`,
+      });
     }
     await page.clock.setFixedTime(new Date('2026-12-17T10:00:00+01:00'));
     const goto = async (name: string) => {
@@ -60,7 +64,9 @@ for (const theme of ['dark', 'light'] as const) {
     await page.screenshot({ path: join(out, `first-${theme}.png`) });
     await expect(list.getByRole('button', { name: /^Chantier 30/ })).toBeInViewport();
     // newest at the bottom
-    const order = await list.getByRole('button', { name: /^Chantier \d+/ }).evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').split(',')[0]));
+    const order = await list
+      .getByRole('button', { name: /^Chantier \d+/ })
+      .evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? '').split(',')[0]));
     expect(order[0]).toBe('Chantier 1');
     expect(order.at(-1)).toBe('Chantier 30');
     await page.mouse.move(0, 899);

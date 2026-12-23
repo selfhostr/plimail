@@ -142,7 +142,9 @@ function entryOf(value: string, above: string[]): ArEntry {
   // "mx.example.net 1" or "mx.example.net": the authserv-id and an optional version. A first part with "=" is a result.
   entry.id = first === '' || first.includes('=') ? null : (first.split(/\s+/)[0]?.toLowerCase() ?? null);
   for (const part of entry.id === null ? parts : parts.slice(1)) {
-    const head = new RegExp(`^\\s*([a-z0-9-]+)(?:/\\d+)?\\s*=\\s*([a-z]+)(?=\\s|$|${COMMENT})`, 'i').exec(part);
+    const head = new RegExp(`^\\s*([a-z0-9-]+)(?:/\\d+)?\\s*=\\s*([a-z]+)(?=\\s|$|${COMMENT})`, 'i').exec(
+      part,
+    );
     if (!head?.[1] || !head[2]) continue;
     const method = head[1].toLowerCase();
     const result = head[2].toLowerCase();
@@ -150,7 +152,8 @@ function entryOf(value: string, above: string[]): ArEntry {
       if (entry.dmarc.length < 4) entry.dmarc.push({ result, from: prop(part, 'header', 'from') });
     } else if (method === 'dkim') {
       const identity = prop(part, 'header', 'i');
-      const domain = prop(part, 'header', 'd') ?? (identity ? identity.slice(identity.lastIndexOf('@') + 1) : null);
+      const domain =
+        prop(part, 'header', 'd') ?? (identity ? identity.slice(identity.lastIndexOf('@') + 1) : null);
       if (entry.dkim.length < 8) entry.dkim.push({ result, domain: domain || null });
     } else if (method === 'spf' && entry.spf === null) entry.spf = result;
   }

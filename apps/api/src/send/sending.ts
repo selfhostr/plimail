@@ -51,8 +51,8 @@ import { htmlTools, remoteOnly } from './html.ts';
 import { sniffImage } from './images.ts';
 import { PgIdempotencyKeys } from './pgIdempotency.ts';
 import { renderPgpMime } from './pgpMime.ts';
-import type { AccountRow, MessageRow, SendStore } from './store.ts';
 import { sealOf } from './seal.ts';
+import type { AccountRow, MessageRow, SendStore } from './store.ts';
 
 export const MAILER = 'Plimail';
 

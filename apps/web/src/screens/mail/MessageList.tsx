@@ -23,7 +23,6 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { SenderFrame } from './SenderFrame.tsx';
 import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
 import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
 import { IconCheck, IconConversation } from './icons.tsx';
@@ -33,6 +32,7 @@ import { LabelChips } from './labels/LabelChips.tsx';
 import { useLabelMap } from './labels/labels.ts';
 import s from './MessageList.module.css';
 import { usePreferences } from './queries.ts';
+import { SenderFrame } from './SenderFrame.tsx';
 import { snoozeWhen } from './snooze.tsx';
 
 export type ListProps = {

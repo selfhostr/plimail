@@ -76,7 +76,8 @@ export function registerChatDecorationRoutes(api: Api): void {
       if (!(err instanceof DecorationTakenError)) throw err;
       // The name is the client's to find in the people it knows of: an external person is told no more than « taken ».
       const me = await placeOf(deps.db, c.get('userId'));
-      const known = me && err.holder ? (await directoryOf(deps.db, me)).some((e) => e.userId === err.holder) : false;
+      const known =
+        me && err.holder ? (await directoryOf(deps.db, me)).some((e) => e.userId === err.holder) : false;
       return c.json(
         {
           error: 'This decoration is worn by someone else',

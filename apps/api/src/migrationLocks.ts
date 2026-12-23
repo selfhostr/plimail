@@ -99,7 +99,9 @@ export async function statementNeeded(db: Database, statement: string): Promise<
   if (column) {
     const { rows } = await sql`
       SELECT 1 FROM pg_attribute
-      WHERE attrelid = to_regclass(${column[1]}) AND attname = lower(${column[2]}) AND NOT attisdropped`.execute(db);
+      WHERE attrelid = to_regclass(${column[1]}) AND attname = lower(${column[2]}) AND NOT attisdropped`.execute(
+      db,
+    );
     return rows.length === 0;
   }
   return true;

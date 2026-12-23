@@ -114,7 +114,9 @@ export async function deliverAndRecord(
     // Whatever `send` is (a test double included): nothing goes out while sending is off.
     assertSmtpEnabled();
     // Before the message leaves: a copy for another account of this instance can be synced within seconds.
-    await deps.bookkeeping.recordSeal?.(d.userId, d.built).catch((err) => log.warn({ err }, 'seal not recorded'));
+    await deps.bookkeeping
+      .recordSeal?.(d.userId, d.built)
+      .catch((err) => log.warn({ err }, 'seal not recorded'));
     info = await d.send(d.built.mail);
   } catch (err) {
     throw new DeliveryError(err);

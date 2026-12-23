@@ -272,11 +272,19 @@ export class PgSendStore implements SendTables {
   ): Promise<void> {
     await this.db
       .insertInto('sent_seals')
-      .values({ user_id: userId, message_id: seal.messageId, digest: seal.digest, recipients: seal.recipients })
+      .values({
+        user_id: userId,
+        message_id: seal.messageId,
+        digest: seal.digest,
+        recipients: seal.recipients,
+      })
       .onConflict((oc) => oc.doNothing())
       .execute();
     // Seals live 30 days (the claims go with them).
-    await this.db.deleteFrom('sent_seals').where('created_at', '<', sql<Date>`now() - interval '30 days'`).execute();
+    await this.db
+      .deleteFrom('sent_seals')
+      .where('created_at', '<', sql<Date>`now() - interval '30 days'`)
+      .execute();
   }
 
   async learnRecipients(userId: string, list: string[], at: Date): Promise<void> {

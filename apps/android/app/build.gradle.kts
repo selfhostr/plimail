@@ -92,19 +92,28 @@ dependencies {
 }
 
 /**
- * Fails a minified build that lost a type of the wire: a `@Serializable` class that R8 removed whole turns the
- * `Response<T>` of its Retrofit method into `Response<Object>`, and the request then fails before it is sent, in the
- * release only (see proguard-rules.pro). R8 lists what it removed, one whole class per line without a colon.
+ * Fails a minified build that lost the type of an answer: a class that R8 removed whole turns the `Response<T>` of its
+ * Retrofit method into `Response<Object>`, and the request then fails before it is sent, in the release only (see
+ * proguard-rules.pro). The types come from the Retrofit interfaces, written and generated; R8 lists what it removed, one
+ * whole class per line without a colon.
  */
 val checkReleaseApi by tasks.registering {
     val usage = layout.buildDirectory.file("outputs/mapping/release/usage.txt")
-    inputs.files(usage).optional()
+    val root = rootDir
+    // Sources of every module, read as plain files: declared as an input they would tie this task to all the others.
+    outputs.upToDateWhen { false }
     doLast {
         val file = usage.get().asFile
         if (!file.exists()) return@doLast
+        val answer = Regex("Response<([A-Za-z0-9_.<> ,]+)>")
+        val types = root.walkTopDown().filter { it.name.endsWith("Api.kt") && "/src/main/" in it.invariantSeparatorsPath }
+            .map { it.readText() }.filter { "retrofit2.http" in it }.toList()
+            .flatMap { text -> answer.findAll(text).flatMap { it.groupValues[1].split('<', '>', ',', ' ') } }
+            .filter { it.isNotEmpty() }.map { it.substringAfterLast('.') }.toSet()
+        check(types.size > 50) { "only ${types.size} types of answers found: the generated client moved?" }
         val removed = file.useLines { lines -> lines.filter { it.startsWith("io.selfhostr.plimail.") && !it.endsWith(":") }.toHashSet() }
-        val lost = removed.filter { it.endsWith("\$\$serializer") }.map { it.removeSuffix("\$\$serializer") }.filter { it in removed }
-        check(lost.isEmpty()) { "R8 removed types of the wire, their requests would fail: ${lost.sorted().joinToString()}" }
+        val lost = removed.filter { it.substringAfterLast('.') in types }
+        check(lost.isEmpty()) { "R8 removed types of answers, their requests would fail; keep them in proguard-rules.pro: ${lost.sorted().joinToString()}" }
     }
 }
 tasks.matching { it.name == "minifyReleaseWithR8" }.configureEach { finalizedBy(checkReleaseApi) }

@@ -12,6 +12,7 @@ import {
   VideoPresets,
 } from 'livekit-client';
 import type { Denoiser } from './denoise.ts';
+import { createSpeaking, type Voice } from './speaking.ts';
 import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
 
 /** Text-friendly sharing: 1080p at 15 fps, detail over motion. */
@@ -105,12 +106,23 @@ export function createLivekitEngine(): RoomEngine {
     const pub = p.getTrackPublication(Track.Source.Camera);
     return pub?.track && !pub.isMuted ? pub : undefined;
   };
+  const voiceOf = (p: Participant): Voice => ({
+    identity: p.identity,
+    local: p === room.localParticipant,
+    muted: !p.isMicrophoneEnabled,
+    track: p.getTrackPublication(Track.Source.Microphone)?.track?.mediaStreamTrack,
+    said: p.isSpeaking,
+  });
+  const speaking = createSpeaking(
+    () => everyone().map(voiceOf),
+    () => push(),
+  );
   const personOf = (p: Participant): RoomPerson => ({
     identity: p.identity,
     name: p.name || p.identity,
     local: p === room.localParticipant,
     muted: !p.isMicrophoneEnabled,
-    speaking: p.isSpeaking,
+    speaking: speaking.of(voiceOf(p)),
     sharing: p.isScreenShareEnabled,
     camera: cameraOf(p)?.trackSid ?? null,
   });
@@ -135,7 +147,8 @@ export function createLivekitEngine(): RoomEngine {
   const applyAll = () => {
     for (const p of room.remoteParticipants.values()) applyVolume(p);
   };
-  const push = () =>
+  const push = () => {
+    speaking.refresh();
     emit({
       type: 'snapshot',
       snapshot: {
@@ -144,6 +157,7 @@ export function createLivekitEngine(): RoomEngine {
         playbackBlocked: !room.canPlaybackAudio,
       },
     });
+  };
 
   room
     .on(RoomEvent.ParticipantConnected, (p) => {
@@ -249,7 +263,7 @@ export function createLivekitEngine(): RoomEngine {
       const d = await loadDenoiser();
       if (leaving || !wantDenoise) return;
       await track.setAudioContext(d.context);
-      await track.setProcessor(d.processor(denoiseFailed));
+      await track.setProcessor(d.processor(denoiseFailed, speaking.gate));
     } catch {
       if (!leaving && on) denoiseFailed();
     }
@@ -263,7 +277,8 @@ export function createLivekitEngine(): RoomEngine {
         return denoiseFailed();
       }
     }
-    micChain = micChain.then(reconcileDenoise);
+    // The microphone's track is another one with it and without.
+    micChain = micChain.then(reconcileDenoise).then(push);
     await micChain;
   };
   const closeDenoiser = () => {
@@ -368,6 +383,7 @@ export function createLivekitEngine(): RoomEngine {
       leaving = true;
       wantMic = false;
       wantCam = false;
+      speaking.close();
       void room.disconnect().then(stopLocalTracks, stopLocalTracks);
       closeDenoiser();
       for (const el of elements.values()) el.remove();
@@ -467,6 +483,7 @@ export function createLivekitEngine(): RoomEngine {
       };
     },
     async startAudio() {
+      speaking.resume();
       await room.startAudio();
       // With the Web Audio mix (iPhone, iPad) the gains only take hold once the context runs.
       applyAll();

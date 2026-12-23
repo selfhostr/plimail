@@ -1,7 +1,8 @@
 // The noise reduction of the microphone, for real: a browser whose microphone plays a recording, another that listens.
 // ROOMS_NOISE_WAV: the absolute path of the recording (PCM WAV), for example a keyboard of MS-SNSD
 // (https://github.com/microsoft/MS-SNSD, noise_test/Typing_2.wav). Real keys only: noise bursts made by a script do not
-// sound like keys to the network, and go through. ROOMS_VOICE=1 says that it is a voice, which must go through.
+// sound like keys to the network, and go through. A breath or blowing works the same way. ROOMS_VOICE=1 says that it is a
+// voice, which must go through.
 import { expect, test } from '@playwright/test';
 import { Person } from '../src/person.ts';
 import { seedOrg } from '../src/plimail.ts';

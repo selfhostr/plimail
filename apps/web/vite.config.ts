@@ -49,6 +49,9 @@ const noBotApi: Plugin = {
   transform(_code, id) {
     if (id.replaceAll('\\', '/').endsWith('/packages/contract/src/api/chat-bot-api.ts'))
       return { code: 'export const botApiRoutes = [];', map: null };
+    // Same for the frames a client sends on `/ws`: the server checks them, the web only uses their types.
+    if (id.replaceAll('\\', '/').endsWith('/packages/contract/src/wsClient.ts'))
+      return { code: 'export {};', map: null };
     return null;
   },
 };

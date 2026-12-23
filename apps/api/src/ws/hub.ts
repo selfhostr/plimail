@@ -10,6 +10,7 @@ import {
   WsCloseCode,
   WsCloseReason,
   type WsServerEvent,
+  WsTyping,
 } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -134,11 +135,13 @@ export class WsHub {
   private unsubscribe: (() => void) | null = null;
   private recheckTimer: NodeJS.Timeout | null = null;
   private readonly presenceListeners = new Set<PresenceListener>();
+  /** What a `typing` frame of a socket does (chat/typing.ts), set by the chat; ignored until then. */
+  onTyping: ((userId: string, signal: WsTyping) => void) | null = null;
 
   constructor(opts: WsHubOptions) {
     this.opts = opts;
     this.allowedOrigin = parseOrigin(opts.appUrl);
-    // The client only ever sends a ping or an activity, in one frame; anything bigger or fragmented closes the socket.
+    // The client only ever sends a ping, an activity or a typing signal, in one frame; anything bigger or fragmented closes the socket.
     this.wss = new WebSocketServer({
       noServer: true,
       maxPayload: WS_MAX_CLIENT_FRAME_BYTES,
@@ -464,6 +467,9 @@ export class WsHub {
           if (parsed.data.visible) {
             client.activity = { at: client.seenAt, conversationId: parsed.data.conversationId ?? null };
           } else delete client.activity;
+        } else if (msg?.type === 'typing') {
+          const parsed = WsTyping.safeParse(msg);
+          if (parsed.success) this.onTyping?.(userId, parsed.data);
         }
       } catch {
         // anything that is not JSON is ignored

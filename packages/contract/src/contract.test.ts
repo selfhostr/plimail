@@ -27,6 +27,7 @@ import * as common from './common.ts';
 import * as dav from './dav.ts';
 import * as route from './route.ts';
 import * as ws from './ws.ts';
+import * as wsClient from './wsClient.ts';
 
 const apiModules = {
   accounts,
@@ -53,7 +54,14 @@ const apiModules = {
   tasks,
   v11Empty,
 };
-const allModules: Record<string, Record<string, unknown>> = { ...apiModules, common, dav, route, ws };
+const allModules: Record<string, Record<string, unknown>> = {
+  ...apiModules,
+  common,
+  dav,
+  route,
+  ws,
+  wsClient,
+};
 
 type Described = { id: string; method: string; path: string; spec: string };
 

@@ -121,11 +121,7 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
   const personal = data.providers.filter((p) => data.personalProviders.includes(p.id)).map((p) => p.label);
   const result = test.data;
   return (
-    <Group
-      title={t.title}
-      info={data.fromEnvironment ? `${t.info} ${t.environmentNote}` : t.info}
-      wide
-    >
+    <Group title={t.title} info={data.fromEnvironment ? `${t.info} ${t.environmentNote}` : t.info} wide>
       <StateRow
         tone={data.ready ? 'ok' : 'warn'}
         word={data.ready ? x.active : x.incomplete}

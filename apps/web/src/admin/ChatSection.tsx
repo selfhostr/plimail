@@ -278,7 +278,11 @@ function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: str
   // Back from an organisation: on its line again.
   useEffect(() => last.current?.focus(), []);
   return (
-    <Group title={g.orgCount(orgs.length)} action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>} wide>
+    <Group
+      title={g.orgCount(orgs.length)}
+      action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>}
+      wide
+    >
       {orgs.length === 0 ? (
         <Empty>{g.noOrgs}</Empty>
       ) : (

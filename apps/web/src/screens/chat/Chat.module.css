@@ -2939,6 +2939,11 @@
   padding-block: var(--space-6) var(--space-8);
 }
 
+/* The place of « … est en train d’écrire » (Typing.module.css), kept whether someone types or not. */
+.typingRoom {
+  padding-top: var(--space-12);
+}
+
 .composerField {
   min-height: 28px;
   font-size: var(--fs-message);

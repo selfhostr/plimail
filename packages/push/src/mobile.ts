@@ -24,6 +24,8 @@ export type MobilePushPayload = {
   /** The latest of the messages the push is about. */
   messageId: string;
   unreadCount?: number;
+  /** What the app icon shows: unread mail plus unread chat messages; left out when either is unknown. */
+  badgeCount?: number;
   /** Only with previews on. */
   from?: string;
   /** Only with previews on. */
@@ -123,6 +125,7 @@ export function mobileNewMailPayload(
   snippet?: string | null,
   /** payloadBudget of the install. */
   maxJsonBytes: number = MAX_PAYLOAD_JSON_BYTES,
+  badgeCount?: number,
 ): MobilePushPayload {
   const latest = messages[messages.length - 1];
   if (!latest) throw new Error('mobileNewMailPayload needs at least one message');
@@ -135,6 +138,7 @@ export function mobileNewMailPayload(
     messageId: latest.id,
   };
   if (unreadCount !== undefined) payload.unreadCount = unreadCount;
+  if (badgeCount !== undefined) payload.badgeCount = badgeCount;
   if (!previews) return payload;
   // The folder is a path of any length too, but the app needs it whole: previews give way first, the text
   // before the subject, the subject before the sender.

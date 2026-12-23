@@ -288,10 +288,11 @@ describe('posts channels', () => {
       await send(id, { text: '', attachmentIds: [pdf] });
       await renderApp(`/chat?c=${id}`);
       const list = await screen.findByRole('list', { name: 'Posts' });
-      const row = await within(list).findByRole('button', { name: /rapport\.pdf/ });
+      const row = await within(list).findByRole('button', { name: /^rapport\.pdf/ });
       expect(row.getAttribute('aria-label')).toContain('1 fichier');
       await user.click(row);
-      expect(await screen.findByText('rapport.pdf')).toBeTruthy();
+      // It names the post, and its file under it.
+      await waitFor(() => expect(screen.getAllByText('rapport.pdf').length).toBeGreaterThan(1));
     });
 
     it('editing the text of a post keeps its files', async () => {

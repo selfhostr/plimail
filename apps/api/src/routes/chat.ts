@@ -71,6 +71,7 @@ import {
   WebhookLimitError,
   webhookByToken,
 } from '../chat/store.ts';
+import { ChatTyping } from '../chat/typing.ts';
 import { queueVoiceNotes, transcriptionNow } from '../chat/voiceJobs.ts';
 import { CHAT_ATTACHMENT_MAX_BYTES_DEFAULT } from '../config.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
@@ -200,6 +201,13 @@ export function registerChatRoutes(api: Api): void {
   // `ChatMember.online`: connected and not appearing offline (specs/api/chat-presence.md).
   const presence = presenceTracker({ db: () => deps.db, hub: deps.hub, log: deps.log });
   const online = (userId: string) => presence.visible(userId);
+  const typing = new ChatTyping({
+    db: () => deps.db,
+    hub: deps.hub,
+    log: deps.log,
+    visible: async (userId) => (await presence.presenceOf([userId]))[0]?.status !== 'offline',
+  });
+  deps.hub.onTyping = (userId, signal) => void typing.signal(userId, signal);
   /** `status` of each member (and `online` from the same reading), the connected ones loaded first. */
   async function withStatus(list: ChatMember[]): Promise<ChatMember[]> {
     const shown = new Map(
@@ -571,6 +579,7 @@ export function registerChatRoutes(api: Api): void {
     const memberIds = await conversationMemberIds(db, orgId, params.id);
     // Voice notes: their first transcription status (and the queued jobs) before anyone is told of the message.
     message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
+    typing.posted(userId, params.id, body.parentId);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
     // The bots waiting on this channel look again (no polling of the database).

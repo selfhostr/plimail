@@ -14,12 +14,33 @@ const json = (body: unknown, status = 200) => ({
   body: JSON.stringify(body),
 });
 
-async function stubApi(page: Page, seen: { subscribe: unknown[]; cached: string[] }) {
+async function stubApi(
+  page: Page,
+  seen: { subscribe: unknown[]; cached: string[] },
+  chat?: { unreadTotal: number },
+) {
   await page.route('**/api/**', (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/auth/me') return route.fulfill(json({ user: fx.me }));
     if (pathname === '/api/accounts') return route.fulfill(json(fx.accounts));
     if (pathname === '/api/mail/unread-counts') return route.fulfill(json(fx.unreadCounts));
+    if (pathname === '/api/chat/me' && chat)
+      return route.fulfill(
+        json({
+          org: { id: 'o1', name: 'Org' },
+          role: 'member',
+          userId: fx.me.id,
+          features: {
+            gifs: false,
+            maxAttachmentBytes: 1,
+            voiceTranscription: false,
+            rooms: false,
+            createChannels: false,
+          },
+          unreadTotal: chat.unreadTotal,
+          calendarDnd: false,
+        }),
+      );
     if (pathname === '/api/auth/push/vapid-key')
       return route.fulfill(json({ publicKey: 'BHVhcGlkLXRlc3Qta2V5' }));
     if (pathname === '/api/auth/push/subscribe') {
@@ -137,6 +158,20 @@ test.describe('PWA', () => {
     );
   });
 
+  test('the icon counts the unread mail and the unread chat together', async ({ page }) => {
+    const seen = { subscribe: [], cached: [] };
+    await stubApi(page, seen, { unreadTotal: 5 });
+    await stubPermission(page);
+    await page.goto('/mail');
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __badge: number[] }).__badge))
+      .toContain(fx.unreadCounts.total + 5);
+    // Never the mail alone first: a right number is not briefly replaced by half of it.
+    expect(await page.evaluate(() => (window as unknown as { __badge: number[] }).__badge)).not.toContain(
+      fx.unreadCounts.total,
+    );
+  });
+
   test('a push shows sender and subject, or nothing of them when the content is hidden', async ({
     page,
     context,
@@ -224,7 +259,6 @@ test.describe('PWA', () => {
       .toEqual([{ title: 'Mail · Alice', body: 'Facture de mars', tag: 'msg:m1', path: '/mail?m=m1' }]);
     // The count the server sends reaches the icon even when no notification is shown.
     expect(await worker.evaluate(() => (self as unknown as { __badge: unknown[] }).__badge)).toEqual([4, 4]);
-
     await deliver(chat);
     await expect
       .poll(async () => (await shown()).at(1))
@@ -245,6 +279,12 @@ test.describe('PWA', () => {
     const hidden = JSON.stringify((await shown()).at(2));
     expect(hidden).toContain('Nouveau message');
     expect(hidden).not.toMatch(/Alice|Facture/);
+
+    // badgeCount (mail and chat) wins over unreadCount (mail only): the chat push sets the icon too.
+    await deliver({ ...chat, badgeCount: 9, unreadCount: 4 });
+    await expect
+      .poll(() => worker.evaluate(() => (self as unknown as { __badge: unknown[] }).__badge.at(-1)))
+      .toBe(9);
   });
 
   test('offers a new version without taking over, and reloads once accepted', async ({ page }) => {

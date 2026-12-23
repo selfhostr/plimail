@@ -45,3 +45,4 @@ export * from './dav.ts';
 export * from './mailEngine.ts';
 export * from './route.ts';
 export * from './ws.ts';
+export * from './wsClient.ts';

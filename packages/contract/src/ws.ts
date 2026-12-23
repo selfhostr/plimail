@@ -27,9 +27,7 @@ export const WsCloseReason = {
   tooManyConnections: 'Too many connections',
 } as const;
 
-// Client to server
-
-export const WsPing = z.object({ type: z.literal('ping') });
+// Client to server (the frames themselves are in wsClient.ts)
 
 /**
  * How recent an activity on a visible page must be to count (specs/ws.md#activity,
@@ -39,23 +37,14 @@ export const WsPing = z.object({ type: z.literal('ping') });
  */
 export const WS_ACTIVITY_WINDOW_MS = 120_000;
 
-/**
- * What the user does with this socket's page or app (specs/ws.md#activity): sent when the page or app becomes
- * visible or hidden, when the conversation on screen changes, and at most every 30 s while the user interacts
- * (keys, pointer, touch, scroll) with a visible page. `visible`: the page is shown (`document.visibilityState`,
- * the app in the foreground). `conversationId`: the chat conversation open on screen, null or absent when none.
- * No answer. A socket that never sent one counts as hidden.
- */
-export const WsActivity = z.object({
-  type: z.literal('activity'),
-  visible: z.boolean(),
-  conversationId: z.string().max(64).nullable().optional(),
-});
-export type WsActivity = z.infer<typeof WsActivity>;
+/** A client says that its user types at most this often per conversation (or post). */
+export const CHAT_TYPING_SEND_MS = 4_000;
 
-/** What a client sends. Anything else is ignored by the server. */
-export const WsClientMessage = z.discriminatedUnion('type', [WsPing, WsActivity]);
-export type WsClientMessage = z.infer<typeof WsClientMessage>;
+/** The server drops a signal that follows the previous one of the same user and target sooner than this. */
+export const CHAT_TYPING_MIN_MS = 3_000;
+
+/** A `chat_typing` not repeated within this is over. */
+export const CHAT_TYPING_EXPIRE_MS = 7_000;
 
 // Server to client
 
@@ -230,6 +219,21 @@ export const WsChat = event('chat', {
 });
 
 /**
+ * Another member of the conversation is typing (specs/api/chat.md#typing), in it or in the replies of the post
+ * `parentId`. An event of its own rather than a kind of `chat`: an older client reads every chat query again on a kind
+ * it does not know, and drops a type it does not know. Over CHAT_TYPING_EXPIRE_MS after the last one, or as soon as a
+ * message of `userId` arrives there.
+ */
+export const WsChatTyping = event('chat_typing', {
+  conversationId: z.string(),
+  parentId: z.string().nullable(),
+  userId: z.string(),
+  /** The display name, or the username, as `ChatMessage.authorName`. */
+  name: z.string(),
+});
+export type WsChatTyping = z.infer<typeof WsChatTyping>;
+
+/**
  * A reminder of an event came due (specs/api/calendar.md#reminder-push): a VALARM of the event or the user's default
  * (`eventReminderMinutes`). Sent once per reminder, to the sockets open at that moment; the web shows it as a desktop
  * notification and reads `calendar.dueReminders` again for its toasts. Same fields as a `calendar.dueReminders` entry.
@@ -280,6 +284,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsNotification,
   WsQrPairing,
   WsChat,
+  WsChatTyping,
   WsCalendarReminder,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;

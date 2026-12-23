@@ -26,6 +26,11 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   yesterday: 'Ieri',
   you: 'tu',
   composer: (name: string) => `Scrivi a ${name}`,
+  typing: {
+    one: (name: string) => `${name} sta scrivendo`,
+    two: (a: string, b: string) => `${a} e ${b} stanno scrivendo`,
+    many: 'Più persone stanno scrivendo',
+  },
   composerHint: 'Invio per inviare, Maiusc+Invio per andare a capo',
   send: 'Invia',
   sendFailed: 'Impossibile inviare il messaggio.',

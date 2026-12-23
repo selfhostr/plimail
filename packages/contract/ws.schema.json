@@ -920,6 +920,37 @@
         "kind"
       ]
     },
+    "WsChatTyping": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "chat_typing"
+        },
+        "conversationId": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "userId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversationId",
+        "parentId",
+        "userId",
+        "name"
+      ]
+    },
     "WsClientMessage": {
       "oneOf": [
         {
@@ -927,6 +958,9 @@
         },
         {
           "$ref": "#/$defs/WsActivity"
+        },
+        {
+          "$ref": "#/$defs/WsTyping"
         }
       ],
       "type": "object",
@@ -934,7 +968,8 @@
         "propertyName": "type",
         "mapping": {
           "ping": "#/$defs/WsPing",
-          "activity": "#/$defs/WsActivity"
+          "activity": "#/$defs/WsActivity",
+          "typing": "#/$defs/WsTyping"
         }
       }
     },
@@ -1526,6 +1561,9 @@
           "$ref": "#/$defs/WsChat"
         },
         {
+          "$ref": "#/$defs/WsChatTyping"
+        },
+        {
           "$ref": "#/$defs/WsCalendarReminder"
         }
       ],
@@ -1560,6 +1598,7 @@
           "notification": "#/$defs/WsNotification",
           "qr_pairing": "#/$defs/WsQrPairing",
           "chat": "#/$defs/WsChat",
+          "chat_typing": "#/$defs/WsChatTyping",
           "calendar_reminder": "#/$defs/WsCalendarReminder"
         }
       }
@@ -1597,6 +1636,32 @@
       "required": [
         "type",
         "accountId"
+      ]
+    },
+    "WsTyping": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "typing"
+        },
+        "conversationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "type",
+        "conversationId"
       ]
     }
   }

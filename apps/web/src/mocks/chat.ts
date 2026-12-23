@@ -773,6 +773,13 @@ if (typeof window !== 'undefined') {
         JSON.stringify({ type: 'chat', kind: 'message', conversationId, message: render(message) }),
       );
     },
+    /** Someone else types in a conversation, or a reply to the post `parentId`: the `chat_typing` event. */
+    typing(conversationId: string, username = 'theo', parentId: string | null = null) {
+      const p = db().people.find((x) => x.username === username);
+      if (!p) return;
+      const name = p.displayName ?? p.username;
+      broadcast?.(JSON.stringify({ type: 'chat_typing', conversationId, parentId, userId: p.id, name }));
+    },
     /** Someone else changed what they show: the `presence` event. */
     presence(username: string, status: ChatPresenceStatus, source: ChatPresence['source'] = 'manual') {
       const p = db().people.find((x) => x.username === username);

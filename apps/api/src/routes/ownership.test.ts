@@ -125,6 +125,7 @@ type Owned = {
   draftUid: number;
   aliasId: string;
   caldavAccountId: string;
+  carddavAccountId: string;
   calendarId: string;
   eventId: string;
   eventUid: string;
@@ -326,6 +327,14 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     username: email,
     password: encrypt('pw', TEST_ENCRYPTION_KEY),
   });
+  // A server the guard refuses: the owner's own test of it answers without leaving the process.
+  const carddavAccountId = await insert('carddav_accounts', {
+    user_id: userId,
+    name: 'Books',
+    server_url: 'https://127.0.0.1/dav/',
+    username: email,
+    password: encrypt('pw', TEST_ENCRYPTION_KEY),
+  });
   const calUrl = dav.addCalendar(`cal-${tag}`);
   const calendarId = await insert('calendars', {
     account_id: caldavAccountId,
@@ -482,6 +491,7 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
     draftUid,
     aliasId: pick(alias, 'id'),
     caldavAccountId,
+    carddavAccountId,
     calendarId,
     eventId,
     eventUid,
@@ -1075,6 +1085,10 @@ const CASES: Record<string, Case> = {
         mailAccountId: v.accountId,
       }),
   },
+  'addressBooks.testAccount': {
+    error: 'Not found',
+    req: (v) => post(`/api/address-books/accounts/${v.carddavAccountId}/test`),
+  },
 
   // Calendar
   'calendar.addAccountFromMail': {
@@ -1100,6 +1114,10 @@ const CASES: Record<string, Case> = {
   'calendar.syncAccount': {
     error: 'Not found',
     req: (v) => post(`/api/calendar/accounts/${v.caldavAccountId}/sync`),
+  },
+  'calendar.testAccount': {
+    error: 'Not found',
+    req: (v) => post(`/api/calendar/accounts/${v.caldavAccountId}/test`),
   },
   'calendar.removeAccount': {
     error: 'Not found',
@@ -1414,8 +1432,38 @@ const VARIANTS: Record<string, Case> = {
   },
 };
 
+/** The routes by which the administrator of the instance sets up someone's accounts (routes/adminAccounts.ts). */
+const ADMIN_ACCOUNTS =
+  'administrator of the instance only (adminAccounts.test.ts, "nobody but the administrator of the instance: not a member, not an organization admin, not signed out")';
+const ADMIN_ACCOUNT_ID = `${ADMIN_ACCOUNTS}; an account that is not of the person in the path is not found ("an account of someone else is not found under this person")`;
+
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
 const EXEMPT: Record<string, string> = {
+  'adminAccounts.getUser': ADMIN_ACCOUNTS,
+  'adminAccounts.setMfa': ADMIN_ACCOUNTS,
+  'adminAccounts.listMail': ADMIN_ACCOUNTS,
+  'adminAccounts.createMail': ADMIN_ACCOUNTS,
+  'adminAccounts.autodiscover': ADMIN_ACCOUNTS,
+  'adminAccounts.mailForCaldav': ADMIN_ACCOUNTS,
+  'adminAccounts.listCaldav': ADMIN_ACCOUNTS,
+  'adminAccounts.listCarddav': ADMIN_ACCOUNTS,
+  'adminAccounts.testMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.updateMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.removeMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.reconnectMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.verifyMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.discoverDav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.addCaldavFromMail': ADMIN_ACCOUNT_ID,
+  'adminAccounts.addCaldav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.updateCaldav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.testCaldav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.syncCaldav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.removeCaldav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.addCarddav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.updateCarddav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.testCarddav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.syncCarddav': ADMIN_ACCOUNT_ID,
+  'adminAccounts.removeCarddav': ADMIN_ACCOUNT_ID,
   'ai.getConversation':
     'scoped by user_id in SQL; another user’s conversation answers 404 (aiConversations.test.ts, "one user never sees the conversations of another")',
   'ai.createConversation':
@@ -1473,6 +1521,8 @@ const EXEMPT: Record<string, string> = {
   'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
   'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.decorationImage':
+    'a picture of the server by a name of a fixed list, the same for everyone: no resource of a user (chatDecorations.test.ts, "takes only a name of the fixed list, and needs a session and an organisation")',
   'chat.setConversationSettings':
     'not a member of the conversation: 404, nothing stored; a member writes their own row only (chatMute.test.ts)',
   'chat.setRoomSettings':
@@ -1905,7 +1955,7 @@ function valuesAt(value: unknown, path: string): unknown[] {
   return level.filter((v) => v !== undefined);
 }
 
-type Schemas = { body?: unknown; query?: unknown; params: boolean };
+type Schemas = { body?: unknown; query?: unknown; params: boolean; admin: boolean };
 
 /** Every registered route that is not V1.1-empty, with the schemas of its request. */
 function registeredRoutes(): Map<string, Schemas> {
@@ -1914,9 +1964,10 @@ function registeredRoutes(): Map<string, Schemas> {
   const api = createApi(new Hono() as never, createTestDeps());
   const spy = {
     deps: api.deps,
-    route(c: RouteContract, h: never, o?: never) {
-      if (!v11.has(c.id)) out.set(c.id, { body: c.body, query: c.query, params: /:\w+/.test(c.path) });
-      api.route(c, h, o);
+    route(c: RouteContract, h: never, o?: { guard?: string }) {
+      const admin = o?.guard === 'admin';
+      if (!v11.has(c.id)) out.set(c.id, { body: c.body, query: c.query, params: /:\w+/.test(c.path), admin });
+      api.route(c, h, o as never);
     },
   };
   for (const register of routeModules) register(spy as never);
@@ -1949,6 +2000,13 @@ describe('coverage of INV-24', () => {
   it('has no case for a route that does not exist', () => {
     const known = new Set(routesTakingAnId());
     expect(Object.keys({ ...CASES, ...NESTED }).filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it('takes a route for an administrator’s only when it is registered behind the admin guard', () => {
+    const open = [...registeredRoutes()].filter(
+      ([id, r]) => (isAdminOnly(id) || EXEMPT[id]?.startsWith(ADMIN_ACCOUNTS)) && !r.admin,
+    );
+    expect(open.map(([id]) => id)).toEqual([]);
   });
 
   it('has variants only of routes that have a case', () => {
@@ -1997,7 +2055,7 @@ describe('every id field of a request is exercised with another user’s id (INV
   it('declares only id fields that exist in the contract', () => {
     const routes = registeredRoutes();
     const unknown = Object.entries(NESTED).flatMap(([id, c]) => {
-      const known = new Set(requestIdPaths(routes.get(id) ?? { params: false }));
+      const known = new Set(requestIdPaths(routes.get(id) ?? { params: false, admin: false }));
       return Object.keys(declaredPaths(c))
         .filter((p) => !known.has(p))
         .map((p) => `${id} ${p}`);

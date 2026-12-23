@@ -374,7 +374,25 @@ describe('whose account it is', () => {
     const k = await build();
     await k.confirm();
     const mine = await k.seedMail(k.adminId);
+    const dav = async (table: string) =>
+      (
+        await q(
+          `INSERT INTO ${table} (user_id, name, server_url, username, password)
+           VALUES ($1, 'Mine', $2, 'admin', $3) RETURNING id`,
+          [k.adminId, `${k.caldav.origin}/`, encrypt(SECRET, TEST_ENCRYPTION_KEY)],
+        )
+      )[0].id as string;
+    const accounts = { caldav: await dav('caldav_accounts'), carddav: await dav('carddav_accounts') };
+    const onDav = (['caldav', 'carddav'] as const).flatMap((kind) => [
+      ['POST', `/${kind}`, { serverUrl: 'https://imap.example.org/dav/', mailAccountId: mine }] as const,
+      ['PATCH', `/${kind}/${accounts[kind]}`, { name: 'x' }] as const,
+      ['POST', `/${kind}/${accounts[kind]}/test`, {}] as const,
+      ['POST', `/${kind}/${accounts[kind]}/sync`, undefined] as const,
+      ['DELETE', `/${kind}/${accounts[kind]}`, undefined] as const,
+    ]);
     for (const [method, path, body] of [
+      ...onDav,
+      ['POST', `/mail-accounts/${mine}/verification`, undefined],
       ['PATCH', `/mail-accounts/${mine}`, { name: 'x' }],
       ['DELETE', `/mail-accounts/${mine}`, undefined],
       ['POST', `/mail-accounts/${mine}/reconnect`, undefined],
@@ -385,6 +403,8 @@ describe('whose account it is', () => {
       expect((await k.ann(method, path, body)).status, path).toBe(404);
     }
     expect((await k.mailOf(k.adminId))[0].name).toBe('Work');
+    for (const table of ['caldav_accounts', 'carddav_accounts'])
+      expect(await q(`SELECT name FROM ${table}`)).toEqual([{ name: 'Mine' }]);
   });
 
   it('gives the handler the person and nothing of the administrator’s session', () => {

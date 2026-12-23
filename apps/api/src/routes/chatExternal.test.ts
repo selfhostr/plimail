@@ -620,9 +620,9 @@ describe('the matrix of an external person', () => {
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
     expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
     // A decoration worn by someone they do not know of is only « taken »: no name, no photo, and the same on a try.
-    await w.ok(c.guest, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
+    await w.ok(c.other, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
     const after = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
-    expect(after.entries.map((e: Row) => e.userId)).not.toContain(c.guest);
+    expect(after.entries.map((e: Row) => e.userId)).not.toContain(c.other);
     expect(after.taken).toContain('mythique');
     const refused = await w.call(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'mythique' });
     expect(refused.status).toBe(409);

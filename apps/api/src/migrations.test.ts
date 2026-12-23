@@ -1906,8 +1906,6 @@ describe('0092_chat_externals', () => {
 
   const FKS = [
     'chat_conversation_members',
-    // The decorations of a user go with their membership (0100).
-    'chat_decorations',
     'chat_profile_details',
     'chat_profile_photos',
     'chat_room_members',
@@ -1970,7 +1968,10 @@ describe('0092_chat_externals', () => {
       { org_id: org, user_id: ann, external: false },
     ]);
     expect(await pointingAt('chat_org_members')).toEqual([]);
-    expect(await pointingAt('chat_org_people')).toEqual(FKS);
+    // 0100: the decoration of a person goes with their membership.
+    expect(await pointingAt('chat_org_people')).toEqual(
+      [...FKS, 'chat_decorations'].sort((a, b) => a.localeCompare(b)),
+    );
     expect(await f.count('chat_conversation_members')).toBe(1);
   });
 

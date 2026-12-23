@@ -162,6 +162,7 @@ export const tr = defineStrings('screens.calendar.moreStrings.tr', {
     dismiss: 'Fermer',
     dismissOf: (title: string) => `Fermer le rappel de ${title}`,
     untitled: 'Sans titre',
+    kind: 'Agenda',
     offerDesktop: 'Recevoir aussi les rappels en notification sur cet ordinateur',
     offerDesktopButton: 'Activer',
   },

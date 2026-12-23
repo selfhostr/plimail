@@ -51,10 +51,10 @@ describe('posts channels', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     const rows = within(list)
       .getAllByRole('button')
-      .filter((b) => !b.getAttribute('aria-label'));
-    expect(rows.map((r) => r.querySelector('span')?.textContent)).toEqual(['Premier', 'Second']);
+      .filter((b) => !b.getAttribute('aria-label')?.startsWith('Supprimer'));
+    expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Premier', 'Second']);
     expect(rows[0]?.textContent).toContain('1 réponse');
-    expect(rows[1]?.textContent).toContain('Aucune réponse');
+    expect(rows[1]?.textContent).not.toContain('réponse');
   });
 
   it('writes a post in Markdown with a preview, then replies to it', async () => {
@@ -103,13 +103,13 @@ describe('posts channels', () => {
       addWebhookPost(id, 'ack', { parentId: hookPost });
       await send(id, { title: 'Keep', text: 'k' });
       await renderApp(`/chat?c=${id}`);
-      await row(/^Disk at 91/);
-      await user.click(screen.getByRole('button', { name: /Supprimer le post : Disk at 91/ }));
+      await row(/^Disk/);
+      await user.click(screen.getByRole('button', { name: /Supprimer le post : Disk/ }));
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('Le post et sa réponse seront supprimés pour tout le monde');
       await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-      await waitFor(() => expect(screen.queryByText(/Disk at 91/)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/Disk/)).toBeNull());
       const list = await screen.findByRole('list', { name: 'Posts' });
       expect(within(list).getAllByRole('button', { name: /^Keep/ })).toHaveLength(1);
       const res = await fetch(`/api/chat/conversations/${id}/posts/${hookPost}`);
@@ -143,7 +143,7 @@ describe('posts channels', () => {
       addWebhookPost(id, 'From CI');
       await renderApp(`/chat?c=${id}`);
       await user.click(await row(/^From CI/));
-      await screen.findByRole('heading', { name: 'Sans titre' });
+      await screen.findByRole('heading', { name: 'From CI' });
       expect(screen.queryByRole('button', { name: 'Supprimer le post' })).toBeNull();
     });
   });
@@ -207,5 +207,46 @@ describe('posts channels', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     await waitFor(() => expect(within(list).queryByText(/Deploy done/)).toBeNull());
     expect(within(list).getByText(/Not mine/)).toBeTruthy();
+  });
+
+  describe('the look of the list', () => {
+    it('groups posts by day, names them by their heading, says the status in words', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('veille');
+      const card = { title: null, status: 'warn' as const, fields: [] };
+      addWebhookPost(id, '**Rapport hebdo** : semaine calme\nSeul à-faire : Plesk.', { card });
+      await send(id, { title: 'Titre de la personne', text: 'Le texte du post' });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      expect(await within(list).findByRole('heading', { name: 'Aujourd’hui' })).toBeTruthy();
+      const hook = await within(list).findByRole('button', {
+        name: /^Rapport hebdo : semaine calme, Monitoring, Attention/,
+      });
+      expect(hook.textContent).not.toContain('**');
+      // The preview carries what follows the heading; no reply count when there is none.
+      expect(hook.textContent).toContain('Seul à-faire : Plesk.');
+      expect(hook.textContent).not.toContain('réponse');
+      // A person's post: the preview is the start of the text, the author only when there is nothing else.
+      const mine = within(list).getByRole('button', { name: /^Titre de la personne/ });
+      expect(mine.textContent).toContain('Le texte du post');
+      await user.click(hook);
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Rapport hebdo : semaine calme' }),
+      ).toBeTruthy();
+    });
+
+    it('does not show a webhook title twice in the open post', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('titres');
+      addWebhookPost(id, 'Détails', {
+        title: 'Rapport',
+        card: { title: 'Rapport', status: 'ok', fields: [{ label: 'Hôte', value: 'dev' }] },
+      });
+      await renderApp(`/chat?c=${id}`);
+      await user.click(await screen.findByRole('button', { name: /^Rapport/ }));
+      await screen.findByRole('heading', { level: 2, name: 'Rapport' });
+      expect(screen.getAllByText('Rapport')).toHaveLength(1);
+      expect(screen.getByText('dev')).toBeTruthy();
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,19 @@ describe('pages', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Page introuvable' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Retour au courrier' }).getAttribute('href')).toBe('/mail');
     await waitFor(() => expect(document.title).toBe('Page introuvable — Plimail'));
+  });
+
+  it('titles the chat, with or without a conversation or a room, never as a missing page', async () => {
+    const GENERAL = '00000000-0000-4000-8000-000000007102';
+    await renderApp('/chat');
+    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    cleanup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    cleanup();
+    await renderApp('/chat?room=atelier');
+    await waitFor(() => expect(document.title).toMatch(/^Discussions( \(\d+\))? — Plimail$/));
+    expect(document.title).not.toContain('introuvable');
   });
 
   it('titles the mail with the unread count', async () => {

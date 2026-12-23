@@ -2,11 +2,13 @@ import { defineStrings } from '../../i18n/core.ts';
 export const n = defineStrings('settings.notifications.strings.n', {
   soundTitle: 'Sons',
   soundsLabel: 'Sons',
-  soundsHint: "Un son pour un nouveau mail et pour un message envoyé, quand l'application est ouverte.",
+  soundsHint:
+    'Un son différent pour un nouveau mail, un message de discussion, un rappel de l’agenda et un message envoyé, quand l’application est ouverte.',
   soundLabel: 'Son d’un nouveau mail',
   soundNone: 'Aucun son',
   volumeLabel: 'Volume',
   previewLabel: 'Aperçu',
+  previewKinds: { chat: 'Discussion', calendar: 'Agenda' },
   preview: 'Écouter',
   previewing: 'Lecture…',
   browserTitle: 'Ce navigateur',

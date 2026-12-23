@@ -12,6 +12,7 @@ import type {
   ChatLastMessage,
   ChatMember,
   ChatMessage,
+  ChatNotifications,
   ChatPostSummary,
   ChatRole,
   ChatTeam,
@@ -26,6 +27,7 @@ import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
+import { comeBack, isSilent, notSilent } from './settings.ts';
 
 /** The caller's place in an org. */
 export type OrgSeat = { orgId: string; orgName: string; role: ChatRole };
@@ -182,6 +184,8 @@ type ConversationRow = DetailsRow & {
   last_read_seq: string;
   unread: number;
   mentioned: boolean;
+  notifications: ChatNotifications;
+  hidden: boolean;
   peer_id: string | null;
   peer_username: string | null;
   peer_display_name: string | null;
@@ -283,6 +287,7 @@ export async function listConversations(
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
+      coalesce(cs.notifications, 'all') AS notifications, coalesce(cs.hidden, false) AS hidden,
       p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name, pu.avatar_color AS peer_avatar_color,
       po.role AS peer_role, pph.etag AS peer_photo_etag, ${detailsColumns},
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
@@ -290,6 +295,7 @@ export async function listConversations(
       lm.file_name AS lm_file_name, lm.file_type AS lm_file_type, lm.voice_ms AS lm_voice_ms
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+    LEFT JOIN chat_conversation_settings cs ON cs.conversation_id = m.conversation_id AND cs.user_id = m.user_id
     LEFT JOIN LATERAL (
       SELECT user_id FROM chat_conversation_members o
       WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid AND c.kind = 'direct' LIMIT 1
@@ -334,13 +340,18 @@ export async function listConversations(
         job_title: r.job_title,
       });
     }
+    // Muted or hidden, it counts nowhere, in an app that knows nothing of it either: only `hasNew` says there is more.
+    const silent = isSilent(r);
     out.push({
       id: r.id,
       kind: r.kind,
       name: peer ? peer.displayName || peer.username : (r.name ?? ''),
       peer,
-      unread: r.unread,
-      mentioned: r.mentioned,
+      unread: silent ? 0 : r.unread,
+      mentioned: !silent && r.mentioned,
+      notifications: r.notifications,
+      hidden: r.hidden,
+      hasNew: silent && r.unread > 0,
       lastMessageAt: iso(r.last_message_at),
       lastReadSeq: String(r.last_read_seq),
       lastMessage: lastMessageOf(r),
@@ -506,6 +517,8 @@ export async function openDirect(db: Database, orgId: string, a: string, b: stri
     await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id)
       VALUES (${orgId}::uuid, ${id}::uuid, ${a}::uuid), (${orgId}::uuid, ${id}::uuid, ${b}::uuid)
       ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
+    // Who opens it wants to see it again.
+    await comeBack(trx, id, a);
     return id;
   });
 }
@@ -746,6 +759,7 @@ export async function insertMessage(
     }
     await sql`UPDATE chat_conversations SET last_message_at = ${row.created_at}
       WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(trx);
+    await comeBack(trx, conversationId);
     let files: ChatAttachment[] = [];
     if (m.authorId && m.attachmentIds?.length) {
       await attachFiles(trx, orgId, conversationId, m.authorId, row.id, m.attachmentIds, new Date());
@@ -761,7 +775,7 @@ export async function insertMessage(
 
 /**
  * Unread messages over the conversations `listConversations` lists (a direct message whose other member left
- * the org is not listed, so not counted), in one query.
+ * the org is not listed, so not counted), in one query. A muted or hidden one is not counted.
  */
 export async function unreadTotal(db: Database, orgId: string, userId: string): Promise<number> {
   const { rows } = await sql<{ n: number }>`
@@ -771,7 +785,7 @@ export async function unreadTotal(db: Database, orgId: string, userId: string): 
     JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
       AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
       AND ${quietUnlessMentioned('c', 'x', userId)}
-    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
+    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid AND ${notSilent}
       AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
         WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
   return rows[0]?.n ?? 0;
@@ -1442,6 +1456,8 @@ export async function adminRemoveMember(db: Database, orgId: string, userId: str
     await sql`DELETE FROM chat_webhooks WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(
       trx,
     );
+    // Their choices for the conversations went with the memberships.
+    await sql`DELETE FROM chat_room_hidden WHERE user_id = ${userId}::uuid`.execute(trx);
     return true;
   });
 }

@@ -2,11 +2,13 @@
 // conversation goes to the installs of its members that declared the feature `chat`, through the relay and with
 // the same encryption as new mail (fanOutToDevices: RFC 8291, X-Wing when the install has a key), and by Web Push
 // to their browser subscriptions (push.md#in-a-browser).
-// For each member, in order: never the author; not while they look at that conversation (specs/ws.md#activity);
+// For each member, in order: never the author; not when they muted or hid it, and only on the devices they chose
+// (specs/api/chat.md#mute-and-hide); not while they look at that conversation (specs/ws.md#activity);
 // their browsers, not their phones, stay silent while they use another page of Plimail; not in do-not-disturb
 // (chat presence, through `isDoNotDisturb`); during quiet hours only a mention; at most one per conversation every
 // COALESCE_MS. Runs after the send's answer and never throws: a push error is a log line. Each decision is an info
 // line `chat push` with ids and the outcome only.
+import type { ChatConversationSettings } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import {
   fanOutToDevices,
@@ -20,6 +22,7 @@ import {
   truncateGraphemes,
 } from '@plimail/push';
 import { pushDisabled } from '../push/guard.ts';
+import { isSilent } from './settings.ts';
 
 /** The feature an install declares (`features` of push.registerDevice) to get chat pushes. */
 export const CHAT_PUSH_FEATURE = 'chat';
@@ -65,6 +68,8 @@ export type ChatPushDeps = {
   attention: (userId: string, conversationId: string) => 'active' | 'foreground' | null;
   /** The user's notification rules (quiet hours), read fresh at each push. */
   rules: (userId: string) => Promise<Pick<NotifyRules, 'quietHours'>>;
+  /** What the members chose for the conversation, by user id, read fresh at each message (absent: nothing). */
+  settings?: (conversationId: string) => Promise<ReadonlyMap<string, ChatConversationSettings>>;
   /** Do-not-disturb of chat presence (mathieu/chat-presence implements it); absent: nobody is. */
   isDoNotDisturb?: (userId: string) => boolean | Promise<boolean>;
   now?: () => number;
@@ -74,6 +79,7 @@ export type ChatPushDeps = {
 export type ChatPushOutcome =
   | 'sent'
   | 'author'
+  | 'muted'
   | 'active'
   | 'foreground'
   | 'dnd'
@@ -185,7 +191,11 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   }
 
   type Decision = { outcome: ChatPushOutcome; apps?: number; web?: number };
-  async function decide(message: ChatPushMessage, userId: string): Promise<Decision> {
+  async function decide(
+    message: ChatPushMessage,
+    userId: string,
+    chosen: ChatConversationSettings | undefined,
+  ): Promise<Decision> {
     if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase()) {
       // Answering is reading: the store moves the author's read mark to their own message.
       await readQuietly(userId, message.conversationId, message.seq);
@@ -193,6 +203,8 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     }
     // Before anything else: a quiet conversation pushes nobody it does not mention, whatever their rules say.
     if (message.quiet && !message.mentions.includes(userId)) return { outcome: 'silent' };
+    // Muted means muted: a mention does not get through either.
+    if (chosen && isSilent(chosen)) return { outcome: 'muted' };
     const seen = deps.attention(userId, message.conversationId);
     if (seen === 'foreground') return { outcome: seen };
     if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return { outcome: 'dnd' };
@@ -215,8 +227,8 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       return 0;
     };
     const [apps, web] = await Promise.all([
-      toApps(message, userId).catch(failed('apps')),
-      seen ? 0 : toBrowsers(message, userId).catch(failed('web')),
+      chosen?.notifications === 'computer' ? 0 : toApps(message, userId).catch(failed('apps')),
+      seen || chosen?.notifications === 'phone' ? 0 : toBrowsers(message, userId).catch(failed('web')),
     ]);
     if (apps > 0) {
       shown.delete(key); // reinsert last, so the cap evicts the oldest
@@ -260,15 +272,26 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     return reached;
   }
 
+  /** Unreadable choices do not cost everyone the message: it goes out as if nobody had chosen anything. */
+  async function choices(conversationId: string): Promise<ReadonlyMap<string, ChatConversationSettings>> {
+    try {
+      return (await deps.settings?.(conversationId)) ?? new Map();
+    } catch (err) {
+      deps.log.warn({ err, conversationId }, 'chat notification settings not read');
+      return new Map();
+    }
+  }
+
   return {
     read: readQuietly,
     async notify(message, memberIds) {
       const out = new Map<string, ChatPushOutcome>();
       if (pushDisabled(deps.env ?? process.env)) return out;
+      const chosen = await choices(message.conversationId);
       await Promise.all(
         [...new Set(memberIds)].map(async (userId) => {
           try {
-            const { outcome, ...reached } = await decide(message, userId);
+            const { outcome, ...reached } = await decide(message, userId, chosen.get(userId.toLowerCase()));
             out.set(userId, outcome);
             if (outcome !== 'author') {
               deps.log.info(

@@ -93,6 +93,14 @@ purpose (names are unique per organisation, and a renamed duplicate would be wor
 
 `PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list. 200 `{ "room" }`.
 
+## chat.setRoomSettings
+
+`PATCH /api/chat/rooms/:id/settings`. Body `{ "hidden": boolean }`: takes the room off the caller's own list, or puts it
+back ([chat.md#mute-and-hide](chat.md#mute-and-hide)); nothing to do with `access: "hidden"`, and nobody else is told.
+200 `{ "settings": { "hidden" } }`. Any room the caller sees; another is `404 chat_not_found`. `ChatRoom.hidden` gives it
+back in [chat.rooms](#chatrooms). Being taken out of the room, no longer seeing it or leaving the organisation clears it.
+Sends the `chat` event `rooms` to the caller's own sockets.
+
 ## chat.deleteRoom
 
 `DELETE /api/chat/rooms/:id`. Everyone in it is disconnected. 200 `{ "ok": true }`.

@@ -32,6 +32,10 @@ export default defineFixtures({
     off({ params: { id: NO_ID }, body: { name: 'New' } }),
     bad({ params: { id: 'not-an-id' }, body: {} }),
   ],
+  'chat.setRoomSettings': [
+    off({ params: { id: NO_ID }, body: { hidden: true } }),
+    bad({ params: { id: 'not-an-id' }, body: { hidden: true } }),
+  ],
   'chat.deleteRoom': [off({ params: { id: NO_ID } }), bad({ params: { id: 'not-an-id' } })],
   'chat.joinRoom': [off({ params: { id: NO_ID } }), bad({ params: { id: 'not-an-id' } })],
   'chat.muteRoomParticipant': [

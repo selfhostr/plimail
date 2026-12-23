@@ -32,10 +32,11 @@ import {
   updateRoomRow,
   viewersOf,
 } from '../chat/rooms.ts';
+import { setRoomHidden } from '../chat/settings.ts';
 import { orgMemberIds, orgOf } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
-import { notFound } from './chat.ts';
+import { notFound, tell } from './chat.ts';
 
 export const ROOMS_UNAVAILABLE = 'chat_rooms_unavailable';
 export const ROOM_MANAGER_REQUIRED = 'chat_room_manager_required';
@@ -171,6 +172,15 @@ export function registerChatRoomRoutes(api: Api): void {
     const after = await roomRecord(db, userId, room.id);
     // A creator who made their own room hidden stays in it; an admin always sees it.
     return after ? c.json({ room: rooms.present(after, userId) }, 200) : notFound(c);
+  });
+
+  api.route(byId['chat.setRoomSettings'], async (c, { params, body }) => {
+    const found = await seen(c, params.id);
+    if (found instanceof Response) return found;
+    const userId = c.get('userId');
+    await setRoomHidden(db, found.room.id, userId, body.hidden);
+    tell(deps, [userId], { type: 'chat', kind: 'rooms' });
+    return c.json({ settings: { hidden: body.hidden } }, 200);
   });
 
   api.route(byId['chat.deleteRoom'], async (c, { params }) => {

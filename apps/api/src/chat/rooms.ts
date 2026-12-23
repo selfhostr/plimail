@@ -89,6 +89,8 @@ export type RoomRecord = {
   role: ChatRole;
   /** The caller is one of the room's members. */
   isMember: boolean;
+  /** The caller took it off their list (specs/api/chat.md#mute-and-hide). */
+  hidden: boolean;
   memberIds: string[];
 };
 
@@ -101,6 +103,7 @@ type Row = {
   created_by: string | null;
   role: ChatRole;
   is_member: boolean;
+  is_hidden: boolean;
   member_ids: string[] | null;
 };
 
@@ -113,6 +116,7 @@ const record = (r: Row): RoomRecord => ({
   createdBy: r.created_by,
   role: r.role,
   isMember: r.is_member,
+  hidden: r.is_hidden,
   memberIds: r.member_ids ?? [],
 });
 
@@ -121,6 +125,7 @@ export async function listRoomRecords(db: Database, userId: string): Promise<Roo
   const { rows } = await sql<Row>`
     SELECT r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by, m.role,
       EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id) AS is_member,
+      EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = m.user_id) AS is_hidden,
       (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids
     FROM chat_org_members m JOIN chat_rooms r ON r.org_id = m.org_id
     WHERE m.user_id = ${userId}::uuid
@@ -135,6 +140,7 @@ export async function roomRecord(db: Database, userId: string, roomId: string): 
   const { rows } = await sql<Row>`
     SELECT r.id, r.org_id, r.name, r.access, r.max_participants, r.created_by, m.role,
       EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id) AS is_member,
+      EXISTS (SELECT 1 FROM chat_room_hidden h WHERE h.room_id = r.id AND h.user_id = m.user_id) AS is_hidden,
       (SELECT array_agg(x.user_id::text ORDER BY x.user_id) FROM chat_room_members x WHERE x.room_id = r.id) AS member_ids
     FROM chat_org_members m JOIN chat_rooms r ON r.org_id = m.org_id
     WHERE m.user_id = ${userId}::uuid AND r.id = ${roomId}::uuid
@@ -170,9 +176,12 @@ const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code ===
 
 async function setMembers(db: Database, orgId: string, roomId: string, memberIds: readonly string[]) {
   const ids = [...new Set(memberIds.map((i) => i.toLowerCase()))];
-  await sql`DELETE FROM chat_room_members WHERE room_id = ${roomId}::uuid AND NOT (user_id = ANY(${ids}::uuid[]))`.execute(
-    db,
-  );
+  // Who is taken out of the room loses what they chose for it (their list, `chat_room_hidden`).
+  await sql`WITH gone AS (
+      DELETE FROM chat_room_members WHERE room_id = ${roomId}::uuid AND NOT (user_id = ANY(${ids}::uuid[]))
+      RETURNING user_id)
+    DELETE FROM chat_room_hidden h USING gone
+    WHERE h.room_id = ${roomId}::uuid AND h.user_id = gone.user_id`.execute(db);
   await addMembers(db, orgId, roomId, ids);
 }
 
@@ -239,6 +248,15 @@ export async function updateRoomRow(
         const creator = room.createdBy ? [room.createdBy] : [];
         if (change.memberIds) await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator]);
         else if (change.access) await addMembers(trx, room.orgId, room.id, creator);
+        // Nor does a room that no longer exists for someone keep anything of them.
+        if (access === 'hidden') {
+          await sql`DELETE FROM chat_room_hidden h WHERE h.room_id = ${room.id}::uuid
+            AND NOT EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = h.room_id AND x.user_id = h.user_id)
+            AND NOT EXISTS (SELECT 1 FROM chat_org_members a
+              WHERE a.org_id = ${room.orgId}::uuid AND a.user_id = h.user_id AND a.role = 'admin')`.execute(
+            trx,
+          );
+        }
       }
     });
   } catch (err) {
@@ -1328,6 +1346,7 @@ export function createRooms(deps: RoomsDeps) {
         // A manager sees the members to change them; a caller who may not enter sees no one.
         memberIds: r.access !== 'org' && (canJoin || canManage) ? r.memberIds : [],
         participants: canJoin ? participants(r.id) : [],
+        hidden: r.hidden,
       };
     },
 

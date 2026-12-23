@@ -599,7 +599,8 @@ struct ChatThreadView: View {
             summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
             react: { emoji in Task { await react(emoji, on: row.message) } },
             showActions: { if !row.message.isDeleted { actions = row.message } },
-            showNames: { reactionNames = $0 }
+            showNames: { reactionNames = $0 },
+            markdown: true
         )
         .id(row.id)
     }
@@ -1378,6 +1379,8 @@ private struct BubbleRow: View {
     let react: (String) -> Void
     let showActions: () -> Void
     let showNames: (ChatReaction) -> Void
+    /// The text is Markdown (the post and the replies of a posts channel); an ordinary thread stays plain text.
+    var markdown = false
     @Environment(\.timeFormat) private var timeFormat
 
     private var message: ChatMessage { row.message }
@@ -1551,7 +1554,13 @@ private struct BubbleRow: View {
                     Text("\(field.label) : \(field.value)").plimailFont(14)
                 }
             }
-            if !message.shownText.isEmpty { Text(message.shownText).plimailFont(16) }
+            if !message.shownText.isEmpty {
+                if markdown {
+                    PostMarkdownView(text: message.shownText).tint(row.isMine ? Color.onPrimary : Color.info)
+                } else {
+                    Text(message.shownText).plimailFont(16)
+                }
+            }
             if message.isEdited {
                 Text("(modifié)").plimailFont(11)
                     .foregroundStyle(row.isMine ? Color.onPrimary.opacity(0.7) : Color.ink3)

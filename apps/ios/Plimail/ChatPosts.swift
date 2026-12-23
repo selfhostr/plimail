@@ -137,3 +137,110 @@ struct PostHeadingView: View {
         .accessibilityIdentifier("postHeading")
     }
 }
+
+// MARK: Markdown
+
+/// The Markdown of a post or a reply, drawn from PlimailKit's tree (`ChatMarkdown`, the web's subset): one view per block,
+/// the inline runs of a paragraph as one `AttributedString` so that it wraps as a whole. Raw HTML is text; a link only opens
+/// when it is http, https or mailto. The bubble keeps its long press (reactions, « Copier le texte »): no text selection here.
+struct PostMarkdownView: View {
+    let blocks: [MarkdownBlock]
+
+    init(text: String) { blocks = ChatMarkdown.blocks(text) }
+
+    var body: some View {
+        MarkdownBlocksView(blocks: blocks, depth: 0)
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
+                })
+    }
+}
+
+private struct MarkdownBlocksView: View {
+    let blocks: [MarkdownBlock]
+    let depth: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                MarkdownBlockView(block: block, depth: depth)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct MarkdownBlockView: View {
+    let block: MarkdownBlock
+    let depth: Int
+
+    /// The paragraph's runs as one text; a link is underlined as well as tinted (never the colour alone).
+    private static func styled(_ inlines: [MarkdownInline]) -> AttributedString {
+        var text = ChatMarkdown.attributed(inlines)
+        for run in text.runs where run.link != nil { text[run.range].underlineStyle = .single }
+        return text
+    }
+
+    private static func headingSize(_ level: Int) -> CGFloat { [22, 20, 18, 17, 16, 16][min(max(level, 1), 6) - 1] }
+
+    private static func headingLevel(_ level: Int) -> AccessibilityHeadingLevel {
+        switch level {
+        case 1: .h1
+        case 2: .h2
+        case 3: .h3
+        case 4: .h4
+        case 5: .h5
+        default: .h6
+        }
+    }
+
+    var body: some View {
+        switch block {
+        case .paragraph(let inlines):
+            Text(Self.styled(inlines))
+                .plimailFont(16)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .heading(let level, let inlines):
+            Text(Self.styled(inlines))
+                .plimailFont(Self.headingSize(level), weight: .bold)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(Self.headingLevel(level))
+        case .code(let text, _):
+            // A long line scrolls sideways inside its own block, as the web's `pre`.
+            ScrollView(.horizontal) {
+                Text(text)
+                    .font(.system(.footnote, design: .monospaced))
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(10)
+            }
+            .background(Color.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityLabel(Text(text))
+        case .quote(let children):
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.ink3).frame(width: 3)
+                MarkdownBlocksView(blocks: children, depth: depth + 1)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .list(let ordered, let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(ordered ? "\(index + 1)." : (depth.isMultiple(of: 2) ? "•" : "◦"))
+                            .plimailFont(16)
+                            .frame(minWidth: 18, alignment: .trailing)
+                            .accessibilityHidden(!ordered)
+                        MarkdownBlocksView(blocks: item, depth: depth + 1)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+        case .rule:
+            Rectangle().fill(Color.lineStrong).frame(height: 1).padding(.vertical, 4)
+        }
+    }
+}

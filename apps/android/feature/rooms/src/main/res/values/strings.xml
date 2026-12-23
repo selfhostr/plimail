@@ -83,6 +83,8 @@
     <string name="rooms_channel">Salons vocaux</string>
     <string name="rooms_channel_description">Appel en cours dans un salon vocal.</string>
     <string name="rooms_share_notification">Votre écran est partagé</string>
+    <string name="rooms_rejoin">Rejoindre</string>
+    <string name="rooms_notice_stuck">Le son ne passe pas dans ce salon. La connexion a été refaite deux fois sans succès.</string>
     <string name="rooms_retry">Réessayer</string>
     <string name="rooms_open_settings">Réglages</string>
 

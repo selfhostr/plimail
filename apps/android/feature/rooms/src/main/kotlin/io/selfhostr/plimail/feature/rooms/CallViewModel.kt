@@ -29,5 +29,6 @@ internal class CallViewModel @Inject constructor(val manager: CallManager, val p
     fun mute(identity: String) = manager.mute(identity)
     fun remove(identity: String) = manager.remove(identity)
     fun dismissNotice() = manager.dismissNotice()
+    fun rejoin() = manager.rejoin()
     fun notificationsOff() = manager.notificationsOff()
 }

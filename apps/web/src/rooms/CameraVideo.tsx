@@ -10,12 +10,15 @@ export function CameraVideo({
   camera,
   mirrored,
   label,
+  contain = false,
 }: {
   identity: string;
   camera: string;
   /** The own picture, as in a mirror; the others see it the right way round. */
   mirrored: boolean;
   label: string;
+  /** The whole picture, never cut: the large view. */
+  contain?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `camera` names the track that is attached
@@ -26,7 +29,7 @@ export function CameraVideo({
   return (
     <video
       ref={ref}
-      className={cx(s.camera, mirrored && s.cameraMirrored)}
+      className={cx(s.camera, contain && s.cameraContain, mirrored && s.cameraMirrored)}
       autoPlay
       playsInline
       muted

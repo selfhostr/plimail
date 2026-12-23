@@ -30,7 +30,15 @@ import { BotAvatar } from './BotAvatar.tsx';
 import b from './Bots.module.css';
 import { safeStatusUrl } from './botCommands.ts';
 import chat from './Chat.module.css';
-import { IconFullscreen, IconHeadphones, IconLock, IconMicOff, IconRoom, IconScreen, IconSliders } from './icons.tsx';
+import {
+  IconFullscreen,
+  IconHeadphones,
+  IconLock,
+  IconMicOff,
+  IconRoom,
+  IconScreen,
+  IconSliders,
+} from './icons.tsx';
 import { tb } from './moreStrings.ts';
 import { type MenuPerson, usePersonMenu } from './PersonMenu.tsx';
 import { tc } from './strings.ts';
@@ -78,7 +86,26 @@ function ShareVideo({ share, className }: { share: RoomShare; className?: string
   return <video ref={ref} className={className} autoPlay playsInline muted />;
 }
 
-function Shares({ shares, people }: { shares: readonly RoomShare[]; people: ReactNode }) {
+/**
+ * The large view: a shared screen, or a camera someone took there (`zoom`, the identity). The people are small tiles in
+ * the strip, with the other screens; the whole picture is shown, never cut. A camera is left by a click on it or by
+ * Escape (`onZoom(null)`), a screen by choosing another one.
+ */
+function Stage({
+  shares,
+  cameras,
+  zoom,
+  onZoom,
+  people,
+}: {
+  shares: readonly RoomShare[];
+  /** Who is filmed, to name and mirror the zoomed camera. */
+  cameras: ReadonlyMap<string, { name: string; local: boolean; camera: string }>;
+  zoom: string | null;
+  onZoom: (identity: string | null) => void;
+  /** The small tiles, but the zoomed person's. */
+  people: ReactNode;
+}) {
   const r = tc.rooms;
   const [picked, setPicked] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -88,16 +115,38 @@ function Shares({ shares, people }: { shares: readonly RoomShare[]; people: Reac
     document.addEventListener('fullscreenchange', on);
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
-  const focus = shares.find((x) => x.id === picked) ?? shares.find((x) => !x.local) ?? shares[0];
-  if (!focus) return null;
+  const cam = zoom ? cameras.get(zoom) : undefined;
+  const focus = cam
+    ? undefined
+    : (shares.find((x) => x.id === picked) ?? shares.find((x) => !x.local) ?? shares[0]);
+  if (!cam && !focus) return null;
   const others = shares.filter((x) => x !== focus);
   const label = (x: RoomShare) => (x.local ? r.yourShare : r.shareOf(x.name));
   return (
     <section className={s.shares} aria-label={r.shares}>
       <div ref={stage} className={s.stage}>
-        <ShareVideo key={focus.id} share={focus} className={s.video} />
+        {cam && zoom ? (
+          <>
+            <CameraVideo
+              key={`${zoom}:${cam.camera}`}
+              identity={zoom}
+              camera={cam.camera}
+              mirrored={cam.local}
+              label={r.cameraOf(cam.name)}
+              contain
+            />
+            <button
+              type="button"
+              className={s.stageZoomed}
+              aria-label={r.unzoomCamera(cam.name)}
+              onClick={() => onZoom(null)}
+            />
+          </>
+        ) : (
+          focus && <ShareVideo key={focus.id} share={focus} className={s.video} />
+        )}
         <div className={s.stageBar}>
-          <span className={s.stageLabel}>{label(focus)}</span>
+          <span className={s.stageLabel}>{cam ? r.cameraOf(cam.name) : focus ? label(focus) : ''}</span>
           {typeof document !== 'undefined' && document.fullscreenEnabled && (
             <IconButton
               icon={<IconFullscreen exit={full} />}
@@ -118,7 +167,10 @@ function Shares({ shares, people }: { shares: readonly RoomShare[]; people: Reac
               type="button"
               className={s.thumb}
               aria-label={r.watch(x.name)}
-              onClick={() => setPicked(x.id)}
+              onClick={() => {
+                setPicked(x.id);
+                onZoom(null);
+              }}
             >
               <ShareVideo share={x} />
               <span className={s.thumbName}>{label(x)}</span>
@@ -135,17 +187,20 @@ type TileProps = {
   tile: Tile;
   room: ChatRoom;
   compact?: boolean;
+  /** Takes the person's camera to the large view (a filmed tile is then a button). */
+  onZoom?: ((identity: string) => void) | undefined;
   openPerson: (person: MenuPerson) => (at: MenuPoint) => void;
 };
 
 const sameTile = (a: TileProps, b: TileProps) =>
   a.room === b.room &&
   a.compact === b.compact &&
+  a.onZoom === b.onZoom &&
   a.openPerson === b.openPerson &&
   (Object.keys(a.tile) as (keyof Tile)[]).every((k) => a.tile[k] === b.tile[k]);
 
 /** Memoised on what it shows: a speaker's ring moves one tile, not all of them. */
-const PersonTile = memo(function PersonTile({ tile, room, compact = false, openPerson }: TileProps) {
+const PersonTile = memo(function PersonTile({ tile, room, compact = false, onZoom, openPerson }: TileProps) {
   const r = tc.rooms;
   const menu = openPerson({
     name: tile.name,
@@ -201,6 +256,14 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
         </span>
       </span>
       {tile.speaking && <span className={s.srOnly}>{r.speaking}</span>}
+      {tile.camera && onZoom && (
+        <button
+          type="button"
+          className={s.tileZoom}
+          aria-label={r.zoomCamera(tile.name)}
+          onClick={() => onZoom(tile.identity)}
+        />
+      )}
       {!tile.local && (
         <button
           type="button"
@@ -309,6 +372,21 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   const call = useCall();
   const { openPerson, personMenu } = usePersonMenu();
   const room = rooms.data?.rooms.find((x) => x.id === roomId);
+  // The camera someone took to the large view; it ends by itself when their video stops or they leave.
+  const [zoomed, setZoomed] = useState<string | null>(null);
+  const zoomLive = zoomed !== null && call.people.some((p) => p.identity === zoomed && p.camera !== null);
+  useEffect(() => {
+    if (zoomed !== null && !zoomLive) setZoomed(null);
+  }, [zoomed, zoomLive]);
+  useEffect(() => {
+    if (zoomed === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      // In full screen, Escape belongs to the browser: it leaves full screen first.
+      if (e.key === 'Escape' && !document.fullscreenElement) setZoomed(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [zoomed]);
 
   if (!room) {
     // The list did not load (or has no such room) while a call to this room runs: the call must stay in hand.
@@ -395,6 +473,13 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   // A bot takes no place of the room's limit.
   const peopleCount = tiles.filter((t) => !t.bot).length;
   const sharing = live && call.shares.length > 0;
+  const zoom = live && zoomLive ? zoomed : null;
+  const staged = sharing || zoom !== null;
+  const cameras = new Map(
+    tiles.flatMap((t) =>
+      t.camera ? [[t.identity, { name: t.name, local: t.local, camera: t.camera }] as const] : [],
+    ),
+  );
   const failed = inThis && call.phase === 'failed' && call.problem !== null;
   const status =
     live && call.phase !== 'connected'
@@ -415,7 +500,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           {room.limit !== null && r.count(peopleCount, room.limit)}
         </span>
       </header>
-      <div className={cx(s.body, sharing && s.bodyShare)}>
+      <div className={cx(s.body, staged && s.bodyShare)}>
         {failed && call.problem && (
           <p className={cx(s.alert, s.alertBad)} role="alert">
             <span className={s.alertText}>{r.problems[call.problem]}</span>
@@ -438,15 +523,27 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             </Button>
           </p>
         )}
-        {sharing && (
-          <Shares
+        {staged && (
+          <Stage
             shares={call.shares}
-            people={tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} compact />
-            ))}
+            cameras={cameras}
+            zoom={zoom}
+            onZoom={setZoomed}
+            people={tiles
+              .filter((t) => t.identity !== zoom)
+              .map((t) => (
+                <PersonTile
+                  key={t.identity}
+                  tile={t}
+                  room={room}
+                  openPerson={openPerson}
+                  onZoom={setZoomed}
+                  compact
+                />
+              ))}
           />
         )}
-        {sharing ? null : tiles.length > 0 ? (
+        {staged ? null : tiles.length > 0 ? (
           <ul
             className={cx(
               s.grid,
@@ -456,7 +553,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             aria-label={r.participants}
           >
             {tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} />
+              <PersonTile key={t.identity} tile={t} room={room} openPerson={openPerson} onZoom={setZoomed} />
             ))}
           </ul>
         ) : (

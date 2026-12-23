@@ -320,6 +320,74 @@ describe('a room and the call panel', () => {
   });
 });
 
+describe('cameras', () => {
+  it('shows a small camera in the column beside who is filmed, like the screen', async () => {
+    await renderApp('/chat');
+    const list = await rooms();
+    const theo = () => within(list).getByText('Théo Rossier').closest('li') as HTMLElement;
+    expect(within(theo()).queryByRole('img', { name: 'Caméra allumée' })).toBeNull();
+    act(() => mockRooms.patch(fx.id(901), { camera: true }));
+    await waitFor(() => expect(within(theo()).getByRole('img', { name: 'Caméra allumée' })).toBeTruthy());
+    act(() => mockRooms.patch(fx.id(901), { camera: false }));
+    await waitFor(() => expect(within(theo()).queryByRole('img', { name: 'Caméra allumée' })).toBeNull());
+  });
+
+  it('takes a camera to the large view on a click or the keyboard, the others stay small, and goes back by click, Escape, or when it stops', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/chat?room=${ATELIER}`);
+    await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
+    await screen.findByRole('list', { name: /3 personnes/ });
+    // Nobody is filmed: a tile is no button for a camera.
+    expect(screen.queryByRole('button', { name: /^Agrandir la caméra/ })).toBeNull();
+    act(() => mockRooms.patch(fx.id(901), { camera: true }));
+    const zoom = await screen.findByRole('button', { name: 'Agrandir la caméra de Théo Rossier' });
+    zoom.focus();
+    await user.keyboard('{Enter}');
+    const back = await screen.findByRole('button', { name: 'Réduire la caméra de Théo Rossier' });
+    expect(back).toBeTruthy();
+    // The others are small tiles of the strip, the zoomed person is no more among them.
+    const strip = screen.getByRole('list', { name: 'Participants' });
+    expect(within(strip).getByText('Claire Dubois')).toBeTruthy();
+    expect(within(strip).queryByText('Théo Rossier')).toBeNull();
+    // The call goes on: the controls are still there.
+    expect(screen.getAllByRole('button', { name: 'Couper le micro' }).length).toBeGreaterThan(0);
+    await user.click(back);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Réduire la caméra/ })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Agrandir la caméra de Théo Rossier' })).toBeTruthy();
+    // Escape
+    await user.click(screen.getByRole('button', { name: 'Agrandir la caméra de Théo Rossier' }));
+    await screen.findByRole('button', { name: 'Réduire la caméra de Théo Rossier' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Réduire la caméra/ })).toBeNull());
+    // The video stops while it is large: back to the grid by itself.
+    await user.click(screen.getByRole('button', { name: 'Agrandir la caméra de Théo Rossier' }));
+    await screen.findByRole('button', { name: 'Réduire la caméra de Théo Rossier' });
+    act(() => mockRooms.patch(fx.id(901), { camera: false }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Réduire la caméra/ })).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Agrandir la caméra/ })).toBeNull();
+  });
+
+  it('enlarges one’s own camera, and a camera while a screen is shared, then returns to the screen', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/chat?room=${ATELIER}`);
+    await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
+    await screen.findByRole('list', { name: /3 personnes/ });
+    act(() => mockRooms.setMine({ camera: true }));
+    await user.click(await screen.findByRole('button', { name: 'Agrandir la caméra de Noé' }));
+    await screen.findByRole('button', { name: 'Réduire la caméra de Noé' });
+    await user.keyboard('{Escape}');
+    act(() => mockRooms.patch(fx.id(901), { sharingScreen: true, camera: true }));
+    // A screen is on: it is the large view, the camera is a small tile one can enlarge.
+    await screen.findByRole('region', { name: 'Écrans partagés' });
+    expect(screen.queryByRole('button', { name: /^Réduire la caméra/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Agrandir la caméra de Théo Rossier' }));
+    await screen.findByRole('button', { name: 'Réduire la caméra de Théo Rossier' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Réduire la caméra/ })).toBeNull());
+    expect(screen.getByRole('region', { name: 'Écrans partagés' })).toBeTruthy();
+  });
+});
+
 describe('the menu of a room', () => {
   it('enters, then leaves it, and offers to change or delete it to who manages it', async () => {
     const user = userEvent.setup();

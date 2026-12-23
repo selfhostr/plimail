@@ -7,7 +7,7 @@ import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { isProviderRefusal } from '../body/prefetch.ts';
 import { rowFromHeaders } from '../sync/exec/rows.ts';
-import { ensureRule, isInbox, learnedServer, recordVotes, VOTE_WINDOW } from '../sync/exec/senderServer.ts';
+import { ensureRule, isInbox, learnedServer, recordVotes, SENDER_RULE, VOTE_WINDOW } from '../sync/exec/senderServer.ts';
 import { senderStats } from '../sync/exec/senderStats.ts';
 import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import {
@@ -28,6 +28,13 @@ const pending = sql<boolean>`sender_verified IS NULL AND (is_deleted IS NULL OR 
   AND date > now() - make_interval(days => ${SENDER_BACKFILL_DAYS})`;
 
 export async function hasSenderBacklog(db: Database, accountId: string): Promise<boolean> {
+  // An account judged with an older rule (or never) is looked at once, so that `ensureRule` takes its verdicts back.
+  const state = await db
+    .selectFrom('sender_account_state')
+    .select('rule')
+    .where('account_id', '=', accountId)
+    .executeTakeFirst();
+  if (!state || state.rule < SENDER_RULE) return true;
   const row = await db
     .selectFrom('messages')
     .select(sql`1`.as('one'))

@@ -182,6 +182,13 @@ describe('the server name an account is judged against', () => {
     expect((await q('SELECT rule FROM sender_account_state'))[0].rule).toBe(SENDER_RULE);
   });
 
+  it('an account never looked at with this rule has a backlog even with no unjudged mail, and not after', async () => {
+    await q('DELETE FROM sender_account_state');
+    expect(await hasSenderBacklog(t.db, accountId)).toBe(true);
+    await q('INSERT INTO sender_account_state (account_id, rule) VALUES ($1, $2)', [accountId, SENDER_RULE]);
+    expect(await hasSenderBacklog(t.db, accountId)).toBe(false);
+  });
+
   describe('the backfill', () => {
     const deps = (headers: Map<number, string>) => ({
       db: t.db,

@@ -752,6 +752,7 @@ describe('applying to a database in each state', () => {
       'chat_message_edits',
       'chat_messages',
       'chat_org_members',
+      'chat_org_people',
       'chat_orgs',
       'chat_post_meta',
       'chat_posts_channels',
@@ -1737,5 +1738,121 @@ describe('0089_user_avatar_color', () => {
     // An index set by hand (a restore) is kept.
     await q("INSERT INTO users (username, avatar_color) VALUES ('kept', 7)");
     expect(await colours(['kept'])).toEqual([7]);
+  });
+});
+
+describe('0092_chat_externals', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  const FKS = [
+    'chat_conversation_members',
+    'chat_profile_details',
+    'chat_profile_photos',
+    'chat_room_members',
+  ];
+  const pointingAt = async (table: string) =>
+    (
+      await t.pool.query(
+        `SELECT conrelid::regclass::text AS tab FROM pg_constraint
+         WHERE contype = 'f' AND confrelid = to_regclass($1) ORDER BY 1`,
+        [table],
+      )
+    ).rows.map((r) => r.tab as string);
+
+  async function fixture() {
+    t = await createTestDb();
+    const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name]))[0]?.id as string;
+    const org = async (name: string) =>
+      (await q('INSERT INTO chat_orgs (name) VALUES ($1) RETURNING id', [name]))[0]?.id as string;
+    const join = (o: string, u: string) =>
+      q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [o, u]);
+    const team = async (o: string, name: string) =>
+      (
+        await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', $2) RETURNING id", [
+          o,
+          name,
+        ])
+      )[0]?.id as string;
+    const enter = (o: string, c: string, u: string) =>
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        o,
+        c,
+        u,
+      ]);
+    const count = async (table: string) =>
+      Number((await q(`SELECT count(*)::int AS n FROM ${table}`))[0]?.n);
+    return { q, user, org, join, team, enter, count };
+  }
+
+  it('takes over the members and the foreign keys of an older database, and runs again', async () => {
+    const f = await fixture();
+    // As before 0092: no table, no trigger, the keys on chat_org_members.
+    await f.q('DROP TRIGGER plimail_chat_member_joined ON chat_org_members');
+    await f.q('DROP TRIGGER plimail_chat_member_left ON chat_org_members');
+    await f.q('DROP TABLE chat_org_people CASCADE');
+    for (const tab of ['chat_conversation_members', 'chat_room_members'])
+      await f.q(`ALTER TABLE ${tab} ADD CONSTRAINT ${tab}_org_id_user_id_fkey
+        FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE`);
+    for (const tab of ['chat_profile_photos', 'chat_profile_details'])
+      await f.q(`ALTER TABLE ${tab} ADD CONSTRAINT ${tab}_user_id_fkey
+        FOREIGN KEY (user_id) REFERENCES chat_org_members(user_id) ON DELETE CASCADE`);
+    expect(await pointingAt('chat_org_members')).toEqual(FKS);
+    const [org, ann] = [await f.org('A'), await f.user('ann')];
+    await f.join(org, ann);
+    await f.enter(org, await f.team(org, 'support'), ann);
+
+    await applyMigrations(t.db);
+    await applyMigrations(t.db);
+    expect(await f.q('SELECT org_id, user_id, external FROM chat_org_people')).toEqual([
+      { org_id: org, user_id: ann, external: false },
+    ]);
+    expect(await pointingAt('chat_org_members')).toEqual([]);
+    expect(await pointingAt('chat_org_people')).toEqual(FKS);
+    expect(await f.count('chat_conversation_members')).toBe(1);
+  });
+
+  it('follows the members whatever writes them: joining, leaving, one org per user', async () => {
+    const f = await fixture();
+    const [a, b, ann] = [await f.org('A'), await f.org('B'), await f.user('ann')];
+    await f.join(a, ann);
+    expect(await f.count('chat_org_people')).toBe(1);
+    await f.enter(a, await f.team(a, 'support'), ann);
+    await expect(f.enter(b, await f.team(b, 'support'), ann)).rejects.toThrow();
+    await f.q('DELETE FROM chat_org_members WHERE user_id = $1', [ann]);
+    expect(await f.count('chat_org_people')).toBe(0);
+    expect(await f.count('chat_conversation_members')).toBe(0);
+    await f.join(b, ann);
+    await f.q('DELETE FROM users WHERE id = $1', [ann]);
+    expect(await f.count('chat_org_people')).toBe(0);
+    expect(await f.count('chat_org_members')).toBe(0);
+  });
+
+  it('keeps an external person out of the members, in conversations, and one org at a time', async () => {
+    const f = await fixture();
+    const [a, b, ann, eve] = [await f.org('A'), await f.org('B'), await f.user('ann'), await f.user('eve')];
+    await f.join(a, ann);
+    await f.q('INSERT INTO chat_org_people (org_id, user_id, external) VALUES ($1, $2, TRUE)', [a, eve]);
+    // What an older image reads: in no organisation.
+    expect(await f.q('SELECT 1 FROM chat_org_members WHERE user_id = $1', [eve])).toEqual([]);
+    await f.enter(a, await f.team(a, 'support'), eve);
+    // Another org cannot take them (unique violation, the 409 of chatAdmin.setMember), an older image included.
+    await expect(f.join(b, eve)).rejects.toMatchObject({ code: '23505' });
+    // Made a member by any image: a member like the others, still in their conversations.
+    await f.join(a, eve);
+    expect(await f.q('SELECT external FROM chat_org_people WHERE user_id = $1', [eve])).toEqual([
+      { external: false },
+    ]);
+    expect(await f.count('chat_conversation_members')).toBe(1);
+    // Made external: the member's row goes, the person and their conversations stay.
+    await f.q('UPDATE chat_org_people SET external = TRUE WHERE user_id = $1', [eve]);
+    await f.q('DELETE FROM chat_org_members WHERE user_id = $1', [eve]);
+    expect(await f.count('chat_org_people')).toBe(2);
+    expect(await f.count('chat_conversation_members')).toBe(1);
+    await f.q('DELETE FROM chat_orgs WHERE id = $1', [a]);
+    expect(await f.count('chat_org_people')).toBe(0);
+    expect(await f.count('chat_conversation_members')).toBe(0);
   });
 });

@@ -47,6 +47,9 @@ enum MockServerControl {
     /// Three link cards in "general": a large picture and a small icon (the user's own messages), a video (Camille's).
     static func addChatLinkPreviews() -> Bool { call("chat?previews=1") }
 
+    /// Every attachment and image download answers with this HTTP status (0: with the file).
+    static func setFileStatus(_ status: Int) -> Bool { call("files?status=\(status)") }
+
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 

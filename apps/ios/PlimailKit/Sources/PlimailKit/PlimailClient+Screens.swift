@@ -121,9 +121,18 @@ extension PlimailClient {
     public func attachment(messageId: String, part: String, maxBytes: Int = 100 << 20) async throws -> Data {
         try await signedIn {
             switch try await client.mailGetAttachment(path: .init(id: messageId, part: part)) {
-            case .ok(let ok): return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
+            case .ok(let ok):
+                do {
+                    return try await Data(collecting: try ok.body.binary, upTo: maxBytes)
+                } catch {
+                    // The runtime's error for a body past the limit is private: told by its name.
+                    if String(describing: type(of: error)).contains("TooManyBytes") { throw FileFetchError.tooLarge }
+                    throw error
+                }
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case let other: throw Self.rejection(other)
+            case let other:
+                if case .rejected(let label, _) = Self.rejection(other) { throw FileFetchError.from(label: label) }
+                throw Self.rejection(other)
             }
         }
     }

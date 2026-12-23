@@ -14,7 +14,20 @@ final class RelayStub: URLProtocol, @unchecked Sendable {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    nonisolated(unsafe) static var lastBody: [String: Any] = [:]
     override func startLoading() {
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let n = stream.read(&buffer, maxLength: buffer.count)
+                if n <= 0 { break }
+                data.append(buffer, count: n)
+            }
+            stream.close()
+            Self.lastBody = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
         let response = HTTPURLResponse(
             url: request.url!, statusCode: Self.status, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/json"])!
@@ -46,5 +59,14 @@ final class RelayStub: URLProtocol, @unchecked Sendable {
         await #expect(throws: PlimailError.self) {
             try await relay().register(apnsToken: "ab", applicationServerKey: "k", sandbox: false)
         }
+    }
+
+    @Test func theRegistrationNamesTheApp() async throws {
+        RelayStub.status = 201
+        RelayStub.body = Data(#"{"endpoint":"https://push.example.org/push/rt-1","token":"rt-1"}"#.utf8)
+        _ = try await relay().register(apnsToken: "ab", applicationServerKey: "k", sandbox: false, bundleId: "io.selfhostr.plimail")
+        #expect(RelayStub.lastBody["bundleId"] as? String == "io.selfhostr.plimail")
+        _ = try await relay().register(apnsToken: "ab", applicationServerKey: "k", sandbox: false)
+        #expect(RelayStub.lastBody["bundleId"] == nil)
     }
 }

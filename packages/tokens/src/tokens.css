@@ -82,18 +82,18 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 220ms;
-  --avatar-0: #7a3f2c;
-  --avatar-1: #2c5f52;
-  --avatar-2: #8d3f8d;
-  --avatar-3: #576d31;
-  --avatar-4: #2b4a7f;
-  --avatar-5: #8a5a1f;
-  --avatar-6: #366d78;
-  --avatar-7: #8d3f5c;
-  --avatar-8: #34743f;
-  --avatar-9: #5b3b7a;
-  --avatar-10: #6b6a28;
-  --avatar-11: #55606f;
+  --a0: #7a3f2c;
+  --a1: #2c5f52;
+  --a2: #8d3f8d;
+  --a3: #576d31;
+  --a4: #2b4a7f;
+  --a5: #8a5a1f;
+  --a6: #366d78;
+  --a7: #8d3f5c;
+  --a8: #34743f;
+  --a9: #5b3b7a;
+  --a10: #6b6a28;
+  --a11: #55606f;
 }
 :root[data-theme="light"] {
   color-scheme: light;

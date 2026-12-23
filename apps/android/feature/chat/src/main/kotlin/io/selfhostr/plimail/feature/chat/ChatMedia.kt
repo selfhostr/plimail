@@ -56,6 +56,18 @@ internal interface ChatMedia {
 
     /** The file at [path] saved under the cache, for the app that opens it. */
     suspend fun file(path: String, name: String): File
+
+    /**
+     * The animated emoji the instance serves (`/emoji-anim/index.json`): the name of a file and the length (ms) of one
+     * turn of it. Empty when the instance has none (an older server) or cannot be reached; read again after a while.
+     */
+    suspend fun animatedEmojis(): Map<String, Int> = emptyMap()
+
+    /**
+     * A new, stopped drawable of the animation [name] of the instance, decoded at most [px] on its long side, for one
+     * play; null when it cannot be read or the system cannot play it (before Android 9). The caller stops it and lets it go.
+     */
+    suspend fun emojiAnimation(name: String, px: Int): Drawable? = null
 }
 
 /** No picture: previews, and screens whose pictures are not the point. */
@@ -99,6 +111,31 @@ internal class ChatMediaLoader @Inject constructor(
         null
     }
 
+    private val emojiIndex = EmojiIndexCache(read = {
+        withContext(Dispatchers.IO) { api.download("${EMOJI_ANIM_BASE}index.json").bodyOrThrow().use { it.string() } }
+    })
+
+    override suspend fun animatedEmojis(): Map<String, Int> = emojiIndex.get()
+
+    override suspend fun emojiAnimation(name: String, px: Int): Drawable? {
+        // The same rule as [canDecodeAnimatedWebp], spelt out so that lint sees the guard.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            val data = fetch(emojiAnimationPath(name))
+            if (data.size > MAX_EMOJI_BYTES) return null
+            withContext(Dispatchers.Default) {
+                val drawable = (decode(data, px, animate = true) as? ChatPicture.Animated)?.drawable
+                // The file plays its turns and stops, whatever loop count it carries.
+                if (drawable is AnimatedImageDrawable) drawable.repeatCount = EMOJI_TURNS - 1
+                drawable
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override suspend fun localPicture(uri: String, maxPx: Int): ChatPicture? = try {
         val data = withContext(Dispatchers.IO) {
             context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() }
@@ -125,6 +162,7 @@ internal class ChatMediaLoader @Inject constructor(
     companion object {
         private const val CACHE_BYTES = 24 * 1024 * 1024
         private const val MAX_CACHED = 8 * 1024 * 1024
+        private const val MAX_EMOJI_BYTES = 512 * 1024
 
         internal fun decode(data: ByteArray, maxPx: Int, animate: Boolean): ChatPicture? {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

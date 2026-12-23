@@ -9,10 +9,13 @@ enum class EmojiSize { Ordinary, Large, VeryLarge }
  * A plain digit, #, *, (c), (tm) or any text-style symbol without U+FE0F is not an emoji.
  * It reads code points itself: java.text.BreakIterator and the system's ICU do not know recent emoji on API 26.
  */
-fun emojiOnlyCount(text: String): Int {
-    if (text.isEmpty() || text.length > MAX_SCAN) return 0
+fun emojiOnlyCount(text: String): Int = emojiGlyphs(text).size
+
+/** The emoji of [text], one string each, when it holds nothing but emoji and spaces; empty otherwise (also for an empty text). */
+fun emojiGlyphs(text: String): List<String> {
+    if (text.isEmpty() || text.length > MAX_SCAN) return emptyList()
     var i = 0
-    var count = 0
+    val glyphs = ArrayList<String>()
     while (i < text.length) {
         val cp = text.codePointAt(i)
         if (isBlank(cp)) {
@@ -20,11 +23,11 @@ fun emojiOnlyCount(text: String): Int {
             continue
         }
         val end = clusterEnd(text, i)
-        if (end <= i) return 0
-        count++
+        if (end <= i) return emptyList()
+        glyphs += text.substring(i, end)
         i = end
     }
-    return count
+    return glyphs
 }
 
 /** The size class of [text]: [EmojiSize.Ordinary] unless it is only emoji and spaces, 1 to 10 of them. */

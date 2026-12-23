@@ -113,6 +113,7 @@ internal fun MessageRow(
                     domain = row.faviconDomain,
                     chosen = selected,
                     address = row.senderAddress,
+                    trusted = row.senderTrusted,
                     // A tap on the avatar selects, as on the web; screen readers have « Sélectionner » on the row.
                     modifier = if (onAvatarClick != null) {
                         Modifier.pointerInput(onAvatarClick) { detectTapGestures { onAvatarClick() } }
@@ -193,8 +194,8 @@ fun SenderAvatar(
     modifier: Modifier = Modifier,
     /** The sender's address: a member of the organisation with this address shows their decoration around the circle. */
     address: String? = null,
-    /** False for a mail classed as junk or whose authentication failed: a sender can be spoofed, no decoration then. */
-    trusted: Boolean = true,
+    /** True only for a mail known to be outside junk with a passed authentication: a sender can be spoofed. Unknown is no decoration. */
+    trusted: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val source = LocalFavicons.current

@@ -53,6 +53,22 @@ describe('statementNeeded', () => {
     ).not.toBeNull();
   });
 
+  it('skips a column that exists, and runs one that is missing or a statement that does more', async () => {
+    const columns = MIGRATIONS.flatMap((m) => m.statements).filter((s) =>
+      /^\s*ALTER TABLE \S+ ADD COLUMN IF NOT EXISTS/.test(s),
+    );
+    expect(columns.length).toBeGreaterThanOrEqual(6);
+    for (const s of columns) expect(await statementNeeded(t.db, s), s).toBe(false);
+    const add = 'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN';
+    await t.pool.query('ALTER TABLE messages DROP COLUMN sender_verified');
+    expect(await statementNeeded(t.db, add)).toBe(true);
+    await applyMigrations(t.db);
+    expect(await statementNeeded(t.db, add)).toBe(false);
+    // A second action after the column is never skipped.
+    expect(await statementNeeded(t.db, `${add}, ADD COLUMN IF NOT EXISTS not_there TEXT`)).toBe(true);
+    expect(await statementNeeded(t.db, 'ALTER TABLE not_there ADD COLUMN IF NOT EXISTS a TEXT')).toBe(true);
+  });
+
   it('every trigger of the migrations carries its fingerprint', async () => {
     const { rows } = await t.pool.query(
       `SELECT t.tgname, obj_description(t.oid, 'pg_trigger') AS c FROM pg_trigger t WHERE t.tgname LIKE 'plimail_%'`,

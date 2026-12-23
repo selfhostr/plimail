@@ -2,18 +2,20 @@
 // old backend and the mail engine write to: a statement that waits for a lock there blocks the start and, being
 // queued, every writer behind it. Two rules:
 // - skip what is already there without taking a lock: a trigger whose definition is identical, an index that
-//   exists (`statementNeeded`);
+//   exists, a column that exists (`statementNeeded`);
 // - bound every remaining wait (`lock_timeout`, set by applyMigrations) and say who holds the lock
 //   (`lockHolders`, `MigrationLockTimeoutError`).
-// A new migration that adds a trigger or an index to an existing table needs nothing more: write it as a plain
-// `CREATE OR REPLACE TRIGGER` or `CREATE [UNIQUE] INDEX IF NOT EXISTS` statement (not inside a DO block) and
-// the runner skips it once it is in place.
+// A new migration that adds a trigger, an index or a column to an existing table needs nothing more: write it as a
+// plain `CREATE OR REPLACE TRIGGER`, `CREATE [UNIQUE] INDEX IF NOT EXISTS` or `ALTER TABLE ... ADD COLUMN IF NOT
+// EXISTS` statement (one column each, not inside a DO block) and the runner skips it once it is in place.
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
 const TRIGGER = /^\s*CREATE\s+OR\s+REPLACE\s+TRIGGER\s+(\w+)\s[\s\S]*?\bON\s+([\w.]+)\s/;
 const INDEX = /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+([\w.]+)/;
+/** One column alone: a comma may start a second action, and such a statement always runs. */
+const COLUMN = /^\s*ALTER\s+TABLE\s+([\w.]+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)\s[^,;]*$/;
 
 /**
  * A trigger definition in a comparable form: CREATE OR REPLACE written as pg_get_triggerdef writes it, the
@@ -76,6 +78,8 @@ async function findTrigger(db: Database, name: string, table: string): Promise<F
  *   takes SHARE ROW EXCLUSIVE on the table at every start.
  * - `CREATE [UNIQUE] INDEX IF NOT EXISTS`: a relation of that name exists. Postgres checks that only after it
  *   has taken SHARE on the table.
+ * - `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` of one column: the table has it. Postgres checks that only after it
+ *   has taken ACCESS EXCLUSIVE, for which it waits even behind a reader idle in its transaction.
  * Every other statement is needed (CREATE TABLE IF NOT EXISTS skips before it locks anything).
  */
 export async function statementNeeded(db: Database, statement: string): Promise<boolean> {
@@ -90,6 +94,13 @@ export async function statementNeeded(db: Database, statement: string): Promise<
   if (index) {
     const { rows } = await sql<{ r: string | null }>`SELECT to_regclass(${index[1]})::text AS r`.execute(db);
     return !rows[0]?.r;
+  }
+  const column = COLUMN.exec(statement);
+  if (column) {
+    const { rows } = await sql`
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass(${column[1]}) AND attname = lower(${column[2]}) AND NOT attisdropped`.execute(db);
+    return rows.length === 0;
   }
   return true;
 }

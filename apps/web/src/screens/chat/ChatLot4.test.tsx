@@ -37,6 +37,8 @@ function fakePush(permission: NotificationPermission, subscribed = false) {
   const state = { permission, sub: subscribed ? sub : null };
   const env: PushEnv = {
     supported: () => true,
+    notifications: () => true,
+    brave: async () => false,
     permission: () => state.permission,
     requestPermission: async () => {
       state.permission = 'granted';
@@ -130,6 +132,63 @@ describe('the « Activer » bar of the chat', () => {
   });
 });
 
+describe('a browser whose push service does not work', () => {
+  const failing = (brave: boolean) => {
+    fakePush('default');
+    const calls = { subscribe: 0 };
+    setPushEnv({
+      ...pushEnv(),
+      brave: async () => brave,
+      subscribe: async () => {
+        calls.subscribe++;
+        throw new DOMException('Registration failed - push service error', 'AbortError');
+      },
+    });
+    return calls;
+  };
+
+  it('Brave: names the setting to turn on, copies its address, and says Plimail notifies meanwhile', async () => {
+    failing(true);
+    const user = userEvent.setup();
+    await renderApp(`/chat?c=${GENERAL}`);
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Brave coupe son service de notifications par défaut/);
+    expect(alert.textContent).toMatch(/tant qu’il est ouvert dans un onglet/);
+    expect(alert.textContent).toMatch(/AbortError/);
+    await user.click(screen.getByRole('button', { name: 'Copier l’adresse' }));
+    expect(await screen.findByText('Adresse copiée')).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe('brave://settings/privacy');
+    expect(pushChoice(fx.me.id)).toBe('open');
+    expect(notificationsMock.subscribes).toEqual([]);
+  });
+
+  it('is said once: neither the bar nor the failure is back at the next visit, which tries again without a word', async () => {
+    const calls = failing(false);
+    const user = userEvent.setup();
+    const first = await renderApp(`/chat?c=${GENERAL}`);
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/ne répond pas/);
+    first.unmount();
+    cleanup();
+    resetPushStore();
+    const before = calls.subscribe;
+    await renderApp(`/chat?c=${GENERAL}`);
+    await chatProfileReady();
+    await waitFor(() => expect(calls.subscribe).toBe(before + 1));
+    expect(screen.queryByText(BAR)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('turns the push on by itself once the browser works again', async () => {
+    fakePush('granted');
+    setPushChoice(fx.me.id, 'open');
+    await renderApp(`/chat?c=${GENERAL}`);
+    await waitFor(() => expect(notificationsMock.subscribes).toEqual([sub]));
+    await waitFor(() => expect(pushChoice(fx.me.id)).toBe('on'));
+  });
+});
+
 describe('one push state for the whole page', () => {
   const MENU = { name: 'Notifications sur cet ordinateur' };
   const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -197,7 +256,7 @@ describe('one push state for the whole page', () => {
     const user = userEvent.setup();
     await renderApp(`/chat?c=${GENERAL}`);
     await user.click(await screen.findByRole('button', { name: 'Activer' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/autorisez-les/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/sans réponse/);
   });
 
   it('signing out hands the endpoint to the server and leaves nothing for the next user of this browser', async () => {

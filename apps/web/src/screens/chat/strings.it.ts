@@ -251,11 +251,6 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     banner: 'Ricevere le notifiche della chat su questo computer',
     enable: 'Attiva',
     later: 'Non ora',
-    failed: 'Impossibile attivare le notifiche. Riprova tra un momento.',
-    notConfigured:
-      "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
     menu: 'Notifiche su questo computer',
-    blocked: 'Notifiche bloccate: consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
-    disableFailed: 'Impossibile disattivare le notifiche. Riprova tra un attimo.',
   },
 };

@@ -231,6 +231,22 @@ the title in the browser's language (`Mail`, `Chat`, `Calendar`), which stays wh
 cannot choose the sound of a notification: for a chat message or a reminder the worker asks an open page of the app to
 play the sound of the kind (`{type: 'SOUND', kind}`), and shows the notification silently when the page did.
 
+### Without Web Push
+
+A browser can refuse the subscription although the user allowed the notifications: Brave ships with Google's push
+service turned off, a private window has none, a network blocks it; or the server has no VAPID keys. A page of such a
+browser says `notify: true` in its `activity` ([ws.md#activity](../ws.md#activity)), and gets on `/ws`, as the event
+[`push`](../ws.md#push), what the browser subscription would have got: new mail, chat messages and mentions, a
+scheduled send that failed. It counts as one more browser of the user, after the same decisions (mute, folders, muted
+threads, quiet hours, do-not-disturb, « computer only », activity, dedup, budget), and `PUSH_DISABLED` stops it too.
+
+- It only works while Plimail is open in a tab, even in the background. The settings say so.
+- The page hands it to the service worker, which shows it as a push: once for all the tabs, nothing while the user looks
+  at Plimail, with the same tag, so a browser that gets both would show one.
+- Calendar reminders have their own event (`calendar_reminder`), which already does this.
+- Voice rooms send no push, so nothing here either.
+- When Web Push works again, the page subscribes at its next load and stops saying `notify`.
+
 ## Post-quantum layer
 
 An install that registered an X-Wing public key (`keys.xwing`, ML-KEM-768 + X25519,

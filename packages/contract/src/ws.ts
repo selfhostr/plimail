@@ -253,6 +253,18 @@ export const WsCalendarReminder = event('calendar_reminder', {
   url: z.string(),
 });
 
+/**
+ * What Web Push would have brought this browser, for a page that said it shows the notifications itself (`activity`
+ * with `notify: true`): the same payload, decided by the same rules (specs/api/push.md#without-web-push). Never sent to
+ * any other socket.
+ */
+export const WsPush = event('push', {
+  /** One per push: the tabs of a browser all get it, and show it once. */
+  id: z.string(),
+  /** The JSON of the Web Push, as the service worker reads it (`kind`, `title`, `body`, `url`...). */
+  payload: z.record(z.string(), z.unknown()),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -284,6 +296,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsChat,
   WsChatTyping,
   WsCalendarReminder,
+  WsPush,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

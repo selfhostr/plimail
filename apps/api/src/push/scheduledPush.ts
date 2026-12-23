@@ -1,11 +1,13 @@
 import type { Logger } from '@plimail/core';
-import type { PushPayload, PushSender, PushSendOptions, PushStore } from '@plimail/push';
+import type { LivePush, PushPayload, PushSender, PushSendOptions, PushStore } from '@plimail/push';
 import { pushDisabled } from './guard.ts';
 
 export type ScheduledPushDeps = {
   store: Pick<PushStore, 'list' | 'removeIds'>;
   /** Null when VAPID is not configured: nothing can be sent. */
   send: PushSender | null;
+  /** The user's open pages that show the notifications themselves (specs/api/push.md#without-web-push). */
+  live?: LivePush;
   log: Pick<Logger, 'warn' | 'error'>;
   env?: NodeJS.ProcessEnv;
 };
@@ -26,15 +28,16 @@ function originOf(endpoint: string): string {
  * new mail (the legacy backend did not look at the mute either). The payload is sent as given. Never throws: a bad device is logged, an expired one (404/410) is pruned.
  */
 export function scheduledPush(deps: ScheduledPushDeps) {
-  const { store, send, log } = deps;
+  const { store, send, live, log } = deps;
   return async (userId: string, payload: PushPayload, options?: PushSendOptions): Promise<number> => {
     try {
-      if (!send || pushDisabled(deps.env ?? process.env)) return 0;
+      if (pushDisabled(deps.env ?? process.env)) return 0;
+      let reached = live?.send(userId, payload) ?? 0;
+      if (!send) return reached;
       const subs = await store.list(userId);
-      if (subs.length === 0) return 0;
+      if (subs.length === 0) return reached;
       const body = JSON.stringify(payload);
       const stale: number[] = [];
-      let reached = 0;
       await Promise.allSettled(
         subs.map(async (s) => {
           try {

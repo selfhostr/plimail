@@ -31,7 +31,7 @@ import { IconBell } from './icons.tsx';
 import { useDecorationsFeature } from './me.ts';
 import { PhotoDialog } from './PhotoDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
-import { bannerOpen, useChatPush } from './PushBanner.tsx';
+import { bannerOpen, PushAnswer, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
@@ -100,6 +100,8 @@ function Panel({
   const settings = usePresenceSettings();
   const update = useUpdatePresenceSettings();
   const push = useChatPush();
+  // `open`: Web Push does not work here, Plimail notifies by itself: on, as far as the switch goes.
+  const pushOn = push.state.kind === 'on' || push.state.kind === 'open';
   const me = useChatMe().data;
   const decorationsOn = useDecorationsFeature() !== null;
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -252,12 +254,12 @@ function Panel({
           <button
             type="button"
             role="menuitemcheckbox"
-            aria-checked={push.state.kind === 'on'}
+            aria-checked={pushOn}
             className={m.row}
             data-nav=""
             disabled={push.pending}
             onClick={() => {
-              if (push.state.kind === 'on') return push.disable();
+              if (pushOn) return push.disable();
               // The permission prompt and a possible error are the page's: the menu would hide them.
               push.enable();
               close();
@@ -265,7 +267,7 @@ function Panel({
           >
             <IconBell />
             <span className={cx(m.grow, m.wraps)}>{tc.push.menu}</span>
-            <span className={cx(m.switch, push.state.kind === 'on' && m.switchOn)} aria-hidden="true" />
+            <span className={cx(m.switch, pushOn && m.switchOn)} aria-hidden="true" />
           </button>
         )}
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
@@ -348,11 +350,15 @@ export default function ChatProfileMenu(props: {
           />
         )}
       />
-      {(error ?? (bannerOpen(push.canEnable) ? null : push.error)) && (
+      {error ? (
         <p className={s.selfError} role="alert">
-          {error ?? push.error}
+          {error}
         </p>
-      )}
+      ) : push.error && !bannerOpen(push) ? (
+        <div className={s.selfPush}>
+          <PushAnswer push={push} />
+        </div>
+      ) : null}
       {decorationDialog && (
         <DecorationPicker userId={me.userId} name={props.name} onClose={() => setDecorationDialog(false)} />
       )}

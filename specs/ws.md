@@ -114,6 +114,10 @@ message, not merely while a socket is open somewhere (a background tab, another 
 - What it holds back, over all the user's sockets on this process: with an activity less than 2 min old
   (`WS_ACTIVITY_WINDOW_MS`) on a visible socket, every push of the conversation it shows, and the browser pushes of
   the other conversations. The phones still ring for those: Plimail open on a computer does not silence them.
+- `notify: true`: this page shows the notifications of the computer itself, because Web Push does not work in its
+  browser (Brave with Google's push service off, a private window, a server without VAPID keys) while the user turned
+  the notifications on there. The server then sends this socket [push](#push). Absent or false: nothing; the last
+  `activity` of the socket decides.
 - A frame that does not match `WsActivity` (missing `visible`, a longer id) is ignored like any other.
 
 ## Typing
@@ -207,6 +211,14 @@ Who: the hub, once per socket, right after authentication. Frontend: no handler;
 activity for the heartbeat.
 
 Source: `backend/src/services/websocket.js:102`.
+
+### push
+
+`{ "type": "push", "id": string, "payload": object }`
+
+Who: the new mail, chat and scheduled send pushes, only to the sockets whose last `activity` said `notify: true`
+([push.md#without-web-push](api/push.md#without-web-push)). `payload` is the JSON of the Web Push. Every tab of the
+browser gets it, with the same `id`: they show it once between them. Nothing is kept for a page that is not connected.
 
 ### pong
 

@@ -155,4 +155,21 @@ describe('the activity signal', () => {
     setActiveConversation('c9');
     expect(t.sent).toEqual([]);
   });
+
+  it('says when this page shows the notifications itself, at once when that changes', () => {
+    const t = setup();
+    t.reporter.connected();
+    expect(t.sent.at(-1)).not.toHaveProperty('notify');
+    t.reporter.setNotify(true);
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent.at(-1)).toMatchObject({ notify: true });
+    t.reporter.setNotify(true);
+    expect(t.sent).toHaveLength(2);
+    // Said again after a reconnection.
+    t.reporter.connected();
+    expect(t.sent.at(-1)).toMatchObject({ notify: true });
+    t.reporter.setNotify(false);
+    expect(t.sent.at(-1)).not.toHaveProperty('notify');
+    t.reporter.stop();
+  });
 });

@@ -919,6 +919,24 @@
 
 /* The foot of the left column: who I am and the status I show */
 
+/* What the notifications met, when the chat's bar is not there to say it. */
+.selfPush {
+  position: fixed;
+  z-index: 5;
+  bottom: var(--space-4);
+  left: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: min(420px, calc(100vw - 2 * var(--space-6)));
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
 .selfError {
   position: fixed;
   bottom: var(--space-4);
@@ -1947,15 +1965,17 @@
 
 .pushActions {
   display: flex;
+  align-items: center;
   gap: var(--space-4);
   margin-left: auto;
 }
 
-.pushError {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--c-warning-ink);
-  font-size: var(--fs-sm);
+.pushActions > button {
+  height: var(--size-app-button);
+}
+
+.pushBar > :first-child {
+  flex: 1 1 320px;
 }
 
 /* The profile dialog: job title, custom status and when it ends */

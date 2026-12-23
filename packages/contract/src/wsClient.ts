@@ -9,12 +9,14 @@ export const WsPing = z.object({ type: z.literal('ping') });
  * visible or hidden, when the conversation on screen changes, and at most every 30 s while the user interacts
  * (keys, pointer, touch, scroll) with a visible page. `visible`: the page is shown (`document.visibilityState`,
  * the app in the foreground). `conversationId`: the chat conversation open on screen, null or absent when none.
- * No answer. A socket that never sent one counts as hidden.
+ * No answer. A socket that never sent one counts as hidden. `notify`: this page shows the notifications of the computer
+ * itself, because Web Push does not work in its browser: the server then sends it `push` (specs/ws.md#push).
  */
 export const WsActivity = z.object({
   type: z.literal('activity'),
   visible: z.boolean(),
   conversationId: z.string().max(64).nullable().optional(),
+  notify: z.boolean().optional(),
 });
 export type WsActivity = z.infer<typeof WsActivity>;
 

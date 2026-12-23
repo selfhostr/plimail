@@ -252,11 +252,6 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     banner: 'Chat-Benachrichtigungen auf diesem Computer erhalten',
     enable: 'Einschalten',
     later: 'Jetzt nicht',
-    failed: 'Benachrichtigungen konnten nicht eingeschaltet werden. In einem Moment erneut versuchen.',
-    notConfigured:
-      'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
     menu: 'Benachrichtigungen auf diesem Computer',
-    blocked: 'Benachrichtigungen sind blockiert: in den Website-Einstellungen links der Adresse erlauben.',
-    disableFailed: 'Benachrichtigungen konnten nicht ausgeschaltet werden. In einem Moment erneut versuchen.',
   },
 };

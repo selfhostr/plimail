@@ -12,7 +12,7 @@ import { type ChatMember, type ChatRoom, useRooms } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
-import { IconEdit, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
+import { IconEdit, IconHeadphones, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
 import q from './mute.module.css';
 import { MoreButton, useHide } from './mute.tsx';
 import type { MenuPerson } from './PersonMenu.tsx';
@@ -65,7 +65,14 @@ export function withLive(
   return participants.map((p) => {
     const l = live?.find((x) => x.identity === p.identity);
     return l
-      ? { ...p, muted: l.muted, sharingScreen: l.sharing, speaking: l.speaking }
+      ? {
+          ...p,
+          muted: l.muted,
+          // The user's own sound is the call's; the others' is the server's.
+          deafened: l.local ? l.deafened === true : p.deafened === true,
+          sharingScreen: l.sharing,
+          speaking: l.speaking,
+        }
       : { ...p, speaking: false };
   });
 }
@@ -84,6 +91,7 @@ function PersonRow({
   const r = tc.rooms;
   const bot = person.kind === 'bot';
   const muted = person.muted && !bot;
+  const deafened = person.deafened === true && !bot;
   const what = (
     <>
       <span className={cx(n.voiceFace, person.speaking && n.speaking)}>
@@ -100,10 +108,16 @@ function PersonRow({
           <IconScreen size={15} />
         </span>
       )}
-      {muted && (
-        <span className={n.muted} role="img" aria-label={r.muted} title={r.muted}>
-          <IconMicOff size={15} />
+      {deafened ? (
+        <span className={n.muted} role="img" aria-label={r.deafened} title={r.deafened}>
+          <IconHeadphones off size={15} />
         </span>
+      ) : (
+        muted && (
+          <span className={n.muted} role="img" aria-label={r.muted} title={r.muted}>
+            <IconMicOff size={15} />
+          </span>
+        )
       )}
     </>
   );

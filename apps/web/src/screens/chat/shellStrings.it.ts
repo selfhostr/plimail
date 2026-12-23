@@ -33,6 +33,7 @@ export const tcs: Shape<typeof fr> = {
     count: (n: number, limit: number) => `${n} su ${limit}`,
     inRoom: (n: number) => (n === 0 ? 'Nessuno' : `${n} ${n > 1 ? 'persone' : 'persona'}`),
     muted: 'Microfono spento',
+    deafened: 'Audio disattivato',
     sharing: 'Condivide lo schermo',
     speaking: 'Sta parlando',
     you: 'tu',

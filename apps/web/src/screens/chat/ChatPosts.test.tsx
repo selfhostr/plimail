@@ -292,10 +292,10 @@ describe('posts channels', () => {
       await renderApp(`/chat?c=${id}`);
       const list = await screen.findByRole('list', { name: 'Posts' });
       const rowOf = (re: RegExp) => within(list).getByRole('button', { name: re });
-      const disk = await within(list).findByRole('button', { name: /Disque plein/ });
+      const disk = await within(list).findByRole('button', { name: /^🔴 Disque plein/ });
       expect(disk.querySelector('[class*="postTitle"]')?.textContent).toBe('Disque plein');
       expect(disk.querySelector('[class*="dot"]')).toBeTruthy();
-      const party = rowOf(/Version 2/);
+      const party = rowOf(/^🎉 Version 2/);
       expect(party.querySelector('[class*="postTitle"]')?.textContent).toBe('Version 2');
       expect(party.querySelector('[class*="postMark"]')?.textContent).toBe('🎉');
       const plain = rowOf(/^Sans rien/);

@@ -1,6 +1,12 @@
 // The composer at the bottom of a conversation: Enter sends, Shift+Enter goes to a new line, `@` offers the
 // members of the conversation and writes `@username`, which the server reads as a mention.
-import { CHAT_POST_TITLE_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatBot, type ChatMember } from '@plimail/contract';
+import {
+  CHAT_POST_TITLE_MAX,
+  CHAT_TEXT_MAX,
+  type ChatAttachment,
+  type ChatBot,
+  type ChatMember,
+} from '@plimail/contract';
 import { Button, cx, IconClose } from '@plimail/ui';
 import {
   type ClipboardEvent,

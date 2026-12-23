@@ -24,7 +24,10 @@ describe('the mark of a post', () => {
   });
 
   it('shows any other emoji itself, composed ones as one', () => {
-    expect(postMark('🎉 Version 2', null)).toEqual({ mark: { kind: 'emoji', emoji: '🎉' }, title: 'Version 2' });
+    expect(postMark('🎉 Version 2', null)).toEqual({
+      mark: { kind: 'emoji', emoji: '🎉' },
+      title: 'Version 2',
+    });
     expect(postMark('👨‍👩‍👧 Famille', null).mark).toEqual({ kind: 'emoji', emoji: '👨‍👩‍👧' });
     expect(postMark('🇨🇭 Suisse', null)).toEqual({ mark: { kind: 'emoji', emoji: '🇨🇭' }, title: 'Suisse' });
     expect(postMark('👍🏽 Ok', null).title).toBe('Ok');
@@ -44,6 +47,9 @@ describe('the mark of a post', () => {
 
   it('keeps a title made of an emoji only', () => {
     expect(postMark('🎉', null)).toEqual({ mark: null, title: '🎉' });
-    expect(postMark('🔴', 'bad')).toEqual({ mark: { kind: 'dot', status: 'bad', fromEmoji: false }, title: '🔴' });
+    expect(postMark('🔴', 'bad')).toEqual({
+      mark: { kind: 'dot', status: 'bad', fromEmoji: false },
+      title: '🔴',
+    });
   });
 });

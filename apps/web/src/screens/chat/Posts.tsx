@@ -1,10 +1,6 @@
 // The body of a posts channel (specs/api/chat.md#posts-channels): the list of posts by latest activity, one post
 // with its replies. A new post is written in the composer at the foot of the list (Composer's `post`).
-import {
-  type ChatMember,
-  type ChatMessage,
-  type ChatPostSummary,
-} from '@plimail/contract';
+import type { ChatMember, ChatMessage, ChatPostSummary } from '@plimail/contract';
 import { cx, IconButton, IconTrash } from '@plimail/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
@@ -18,13 +14,13 @@ import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconMore, IconReplies } from './icons.tsx';
-import { Markdown } from './markdown.tsx';
 import menus from './Menus.module.css';
+import { Markdown } from './markdown.tsx';
 import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
+import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { tc } from './strings.ts';
-import { type PostMark, postMark } from './postMark.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
 const when = (iso: string) =>
@@ -200,7 +196,9 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
       <span className={s.postText}>
         <span className={s.postTitleLine}>
           {!p.deleted && mark && <Mark mark={mark} />}
-          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>{p.deleted ? tc.deleted : title}</span>
+          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>
+            {p.deleted ? tc.deleted : title}
+          </span>
         </span>
         {preview && <span className={s.postPreview1}>{preview}</span>}
       </span>

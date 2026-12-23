@@ -26,12 +26,7 @@ export function WebhookCard({
     <div className={s.card} data-status={card.status ?? undefined}>
       {!hideHead && ((card.title && !hideTitle) || card.status) && (
         <div className={s.cardHead}>
-          {card.status && (
-            <span
-              className={cx(s.dot, statusClass[card.status])}
-              aria-hidden="true"
-            />
-          )}
+          {card.status && <span className={cx(s.dot, statusClass[card.status])} aria-hidden="true" />}
           {card.status && <span className={s.cardStatus}>{tc.status[card.status]}</span>}
           {card.title && !hideTitle && <span className={s.cardTitle}>{card.title}</span>}
         </div>

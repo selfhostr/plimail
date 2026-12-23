@@ -40,6 +40,19 @@ const themeInit: Plugin = {
   },
 };
 
+/**
+ * The routes a bot calls with its own token are the server's: the web never calls them, and their schemas weigh on
+ * the first load (every route of the contract is collected at startup). Left empty here, in the web build only.
+ */
+const noBotApi: Plugin = {
+  name: 'plimail-no-bot-api',
+  transform(_code, id) {
+    if (id.replaceAll('\\', '/').endsWith('/packages/contract/src/api/chat-bot-api.ts'))
+      return { code: 'export const botApiRoutes = [];', map: null };
+    return null;
+  },
+};
+
 const webVersion =
   (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string })
     .version ?? 'dev';
@@ -49,6 +62,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     themeInit,
+    noBotApi,
     renderBodyFont(),
     pwaFiles(),
     precompress(),

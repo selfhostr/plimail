@@ -48,7 +48,7 @@ final class CallAudioSession {
     /// Takes the audio for the call: play and record, voice chat (echo cancellation), Bluetooth headsets and the speaker.
     func activate() throws {
         if !isActive {
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP])
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .allowBluetoothA2DP])
             try session.setActive(true)
             isActive = true
             observe()
@@ -76,7 +76,7 @@ final class CallAudioSession {
     /// After an interruption, or when the system reset the audio: the call's session is put back.
     func reactivate() throws {
         guard isActive else { return }
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP])
+        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .allowBluetoothA2DP])
         try session.setActive(true)
         applyChoice()
         refresh()

@@ -454,6 +454,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     private func startHeartbeat() {
         stopHeartbeat()
         let task = Task { [weak self] in
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
@@ -461,7 +462,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 self.closeUnwantedCamera()
                 self.applyCameras()
                 self.applyVisibleCameras()
-                self.publishPeers(force: true)
+                // The picture is said again every fifth second only: a change is announced at once by `publishPeers` anyway,
+                // and a second-by-second repeat would redraw the call screen for nothing.
+                tick += 1
+                self.publishPeers(force: tick % 5 == 0)
                 self.applyAudio()
                 self.applyScreens()
             }

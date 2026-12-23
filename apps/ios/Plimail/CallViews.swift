@@ -623,6 +623,8 @@ struct CallScreenViewer: View {
                         .simultaneousGesture(pan(in: geometry.size))
                         .onTapGesture(count: 2) { withAnimation(.snappy) { toggleZoom() } }
                         .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { chromeHidden.toggle() } }
+                        // A container of its own: the screen view carries an identifier too, which would otherwise win.
+                        .accessibilityElement(children: .contain)
                         .accessibilityLabel(title)
                         .accessibilityIdentifier("callViewerSurface")
                 }

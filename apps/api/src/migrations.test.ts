@@ -1847,9 +1847,9 @@ describe('0100_chat_decoration_unique', () => {
     await applyMigrations(t.db);
     const worn = async () =>
       Object.fromEntries(
-        (await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')).rows.map(
-          (r) => [r.username, r.worn],
-        ),
+        (
+          await q('SELECT u.username, d.worn FROM chat_decorations d JOIN users u ON u.id = d.user_id')
+        ).rows.map((r) => [r.username, r.worn]),
       );
     const expected = { ann: null, bob: 'or', cy: 'argent', dee: 'or', eve: 'or' };
     expect(await worn()).toEqual(expected);
@@ -1859,10 +1859,14 @@ describe('0100_chat_decoration_unique', () => {
     // The index refuses a second one, the organisation follows the user, the row goes with the membership.
     await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann])).rejects.toThrow();
     await q("UPDATE chat_decorations SET worn = 'cosmos' WHERE user_id = $1", [ann]);
-    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(a);
+    expect((await q('SELECT org_id FROM chat_decorations WHERE user_id = $1', [ann])).rows[0]?.org_id).toBe(
+      a,
+    );
     await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
     await q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann]);
-    expect((await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n).toBe(0);
+    expect(
+      (await q('SELECT count(*)::int AS n FROM chat_decorations WHERE user_id = $1', [bob])).rows[0]?.n,
+    ).toBe(0);
   });
 });
 

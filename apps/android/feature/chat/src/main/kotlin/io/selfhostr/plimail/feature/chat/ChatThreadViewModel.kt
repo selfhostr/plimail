@@ -119,6 +119,12 @@ data class ChatThreadUiState(
     val misplaced: ChatBotMatch? = null,
     /** The bot channel to open with the held-back text, once asked for: the screen goes there and says so. */
     val openBotChannel: BotChannelTarget? = null,
+    /** This conversation as the list knows it (its kind, creator, whether it is a posts channel): who may delete here. */
+    val conversation: ChatConversation? = null,
+    /** The user is an organisation admin (`chat.me`). */
+    val isAdmin: Boolean = false,
+    /** The ids of the webhooks the user made, read only where a webhook's message can be on screen and the user is no manager. */
+    val mineWebhooks: Set<String> = emptySet(),
 ) {
     /** This conversation is the bot channel: its commands are completed as the user types. */
     val isBotChannel: Boolean get() = botChannelId != null && botChannelId == conversationId
@@ -142,6 +148,15 @@ data class ChatThreadUiState(
     /** Whether the user may edit or delete [message]: their own, not a webhook's, not already deleted. */
     fun canChange(message: ChatMessage): Boolean =
         !message.deleted && !message.webhook && message.authorId != null && message.authorId == myId
+
+    /** The confirmation of deleting [message], null when the user may not (the menu then offers nothing). */
+    internal fun deletePrompt(message: ChatMessage): ChatDeletePrompt? {
+        if (direct) return if (canChange(message)) ChatDeletePrompt.Message else null
+        val replies = messages.count { it.parentId == message.id && !it.deleted }
+        return ChatDeleteRights.prompt(message, conversation, botChannelId, myId, isAdmin, mineWebhooks, replies)
+            ?: if (conversation == null && canChange(message)) ChatDeletePrompt.Message else null
+    }
+
     val empty: Boolean get() = !loading && error == null && messages.isEmpty()
 
     companion object {
@@ -182,6 +197,7 @@ internal class ChatThreadViewModel @Inject constructor(
     private var ticks = 0
     private var resolved = false
     private var botsRead = false
+    private var webhooksRead = false
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
@@ -246,6 +262,7 @@ internal class ChatThreadViewModel @Inject constructor(
                     }
                 }
                 if (!botsRead) readBots()
+                readDeleteRights(myId)
                 // Only a conversation opened from a notification does not know its kind.
                 if (!resolved && kind.isEmpty()) resolveConversation()
             } catch (e: CancellationException) {
@@ -254,6 +271,26 @@ internal class ChatThreadViewModel @Inject constructor(
                 _state.update {
                     it.copy(loading = false, refreshing = false, error = if (it.messages.isEmpty()) e.toChatError(ChatError.Load) else null)
                 }
+            }
+        }
+    }
+
+    /**
+     * What decides who may delete here: the conversation (once; kind, creator, posts), the user's role, and, when a
+     * webhook's message is on screen and the user is no manager, the webhooks they made. Failures leave what was known.
+     */
+    private suspend fun readDeleteRights(myId: String) {
+        if (_state.value.direct) return
+        if (_state.value.conversation == null) {
+            val c = runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }
+            val admin = runCatching { repository.isAdmin() }.getOrDefault(false)
+            if (c != null) _state.update { it.copy(conversation = c, isAdmin = admin) }
+        }
+        val s = _state.value
+        if (!webhooksRead && ChatDeleteRights.needsWebhooks(s.conversation, s.botChannelId, myId, s.isAdmin, s.messages)) {
+            runCatching { repository.myWebhooks(id) }.getOrNull()?.let { mine ->
+                webhooksRead = true
+                _state.update { it.copy(mineWebhooks = mine) }
             }
         }
     }
@@ -418,10 +455,14 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
-    /** Deletes the user's own message: it stays in the thread as « Message supprimé ». */
+    /**
+     * Deletes a message the user may delete (their own, or, for a manager or the maker of a webhook, the rules of
+     * [ChatDeleteRights]). Afterwards the thread is read again: a post goes with its replies. A message someone else
+     * deleted first is no error.
+     */
     fun deleteMessage(messageId: String) {
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
-        if (!_state.value.canChange(message)) return
+        if (_state.value.deletePrompt(message) == null) return
         viewModelScope.launch {
             try {
                 val deleted = repository.delete(id, messageId)
@@ -432,10 +473,18 @@ internal class ChatThreadViewModel @Inject constructor(
                         draft = if (it.editing == messageId) draftBeforeEdit else it.draft,
                     )
                 }
+                sync()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(notice = e.toChatError(ChatError.Delete)) }
+                val error = e.toChatError(ChatError.Delete)
+                if (error == ChatError.MessageDeleted) {
+                    // Already deleted by someone else: the thread just shows it so.
+                    _state.update { it.copy(editing = if (it.editing == messageId) null else it.editing, draft = if (it.editing == messageId) draftBeforeEdit else it.draft) }
+                    sync()
+                } else {
+                    _state.update { it.copy(notice = error) }
+                }
             }
         }
     }

@@ -65,8 +65,14 @@ data class ChatConversation(
     val createdBy: String? = null,
     /** v2.5: the organisation's bot channel (specs/api/chat-bots.md); absent from an older server. */
     val bots: Boolean = false,
+    /** v2.6: a posts channel (specs/api/chat.md, Posts channels); absent from an older server. */
+    val posts: Boolean = false,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
+
+    /** The team's creator or an organisation admin: who manages it (and may delete in a posts channel). */
+    fun canBeManaged(userId: String?, isAdmin: Boolean): Boolean =
+        isTeam && (isAdmin || (userId != null && createdBy != null && createdBy.equals(userId, ignoreCase = true)))
 }
 
 /** The newest message of a conversation, for the list: its author, a short plain excerpt (`📎 name`, `GIF`) and its place. */
@@ -108,6 +114,8 @@ data class ChatMessage(
     val deletedAt: String? = null,
     /** v2.5: the bot that wrote it; null for a person, a webhook, a deleted bot and an older server. */
     val botId: String? = null,
+    /** The post a reply answers, in a posts channel; null for any other message and on an older server. */
+    val parentId: String? = null,
 ) {
     val deleted: Boolean get() = deletedAt != null
 
@@ -272,3 +280,10 @@ internal data class OkBody(val ok: Boolean = true)
 
 internal const val KIND_TEAM = "team"
 internal const val KIND_DIRECT = "direct"
+
+/** A webhook of a team, as far as the phone needs it: `mine` says the user made it (chat.webhooks). */
+@Serializable
+internal data class ChatWebhook(val id: String, val name: String = "", val mine: Boolean = false)
+
+@Serializable
+internal data class WebhooksResponse(val webhooks: List<ChatWebhook> = emptyList())

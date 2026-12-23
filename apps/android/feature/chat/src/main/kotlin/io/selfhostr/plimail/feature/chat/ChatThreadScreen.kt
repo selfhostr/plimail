@@ -286,7 +286,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                 onPick = { emoji -> reacting = null; actions.toggleReaction(id, emoji) },
                 onMore = { reacting = null; picking = id },
                 onEdit = if (state.canChange(message)) ({ reacting = null; actions.startEdit(id) }) else null,
-                onDelete = if (state.canChange(message)) ({ reacting = null; deleting = id }) else null,
+                onDelete = if (state.deletePrompt(message) != null) ({ reacting = null; deleting = id }) else null,
                 onDismiss = { reacting = null },
             )
         }
@@ -295,10 +295,11 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
         EmojiSheet(onPick = { emoji -> picking = null; actions.toggleReaction(id, emoji) }, onDismiss = { picking = null })
     }
     deleting?.let { id ->
+        val prompt = state.messages.firstOrNull { it.id == id }?.let { state.deletePrompt(it) } ?: ChatDeletePrompt.Message
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.chat_delete_title)) },
-            text = { Text(stringResource(R.string.chat_delete_body)) },
+            title = { Text(stringResource(prompt.title)) },
+            text = { Text(deleteBody(prompt)) },
             confirmButton = {
                 TextButton(onClick = { deleting = null; actions.deleteMessage(id) }, modifier = Modifier.testTag("deleteConfirm")) {
                     Text(stringResource(R.string.chat_delete), color = colors.warningInk)
@@ -1001,4 +1002,17 @@ private fun PendingStrip(attachments: List<PendingAttachment>, actions: ChatThre
             }
         }
     }
+}
+
+/** The words of the confirmation, as the web says them. */
+@Composable
+private fun deleteBody(prompt: ChatDeletePrompt): String = when (prompt) {
+    ChatDeletePrompt.Message -> stringResource(R.string.chat_delete_body)
+    ChatDeletePrompt.Post -> stringResource(R.string.chat_delete_post_body)
+    is ChatDeletePrompt.PostWithReplies -> when (prompt.replies) {
+        0 -> stringResource(R.string.chat_delete_post_empty_body)
+        1 -> stringResource(R.string.chat_delete_post_one_reply_body)
+        else -> stringResource(R.string.chat_delete_post_replies_body, prompt.replies)
+    }
+    ChatDeletePrompt.Reply -> stringResource(R.string.chat_delete_reply_body)
 }

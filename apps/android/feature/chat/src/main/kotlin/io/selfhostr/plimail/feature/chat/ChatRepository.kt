@@ -87,6 +87,13 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun edit(conversationId: String, messageId: String, text: String): ChatMessage =
         api.editMessage(conversationId, messageId, EditBody(text)).bodyOrThrow().message
 
+    /** The ids of the webhooks of the team the user made. */
+    suspend fun myWebhooks(conversationId: String): Set<String> =
+        api.webhooks(conversationId).bodyOrThrow().webhooks.filter { it.mine }.map { it.id }.toSet()
+
+    /** Whether the user is an organisation admin (from `chat.me`, read once). */
+    suspend fun isAdmin(): Boolean = (seat ?: me()).isAdmin
+
     suspend fun delete(conversationId: String, messageId: String): ChatMessage =
         api.deleteMessage(conversationId, messageId).bodyOrThrow().message
 

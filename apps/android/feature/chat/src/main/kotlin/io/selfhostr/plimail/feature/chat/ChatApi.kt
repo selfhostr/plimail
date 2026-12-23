@@ -63,6 +63,10 @@ internal interface ChatApi {
     @PATCH("api/chat/conversations/{id}/messages/{messageId}")
     suspend fun editMessage(@Path("id") id: String, @Path("messageId") messageId: String, @Body body: EditBody): Response<MessageResponse>
 
+    /** The team's webhooks, each with `mine` (the team's members; a direct message is `404 chat_not_found`). */
+    @GET("api/chat/conversations/{id}/webhooks")
+    suspend fun webhooks(@Path("id") id: String): Response<WebhooksResponse>
+
     /** The same rules of who: the message stays, as a deleted one. */
     @DELETE("api/chat/conversations/{id}/messages/{messageId}")
     suspend fun deleteMessage(@Path("id") id: String, @Path("messageId") messageId: String): Response<MessageResponse>

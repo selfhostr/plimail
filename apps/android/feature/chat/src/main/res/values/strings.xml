@@ -117,6 +117,13 @@
     <string name="chat_open_link">Ouvrir le lien</string>
     <string name="chat_delete">Supprimer</string>
     <string name="chat_delete_title">Supprimer ce message ?</string>
+    <string name="chat_delete_post_title">Supprimer ce post ?</string>
+    <string name="chat_delete_reply_title">Supprimer cette réponse ?</string>
+    <string name="chat_delete_post_body">Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive.</string>
+    <string name="chat_delete_post_empty_body">Le post sera supprimé pour tout le monde. Cette action est définitive.</string>
+    <string name="chat_delete_post_one_reply_body">Le post et sa réponse seront supprimés pour tout le monde. Cette action est définitive.</string>
+    <string name="chat_delete_post_replies_body">Le post et ses %1$d réponses seront supprimés pour tout le monde. Cette action est définitive.</string>
+    <string name="chat_delete_reply_body">La réponse sera marquée « supprimée » pour tout le monde. Cette action est définitive.</string>
     <string name="chat_delete_body">Il sera remplacé par « Message supprimé » pour tout le monde.</string>
     <string name="chat_message_deleted">Message supprimé</string>
     <string name="chat_and">et</string>

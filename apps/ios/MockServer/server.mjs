@@ -383,6 +383,38 @@ function resolveVoice() {
     }
   }
 }
+
+const postsChannelId = 'b1000000-0000-4000-8000-000000000301';
+const seedPosts = () => {
+  const [alex, camille, marc] = chat.people;
+  chat.hooks = [{ id: 'wh-ci', name: 'CI', mine: true }, { id: 'wh-alerts', name: 'Alertes', mine: false }];
+  chat.conversations.push({ id: postsChannelId, kind: 'team', name: 'annonces', peer: null, lastReadSeq: '0', createdBy: camille.id, posts: true, memberIds: chat.people.map((p) => p.id) });
+  const mk = (n, minutesAgo, who, extra) => {
+    chat.seq += 1;
+    const base = { id: `d1000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, seq: String(chat.seq), conversationId: postsChannelId,
+      authorId: who ? who.id : null, authorName: who ? (who.displayName ?? who.username) : '', webhookId: null, webhook: false, text: '', card: null,
+      mentions: [], createdAt: new Date(Date.now() - minutesAgo * 60000).toISOString(), attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null, parentId: null, title: null };
+    const m = { ...base, ...extra };
+    chat.messages.push(m);
+    return m;
+  };
+  mk(1, 50, null, { authorName: 'CI', webhookId: 'wh-ci', webhook: true, title: 'Déploiement v1.4', card: { title: null, status: 'ok', fields: [] },
+    text: '**Déploiement** terminé en 4 min.\n\n- tests : *verts*\n- migration : `0042_rooms.sql`\n\nVoir le [journal](https://example.org/journal) ou lancer `make deploy`.' });
+  mk(2, 40, alex, { title: '🎉 Réunion mardi', text: 'Rendez-vous **mardi** à 10 h en salle B.' });
+  const budget = mk(3, 30, camille, { title: 'Budget du lac', text: 'Le budget du projet est joint, merci de relire avant jeudi.' });
+  mk(4, 20, marc, { parentId: budget.id, text: 'Relu, tout est bon pour moi.' });
+  mk(5, 10, alex, { parentId: budget.id, text: 'Je regarde ce soir.' });
+  mk(6, 5, null, { authorName: 'Alertes', webhookId: 'wh-alerts', webhook: true, title: 'Disque à 91 %', card: { title: null, status: 'warn', fields: [] }, text: 'Le volume /data est presque plein.' });
+};
+const firstLine = (text) => (text.split('\n')[0] ?? '').slice(0, 80);
+const postSummary = (m) => {
+  const replies = chat.messages.filter((r) => r.parentId === m.id);
+  const live = replies.filter((r) => !r.deletedAt);
+  const last = [m, ...replies].map((x) => x.createdAt).sort().at(-1);
+  return { id: m.id, title: m.title, authorId: m.authorId, authorName: m.authorName, createdAt: m.createdAt, lastActivityAt: last, replyCount: live.length,
+    excerpt: firstLine(m.text), deleted: !!m.deletedAt, webhookId: m.webhookId, heading: m.title || firstLine(m.text), preview: firstLine(m.text),
+    ...(m.card?.status ? { status: m.card.status } : {}) };
+};
 const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId !== me.id ? 'chat_not_author' : null);
 
 function load() {
@@ -744,6 +776,9 @@ const mockServer = createServer(async (req, res) => {
           attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null });
       }
     }
+    // `posts=1`: a posts channel "annonces" with four posts: the user's own, Camille's with two replies, and two of webhooks
+    // ("CI", made by the user, with Markdown and a green state; "Alertes", someone else's, orange).
+    if (url.searchParams.get('posts') === '1' && !chat.conversations.some((c) => c.posts)) seedPosts();
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
@@ -1585,7 +1620,7 @@ const mockServer = createServer(async (req, res) => {
           id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: c.id,
           authorId: me.id, authorName: 'Alex Martin', webhookId: null, webhook: false, text: trimmed, card: null,
           mentions: [], createdAt: new Date().toISOString(), attachments: sent.map(chat.expose), reactions: [], gifs,
-          editedAt: null, deletedAt: null,
+          editedAt: null, deletedAt: null, parentId: input.parentId ?? null, title: input.title ?? null,
         };
         chat.messages.push(message);
         c.lastReadSeq = message.seq;
@@ -1618,6 +1653,23 @@ const mockServer = createServer(async (req, res) => {
       }
       return send(res, 200, { messages: all.slice(start, end), hasMore: start > 0, hasBefore: start > 0, hasAfter: end < all.length });
     }
+    const postsList = /^GET \/api\/chat\/conversations\/([^/]+)\/posts$/.exec(route);
+    if (postsList) {
+      const c = chat.conversations.find((x) => x.id === postsList[1] && x.memberIds.includes(me.id));
+      if (!c) return closed();
+      if (!c.posts) return send(res, 400, { error: 'Not a posts channel', code: 'chat_not_posts' });
+      const posts = chat.messages.filter((m) => m.conversationId === c.id && !m.parentId).map(postSummary)
+        .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+      return send(res, 200, { posts, hasMore: false });
+    }
+    const postOne = /^GET \/api\/chat\/conversations\/([^/]+)\/posts\/([^/]+)$/.exec(route);
+    if (postOne) {
+      const c = chat.conversations.find((x) => x.id === postOne[1] && x.memberIds.includes(me.id));
+      const post = c && chat.messages.find((m) => m.id === postOne[2] && m.conversationId === c.id && !m.parentId);
+      if (!post) return closed();
+      const replies = chat.messages.filter((m) => m.parentId === post.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return send(res, 200, { post, replies, heading: post.title || firstLine(post.text), bodyStart: 0 });
+    }
     const hooksRoute = /^GET \/api\/chat\/conversations\/([^/]+)\/webhooks$/.exec(route);
     if (hooksRoute) return send(res, 200, { webhooks: chat.hooks ?? [] });
     // Editing and deleting one's own message (specs/api/chat.md#chateditmessage): the author only, never a webhook's.
@@ -1629,7 +1681,8 @@ const mockServer = createServer(async (req, res) => {
       // A webhook's message may be deleted (never edited) by a manager of the team or by the person who made the webhook.
       const manager = chat.role === 'admin' || c.createdBy === me.id;
       const hookMine = m.webhook && (chat.hooks ?? []).some((h) => h.id === m.webhookId && h.mine);
-      const refused = own[1] === 'DELETE' && m.webhook ? (manager || hookMine ? null : 'chat_message_webhook') : chatEditable(m, me);
+      const refused = own[1] === 'DELETE' && m.webhook ? (manager || hookMine ? null : 'chat_message_webhook')
+        : own[1] === 'DELETE' && c.posts && manager ? null : chatEditable(m, me);
       if (refused) return send(res, 403, { error: 'Not allowed', code: refused });
       if (own[1] === 'DELETE') {
         if (!m.deletedAt) {

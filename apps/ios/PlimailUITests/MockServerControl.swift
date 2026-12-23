@@ -35,6 +35,10 @@ enum MockServerControl {
     /// Two webhooks in "general", each with a message: "CI" (made by the user) and "Alertes" (made by someone else).
     static func addChatWebhooks() -> Bool { call("chat?hooks=1") }
 
+    /// A posts channel "annonces": a post of the user, Camille's with two replies, and two of webhooks ("CI", made by the
+    /// user, with Markdown; "Alertes", someone else's).
+    static func addChatPosts() -> Bool { call("chat?posts=1") }
+
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 

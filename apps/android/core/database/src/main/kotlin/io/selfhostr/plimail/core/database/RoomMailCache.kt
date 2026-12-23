@@ -13,6 +13,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Upsert
 import io.selfhostr.plimail.core.database.MailCache.Companion.MAX_MESSAGES
 import io.selfhostr.plimail.core.database.MailCache.Companion.MAX_ROWS
@@ -167,12 +169,19 @@ internal abstract class MailCacheDao {
 
 @Database(
     entities = [ListEntity::class, ListRowEntity::class, ValueEntity::class, MessageEntity::class],
-    version = 1,
-    // A cache: a new schema starts empty (fallbackToDestructiveMigration), there is nothing to migrate.
+    version = 2,
+    // A cache: a schema with no migration below starts empty (fallbackToDestructiveMigration).
     exportSchema = false,
 )
 internal abstract class MailCacheDatabase : RoomDatabase() {
     abstract fun dao(): MailCacheDao
+}
+
+/** 1 to 2: the rows kept for offline reading gain `senderVerified` (null: not known, so no decoration). */
+internal val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE list_rows ADD COLUMN senderVerified INTEGER")
+    }
 }
 
 class RoomMailCache internal constructor(private val db: MailCacheDatabase) : MailCache {
@@ -215,6 +224,7 @@ class RoomMailCache internal constructor(private val db: MailCacheDatabase) : Ma
         /** The app's cache, in its private storage (never backed up: `allowBackup="false"`). */
         fun open(context: Context, name: String = FILE): RoomMailCache = RoomMailCache(
             Room.databaseBuilder(context, MailCacheDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build(),
         )

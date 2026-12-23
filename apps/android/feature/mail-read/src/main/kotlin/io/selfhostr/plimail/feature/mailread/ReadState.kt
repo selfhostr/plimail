@@ -8,7 +8,6 @@ import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
 import io.selfhostr.plimail.core.designsystem.LabelOption
-import io.selfhostr.plimail.core.designsystem.SenderAuth
 import java.io.File
 import java.time.Instant
 
@@ -43,10 +42,10 @@ data class ReaderMessage(
     /** The name of the mailbox that received it ("Perso"): said in place of the user's own address. */
     val accountName: String = "",
     /**
-     * The server's authentication result for the sender. The contract does not carry it yet, so it is null: the sender's
-     * decoration is then not drawn (a spoofed sender must never look like a colleague).
+     * `sender_verified`: the server that received the mail vouches for its sender. Only true draws the sender's
+     * decoration; absent (an older server) and null read as no (a spoofed sender must never look like a colleague).
      */
-    val senderAuth: SenderAuth? = null,
+    val senderVerified: Boolean? = null,
 ) {
     /** The message sits in a junk folder: « Pas un spam » puts it back. */
     val inJunk: Boolean
@@ -164,14 +163,14 @@ internal fun MessageDetail.toReader() = ReaderMessage(
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
     labelIds = labels.orEmpty(), canUnsubscribe = !listUnsubscribe.isNullOrBlank(), unsubscribed = unsubscribedAt != null,
-    accountName = accountName,
+    accountName = accountName, senderVerified = senderVerified,
 )
 
 internal fun ThreadMessage.toReader() = ReaderMessage(
     id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
-    isDraft = isDraft, accountName = accountName,
+    isDraft = isDraft, accountName = accountName, senderVerified = senderVerified,
 )
 
 internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, propertySize.toLong().coerceAtLeast(0))

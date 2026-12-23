@@ -100,21 +100,10 @@ class DecorationBook(
 fun decorationFor(book: DecorationBook, userId: String?, address: String?, sizeDp: Float, trusted: Boolean = true): String? =
     if (!trusted || !showsDecoration(sizeDp)) null else book.of(userId, address)
 
-// A mail's sender is whoever the headers say: a spoofed one must never look like a colleague. The web draws the frame
-// beside every mail; the phone is stricter, as specs/api/chat-decorations.md asks: a frame beside a mail only when the
-// message is known not to be junk AND its authentication is known to have passed. Anything unknown draws nothing.
-
-/** The topmost `Authentication-Results` of the account's trusted server (`mail.getBody` `authentication`), each verdict as the server writes it. */
-data class SenderAuth(val spf: String?, val dkim: String?, val dmarc: String?, val arc: String?)
-
-private val AUTH_FAILED = setOf("fail", "softfail", "permerror")
-
-/** The web's `authSummary`: true only for a DMARC pass; a fail (even relayed), a doubtful result or none is not a pass. */
-fun senderAuthPassed(auth: SenderAuth?): Boolean = auth?.dmarc == "pass"
-
-/** True when [auth] is a known failure (DMARC fail, or SPF and DKIM both failed), for the tests and the notices. */
-fun senderAuthFailed(auth: SenderAuth?): Boolean =
-    auth != null && (auth.dmarc == "fail" || (auth.dkim in AUTH_FAILED && auth.spf in AUTH_FAILED))
+// A mail's sender is whoever the headers say: a spoofed one must never look like a colleague. The server says whether
+// the mail's own receiving server vouches for the sender (`sender_verified`, specs/api/mail-sender-verified.md); a frame
+// beside a mail's sender is drawn only when that is exactly true and the mail is known not to be in junk. Absent (an
+// older server), null, false and anything else draw nothing.
 
 /**
  * The junk folder by its name: true for it, false for another folder, null when the folder is not known (blank).
@@ -125,5 +114,5 @@ fun isJunkFolder(folder: String?): Boolean? {
     return f == "junk" || f == "spam" || f.endsWith(".junk") || f.endsWith("/junk") || f.endsWith(".spam") || f.endsWith("/spam")
 }
 
-/** A frame beside a mail's sender: only when [inJunk] is false and [auth] passed; unknown ([inJunk] null, [auth] null) is no. */
-fun mayShowSenderDecoration(inJunk: Boolean?, auth: SenderAuth?): Boolean = inJunk == false && senderAuthPassed(auth)
+/** A frame beside a mail's sender: only when [inJunk] is false and [verified] is exactly true; unknown (null) is no. */
+fun mayShowSenderDecoration(inJunk: Boolean?, verified: Boolean?): Boolean = inJunk == false && verified == true

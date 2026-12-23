@@ -298,14 +298,14 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
 @Composable
 private fun Avatar(message: ReaderMessage) {
     val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    // The decoration only for a mail known to be outside junk with a passed authentication; unknown draws nothing.
+    // The decoration only for a mail known to be outside junk whose sender the server vouches for; unknown draws nothing.
     SenderAvatar(
         initial = initial,
         background = PlimailTheme.colors.selected,
         domain = faviconDomain(message.fromEmail),
         chosen = false,
         address = message.fromEmail,
-        trusted = mayShowSenderDecoration(isJunkFolder(message.folder), message.senderAuth),
+        trusted = mayShowSenderDecoration(isJunkFolder(message.folder), message.senderVerified),
     )
 }
 

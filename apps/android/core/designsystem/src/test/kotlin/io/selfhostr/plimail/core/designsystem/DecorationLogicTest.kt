@@ -83,40 +83,31 @@ class DecorationLogicTest {
         assertEquals(15, DECORATION_IDS.toSet().size)
     }
 
-    private val passed = SenderAuth(spf = "pass", dkim = "pass", dmarc = "pass", arc = null)
-
     @Test
     fun `a mail in the junk folder shows no frame`() {
         assertEquals(true, isJunkFolder("Junk"))
         assertEquals(true, isJunkFolder("INBOX.Junk"))
         assertEquals(true, isJunkFolder("[Gmail]/Spam"))
         assertEquals(false, isJunkFolder("INBOX"))
-        assertFalse(mayShowSenderDecoration(inJunk = true, auth = passed))
+        assertFalse(mayShowSenderDecoration(inJunk = true, verified = true))
     }
 
     @Test
-    fun `a failed authentication shows no frame`() {
-        assertTrue(senderAuthFailed(SenderAuth("fail", "fail", "pass", null)))
-        assertTrue(senderAuthFailed(SenderAuth("pass", "pass", "fail", null)))
-        assertFalse(mayShowSenderDecoration(false, SenderAuth("pass", "pass", "fail", null)))
-        // Relayed through a forwarder (DMARC fail, ARC pass) is still not a pass.
-        assertFalse(mayShowSenderDecoration(false, SenderAuth("fail", "fail", "fail", "pass")))
-        assertFalse(mayShowSenderDecoration(false, SenderAuth("softfail", "permerror", null, null)))
+    fun `only a verified sender shows the frame, absent null or false never`() {
+        assertFalse(mayShowSenderDecoration(inJunk = false, verified = false))
+        assertFalse(mayShowSenderDecoration(inJunk = false, verified = null))
     }
 
     @Test
     fun `missing information shows no frame`() {
         assertNull(isJunkFolder(null))
         assertNull(isJunkFolder("  "))
-        assertFalse(mayShowSenderDecoration(inJunk = null, auth = passed))
-        assertFalse(mayShowSenderDecoration(inJunk = false, auth = null))
-        assertFalse(mayShowSenderDecoration(inJunk = null, auth = null))
-        assertFalse(mayShowSenderDecoration(false, SenderAuth(null, null, null, null)))
-        assertFalse(mayShowSenderDecoration(false, SenderAuth("pass", "pass", "none", null)))
+        assertFalse(mayShowSenderDecoration(inJunk = null, verified = true))
+        assertFalse(mayShowSenderDecoration(inJunk = null, verified = null))
     }
 
     @Test
-    fun `a known good mail outside junk shows the frame`() {
-        assertTrue(mayShowSenderDecoration(inJunk = false, auth = passed))
+    fun `a verified mail outside junk shows the frame`() {
+        assertTrue(mayShowSenderDecoration(inJunk = false, verified = true))
     }
 }

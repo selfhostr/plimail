@@ -22,5 +22,5 @@ class SearchRepository @Inject constructor(private val search: SearchApi) {
 private fun SearchResult.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
-    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses,
+    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
 )

@@ -18,6 +18,8 @@ data class CachedRow(
     val messageCount: Int? = null,
     val unreadCount: Int? = null,
     val othersStarred: Boolean? = null,
+    /** `sender_verified`; null when the row was kept before the field, or by an older server. */
+    val senderVerified: Boolean? = null,
 )
 
 /** The rows of one list kept from the last time it was read, in server order. */

@@ -35,6 +35,11 @@ data class MailRow(
     val labels: List<String> = emptyList(),
     /** Who it was sent to; null in a list kept on the phone, which does not keep them. */
     val to: List<MailAddress>? = null,
+    /**
+     * `sender_verified` of the message (a conversation's: the opener's, whose sender the row shows): the server that
+     * received it vouches for its sender. Only true allows the sender's decoration; null is an older server or unknown.
+     */
+    val senderVerified: Boolean? = null,
 ) {
     /** Unread as the web draws it: a thread row while any listed message of it is, a flat row by its flag. */
     val unread: Boolean get() = unreadCount?.let { it > 0 } ?: !isRead
@@ -105,25 +110,25 @@ private fun ThreadListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
-    unreadCount = unreadCount, othersStarred = othersStarred, labels = labels.orEmpty(), to = toAddresses,
+    unreadCount = unreadCount, othersStarred = othersStarred, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
 )
 
 private fun MessageListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
-    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses,
+    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(), to = toAddresses, senderVerified = senderVerified,
 )
 
 internal fun MailRow.toCached() = CachedRow(
     id = id, accountId = accountId, folder = folder, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
-    unreadCount = unreadCount, othersStarred = othersStarred,
+    unreadCount = unreadCount, othersStarred = othersStarred, senderVerified = senderVerified,
 )
 
 internal fun CachedRow.toRow() = MailRow(
     id = id, accountId = accountId, folder = folder, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
-    unreadCount = unreadCount, othersStarred = othersStarred,
+    unreadCount = unreadCount, othersStarred = othersStarred, senderVerified = senderVerified,
 )

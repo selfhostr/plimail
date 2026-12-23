@@ -134,7 +134,10 @@ class ReadViewModel @Inject constructor(
         if (previous !is BodyState.Ready) setBody(id, BodyState.Loading)
         viewModelScope.launch {
             try {
-                val body = fetchBody(id, remoteImages).toReader(remoteImages)
+                val fetched = fetchBody(id, remoteImages)
+                val body = fetched.toReader(remoteImages)
+                // The body's verdict is the message's own, said again: when it knows, the row follows.
+                fetched.senderVerified?.let { v -> updateMessage(id) { it.copy(senderVerified = v) } }
                 setBody(id, BodyState.Ready(body))
                 body.attachments.filter { it.thumbnailable }.forEach { loadThumbnail(id, it) }
             } catch (e: CancellationException) {

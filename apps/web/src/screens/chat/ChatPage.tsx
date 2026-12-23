@@ -299,20 +299,20 @@ function Conversation({
               onPress={() => setOpenPost(null)}
             />
           ) : (
-          <span className={s.headIcon}>
-            {inBotChannel ? (
-              <IconBot />
-            ) : conversation.kind === 'team' ? (
-              <ChannelIcon posts={conversation.posts} />
-            ) : (
-              <Avatar
-                name={conversation.name}
-                userId={conversation.peer?.id}
-                online={conversation.peer?.online ?? false}
-                small
-              />
-            )}
-          </span>
+            <span className={s.headIcon}>
+              {inBotChannel ? (
+                <IconBot />
+              ) : conversation.kind === 'team' ? (
+                <ChannelIcon posts={conversation.posts} />
+              ) : (
+                <Avatar
+                  name={conversation.name}
+                  userId={conversation.peer?.id}
+                  online={conversation.peer?.online ?? false}
+                  small
+                />
+              )}
+            </span>
           )}
           <h1 className={s.headTitle}>{conversation.name}</h1>
           {inBotChannel && <span className={s.headSub}>{tb.channelSub}</span>}

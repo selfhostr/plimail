@@ -4,9 +4,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { server } from '../../mocks/server.ts';
 import { addWebhookPost, setConversationCreator, setHookMine, setMyChatRole } from '../../mocks/chat.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const SUPPORT = '00000000-0000-4000-8000-000000007101';
@@ -80,10 +80,10 @@ describe('posts channels', () => {
       expect(screen.getByRole('textbox', { name: 'Titre' })).toBeTruthy();
       await user.type(await field(), 'Un **gras**{Enter}deux');
       // Enter goes to a new line in a post.
-      expect((await field() as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
       await user.click(screen.getByRole('button', { name: 'Publier' }));
       expect((await screen.findByRole('alert')).textContent).toBe('Donnez un titre au post.');
-      expect((await field() as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Un **gras**\ndeux');
       await user.type(screen.getByRole('textbox', { name: 'Titre' }), 'Bienvenue');
       await user.keyboard('{Control>}{Enter}{/Control}');
       expect(await screen.findByRole('heading', { level: 2, name: 'Bienvenue' })).toBeTruthy();
@@ -108,7 +108,7 @@ describe('posts channels', () => {
       server.use(http.post('/api/chat/conversations/:id/messages', () => HttpResponse.error()));
       await user.click(screen.getByRole('button', { name: 'Publier' }));
       expect((await screen.findByRole('alert')).textContent).toBe('Le post n’a pas pu être publié.');
-      expect((await field() as HTMLTextAreaElement).value).toBe('Mon texte');
+      expect(((await field()) as HTMLTextAreaElement).value).toBe('Mon texte');
     });
   });
 

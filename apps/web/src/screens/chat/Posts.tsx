@@ -21,13 +21,13 @@ import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconMore, IconReplies } from './icons.tsx';
-import { Markdown } from './markdown.tsx';
 import menus from './Menus.module.css';
+import { Markdown } from './markdown.tsx';
 import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
+import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { tc } from './strings.ts';
-import { type PostMark, postMark } from './postMark.ts';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
@@ -223,7 +223,9 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
       <span className={s.postText}>
         <span className={s.postTitleLine}>
           {!p.deleted && mark && <Mark mark={mark} />}
-          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>{p.deleted ? tc.deleted : title}</span>
+          <span className={cx(s.postTitle, p.deleted && s.deletedText)}>
+            {p.deleted ? tc.deleted : title}
+          </span>
         </span>
         {preview && <span className={s.postPreview1}>{preview}</span>}
       </span>

@@ -389,6 +389,10 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   // The details an occurrence is asked to show (from a search or the palette) come up once, on the first of its drawings.
   const claimed = useRef<string | null>(null);
+  // The address no longer asks: the same occurrence may be asked for again.
+  useEffect(() => {
+    if (!params.open) claimed.current = null;
+  }, [params.open]);
   const claimOpen = (id: string): boolean => {
     if (params.open !== id || claimed.current === id) return false;
     claimed.current = id;
@@ -401,6 +405,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     zone,
     calendarOf: (id) => calendarById.get(id),
     replying,
+    asked: params.open,
     claimOpen,
     create: openNew,
     edit: (o) => {

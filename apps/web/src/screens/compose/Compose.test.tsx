@@ -10,7 +10,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { currentFrom, findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { resetDock } from '../ai/dock.ts';
+import { resetDock } from '../ai/conversation.ts';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
 import { currentSession, useCompose } from './store.ts';
 

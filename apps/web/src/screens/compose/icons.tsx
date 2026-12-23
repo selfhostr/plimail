@@ -23,13 +23,6 @@ function Svg({ size, children }: { size: 'md' | 'sm' | 'x'; children: ReactNode 
   );
 }
 
-export const IconSparkle = () => (
-  <Svg size="md">
-    <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
-    <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
-  </Svg>
-);
-
 export const IconPaperclip = () => (
   <Svg size="md">
     <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" />

@@ -37,7 +37,12 @@ data class SettingsUiState(
     val waitingShares: Int = 0,
     /** « Regrouper les mails par conversation »: off by default, as on the web. */
     val groupConversations: Boolean = false,
+    /** The row « Ajouter un compte ». */
+    val canAddAccount: Boolean = ADD_ACCOUNT_FROM_PHONE,
 )
+
+/** Accounts are added on the web until it is decided for both phones; the screens behind the row are ready. */
+internal const val ADD_ACCOUNT_FROM_PHONE = false
 
 /** Réglages (iOS SettingsView): the accounts, the values of the rows, and sign-out. */
 @HiltViewModel
@@ -49,6 +54,7 @@ class SettingsViewModel @Inject constructor(
     private val appLock: AppLock,
     private val grouping: ConversationGrouping,
     private val shares: ShareStore? = null,
+    private val changed: AccountsChanged? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -61,6 +67,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
         viewModelScope.launch { grouping.grouped.collect { g -> _state.update { it.copy(groupConversations = g) } } }
         viewModelScope.launch { grouping.refresh() }
+        viewModelScope.launch { changed?.events?.collect { refresh() } }
         viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
     }
 

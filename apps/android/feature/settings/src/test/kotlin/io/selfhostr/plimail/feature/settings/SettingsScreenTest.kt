@@ -37,6 +37,7 @@ class SettingsScreenTest {
         override fun back() { opened += "back" }
         override fun open(entry: SettingsEntry) { opened += entry }
         override fun openAccount(id: String) { opened += "account:$id" }
+        override fun addAccount() { opened += "add" }
         override fun groupConversations(on: Boolean) { opened += "group:$on" }
     }
 
@@ -49,6 +50,14 @@ class SettingsScreenTest {
         assertEquals(listOf("account:b", "back"), actions.opened)
         assertEquals(0, compose.onAllNodesWithText("Ajouter un compte").fetchSemanticsNodes().size)
         compose.onNodeWithText("mail.exemple.ch · 2 comptes").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `once it is allowed, the last row adds an account`() {
+        val actions = Recorder()
+        compose.setContent { PlimailTheme { SettingsScreen(state.copy(canAddAccount = true), actions) } }
+        compose.onNodeWithText("Ajouter un compte").performClick()
+        assertEquals(listOf("add"), actions.opened)
     }
 
     @Test

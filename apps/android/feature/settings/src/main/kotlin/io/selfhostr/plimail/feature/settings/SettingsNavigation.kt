@@ -4,6 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
+import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
 
 /** Réglages (iOS SettingsView), opened from the Boîtes page, and its screens. */
@@ -13,9 +14,13 @@ data object SettingsGraph
 @Serializable
 data object SettingsDestination
 
-/** An account's form: the phone edits and removes accounts, it does not add one. */
+/** An account's form: edited or removed. */
 @Serializable
 data class AccountEditDestination(val id: String)
+
+/** Adds an account, or signs [accountId] in again. */
+@Serializable
+data class AccountSignInDestination(val accountId: String? = null)
 
 @Serializable
 data object RulesDestination
@@ -77,6 +82,7 @@ fun NavGraphBuilder.settingsGraph(
             SettingsRoute(
                 onBack = back,
                 onOpenAccount = { navController.navigate(AccountEditDestination(it)) },
+                onAddAccount = { navController.navigate(AccountSignInDestination()) },
                 onOpen = { entry ->
                     val destination: Any? = when (entry) {
                         SettingsEntry.Signatures -> SignaturesDestination
@@ -99,7 +105,11 @@ fun NavGraphBuilder.settingsGraph(
                 },
             )
         }
-        composable<AccountEditDestination> { AccountFormRoute(onDone = back) }
+        composable<AccountEditDestination> { entry ->
+            val id = entry.toRoute<AccountEditDestination>().id
+            AccountFormRoute(onDone = back, onSignInAgain = { navController.navigate(AccountSignInDestination(id)) })
+        }
+        composable<AccountSignInDestination> { AccountSignInRoute(onDone = back) }
         composable<RulesDestination> { RulesRoute(onBack = back, onOpen = { navController.navigate(RuleEditDestination(it)) }) }
         composable<RuleEditDestination> { RuleEditRoute(onDone = back) }
         composable<LabelsDestination> { LabelsRoute(onBack = back) }

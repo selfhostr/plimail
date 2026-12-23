@@ -43,6 +43,7 @@ object PlimailHttp {
             .addInterceptor(RequestedWithInterceptor())
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
+            .addInterceptor(SentOnceInterceptor())
             .addNetworkInterceptor(PublicNoRedirectInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

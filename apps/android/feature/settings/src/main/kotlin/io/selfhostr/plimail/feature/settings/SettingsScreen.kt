@@ -66,6 +66,7 @@ interface SettingsActions {
     fun back() {}
     fun open(entry: SettingsEntry) {}
     fun openAccount(id: String) {}
+    fun addAccount() {}
     fun signOut() {}
     fun groupConversations(on: Boolean) {}
 }
@@ -75,6 +76,7 @@ fun SettingsRoute(
     onBack: () -> Unit,
     onOpen: (SettingsEntry) -> Unit,
     onOpenAccount: (String) -> Unit,
+    onAddAccount: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,6 +91,7 @@ fun SettingsRoute(
             override fun back() = onBack()
             override fun open(entry: SettingsEntry) = onOpen(entry)
             override fun openAccount(id: String) = onOpenAccount(id)
+            override fun addAccount() = onAddAccount()
             override fun signOut() = viewModel.signOut()
             override fun groupConversations(on: Boolean) = viewModel.setGroupConversations(on)
         },
@@ -97,8 +100,8 @@ fun SettingsRoute(
 
 /**
  * Réglages (iOS SettingsView): Comptes, Courrier and Appareil, each a small heading over a card of rows, then
- * « Se déconnecter » and the server line. Opened from the Boîtes page, so a back arrow and no tab bar. No account
- * is added from the phone: each account row opens its form.
+ * « Se déconnecter » and the server line. Opened from the Boîtes page, so a back arrow and no tab bar. Each account
+ * row opens its form; adding one is [SettingsUiState.canAddAccount].
  */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
@@ -123,6 +126,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
                             account.email,
                             modifier = Modifier.testTag("account-${account.id}"),
                             onClick = { actions.openAccount(account.id) },
+                        )
+                    }
+                    if (state.canAddAccount) {
+                        SettingsLinkRow(
+                            SettingsIcons.Add,
+                            stringResource(R.string.settings_account_add),
+                            modifier = Modifier.testTag("addAccountRow"),
+                            onClick = actions::addAccount,
                         )
                     }
                 }

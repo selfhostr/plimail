@@ -9,11 +9,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
@@ -24,10 +27,23 @@ import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
 
 @Composable
-fun AccountFormRoute(onDone: () -> Unit, viewModel: AccountFormViewModel = hiltViewModel()) {
+fun AccountFormRoute(onDone: () -> Unit, onSignInAgain: () -> Unit, viewModel: AccountFormViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.done) { if (state.done) onDone() }
-    AccountFormScreen(state, viewModel, onBack = onDone)
+    // Back from signing in again: the error it cured is gone, and what the server now has shows.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshAfterSignIn()
+        onPauseOrDispose {}
+    }
+    AccountFormScreen(
+        state,
+        viewModel,
+        onBack = onDone,
+        onSignInAgain = {
+            viewModel.leaveToSignIn()
+            onSignInAgain()
+        },
+    )
 }
 
 private val EMAIL = KeyboardOptions(keyboardType = KeyboardType.Email)
@@ -36,10 +52,10 @@ private val NUMBER = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 /**
  * Edit a mail account: its servers are tried before saving ("Tester la connexion"), and the account is removed after
- * a confirmation. Adding one is done on the web.
+ * a confirmation. [onSignInAgain]: for an account of Google or Microsoft, or one whose connection is refused.
  */
 @Composable
-internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewModel, onBack: () -> Unit) {
+internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewModel, onBack: () -> Unit, onSignInAgain: () -> Unit = {}) {
     val colors = PlimailTheme.colors
     val f = state.form
     val busy = state.busy || state.testing
@@ -60,6 +76,14 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
             }
             PlimailTextField(f.name, { v -> vm.edit { it.copy(name = v) } }, stringResource(R.string.settings_account_name))
             PlimailTextField(f.senderName, { v -> vm.edit { it.copy(senderName = v) } }, stringResource(R.string.settings_account_sender))
+        }
+        if (f.oauthLocked || state.refused) {
+            SecondaryButton(
+                stringResource(R.string.settings_account_sign_in_again),
+                onClick = onSignInAgain,
+                modifier = Modifier.testTag("signInAgain"),
+                enabled = !busy,
+            )
         }
         if (f.oauthLocked) {
             FootNote(stringResource(R.string.settings_account_oauth_locked))

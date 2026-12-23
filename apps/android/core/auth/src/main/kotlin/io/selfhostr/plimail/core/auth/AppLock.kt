@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.time.Clock
@@ -72,13 +73,19 @@ class AppLock @Inject constructor(
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<LockSettings> = _settings.asStateFlow()
 
+    /** Who shows a secret now ([setSecret]). */
+    private val secrets = MutableStateFlow(emptySet<Any>())
+
     /**
      * The window hides its content from screenshots and the recents thumbnail (FLAG_SECURE) whenever a PIN is
      * set, and always while the lock screen shows: the thumbnail is taken on leaving, before the lock engages.
      */
-    val secure: Flow<Boolean> = combine(settings, locked) { s, l -> s.hasPin || l }.distinctUntilChanged()
+    val secure: Flow<Boolean> = combine(settings, locked, secrets) { s, l, n -> s.hasPin || l || n.isNotEmpty() }.distinctUntilChanged()
 
-    fun secureNow(): Boolean = _settings.value.hasPin || _locked.value
+    fun secureNow(): Boolean = _settings.value.hasPin || _locked.value || secrets.value.isNotEmpty()
+
+    /** [owner] shows a secret (a sign-in code, a password being typed), or no longer: hidden the same way, PIN or not. */
+    fun setSecret(owner: Any, shown: Boolean) = secrets.update { if (shown) it + owner else it - owner }
 
     private fun read() = LockSettings(prefs.hasPin, prefs.autoLockMinutes, prefs.pinLength, prefs.biometric)
 

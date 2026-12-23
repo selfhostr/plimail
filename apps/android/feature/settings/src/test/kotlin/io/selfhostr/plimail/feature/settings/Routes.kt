@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -27,6 +28,7 @@ class Routes(server: MockWebServer) {
                 val queue = synchronized(answers) { answers[key] }
                 val (status, body) = synchronized(answers) { if (queue != null && queue.size > 1) queue.removeFirst() else queue?.firstOrNull() }
                     ?: (500 to """{"error":"no route $key"}""")
+                if (status == LOST) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body)
             }
         }
@@ -37,11 +39,16 @@ class Routes(server: MockWebServer) {
         answers.getOrPut(route) { ArrayDeque() }.addLast(status to body)
     }
 
+    /** The request arrives, its answer never does. */
+    fun lose(route: String) = on(route, LOST, "")
+
     fun reset(route: String) = synchronized(answers) { answers.remove(route) }
 
     fun calls(route: String): List<RecordedRequest> =
         requests.filter { "${it.method} ${it.requestUrl!!.encodedPath}" == route }
 }
+
+private const val LOST = -1
 
 /** Waits (real time, 5 s at most) for a state the calls on the MockWebServer threads lead to. */
 suspend fun <T> StateFlow<T>.until(predicate: (T) -> Boolean): T =

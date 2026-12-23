@@ -23,6 +23,8 @@ import org.gradle.api.tasks.TaskAction
  *    `core/network/openapi-templates/data_class_opt_var.mustache` types as `Patch<T>` (absent, `null` or a
  *    value) instead of `T? = null`, which cannot send the `null` that clears a field. The same goes for the PUT
  *    routes of [PARTIAL_PUTS], which are partial updates too (a field left out keeps its value, `null` clears it).
+ * 4. A property of an answer that older servers do not send ([ADDED_LATER]) is optional: the app also talks to them,
+ *    and without this one missing field would make the whole answer unreadable.
  */
 @CacheableTask
 abstract class PrepareOpenApiSpec : DefaultTask() {
@@ -63,6 +65,11 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
         keptPaths.values.forEach { item ->
             ((item as Map<String, Any?>)["patch"] as? Map<String, Any?>)?.let(::markPatchBody)
             (item["put"] as? Map<String, Any?>)?.takeIf { it["operationId"] in PARTIAL_PUTS }?.let(::markPatchBody)
+        }
+        ADDED_LATER.forEach { (name, properties) ->
+            (schemas[name] as? MutableMap<String, Any?>)?.let { schema ->
+                schema["required"] = (schema["required"] as? List<String>).orEmpty() - properties
+            }
         }
         val reached = linkedSetOf<String>()
         collectRefs(keptPaths, reached)
@@ -125,6 +132,9 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
 
         /** PUT operations that update only what the body holds, by `operationId`. Add one here, not every PUT. */
         val PARTIAL_PUTS = setOf("tasks_updateTask")
+
+        /** Properties of answers that servers before them leave out, by schema. */
+        val ADDED_LATER = mapOf("AutodiscoverResult" to setOf("signIn", "microsoftAccount"))
         val METHODS = setOf("get", "post", "put", "patch", "delete")
     }
 }

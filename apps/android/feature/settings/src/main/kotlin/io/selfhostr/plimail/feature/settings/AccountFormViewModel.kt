@@ -118,12 +118,17 @@ internal fun TestAccountResult.toResult(): ConnectionResult {
     return if (failures.isEmpty()) ConnectionResult(true) else ConnectionResult(false, failures.first().error.ifBlank { null })
 }
 
+/** The connection errors that signing in again can cure. */
+private val SIGN_IN_ERRORS = setOf("auth_failed", "oauth_reauth", "oauth_app_config", IMAP_OFF_CODE)
+
 data class AccountFormUiState(
     val form: AccountForm = AccountForm(),
     val loading: Boolean = true,
     val busy: Boolean = false,
     val testing: Boolean = false,
     val result: ConnectionResult? = null,
+    /** The account's server refuses the connection: signing in again is offered. */
+    val refused: Boolean = false,
     val confirmDelete: Boolean = false,
     val error: SettingsError? = null,
     val detail: String? = null,
@@ -132,13 +137,13 @@ data class AccountFormUiState(
 )
 
 /**
- * Edit and remove a mail account ([AccountEditDestination]). The phone does not add one (as on iOS): accounts are
- * added on the web.
+ * Edit and remove a mail account ([AccountEditDestination]). [AccountSignInViewModel] adds one, or signs one in again.
  */
 @HiltViewModel
 class AccountFormViewModel @Inject constructor(
     handle: SavedStateHandle,
     private val api: AccountsApi,
+    changed: AccountsChanged? = null,
 ) : ViewModel() {
     // The field of [AccountEditDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"]) { "AccountEditDestination needs an id" }
@@ -147,6 +152,8 @@ class AccountFormViewModel @Inject constructor(
 
     init {
         load()
+        // Signing in again was left while the server was still answering.
+        viewModelScope.launch { changed?.events?.collect { load() } }
     }
 
     /** No route reads one account: the list has them all. */
@@ -156,10 +163,23 @@ class AccountFormViewModel @Inject constructor(
             attempt(SettingsError.Load) { api.accountsList().bodyOrThrow().firstOrNull { it.id == id } }
                 .onSuccess { found ->
                     if (found == null) _state.update { it.copy(loading = false, error = SettingsError.NotFound) }
-                    else _state.update { it.copy(form = found.toForm(), loading = false) }
+                    else _state.update { it.copy(form = found.toForm(), refused = found.syncErrorCode in SIGN_IN_ERRORS, loading = false) }
                 }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.settingsError, detail = e.settingsDetail) } }
         }
+    }
+
+    private var signingIn = false
+
+    fun leaveToSignIn() {
+        signingIn = true
+    }
+
+    /** Nothing unless the person left to sign in again: what was typed here stays otherwise. */
+    fun refreshAfterSignIn() {
+        if (!signingIn) return
+        signingIn = false
+        load()
     }
 
     fun edit(change: (AccountForm) -> AccountForm) = _state.update { it.copy(form = change(it.form), result = null, error = null, detail = null) }

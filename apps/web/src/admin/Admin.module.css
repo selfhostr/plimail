@@ -499,6 +499,11 @@ li:last-child > .orgLink {
   z-index: 1;
 }
 
+/* The same room under the head as between the groups. */
+.orgHead:has(> .person) {
+  margin-bottom: var(--space-12);
+}
+
 /* The head of a person's page: their name, what is known of them, and what can be done. */
 .person {
   flex: 1;

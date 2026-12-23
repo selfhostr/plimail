@@ -748,6 +748,7 @@ describe('applying to a database in each state', () => {
       'chat_bot_messages',
       'chat_bots',
       'chat_conversation_members',
+      'chat_conversation_settings',
       'chat_conversations',
       'chat_message_edits',
       'chat_messages',
@@ -759,6 +760,7 @@ describe('applying to a database in each state', () => {
       'chat_profile_details',
       'chat_profile_photos',
       'chat_reactions',
+      'chat_room_hidden',
       'chat_room_members',
       'chat_rooms',
       'chat_voice_notes',
@@ -1737,5 +1739,67 @@ describe('0089_user_avatar_color', () => {
     // An index set by hand (a restore) is kept.
     await q("INSERT INTO users (username, avatar_color) VALUES ('kept', 7)");
     expect(await colours(['kept'])).toEqual([7]);
+  });
+});
+
+describe('0095_chat_mute', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps a member’s choices on their membership, and the hidden rooms on the room and the user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values)).rows[0]?.id as string;
+    const count = async (table: string) => (await q(`SELECT count(*)::int AS n FROM ${table}`)).rows[0]?.n;
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id");
+    const [ann, bob] = [
+      await id("INSERT INTO users (username) VALUES ('ann') RETURNING id"),
+      await id("INSERT INTO users (username) VALUES ('bob') RETURNING id"),
+    ];
+    const joinOrg = (user: string) =>
+      q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, user]);
+    await joinOrg(ann);
+    await joinOrg(bob);
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    const join = (user: string) =>
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        org,
+        team,
+        user,
+      ]);
+    const set = (user: string, value: string) =>
+      q(
+        'INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, $3)',
+        [team, user, value],
+      );
+    await join(ann);
+    // Only a member has choices, and only the four values exist.
+    await expect(set(bob, 'none')).rejects.toThrow();
+    await expect(set(ann, 'never')).rejects.toThrow();
+    await set(ann, 'phone');
+    await join(bob);
+    await set(bob, 'none');
+    await applyMigrations(t.db);
+    expect(
+      (await q('SELECT notifications, hidden FROM chat_conversation_settings WHERE user_id = $1', [ann]))
+        .rows,
+    ).toEqual([{ notifications: 'phone', hidden: false }]);
+    // Leaving the conversation clears the choice of the one who leaves, and it is not back with them.
+    await q('DELETE FROM chat_conversation_members WHERE user_id = $1', [ann]);
+    await join(ann);
+    expect((await q('SELECT user_id FROM chat_conversation_settings')).rows).toEqual([{ user_id: bob }]);
+
+    const room = await id("INSERT INTO chat_rooms (org_id, name) VALUES ($1, 'Lobby') RETURNING id", [org]);
+    for (const user of [ann, bob])
+      await q('INSERT INTO chat_room_hidden (room_id, user_id) VALUES ($1, $2)', [room, user]);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    expect(await count('chat_conversation_settings')).toBe(0);
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect((await q('SELECT user_id FROM chat_room_hidden')).rows).toEqual([{ user_id: ann }]);
+    await q('DELETE FROM chat_rooms WHERE id = $1', [room]);
+    expect(await count('chat_room_hidden')).toBe(0);
   });
 });

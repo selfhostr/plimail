@@ -277,6 +277,8 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   },
   // A notification to show, not a change: what it is about has its own event.
   push: () => ({}),
+  // Who is typing is no query: the web keeps it in memory (screens/chat/typists.ts).
+  chat_typing: () => ({}),
   // A reminder came due: the toasts read the due list again (the notification itself is the web's business).
   calendar_reminder: () => ({ invalidate: [{ queryKey: ['calendar.dueReminders'] }] }),
   // A QR pairing changed: its status, and the device list once a phone is connected.

@@ -120,6 +120,14 @@ message, not merely while a socket is open somewhere (a background tab, another 
   `activity` of the socket decides.
 - A frame that does not match `WsActivity` (missing `visible`, a longer id) is ignored like any other.
 
+## Typing
+
+Client to server: `{"type":"typing","conversationId":uuid,"parentId"?:uuid|null}` (`WsTyping`). No answer. The user is
+writing in this chat conversation, or a reply to the post `parentId` of a posts channel. When to send it, what the
+server checks and what it passes on ([chat_typing](#chat_typing)): [api/chat.md#typing](api/chat.md#typing). A frame
+that does not match is ignored like any other. A frame rather than a route: the signal lives and dies with the socket,
+leaves no line in the access log, and only the clients that hold a socket could show it.
+
 ## Heartbeat
 
 Client side (what the new server must answer fast enough):
@@ -667,10 +675,21 @@ saw of the organisation: empty everything kept of the chat first), `profile` to 
 the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and
 `delete` to every member of the conversation when the author edits or deletes `message` (`messageId` and `seq`
-its own on `delete`). The socket stays push-only:
+its own on `delete`). A client sends nothing of the chat but [typing](#typing):
 sending goes through REST. New in the rewrite; the old frontend ignores it.
 
 Source: new (team chat v1, 2026-12-17; `reaction` and the files of `message` in v2; `edit` and `delete` in v2.1).
+
+### chat_typing
+
+`{ "type": "chat_typing", "conversationId", "parentId": string | null, "userId", "name" }`
+
+Who: the hub's `typing` frames ([Typing](#typing)), checked and passed on by `apps/api`
+([api/chat.md#typing](api/chat.md#typing)), to the other members of the conversation, never to `userId`. Nothing says
+that someone stopped: the client forgets it 7 s after the last one, or when a message of `userId` arrives there. Not
+replayed after a reconnection. A client that does not know this type ignores it.
+
+Source: new (typing indicator, asked by Noé, 2026-12-23).
 
 ### calendar_reminder
 

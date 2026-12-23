@@ -782,9 +782,28 @@ previews](#link-previews) (on by default).
 `PUT /api/admin/chat/link-previews`. Body `{ "enabled": boolean }`. Kept in `system_settings` (`chat_link_previews`), in
 force at once. 200: the same shape.
 
+## Typing
+
+Who is writing, as it happens (« Claire is typing »). In memory only: no table, no push, no sound, no log line.
+
+- The client sends `{ "type": "typing", "conversationId", "parentId"? }` on its socket ([ws.md](../ws.md#typing)) when
+  the user types in the message field of a direct conversation or a channel, or in the reply field of a post
+  (`parentId` the post), at most every 4 s (`CHAT_TYPING_SEND_MS`). Not when the field is left empty, for a bot's
+  command, while a message is edited or a new post is written, nor for a text that is only there.
+- The server checks each signal against the database: the sender is a member of the conversation (an external person
+  only of theirs), `parentId` is a post of this posts channel, and absent anywhere else. It drops, without an answer: a
+  signal less than 3 s after the previous one of the same user and target, the 11th conversation or post within
+  10 s, one that a message of the sender overtook, and those of someone who chose to appear offline
+  ([chat-presence.md](chat-presence.md)).
+- The other members get `chat_typing` `{ "conversationId", "parentId": string | null, "userId", "name" }`
+  ([ws.md](../ws.md#chat_typing)); never the sender, on any of their devices.
+- A client shows it until 7 s after the last one (`CHAT_TYPING_EXPIRE_MS`), and takes it off at once when a `message` of
+  that `authorId` with the same `parentId` arrives. Up to two people are named, then « several people ». With a `parentId`,
+  only inside that post.
+
 ## WebSocket
 
-One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the socket stays push-only. Kinds:
+One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other (and `chat_typing`, see [Typing](#typing)). Kinds:
 
 - `message`: `{ "type": "chat", "kind": "message", "conversationId", "message": ChatMessage }`, to every member
   of the conversation (the sender's tabs too).
@@ -809,7 +828,7 @@ On a reconnect the web reads `chat.conversations` and the open conversation's la
 
 ## Later
 
-Not in v1, v2 nor v2.1: mobile apps, an edit history, deleting someone else's message (moderation), threads, typing indicators, several organisations
+Not in v1, v2 nor v2.1: mobile apps, an edit history, deleting someone else's message (moderation), threads, several organisations
 per user, backup of the chat (files and reactions included), push notifications to phones, outgoing webhooks,
 GIF search through another provider than Giphy.
 

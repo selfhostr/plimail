@@ -210,7 +210,7 @@ l. 41-85, 226-240 (Settings values over `.env`); `backend/src/services/imapManag
 
 A stored password goes, without the user typing it, only to that account's own IMAP or SMTP host. Hosts are
 compared trimmed, lowercased and without trailing dots (`isAccountMailHost`). CalDAV and server filters
-rely on the same rule. This is why `PUT` refuses a host change without the password, see
+rely on the same rule. This is why `PUT` refuses a change of the connection without the password, see
 `accounts.update`.
 
 ## Ports and hosts policy
@@ -489,14 +489,16 @@ OAuth-owned accounts (`oauth_provider` set): the server and password fields (`im
 `smtp_auth_pass`) are dropped from the body, so no request can point a sign-in at another server. `auth_user`
 stays editable (shared mailboxes) but an empty one is ignored.
 
-Host change needs the password again (see Password and hosts). When `imap_host` is in the body and differs
-from the stored one (case, whitespace and trailing dots ignored), `auth_pass` must be a non-empty string in
-the same body. When `smtp_host` differs: if the account has its own SMTP password (one stored and not being
-cleared, or `smtp_auth_pass` in the body), `smtp_auth_pass` must be non-empty and typed; else `auth_pass`
-must be. Otherwise
-`400 { "error": "Type the password again to change the server: the stored one is not sent to a new host",
-"code": "password_required_for_host" }` (`Type the SMTP password again ...` when the missing one is the SMTP
-password). The front checks the same rule first and shows its own text, so this code is the safety net.
+A change of the connection needs the password again (see Password and hosts): a stored password is only sent where it
+already goes. What counts, for IMAP and SMTP: the host (case, whitespace and trailing dots ignored), the port, the
+encryption, the username (an empty one is the address; an empty SMTP one the IMAP one) and turning the certificate check
+off. `auth_pass` must then be a non-empty string in the same body, and `smtp_auth_pass` too when the SMTP side changes
+and the account has its own SMTP password. Taking that SMTP password off counts as a change as well: SMTP would sign in
+with the IMAP one, at a server that may have been set just before. Otherwise `400 { "error": "Type the password again to
+change the connection: the stored one is only sent where it already goes", "code": "password_required_for_host",
+"password": "imap" | "smtp" }`; `password` says which one is missing. The code keeps its name, from when only the host
+counted. A Google or Microsoft account has no password here and is not asked for one. The rule is the one of
+an administrator's change of someone's account ([admin-user-accounts](admin.md#admin-user-accounts)).
 
 Responses: `200` the account object; `400` the validation errors above, `No valid fields to update` when no
 writable key is present, `Name cannot contain control characters`, `Sender name cannot contain control
@@ -598,9 +600,8 @@ Checks, in order, all before any connection:
   a new secret is `400 { error, code: "password_required_for_host" }`. Answers
   `200 { "ok": true, "protocol": "jmap", "jmap": <result>, "session_url": <url found> | null }`.
 - No IMAP host: `400 IMAP host required`.
-- With `accountId`, a host that differs from the saved one while its password is not typed again:
-  `400 { error, code: "password_required_for_host" }`, the rule of `accounts.update` ("Password and
-  hosts"): a saved password is never sent to a host the account does not already use.
+- With `accountId`, a connection that differs from the saved one while its password is not typed again:
+  `400 { error, code: "password_required_for_host", password }`, the rule of `accounts.update` ("Password and hosts").
 - Control characters in a user name: `400`.
 - No password: `400 Password required`.
 - The hosts and ports policy of `create` ("Ports and hosts policy"), same messages (`IMAP: ...`,

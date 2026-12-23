@@ -25,6 +25,9 @@ function setup(
     noKeys?: boolean;
     places?: 'all' | 'computer' | 'phone';
     devices?: NonNullable<Parameters<typeof createNewMailNotifier>[0]['devices']>;
+    /** Unread chat messages; absent: no chat count is wired. */
+    chat?: number | Error;
+    chatReads?: string[];
   } = {},
 ) {
   const sent: Array<{ target: PushTarget; body: Record<string, unknown> }> = [];
@@ -80,6 +83,15 @@ function setup(
     },
     browserRetry: { sleep: async (ms) => void sleeps.push(ms), now: () => t },
     now: () => t,
+    ...(over.chat === undefined
+      ? {}
+      : {
+          chatUnread: async (userId: string) => {
+            over.chatReads?.push(userId);
+            if (over.chat instanceof Error) throw over.chat;
+            return over.chat as number;
+          },
+        }),
   });
   return {
     notifier,
@@ -279,6 +291,40 @@ describe('notifyNewMail', () => {
     const { notifier, sent } = setup({ unread: new Error('db down'), subs: 1 });
     await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
     expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).not.toHaveProperty('unreadCount');
+  });
+
+  it('adds the chat count to the mail count as badgeCount and keeps unreadCount mail only', async () => {
+    const reads: string[] = [];
+    const { notifier, sent } = setup({ unread: 7, chat: 5, chatReads: reads });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(2);
+    for (const s of sent) expect(s.body).toMatchObject({ unreadCount: 7, badgeCount: 12 });
+    expect(reads).toEqual(['u1']); // once per user and send, not per device
+  });
+
+  it('counts a zero chat as a real count', async () => {
+    const { notifier, sent } = setup({ unread: 0, chat: 0 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent[0]?.body).toMatchObject({ unreadCount: 0, badgeCount: 0 });
+  });
+
+  it('sends without badgeCount when the chat count fails, or when no chat is wired, and still sends', async () => {
+    const failed = setup({ chat: new Error('db down') });
+    await failed.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(failed.sent).toHaveLength(2);
+    expect(failed.sent[0]?.body).toMatchObject({ unreadCount: 7 });
+    expect(failed.sent[0]?.body).not.toHaveProperty('badgeCount');
+    const none = setup();
+    await none.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(none.sent[0]?.body).not.toHaveProperty('badgeCount');
+  });
+
+  it('sends without badgeCount when the mail count fails, even if the chat count is known', async () => {
+    const { notifier, sent } = setup({ unread: new Error('db down'), chat: 3 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.body).not.toHaveProperty('badgeCount');
     expect(sent[0]?.body).not.toHaveProperty('unreadCount');
   });
 
@@ -551,6 +597,12 @@ describe('an open page that shows the notifications itself', () => {
       expect(t.live[0]).toMatchObject({ title: 'Ann', body: 'Hello', messageId: 'm1', unreadCount: 7 });
       expect(t.sent).toHaveLength(over.subs ?? 0);
     }
+  });
+
+  it('carries the number of the app icon, mail and chat, as a browser push does', async () => {
+    const t = setup({ live: true, subs: 0, chat: 5 });
+    await t.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(t.live[0]).toMatchObject({ unreadCount: 7, badgeCount: 12 });
   });
 
   it('gets nothing for a muted or disabled account, or a folder that does not notify', async () => {

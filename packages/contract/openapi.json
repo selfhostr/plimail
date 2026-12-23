@@ -55944,6 +55944,13 @@
           "code": {
             "type": "string",
             "const": "password_required_for_host"
+          },
+          "password": {
+            "type": "string",
+            "enum": [
+              "imap",
+              "smtp"
+            ]
           }
         },
         "required": [

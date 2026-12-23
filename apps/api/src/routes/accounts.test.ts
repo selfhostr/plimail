@@ -324,14 +324,20 @@ describe('accounts', () => {
     expect(deps.mailAccounts.store.accounts.size).toBe(0);
 
     const acct = await add({ imap_skip_tls_verify: false });
-    const upd = await call('PUT', `/api/accounts/${acct.id}`, { imap_skip_tls_verify: true });
+    const upd = await call('PUT', `/api/accounts/${acct.id}`, {
+      imap_skip_tls_verify: true,
+      auth_pass: 'secret',
+    });
     expect(upd.status).toBe(400);
     expect(upd.json.error).toBe(msg);
     expect(deps.mailAccounts.store.accounts.get(acct.id)?.imap_skip_tls_verify).toBe(false);
 
     deps.mailAccounts.store.settings = { ...deps.mailAccounts.store.settings, allowInsecureTls: true };
     deps.mailAccounts.policy.invalidate();
-    const allowed = await call('PUT', `/api/accounts/${acct.id}`, { imap_skip_tls_verify: true });
+    const allowed = await call('PUT', `/api/accounts/${acct.id}`, {
+      imap_skip_tls_verify: true,
+      auth_pass: 'secret',
+    });
     expect(allowed.status).toBe(200);
     expect(allowed.json.imap_skip_tls_verify).toBe(true);
 
@@ -353,7 +359,11 @@ describe('accounts', () => {
     expect((await add({ imap_port: 143 })).imap_tls).toBe(false);
     const acct = await add();
     const tlsAfter = async (imap_port: number) => {
-      const r = await call('PUT', `/api/accounts/${acct.id}`, { imap_port, imap_tls: imap_port === 143 });
+      const r = await call('PUT', `/api/accounts/${acct.id}`, {
+        imap_port,
+        imap_tls: imap_port === 143,
+        auth_pass: 'secret',
+      });
       expect(r.status).toBe(200);
       return deps.mailAccounts.store.accounts.get(acct.id)?.imap_tls;
     };
@@ -588,8 +598,10 @@ describe('accounts', () => {
       const imap = await call('PUT', url, { imap_host: 'imap.evil.example' });
       expect(imap.status).toBe(400);
       expect(imap.json).toEqual({
-        error: 'Type the password again to change the server: the stored one is not sent to a new host',
+        error:
+          'Type the password again to change the connection: the stored one is only sent where it already goes',
         code: 'password_required_for_host',
+        password: 'imap',
       });
       // Same host, other spelling: not a change.
       expect((await call('PUT', url, { imap_host: ' IMAP.Example.org. ' })).status).toBe(200);
@@ -597,12 +609,59 @@ describe('accounts', () => {
       const smtp = await call('PUT', url, { smtp_host: 'smtp.other.example', auth_pass: 'secret' });
       expect(smtp.json.code).toBe('password_required_for_host');
       expect(smtp.json.error).toMatch(/^Type the SMTP password again/);
-      expect((await call('PUT', url, { smtp_host: 'smtp.other.example', smtp_auth_pass: 'x' })).status).toBe(
-        200,
-      );
+      expect(smtp.json.password).toBe('smtp');
+      expect(
+        (
+          await call('PUT', url, {
+            smtp_host: 'smtp.other.example',
+            auth_pass: 'secret',
+            smtp_auth_pass: 'x',
+          })
+        ).status,
+      ).toBe(200);
       expect((await call('PUT', url, { imap_host: 'imap.other.example', auth_pass: 'secret' })).status).toBe(
         200,
       );
+    });
+
+    it.each([
+      ['port', { imap_port: 143 }],
+      ['IMAP encryption', { imap_tls: false }],
+      ['SMTP port', { smtp_port: 465 }],
+      ['SMTP encryption', { smtp_tls: 'none' }],
+      ['certificate check', { imap_skip_tls_verify: true }],
+      ['username', { auth_user: 'someone' }],
+      ['SMTP username', { smtp_auth_user: 'someone' }],
+    ])(
+      'needs the password again for another %s, and keeps everything as it was without it',
+      async (_n, change) => {
+        const { deps, call, add } = await setup();
+        const store = deps.mailAccounts.store;
+        store.settings = { ...store.settings, allowInsecureTls: true };
+        deps.mailAccounts.policy.invalidate();
+        const a = await add();
+        const before = { ...store.accounts.get(a.id) };
+        const refused = await call('PUT', `/api/accounts/${a.id}`, change);
+        expect([refused.status, refused.json.code]).toEqual([400, 'password_required_for_host']);
+        expect(store.accounts.get(a.id)).toEqual(before);
+        const typed = await call('PUT', `/api/accounts/${a.id}`, { ...change, auth_pass: 'secret' });
+        expect(typed.status).toBe(200);
+      },
+    );
+
+    it('does not let the IMAP password reach an SMTP server set a moment before with a password of its own', async () => {
+      const { deps, call, add } = await setup();
+      const a = await add({ smtp_auth_pass: 'own-smtp' });
+      const url = `/api/accounts/${a.id}`;
+      const evil = { smtp_host: 'smtp.evil.example', smtp_auth_pass: 'anything' };
+      expect((await call('PUT', url, evil)).json.code).toBe('password_required_for_host');
+      for (const smtp_auth_pass of ['', null])
+        expect((await call('PUT', url, { smtp_auth_pass })).json).toMatchObject({
+          code: 'password_required_for_host',
+          password: 'imap',
+        });
+      expect(deps.mailAccounts.store.accounts.get(a.id)?.smtp_host).toBe('smtp.example.org');
+      expect(deps.mailAccounts.store.accounts.get(a.id)?.smtp_auth_pass).toBeTruthy();
     });
 
     it('ignores an unchanged signature and refuses a changed one with signature_moved', async () => {
@@ -639,7 +698,10 @@ describe('accounts', () => {
       const a = await add();
       await tick();
       deps.engine.calls.length = 0;
-      await call('PUT', `/api/accounts/${a.id}`, { color: '#ff0000', smtp_port: 465 });
+      await call('PUT', `/api/accounts/${a.id}`, {
+        color: '#ff0000',
+        smtp_tls: 'STARTTLS',
+      });
       await tick();
       expect(deps.engine.calls).toEqual([]);
       await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'fixed' });
@@ -1486,13 +1548,22 @@ describe('accounts.test', () => {
   it('reuses the saved passwords of the session user account, only for its own hosts', async () => {
     const { call, add, seen } = await withProber();
     const acct = await add({ smtp_auth_pass: 'smtp-secret' });
-    const same = await call('POST', '/api/accounts/test', { accountId: acct.id, smtp_port: 465 });
+    const same = await call('POST', '/api/accounts/test', { accountId: acct.id, smtp_port: 587 });
     expect(same.status).toBe(200);
     expect(seen.map((x) => [x.kind, x.target.host, x.target.pass])).toEqual([
       ['imap', 'imap.example.org', 'secret'],
       ['smtp', 'smtp.example.org', 'smtp-secret'],
     ]);
-    expect(seen[1]?.target.port).toBe(465);
+    for (const change of [
+      { smtp_port: 465 },
+      { imap_port: 143 },
+      { auth_user: 'x' },
+      { email_address: 'x@y.co', auth_user: '' },
+    ])
+      expect((await call('POST', '/api/accounts/test', { accountId: acct.id, ...change })).json.code).toBe(
+        'password_required_for_host',
+      );
+    expect(seen).toHaveLength(2);
 
     seen.length = 0;
     const moved = await call('POST', '/api/accounts/test', {

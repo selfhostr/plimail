@@ -127,7 +127,10 @@ export type PushData = {
   badge?: unknown;
   url?: unknown;
   messageId?: unknown;
+  /** Unread INBOX mail only. */
   unreadCount?: unknown;
+  /** What the icon shows: unread mail plus unread chat; absent when either was unknown. */
+  badgeCount?: unknown;
   /** Messages the push is about (#275); older servers only said it in `body` ("3 new messages"). */
   count?: unknown;
   /** `'reminder'` for a calendar reminder (apps/api/src/push/reminderPush.ts); anything else is new mail. */
@@ -336,9 +339,20 @@ export function appIsInForeground(
   return clients.some((c) => c.visibilityState === 'visible' && c.focused !== false);
 }
 
+/** The number for the icon: `badgeCount` (mail and chat), else `unreadCount` (mail) of an older server, else null. */
 export function unreadCountOf(data: PushData): number | null {
-  const n = data.unreadCount;
-  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+  const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  if (isCount(data.badgeCount)) return data.badgeCount;
+  return isCount(data.unreadCount) ? data.unreadCount : null;
+}
+
+/**
+ * What a push does to the icon: `'clear'` when the user turned the badge off (nothing shows, whatever the push
+ * says), a number to set (absolute, never added to what the open app shows), or null to leave it alone.
+ */
+export function badgeFor(data: PushData, prefs: NotifyPrefs): 'clear' | number | null {
+  if (prefs.noBadge) return 'clear';
+  return unreadCountOf(data);
 }
 
 export function parsePrefs(text: string | null): NotifyPrefs {

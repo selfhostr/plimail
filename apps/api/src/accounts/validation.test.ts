@@ -3,7 +3,7 @@ import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
   normalizeAddressList,
-  passwordMissingForNewHost,
+  passwordMissingForChange,
   ValidationError,
 } from './validation.ts';
 
@@ -75,23 +75,68 @@ describe('hasHeaderInjectionChars', () => {
   });
 });
 
-describe('passwordMissingForNewHost', () => {
-  const stored = { imap_host: 'imap.a.org', smtp_host: 'smtp.a.org', smtp_auth_pass: null };
-  it('needs auth_pass for a new IMAP host, not for the same host', () => {
-    expect(passwordMissingForNewHost(stored, { imap_host: 'imap.b.org' })).toBe('imap');
-    expect(passwordMissingForNewHost(stored, { imap_host: 'imap.b.org', auth_pass: '' })).toBe('imap');
-    expect(passwordMissingForNewHost(stored, { imap_host: 'imap.b.org', auth_pass: 'x' })).toBeNull();
-    expect(passwordMissingForNewHost(stored, { imap_host: 'IMAP.A.ORG.' })).toBeNull();
+describe('passwordMissingForChange', () => {
+  const stored = {
+    email_address: 'me@a.org',
+    imap_host: 'imap.a.org',
+    imap_port: 993,
+    imap_tls: true,
+    imap_skip_tls_verify: false,
+    smtp_host: 'smtp.a.org',
+    smtp_port: 587,
+    smtp_tls: 'STARTTLS',
+    auth_user: null,
+    smtp_auth_user: null,
+    smtp_auth_pass: null,
+  };
+  const own = { ...stored, smtp_auth_pass: 'enc' };
+
+  it.each([
+    { imap_host: 'imap.b.org' },
+    { imap_port: 143 },
+    { imap_tls: false },
+    { imap_skip_tls_verify: true },
+    { smtp_host: 'smtp.b.org' },
+    { smtp_port: 465 },
+    { smtp_tls: 'none' },
+    { auth_user: 'other' },
+    { smtp_auth_user: 'other' },
+    { email_address: 'other@a.org' },
+  ])('needs the password for %o', (change) => {
+    expect(passwordMissingForChange(stored, change)).toBe('imap');
+    expect(passwordMissingForChange(stored, { ...change, auth_pass: '' })).toBe('imap');
+    expect(passwordMissingForChange(stored, { ...change, auth_pass: 'x' })).toBeNull();
   });
-  it('needs the SMTP password when the account has its own, else the IMAP one', () => {
-    expect(passwordMissingForNewHost(stored, { smtp_host: 'smtp.b.org' })).toBe('imap');
-    expect(passwordMissingForNewHost(stored, { smtp_host: 'smtp.b.org', auth_pass: 'x' })).toBeNull();
-    const own = { ...stored, smtp_auth_pass: 'enc' };
-    expect(passwordMissingForNewHost(own, { smtp_host: 'smtp.b.org', auth_pass: 'x' })).toBe('smtp');
-    expect(passwordMissingForNewHost(own, { smtp_host: 'smtp.b.org', smtp_auth_pass: 'y' })).toBeNull();
-    // Clearing the own password in the same request: the IMAP one is used.
+
+  it('needs nothing for what stays as it is, however it is written, nor to check the certificate again', () => {
     expect(
-      passwordMissingForNewHost(own, { smtp_host: 'smtp.b.org', smtp_auth_pass: '', auth_pass: 'x' }),
+      passwordMissingForChange(stored, {
+        name: 'x',
+        imap_host: ' IMAP.A.ORG. ',
+        imap_port: '993',
+        smtp_host: 'smtp.a.org',
+        smtp_port: 587,
+        smtp_tls: 'STARTTLS',
+        auth_user: 'me@a.org',
+        smtp_auth_user: '',
+      }),
     ).toBeNull();
+    const unchecked = { ...stored, imap_skip_tls_verify: true };
+    expect(passwordMissingForChange(unchecked, { imap_skip_tls_verify: false })).toBeNull();
+    // No SMTP server: a port or an encryption a form sends for it means nothing.
+    const alone = { ...stored, smtp_host: null, smtp_port: null, smtp_tls: null };
+    expect(passwordMissingForChange(alone, { smtp_host: null, smtp_port: 465, smtp_tls: 'SSL' })).toBeNull();
+  });
+
+  it('needs both when the account has an SMTP password of its own, and one to take that password off', () => {
+    const moved = { smtp_host: 'smtp.b.org' };
+    expect(passwordMissingForChange(own, { ...moved, auth_pass: 'x' })).toBe('smtp');
+    expect(passwordMissingForChange(own, { ...moved, auth_pass: 'x', smtp_auth_pass: 'y' })).toBeNull();
+    expect(passwordMissingForChange(own, { ...moved, auth_pass: 'x', smtp_auth_pass: '' })).toBeNull();
+    for (const smtp_auth_pass of ['', null]) {
+      expect(passwordMissingForChange(own, { smtp_auth_pass })).toBe('imap');
+      expect(passwordMissingForChange(own, { smtp_auth_pass, auth_pass: 'x' })).toBeNull();
+    }
+    expect(passwordMissingForChange(own, { smtp_auth_pass: 'new' })).toBeNull();
   });
 });

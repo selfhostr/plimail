@@ -64,7 +64,9 @@ describe('the notification table', () => {
   it('has one switch for the reminders of a calendar account', async () => {
     server.use(...calendarHandlers);
     await renderApp('/settings/notifications');
-    expect(await screen.findByRole('switch', { name: /^Rappels de / })).toBeTruthy();
+    expect(await screen.findByRole('switch', { name: 'Rappels de Radicale' })).toBeTruthy();
+    // Theirs are the computer and the phone together: no switch for one of them.
+    expect(screen.queryByRole('switch', { name: /Radicale : / })).toBeNull();
   });
 
   it('sets the default of the whole chat', async () => {

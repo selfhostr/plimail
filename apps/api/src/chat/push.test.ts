@@ -45,6 +45,9 @@ function setup(opts: {
   settings?: Record<string, ChatConversationSettings> | Error;
   /** Users with an open page that shows the notifications itself. */
   live?: string[];
+  /** The icon count per user; an Error fails the read; absent: no count wired. */
+  badge?: Record<string, number | Error>;
+  badgeReads?: string[];
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
@@ -129,6 +132,17 @@ function setup(opts: {
           },
         }
       : {}),
+    ...(opts.badge
+      ? {
+          badge: async (u: string) => {
+            opts.badgeReads?.push(u);
+            const n = opts.badge?.[u];
+            if (n instanceof Error) throw n;
+            if (n === undefined) throw new Error('no count');
+            return n;
+          },
+        }
+      : {}),
     isDoNotDisturb: (u) => (opts.dnd ?? []).includes(u),
     rules: async (u) => ({
       quietHours: (opts.quiet ?? []).includes(u)
@@ -182,6 +196,32 @@ describe('chat push', () => {
     const s = setup({ devices: { [BOB]: [device('d-b', { previews: true })] } });
     await s.pusher.notify(msg({ kind: 'direct', teamName: null }), [BOB]);
     expect(s.bodies[0]?.json).toMatchObject({ excerpt: 'the disk is full', conversationName: 'Ann' });
+  });
+
+  it('carries the icon count to the apps and the browsers, read once per member', async () => {
+    const reads: string[] = [];
+    const s = setup({
+      devices: { [BOB]: [device('d-b1'), device('d-b2')] },
+      browsers: { [BOB]: ['https://push.example/b'] },
+      badge: { [BOB]: 8 },
+      badgeReads: reads,
+    });
+    await s.pusher.notify(msg(), [AUTHOR, BOB]);
+    expect(s.bodies.map((b) => b.json.badgeCount)).toEqual([8, 8]);
+    expect(s.web[0]?.json.badgeCount).toBe(8);
+    expect(reads).toEqual([BOB]);
+  });
+
+  it('sends without the icon count when it cannot be read, and with 0', async () => {
+    const s = setup({
+      devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
+      badge: { [BOB]: new Error('db down'), [CAROL]: 0 },
+    });
+    const out = await s.pusher.notify(msg(), [BOB, CAROL]);
+    expect(out.get(BOB)).toBe('sent');
+    const of = (u: string) => s.bodies.find((b) => b.userId === u)?.json;
+    expect(of(BOB)).not.toHaveProperty('badgeCount');
+    expect(of(CAROL)?.badgeCount).toBe(0);
   });
 
   it('only to installs that declared the feature chat', async () => {
@@ -497,6 +537,12 @@ describe('an open page that shows the notifications itself', () => {
     const both = setup({ ...quiet, browsers: { [BOB]: ['wb'] } });
     await both.pusher.notify(msg(), [BOB]);
     expect([both.live.length, both.web.length]).toEqual([1, 1]);
+  });
+
+  it('carries the number of the app icon, as a browser push does', async () => {
+    const s = setup({ ...quiet, browsers: false, badge: { [BOB]: 8 } });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(s.live[0]?.json.badgeCount).toBe(8);
   });
 
   it('is held back by everything that holds back a browser', async () => {

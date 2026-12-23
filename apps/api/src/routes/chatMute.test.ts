@@ -7,6 +7,7 @@ import { FAKE_KEY, FAKE_SECRET, FakeLiveKit } from '../chat/fakeLiveKit.ts';
 import { createChatPusher } from '../chat/push.ts';
 import { createRooms } from '../chat/rooms.ts';
 import { settingsOf } from '../chat/settings.ts';
+import { unreadTotalOfUser } from '../chat/store.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -220,6 +221,25 @@ describe('muting a conversation', () => {
     expect(await w.pushesOf(say)).toEqual(admin.sort());
     await w.set(a.bob, team, { notifications: 'all', hidden: true });
     expect(await w.pushesOf(say)).toEqual(admin.sort());
+  });
+
+  it('gives the push the very count of chat.me: a muted or hidden conversation is left out, the new message is in', async () => {
+    const other = await w.team(a.admin, [a.admin, a.ann]);
+    const push = (who: string) => unreadTotalOfUser(t.db, who);
+    await w.say(a.admin, team, 'one');
+    await w.say(a.admin, other, 'two');
+    expect(await push(a.ann)).toBe(2);
+    expect(await push(a.ann)).toBe(await w.total(a.ann));
+    await w.set(a.ann, team, { notifications: 'none' });
+    expect(await push(a.ann)).toBe(1);
+    expect(await push(a.ann)).toBe(await w.total(a.ann));
+    await w.set(a.ann, other, { hidden: true });
+    expect(await push(a.ann)).toBe(0);
+    expect(await push(a.ann)).toBe(await w.total(a.ann));
+    // A message announced by a push is already counted, and Bob's own count is his alone.
+    await w.say(a.admin, team, 'three');
+    expect(await push(a.ann)).toBe(0);
+    expect(await push(a.bob)).toBe(2);
   });
 
   it('counts in no badge while muted, says there is more, and counts again once unmuted', async () => {

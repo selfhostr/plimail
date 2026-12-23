@@ -38,6 +38,11 @@ export type NotifierDeps = {
    * dedup checks, with the minimal payload of `mobileNewMailPayload`, through the relay.
    */
   devices?: MobileFanoutDeps['devices'];
+  /**
+   * Unread chat messages of the user (`unreadTotal` of chat.me: the same rules, never a second version of
+   * them). Without it, or when it fails, the push carries no `badgeCount` and a client keeps its icon as it is.
+   */
+  chatUnread?: (userId: string) => Promise<number>;
   /** Retries of a native app send (tests pass no delays). */
   retry?: RetryOptions;
   /** Retries of a browser push on 429 and 5xx (tests pass a sleep that returns at once). */
@@ -332,11 +337,30 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const count = Math.max(list.length, total - (messages.length - list.length));
       const payload = newMailPayload(list, count);
       // Without the unread count the push still goes out: a notification is never dropped for a badge.
-      try {
-        payload.unreadCount = await store.unreadCount(userId);
-      } catch (err) {
-        log.warn({ err, userId }, 'push: unread count unavailable, sending without badge');
-      }
+      // Both counts are read once per user and send, together; a failing one leaves its field out.
+      const [mail, chat] = await Promise.all([
+        store.unreadCount(userId).then(
+          (n) => n,
+          (err) => {
+            log.warn({ err, userId }, 'push: unread count unavailable, sending without badge');
+            return null;
+          },
+        ),
+        deps.chatUnread
+          ? deps.chatUnread(userId).then(
+              (n) => n,
+              (err) => {
+                log.warn(
+                  { err, userId },
+                  'push: chat unread count unavailable, sending without the icon count',
+                );
+                return null;
+              },
+            )
+          : Promise.resolve(null),
+      ]);
+      if (mail !== null) payload.unreadCount = mail;
+      if (mail !== null && chat !== null) payload.badgeCount = mail + chat;
       const body = JSON.stringify(payload);
       // The start of the text, for the apps that show previews; the push goes out without it on an error.
       const snippet =
@@ -389,6 +413,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
                     payload.unreadCount,
                     snippet,
                     payloadBudget(d),
+                    payload.badgeCount,
                   ),
                 ),
             )

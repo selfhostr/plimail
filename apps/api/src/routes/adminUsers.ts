@@ -4,7 +4,8 @@ import { adminRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
 import { deleteUserAccount } from '../auth/accountDeletion.ts';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp } from '../auth/http.ts';
+import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } from '../auth/eventsFile.ts';
+import { clientIp, tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
@@ -21,6 +22,9 @@ class RecoveryEmailTaken extends Error {}
 import { byId, type Ctx, loose, UUID_RE } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
+/** Downloads of the security log an admin may start in ten minutes. */
+const EXPORTS_PER_WINDOW = 20;
+const WINDOW_MS = 10 * 60 * 1000;
 const AVATAR_RE = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 /** `parseInt(v) || fallback`, as the old backend read paging numbers. */
@@ -380,36 +384,41 @@ export function registerAdminUserRoutes(api: Api): void {
     ADMIN,
   );
 
+  // ── The security log ────────────────────────────────────────────────────
+
   api.route(
     R['admin.getAuthEvents'],
     async (c, { query }) => {
       const { limit, offset } = paging(query, 500);
       const [rows, total] = await Promise.all([
-        deps.db
-          .selectFrom('auth_events')
-          .select([
-            'id',
-            'event_type',
-            'username',
-            'user_id',
-            'actor_username',
-            'ip',
-            'success',
-            'created_at',
-          ])
-          .orderBy('created_at', 'desc')
-          .orderBy('id', 'desc')
-          .limit(limit)
-          .offset(offset)
-          .execute(),
-        deps.db
-          .selectFrom('auth_events')
-          .select((eb) => eb.fn.countAll<string>().as('n'))
-          .executeTakeFirstOrThrow(),
+        authEvents(deps.db, query).limit(limit).offset(offset).execute(),
+        countAuthEvents(deps.db, query),
       ]);
       return c.json({
         events: rows.map((e) => ({ ...e, created_at: e.created_at.toISOString() })),
-        total: Number(total.n),
+        total,
+      });
+    },
+    ADMIN,
+  );
+
+  api.route(
+    R['admin.exportAuthEvents'],
+    async (c, { query }) => {
+      const r = deps.auth.limiter.consume(`audit-export:${c.get('userId')}`, EXPORTS_PER_WINDOW, WINDOW_MS);
+      if (r.limited) return tooMany(c, r.resetMs, { error: 'Too many downloads. Try again later.' });
+      const format = query.format ?? 'csv';
+      const at = new Date(deps.auth.now());
+      // Written before the file is read, and awaited: a download is always in the log, and in its own file.
+      await logAdminChange(c, 'admin_audit_export', { id: null, username: '' });
+      const lines =
+        format === 'csv'
+          ? authEventsCsv(deps.db, query, query.separator === 'semicolon' ? ';' : ',')
+          : authEventsJson(deps.db, query);
+      return c.body(streamOf(lines, deps.log), 200, {
+        'Content-Type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="plimail-audit-${at.toISOString().slice(0, 10)}.${format}"`,
+        'Cache-Control': 'no-store',
       });
     },
     ADMIN,

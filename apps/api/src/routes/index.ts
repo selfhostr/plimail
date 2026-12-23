@@ -9,6 +9,7 @@ import { registerAdminBackupRoutes } from './adminBackup.ts';
 import { registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 import { registerAiRoutes } from './ai.ts';
+import { registerAiAdminRoutes } from './aiAdmin.ts';
 import { registerApiTokenRoutes } from './apiTokens.ts';
 import { registerAuthRoutes } from './auth.ts';
 import { registerAuthDeviceRoutes } from './authDevices.ts';
@@ -98,6 +99,7 @@ export const routeModules: RouteModule[] = [
   registerAdminBackupRoutes,
   registerAdminUserRoutes,
   registerAiRoutes,
+  registerAiAdminRoutes,
   registerApiTokenRoutes,
   registerAuthRoutes,
   registerAuthDeviceRoutes,

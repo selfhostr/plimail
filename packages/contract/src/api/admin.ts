@@ -36,6 +36,21 @@ export const AuthEvent = z.object({
   created_at: z.string(),
 });
 
+/** `signin`: everything that is not an administrator's action (`admin_…`). */
+export const AuthEventKind = z.enum(['all', 'signin', 'admin', 'failed']);
+export type AuthEventKind = z.infer<typeof AuthEventKind>;
+
+/** What the log and its file are narrowed to. `from` is included, `to` is not. */
+export const AuthEventFilter = z.object({
+  kind: AuthEventKind.optional(),
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+});
+export type AuthEventFilter = z.infer<typeof AuthEventFilter>;
+
+/** Most events in one file, the most recent ones. */
+export const AUTH_EVENTS_EXPORT_MAX = 50_000;
+
 /** An `invites` row joined with the username of whoever used it. */
 export const Invite = z.object({
   id: Uuid,
@@ -353,13 +368,34 @@ export const adminRoutes = defineRoutes([
     method: 'GET',
     path: '/api/admin/auth-events',
     auth: 'session',
-    query: Paging,
+    query: Paging.extend(AuthEventFilter.shape),
     responses: {
       200: z.object({ events: z.array(AuthEvent), total: z.number() }),
+      400: ErrorBody,
       401: ErrorBody,
       403: ErrorBody,
     },
     spec: `${SPEC}#admingetauthevents`,
+  },
+  {
+    id: 'admin.exportAuthEvents',
+    method: 'GET',
+    path: '/api/admin/auth-events/export',
+    auth: 'session',
+    query: AuthEventFilter.extend({
+      format: z.enum(['csv', 'json']).optional(),
+      /** Of the CSV: what the spreadsheet of the reader splits on (a semicolon in French, German and Italian). */
+      separator: z.enum(['comma', 'semicolon']).optional(),
+    }),
+    responses: {
+      /** The file, streamed (`Content-Disposition: attachment`). */
+      200: BinaryBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      429: ErrorBody,
+    },
+    spec: `${SPEC}#adminexportauthevents`,
   },
   {
     id: 'admin.listInvites',
@@ -379,7 +415,11 @@ export const adminRoutes = defineRoutes([
     method: 'POST',
     path: '/api/admin/invites',
     auth: 'session',
-    body: z.object({ email: z.string() }),
+    body: z.object({
+      email: z.string(),
+      /** 1, 3, 7 or 30; 7 when absent or anything else. */
+      expiresInDays: z.number().optional(),
+    }),
     responses: {
       200: z.object({
         ok: z.literal(true),

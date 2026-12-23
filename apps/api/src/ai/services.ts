@@ -5,6 +5,7 @@ import { MemoryRateLimiter, type RateLimiter } from '../auth/limits.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import type { AiConfig } from './config.ts';
 import { type AiHttp, createAiHttp } from './http.ts';
+import { ModelCatalog } from './models.ts';
 
 /**
  * The runs in flight, each by its abort controller. A streamed answer may last up to the provider timeout
@@ -44,6 +45,8 @@ export type AiServices = {
   running: Map<string, number>;
   /** Abort handles of the runs in flight, aborted first at shutdown. */
   runs: AiRuns;
+  /** What an admin may pick a model from. */
+  models: ModelCatalog;
   now: () => Date;
 };
 
@@ -56,15 +59,17 @@ export type AiServicesOptions = {
 
 export function createAiServices(config: AiConfig, opts: AiServicesOptions = {}): AiServices {
   const now = opts.now ?? Date.now;
+  const http =
+    opts.http ??
+    createAiHttp({
+      outbound: opts.outbound ?? systemOutbound(),
+      timeoutMs: config.timeoutMs,
+      fetch: opts.fetch,
+    });
   return {
     config,
-    http:
-      opts.http ??
-      createAiHttp({
-        outbound: opts.outbound ?? systemOutbound(),
-        timeoutMs: config.timeoutMs,
-        fetch: opts.fetch,
-      }),
+    http,
+    models: new ModelCatalog(http, now),
     limiter: new MemoryRateLimiter(now),
     running: new Map(),
     runs: new AiRuns(),

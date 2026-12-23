@@ -139,6 +139,45 @@ export const AiInstancePatch = z.object({
 });
 export type AiInstancePatch = z.input<typeof AiInstancePatch>;
 
+/** Why a test request got no answer; the page says it in the reader's language. */
+export const AiTestReason = z.enum([
+  /** No provider, address, model or key yet: nothing was sent. */
+  'not_configured',
+  'key',
+  'credit',
+  'model',
+  /** The model does not take this audio format, or answered it with no text. */
+  'format',
+  'quota',
+  'unreachable',
+  'error',
+]);
+export type AiTestReason = z.infer<typeof AiTestReason>;
+
+/** One short request to the instance's account, as it is saved. `model`: the one that answered, else the one asked. */
+export const AiTestResult = z.object({
+  ok: z.boolean(),
+  model: z.string().nullable(),
+  ms: z.number().int().nonnegative(),
+  reason: AiTestReason.nullable(),
+});
+export type AiTestResult = z.infer<typeof AiTestResult>;
+
+/** A model the service in force offers. Prices in US dollars; null when the service gives none that means anything. */
+export const AiModel = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** `transcription`: per hour of audio. */
+  pricePerHour: z.number().nonnegative().nullable(),
+  /** `chat`: per million tokens read, and written. */
+  priceIn: z.number().nonnegative().nullable(),
+  priceOut: z.number().nonnegative().nullable(),
+});
+export type AiModel = z.infer<typeof AiModel>;
+
+export const AiModelKind = z.enum(['chat', 'transcription']);
+export type AiModelKind = z.infer<typeof AiModelKind>;
+
 export const ReadAction = z.enum(['ask', 'summarize', 'reply', 'translate', 'tasks', 'event']);
 export const WriteAction = z.enum(['improve', 'shorten', 'fix', 'draft']);
 export const AiAction = z.enum([...ReadAction.options, ...WriteAction.options]);
@@ -397,6 +436,29 @@ export const aiRoutes = defineRoutes([
     spec: 'specs/api/ai.md#aiupdateinstance',
   },
   {
+    id: 'ai.testInstance',
+    method: 'POST',
+    path: '/api/ai/instance/test',
+    auth: 'session',
+    responses: { 200: AiTestResult, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    spec: 'specs/api/ai.md#aitestinstance',
+  },
+  {
+    id: 'ai.listModels',
+    method: 'GET',
+    path: '/api/ai/instance/models',
+    auth: 'session',
+    query: z.object({ kind: AiModelKind }),
+    responses: {
+      200: z.object({ models: z.array(AiModel) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: ErrorBody,
+      502: AiError,
+    },
+    spec: 'specs/api/ai.md#ailistmodels',
+  },
+  {
     id: 'ai.run',
     method: 'POST',
     path: '/api/ai/run',
@@ -503,6 +565,8 @@ const [
   updateSettings,
   getInstance,
   updateInstance,
+  testInstance,
+  listModels,
   run,
   chat,
   listConversations,
@@ -518,6 +582,8 @@ export const ai = {
   updateSettings,
   getInstance,
   updateInstance,
+  testInstance,
+  listModels,
   run,
   chat,
   listConversations,

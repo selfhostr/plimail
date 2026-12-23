@@ -1,6 +1,6 @@
 // A failure of `ai.run` with the status and code the frontend words it from (specs/api/ai.md#errors).
 // The message is ours, never a provider's text: a provider error body can echo the request.
-import type { AiErrorCode } from '@plimail/contract';
+import type { AiErrorCode, AiTestReason } from '@plimail/contract';
 import { AiHttpError } from './http.ts';
 
 export class AiFailure extends Error {
@@ -10,6 +10,8 @@ export class AiFailure extends Error {
   readonly retryAfter: number | null;
   /** The provider's own HTTP status when it answered with one (never sent back: ours is `status`). */
   readonly upstream: number | null;
+  /** What the provider's own words said it was, where they were read (ai/reasons.ts). */
+  reason: AiTestReason | null = null;
   constructor(
     status: AiFailure['status'],
     code: AiFailure['code'],

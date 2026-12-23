@@ -35,6 +35,7 @@ import {
   type InstanceState,
   instanceKeyTarget,
   instanceProvider,
+  instanceTarget,
   loadInstance,
   personalOffer,
   type StoredInstance,
@@ -170,29 +171,14 @@ export function registerAiRoutes(api: Api): void {
   const keyOf = (userId: string, s: StoredAiSettings) =>
     openAiKey(targetOf(userId, s), s.apiKey, deps.config.encryptionKey, deps.log);
 
-  /** The instance's account as a request target, when provider, address, model and (needed) key are there. */
-  function instanceTarget(cfg: AiConfig, eff: EffectiveInstance, inst: InstanceState): Target | null {
-    const provider = instanceProvider(cfg, eff);
-    if (!provider) return null;
-    const baseUrl = provider.baseUrl ?? eff.baseUrl;
-    const model = eff.model ?? provider.defaultModel;
-    const apiKey = openAiKey(
-      instanceKeyTarget(provider, eff),
-      inst.apiKey,
-      deps.config.encryptionKey,
-      deps.log,
-    );
-    if (!baseUrl || !model || (provider.needsKey && !apiKey)) return null;
-    // An address the admin typed is not the operator's (`trusted` is false without one): it goes through the
-    // outbound guard, as a user's.
-    return { provider, baseUrl, apiKey, model };
-  }
+  const instanceTargetOf = (cfg: AiConfig, eff: EffectiveInstance, inst: InstanceState) =>
+    instanceTarget(cfg, eff, inst, deps.config.encryptionKey, deps.log);
 
   async function policyOf(cfg: AiConfig, state: UserAiState): Promise<Policy> {
     if (!state.allowed || !deps.ai) return { offer: [], instance: null };
     const inst = await loadInstance(deps.db, deps.log);
     const eff = effectiveInstance(cfg, inst);
-    return { offer: personalOffer(cfg, eff), instance: instanceTarget(cfg, eff, inst) };
+    return { offer: personalOffer(cfg, eff), instance: instanceTargetOf(cfg, eff, inst) };
   }
 
   api.route(ai.getSettings, async (c) => {
@@ -291,7 +277,7 @@ export function registerAiRoutes(api: Api): void {
       hasKey,
       allowPersonal: eff.allowPersonal,
       fromEnvironment: eff.fromEnvironment,
-      ready: instanceTarget(cfg, eff, inst) !== null,
+      ready: instanceTargetOf(cfg, eff, inst) !== null,
       providers: cfg.catalog.map(wire),
       personalProviders: personalOffer(cfg, { ...eff, allowPersonal: true, fromEnvironment: false }).map(
         (p) => p.id,
@@ -378,7 +364,11 @@ export function registerAiRoutes(api: Api): void {
       loadTranscription(deps.db, deps.log),
       loadInstance(deps.db, deps.log),
     ]);
-    const resolved = resolveTranscription(cfg, own, inst, deps.config.encryptionKey, deps.log);
+    const inForce = (state: typeof own) =>
+      resolveTranscription(cfg, state, inst, deps.config.encryptionKey, deps.log);
+    const resolved = inForce(own);
+    // What would serve without an address of the admin's.
+    const shared = inForce({ stored: { baseUrl: null, model: null }, apiKey: null });
     const ownKey =
       own.stored.baseUrl !== null &&
       openAiKey(
@@ -400,8 +390,9 @@ export function registerAiRoutes(api: Api): void {
       baseUrl: own.stored.baseUrl,
       model: own.stored.model,
       hasKey: ownKey || envKey,
-      defaultModel: cfg.transcription.model ?? defaultModelFor(cfg, inst, own.stored),
+      defaultModel: defaultModelFor(cfg, inst, own.stored),
       via: resolved?.via ?? null,
+      shared: shared?.via === 'own' ? null : (shared?.via ?? null),
       ready: resolved !== null && deps.ai !== undefined,
     };
   }

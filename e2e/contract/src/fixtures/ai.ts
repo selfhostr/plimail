@@ -68,6 +68,21 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
+  // Never as the admin: a server with an account would send a real request.
+  'ai.testInstance': [
+    { name: 'not an admin', client: asInvited('ai'), expectStatus: 403, legacySkip: NEW },
+  ],
+  'ai.listModels': [
+    { name: 'chat', query: { kind: 'chat' }, legacySkip: NEW },
+    { name: 'unknown kind', query: { kind: 'x' }, expectStatus: 400, legacySkip: NEW },
+    {
+      name: 'not an admin',
+      query: { kind: 'chat' },
+      client: asInvited('ai'),
+      expectStatus: 403,
+      legacySkip: NEW,
+    },
+  ],
   'ai.run': [
     {
       name: 'off: nothing is sent',

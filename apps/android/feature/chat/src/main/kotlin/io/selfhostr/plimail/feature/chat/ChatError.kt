@@ -9,6 +9,9 @@ enum class ChatError(@StringRes val message: Int) {
     Network(R.string.chat_error_network),
     Load(R.string.chat_error_load),
 
+    /** A change of notifications or of hiding that the server did not take. */
+    Settings(R.string.chat_error_settings),
+
     /** `chat_not_found`: the conversation, or the whole chat, is gone for this user. */
     Gone(R.string.chat_error_gone),
 

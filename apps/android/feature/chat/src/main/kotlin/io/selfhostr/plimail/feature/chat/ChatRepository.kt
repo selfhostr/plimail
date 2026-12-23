@@ -46,7 +46,7 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     suspend fun me(): ChatSeat {
         val me = api.me().bodyOrThrow()
-        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels).also { seat = it }
+        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels && me.features.createChannels).also { seat = it }
     }
 
     /** The caller's own id (to tell their messages), read once. */
@@ -61,6 +61,9 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
 
     suspend fun members(): List<ChatMember> = api.members().bodyOrThrow().members
+
+    /** The members, or null when they cannot be read (the list then keeps the ones it had). */
+    suspend fun membersOrNull(): List<ChatMember>? = softly { members() }
 
     suspend fun openDirect(userId: String): ChatConversation = api.openDirect(OpenDirectBody(userId)).bodyOrThrow().conversation
 
@@ -182,6 +185,18 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun deletePhoto() {
         api.deletePhoto().bodyOrThrow()
     }
+
+    /** Sets what is given (the others stay); the server answers the choices as now stored. */
+    suspend fun setSettings(id: String, notifications: String? = null, hidden: Boolean? = null) {
+        val body = buildJsonObject {
+            notifications?.let { put("notifications", JsonPrimitive(it)) }
+            hidden?.let { put("hidden", JsonPrimitive(it)) }
+        }
+        api.setSettings(id, body).bodyOrThrow()
+    }
+
+    /** The user's own order of the teams and rooms; null when the preferences cannot be read (the list then keeps what it had). */
+    suspend fun chatOrder(): ChatOrder? = softly { ChatOrder.of(api.preferences().bodyOrThrow()["chatOrder"]) }
 
     suspend fun markRead(conversationId: String, seq: String) {
         api.markRead(conversationId, ReadBody(seq)).bodyOrThrow()

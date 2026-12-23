@@ -28,6 +28,8 @@ data class ChatFeatures(
     val maxAttachmentBytes: Long = DEFAULT_MAX_ATTACHMENT,
     /** Voice rooms are set up on this server (specs/api/chat-rooms.md); absent from an older server, then false. */
     val rooms: Boolean = false,
+    /** v2.6, `features.createChannels`: false for an external user (no group, no voice room); absent from an older server: allowed. */
+    val createChannels: Boolean = true,
 )
 
 internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L
@@ -44,6 +46,8 @@ data class ChatMember(
     val status: String? = null,
     /** Chat profile: the member's job title, null when they set none. */
     val jobTitle: String? = null,
+    /** v2.6: an external person (not of the organisation): the members see them and may write to them. */
+    val external: Boolean = false,
 ) {
     /** What the person is called on screen: the display name, else the username. */
     val label: String get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username
@@ -69,6 +73,11 @@ data class ChatConversation(
     val bots: Boolean = false,
     /** v2.6: a posts channel (specs/api/chat.md, Posts channels); absent from an older server. */
     val posts: Boolean = false,
+    /** v2.6 (specs/api/chat.md, Mute and hide): the caller's own choices; absent from an older server (all, shown). */
+    val notifications: String = NOTIFY_ALL,
+    val hidden: Boolean = false,
+    /** Muted or hidden, `unread` is 0 and this says that something is unread in it. */
+    val hasNew: Boolean = false,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 

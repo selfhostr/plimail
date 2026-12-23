@@ -967,6 +967,7 @@ export function ComposeForm(props: {
       insert: (text) => {
         editor?.chain().focus().insertContent(textToDoc(text).content).run();
       },
+      attach: addFiles,
       chatContext: () => ({
         draft: {
           subject: draftRef.current.subject,

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { renderApp } from '../../test/renderApp.tsx';
 
 describe('the chat page', () => {
-  it('offers a new message, team or voice room from the « + » beside the search, and no organisation name', async () => {
+  it('offers a new message, team or voice room from « Nouveau message » above the search, and no organisation name', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
     const nav = screen.getByRole('complementary');
@@ -14,8 +14,13 @@ describe('the chat page', () => {
     );
     expect(screen.queryByText('Atelier Martin')).toBeNull();
     await within(nav).findByRole('link', { name: /Détente/ });
-    await user.click(within(nav).getByRole('button', { name: 'Nouveau' }));
-    const menu = await screen.findByRole('menu', { name: 'Nouveau' });
+    // The big button comes first, the search just under it, and the old « Nouveau » icon is gone.
+    const big = within(nav).getByRole('button', { name: 'Nouveau message' });
+    const field = within(nav).getByRole('searchbox', { name: 'Rechercher' });
+    expect(big.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: 'Nouveau' })).toBeNull();
+    await user.click(within(nav).getByRole('button', { name: 'Nouveau message' }));
+    const menu = await screen.findByRole('menu', { name: 'Nouveau message' });
     expect(
       within(menu)
         .getAllByRole('menuitem')

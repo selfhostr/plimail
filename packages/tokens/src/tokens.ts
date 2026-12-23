@@ -144,11 +144,12 @@ export const size = {
   railButton: '40px',
   /** An icon in the rail, larger than the icons of the pages. */
   railIcon: '22px',
-  navItem: '32px',
-  accountRow: '32px',
+  /** The rows of the three left columns (mail, chat, agenda) are one height. */
+  navItem: '36px',
+  accountRow: '36px',
   appButton: '32px',
   iconButton: '32px',
-  primaryButton: '36px',
+  primaryButton: '40px',
   /** Fields, selects, search fields and buttons: one height for every control. */
   control: '32px',
   controlSm: '28px',

@@ -55,17 +55,17 @@ final class ChatDecorationsUITests: XCTestCase {
         // The images are fetched after the directory: let them draw.
         sleep(4)
         screenshot("\(appearance)-1-liste")
-        tapWhenReady(element(app, "chat-general"))
-        XCTAssertTrue(app.staticTexts["Voici le plan de la salle."].waitForExistence(timeout: 20))
-        sleep(3)
-        screenshot("\(appearance)-2-fil")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.096)).tap()
         tapWhenReady(element(app, "room-Café"))
         XCTAssertTrue(element(app, "callScreen").waitForExistence(timeout: 20), "the call screen opens")
         XCTAssertTrue(app.staticTexts["callStatus"].waitForLabelContaining("Connecté"), "connected")
         sleep(3)
         screenshot("\(appearance)-3-appel")
         app.buttons["callLeave"].tap()
+        XCTAssertTrue(element(app, "callScreen").waitForDisappearance(timeout: 10))
+        tapWhenReady(element(app, "chat-general"))
+        XCTAssertTrue(app.staticTexts["Voici le plan de la salle."].waitForExistence(timeout: 20))
+        sleep(3)
+        screenshot("\(appearance)-2-fil")
     }
 
     @MainActor func testRingsLight() throws { try run("light") }

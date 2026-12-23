@@ -85,6 +85,28 @@ enum MockServerControl {
     /// user) and "Plein" (two of two). Without this call the server has none and the chat looks as it always did.
     static func enableRooms() -> Bool { call("chat?rooms=on") }
 
+    /// The accounts, the chat's default and its conversations carry a choice for the computer and the phone apart (a newer
+    /// server); without this call they do not (an older one).
+    static func setNotificationPlaces(_ on: Bool) -> Bool { call("accounts?places=\(on ? "on" : "off")") }
+
+    /// What the mock holds for each account: `notifications` (nil on an older server) and whether it is muted.
+    static func accountChoices() -> [String: String?] {
+        let rows = get("accounts")?["accounts"] as? [[String: Any]] ?? []
+        return Dictionary(uniqueKeysWithValues: rows.compactMap { row in (row["id"] as? String).map { ($0, row["notifications"] as? String) } })
+    }
+
+    /// The `chatNotifications` of the preferences, as the mock holds it (nil: none).
+    static func chatDefault() -> String? { state()?.prefs["chatNotifications"] as? String }
+
+    /// The `sender_verified` of the mail list's rows: `true`, `false` or `absent` (a server before it).
+    static func setSenderVerified(_ mode: String) -> Bool { call("mail?verified=\(mode)") }
+
+    /// The decoration images the app asked for, in order (`phenix`, `mythique-small`...).
+    static func decorationFetches() -> [String] { get("chat")?["decorationFetches"] as? [String] ?? [] }
+
+    /// Messages made only of emojis (1, 3 and 10 of them), then an ordinary one, in the first salon.
+    static func addEmojiMessages() -> Bool { call("chat?emoji=1") }
+
     /// The server has decorations (`features.decorations`): a ring around the photo of each member, from the directory.
     static func enableDecorations() -> Bool { call("chat?decorations=on") }
 

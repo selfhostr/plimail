@@ -421,6 +421,13 @@ const postSummary = (m) => {
 };
 
 let fileStatus = 0;
+// What the newer servers add and the older ones lack, switched by the UI tests: `GET /__mock/accounts?places=on` gives the
+// accounts and the chat a notification choice for the computer and the phone apart (`notifications`, the default of the
+// chat in the preferences, the conversations' settings); absent, as before. `GET /__mock/mail?verified=true|false|absent`
+// is the `sender_verified` of the list's rows (`keep`, the default, is what the fixtures say).
+let placesOn = false;
+let verifiedMode = 'keep';
+let decorationFetches = [];
 const MINIMAL_PDF = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
     '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n' +
@@ -461,6 +468,17 @@ const chatOut = (m) => {
 };
 // `replies=1`: in "general", Camille's question, the user's answer to it, an old-style quote written in the text, and an
 // answer to a message that is then deleted.
+// `GET /__mock/chat?emoji=1`: three messages made only of emojis (one big, three, ten), then an ordinary one under them.
+const seedEmoji = () => {
+  const general = 'b1000000-0000-4000-8000-000000000001';
+  const [alex, camille] = chat.people;
+  ['🎉', '😀😂👍', '😀😂👍🎉🔥✨💯🙌😎🥳', 'Merci, à demain.'].forEach((text, n) => {
+    chat.seq += 1;
+    chat.messages.push({ id: `d2000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, seq: String(chat.seq), conversationId: general,
+      authorId: (n % 2 ? alex : camille).id, authorName: (n % 2 ? alex : camille).displayName, webhookId: null, webhook: false, text, card: null, mentions: [],
+      createdAt: new Date(Date.now() - (10 - n) * 20000).toISOString(), attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null });
+  });
+};
 const seedReplies = () => {
   const general = 'b1000000-0000-4000-8000-000000000001';
   const [alex, camille] = chat.people;
@@ -483,6 +501,7 @@ const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId
 
 function load() {
   loadChat();
+  placesOn = false; verifiedMode = 'keep'; decorationFetches = [];
   user = fixture('user');
   accounts = fixture('accounts');
   folders = fixture('folders');
@@ -602,7 +621,11 @@ function page(list, params) {
   };
 }
 // The mock's own mark never leaves it.
-const wire = ({ _thread, ...m }) => m;
+const wire = ({ _thread, ...m }) => {
+  if (verifiedMode === 'keep') return m;
+  const { sender_verified, ...rest } = m;
+  return verifiedMode === 'absent' ? rest : { ...rest, sender_verified: verifiedMode === 'true' };
+};
 const threadKey = (m) => m._thread ?? m.id;
 // The same list read as `threaded=true`: one row per conversation, its newest mail, as the server groups.
 function threaded(list, params) {
@@ -847,6 +870,7 @@ const mockServer = createServer(async (req, res) => {
     // off), a video (Camille's).
     if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
     if (url.searchParams.get('replies') === 'old') chat.repliesMode = 'old';
+    if (url.searchParams.get('emoji') === '1' && !chat.messages.some((m) => m.text === '🎉')) seedEmoji();
     if (url.searchParams.get('replies') === '1' && !chat.messages.some((m) => m.replyToId)) seedReplies();
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
@@ -880,7 +904,7 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { sent: chat.messages.filter((m) => m.authorId === chat.people[0].id).map((m) => `${m.conversationId === botChannelId ? 'bots' : m.conversationId}:${m.text}`), roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { decorationFetches, sent: chat.messages.filter((m) => m.authorId === chat.people[0].id).map((m) => `${m.conversationId === botChannelId ? 'bots' : m.conversationId}:${m.text}`), roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
   }
   // Thirty more contacts, so that their list scrolls.
   if (route === 'GET /__mock/contacts') {
@@ -954,7 +978,12 @@ const mockServer = createServer(async (req, res) => {
   // The conversations of the first account's inbox, for the captures and the tests: `?recent=1` dates the
   // « Budget du projet Lac » conversation today (it is a few days old otherwise, far down the list), `?long=1` adds a
   // conversation of nine mails, `?together=0|1` writes the preference as the web would.
+  if (route === 'GET /__mock/accounts') {
+    if (url.searchParams.get('places')) placesOn = url.searchParams.get('places') === 'on';
+    return send(res, 200, { ok: true, placesOn, accounts: accounts.map((a) => ({ id: a.id, notifications: a.notifications ?? null, muted: !!a.notifications_muted })) });
+  }
   if (route === 'GET /__mock/mail') {
+    if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
     if (url.searchParams.get('recent') === '1') {
       const now = Date.now();
@@ -1051,7 +1080,7 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { device });
   }
   if (route === 'GET /api/push/config') return send(res, 200, { vapidPublicKey: null, relayUrl: null });
-  if (route === 'GET /api/auth/preferences') return send(res, 200, { eventReminderMinutes: 60, ...prefs });
+  if (route === 'GET /api/auth/preferences') return send(res, 200, { eventReminderMinutes: 60, ...(placesOn ? { chatNotifications: 'all' } : {}), ...prefs });
   if (route === 'PATCH /api/auth/preferences') {
     const patch = await readJson(req);
     const hours = patch.workingHours;
@@ -1126,13 +1155,17 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { ok: true, displayName: user.displayName });
   }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
-  if (route === 'GET /api/accounts') return send(res, 200, accounts);
+  if (route === 'GET /api/accounts') return send(res, 200, placesOn ? accounts.map((a) => ({ ...a, notifications: a.notifications ?? (a.notifications_muted ? 'none' : 'all') })) : accounts);
   const accountUpdate = /^PUT \/api\/accounts\/([^/]+)$/.exec(route);
   if (accountUpdate) {
     const account = accounts.find((a) => a.id === accountUpdate[1]);
     if (!account) return send(res, 404, { error: 'Account not found' });
-    const { notifications_muted } = await readJson(req);
+    const { notifications_muted, notifications } = await readJson(req);
     if (typeof notifications_muted === 'boolean') account.notifications_muted = notifications_muted;
+    if (placesOn && ['all', 'computer', 'phone', 'none'].includes(notifications)) {
+      account.notifications = notifications;
+      account.notifications_muted = notifications === 'none';
+    }
     return send(res, 200, account);
   }
   const folderList = /^GET \/api\/accounts\/([^/]+)\/folders$/.exec(route);
@@ -1345,13 +1378,23 @@ const mockServer = createServer(async (req, res) => {
     if (!chat.org) return closed();
     // Decorations (specs/api/chat-decorations.md): the directory, and an image per id (a coloured ring with a clear hole, as
     // the real ones are; the mock serves a PNG under the `.webp` name and the app reads it by its bytes).
+    const settingsRoute = /^PATCH \/api\/chat\/conversations\/([^/]+)\/settings$/.exec(route);
+    if (settingsRoute && placesOn) {
+      const found = chat.conversations.find((c) => c.id === settingsRoute[1]);
+      if (!found) return closed();
+      const input = await readJson(req);
+      if (['all', 'computer', 'phone', 'none'].includes(input.notifications)) found.notifications = input.notifications;
+      if (typeof input.hidden === 'boolean') found.hidden = input.hidden;
+      return send(res, 200, { settings: { notifications: found.notifications ?? prefs.chatNotifications ?? 'all', hidden: !!found.hidden } });
+    }
     if (route === 'GET /api/chat/decorations/directory') {
       if (!chat.decorationsOn) return send(res, 404, { error: 'Not found', code: 'decorations_unavailable' });
       const wears = ['phenix', 'mythique', 'phenix', 'mythique'];
-      return send(res, 200, { version: 'mock1', entries: chat.people.map((p, i) => ({ userId: p.id, address: `${p.username}@example.org`, decoration: wears[i % wears.length] })) });
+      return send(res, 200, { version: 'mock1', entries: chat.people.map((p, i) => ({ userId: p.id, address: p.username === 'camille' ? 'camille@example.net' : `${p.username}@example.org`, decoration: wears[i % wears.length] })) });
     }
     const decoration = /^GET \/api\/chat\/decorations\/images\/([a-z]+)(-small)?\.webp$/.exec(route);
     if (decoration) {
+      decorationFetches.push(`${decoration[1]}${decoration[2] ?? ''}`);
       // Real images, only when a folder of them sits beside the mock on a dev machine (never in the repository: licence).
       const real = `${process.env.DECO_DIR ?? `${process.env.HOME}/plimail-rooms/tmp-deco`}/${decoration[1]}${decoration[2] ?? ''}.webp`;
       if (/^[a-z]+$/.test(decoration[1]) && existsSync(real)) {

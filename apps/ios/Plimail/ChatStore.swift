@@ -306,7 +306,10 @@ final class ChatStore {
     /// Only the count of the tab's badge (`chat.me`), for when the tab is not on screen.
     func refreshBadge() async {
         guard let client, !isSample else { return }
-        if let me = try? await client.chatMe() { self.me = me }
+        guard let me = try? await client.chatMe() else { return }
+        self.me = me
+        // The decorations of the mail list's senders need the directory before the Messagerie tab is ever opened.
+        await DecorationStore.shared.reload(enabled: me.features.decorations)
     }
 
     /// What the chat knows of a person: the member list's entry, else the peer of a direct message.

@@ -1637,10 +1637,10 @@ private struct BubbleRow: View {
                 }
             }
             if !message.shownText.isEmpty {
-                if markdown {
+                if markdown, message.parentId == nil || EmojiOnlySize.of(message.shownText) == nil {
                     PostMarkdownView(text: message.shownText).tint(row.isMine ? Color.onPrimary : Color.info)
                 } else {
-                    Text(message.shownText).plimailFont(16)
+                    ChatMessageText(message: message)
                 }
             }
             if message.isEdited {

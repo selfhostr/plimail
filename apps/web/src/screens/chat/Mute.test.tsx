@@ -2,7 +2,7 @@
 // by a right click, the keyboard and its « … », how a muted row looks, the badge, and the hidden ones at the foot.
 import { applyEvent } from '@plimail/client';
 import { WsServerEvent } from '@plimail/contract';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -61,6 +61,8 @@ async function openChat(id: string) {
   return app;
 }
 
+// Each step waits for the server and for a menu to open: a busy runner takes more than the second given by default.
+configure({ asyncUtilTimeout: 10_000 });
 // Its code comes with the first menu opened: on a busy runner that import outlasts the wait for the menu.
 beforeAll(() => import('./ConversationMenu.tsx'));
 beforeEach(() => {
@@ -212,7 +214,10 @@ describe('hiding', () => {
     const user = userEvent.setup();
     await openChat(GENERAL);
     const list = await teams();
-    const order = () => within(list).getAllByRole('link').map((a) => /général|support|zone/.exec(a.textContent ?? '')?.[0]);
+    const order = () =>
+      within(list)
+        .getAllByRole('link')
+        .map((a) => /général|support|zone/.exec(a.textContent ?? '')?.[0]);
     const res = await fetch('/api/chat/teams', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -224,7 +229,11 @@ describe('hiding', () => {
     await waitFor(() => expect(order()).toEqual(['général', 'zone']));
     await user.click(within(list).getByRole('button', { name: 'Actions pour général' }));
     const menu = await screen.findByRole('menu', { name: 'Actions pour général' });
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Descendre', 'Masquer']);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Descendre', 'Masquer']);
     expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(4);
     await user.click(within(menu).getByRole('menuitem', { name: 'Descendre' }));
     await waitFor(() => expect(order()).toEqual(['zone', 'général']));

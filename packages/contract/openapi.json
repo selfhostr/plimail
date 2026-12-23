@@ -24874,6 +24874,110 @@
         }
       }
     },
+    "/api/chat/rooms/{id}/settings": {
+      "patch": {
+        "operationId": "chat_setRoomSettings",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat-rooms.md#chatsetroomsettings",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "hidden"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "settings": {
+                      "type": "object",
+                      "properties": {
+                        "hidden": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "hidden"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "settings"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/rooms/{id}/join": {
       "post": {
         "operationId": "chat_joinRoom",
@@ -25084,6 +25188,115 @@
           },
           "502": {
             "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/rooms/{id}/presence": {
+      "post": {
+        "operationId": "chat_roomPresence",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat-rooms.md#chatroompresence",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "deafened": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "deafened"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -26894,6 +27107,102 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OkBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/conversations/{id}/settings": {
+      "patch": {
+        "operationId": "chat_setConversationSettings",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat.md#chatsetconversationsettings",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notifications": {
+                    "$ref": "#/components/schemas/ChatNotifications"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "settings": {
+                      "$ref": "#/components/schemas/ChatConversationSettings"
+                    }
+                  },
+                  "required": [
+                    "settings"
+                  ]
                 }
               }
             }
@@ -48977,6 +49286,15 @@
           },
           "bots": {
             "type": "boolean"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "hasNew": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -48989,6 +49307,21 @@
           "lastMessageAt",
           "lastReadSeq",
           "lastMessage"
+        ]
+      },
+      "ChatConversationSettings": {
+        "type": "object",
+        "properties": {
+          "notifications": {
+            "$ref": "#/components/schemas/ChatNotifications"
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "notifications",
+          "hidden"
         ]
       },
       "ChatDecorationEntry": {
@@ -49513,6 +49846,15 @@
           "gifs"
         ]
       },
+      "ChatNotifications": {
+        "type": "string",
+        "enum": [
+          "all",
+          "computer",
+          "phone",
+          "none"
+        ]
+      },
       "ChatOrg": {
         "type": "object",
         "properties": {
@@ -49879,6 +50221,9 @@
             "items": {
               "$ref": "#/components/schemas/ChatRoomParticipant"
             }
+          },
+          "hidden": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -49946,6 +50291,9 @@
             "type": "string"
           },
           "muted": {
+            "type": "boolean"
+          },
+          "deafened": {
             "type": "boolean"
           },
           "sharingScreen": {

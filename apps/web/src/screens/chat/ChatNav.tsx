@@ -170,17 +170,17 @@ export function ChatNav() {
                 <li key={c.id} {...sort.row(c.id)}>
                   {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
                   <div className={q.holder} {...menuOn((at) => setMenu({ id: c.id, at }))}>
-                  <NavItem
-                    href={`/chat?c=${c.id}`}
-                    icon={<ChannelIcon posts={c.posts} />}
-                    isActive={search.c === c.id}
-                    count={c.unread}
-                    countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
-                    className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
-                  >
-                    {muted(c, c.name)}
-                  </NavItem>
-                  <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
+                    <NavItem
+                      href={`/chat?c=${c.id}`}
+                      icon={<ChannelIcon posts={c.posts} />}
+                      isActive={search.c === c.id}
+                      count={c.unread}
+                      countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                      className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+                    >
+                      {muted(c, c.name)}
+                    </NavItem>
+                    <MoreButton name={c.name} open={(at) => setMenu({ id: c.id, at })} />
                   </div>
                 </li>
               ))}

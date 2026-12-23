@@ -76,7 +76,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   author's name as stored on the message (a webhook's name for a webhook). `excerpt`: the text on one line
   (white space runs become one space), cut to 140 characters on a grapheme boundary with `…`; a message with no
   text says its first file, `📎 <filename>` (an image GIF file or a message that is only a GIF link: `GIF`), with
-  ` (+N)` when more files follow. Read in the same query as the list (no query per conversation).
+  ` (+N)` when more files follow. In a [posts channel](#posts-channels) the text is said without its Markdown marks. Read in the same query as the list (no query per conversation).
 - `ChatMessage`: `{ id, seq, conversationId, authorId: uuid | null, authorName, webhookId: uuid | null,
   webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt, attachments: ChatAttachment[],
   reactions: ChatReaction[], gifs: ChatGifLink[], editedAt: ISO | null, deletedAt: ISO | null }`. `editedAt`: when
@@ -101,7 +101,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
 - `ChatGif`: `{ id, title, url, src, previewSrc, width, height }`: a result of [chat.gifSearch](#chatgifsearch).
 - `ChatCard`: `{ title: string | null, status: "ok" | "warn" | "bad" | null, fields: { label, value }[] }`.
 - `ChatTeam`: `{ id, name, memberIds: uuid[], createdBy: uuid | null }`.
-- `ChatWebhook`: `{ id, name, createdAt, lastUsedAt: ISO | null, createdBy: string | null }` (the creator's
+- `ChatWebhook`: `{ id, name, createdAt, lastUsedAt: ISO | null, createdBy: string | null, mine: boolean }` (the creator's
   display name or username).
 
 Every route below needs a session (`401` otherwise) unless it says `auth: none`, and the writes need
@@ -206,7 +206,8 @@ channel: its main view is a list of posts. A post is a message with an optional 
 Markdown too. Both travel in the ordinary `chat` events and in [chat.messages](#chatmessages), so a client that knows
 nothing of posts shows them as plain messages (the title is not in `text`; the last-message excerpt of the conversation
 uses the title). A post sent without a title (an old client, a webhook) is listed by the start of its text. A deleted
-post (chat.deleteMessage) loses its title and stays in the list as deleted.
+post (chat.deleteMessage) loses its title; it stays in the list as deleted only while it has a reply that is not
+deleted, else it leaves the list (it can still be opened by its id, shown as deleted).
 
 ### chat.send in a posts channel
 
@@ -220,7 +221,14 @@ that is not a posts channel both are `400 { "code": "chat_not_posts" }` and noth
 (`400 chat_not_posts` otherwise), the newest activity first (the newest reply, else the post). `before` is the
 `lastActivityAt` of the last post of the previous page. 200 `{ "posts": ChatPostSummary[], "hasMore": boolean }`,
 a summary being `{ id, title | null, authorId, authorName, createdAt, lastActivityAt, replyCount (replies not
-deleted), excerpt, deleted }`.
+deleted), excerpt, deleted, webhookId }`. A deleted post with no live reply is not listed (and does not count for `before` and
+`hasMore`); one with live replies is, with `deleted: true`. A client offers the delete tool on a row to the post's
+author (`authorId` is the caller), to a manager (the team's `createdBy` or an organisation admin, as for
+[chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`) and, for a
+post made by a webhook (`webhookId`), to the person who made it (`mine` in [chat.webhooks](#chatwebhooks)). The
+summary also carries `webhookId` (null when a person wrote the post).
+`excerpt` is the start of the text without its Markdown marks (a link is its words), on one line; `title` is as
+written, and the web shows it without marks too.
 
 ## chat.post
 
@@ -242,8 +250,20 @@ member of, is `404 chat_not_found`. Allowed in a direct message whose other memb
 
 ## chat.deleteMessage
 
-`DELETE /api/chat/conversations/:id/messages/:messageId`. Same rules of who as [chat.editMessage](#chateditmessage)
-(author only, never a webhook's message). Soft delete: the message keeps its place and becomes a deleted message
+`DELETE /api/chat/conversations/:id/messages/:messageId`. Who may, decided in the transaction from the message's row
+(the caller must be a member of the conversation, else `404`):
+- A person's message: its author. In a posts channel (never the bot channel) also a manager, the team's creator or an
+  organisation admin (as for [chat.deleteTeam](#chatdeleteteam)), who may delete any post or reply, and who deletes a
+  post's replies with it in the same transaction, with one `delete` event per message really deleted. An author who
+  is not a manager deletes their own post or reply only: the replies of others stay. In an ordinary channel or a
+  direct message a manager has no such right.
+- A webhook's message, in any team conversation (a posts channel or an ordinary one): a manager of the team, or the
+  person who made that webhook (`chat_messages.webhook_id` to `chat_webhooks.created_by`), as long as the webhook
+  exists (revoked, the link is gone and only a manager may). In a posts channel a manager takes the replies of a
+  post with it; the creator, if no manager, takes that one message only. Everyone else: `403
+  chat_message_webhook`. A webhook's message is still never editable.
+- Anyone else: `403 chat_not_author`.
+The bot channel and direct messages keep the author-only rule. Soft delete: the message keeps its place and becomes a deleted message
 ([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
 404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
 (the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
@@ -414,7 +434,8 @@ team (`409 { "error": "Too many webhooks", "code": "chat_webhook_limit" }`).
 
 ## chat.webhooks
 
-`GET /api/chat/conversations/:id/webhooks`. 200 `{ "webhooks": ChatWebhook[] }`, newest first.
+`GET /api/chat/conversations/:id/webhooks`. 200 `{ "webhooks": ChatWebhook[] }`, newest first. Each carries `mine`: whether the caller made it, which tells
+a client whether to offer the delete of that webhook's messages.
 
 ## chat.createWebhook
 

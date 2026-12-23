@@ -1,7 +1,8 @@
 import { IconSearch, NavItem } from '@plimail/ui';
 import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
-import { type AdminSectionId, adminSectionIds } from '../admin/sections.ts';
+import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
+import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
 import { k } from './kit/strings.ts';
@@ -28,7 +29,7 @@ export function filterNav(query: string): { id: SectionId; parts: PartId[] }[] {
 
 const adminGroups: readonly { id: keyof typeof k.adminGroups; pages: readonly AdminSectionId[] }[] = [
   { id: 'people', pages: ['users', 'signup', 'chat'] },
-  { id: 'services', pages: ['services', 'email'] },
+  { id: 'services', pages: ['services', 'email', 'bots'] },
   { id: 'maintenance', pages: ['health', 'backup', 'audit'] },
 ];
 
@@ -49,6 +50,9 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
   chat: (
     <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
   ),
+  bots: (
+    <Icon d="M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 8V5M10 4h4M9.5 13v1M14.5 13v1" />
+  ),
   email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
   health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,
   backup: <Icon d="M12 3v12M7 10l5 5 5-5M4 19h16" />,
@@ -57,7 +61,7 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
 
 /**
  * The left column of the settings window: the search, the tabs, the pages of the administration under their
- * own heading for an admin (nobody else gets them, and the server refuses its routes to anyone else), and who
+ * own heading for those who may open them (the server refuses their routes to anyone else), and who
  * is signed in.
  */
 export function SettingsNav({
@@ -82,7 +86,11 @@ export function SettingsNav({
     nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }, [section, admin, isAdmin]);
   const shown = useMemo(() => filterNav(query), [query]);
-  const adminShown = useMemo(() => (isAdmin ? filterAdmin(query) : []), [query, isAdmin]);
+  const chatRole = useChatMe().data?.role;
+  const adminShown = useMemo(
+    () => filterAdmin(query).filter((page) => mayOpen(page, isAdmin, chatRole)),
+    [query, isAdmin, chatRole],
+  );
   const name = me ? (me.displayName ?? me.username) : '';
   return (
     <div className={s.navCol}>

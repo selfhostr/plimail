@@ -12,7 +12,7 @@ export const tb: Shape<typeof fr> = {
   helpIntro: 'Ogni bot risponde ai comandi che iniziano con il suo prefisso.',
   helpNone: 'Nessun bot per ora.',
   helpNoCommands: 'Questo bot non ha ancora annunciato i suoi comandi.',
-  helpAdmin: 'Gli amministratori dell’organizzazione creano i bot da «Gestisci i bot».',
+  helpAdmin: 'Gli amministratori dell’organizzazione creano i bot nelle impostazioni.',
   prefix: 'Prefisso',
   online: 'Online',
   offline: 'Offline',
@@ -27,11 +27,8 @@ export const tb: Shape<typeof fr> = {
   sendHere: 'Invia qui comunque',
   manage: 'Gestisci i bot',
   manageTitle: 'Bot dell’organizzazione',
-  manageIntro:
-    'Un bot è un programma della vostra organizzazione. Legge e scrive nel canale dei bot e può riprodurre audio in una stanza vocale.',
   newBot: 'Nuovo bot',
   name: 'Nome',
-  namePlaceholder: 'djsnake',
   prefixField: 'Prefisso dei comandi',
   prefixHint: 'Uno o due caratteri tra ! ? . $ % & + ~ ; , = -',
   create: 'Crea il bot',
@@ -66,11 +63,27 @@ export const tb: Shape<typeof fr> = {
     chat_bot_limit: 'Il numero massimo di bot è stato raggiunto.',
     chat_admin_required: 'Solo gli amministratori dell’organizzazione gestiscono i bot.',
   },
+  // The menus of the left column and of the room view.
+  menu: {
+    create: 'Nuovo',
+    volume: 'Volume',
+    message: 'Invia un messaggio',
+    read: 'Segna come letto',
+  },
   room: {
-    remove: 'Rimuovi',
-    removeLabel: (name: string) => `Rimuovi ${name} dalla stanza`,
     status: (name: string) => `Cosa sta facendo ${name}`,
-    openLink: (text: string) => `Apri: ${text}`,
-    isBot: 'Bot',
+  },
+  postDelete: {
+    deletePost: 'Elimina il post',
+    deletePostTitle: 'Eliminare questo post?',
+    deletePostText:
+      'Il post risulterà eliminato per tutti. Le risposte degli altri restano. L’azione non si può annullare.',
+    deletePostManagerText: (n: number) =>
+      n === 0
+        ? 'Il post sarà eliminato per tutti. L’azione non si può annullare.'
+        : `Il post e ${n === 1 ? 'la sua risposta saranno eliminati' : `le sue ${n} risposte saranno eliminati`} per tutti. L’azione non si può annullare.`,
+    deleteReply: 'Elimina la risposta',
+    deleteReplyTitle: 'Eliminare questa risposta?',
+    deleteReplyText: 'La risposta risulterà eliminata per tutti. L’azione non si può annullare.',
   },
 };

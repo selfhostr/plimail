@@ -1098,6 +1098,7 @@ export const t = defineStrings('shell', {
       health: 'Santé',
       audit: "Journal d'audit",
       chat: 'Organisations',
+      bots: 'Bots',
     },
   },
   groups: { display: 'Affichage', reading: 'Lecture', sending: 'Envoi' },

@@ -121,6 +121,7 @@ export const part3: Pick<
       health: 'Zustand',
       audit: 'Protokoll',
       chat: 'Organisationen',
+      bots: 'Bots',
     },
   },
   groups: { display: 'Anzeige', reading: 'Lesen', sending: 'Senden' },

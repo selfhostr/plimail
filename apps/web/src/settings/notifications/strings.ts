@@ -30,6 +30,7 @@ export const n = defineStrings('settings.notifications.strings.n', {
   notConfigured:
     "Le push n'est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.",
   enableError: "Impossible d'activer les notifications. Réessayez dans un instant.",
+  blocked: 'Notifications bloquées : autorisez-les dans les réglages du site, à gauche de l’adresse.',
   disableError: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   accountsTitle: 'Par compte',
   accountsLabel: 'Comptes qui notifient',

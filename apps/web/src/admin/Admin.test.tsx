@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
+import { setMyChatRole } from '../mocks/chat.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { mockRoute } from '../mocks/settings/route.ts';
@@ -12,6 +13,7 @@ import { midnight } from './AuditSection.tsx';
 import { listUsersRoute, statusRoute } from './proposedRoutes.ts';
 
 beforeEach(() => {
+  setMyChatRole('admin');
   resetAdminMocks();
   server.use(...adminHandlers);
 });
@@ -48,6 +50,7 @@ const adminGroup = () =>
 describe('admin: access', () => {
   it('shows « Accès réservé » to a user who is not an admin, under no name of an admin page', async () => {
     notAdmin();
+    setMyChatRole('member');
     await renderApp('/settings/admin/users');
     expect(await screen.findByRole('heading', { level: 2, name: 'Accès réservé' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Administration' })).toBeTruthy();
@@ -57,11 +60,37 @@ describe('admin: access', () => {
 
   it('gives a user who is not an admin no Administration group in the navigation of Réglages', async () => {
     notAdmin();
+    setMyChatRole('member');
     await renderApp('/settings/system');
     await screen.findByRole('heading', { level: 1, name: 'Système' });
     expect(adminGroup()).toBeNull();
     expect(screen.queryByRole('link', { name: 'Utilisateurs' })).toBeNull();
     expect(screen.queryByRole('link', { name: "Journal d'audit" })).toBeNull();
+  });
+
+  it('gives an admin of the organisation who is not one of the instance the bots, and nothing else', async () => {
+    notAdmin();
+    await renderApp('/settings/admin/bots');
+    await screen.findByRole('dialog', { name: 'Bots' });
+    expect(await screen.findByRole('button', { name: 'Nouveau bot' })).toBeTruthy();
+    const group = await waitFor(() => {
+      const g = adminGroup();
+      if (!g) throw new Error('no Administration group yet');
+      return g;
+    });
+    expect(
+      within(group)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Bots']);
+  });
+
+  it('refuses the bots to an admin of the instance who is a member of the organisation', async () => {
+    setMyChatRole('member');
+    await renderApp('/settings/admin/bots');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Accès réservé' })).toBeTruthy();
+    expect(screen.getByText(/administrateurs de l’organisation gèrent les bots/)).toBeTruthy();
+    expect(within(adminGroup() as HTMLElement).queryByRole('link', { name: 'Bots' })).toBeNull();
   });
 
   it('lists the pages of the administration in the navigation of Réglages for an admin', async () => {
@@ -83,6 +112,7 @@ describe('admin: access', () => {
       ['Organisations', '/settings/admin/chat'],
       ['Services et clés', '/settings/admin/services'],
       ['E-mail système', '/settings/admin/email'],
+      ['Bots', '/settings/admin/bots'],
       ['Santé', '/settings/admin/health'],
       ['Sauvegarde', '/settings/admin/backup'],
       ["Journal d'audit", '/settings/admin/audit'],

@@ -1,11 +1,24 @@
-// Administration of the bots, for the organisation's admins: create a bot (name and prefix), see its token once with
-// a copy button and what to do with it, renew it, disable the bot, delete it after a confirmation. Loaded when it is
-// opened.
+// Settings > Administration > Bots, for the organisation's admins: create a bot (name and prefix), see its token once
+// with a copy button and what to do with it, renew it, disable the bot, delete it after a confirmation.
 import { ApiError } from '@plimail/client';
 import { CHAT_BOT_NAME_MAX, CHAT_BOTS_PER_ORG } from '@plimail/contract';
-import { Button } from '@plimail/ui';
-import { type FormEvent, useState } from 'react';
-import { Heading } from 'react-aria-components';
+import { useState } from 'react';
+import { adx } from '../../admin/extra.ts';
+import {
+  ConfirmDialog,
+  Empty,
+  ErrorText,
+  Field,
+  FormDialog,
+  Group,
+  List,
+  Loading,
+  PrimaryButton,
+  Row,
+  RowMenu,
+  Status,
+  TextButton,
+} from '../../settings/kit/Kit.tsx';
 import b from './Bots.module.css';
 import {
   type ChatBot,
@@ -15,9 +28,6 @@ import {
   useRenewBotToken,
   useSetBotEnabled,
 } from './botsApi.ts';
-import s from './Chat.module.css';
-import { ChatModal, ConfirmDialog } from './Dialogs.tsx';
-import { IconCopy } from './icons.tsx';
 import { tb } from './moreStrings.ts';
 
 const PREFIX = /^[!?.$%&+~;,=-]{1,2}$/;
@@ -32,187 +42,208 @@ function failure(err: unknown): string {
 function Token(props: { name: string; token: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className={s.created} role="status">
-      <p className={s.createdText}>
-        <strong>{tb.tokenTitle(props.name)}</strong> · {tb.tokenOnce}
-      </p>
-      <input className={b.secret} value={props.token} readOnly aria-label={tb.tokenSecret} />
-      <p className={b.muted}>{tb.tokenUse}</p>
-      <div className={s.rowActions}>
-        <Button
-          icon={<IconCopy />}
-          onPress={() =>
-            void navigator.clipboard?.writeText(props.token).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          {copied ? tb.copied : tb.copy}
-        </Button>
-        <Button variant="primary" onPress={props.onDone}>
-          {tb.done}
-        </Button>
+    <Group title={tb.tokenTitle(props.name)} info={tb.tokenUse} wide>
+      <div role="status" className={b.token}>
+        <p className={b.muted}>{tb.tokenOnce}</p>
+        <input className={b.secret} value={props.token} readOnly aria-label={tb.tokenSecret} />
+        <div className={b.tokenActions}>
+          <TextButton
+            onPress={() =>
+              void navigator.clipboard?.writeText(props.token).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+            }
+          >
+            {copied ? tb.copied : tb.copy}
+          </TextButton>
+          <PrimaryButton onPress={props.onDone}>{tb.done}</PrimaryButton>
+        </div>
       </div>
-    </div>
+    </Group>
   );
 }
 
-function Creator(props: { onCreated: (name: string, token: string) => void; disabled: boolean }) {
+function Creator(props: { onCreated: (name: string, token: string) => void; onClose: () => void }) {
   const create = useCreateBot();
   const [name, setName] = useState('');
   const [prefix, setPrefix] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const valid = name.trim() !== '' && PREFIX.test(prefix);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!valid || create.isPending) return;
-    try {
-      const out = await create.mutateAsync({ name: name.trim(), prefix });
-      props.onCreated(out.bot.name, out.token);
-      setName('');
-      setPrefix('');
-      setError(null);
-    } catch (err) {
-      setError(failure(err));
-    }
-  }
-
   return (
-    <form className={b.form} onSubmit={submit} aria-label={tb.newBot}>
-      <h3 className={s.dialogTitle}>{tb.newBot}</h3>
-      <label className={s.field}>
-        {tb.name}
-        <input
-          className={s.input}
-          value={name}
-          maxLength={CHAT_BOT_NAME_MAX}
-          placeholder={tb.namePlaceholder}
-          disabled={props.disabled}
-          onChange={(e) => {
-            setName(e.target.value);
-            setError(null);
-          }}
-        />
-      </label>
-      <label className={s.field}>
-        {tb.prefixField}
-        <input
-          className={`${s.input} ${b.prefixInput}`}
-          value={prefix}
-          maxLength={2}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={props.disabled}
-          aria-describedby="bot-prefix-hint"
-          aria-invalid={prefix !== '' && !PREFIX.test(prefix) ? true : undefined}
-          onChange={(e) => {
-            setPrefix(e.target.value);
-            setError(null);
-          }}
-        />
-        <span id="bot-prefix-hint" className={b.muted}>
-          {tb.prefixHint}
-        </span>
-      </label>
-      {error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
-      )}
-      <div className={s.rowActions}>
-        <Button variant="primary" type="submit" isDisabled={!valid || create.isPending || props.disabled}>
-          {create.isPending ? tb.creating : tb.create}
-        </Button>
-      </div>
-    </form>
+    <FormDialog
+      open
+      title={tb.newBot}
+      submitLabel={create.isPending ? tb.creating : tb.create}
+      pending={create.isPending}
+      canSubmit={name.trim() !== '' && PREFIX.test(prefix)}
+      error={create.error ? failure(create.error) : null}
+      onClose={props.onClose}
+      onSubmit={() =>
+        create.mutate(
+          { name: name.trim(), prefix },
+          {
+            onSuccess: (out) => {
+              props.onCreated(out.bot.name, out.token);
+              props.onClose();
+            },
+          },
+        )
+      }
+    >
+      <Field
+        label={tb.name}
+        value={name}
+        autoFocus
+        onChange={(v) => {
+          setName(v.slice(0, CHAT_BOT_NAME_MAX));
+          create.reset();
+        }}
+      />
+      <Field
+        label={tb.prefixField}
+        hint={tb.prefixHint}
+        value={prefix}
+        autoComplete="off"
+        onChange={(v) => {
+          setPrefix(v.slice(0, 2));
+          create.reset();
+        }}
+      />
+    </FormDialog>
   );
 }
 
-type Asking = { kind: 'renew' | 'disable' | 'delete'; bot: ChatBot } | null;
+type Asking = { kind: 'renew' | 'disable' | 'delete'; bot: ChatBot };
 
-export function BotAdmin(props: { onClose: () => void }) {
-  const bots = useBots(true);
+function Question({
+  asking: { kind, bot },
+  onToken,
+  onClose,
+}: {
+  asking: Asking;
+  onToken: (token: string) => void;
+  onClose: () => void;
+}) {
   const setEnabled = useSetBotEnabled();
   const renew = useRenewBotToken();
   const remove = useDeleteBot();
+  const action = { renew, disable: setEnabled, delete: remove }[kind];
+  const { title, text, label } = {
+    renew: { title: tb.renewTitle, text: tb.renewText, label: tb.renewAction },
+    disable: { title: tb.disableTitle, text: tb.disableText, label: tb.disable },
+    delete: { title: tb.deleteTitle, text: tb.deleteText, label: tb.delete },
+  }[kind];
+  return (
+    <ConfirmDialog
+      open
+      title={title(bot.name)}
+      body={text}
+      confirmLabel={label}
+      pending={action.isPending}
+      error={action.error ? failure(action.error) : null}
+      onCancel={onClose}
+      onConfirm={() => {
+        if (kind === 'disable') setEnabled.mutate({ id: bot.id, enabled: false }, { onSuccess: onClose });
+        else if (kind === 'delete') remove.mutate(bot.id, { onSuccess: onClose });
+        else
+          renew.mutate(bot.id, {
+            onSuccess: (out) => {
+              onToken(out.token);
+              onClose();
+            },
+          });
+      }}
+    />
+  );
+}
+
+export function BotAdmin() {
+  const bots = useBots(true);
+  const setEnabled = useSetBotEnabled();
   const [token, setToken] = useState<{ name: string; token: string } | null>(null);
-  const [asking, setAsking] = useState<Asking>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [creating, setCreating] = useState(false);
   const list = bots.data?.bots ?? [];
   const full = list.length >= CHAT_BOTS_PER_ORG;
+  if (bots.isPending) return <Loading />;
 
   return (
-    <ChatModal onClose={props.onClose} wide>
-      <Heading slot="title" className={s.dialogTitle}>
-        {tb.manageTitle}
-      </Heading>
-      <p className={b.muted}>{tb.manageIntro}</p>
+    <>
       {token && <Token name={token.name} token={token.token} onDone={() => setToken(null)} />}
-      {bots.isSuccess && list.length === 0 && <p className={b.muted}>{tb.noBots}</p>}
-      <ul className={b.list} aria-label={tb.manageTitle}>
-        {list.map((bot) => (
-          <li key={bot.id} className={b.botCard}>
-            <div className={b.botHead}>
-              <span className={b.botName}>{bot.name}</span>
-              <code className={b.prefix} title={tb.prefix}>
-                {bot.prefix}
-              </code>
-              <span className={b.state}>
-                <span className={`${b.dot} ${bot.enabled && bot.online ? b.dotOn : ''}`} aria-hidden="true" />
-                {!bot.enabled ? tb.disabledState : bot.online ? tb.online : tb.offline}
-              </span>
-            </div>
-            <fieldset className={b.botActions} aria-label={tb.actionsOf(bot.name)}>
-              <Button onPress={() => setAsking({ kind: 'renew', bot })}>{tb.renew}</Button>
-              {bot.enabled ? (
-                <Button onPress={() => setAsking({ kind: 'disable', bot })}>{tb.disable}</Button>
-              ) : (
-                <Button onPress={() => setEnabled.mutate({ id: bot.id, enabled: true })}>{tb.enable}</Button>
-              )}
-              <Button onPress={() => setAsking({ kind: 'delete', bot })}>{tb.delete}</Button>
-            </fieldset>
-          </li>
-        ))}
-      </ul>
-      {full ? <p className={b.muted}>{tb.limit(CHAT_BOTS_PER_ORG)}</p> : null}
-      <Creator disabled={full} onCreated={(name, value) => setToken({ name, token: value })} />
-      <div className={s.actions}>
-        <Button onPress={props.onClose}>{tb.close}</Button>
-      </div>
-      {asking?.kind === 'renew' && (
-        <ConfirmDialog
-          title={tb.renewTitle(asking.bot.name)}
-          text={tb.renewText}
-          action={tb.renewAction}
-          failure={failure}
-          onClose={() => setAsking(null)}
-          onConfirm={async () => {
-            const out = await renew.mutateAsync(asking.bot.id);
-            setToken({ name: asking.bot.name, token: out.token });
-          }}
+      <Group
+        title={tb.manageTitle}
+        info={adx.bots}
+        hint={full ? tb.limit(CHAT_BOTS_PER_ORG) : undefined}
+        action={
+          <TextButton isDisabled={full || !bots.isSuccess} onPress={() => setCreating(true)}>
+            {tb.newBot}
+          </TextButton>
+        }
+        wide
+      >
+        {setEnabled.error && <ErrorText>{failure(setEnabled.error)}</ErrorText>}
+        {bots.isError ? (
+          <ErrorText>{tb.failed}</ErrorText>
+        ) : list.length === 0 ? (
+          <Empty>{tb.noBots}</Empty>
+        ) : (
+          <List label={tb.manageTitle}>
+            {list.map((bot) => (
+              <li key={bot.id}>
+                <Row
+                  label={
+                    <>
+                      {bot.name}{' '}
+                      <code className={b.prefix} title={tb.prefix}>
+                        {bot.prefix}
+                      </code>
+                    </>
+                  }
+                >
+                  <Status tone={bot.enabled && bot.online ? 'ok' : 'muted'} text>
+                    {!bot.enabled ? tb.disabledState : bot.online ? tb.online : tb.offline}
+                  </Status>
+                  <RowMenu
+                    label={tb.actionsOf(bot.name)}
+                    actions={[
+                      { id: 'renew', label: tb.renew, onAction: () => setAsking({ kind: 'renew', bot }) },
+                      bot.enabled
+                        ? {
+                            id: 'disable',
+                            label: tb.disable,
+                            onAction: () => setAsking({ kind: 'disable', bot }),
+                          }
+                        : {
+                            id: 'enable',
+                            label: tb.enable,
+                            onAction: () => setEnabled.mutate({ id: bot.id, enabled: true }),
+                          },
+                      {
+                        id: 'delete',
+                        label: tb.delete,
+                        danger: true,
+                        onAction: () => setAsking({ kind: 'delete', bot }),
+                      },
+                    ]}
+                  />
+                </Row>
+              </li>
+            ))}
+          </List>
+        )}
+      </Group>
+      {creating && (
+        <Creator
+          onCreated={(name, value) => setToken({ name, token: value })}
+          onClose={() => setCreating(false)}
         />
       )}
-      {asking?.kind === 'disable' && (
-        <ConfirmDialog
-          title={tb.disableTitle(asking.bot.name)}
-          text={tb.disableText}
-          action={tb.disable}
-          failure={failure}
+      {asking && (
+        <Question
+          asking={asking}
+          onToken={(value) => setToken({ name: asking.bot.name, token: value })}
           onClose={() => setAsking(null)}
-          onConfirm={() => setEnabled.mutateAsync({ id: asking.bot.id, enabled: false })}
         />
       )}
-      {asking?.kind === 'delete' && (
-        <ConfirmDialog
-          title={tb.deleteTitle(asking.bot.name)}
-          text={tb.deleteText}
-          action={tb.delete}
-          failure={failure}
-          onClose={() => setAsking(null)}
-          onConfirm={() => remove.mutateAsync(asking.bot.id)}
-        />
-      )}
-    </ChatModal>
+    </>
   );
 }

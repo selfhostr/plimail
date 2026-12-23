@@ -15,7 +15,9 @@ and `apps/api/src/chat/bots.ts`. Storage: migration `0088_chat_bots` (new tables
   channel or of a direct message.
 - The channel is quiet: its messages send no push and no desktop notification, count in no `unread`, `mentioned` nor
   `unreadTotal`, except a message that mentions the reader by name.
-- The web says so to a person who types a known command elsewhere, before sending; the server does nothing special.
+- The web lists the channel under its bots, among the people of the chat, never among the teams: each bot, with its
+  `Bot` tag, opens it. It says so to a person who types a known command elsewhere, before sending; the server does
+  nothing special.
 - Quiet means, on every path: no push and no Web Push (the push rules answer `silent` to anyone the message does not
   mention, before any other rule), no `unread` and no `unreadTotal` count, no `mentioned`. The messages still reach the
   members' sockets as ordinary `message` events. It cannot be made a posts channel (`400 chat_bot_channel_posts`).
@@ -23,7 +25,8 @@ and `apps/api/src/chat/bots.ts`. Storage: migration `0088_chat_bots` (new tables
 
 ## Bots and tokens
 
-- Organisation admins create, change and delete bots (`403 chat_admin_required`). Every member sees them.
+- Organisation admins create, change and delete bots (`403 chat_admin_required`), in the web under Settings >
+  Administration > Bots. Every member sees them.
 - A token is `plb_` and 32 random bytes in base64url. Only its SHA-256 is stored; it is shown once, and looked up by that
   hash (compared in constant time) and never logged. It opens the `/api/bot/*` routes and nothing else; no session, API
   token or device token opens these, and a cookie sent with them is ignored. They need no `X-Requested-With` and answer no

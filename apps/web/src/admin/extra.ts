@@ -3,6 +3,7 @@ import { defineStrings } from '../i18n/core.ts';
 
 export const adx = defineStrings('admin.extra.adx', {
   notConnected: 'Non connecté',
+  bots: 'Un bot est un programme de votre organisation. Il lit et écrit dans le salon des bots, et peut venir jouer du son dans un salon vocal.',
   setting: {
     state: 'État',
     active: 'Actif',

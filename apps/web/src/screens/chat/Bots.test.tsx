@@ -37,19 +37,24 @@ afterEach(() => {
 
 /** The composer, once the bots are known (a command typed before they are is just sent). */
 async function field() {
-  await screen.findByRole('button', { name: 'Gérer les bots' });
+  await screen.findByRole('link', { name: /djsnake/ });
   return screen.findByRole('textbox', { name: /Écrire/ });
 }
 
 describe('the bot channel', () => {
-  it('is in the list with its own icon, without a counter, and the other teams are as before', async () => {
+  it('is reached from each bot, listed among the people with its tag, and is no team', async () => {
     await renderApp('/chat');
-    const nav = await screen.findByRole('navigation', { name: /Discussions/ });
-    const link = await within(nav).findByRole('link', { name: /bots/ });
+    const people = await screen.findByRole('list', { name: 'Personnes' });
+    const link = await within(people).findByRole('link', { name: /djsnake/ });
     expect(link.getAttribute('href')).toContain(BOT_CHANNEL_ID);
+    expect(within(link).getByText('Bot')).toBeTruthy();
     expect(within(link).queryByText(/^\d+$/)).toBeNull();
-    // No preview line: it is a quiet channel.
-    expect(within(link).queryByText(/Lecture lancée/)).toBeNull();
+    expect(within(people).getByRole('link', { name: /quizz/ }).getAttribute('href')).toContain(
+      BOT_CHANNEL_ID,
+    );
+    const teams = screen.getByRole('list', { name: 'Salons' });
+    expect(within(teams).getByRole('link', { name: /général/ })).toBeTruthy();
+    expect(within(teams).queryByRole('link', { name: /bots|djsnake/ })).toBeNull();
   });
 
   it('shows the messages of a bot with a Bot badge and its card, and edits them in place', async () => {
@@ -167,41 +172,51 @@ describe('a command typed elsewhere', () => {
 describe('the administration of the bots', () => {
   it('creates a bot, shows its token once, renews, disables and deletes it', async () => {
     const user = userEvent.setup();
-    await renderApp(`/chat?c=${SUPPORT}`);
+    // From the help of the bot channel to the settings.
+    const { router } = await renderApp(`/chat?c=${BOT_CHANNEL_ID}`);
+    await user.click(await screen.findByRole('button', { name: 'Aide des commandes' }));
     await user.click(await screen.findByRole('button', { name: 'Gérer les bots' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Bots de l’organisation' });
-    await user.type(within(dialog).getByLabelText('Nom'), 'metro');
-    const prefix = within(dialog).getByLabelText(/Préfixe des commandes/);
+    const dialog = await screen.findByRole('dialog', { name: 'Bots' });
+    expect(router.state.location.pathname).toBe('/settings/admin/bots');
+    await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }));
+    const form = await screen.findByRole('dialog', { name: 'Nouveau bot' });
+    await user.type(within(form).getByLabelText('Nom'), 'metro');
+    const prefix = within(form).getByLabelText('Préfixe des commandes');
     await user.type(prefix, '!');
     // Taken by djsnake.
-    await user.click(within(dialog).getByRole('button', { name: 'Créer le bot' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('déjà pris');
+    await user.click(within(form).getByRole('button', { name: 'Créer le bot' }));
+    expect((await within(form).findByRole('alert')).textContent).toContain('déjà pris');
     await user.clear(prefix);
     await user.type(prefix, '%');
-    await user.click(within(dialog).getByRole('button', { name: 'Créer le bot' }));
+    await user.click(within(form).getByRole('button', { name: 'Créer le bot' }));
     const secret = await within(dialog).findByLabelText('Jeton du bot');
     expect((secret as HTMLInputElement).value).toMatch(/^plb_/);
     expect(within(dialog).getByText(/ne sera plus jamais affiché/)).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Copier' })).toBeTruthy();
+    await user.click(await within(dialog).findByRole('button', { name: 'Copier' }));
     await user.click(within(dialog).getByRole('button', { name: 'J’ai copié le jeton' }));
     expect(within(dialog).queryByLabelText('Jeton du bot')).toBeNull();
     const row = within(dialog).getByText('metro').closest('li') as HTMLElement;
+    const choose = async (name: string) => {
+      await user.click(await within(row).findByRole('button', { name: 'Actions de metro' }));
+      await user.click(await screen.findByRole('menuitem', { name }));
+    };
 
-    await user.click(within(row).getByRole('button', { name: 'Renouveler le jeton' }));
+    await choose('Renouveler le jeton');
     await user.click(await screen.findByRole('button', { name: 'Renouveler' }));
     expect(((await within(dialog).findByLabelText('Jeton du bot')) as HTMLInputElement).value).toMatch(
       /^plb_/,
     );
-    await user.click(within(dialog).getByRole('button', { name: 'J’ai copié le jeton' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'J’ai copié le jeton' }));
 
-    await user.click(within(row).getByRole('button', { name: 'Désactiver' }));
+    await choose('Désactiver');
     await user.click(
       await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Désactiver' }),
     );
-    await waitFor(() => expect(within(row).getByRole('button', { name: 'Activer' })).toBeTruthy());
-    expect(within(row).getByText('Désactivé')).toBeTruthy();
+    expect(await within(row).findByText('Désactivé')).toBeTruthy();
+    await choose('Activer');
+    await waitFor(() => expect(within(row).queryByText('Désactivé')).toBeNull());
 
-    await user.click(within(row).getByRole('button', { name: 'Supprimer' }));
+    await choose('Supprimer');
     await user.click(
       await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Supprimer' }),
     );
@@ -212,7 +227,7 @@ describe('the administration of the bots', () => {
     setMyChatRole('member');
     await renderApp(`/chat?c=${SUPPORT}`);
     await screen.findByRole('navigation', { name: /Discussions/ });
-    await screen.findByRole('link', { name: /bots/ });
+    await screen.findByRole('link', { name: /djsnake/ });
     expect(screen.queryByRole('button', { name: 'Gérer les bots' })).toBeNull();
   });
 
@@ -221,7 +236,7 @@ describe('the administration of the bots', () => {
     resetChat();
     await renderApp(`/chat?c=${SUPPORT}`);
     await screen.findByRole('textbox', { name: /Écrire/ });
-    expect(screen.queryByRole('link', { name: /bots/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /bots|djsnake/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Gérer les bots' })).toBeNull();
   });
 });
@@ -247,11 +262,11 @@ describe('a bot in a voice room', () => {
     // A status that is not https is text, never a link.
     act(() => mockBots.status({ text: 'x', url: 'http://example.org' }));
     await waitFor(() => expect(within(tile).queryByRole('link')).toBeNull());
-    // Volume, and "Retirer" for a manager (the caller made the room Détente? Atelier is Théo's: admin manages).
+    // Volume, and the way out for a manager (the caller made the room Détente? Atelier is Théo's: admin manages).
     await user.click(within(tile).getByRole('button', { name: /djsnake/ }));
     expect(await screen.findByLabelText(/Volume/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Couper son micro/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Retirer djsnake du salon' }));
+    expect(screen.queryByRole('menuitem', { name: /Couper son micro/ })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Déconnecter du salon' }));
     await waitFor(() => expect(within(tiles).queryByText('djsnake')).toBeNull());
   });
 

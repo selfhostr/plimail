@@ -16,6 +16,7 @@ const sections = [
   ['chat', 'Organisations'],
   ['services', 'Services et clés'],
   ['email', 'E-mail système'],
+  ['bots', 'Bots'],
   ['health', 'Santé'],
   ['backup', 'Sauvegarde'],
   ['audit', "Journal d'audit"],
@@ -29,6 +30,7 @@ const themes = ['dark', 'light'] as const;
  */
 async function open(page: Page, section: string, title: string, theme: string) {
   await page.clock.setFixedTime(NOW);
+  if (section === 'bots') await page.addInitScript(() => localStorage.setItem('plimail.mock.bots', '1'));
   if (theme === 'light') {
     await page.goto('/settings/general');
     await page.getByText('Clair', { exact: true }).click();
@@ -99,7 +101,7 @@ for (const theme of themes) {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
     await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
-    await expect(adminNav(page).getByRole('link')).toHaveCount(8);
+    await expect(adminNav(page).getByRole('link')).toHaveCount(9);
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);

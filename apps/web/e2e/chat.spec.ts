@@ -51,7 +51,7 @@ test('Discussions: teams, cards, sending, unread counters, live messages', async
   // The first team opens (général, by name) and is read at once: its mention of the user is highlighted.
   await expect(page).toHaveURL(new RegExp(`/chat\\?c=${GENERAL}`));
   const nav = page.getByRole('navigation', { name: 'Discussions de l’organisation' });
-  await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
+  await expect(page.getByText('Atelier Martin')).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: '#général' }).locator('mark', { hasText: '@noe' }),
   ).toBeVisible();
@@ -106,7 +106,6 @@ test('Discussions: teams, cards, sending, unread counters, live messages', async
   }, SUPPORT);
   await expect(nav.getByRole('link', { name: /support/ })).toContainText('1');
   await nav.getByRole('link', { name: /support/ }).click();
-  // Also the preview under « support » in the list: the thread is the region.
   await expect(
     page.getByRole('region', { name: '#support' }).getByText('Le serveur est reparti.'),
   ).toBeVisible();
@@ -138,7 +137,8 @@ test('a new webhook shows its address once, then can be revoked', async ({ page 
 test('an organisation admin creates a team', async ({ page }) => {
   await start(page);
   await page.goto(`/chat?c=${SUPPORT}`);
-  await page.getByRole('button', { name: 'Nouvelle équipe' }).click();
+  await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Nouvelle équipe' }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouvelle équipe' });
   await dialog.getByRole('textbox', { name: 'Nom de l’équipe' }).fill('#compta');
   await dialog.getByRole('combobox').fill('Léa');
@@ -154,7 +154,6 @@ test('Discussions in the light theme', async ({ page }) => {
   await expect(
     page.getByRole('region', { name: '#support' }).getByText('Le service IMAP ne répond plus.'),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
   await shot(page, 'chat-light');
 });
 

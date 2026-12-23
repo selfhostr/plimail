@@ -3,6 +3,7 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Nicht verbunden',
+  bots: 'Ein Bot ist ein Programm Ihrer Organisation. Er liest und schreibt im Bot-Kanal und kann in einem Sprachraum Ton abspielen.',
   setting: {
     state: 'Status',
     active: 'Aktiv',

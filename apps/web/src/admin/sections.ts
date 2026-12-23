@@ -9,12 +9,25 @@ export const adminSectionIds = [
   'chat',
   'services',
   'email',
+  'bots',
   'health',
   'backup',
   'audit',
 ] as const;
 
 export type AdminSectionId = (typeof adminSectionIds)[number];
+
+/**
+ * Whether the user may open a page: the instance's admins all of them but the bots, which belong to an organisation
+ * of the chat and are for its admins (specs/api/chat-bots.md).
+ */
+export function mayOpen(
+  page: AdminSectionId,
+  isAdmin: boolean,
+  chatRole: string | null | undefined,
+): boolean {
+  return page === 'bots' ? chatRole === 'admin' : isAdmin;
+}
 
 /** The page `/settings/admin` and the old `/admin` open on. */
 export const firstAdminSection: AdminSectionId = 'users';

@@ -1,7 +1,9 @@
 import { EmptyState } from '@plimail/ui';
-import { type ComponentType, useState } from 'react';
+import { type ComponentType, lazy, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { useMe } from '../app/api.ts';
+import { useChatMe } from '../screens/chat/me.ts';
+import { tb } from '../screens/chat/moreStrings.ts';
 import { Loading } from '../settings/kit/Kit.tsx';
 import s from './Admin.module.css';
 import { AuditSection } from './AuditSection.tsx';
@@ -11,7 +13,7 @@ import { EmailSection } from './EmailSection.tsx';
 import { HealthSection } from './HealthSection.tsx';
 import { ServicesSection } from './ServicesSection.tsx';
 import { SignupSection } from './SignupSection.tsx';
-import type { AdminSectionId } from './sections.ts';
+import { type AdminSectionId, mayOpen } from './sections.ts';
 import { ad } from './strings.ts';
 import { UsersSection } from './UsersSection.tsx';
 
@@ -21,19 +23,20 @@ const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>
   chat: ChatSection,
   services: ServicesSection,
   email: EmailSection,
+  bots: lazy(() => import('../screens/chat/BotAdmin.tsx').then((m) => ({ default: m.BotAdmin }))),
   health: HealthSection,
   backup: BackupSection,
   audit: AuditSection,
 };
 
 /** « Accès réservé »: a non-admin on a page of the administration, or an admin the server no longer treats as one. */
-export function AccessDenied() {
+export function AccessDenied({ why = ad.denied.body }: { why?: string }) {
   return (
     <div className={s.denied}>
       <EmptyState
         level={2}
         title={ad.denied.title}
-        description={ad.denied.body}
+        description={why}
         action={
           <Link href="/settings/general" className={s.deniedLink}>
             {ad.denied.back}
@@ -52,8 +55,11 @@ export function AccessDenied() {
 export function AdminPage({ section }: { section: AdminSectionId }) {
   const me = useMe();
   const [forbidden, setForbidden] = useState(false);
-  if (!me.data) return <Loading />;
-  if (!me.data.user.isAdmin || forbidden) return <AccessDenied />;
+  const chat = useChatMe();
+  const bots = section === 'bots';
+  if (!me.data || (bots && chat.isPending)) return <Loading />;
+  if (!mayOpen(section, me.data.user.isAdmin, chat.data?.role) || forbidden)
+    return <AccessDenied {...(bots && { why: tb.errors.chat_admin_required })} />;
   const Content = content[section];
   return (
     <div className={s.page}>

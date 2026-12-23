@@ -61,6 +61,31 @@ final class ChatRoomsUITests: XCTestCase {
 
     // MARK: The list
 
+    /// The phone shares its screen: the button asks (the fake media starts at once, iOS's own sheet cannot be driven here),
+    /// says it is on, and stops it. Six buttons stay inside a small phone's width.
+    @MainActor
+    func testShareTheScreenFromTheCall() throws {
+        let app = launchSignedIn(extra: ["-appearance", "dark"])
+        openChat(app)
+        join(app, "Café")
+        XCTAssertTrue(app.staticTexts["callStatus"].waitForLabelContaining("Connecté"), "connected")
+        let share = app.buttons["callScreenShare"]
+        XCTAssertTrue(share.waitForLabel("Partager l'écran"))
+        screenshot("call-share-off")
+        share.tap()
+        XCTAssertTrue(share.waitForLabel("Arrêter le partage d'écran"), "the button says the sharing is on")
+        screenshot("call-share-on")
+        let width = app.windows.firstMatch.frame.width
+        for id in ["callMic", "callDeafen", "callCamera", "callScreenShare", "callRoute", "callLeave"] {
+            let frame = app.buttons[id].frame
+            XCTAssertTrue(frame.minX >= 0 && frame.maxX <= width, "\(id) is inside the screen: \(frame)")
+        }
+        share.tap()
+        XCTAssertTrue(share.waitForLabel("Partager l'écran"), "stopped")
+        app.buttons["callLeave"].tap()
+        XCTAssertTrue(element(app, "callScreen").waitForDisappearance(timeout: 10))
+    }
+
     /// The people of a room wear their chat photo, in the list (without entering) and in the call; the initial otherwise.
     @MainActor
     func testThePeopleOfARoomWearTheirPhoto() throws {

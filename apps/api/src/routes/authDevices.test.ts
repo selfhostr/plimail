@@ -396,6 +396,17 @@ describe('auth.deviceLogin with a second factor', () => {
     expect((await t.pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n).toBe(0);
   });
 
+  it('no second factor is asked of a person an administrator exempted, until theirs is on', async () => {
+    await t.pool.query("INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')");
+    const id = await user('ann');
+    await t.pool.query('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1)', [id]);
+    const signIn = () => deviceLogin({ username: 'ann', password: PASSWORD, ...DEVICE });
+    expect((await signIn()).body.token).toMatch(/^plmd_/);
+    await t.pool.query('UPDATE users SET totp_enabled = true WHERE id = $1', [id]);
+    await t.pool.query('UPDATE users SET totp_enabled = false WHERE id = $1', [id]);
+    expect((await signIn()).body).toMatchObject({ requiresMFAEnrollment: true });
+  });
+
   it('a password changed between the two steps leaves the new device revoked', async () => {
     const secret = newTotpSecret();
     const id = await user('ann', {

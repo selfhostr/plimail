@@ -388,6 +388,8 @@ describe('A: pairing a phone from a signed-in browser', () => {
     expect((await call('POST', '/api/auth/qr/pairings', { cookie })).body).toMatchObject({
       code: 'mfa_required',
     });
+    await t.pool.query('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1)', [ann]);
+    expect((await call('POST', '/api/auth/qr/pairings', { cookie })).body.code).not.toBe('mfa_required');
   });
 });
 

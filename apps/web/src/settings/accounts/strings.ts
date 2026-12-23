@@ -81,11 +81,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
   },
   verify: {
     title: (email: string) => `Vérifier ${email}`,
-    intro: (email: string) =>
-      `Plimail envoie un code à ${email} pour s'assurer que cette adresse est bien la vôtre. Le partage d'agendas avec cette adresse en dépend.`,
-    sent: (email: string) =>
-      `Un code a été envoyé à ${email}. Saisissez-le ci-dessous (il reste valable 30 minutes).`,
-    send: 'Envoyer le code',
+    checking: 'Vérification…',
+    done: 'Vérifié',
+    enter: 'Saisir le code',
     resend: 'Renvoyer un code',
     confirm: 'Vérifier',
     code: 'Code reçu',
@@ -144,6 +142,8 @@ export const a = defineStrings('settings.accounts.strings.a', {
     senderHint: 'Affiché à ceux qui reçoivent vos messages.',
     password: 'Mot de passe',
     passwordKeep: 'Laissez vide pour garder le mot de passe actuel.',
+    passwordAgain: 'Ressaisissez le mot de passe pour changer la connexion.',
+    smtpPassword: 'Mot de passe SMTP',
     passwordRequired: 'Le serveur a changé : saisissez à nouveau le mot de passe.',
     color: 'Couleur',
     unified: 'Inclure dans la boîte unifiée',
@@ -258,6 +258,8 @@ export const a = defineStrings('settings.accounts.strings.a', {
     syncing: 'Synchronisation…',
     syncDone: (name: string) => `${name} : synchronisé.`,
     syncFailed: (name: string, e: string) => `${name} : la synchronisation a échoué. ${e}`,
+    testOk: (name: string) => `${name} : la connexion fonctionne.`,
+    testFailed: (name: string, e: string) => `${name} : la connexion a échoué. ${e}`,
     syncRunning: (name: string) => `${name} : une synchronisation est déjà en cours.`,
     syncRate: 'Trop de synchronisations. Réessayez dans une minute.',
     actionError: "L'action a échoué. Réessayez dans un instant.",
@@ -296,6 +298,7 @@ export const a = defineStrings('settings.accounts.strings.a', {
       add: 'Ajouter un carnet',
       addTitle: 'Ajouter un compte CardDAV',
       editTitle: (n: string) => `Modifier ${n}`,
+      books: (n: number) => (n === 1 ? '1 carnet' : `${n} carnets`),
       count: (n: number, contacts: number) =>
         `${n === 1 ? '1 carnet' : `${n} carnets`}, ${contacts === 1 ? '1 contact' : `${contacts} contacts`}`,
       removeTitle: (n: string) => `Supprimer le compte CardDAV ${n} ?`,

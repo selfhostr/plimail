@@ -33,6 +33,7 @@ Every route has a `## <route id>` heading in its spec and one entry in the contr
 | [api/ai.md](api/ai.md)                         | `api/ai.ts`             | `/api/ai/settings`, `/api/ai/run`: the assistant of the new frontend, off by default | new        |
 | [api/chat.md](api/chat.md)                     | `api/chat.ts`           | `/api/chat`, `/api/admin/chat`: team chat of an organisation (new, no old route)     | new        |
 | [api/chat-profile.md](api/chat-profile.md)     | `api/chat-profile.ts`   | `/api/chat/profiles`, `/api/chat/photos`: chat photo of a member, chat only          | new        |
+| [api/chat-decorations.md](api/chat-decorations.md) | `api/chat-decorations.ts` | `/api/chat/decorations`: the frame around an avatar, free choice, and address to member | new        |
 | [api/chat-presence.md](api/chat-presence.md)   | `api/chat-presence.ts`  | `/api/chat/presence`: what each chat member shows (online, away, dnd, offline)       | new        |
 | [api/v1-1-empty.md](api/v1-1-empty.md)         | `api/v1-1-empty.ts`     | routes of V1.1 and removed features the frontend still calls                         | V1.1-empty |
 | [ws.md](ws.md)                                 | `ws.ts`                 | the `/ws` socket and its events                                                      | V1         |

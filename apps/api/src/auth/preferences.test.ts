@@ -406,6 +406,18 @@ describe('folder order', () => {
   });
 });
 
+describe('chat order', () => {
+  it('stores chatOrder { teams, rooms } as given, personal to the user', () => {
+    const chatOrder = { teams: ['t2', 't1'], rooms: ['r1'] };
+    expect(normalizePreferencesPatch({ chatOrder })).toEqual({ set: { chatOrder } });
+  });
+
+  it('leaves chatOrder out of the answer when its shape is not the contract one', () => {
+    expect(effectivePreferences({ chatOrder: ['t1'] })).not.toHaveProperty('chatOrder');
+    expect(effectivePreferences({ chatOrder: { teams: ['t1'] } })).toHaveProperty('chatOrder', { teams: ['t1'] });
+  });
+});
+
 describe('sender address', () => {
   it('keeps showSenderAddress as a boolean', () => {
     expect(normalizePreferencesPatch({ showSenderAddress: false })).toEqual({

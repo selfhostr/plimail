@@ -51,6 +51,7 @@ const examples: Record<WsServerEventType, unknown[]> = {
   ],
   exists_hint: [{ type: 'exists_hint', accountId: ACCOUNT, delta: 2 }],
   folder_counts: [{ type: 'folder_counts', accountId: ACCOUNT }],
+  accounts_changed: [{ type: 'accounts_changed', kind: 'mail' }],
   account_connected: [{ type: 'account_connected', accountId: ACCOUNT }],
   account_error: [
     { type: 'account_error', accountId: ACCOUNT, error: 'Authentication failed.', code: 'auth_failed' },

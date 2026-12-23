@@ -8,6 +8,7 @@ import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import type { z } from 'zod';
 import { background } from '../background.ts';
+import { mfaRequiredOf } from './mfaPolicy.ts';
 import { sessionEpochSql } from './sessionEpoch.ts';
 import { readSettings } from './settings.ts';
 
@@ -53,9 +54,14 @@ export const tokensEnabled = (policy: Policy): boolean => policy.api_tokens_enab
  * only single sign-on vouches for anyone, and with two-factor required a password alone no longer does. Checked
  * at each use, so a stricter policy stops the tokens it no longer allows at once.
  */
-export function confirmationAllowed(policy: Policy, confirmedWith: string): boolean {
+export async function confirmationAllowed(
+  db: Database,
+  userId: string,
+  policy: Policy,
+  confirmedWith: string,
+): Promise<boolean> {
   if (policy.internal_auth_disabled === 'true' && confirmedWith !== 'oidc') return false;
-  if (policy.mfa_enforcement === 'required' && confirmedWith === 'password') return false;
+  if (confirmedWith === 'password' && (await mfaRequiredOf(db, userId, policy))) return false;
   return true;
 }
 
@@ -107,7 +113,8 @@ export async function verifyApiToken(
   if (!row || !sameHash(row.token_hash, hash)) return null;
   if (new Date(row.expires_at).getTime() <= opts.now) return null;
   const policy = await readTokenPolicy(db);
-  if (!tokensEnabled(policy) || !confirmationAllowed(policy, row.confirmed_with)) return null;
+  if (!tokensEnabled(policy)) return null;
+  if (!(await confirmationAllowed(db, row.user_id, policy, row.confirmed_with))) return null;
 
   const ip = opts.ip ? opts.ip.slice(0, 45) : null;
   const stale = !row.last_used_at || opts.now - new Date(row.last_used_at).getTime() >= API_TOKEN_TOUCH_MS;
@@ -232,7 +239,10 @@ export async function createApiToken(
     if (!same) return { refused: 'sign_in_changed' };
     if ((await countApiTokens(trx, input.userId)) >= API_TOKEN_MAX) return { refused: 'limit' };
     const policy = await readTokenPolicy(trx);
-    if (!tokensEnabled(policy) || !confirmationAllowed(policy, input.confirmedWith)) {
+    if (
+      !tokensEnabled(policy) ||
+      !(await confirmationAllowed(trx, input.userId, policy, input.confirmedWith))
+    ) {
       return { refused: 'sign_in_changed' };
     }
     const row = await trx

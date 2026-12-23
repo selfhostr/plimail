@@ -92,6 +92,8 @@ const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
 
 const SEARCHES_PER_MINUTE = 60;
 const FALLBACK_NAME_MAX = 100;
+/** Tests of a saved account a user may start per minute, calendars and address books together. */
+export const DAV_TESTS_PER_MINUTE = 10;
 
 const notFound = (c: Context<AppEnv>) => c.json({ error: 'Not found' }, 404);
 const bad = (c: Context<AppEnv>, error: string) => c.json({ error }, 400);
@@ -180,7 +182,11 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       encryptedPassword: encrypt(v.password, services.encryptionKey) as string,
       intervalMin: clampInterval(v.intervalMin),
     });
-    rt.background(rt.sync.syncAccount(id), deps.log, 'first sync');
+    // Its calendars and events are there once this ends: the user's open windows read them then.
+    const first = rt.sync
+      .syncAccount(id)
+      .finally(() => deps.hub.send(userId, { type: 'accounts_changed', kind: 'calendar' }));
+    rt.background(first, deps.log, 'first sync');
     return publicAccount(
       (await loadAccount(db, userId, id)) as NonNullable<Awaited<ReturnType<typeof loadAccount>>>,
     );
@@ -370,6 +376,33 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       },
       200,
     );
+  });
+
+  dav(R['calendar.testAccount'], async (c, { params, body }) => {
+    const userId = c.get('userId');
+    const account = UUID_RE.test(params.id) ? await loadAccount(db, userId, params.id) : null;
+    if (!account) return notFound(c);
+    const rate = deps.mailAccounts.rateLimiter.consume(`dav-test:${userId}`, DAV_TESTS_PER_MINUTE, 60_000);
+    if (rate.limited) {
+      c.header('Retry-After', String(Math.ceil(rate.resetMs / 1000)));
+      return c.json({ error: 'Too many connection tests, try again in a minute' }, 429);
+    }
+    // The server of the saved account only: the stored password goes nowhere new.
+    const password = body.password || decrypt(account.password, services.encryptionKey, deps.log);
+    if (!password)
+      return c.json({ ok: false, error: 'The stored password cannot be read: enter it again' }, 200);
+    try {
+      await rt.client.discoverCalendars({
+        serverUrl: account.server_url,
+        username: account.username,
+        password,
+        allowPrivate: await services.allowPrivateHosts(),
+      });
+      return c.json({ ok: true }, 200);
+    } catch (err) {
+      const message = (err as Error).message;
+      return c.json({ ok: false, error: unreachableAnswer(message) ?? message }, 200);
+    }
   });
 
   api.route(R['calendar.removeAccount'], async (c, { params }) => {

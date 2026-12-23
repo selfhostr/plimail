@@ -74,6 +74,18 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     volume: 'Volume',
     message: 'Envoyer un message',
     read: 'Marquer comme lu',
+    // Muting and hiding (specs/api/chat.md#mute-and-hide).
+    notifications: 'Notifications',
+    all: 'Ordinateur et téléphone',
+    computer: 'Ordinateur seulement',
+    phone: 'Téléphone seulement',
+    none: 'Aucune',
+    hide: 'Masquer',
+    show: 'Afficher',
+    showName: (name: string) => `Afficher ${name}`,
+    hidden: (n: number) => `Salons masqués (${n})`,
+    muted: 'Notifications coupées',
+    news: 'Nouveaux messages',
   },
   // A bot in a voice room.
   room: {

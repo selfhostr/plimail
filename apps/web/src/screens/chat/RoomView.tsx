@@ -30,7 +30,7 @@ import { BotAvatar } from './BotAvatar.tsx';
 import b from './Bots.module.css';
 import { safeStatusUrl } from './botCommands.ts';
 import chat from './Chat.module.css';
-import { IconFullscreen, IconLock, IconMicOff, IconRoom, IconScreen, IconSliders } from './icons.tsx';
+import { IconFullscreen, IconHeadphones, IconLock, IconMicOff, IconRoom, IconScreen, IconSliders } from './icons.tsx';
 import { tb } from './moreStrings.ts';
 import { type MenuPerson, usePersonMenu } from './PersonMenu.tsx';
 import { tc } from './strings.ts';
@@ -41,6 +41,7 @@ type Tile = {
   userId: string | null;
   local: boolean;
   muted: boolean;
+  deafened?: boolean;
   speaking: boolean;
   sharing: boolean;
   /** The picture to show instead of the avatar; null outside the call. */
@@ -172,7 +173,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
         ) : tile.bot ? (
           <BotAvatar fill />
         ) : (
-          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain bigDecoration />
         )}
       </span>
       <span className={s.tileName}>
@@ -180,10 +181,17 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
         {tile.local && <span className={s.tileYou}>({r.you})</span>}
         {tile.bot && <span className={b.tileBadge}>{tb.badge}</span>}
         <span className={s.tileFlags}>
-          {tile.muted && !tile.bot && (
-            <span role="img" aria-label={r.muted} title={r.muted}>
-              <IconMicOff size={16} />
+          {tile.deafened && !tile.bot ? (
+            <span role="img" aria-label={r.deafened} title={r.deafened}>
+              <IconHeadphones off size={16} />
             </span>
+          ) : (
+            tile.muted &&
+            !tile.bot && (
+              <span role="img" aria-label={r.muted} title={r.muted}>
+                <IconMicOff size={16} />
+              </span>
+            )
           )}
           {tile.sharing && (
             <span className={s.tileLive} role="img" aria-label={r.sharing} title={r.sharing}>
@@ -358,6 +366,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   const isBot = (identity: string) => bots.has(identity) || identity.startsWith('bot:');
   const botOf = (identity: string): Pick<Tile, 'bot'> =>
     isBot(identity) ? { bot: { status: bots.get(identity) ?? null } } : {};
+  const serverDeaf = new Set(room.participants.filter((p) => p.deafened).map((p) => p.identity));
   const tiles: Tile[] = live
     ? call.people.map((p: RoomPerson) => ({
         identity: p.identity,
@@ -365,6 +374,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         userId: p.local ? selfId : p.identity,
         local: p.local,
         muted: p.muted && !isBot(p.identity),
+        deafened: p.local ? p.deafened === true : serverDeaf.has(p.identity),
         speaking: p.speaking,
         sharing: p.sharing,
         camera: p.camera,
@@ -376,6 +386,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         userId: p.userId,
         local: p.userId === selfId,
         muted: p.muted && p.kind !== 'bot',
+        deafened: p.deafened === true,
         speaking: false,
         sharing: p.sharingScreen,
         camera: null,
@@ -437,7 +448,11 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul
-            className={cx(s.grid, tiles.length > 4 && s.gridMany, tiles.some((t) => t.camera) && s.gridFilmed)}
+            className={cx(
+              s.grid,
+              tiles.length > 4 && s.gridMany,
+              tiles.some((t) => t.camera) && s.gridFilmed,
+            )}
             aria-label={r.participants}
           >
             {tiles.map((t) => (

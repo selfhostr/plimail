@@ -183,6 +183,8 @@ export type SignedIn = {
   /** Who signed in at the provider: Google `sub`, Microsoft `<tid>:<oid>`. */
   subject: string;
   email: string;
+  /** The provider itself answers for this address (checkIdToken): it needs no verification mail. */
+  addressProven?: boolean;
   name: string | null;
   accessToken: string;
   refreshToken: string;
@@ -230,13 +232,23 @@ export function jwtClaims(jwt: unknown): Record<string, unknown> | null {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
+/**
+ * Google answers for an address only when it hosts it: Gmail, or a Workspace domain (`hd`). A Google account can be
+ * opened on any other address, checked once, long ago.
+ */
+const googleOwnsAddress = (email: string, hd: string | null) =>
+  hd !== null || /@(gmail|googlemail)\.com$/i.test(email);
+
+/** The mail domains Microsoft gives to personal accounts. */
+const MICROSOFT_MAIL_RE = /@((outlook|hotmail|live)\.[a-z]{2,3}(\.[a-z]{2})?|msn\.com)$/i;
+
 /** The address and name the id_token proves, or a SignInError('identity'). */
 export function checkIdToken(
   client: SignInClient,
   idToken: unknown,
   nonce: string,
   nowMs: number,
-): { email: string; name: string | null; subject: string } {
+): { email: string; name: string | null; subject: string; addressProven: boolean } {
   const fail = (why: string): never => {
     throw new SignInError('identity', `id_token refused: ${why}`);
   };
@@ -259,7 +271,12 @@ export function checkIdToken(
     if (!email || !EMAIL_RE.test(email)) fail('no address');
     const sub = str(c.sub);
     if (!sub || sub.length > 255) fail('no subject');
-    return { email: email as string, name: str(c.name), subject: sub as string };
+    return {
+      email: email as string,
+      name: str(c.name),
+      subject: sub as string,
+      addressProven: googleOwnsAddress(email as string, str(c.hd)),
+    };
   }
 
   // Microsoft: the issuer names the tenant that signed the user in, and must agree with `tid`.
@@ -287,6 +304,8 @@ export function checkIdToken(
     email: email as string,
     name: str(c.name),
     subject: `${tid.toLowerCase()}:${(oid as string).toLowerCase()}`,
+    // `xms_edov` is about `email` alone. A personal sign-in name may be an address of another provider.
+    addressProven: personal ? MICROSOFT_MAIL_RE.test(email as string) : email === str(c.email),
   };
 }
 
@@ -342,12 +361,13 @@ export async function exchangeCode(opts: {
   if (!refreshToken) {
     throw new SignInError('no_refresh_token', 'the provider sent no refresh token');
   }
-  const { email, name, subject } = checkIdToken(client, a.id_token, opts.nonce, now());
+  const { email, name, subject, addressProven } = checkIdToken(client, a.id_token, opts.nonce, now());
   const expiresIn = Number(a.expires_in);
   return {
     provider: client.provider,
     subject,
     email,
+    addressProven,
     name,
     accessToken: a.access_token,
     refreshToken,

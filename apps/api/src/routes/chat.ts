@@ -18,11 +18,13 @@ import { sql } from 'kysely';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { isBotChannel } from '../chat/bots.ts';
+import { decorationsFeature } from '../chat/decorationFiles.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
+import { setConversationSettings } from '../chat/settings.ts';
 import {
   AdminStaysError,
   conversationKindOf,
@@ -265,6 +267,7 @@ export function registerChatRoutes(api: Api): void {
             deps.config.livekit != null &&
             (!seat?.external || (await listRoomRecords(db, seat.userId)).length > 0),
           createChannels: seat !== null && !seat.external,
+          decorations: decorationsFeature(),
         },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),
@@ -608,6 +611,17 @@ export function registerChatRoutes(api: Api): void {
     tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
     void deps.chatPush?.read(userId, params.id, seq);
     return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['chat.setConversationSettings'], async (c, { params, body }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const userId = c.get('userId');
+    const settings = await setConversationSettings(db, params.id, userId, body);
+    if (!settings) return notFound(c);
+    // Their own tabs and apps only: nobody else learns of it.
+    tellConversations(deps, [userId]);
+    return c.json({ settings }, 200);
   });
 
   /**

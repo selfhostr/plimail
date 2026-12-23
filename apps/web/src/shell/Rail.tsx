@@ -2,7 +2,7 @@ import { IconCalendar, IconMail, NavItem } from '@plimail/ui';
 import { lazy, Suspense, useState } from 'react';
 import { useMe, useUnreadCounts } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
-import { useChatEnabled, useChatUnread } from '../screens/chat/me.ts';
+import { useChatEnabled, useChatUnread, useDecorationsFeature } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';
 import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { t } from '../strings.ts';
@@ -27,6 +27,9 @@ function Count({ of, n }: { of: 'mail' | 'chat'; n: number }) {
 }
 
 const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
+// Counts the day of use and tells of a new decoration; a chunk of its own, loaded once the user is known to be in an
+// organisation.
+const DecorationDirectory = lazy(() => import('../screens/chat/decorations/DecorationDirectory.tsx'));
 
 export type AppId = 'mail' | 'calendar' | 'contacts' | 'chat' | 'settings';
 
@@ -40,6 +43,7 @@ export function Rail({ app }: { app: AppId }) {
   // Discussions exist only for a user in an organisation (chat.me): anyone else sees nothing new.
   const chatOn = useChatEnabled();
   const unread = useChatUnread();
+  const decorationsOn = useDecorationsFeature() !== null;
   // The unread mail of the inboxes: the same number as on the app's icon in the system's task bar (pwa/badge.ts).
   const mailUnread = useUnreadCounts().data?.total ?? 0;
   const user = me.data?.user;
@@ -53,6 +57,7 @@ export function Rail({ app }: { app: AppId }) {
     className: s.profile,
     avatarClass: s.avatar,
     color: user?.avatarColor,
+    userId: user?.id,
     open: menuOpen,
     onOpenChange: setMenuOpen,
   };
@@ -110,6 +115,11 @@ export function Rail({ app }: { app: AppId }) {
           <ProfileMenu {...profile} />
         )}
       </div>
+      {chatOn && decorationsOn && (
+        <Suspense fallback={null}>
+          <DecorationDirectory />
+        </Suspense>
+      )}
     </nav>
   );
 }

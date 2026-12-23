@@ -3,9 +3,9 @@
 import { adminRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
 import { deleteUserAccount } from '../auth/accountDeletion.ts';
-import { logAuthEvent } from '../auth/events.ts';
+import { logAdminChange as logChange } from '../auth/adminAudit.ts';
 import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } from '../auth/eventsFile.ts';
-import { clientIp, tooMany } from '../auth/http.ts';
+import { tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
@@ -40,26 +40,53 @@ function paging(query: { limit?: unknown; offset?: unknown }, max: number) {
   };
 }
 
+/** What the administration reads of a person, and shows of them (`AdminUser`). */
+export const ADMIN_USER_COLUMNS = [
+  'id',
+  'username',
+  'created_at',
+  'avatar',
+  'avatar_color',
+  'is_admin',
+  'totp_enabled',
+  'last_seen_at',
+  'recovery_email',
+  'ai_enabled',
+  sql<boolean>`password_hash IS NOT NULL`.as('has_password'),
+] as const;
+
+export const adminUser = (u: {
+  id: string;
+  username: string;
+  created_at: Date | null;
+  avatar: string | null;
+  avatar_color: number | null;
+  is_admin: boolean;
+  totp_enabled: boolean;
+  last_seen_at: Date | null;
+  recovery_email: string | null;
+  ai_enabled: boolean;
+  has_password: boolean;
+}) => ({
+  id: u.id,
+  username: u.username,
+  created_at: u.created_at ? u.created_at.toISOString() : '',
+  avatar: typeof u.avatar === 'string' && AVATAR_RE.test(u.avatar) ? u.avatar : null,
+  ...(u.avatar_color === null ? {} : { avatarColor: u.avatar_color }),
+  isAdmin: u.is_admin,
+  totpEnabled: u.totp_enabled,
+  lastSeenAt: u.last_seen_at ? u.last_seen_at.toISOString() : null,
+  recoveryEmail: u.recovery_email,
+  hasPassword: u.has_password,
+  aiEnabled: u.ai_enabled,
+});
+
 export function registerAdminUserRoutes(api: Api): void {
   const R = byId(adminRoutes);
   const { deps } = api;
 
-  /** Logs a change an admin made to an account, with the admin's current username. */
-  const logAdminChange = async (c: Ctx, type: string, target: { id: string | null; username: string }) => {
-    const actor = await deps.db
-      .selectFrom('users')
-      .select('username')
-      .where('id', '=', c.get('userId'))
-      .executeTakeFirst()
-      .catch(() => undefined);
-    await logAuthEvent(deps.db, deps.log, type, {
-      username: target.username,
-      userId: target.id,
-      actorUsername: actor?.username ?? c.get('session').data.username ?? null,
-      ip: clientIp(c),
-      success: true,
-    });
-  };
+  const logAdminChange = (c: Ctx, type: string, target: { id: string | null; username: string }) =>
+    logChange(deps, c, type, target);
 
   const badId = (c: Ctx, params: Record<string, string>) => {
     if (!UUID_RE.test(params.id ?? '')) return c.json({ error: 'Invalid id' }, 400);
@@ -83,19 +110,7 @@ export function registerAdminUserRoutes(api: Api): void {
       const [rows, total] = await Promise.all([
         deps.db
           .selectFrom('users')
-          .select([
-            'id',
-            'username',
-            'created_at',
-            'avatar',
-            'avatar_color',
-            'is_admin',
-            'totp_enabled',
-            'last_seen_at',
-            'recovery_email',
-            'ai_enabled',
-            sql<boolean>`password_hash IS NOT NULL`.as('has_password'),
-          ])
+          .select(ADMIN_USER_COLUMNS)
           .orderBy('created_at', 'asc')
           .limit(limit)
           .offset(offset)
@@ -106,19 +121,7 @@ export function registerAdminUserRoutes(api: Api): void {
           .executeTakeFirstOrThrow(),
       ]);
       return c.json({
-        users: rows.map((u) => ({
-          id: u.id,
-          username: u.username,
-          created_at: u.created_at ? u.created_at.toISOString() : '',
-          avatar: typeof u.avatar === 'string' && AVATAR_RE.test(u.avatar) ? u.avatar : null,
-          ...(u.avatar_color === null ? {} : { avatarColor: u.avatar_color }),
-          isAdmin: u.is_admin,
-          totpEnabled: u.totp_enabled,
-          lastSeenAt: u.last_seen_at ? u.last_seen_at.toISOString() : null,
-          recoveryEmail: u.recovery_email,
-          hasPassword: u.has_password,
-          aiEnabled: u.ai_enabled,
-        })),
+        users: rows.map(adminUser),
         total: Number(total.n),
       });
     },

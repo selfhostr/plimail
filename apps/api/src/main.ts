@@ -51,6 +51,7 @@ import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
 import { activeSessionIds } from './chat/roomSessions.ts';
 import { createRooms } from './chat/rooms.ts';
+import { settingsOf as conversationSettings } from './chat/settings.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -225,6 +226,7 @@ if (vapid) {
   startBusPush({
     bus,
     log,
+    verificationMails: () => mailAccounts.verificationMails,
     // Native app installs (push_devices, specs/api/push.md) get the minimal payload through the relay.
     notifier: createNewMailNotifier({
       store: new PushStore(db),
@@ -332,8 +334,9 @@ const hub = createWsHub({
   production: api.production,
   log,
   mail: auth.mail,
-  // Account mute and muted threads take a new message out of the in-app alerts (toast, sound).
-  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
+  // Account mute, muted threads and our own verification mails take a new message out of the in-app alerts
+  // (toast, sound).
+  mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db), mailAccounts.verificationMails),
 });
 hub.relay(bus);
 // Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).
@@ -394,6 +397,7 @@ const chatPush = vapid
       web: { store: new PushStore(db), send: webPushSender(vapid, relay) },
       log,
       attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
+      settings: (conversationId) => conversationSettings(db, conversationId),
       isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
       rules: (userId) => new PushStore(db).notifyRules(userId),
     })

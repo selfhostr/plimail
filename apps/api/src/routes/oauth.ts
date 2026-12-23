@@ -6,7 +6,10 @@
 import { oauthRoutes } from '@plimail/contract';
 import { scrubEmails } from '@plimail/core';
 import type { Context } from 'hono';
+import { addressVerifier } from '../accounts/autoVerify.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
+import { clientIp } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
 import type { AppEnv } from '../env.ts';
 import { sessionUser } from '../guards.ts';
 import type { LinkResult } from '../oauth/service.ts';
@@ -221,8 +224,10 @@ export function registerOAuthRoutes(api: Api): void {
       if (!query.code) return fail('provider');
 
       let linked: LinkResult;
+      let addressProven = false;
       try {
         const signedIn = await deps.oauth.exchange(client, query.code, flow.verifier, flow.nonce);
+        addressProven = signedIn.addressProven === true;
         linked = await deps.oauth.store.link(user.id, signedIn, flow.accountId, MAX_ACCOUNTS_PER_USER);
       } catch (err) {
         if (err instanceof SignInError) {
@@ -257,6 +262,17 @@ export function registerOAuthRoutes(api: Api): void {
           );
           await deps.mailAccounts.store.setSyncError(linked.accountId, detail, code).catch(() => {});
         });
+      // The address: proven by the sign-in itself when the provider hosts it, else by a code Plimail reads back.
+      const { accountId } = linked;
+      const address = rateLimitAddress(clientIp(c));
+      void deps.mailAccounts.store
+        .find(user.id, accountId)
+        .then((account) => {
+          if (!account) return;
+          if (addressProven) return addressVerifier(deps).markProven(account);
+          addressVerifier(deps).startInBackground(account, address);
+        })
+        .catch((err: unknown) => deps.log.warn({ err, accountId }, 'address verification not started'));
       return finish(c, flow.from, {
         ok: true,
         provider,

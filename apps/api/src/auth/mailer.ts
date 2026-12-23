@@ -39,6 +39,8 @@ export interface SystemMailer {
   send(mail: SystemMail, opts?: SendOptions): Promise<void>;
   /** Connects and authenticates with the stored system email, sends nothing. Throws the SMTP error. */
   verify(): Promise<void>;
+  /** Whether the system email is set up, without contacting the server. Absent: unknown, try to send. */
+  configured?(): Promise<boolean>;
 }
 
 /** `SMTP_DISABLED=1` (shadow run): the server contacts no SMTP server at all. */
@@ -108,6 +110,14 @@ export class SettingsMailer implements SystemMailer {
   /** Off by the option or by SMTP_DISABLED itself, read at each use. */
   private refuseWhenDisabled(): void {
     if (this.disabled || smtpDisabled()) throw new SmtpDisabledError();
+  }
+
+  async configured(): Promise<boolean> {
+    if (this.disabled || smtpDisabled()) return false;
+    const { system_email_config } = await readSettings(this.db, ['system_email_config']);
+    if (!system_email_config) return false;
+    const cfg = JSON.parse(system_email_config) as StoredSystemEmail;
+    return Boolean(cfg.host && cfg.user && cfg.pass);
   }
 
   private decrypt(value: string | null | undefined): string | null {

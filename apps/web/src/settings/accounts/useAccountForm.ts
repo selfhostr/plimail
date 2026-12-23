@@ -1,19 +1,19 @@
 // The add and edit logic of a mail account, shared by Réglages > Comptes (a dialog) and the first-run page:
 // detect (autodiscover), test (`accounts.test`, nothing saved), then create or update. The two screens only
 // draw it.
-import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
+import { ApiError, type CallResult, type RouteById } from '@plimail/client';
 import type { ConnectionProbe } from '@plimail/contract';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { nextFreeColor } from '../../accounts/palette.ts';
-import { api, useAccounts } from '../../app/api.ts';
+import { pushedStale } from '../../app/push.ts';
 import { codeOf, statusOf } from './errors.ts';
 import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
+import { type MailAccount, useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
 
-export type Account = CallResult<RouteById<'accounts.list'>>[number];
-export type SavedAccount = CallResult<RouteById<'accounts.create'>>;
+export type SavedAccount = MailAccount;
 export type Discovered = CallResult<RouteById<'accounts.autodiscover'>>;
 export type Security = 'SSL' | 'STARTTLS';
 export type Protocol = 'imap' | 'jmap';
@@ -29,6 +29,8 @@ export type Draft = {
   name: string;
   senderName: string;
   password: string;
+  /** The account's own SMTP password, asked for only when it has one (an administrator's form). */
+  smtpPassword: string;
   imapHost: string;
   imapPort: string;
   imapSecurity: Security;
@@ -42,7 +44,7 @@ export type Draft = {
   unified: boolean;
 };
 
-export function draftOf(acc: Account | null, taken: readonly string[]): Draft {
+export function draftOf(acc: MailAccount | null, taken: readonly string[]): Draft {
   return {
     protocol: acc?.protocol === 'jmap' ? 'jmap' : 'imap',
     jmapUrl: '',
@@ -52,6 +54,7 @@ export function draftOf(acc: Account | null, taken: readonly string[]): Draft {
     name: acc?.name ?? '',
     senderName: acc?.sender_name ?? '',
     password: '',
+    smtpPassword: '',
     imapHost: acc?.imap_host ?? '',
     imapPort: String(acc?.imap_port ?? 993),
     imapSecurity: acc?.imap_tls === false ? 'STARTTLS' : 'SSL',
@@ -83,7 +86,7 @@ export const passed = (t: Test | null) =>
   t?.state === 'jmap' ? t.probe.ok : t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
 export function useAccountForm(
-  account: Account | null,
+  account: MailAccount | null,
   onSaved: (account: SavedAccount) => void,
   /** Réglages lets the person add an account whose test failed; the first-run page does not. */
   {
@@ -98,7 +101,13 @@ export function useAccountForm(
   const qc = useQueryClient();
   const adding = account === null;
   const oauth = account?.oauth_provider ?? null;
-  const taken = useAccounts().data?.map((x) => x.color) ?? [];
+  const scope = useAccountsScope();
+  const listed = useQuery({
+    queryKey: scope.mail.key,
+    queryFn: ({ signal }) => scope.mail.list(signal),
+    ...(scope.own && { staleTime: pushedStale }),
+  });
+  const taken = listed.data?.map((x) => x.color) ?? [];
   const [draft, setDraft] = useState(() => draftOf(account, taken));
   const [test, setTest] = useState<Test | null>(null);
   // A result is about the form as it was tested: any change to the form makes it stale.
@@ -123,12 +132,26 @@ export function useAccountForm(
   const [detectError, setDetectError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [smtpPasswordError, setSmtpPasswordError] = useState<string | null>(null);
+  /** A password to type again: said on its field. True when the refusal was that. */
+  const passwordMissing = (err: unknown): boolean => {
+    const code = codeOf(err);
+    if (code === 'smtp_password_required') setSmtpPasswordError(a.form.passwordAgain);
+    else if (code === 'password_required') setPasswordError(a.form.passwordAgain);
+    else if (code === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
+    else return false;
+    return true;
+  };
   const current = account;
   const jmap = draft.protocol === 'jmap';
-  const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
+  const refresh = () => {
+    // The mail accounts a calendar can be added from.
+    void qc.invalidateQueries({ queryKey: scope.dav.mailKey });
+    return qc.invalidateQueries({ queryKey: scope.mail.key });
+  };
 
   const detect = useMutation({
-    mutationFn: (email: string) => api.call(route('accounts.autodiscover'), { body: { email } }),
+    mutationFn: (email: string) => scope.mail.autodiscover(email),
     onSuccess: (r, email) => {
       setDiscovered(r);
       setDetectError(null);
@@ -188,35 +211,38 @@ export function useAccountForm(
     let result: Test;
     try {
       if (jmap) {
-        const r = await api.call(route('accounts.test'), { body: jmapBody(true) });
+        const r = await scope.mail.test(jmapBody(true));
         if (!('protocol' in r)) throw new Error('unexpected result');
         const out: Test = { state: 'jmap', probe: r.jmap, sessionUrl: r.session_url };
         setTest(out);
         return out;
       }
-      const r = await api.call(route('accounts.test'), {
-        body: {
-          ...(current && { accountId: current.id }),
-          email_address: draft.email.trim(),
-          imap_host: draft.imapHost.trim(),
-          imap_port: Number(draft.imapPort),
-          imap_skip_tls_verify: draft.skipVerify,
-          smtp_host: smtpHost || null,
-          ...(smtpHost && { smtp_port: Number(draft.smtpPort), smtp_tls: draft.smtpSecurity }),
-          auth_user: draft.user.trim() || draft.email.trim(),
-          ...(draft.password && { auth_pass: draft.password }),
-          smtp_auth_user: draft.smtpUser.trim() || null,
-        },
+      const r = await scope.mail.test({
+        ...(current && { accountId: current.id }),
+        email_address: draft.email.trim(),
+        imap_host: draft.imapHost.trim(),
+        imap_port: Number(draft.imapPort),
+        imap_skip_tls_verify: draft.skipVerify,
+        smtp_host: smtpHost || null,
+        ...(smtpHost && { smtp_port: Number(draft.smtpPort), smtp_tls: draft.smtpSecurity }),
+        auth_user: draft.user.trim() || draft.email.trim(),
+        ...(draft.password && { auth_pass: draft.password }),
+        smtp_auth_user: draft.smtpUser.trim() || null,
+        ...(draft.smtpPassword && { smtp_auth_pass: draft.smtpPassword }),
       });
       if ('protocol' in r) throw new Error('unexpected result');
       result = { state: 'done', imap: r.imap, smtp: r.smtp };
     } catch (err) {
       const status = statusOf(err);
+      if (codeOf(err) !== 'password_required_for_host' && passwordMissing(err)) {
+        setTest(null);
+        return { state: 'invalid', message: '' };
+      }
       result =
         status === 429
           ? { state: 'tooMany' }
           : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: err.message }
+            ? { state: 'invalid', message: scope.why?.(err) ?? err.message }
             : { state: 'unreachable' };
     }
     setTest(result);
@@ -229,60 +255,52 @@ export function useAccountForm(
       const smtpPort = Number(draft.smtpPort);
       const smtpUser = draft.smtpUser.trim() || null;
       if (current === null && jmap) {
-        return api.call(route('accounts.create'), {
-          body: {
-            ...jmapBody(false),
-            name: draft.name.trim(),
-            sender_name: draft.senderName.trim() || null,
-            color: draft.color,
-          },
-        });
-      }
-      if (current === null) {
-        const acc = await api.call(route('accounts.create'), {
-          body: {
-            name: draft.name.trim(),
-            email_address: draft.email.trim(),
-            sender_name: draft.senderName.trim() || null,
-            color: draft.color,
-            imap_host: draft.imapHost.trim(),
-            imap_port: port,
-            imap_skip_tls_verify: draft.skipVerify,
-            ...(draft.smtpHost.trim() && {
-              smtp_host: draft.smtpHost.trim(),
-              smtp_port: smtpPort,
-              smtp_tls: draft.smtpSecurity,
-            }),
-            auth_user: draft.user.trim() || draft.email.trim(),
-            auth_pass: draft.password,
-            smtp_auth_user: smtpUser,
-          },
-        });
-        return acc;
-      }
-      const acc = await api.call(route('accounts.update'), {
-        params: { id: current.id },
-        body: {
+        return scope.mail.create({
+          ...jmapBody(false),
           name: draft.name.trim(),
           sender_name: draft.senderName.trim() || null,
           color: draft.color,
-          include_in_unified_inbox: draft.unified,
-          auth_user: draft.user.trim() || null,
-          ...(!oauth && jmap && draft.password ? { auth_pass: draft.password } : {}),
-          ...(!oauth &&
-            !jmap && {
-              imap_host: draft.imapHost.trim(),
-              imap_port: port,
-              imap_skip_tls_verify: draft.skipVerify,
-              smtp_host: draft.smtpHost.trim() || null,
-              smtp_port: smtpPort,
-              smtp_tls: draft.smtpSecurity,
-              smtp_auth_user: smtpUser,
-              ...(draft.password && { auth_pass: draft.password }),
-            }),
-        },
+        });
+      }
+      if (current === null) {
+        return scope.mail.create({
+          name: draft.name.trim(),
+          email_address: draft.email.trim(),
+          sender_name: draft.senderName.trim() || null,
+          color: draft.color,
+          imap_host: draft.imapHost.trim(),
+          imap_port: port,
+          imap_skip_tls_verify: draft.skipVerify,
+          ...(draft.smtpHost.trim() && {
+            smtp_host: draft.smtpHost.trim(),
+            smtp_port: smtpPort,
+            smtp_tls: draft.smtpSecurity,
+          }),
+          auth_user: draft.user.trim() || draft.email.trim(),
+          auth_pass: draft.password,
+          smtp_auth_user: smtpUser,
+        });
+      }
+      return scope.mail.update(current.id, {
+        name: draft.name.trim(),
+        sender_name: draft.senderName.trim() || null,
+        color: draft.color,
+        ...(scope.own && { include_in_unified_inbox: draft.unified }),
+        auth_user: draft.user.trim() || null,
+        ...(!oauth && jmap && draft.password ? { auth_pass: draft.password } : {}),
+        ...(!oauth &&
+          !jmap && {
+            imap_host: draft.imapHost.trim(),
+            imap_port: port,
+            imap_skip_tls_verify: draft.skipVerify,
+            smtp_host: draft.smtpHost.trim() || null,
+            smtp_port: smtpPort,
+            smtp_tls: draft.smtpSecurity,
+            smtp_auth_user: smtpUser,
+            ...(draft.password && { auth_pass: draft.password }),
+            ...(draft.smtpPassword && { smtp_auth_pass: draft.smtpPassword }),
+          }),
       });
-      return acc;
     },
     onSuccess: (acc) => {
       setError(null);
@@ -291,7 +309,9 @@ export function useAccountForm(
       onSaved(acc);
     },
     onError: (err) => {
-      if (codeOf(err) === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
+      const why = scope.why?.(err);
+      if (passwordMissing(err)) return;
+      if (why) setError(why);
       else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP')) setError(err.message);
       else setError(a.form.saveError);
     },
@@ -325,10 +345,12 @@ export function useAccountForm(
       !sameHost(draft.imapHost, current.imap_host) &&
       draft.password === ''
     ) {
-      setPasswordError(a.form.passwordRequired);
+      setPasswordError(scope.own ? a.form.passwordRequired : a.form.passwordAgain);
       return;
     }
     setPasswordError(null);
+    setSmtpPasswordError(null);
+    setError(null);
     save.mutate();
   }
 
@@ -359,6 +381,8 @@ export function useAccountForm(
     error,
     passwordError,
     setPasswordError,
+    smtpPasswordError,
+    setSmtpPasswordError,
     save,
     base,
     testRunning,

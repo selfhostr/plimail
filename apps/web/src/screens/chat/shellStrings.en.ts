@@ -32,6 +32,7 @@ export const tcs: Shape<typeof fr> = {
     count: (n: number, limit: number) => `${n} of ${limit}`,
     inRoom: (n: number) => (n === 0 ? 'Nobody' : `${n} ${n > 1 ? 'people' : 'person'}`),
     muted: 'Microphone off',
+    deafened: 'Sound off',
     sharing: 'Sharing their screen',
     speaking: 'Speaking',
     you: 'you',

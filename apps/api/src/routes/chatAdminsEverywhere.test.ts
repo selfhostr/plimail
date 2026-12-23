@@ -192,6 +192,29 @@ describe('the organisation admins', () => {
     expect((await w.rooms(w.bob)).map((r) => r.id)).not.toContain(room.id);
   });
 
+  it('may mute or hide what they are put in, and keep that choice through a change of the channel', async () => {
+    const w = await world();
+    const team = await w.team(w.ann, 'Pair', [w.bob]);
+    const room = await w.room(w.ann, 'Booth', 'members');
+    await w.ok(w.boss, 'PATCH', `/api/chat/conversations/${team.id}/settings`, {
+      notifications: 'none',
+      hidden: true,
+    });
+    await w.ok(w.boss, 'PATCH', `/api/chat/rooms/${room.id}/settings`, { hidden: true });
+    // The members change, and they are named an admin once more: neither brings it back.
+    await w.ok(w.ann, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [w.ann, w.boss, w.chief] });
+    await w.ok(w.ann, 'PATCH', `/api/chat/rooms/${room.id}`, { access: 'hidden' });
+    await w.set(w.boss, 'admin');
+    await w.ok(w.ann, 'POST', `/api/chat/conversations/${team.id}/messages`, { text: 'one more' });
+    const shown = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find((c) => c.id === team.id);
+    expect(await shown(w.boss)).toMatchObject({ notifications: 'none', hidden: true, unread: 0, hasNew: true });
+    expect(await shown(w.chief)).toMatchObject({ notifications: 'all', hidden: false, unread: 1 });
+    expect((await w.rooms(w.boss)).find((r) => r.id === room.id)).toMatchObject({ hidden: true, canJoin: true });
+    // Still in it: whoever hides a channel has not left it.
+    expect(await w.inTeam(w.ann, team.id)).toContain(w.boss);
+  });
+
   it('leave everything on becoming external', async () => {
     const w = await world();
     const team = await w.team(w.ann, 'Pair', []);

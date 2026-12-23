@@ -239,6 +239,23 @@ export const addressBooksRoutes = defineRoutes([
     spec: anchor('addressBooks.syncAccount'),
   },
   {
+    /** Signs in to the account's server and looks for its address books; nothing is saved or synced. */
+    id: 'addressBooks.testAccount',
+    method: 'POST',
+    path: '/api/address-books/accounts/:id/test',
+    auth: 'session',
+    params: IdParams,
+    /** Without a password, the stored one. */
+    body: z.object({ password: z.string().max(1000).optional() }),
+    responses: {
+      200: z.object({ ok: z.boolean(), error: z.string().optional() }),
+      401: ErrorBody,
+      404: NotFound,
+      429: ErrorBody,
+    },
+    spec: anchor('addressBooks.testAccount'),
+  },
+  {
     id: 'addressBooks.removeAccount',
     method: 'DELETE',
     path: '/api/address-books/accounts/:id',

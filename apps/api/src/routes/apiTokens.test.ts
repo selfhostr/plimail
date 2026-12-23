@@ -164,6 +164,13 @@ describe('apiTokens.list', () => {
     expect((await call('GET', '/api/api-tokens', { cookie: await cookieOf(plain) })).body.reauth).toBe(
       'totpSetup',
     );
+    // An account being prepared: the password is enough, for the token too, until their two-factor is on.
+    await tokensOn();
+    await t.pool.query('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1)', [plain]);
+    const { token } = await tokenOf(plain);
+    expect((await call('GET', '/api/accounts', { token })).status).toBe(200);
+    await t.pool.query('UPDATE users SET totp_enabled = true WHERE id = $1', [plain]);
+    expect((await call('GET', '/api/accounts', { token })).status).toBe(401);
   });
 });
 

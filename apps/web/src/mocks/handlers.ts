@@ -13,6 +13,7 @@ import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
 import { chatHandlers, setChatBroadcaster } from './chat.ts';
 import { chatBotsHandlers } from './chatBots.ts';
+import { chatDecorationsHandlers } from './chatDecorations.ts';
 import { chatRoomsHandlers } from './chatRooms.ts';
 import { chatTranscriptionHandlers } from './chatTranscription.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
@@ -27,6 +28,7 @@ import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
 import * as perf from './perfFixtures.ts';
+import { personHandlers } from './personAccounts.ts';
 import { applyPreferencesPatch } from './preferences.ts';
 import { qrHandlers } from './qrHandlers.ts';
 import * as reactions from './reactions.ts';
@@ -480,9 +482,11 @@ export const handlers = [
   ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
+  ...personHandlers,
   ...chatHandlers,
   ...chatTranscriptionHandlers,
   ...chatRoomsHandlers,
+  ...chatDecorationsHandlers,
   ...chatBotsHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.

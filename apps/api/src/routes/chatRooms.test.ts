@@ -71,6 +71,8 @@ type Options = {
   sessionIds?: 'real' | ((userId: string) => string[]);
   joinQueue?: number;
   timeoutMs?: number;
+  eventMs?: number;
+  now?: () => number;
 };
 
 async function world(opts: Options = {}) {
@@ -86,7 +88,8 @@ async function world(opts: Options = {}) {
     hub: deps.hub,
     log: deps.log,
     config: livekit,
-    eventMs: 40,
+    eventMs: opts.eventMs ?? 40,
+    now: opts.now,
     reconcileMs: opts.reconcileMs,
     busyMs: opts.busyMs,
     joinQueue: opts.joinQueue,
@@ -762,32 +765,44 @@ describe('muted without a webhook', () => {
 
 describe('websocket', () => {
   it('sends a coalesced rooms event to the members of the org only, the last change always', async () => {
-    const w = await world();
-    const o = await w.org('events');
-    const other = await w.org('events-other');
-    w.sent.length = 0;
-    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
-    for (let i = 0; i < 6; i++) await w.connect(o.id, r.id, i % 2 === 0 ? o.m1 : o.m2);
-    await vi.waitFor(() => {
-      const seen = new Set(w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms').map(([u]) => u));
-      expect(seen.has(o.m1) && seen.has(o.admin)).toBe(true);
-    });
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const rooms = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
-    expect(rooms.every(([, e]) => Object.keys(e).sort().join() === 'kind,type')).toBe(true);
-    expect(rooms.some(([u]) => u === other.m1)).toBe(false);
-    const perUser = rooms.filter(([u]) => u === o.m1).length;
-    expect(perUser).toBeGreaterThanOrEqual(2); // the first one at once and the last change after the wait
-    expect(perUser).toBeLessThan(7); // 1 create + 6 arrivals, coalesced
-    // after the quiet, one change is sent right away
-    w.sent.length = 0;
-    await w.hook('participant_left', livekitRoomName(o.id, r.id), {
-      participant: { sid: 'PA_x', identity: o.m1 },
-    });
-    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { name: 'Renamed' });
-    await vi.waitFor(() =>
-      expect(w.sent.some(([u, e]) => u === o.m1 && e.type === 'chat' && e.kind === 'rooms')).toBe(true),
-    );
+    // A window longer than any test: how fast the requests go decides nothing. Its end is run by hand.
+    const windowMs = 3_600_000;
+    let skew = 0;
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const w = await world({ eventMs: windowMs, now: () => Date.now() + skew });
+      const pending = () =>
+        timers.mock.calls.filter(([, ms]) => Number(ms) > windowMs / 2 && Number(ms) <= windowMs);
+      const o = await w.org('events');
+      const other = await w.org('events-other');
+      w.sent.length = 0;
+      const events = () => w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
+      const members = [o.admin, o.creator, o.m1, o.m2].sort();
+      const told = () =>
+        events()
+          .map(([u]) => u)
+          .sort();
+      const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+      // the first one at once
+      await vi.waitFor(() => expect(told()).toEqual(members));
+      // 6 arrivals in the window: nothing yet, one event waiting for all of them
+      for (let i = 0; i < 6; i++) await w.connect(o.id, r.id, i % 2 === 0 ? o.m1 : o.m2);
+      expect(told()).toEqual(members);
+      expect(pending()).toHaveLength(1);
+      // the last change after the wait
+      for (const [fire] of pending()) (fire as () => void)();
+      await vi.waitFor(() => expect(told()).toEqual([...members, ...members].sort()));
+      expect(events().every(([, e]) => Object.keys(e).sort().join() === 'kind,type')).toBe(true);
+      expect(events().some(([u]) => u === other.m1)).toBe(false);
+      // after the quiet, one change is sent right away
+      w.sent.length = 0;
+      skew += windowMs;
+      await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { name: 'Renamed' });
+      await vi.waitFor(() => expect(told()).toEqual(members));
+      expect(pending()).toHaveLength(1);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });
 
@@ -1420,4 +1435,81 @@ describe('an honest call is never removed by a decision about another connection
       }
     }
   }, 60_000);
+});
+
+describe('sound turned off (deafened)', () => {
+  const setup = async () => {
+    const w = await world({ sessionIds: 'real', reconcileMs: 100_000 });
+    const o = await w.org('deaf');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    await w.as(o.m1);
+    await w.as(o.m2);
+    const [mine] = await w.deps.sessions.listUser(o.m1);
+    const sid = mine?.id as string;
+    const url = `/api/chat/rooms/${r.id}/presence`;
+    const deaf = async (who: string, value: boolean) =>
+      w.call(who, 'POST', url, { deafened: value });
+    const shown = async (who = o.m2) =>
+      (await w.list(who))[0]?.participants.find((p) => p.identity === o.m1);
+    return { w, o, r, sid, url, deaf, shown };
+  };
+
+  it('shows the state to the others, tells them at once, and takes it back', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    expect(await shown()).not.toHaveProperty('deafened');
+    w.sent.length = 0;
+    expect((await deaf(o.m1, true)).status).toBe(200);
+    expect((await shown())?.deafened).toBe(true);
+    // the event the column listens to goes to someone who may enter, outside the call as well
+    await vi.waitFor(() =>
+      expect(w.sent.some(([u, e]) => u === o.m2 && e.type === 'chat' && e.kind === 'rooms')).toBe(true),
+    );
+    expect((await deaf(o.m1, false)).status).toBe(200);
+    expect(await shown()).not.toHaveProperty('deafened');
+  });
+
+  it('answers 404 for someone who is not in the room, for another session, and for a room they do not see', async () => {
+    const { w, o, r, sid, deaf } = await setup();
+    expect((await deaf(o.m1, true)).status).toBe(404); // nobody is in it
+    // m1 is in it, but on another session than the one that asks
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S-other-device') });
+    expect((await deaf(o.m1, true)).status).toBe(404);
+    // m2 is in it: m1 cannot say it for them
+    await w.connect(o.id, r.id, o.m2, true, { s: ref(sid) });
+    expect((await deaf(o.m1, true)).status).toBe(404);
+    expect((await w.list(o.m1))[0]?.participants.some((p) => p.deafened)).toBe(false);
+    const hidden = await w.make(o.creator, { name: 'Secret', access: 'hidden', memberIds: [] });
+    const res = await w.call(o.m2, 'POST', `/api/chat/rooms/${hidden.id}/presence`, { deafened: true });
+    expect(res.status).toBe(404);
+    const bad = await w.call(o.m1, 'POST', `/api/chat/rooms/${r.id}/presence`, { deafened: 'yes' });
+    expect(bad.status).toBe(400);
+  });
+
+  it('ends with the departure and does not come back with the next connection', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    const name = livekitRoomName(o.id, r.id);
+    const p = await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    await deaf(o.m1, true);
+    await w.hook('participant_left', name, { participant: p });
+    expect(await shown()).toBeUndefined();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    expect(await shown()).not.toHaveProperty('deafened');
+  });
+
+  it('survives the reading of LiveKit, which only replaces what it reads', async () => {
+    const { w, o, r, sid, deaf, shown } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    await deaf(o.m1, true);
+    await w.rooms.reconcile();
+    expect((await shown())?.deafened).toBe(true);
+  });
+
+  it('limits how often one person may change it', async () => {
+    const { w, o, r, sid, deaf } = await setup();
+    await w.connect(o.id, r.id, o.m1, true, { s: ref(sid) });
+    let last = 200;
+    for (let i = 0; i < 40 && last === 200; i++) last = (await deaf(o.m1, i % 2 === 0)).status;
+    expect(last).toBe(429);
+  });
 });

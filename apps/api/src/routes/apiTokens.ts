@@ -14,6 +14,7 @@ import {
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
@@ -44,10 +45,13 @@ export function registerApiTokenRoutes(api: Api): void {
       .executeTakeFirst() as Promise<ReauthUser | undefined>;
 
   /** What confirms a new token for this user under the server's sign-in policy. */
-  const reauthFor = (user: ReauthUser, policy: Awaited<ReturnType<typeof readTokenPolicy>>): Reauth => {
+  const reauthFor = async (
+    user: ReauthUser,
+    policy: Awaited<ReturnType<typeof readTokenPolicy>>,
+  ): Promise<Reauth> => {
     if (!user.password_hash || policy.internal_auth_disabled === 'true') return 'oidc';
     if (user.totp_enabled) return 'totp';
-    if (policy.mfa_enforcement === 'required') return 'totpSetup';
+    if (await mfaRequiredOf(deps.db, user.id, policy)) return 'totpSetup';
     return 'password';
   };
 
@@ -154,7 +158,7 @@ export function registerApiTokenRoutes(api: Api): void {
     return c.json(
       {
         enabled: tokensEnabled(policy),
-        reauth: reauthFor(user, policy),
+        reauth: await reauthFor(user, policy),
         expiryChoices: [...API_TOKEN_EXPIRY_DAYS],
         maxTokens: API_TOKEN_MAX,
         tokens: await listApiTokens(deps.db, user.id, now()),
@@ -181,7 +185,7 @@ export function registerApiTokenRoutes(api: Api): void {
     // Checked again when the token is stored; this answers before a two-factor code is spent.
     if ((await countApiTokens(deps.db, user.id)) >= API_TOKEN_MAX) return c.json(limitReached, 409);
 
-    const reauth = reauthFor(user, policy);
+    const reauth = await reauthFor(user, policy);
     const confirmed = await confirm(c, user, reauth, body);
     if (confirmed instanceof Response) return confirmed;
 

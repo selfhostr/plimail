@@ -24,6 +24,7 @@ const NEW_REMINDERS = 'new route (#49, event reminders): the old backend has non
 const calendarAccount = (ctx: Ctx) => ({ id: stored<string>(ctx, 'calendarAccount') });
 const event = (ctx: Ctx) => ({ eventId: stored<string>(ctx, 'event') });
 
+const NEW_TEST = 'new route (test of a saved account): the old backend has none';
 const NEW_SHARING = 'new route (#49, calendar sharing): the old backend has none';
 const NEW_ICS = 'new route (#49, ICS import and export): the old backend has none';
 /** One event, its UID unique to the run. */
@@ -143,6 +144,10 @@ export default defineFixtures({
   'calendar.syncAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },
     { name: 'ok', params: calendarAccount, before: waitForIdleSync },
+  ],
+  'calendar.testAccount': [
+    { name: 'not found', params: { id: NO_ID }, body: {}, expectStatus: 404, legacySkip: NEW_TEST },
+    { name: 'ok', params: calendarAccount, body: {}, legacySkip: NEW_TEST },
   ],
   'calendar.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404 },

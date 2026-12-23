@@ -116,7 +116,9 @@ member of the organisation », it is not them, except as said here.
   for older servers; this server always sets them. Since v2.6 `external: true` for an [external
   person](#external-people), whose `role` is `member`; left out otherwise, and always for a caller who is external.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
-  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null }`. `name` is the team's name, or
+  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null,
+  notifications: "all" | "computer" | "phone" | "none", hidden: boolean, hasNew: boolean }`; the last three are the
+  caller's own ([Mute and hide](#mute-and-hide), since v2.6). `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
   `lastMessage` is null while the conversation has no message. `createdBy` is a team's creator (null for a direct
   message, or once that user is deleted): with `chat.me`'s `role`, it tells a client whether the caller may manage
@@ -173,7 +175,7 @@ chat. `features.gifs` is true when GIF search is set up on the server (a Giphy k
 `maxAttachmentBytes` is the largest file ([Files](#files)); `voiceTranscription` (v2.2) is true when voice notes
 get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)); `createChannels` (v2.6) is true when the
 caller may create teams and voice rooms (absent from an older server: they may). `unreadTotal`: the sum of `unread` over the
-conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
+conversations [chat.conversations](#chatconversations) lists (0 for a muted or hidden one; a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
 on a `chat` event `message`, `read` or `delete`, the apps read `chat.me` again (or add up the conversations they
 hold). `calendarDnd` (v2.1): the caller's [presence setting](chat-presence.md#chatpresencesettings) of the same
@@ -361,6 +363,43 @@ key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversati
 `POST /api/chat/conversations/:id/read`. Body `{ "seq": string (digits) }`. Moves the caller's read mark
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
 `chat` event `read`.
+
+## Mute and hide
+
+Since v2.6, migration `0095_chat_mute` (new tables only). What a member chose for one conversation: theirs alone, on every
+device, told to nobody else. No choice means `{ "notifications": "all", "hidden": false }`.
+
+- `notifications`: where a new message notifies them. `all`; `computer`: the browsers only (their Web Push, the
+  notification and the sound the page makes of it); `phone`: the native apps only; `none`: nowhere, the conversation is
+  muted. A browser counts as a computer wherever it runs, the web app installed on a phone included: a subscription does
+  not say what it is on.
+- `hidden`: it is off the member's list. They stay a member, can read it and write in it, and nobody is told. It
+  notifies nowhere, whatever `notifications` says. A hidden **direct message** is shown again (`hidden: false`, to
+  both) by the next message in it, which notifies as usual, and to whoever opens it with [chat.openDirect](#chatopendirect).
+  A hidden **team** stays hidden until the member shows it.
+- **Muted means muted.** A mention does not get through `none` nor `hidden`, nor reaches the kind of device left out
+  (unlike [quiet hours](#push-notifications), which let a mention through).
+- **Badges.** While a conversation is muted or hidden its `unread` is 0 and `mentioned` false in
+  [chat.conversations](#chatconversations), and [chat.me](#chatme)'s `unreadTotal` leaves it out, so that every badge is
+  right in an app that knows nothing of these choices. `hasNew: true` then says that something is unread in it
+  (`false` otherwise, and always for a conversation that is neither). `lastReadSeq` moves as usual. With `computer` or
+  `phone` the counts stay.
+- The choice hangs on the membership: leaving the conversation, being taken out of it or leaving the organisation
+  clears it.
+- The bot channel is a team like another: `none` silences the mentions too. The web offers to mute it, not to hide it.
+- An [external person](#external-people) has the same choices for the conversations they are in, and only those.
+- **Voice rooms** notify nobody: they are only hidden ([chat.setRoomSettings](chat-rooms.md#chatsetroomsettings)).
+
+On the web: the menu of a row (a right click, the menu key, Shift+F10, or its « … »). A muted conversation is grey,
+with a bell struck through and a dot when `hasNew`. What is hidden is under « Salons masqués (n) » at the foot of the
+list, each with « Afficher ».
+
+## chat.setConversationSettings
+
+`PATCH /api/chat/conversations/:id/settings`. Body `{ "notifications"?: "all" | "computer" | "phone" | "none",
+"hidden"?: boolean }`; what is left out stays as it is. 200 `{ "settings": { "notifications", "hidden" } }`, the choices
+as now stored. A conversation the caller is not in is `404 chat_not_found`, and nothing is stored. Sends the `chat`
+event `conversations` to the caller's own sockets.
 
 ## Files
 
@@ -555,22 +594,24 @@ conversation, in this order:
 1. Never to the author of the message (a webhook message has no author: every member is a candidate).
    In the bot channel ([chat-bots.md](chat-bots.md#the-bot-channel)) only a member the message mentions is a candidate;
    everyone else gets the outcome `silent`, before the rules below.
-2. Not while the member can see it, from the `activity` their clients send on `/ws`
+2. Not when the member muted or hid the conversation ([Mute and hide](#mute-and-hide)): `muted`, a mention included. With
+   `computer` or `phone`, the rules below apply and only that kind of device is reached.
+3. Not while the member can see it, from the `activity` their clients send on `/ws`
    ([ws.md#activity](../ws.md#activity)), over all their sockets on this process: a visible page or app with
    this conversation open and an activity in the last 2 minutes holds back every push of it; on any other page of
    Plimail, only the browser pushes are held back (the page notifies by itself) and the phones ring. An open socket
    alone (a background tab, another computer, a client that sends no `activity`) holds nothing back.
-3. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
+4. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
    nobody is).
-4. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
+5. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
    them.
-5. At most one push per conversation and member every 2 seconds; a message in that window is not pushed
+6. At most one push per conversation and member every 2 seconds; a message in that window is not pushed
    (the newest one shows when the app opens the conversation). The push's `key` is the conversation id, so the
    phone replaces the previous notification of that conversation.
 
 A push never delays or fails the send: it runs after the answer, and an error is logged with the conversation
 and user ids only. Each decision is logged at info level, `chat push`, with the user, conversation and message
-ids, the outcome (`sent`, `none` when no install nor browser was reached, or skipped: `active`, `foreground`, `dnd`,
+ids, the outcome (`sent`, `none` when no install nor browser was reached, or skipped: `muted`, `active`, `foreground`, `dnd`,
 `quiet`, `coalesced`) and, once sent, how many app installs (`apps`) and browsers (`web`) it reached, never the
 text or names. `PUSH_DISABLED` stops it like every push.
 
@@ -671,8 +712,12 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.setMember
 
-`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external" }`. Adds the user to the
-organisation, or changes their role. An unknown user or organisation is 404; a user already in another
+`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" | "external", "email"?: string | null }`.
+Adds the user to the organisation, or changes their role. `email` is the person's mail address
+([chat-decorations.md](chat-decorations.md#the-address-of-a-member)): left out it stays, null or empty clears it;
+`400 chat_email_invalid` for a text that is not an address, `409 chat_email_taken` when another person of the
+organisation has it (nothing is changed). `chatAdmin.listMembers` returns it as `email` (null: none); the people who
+know them get a `profile` event. An unknown user or organisation is 404; a user already in another
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
 `external` for the last organisation admin is `409 { "error": "This is the last organisation admin", "code":
 "chat_last_admin" }`. What becoming [external](#external-people) removes is gone, and their call cut, before the answer.

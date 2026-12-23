@@ -20,6 +20,8 @@ type MockRoom = {
   createdBy: string | null;
   memberIds: string[];
   people: Live[];
+  /** The caller took it off their list. */
+  hidden?: boolean;
 };
 export type RoomsEvent =
   | { type: 'roster' }
@@ -111,6 +113,7 @@ function render(r: MockRoom): ChatRoom {
     canManage: isMine(r),
     memberIds: r.access === 'org' || !canJoin ? [] : r.memberIds,
     participants: canJoin ? r.people.map(({ speaking: _s, ...p }) => p) : [],
+    hidden: r.hidden === true,
   };
 }
 
@@ -245,6 +248,14 @@ export const chatRoomsHandlers = [
     changed();
     return Response.json({ room: render(r) }, { status: 201 });
   }),
+  mockRoute(route('chat.setRoomSettings'), async ({ request, params }) => {
+    const r = find(params.id);
+    if (off()) return unavailable();
+    if (!r || !sees(r)) return notFound();
+    r.hidden = (await body<{ hidden: boolean }>(request)).hidden;
+    changed();
+    return { settings: { hidden: r.hidden } };
+  }),
   mockRoute(route('chat.updateRoom'), async ({ request, params }) => {
     const r = find(params.id);
     if (off()) return unavailable();
@@ -301,6 +312,17 @@ export const chatRoomsHandlers = [
     const p = r.people.find((x) => x.identity === params.identity);
     if (!p) return notFound();
     p.muted = true;
+    emit({ type: 'roster' });
+    changed();
+    return { ok: true };
+  }),
+  mockRoute(route('chat.roomPresence'), async ({ params, request }) => {
+    const b = await body<{ deafened: boolean }>(request);
+    const r = find(params.id);
+    if (!r || !sees(r) || meIn !== r.id) return notFound();
+    const me = r.people.find((x) => x.identity === fx.me.id);
+    if (!me) return notFound();
+    me.deafened = b.deafened ? true : undefined;
     emit({ type: 'roster' });
     changed();
     return { ok: true };

@@ -44,6 +44,8 @@ export const AuthEvent = z.object({
   ip: z.string().nullable(),
   success: z.boolean(),
   created_at: z.string(),
+  /** What an administrator's action was about: an account's address and server, what changed. Never a secret. */
+  detail: z.string().nullable().optional(),
 });
 
 /** `signin`: everything that is not an administrator's action (`admin_…`). */

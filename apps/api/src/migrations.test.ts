@@ -740,6 +740,7 @@ describe('applying to a database in each state', () => {
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
+      'auth_event_details',
       'body_index_skips',
       'caldav_account_reminder_mutes',
       'calendar_event_search',
@@ -760,7 +761,10 @@ describe('applying to a database in each state', () => {
       'chat_bot_messages',
       'chat_bots',
       'chat_conversation_members',
+      'chat_conversation_settings',
       'chat_conversations',
+      'chat_decorations',
+      'chat_member_addresses',
       'chat_link_previews',
       'chat_message_edits',
       'chat_messages',
@@ -773,6 +777,7 @@ describe('applying to a database in each state', () => {
       'chat_profile_details',
       'chat_profile_photos',
       'chat_reactions',
+      'chat_room_hidden',
       'chat_room_members',
       'chat_rooms',
       'chat_voice_notes',
@@ -802,6 +807,7 @@ describe('applying to a database in each state', () => {
       'sync_changes',
       'totp_recovery_codes',
       'user_ai_settings',
+      'user_mfa_exemptions',
       'user_notifications',
       'user_session_epochs',
       'user_totp_steps',
@@ -1754,6 +1760,41 @@ describe('0089_user_avatar_color', () => {
   });
 });
 
+describe('0091_chat_decorations', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one decoration per user, and one address per member and per organisation, that go with them', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
+    const [ann, bob] = [await user('ann'), await user('bob')];
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2), ($1, $3)', [a, ann, bob]);
+    await applyMigrations(t.db);
+    await q('INSERT INTO chat_decorations (user_id, worn) VALUES ($1, $2)', [ann, 'or']);
+    await expect(q('INSERT INTO chat_decorations (user_id) VALUES ($1)', [ann])).rejects.toThrow();
+    await expect(q("UPDATE chat_decorations SET worn = ''")).rejects.toThrow();
+    const address = (org: unknown, who: unknown, text: string) =>
+      q('INSERT INTO chat_member_addresses (org_id, user_id, address) VALUES ($1, $2, $3)', [org, who, text]);
+    await address(a, ann, 'ann@example.test');
+    await expect(address(a, bob, 'ann@example.test')).rejects.toThrow();
+    await expect(address(a, ann, 'other@example.test')).rejects.toThrow();
+    await expect(address(a, bob, 'Bob@Example.test')).rejects.toThrow();
+    await expect(address(b, bob, 'bob@example.test')).rejects.toThrow();
+    await address(a, bob, 'bob@example.test');
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_member_addresses')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM users WHERE id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_decorations')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_member_addresses')).rows[0]?.n).toBe(0);
+  });
+});
+
 describe('0090_chat_link_previews', () => {
   let t: TestDb;
   afterEach(() => t?.close());
@@ -1905,6 +1946,110 @@ describe('0092_chat_externals', () => {
     await f.q('DELETE FROM chat_orgs WHERE id = $1', [a]);
     expect(await f.count('chat_org_people')).toBe(0);
     expect(await f.count('chat_conversation_members')).toBe(0);
+  });
+});
+
+describe('0093_admin_user_accounts', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('ends the exemption of a person when their two-factor turns on, and only then', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [ann, bob] = (
+      await q("INSERT INTO users (username) VALUES ('ann'), ('bob') RETURNING id")
+    ).rows.map((r) => r.id);
+    await applyMigrations(t.db);
+    await q('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1), ($2)', [ann, bob]);
+    const exempt = async () =>
+      (await q('SELECT user_id FROM user_mfa_exemptions')).rows.map((r) => r.user_id);
+    await q("UPDATE users SET display_name = 'Ann' WHERE id = $1", [ann]);
+    await q('UPDATE users SET totp_enabled = FALSE WHERE id = $1', [ann]);
+    expect((await exempt()).sort()).toEqual([ann, bob].sort());
+    await q("UPDATE users SET totp_enabled = TRUE, totp_secret = 'x' WHERE id = $1", [ann]);
+    expect(await exempt()).toEqual([bob]);
+    // Off again: the exemption does not come back.
+    await q('UPDATE users SET totp_enabled = FALSE WHERE id = $1', [ann]);
+    expect(await exempt()).toEqual([bob]);
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect(await exempt()).toEqual([]);
+  });
+
+  it('keeps a detail with its event, bounded, and drops it with the event', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = (
+      await q("INSERT INTO auth_events (event_type, success) VALUES ('admin_mail_add', TRUE) RETURNING id")
+    ).rows[0]?.id;
+    await expect(q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, ''])).rejects.toThrow();
+    await expect(
+      q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'x'.repeat(501)]),
+    ).rejects.toThrow();
+    await q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'ann@example.test']);
+    await q('DELETE FROM auth_events WHERE id = $1', [id]);
+    expect((await q('SELECT count(*)::int AS n FROM auth_event_details')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0095_chat_mute', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps a member’s choices on their membership, and the hidden rooms on the room and the user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values)).rows[0]?.id as string;
+    const count = async (table: string) => (await q(`SELECT count(*)::int AS n FROM ${table}`)).rows[0]?.n;
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id");
+    const [ann, bob] = [
+      await id("INSERT INTO users (username) VALUES ('ann') RETURNING id"),
+      await id("INSERT INTO users (username) VALUES ('bob') RETURNING id"),
+    ];
+    const joinOrg = (user: string) =>
+      q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, user]);
+    await joinOrg(ann);
+    await joinOrg(bob);
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    const join = (user: string) =>
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        org,
+        team,
+        user,
+      ]);
+    const set = (user: string, value: string) =>
+      q(
+        'INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, $3)',
+        [team, user, value],
+      );
+    await join(ann);
+    // Only a member has choices, and only the four values exist.
+    await expect(set(bob, 'none')).rejects.toThrow();
+    await expect(set(ann, 'never')).rejects.toThrow();
+    await set(ann, 'phone');
+    await join(bob);
+    await set(bob, 'none');
+    await applyMigrations(t.db);
+    expect(
+      (await q('SELECT notifications, hidden FROM chat_conversation_settings WHERE user_id = $1', [ann]))
+        .rows,
+    ).toEqual([{ notifications: 'phone', hidden: false }]);
+    // Leaving the conversation clears the choice of the one who leaves, and it is not back with them.
+    await q('DELETE FROM chat_conversation_members WHERE user_id = $1', [ann]);
+    await join(ann);
+    expect((await q('SELECT user_id FROM chat_conversation_settings')).rows).toEqual([{ user_id: bob }]);
+
+    const room = await id("INSERT INTO chat_rooms (org_id, name) VALUES ($1, 'Lobby') RETURNING id", [org]);
+    for (const user of [ann, bob])
+      await q('INSERT INTO chat_room_hidden (room_id, user_id) VALUES ($1, $2)', [room, user]);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [bob]);
+    expect(await count('chat_conversation_settings')).toBe(0);
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect((await q('SELECT user_id FROM chat_room_hidden')).rows).toEqual([{ user_id: ann }]);
+    await q('DELETE FROM chat_rooms WHERE id = $1', [room]);
+    expect(await count('chat_room_hidden')).toBe(0);
   });
 });
 

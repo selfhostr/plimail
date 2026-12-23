@@ -6,6 +6,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../app/api.ts';
 
 const gifsKey = ['chatAdmin.getGifs'] as const;
+const linkPreviewsKey = ['chatAdmin.getLinkPreviews'] as const;
 const transcriptionKey = ['chatAdmin.getTranscription'] as const;
 
 /** The GIF button and the text of the voice notes follow `chat.me`. */
@@ -42,6 +43,25 @@ export function useUpdateTranscription() {
     mutationFn: (body: ChatTranscriptionPatch) => api.call(route('chatAdmin.updateTranscription'), { body }),
     onSuccess: (data) => {
       qc.setQueryData(transcriptionKey, data);
+      refreshChat(qc);
+    },
+  });
+}
+
+/** Whether the server reads the pages linked in the chat to show their cards. */
+export function useLinkPreviews() {
+  return useQuery({
+    queryKey: linkPreviewsKey,
+    queryFn: ({ signal }) => api.call(route('chatAdmin.getLinkPreviews'), {}, { signal }),
+  });
+}
+
+export function useSetLinkPreviews() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => api.call(route('chatAdmin.setLinkPreviews'), { body: { enabled } }),
+    onSuccess: (data) => {
+      qc.setQueryData(linkPreviewsKey, data);
       refreshChat(qc);
     },
   });

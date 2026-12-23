@@ -6,5 +6,12 @@
 	<array>
 		<string>$(PLIMAIL_APP_GROUP)</string>
 	</array>
+	<!-- The app's own group first: iOS puts there what is saved without naming a group. The second is the session's, which the
+	     share extension reads (SessionVault); no other extension has it. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
+	</array>
 </dict>
 </plist>

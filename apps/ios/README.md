@@ -63,6 +63,36 @@ Une Personal Team gratuite accepte en général les App Groups (pas les notifica
 `PLIMAIL_USE_APP_GROUP = NO` : l'app s'installe comme avant et les widgets affichent « Ouvrez Plimail » au lieu de
 votre agenda. Avec une Personal Team, chaque extension compte comme un identifiant d'app (10 par semaine au plus).
 
+## Partager vers Plimail
+
+L'extension `ShareExtension/` (cible `ShareExtension`, identifiant `<PLIMAIL_BUNDLE_ID>.share`) ajoute Plimail au menu
+« Partager » des autres apps : fichiers, photos, vidéos (10 au plus), lien ou texte. On écrit un message, on choisit
+« Nouveau mail » ou une conversation (les plus récentes d'abord, avec recherche), puis « Envoyer ».
+
+- **Conversation** : l'extension envoie tout de suite, avec la progression. Si le réseau tombe ou si iOS la ferme, Plimail
+  reprend à sa prochaine ouverture, là où elle en était, sans jamais envoyer deux fois (tête de
+  `ShareExtension/ShareViewController.swift`). Session refusée : « Reconnectez-vous dans Plimail », et le partage est gardé.
+- **Session** : le jeton et l'adresse du serveur sont dans le groupe de trousseau `<préfixe d'équipe><PLIMAIL_BUNDLE_ID>.session`,
+  que l'app écrit et que l'extension de partage, seule, lit. Jamais synchronisé par iCloud, lisible après le premier
+  déverrouillage. À la mise à jour, l'app copie l'ancien élément, relit, compare, puis seulement le retire ; en cas d'échec
+  l'ancien continue de servir (`SessionVault`). Revenir à une version antérieure demande de se reconnecter une fois.
+- **Mail** : le composeur s'ouvre avec les pièces jointes (25 Mo en tout), le lien dans le texte et le titre de la page en
+  objet. Rien ne part seul, et un brouillon ouvert n'est jamais remplacé : le partage attend sa fermeture.
+- **Messagerie** : la taille est vérifiée (`features.maxAttachmentBytes`) avant l'envoi. Sans réseau, le partage reste sur
+  le téléphone, visible en haut de l'app (« Réessayer », « Supprimer »), et repart tout seul quand l'app est ouverte. Si la
+  réponse du serveur se perd, l'app relit la conversation avant tout nouvel envoi.
+- **Code PIN** : l'extension demande au serveur s'il y a un code avant de montrer un nom et avant d'envoyer ; un code, une
+  erreur ou pas de réponse en quelques secondes, et c'est l'app qui s'en charge. Avec un code sur le compte, aucun nom de conversation n'est écrit dans le conteneur ; on choisit la
+  conversation dans Plimail, après le déverrouillage, et c'est l'app qui envoie. **Déconnecté** : le partage est gardé jusqu'à la connexion.
+- Tout est effacé après l'envoi, la fermeture du composeur, l'annulation, la déconnexion, ou après 24 heures.
+
+La logique (`PlimailKit/Sources/PlimailShare`) est testée sous Linux : `swift test --filter PlimailShareTests`.
+
+À signer : l'App ID `<PLIMAIL_BUNDLE_ID>.share` avec la capability **App Groups** et le groupe `group.<PLIMAIL_BUNDLE_ID>`
+(celui des autres extensions), et son profil. Dans Xcode, **Keychain Sharing** sur les cibles Plimail (l'identifiant de l'app
+d'abord, puis `.session`) et ShareExtension (`.session` seul), déjà dans leurs entitlements ; même équipe pour les deux. Comme les autres, elle suit `PLIMAIL_PUSH` ou `PLIMAIL_USE_APP_GROUP` ; sans
+le groupe elle s'affiche mais dit qu'elle ne peut rien recevoir.
+
 ## OpenPGP
 
 L'app lit les messages signés et chiffrés comme le web (`apps/web/src/pgp`) : toute la cryptographie se fait sur le

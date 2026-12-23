@@ -270,6 +270,8 @@ final class MailStore {
         for await event in client.liveEvents(activity: activity) {
             switch event {
             case .connected:
+                // The typing signals are not replayed: what was shown before the socket closed is forgotten.
+                chat.forgetTypists()
                 if opened {
                     scheduleRead()
                     Task { await chat.refresh() }
@@ -282,8 +284,11 @@ final class MailStore {
                 scheduleRead()
             case .chat(let event):
                 chat.handle(event)
+            case .typing(let event):
+                chat.handle(typing: event)
             }
         }
+        chat.forgetTypists()
         readTask?.cancel()
         readTask = nil
     }

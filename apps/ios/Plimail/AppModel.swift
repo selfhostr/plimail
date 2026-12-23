@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import os
 import PlimailKit
+import PlimailShare
 import PlimailWidgetData
 import UIKit
 
@@ -24,7 +25,7 @@ final class AppModel {
         case mail(User)
     }
 
-    private static let serverKey = "serverURL"
+    nonisolated private static let serverKey = "serverURL"
     private static let refreshedKey = "deviceTokenRefreshedAt"
     /// When the app left the screen (Departure, as JSON).
     private static let leftKey = "leftClock"
@@ -57,8 +58,10 @@ final class AppModel {
 
     private let defaults: UserDefaults
     private let store: any CredentialStore
+    /// Waiting for the phone's first unlock.
+    @ObservationIgnored private var unlockObservers: [any NSObjectProtocol] = []
 
-    init(defaults: UserDefaults = .standard, store: any CredentialStore = KeychainCredentialStore(account: "credential")) {
+    init(defaults: UserDefaults = .standard, store: any CredentialStore = AppModel.keychainStore()) {
         self.defaults = defaults
         self.store = store
         widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
@@ -70,17 +73,57 @@ final class AppModel {
             store.save(nil)
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()
+            ShareInbox.shared.signedOut(forget: true)
         }
         Connectivity.shared.onReconnect { [weak self] in
             guard let self else { return }
             Task { await self.confirmSession() }
         }
-        guard let saved = defaults.url(forKey: Self.serverKey) else { return }
+        startWhenReadable()
+    }
+
+    /// Before the phone is unlocked for the first time after a restart (iOS can start the app for a push), neither the session
+    /// nor the settings can be read: that is not being signed out. The launch goes on once they can be.
+    private func startWhenReadable() {
+        guard (store as? KeychainCredentialStore)?.isLocked == true else { return start() }
+        screen = .launching
+        for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification] {
+            unlockObservers.append(
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.startIfReadable() }
+                })
+        }
+        // Unlocked while the observers were put in place.
+        startIfReadable()
+    }
+
+    private func startIfReadable() {
+        guard !unlockObservers.isEmpty, (store as? KeychainCredentialStore)?.isLocked != true else { return }
+        for observer in unlockObservers { NotificationCenter.default.removeObserver(observer) }
+        unlockObservers = []
+        screen = .server
+        start()
+    }
+
+    private func start() {
+        widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
+        // The token of an earlier version goes to the Keychain group the share extension reads; it stays where it is, and
+        // works, whenever that fails.
+        (store as? KeychainCredentialStore)?.migrate()
+        // Also erases the shares that are too old, whoever is signed in.
+        let shares = ShareInbox.shared
+        guard let saved = defaults.url(forKey: Self.serverKey) else { return shares.signedOut(forget: false) }
         let client = PlimailClient(serverURL: saved, store: store)
         self.client = client
-        guard client.hasCredential else { return }
+        guard client.hasCredential else { return shares.signedOut(forget: false) }
         screen = .launching
         Task { await resume(client) }
+    }
+
+    /// The credential of this phone (SessionVault says where it lives).
+    nonisolated static func keychainStore() -> KeychainCredentialStore {
+        KeychainCredentialStore(
+            account: "credential", sharedGroup: SharedSessionItem.group, server: { UserDefaults.standard.url(forKey: serverKey) })
     }
 
     var serverHost: String { client?.serverURL.host() ?? "" }
@@ -89,7 +132,7 @@ final class AppModel {
     /// was started in the background for it.
     static func savedClient() -> PlimailClient? {
         UserDefaults.standard.url(forKey: serverKey).map {
-            PlimailClient(serverURL: $0, store: KeychainCredentialStore(account: "credential"))
+            PlimailClient(serverURL: $0, store: keychainStore())
         }
     }
 
@@ -123,6 +166,8 @@ final class AppModel {
         } catch PlimailError.unauthorized {
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()
+            ShareInbox.shared.signedOut(forget: false)
+            lockSettings = nil
             screen = .server
         } catch {
             // No network, or no answer: the mail this phone kept, behind the lock the account had last.
@@ -337,6 +382,8 @@ final class AppModel {
         if let kept = MailCache.session(root: MailCache.root), kept.user.id != user.id || kept.serverURL != client?.serverURL {
             MailCache.purge(root: MailCache.root)
         }
+        // The lock of the account before is not this one's.
+        lockSettings = nil
         challenge = nil
         codeHint = nil
         defaults.set(Date.now, forKey: Self.refreshedKey)
@@ -370,6 +417,8 @@ final class AppModel {
 
     func loadLock() async {
         guard let client, let settings = try? await client.lockSettings() else { return }
+        // Signed out, or somebody else, while the server answered.
+        guard case .mail = screen, client === self.client, client.hasCredential else { return }
         lockSettings = settings
         rememberSession()
     }
@@ -468,6 +517,8 @@ final class AppModel {
         await client?.logout()
         MailCache.purge(root: MailCache.root)
         WidgetFeed.shared.clear()
+        ShareInbox.shared.signedOut(forget: true)
+        lockSettings = nil
         unconfirmed = false
         locked = false
         screen = .server
@@ -482,6 +533,8 @@ final class AppModel {
         store.save(nil)
         MailCache.purge(root: MailCache.root)
         WidgetFeed.shared.clear()
+        ShareInbox.shared.signedOut(forget: false)
+        lockSettings = nil
         unconfirmed = false
         locked = false
         screen = .server

@@ -46,6 +46,10 @@ final class ChatStore {
     /// The webhooks the user made, by conversation: who may delete a webhook's message (read only where one can show).
     private(set) var mineWebhooks: [String: Set<String>] = [:]
     private(set) var hasOlder: [String: Bool] = [:]
+    /// The threads that show a page read around an old message (a tap on the original of a reply) and not the newest
+    /// messages: what arrives live is not added to them but held, until `loadThread` reads the newest page again.
+    private(set) var detached: Set<String> = []
+    @ObservationIgnored private var heldBack: [String: [ChatMessage]] = [:]
 
     /// How far a posts screen is: reading, there, or failed (the screen offers a retry when nothing is shown).
     enum PostsLoad: Equatable { case loading, ready, failed }
@@ -91,6 +95,12 @@ final class ChatStore {
 
     /// What the user does with the app, for the server (set by `MailStore`, which owns the socket).
     @ObservationIgnored var activity: LiveActivity?
+
+    /// Who is typing, from the server's `chat_typing` (ChatStore+Typing.swift).
+    var typists = ChatTypists()
+    @ObservationIgnored var typingThrottle = TypingThrottle()
+    @ObservationIgnored var typingExpiry: Task<Void, Never>?
+    @ObservationIgnored var typingClock: @MainActor () -> Date = { Date() }
 
     private let client: PlimailClient?
     private let isSample: Bool
@@ -404,11 +414,22 @@ final class ChatStore {
     /// The newest page of a thread, merged with what is already there.
     func loadThread(_ id: String) async {
         guard let client, !isSample else { markRead(id); return }
+        let wasDetached = detached.contains(id)
         do {
             let page = try await client.chatMessages(conversationId: id, limit: 50)
-            let known = threads[id] != nil
-            threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
-            if !known { hasOlder[id] = page.hasMore }
+            if detached.contains(id) {
+                // A page around an old message was opened while this one was on its way: it stays on the screen.
+                guard wasDetached else { return }
+                // The newest messages take the place of the old page, never joined to it (there may be a gap). Until they
+                // are here the old page stays: offline, nothing is lost.
+                detached.remove(id)
+                threads[id] = ChatThread.rejoined(page.messages, held: heldBack.removeValue(forKey: id) ?? [])
+                hasOlder[id] = page.hasMore
+            } else {
+                let known = threads[id] != nil
+                threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
+                if !known { hasOlder[id] = page.hasMore }
+            }
             if let last = page.messages.last(where: { !$0.isDeleted }) { noteLast(last) }
             markRead(id)
         } catch {
@@ -428,9 +449,67 @@ final class ChatStore {
         mineWebhooks[id] = Set(hooks.filter(\.mine).map(\.id))
     }
 
+    /// Drops the page read around an old message, for a conversation that opens again: it opens on its newest messages.
+    func forgetOldPage(_ id: String) {
+        guard detached.remove(id) != nil else { return }
+        heldBack[id] = nil
+        threads[id] = nil
+        hasOlder[id] = nil
+    }
+
+    /// Reads the messages around `seq` (an original that is not on hand) and says the id of the message there, nil when
+    /// it cannot be read. A page that touches what is on hand is joined to it; any other replaces it, and the thread
+    /// then waits for `loadThread` to go back to the newest messages.
+    func loadAround(_ seq: String, in id: String) async -> String? {
+        guard let client, !isSample else { return nil }
+        guard let page = try? await client.chatMessages(conversationId: id, around: seq, limit: 50),
+            let target = page.messages.first(where: { $0.seq == seq })
+        else { return nil }
+        let have = threads[id] ?? []
+        if let first = have.first, let last = have.last, let from = page.messages.first, let to = page.messages.last,
+            from.order <= last.order, to.order >= first.order
+        {
+            threads[id] = ChatThread.merged(have, with: page.messages)
+            if from.order < first.order { hasOlder[id] = page.hasBefore ?? page.hasMore }
+            if page.hasAfter == false, detached.remove(id) != nil {
+                threads[id] = ChatThread.rejoined(threads[id] ?? [], held: heldBack.removeValue(forKey: id) ?? [])
+            }
+        } else {
+            threads[id] = page.messages
+            hasOlder[id] = page.hasBefore ?? page.hasMore
+            if page.hasAfter != false { detached.insert(id) } else { detached.remove(id) }
+        }
+        return target.id
+    }
+
+    /// The server knows replies (its messages carry `replyTo`): « Répondre » sends `replyTo`; otherwise it writes the
+    /// quote in the text, as before. Nothing on hand to tell (no message yet) counts as knowing.
+    func knowsReplies(in id: String) -> Bool {
+        isSample || (threads[id] ?? []).first(where: { $0.replyKnown }) != nil || (threads[id] ?? []).isEmpty
+    }
+
+    /// What a reply shows of its original in the sample (no server to say it).
+    private func sampleQuote(_ original: String, in id: String) -> ChatReplyTo? {
+        guard let source = threads[id]?.first(where: { $0.id == original }) else { return nil }
+        let shown = source.shownAsOriginal
+        return ChatReplyTo(
+            id: source.id, seq: source.seq, authorId: source.authorId, authorName: source.authorName,
+            excerpt: shown.excerpt, attachment: shown.attachment, deleted: shown.deleted)
+    }
+
+    /// Puts what the replies to a message that was edited or deleted show of it, wherever they are at hand.
+    private func apply(quote: ChatReplyTo?, in id: String) {
+        guard let quote else { return }
+        if let list = threads[id] { threads[id] = ChatReplies.applying(quote, to: list) }
+        if let list = heldBack[id] { heldBack[id] = ChatReplies.applying(quote, to: list) }
+    }
+
     func loadOlder(_ id: String) async {
         guard let client, !isSample, hasOlder[id] == true, let first = threads[id]?.first else { return }
-        guard let page = try? await client.chatMessages(conversationId: id, before: first.seq, limit: 50) else { return }
+        guard let page = try? await client.chatMessages(conversationId: id, before: first.seq, limit: 50),
+            // Another page took the place of this one meanwhile (the original of a reply, or the newest messages).
+            threads[id]?.first?.id == first.id
+        else { return }
         threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
         hasOlder[id] = page.hasMore
         await loadWebhooks(id)
@@ -444,7 +523,7 @@ final class ChatStore {
     @discardableResult
     func send(
         _ text: String, files: [ChatDraftFile] = [], in id: String, title: String? = nil, parentId: String? = nil,
-        progress: (@Sendable (Double) -> Void)? = nil
+        replyTo: String? = nil, progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ChatMessage? {
         if isSample {
             let sent = files.map {
@@ -454,7 +533,8 @@ final class ChatStore {
             }
             let message = ChatMessage(
                 id: UUID().uuidString, seq: String((threads[id]?.last?.order ?? 0) + 1), conversationId: id,
-                authorId: me?.userId, authorName: "Moi", text: text, createdAt: Date(), attachments: sent)
+                authorId: me?.userId, authorName: "Moi", text: text, createdAt: Date(), attachments: sent,
+                replyTo: replyTo.flatMap { sampleQuote($0, in: id) })
             received(message)
             return message
         }
@@ -478,7 +558,8 @@ final class ChatStore {
                 done += file.data.count
             }
             let message = try await client.chatSend(
-                conversationId: id, text: text, attachmentIds: uploaded.map(\.id), title: title, parentId: parentId)
+                conversationId: id, text: text, attachmentIds: uploaded.map(\.id), title: title, parentId: parentId,
+                replyTo: replyTo)
             progress?(1)
             received(message)
             postsLive(message)
@@ -493,7 +574,9 @@ final class ChatStore {
 
     /// Uploads a recorded voice note with its length and waveform, then sends it as a message of its own (no text).
     /// A note uploaded but not sent (the send failed) is dropped, so nothing waits on the server for nothing.
-    func sendVoice(_ take: VoiceTake, in id: String, progress: (@Sendable (Double) -> Void)? = nil) async throws {
+    func sendVoice(
+        _ take: VoiceTake, in id: String, replyTo: String? = nil, progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws {
         if take.bytes > VoiceNote.maxBytes || take.durationMs > VoiceNote.maxMs { throw ChatSendError.voiceTooLarge }
         if isSample {
             let voice = ChatVoice(
@@ -513,7 +596,8 @@ final class ChatStore {
             conversationId: id, filename: take.filename, contentType: take.contentType, data: data,
             voice: (take.durationMs, take.waveform), progress: progress)
         do {
-            let message = try await client.chatSend(conversationId: id, text: "", attachmentIds: [uploaded.id])
+            let message = try await client.chatSend(
+                conversationId: id, text: "", attachmentIds: [uploaded.id], replyTo: replyTo)
             progress?(1)
             received(message)
         } catch {
@@ -632,7 +716,8 @@ final class ChatStore {
         let gone = try await client.chatDeleteMessage(conversationId: message.conversationId, messageId: message.id)
         replace(gone)
         // A manager's delete of a post takes its replies with it: the thread and the list are read again.
-        await loadThread(message.conversationId)
+        // On an old page the message is already shown as deleted: reading the newest would take the user away from it.
+        if !detached.contains(message.conversationId) { await loadThread(message.conversationId) }
         await refresh()
         await reloadPosts(message.conversationId, touching: ChatPostList.affected(by: message).postId)
     }
@@ -643,6 +728,7 @@ final class ChatStore {
         let id = message.conversationId
         patchDetails { $0.id == message.id ? message : nil }
         if let index = threads[id]?.firstIndex(where: { $0.id == message.id }) { threads[id]?[index] = message }
+        if let index = heldBack[id]?.firstIndex(where: { $0.id == message.id }) { heldBack[id]?[index] = message }
         guard !message.isDeleted, let index = conversations.firstIndex(where: { $0.id == id }),
             conversations[index].lastMessage?.seq == message.seq
         else { return }
@@ -705,8 +791,9 @@ final class ChatStore {
     }
 
     /// Moves the read mark to the newest message of the conversation, here at once and then on the server.
+    /// Not while an old page is on the screen: the newest messages were not seen, and its last one is no read mark.
     func markRead(_ id: String) {
-        guard let index = conversations.firstIndex(where: { $0.id == id }),
+        guard !detached.contains(id), let index = conversations.firstIndex(where: { $0.id == id }),
             let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq
         else { return }
         if !isSample { PushCenter.shared.clearChat(id) }
@@ -849,6 +936,7 @@ final class ChatStore {
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
+            messageEndsTyping(message)
             noteLiveArrival(message)
             received(message)
             postsLive(message)
@@ -872,13 +960,15 @@ final class ChatStore {
         case .profile:
             // The photo, the name, the status or the title of a member: the members and the peers carry them.
             Task { await refresh() }
-        case .edit(let message):
+        case .edit(let message, let quote):
             replace(message)
+            apply(quote: quote, in: message.conversationId)
             postsLive(message)
         case .voice(let id, let messageId, let attachmentId, let transcript):
             setTranscript(transcript, attachmentId: attachmentId, messageId: messageId, in: id)
-        case .delete(let message):
+        case .delete(let message, let quote):
             replace(message)
+            apply(quote: quote, in: message.conversationId)
             postsLive(message)
             // The previews, the unread counts and the badge may change.
             if !isSample { Task { await refresh() } }
@@ -892,7 +982,12 @@ final class ChatStore {
 
     private func received(_ message: ChatMessage) {
         let id = message.conversationId
-        if threads[id] != nil { threads[id] = ChatThread.merged(threads[id] ?? [], with: [message]) }
+        let away = detached.contains(id)
+        if away {
+            heldBack[id] = ChatThread.merged(heldBack[id] ?? [], with: [message])
+        } else if threads[id] != nil {
+            threads[id] = ChatThread.merged(threads[id] ?? [], with: [message])
+        }
         guard let index = conversations.firstIndex(where: { $0.id == id }) else {
             // A conversation this phone does not know yet: the list is read again.
             if !isSample { Task { await refresh() } }
@@ -903,7 +998,7 @@ final class ChatStore {
         if isNew { conversation.lastMessage = ChatLastMessage(message) }
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
-        if isNew && !mine && openId != id { conversation.countArrival() }
+        if isNew && !mine && (openId != id || away) { conversation.countArrival() }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
         if openId == id { markRead(id) }

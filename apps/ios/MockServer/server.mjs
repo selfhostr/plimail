@@ -440,6 +440,41 @@ const seedPreviews = () => {
   mk(3, camille, 'Regardez https://example.org/video', [{ id: 'pv-video', url: 'https://example.org/video', siteName: 'Vidéos', title: 'Une visite du lac',
     description: 'Trois minutes.', video: true, image: img('pv-video', 1280, 720, true) }]);
 };
+// Replies (specs/api/chat.md#replies): `replyToId` is what the mock keeps, `replyTo` what it says (read from the original at each
+// answer); `GET /__mock/chat?replies=old` is a server before replies: no `replyTo` field at all.
+const chatQuoteOf = (id) => {
+  const o = chat.messages.find((x) => x.id === id);
+  if (!o) return null;
+  const file = o.attachments[0];
+  const flat = o.text.replace(/\s+/g, ' ').trim();
+  const excerpt = o.deletedAt ? '' : flat.length > 140 ? `${flat.slice(0, 139)}…` : flat;
+  return { id: o.id, seq: o.seq, authorId: o.authorId, authorName: o.authorName, botId: null, excerpt,
+    attachment: o.deletedAt || excerpt || !file ? null : file.voice ? 'voice' : 'file', deleted: !!o.deletedAt };
+};
+const chatOut = (m) => {
+  const { replyToId, ...rest } = m;
+  return chat.repliesMode === 'old' ? rest : { ...rest, replyTo: replyToId ? chatQuoteOf(replyToId) : null };
+};
+// `replies=1`: in "general", Camille's question, the user's answer to it, an old-style quote written in the text, and an
+// answer to a message that is then deleted.
+const seedReplies = () => {
+  const general = 'b1000000-0000-4000-8000-000000000001';
+  const [alex, camille] = chat.people;
+  const mk = (n, who, text, extra = {}) => {
+    chat.seq += 1;
+    const m = { id: `d1000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, seq: String(chat.seq), conversationId: general,
+      authorId: who.id, authorName: who.displayName ?? who.username, webhookId: null, webhook: false, text, card: null, mentions: [],
+      createdAt: new Date(Date.now() - (10 - n) * 20000).toISOString(), attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null, ...extra };
+    chat.messages.push(m);
+    return m;
+  };
+  const question = mk(1, camille, 'On mange à midi ?');
+  mk(2, alex, 'Oui, 12 h 30.', { replyToId: question.id });
+  mk(3, camille, '> Alex Martin: Oui, 12 h 30.\n\nParfait, merci.');
+  const gone = mk(4, alex, 'Message qui va disparaître');
+  mk(5, camille, '🎉', { replyToId: gone.id });
+  Object.assign(gone, { text: '', deletedAt: new Date().toISOString() });
+};
 const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId !== me.id ? 'chat_not_author' : null);
 
 function load() {
@@ -807,6 +842,8 @@ const mockServer = createServer(async (req, res) => {
     // `previews=1`: three link cards in "general": a large picture and a small icon (messages of the user, who may take them
     // off), a video (Camille's).
     if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
+    if (url.searchParams.get('replies') === 'old') chat.repliesMode = 'old';
+    if (url.searchParams.get('replies') === '1' && !chat.messages.some((m) => m.replyToId)) seedReplies();
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
@@ -1658,10 +1695,16 @@ const mockServer = createServer(async (req, res) => {
           mentions: [], createdAt: new Date().toISOString(), attachments: sent.map(chat.expose), reactions: [], gifs,
           editedAt: null, deletedAt: null, parentId: input.parentId ?? null, title: input.title ?? null,
         };
+        if (input.replyTo !== undefined && chat.repliesMode !== 'old') {
+          const original = chat.messages.find((x) => x.id === input.replyTo && x.conversationId === c.id);
+          if (c.posts) return send(res, 400, { error: 'Reply in a posts channel', code: 'chat_reply_in_posts' });
+          if (!original) return send(res, 400, { error: 'Unknown message', code: 'chat_reply_to_invalid' });
+          message.replyToId = original.id;
+        }
         chat.messages.push(message);
         c.lastReadSeq = message.seq;
         for (const f of sent) if (f.voice) transcribeLater(c, message, f);
-        return send(res, 201, { message });
+        return send(res, 201, { message: chatOut(message) });
       }
       const before = url.searchParams.get('before');
       const after = url.searchParams.get('after');
@@ -1687,7 +1730,7 @@ const mockServer = createServer(async (req, res) => {
         end = all.filter((m) => before === null || Number(m.seq) < Number(before)).length;
         start = Math.max(0, end - limit);
       }
-      return send(res, 200, { messages: all.slice(start, end), hasMore: start > 0, hasBefore: start > 0, hasAfter: end < all.length });
+      return send(res, 200, { messages: all.slice(start, end).map(chatOut), hasMore: start > 0, hasBefore: start > 0, hasAfter: end < all.length });
     }
     const postsList = /^GET \/api\/chat\/conversations\/([^/]+)\/posts$/.exec(route);
     if (postsList) {
@@ -1719,7 +1762,7 @@ const mockServer = createServer(async (req, res) => {
       if (!m) return closed();
       if (m.authorId !== me.id) return send(res, 403, { error: 'Not allowed', code: 'chat_not_author' });
       m.previews = (m.previews ?? []).filter((x) => x.id !== previewRemove[3]);
-      return send(res, 200, { message: m });
+      return send(res, 200, { message: chatOut(m) });
     }
     const hooksRoute = /^GET \/api\/chat\/conversations\/([^/]+)\/webhooks$/.exec(route);
     if (hooksRoute) return send(res, 200, { webhooks: chat.hooks ?? [] });
@@ -1740,7 +1783,7 @@ const mockServer = createServer(async (req, res) => {
           const now = new Date().toISOString();
           Object.assign(m, { text: '', attachments: [], reactions: [], mentions: [], gifs: [], card: null, deletedAt: now });
         }
-        return send(res, 200, { message: m });
+        return send(res, 200, { message: chatOut(m) });
       }
       const input = await readJson(req);
       if (typeof input.text !== 'string') return send(res, 400, { error: 'Invalid body: text' });
@@ -1751,7 +1794,7 @@ const mockServer = createServer(async (req, res) => {
       const retitled = c.posts && !m.parentId && typeof input.title === 'string' && input.title.trim() && input.title.trim() !== m.title;
       if (retitled) m.title = input.title.trim();
       if (text !== m.text || retitled) Object.assign(m, { text, editedAt: new Date().toISOString() });
-      return send(res, 200, { message: m });
+      return send(res, 200, { message: chatOut(m) });
     }
     return send(res, 404, { error: 'Not found' });
   }

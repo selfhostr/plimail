@@ -31,13 +31,16 @@ struct ChatMessageActions: View {
     let react: (String) -> Void
     var edit: () -> Void = {}
     var delete: () -> Void = {}
+    /// « Répondre »: nil where a message cannot be answered (a posts channel).
+    var reply: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var more = false
     @State private var confirmingDelete = false
 
     /// The sheet's height: the emoji row, then a row for each thing the message can do.
-    static func height(for message: ChatMessage, canEdit: Bool, canDelete: Bool) -> CGFloat {
+    static func height(for message: ChatMessage, canEdit: Bool, canDelete: Bool, canReply: Bool = false) -> CGFloat {
         var rows = message.text.isEmpty ? 0 : 1
+        if canReply { rows += 1 }
         if canEdit { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) }
         if canDelete { rows += 1 }
         // The confirmation is taller than a row: its title and text wrap on several lines.
@@ -95,6 +98,13 @@ struct ChatMessageActions: View {
                 }
             } else {
                 Spacer(minLength: 0)
+                if let reply, !confirmingDelete {
+                    RowDivider()
+                    actionRow("Répondre", symbol: "arrowshape.turn.up.left", identifier: "chatReplyMessage") {
+                        reply()
+                        dismiss()
+                    }
+                }
                 if !message.text.isEmpty {
                     RowDivider()
                     Button {

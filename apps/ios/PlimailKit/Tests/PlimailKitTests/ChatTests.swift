@@ -287,11 +287,11 @@ import Testing
 
     @Test func editAndDeleteFramesReplaceTheMessage() {
         let edit = parse(#"{"type":"chat","kind":"edit","conversationId":"c1","message":\#(Self.editedJSON)}"#)
-        guard case .chat(.edit(let message))? = edit else { Issue.record("not an edit: \(String(describing: edit))"); return }
+        guard case .chat(.edit(let message, _))? = edit else { Issue.record("not an edit: \(String(describing: edit))"); return }
         #expect(message.id == "m1" && message.isEdited)
         let delete = parse(
             #"{"type":"chat","kind":"delete","conversationId":"c1","messageId":"m1","seq":"42","message":\#(Self.deletedJSON)}"#)
-        guard case .chat(.delete(let gone))? = delete else { Issue.record("not a delete: \(String(describing: delete))"); return }
+        guard case .chat(.delete(let gone, _))? = delete else { Issue.record("not a delete: \(String(describing: delete))"); return }
         #expect(gone.isDeleted && gone.seq == "42")
         // A frame without its message still tells the lists to read again.
         #expect(parse(#"{"type":"chat","kind":"edit","conversationId":"c1"}"#) == .chat(.conversationsChanged))

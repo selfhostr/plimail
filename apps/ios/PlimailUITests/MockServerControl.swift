@@ -39,6 +39,11 @@ enum MockServerControl {
     /// user, with Markdown; "Alertes", someone else's).
     static func addChatPosts() -> Bool { call("chat?posts=1") }
 
+    /// In "general": a question, the user's answer to it, an old quote written in a text, and an answer to a deleted message.
+    /// `replies=old` is a server before replies (no `replyTo` field).
+    static func addChatReplies() -> Bool { call("chat?replies=1") }
+    static func setChatRepliesOld() -> Bool { call("chat?replies=old") }
+
     /// Three link cards in "general": a large picture and a small icon (the user's own messages), a video (Camille's).
     static func addChatLinkPreviews() -> Bool { call("chat?previews=1") }
 

@@ -172,7 +172,7 @@ const PersonTile = memo(function PersonTile({ tile, room, compact = false, openP
         ) : tile.bot ? (
           <BotAvatar fill />
         ) : (
-          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+          <Avatar name={tile.name} userId={tile.userId ?? undefined} plain bigDecoration />
         )}
       </span>
       <span className={s.tileName}>

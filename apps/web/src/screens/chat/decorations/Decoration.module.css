@@ -1,0 +1,18 @@
+/* The image is 2.29 times the photo (the photo's hole is 480 / 4.9 pixels in radius): centred on it, overflowing
+   around, taking no room and catching no click. It is drawn over the photo and under the presence dot. */
+.decoration {
+  position: absolute;
+  top: -64.5%;
+  left: -64.5%;
+  z-index: 1;
+  width: 229%;
+  height: 229%;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Overrides the avatar's own overflow handling so the frame is not cut by a parent that clips its own box. */
+.root {
+  isolation: isolate;
+}

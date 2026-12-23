@@ -23,6 +23,12 @@ export function useChatUnread(): number {
   return useChatMe().data?.unreadTotal ?? 0;
 }
 
+/** The decorations the server has images for (chat.me): null when it has none, and nothing of them shows. */
+export function useDecorationsFeature(): { version: string; available: ReadonlySet<string> } | null {
+  const feature = useChatMe().data?.features.decorations;
+  return feature ? { version: feature.version, available: new Set(feature.available) } : null;
+}
+
 /** True once `chat.me` says the user is in an organisation. */
 export function useChatEnabled(): boolean {
   return !!useChatMe().data?.org;

@@ -251,6 +251,8 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
           { queryKey: ['chat.members'] },
           { queryKey: ['chat.conversationMembers'] },
           { queryKey: ['chat.conversations'] },
+          // Who wears what, and which address is whom (chat-decorations.md): one small table, read again here.
+          { queryKey: ['chat.decorationDirectory'] },
         ],
       };
     }

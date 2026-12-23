@@ -6,26 +6,31 @@ import {
   CHAT_STATUS_MAX_DAYS,
   CHAT_STATUS_TEXT_MAX,
   type ChatCustomStatus,
+  type ChatDecorationId,
   type ChatProfileUpdate,
 } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { type DecorationRow, decorationColumns, wornOf } from './decorations.ts';
 
-/** The `chat_profile_details` columns a member query selects (`d` being the table, LEFT JOINed). */
-export type DetailsRow = {
+/**
+ * The `chat_profile_details` columns a member query selects (`d` being the table, LEFT JOINed), and the
+ * decoration's (`dc`, `chat_decorations`, LEFT JOINed on the same user).
+ */
+export type DetailsRow = DecorationRow & {
   status_text: string | null;
   status_emoji: string | null;
   status_expires_at: Date | string | null;
   job_title: string | null;
 };
 
-export const detailsColumns = sql`d.status_text, d.status_emoji, d.status_expires_at, d.job_title`;
+export const detailsColumns = sql`d.status_text, d.status_emoji, d.status_expires_at, d.job_title, ${decorationColumns}`;
 
 /** What a member shows of their row: no status once it has expired. */
 export function detailsOf(
   r: DetailsRow,
   now = Date.now(),
-): { customStatus: ChatCustomStatus | null; jobTitle: string | null } {
+): { customStatus: ChatCustomStatus | null; jobTitle: string | null; decoration: ChatDecorationId | null } {
   const expires = r.status_expires_at === null ? null : new Date(r.status_expires_at);
   const live = (r.status_text || r.status_emoji) && (expires === null || expires.getTime() > now);
   return {
@@ -37,6 +42,7 @@ export function detailsOf(
         }
       : null,
     jobTitle: r.job_title || null,
+    decoration: wornOf(r),
   };
 }
 

@@ -1,0 +1,68 @@
+// chat.decorationImage, chat.decorationDirectory, chat.wearDecoration (specs/api/chat-decorations.md): the decoration
+// around a user's avatar, chosen freely among those the server has images for, and who wears what in the
+// organisation. The organisation is read on each request. The images are files of the server
+// (chat/decorationFiles.ts), not of the code.
+import { createHash } from 'node:crypto';
+import { type ChatDecorationId, chatDecorationsRoutes } from '@plimail/contract';
+import type { Context } from 'hono';
+import { availableIds, imageFile } from '../chat/decorationFiles.ts';
+import { directoryOf, wear } from '../chat/decorations.ts';
+import { tellProfile } from '../chat/profile.ts';
+import { orgOf } from '../chat/store.ts';
+import type { AppEnv } from '../env.ts';
+import type { Api } from '../route.ts';
+import { CHAT_NOT_FOUND } from './chat.ts';
+
+type Ctx = Context<AppEnv>;
+
+export function registerChatDecorationRoutes(api: Api): void {
+  const { deps } = api;
+  const [image, directory, wearRoute] = chatDecorationsRoutes;
+  const off = () => ({ error: 'No decoration on this server', code: 'decorations_unavailable' });
+  /** The seat of the caller, or the 404 to answer: in no organisation, or the server has no decoration. */
+  const seat = async (c: Ctx) => {
+    const found = await orgOf(deps.db, c.get('userId'));
+    if (!found) return { refused: c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404) } as const;
+    if (availableIds().size === 0) return { refused: c.json(off(), 404) } as const;
+    return { orgId: found.orgId } as const;
+  };
+
+  api.route(image, async (c, { params }) => {
+    const s = await seat(c);
+    if ('refused' in s) return s.refused;
+    const small = params.file.endsWith('-small.webp');
+    const id = params.file.replace(/(?:-small)?\.webp$/, '') as ChatDecorationId;
+    const bytes = imageFile(id, small);
+    if (!bytes) return c.json(off(), 404);
+    const etag = `"${createHash('sha256').update(bytes).digest('base64url').slice(0, 22)}"`;
+    const headers = {
+      ETag: etag,
+      // The URL carries the version of the files: a new image is a new URL.
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cross-Origin-Resource-Policy': 'same-origin',
+    };
+    const match = c.req.header('if-none-match');
+    if (match?.split(',').some((m) => m.trim().replace(/^W\//, '') === etag)) {
+      return c.body(null, 304, headers);
+    }
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { ...headers, 'Content-Type': 'image/webp' });
+  });
+
+  // One small table for the whole session: the clients load it once and read it again on the `profile` event.
+  api.route(directory, async (c) => {
+    const s = await seat(c);
+    if ('refused' in s) return s.refused;
+    return c.json({ entries: await directoryOf(deps.db, s.orgId) }, 200);
+  });
+
+  api.route(wearRoute, async (c, { body }) => {
+    const s = await seat(c);
+    if ('refused' in s) return s.refused;
+    if (body.decoration !== null && !availableIds().has(body.decoration)) return c.json(off(), 404);
+    await wear(deps.db, c.get('userId'), body.decoration);
+    await tellProfile(deps, c.get('userId'));
+    return c.json({ decoration: body.decoration }, 200);
+  });
+}

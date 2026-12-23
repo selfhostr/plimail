@@ -25,6 +25,7 @@ import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerChatRoutes } from './chat.ts';
 import { registerChatAdminRoutes } from './chatAdmin.ts';
 import { registerChatBotRoutes } from './chatBots.ts';
+import { registerChatDecorationRoutes } from './chatDecorations.ts';
 import { registerChatPresenceRoutes } from './chatPresence.ts';
 import { registerChatProfileRoutes } from './chatProfile.ts';
 import { registerChatRoomRoutes } from './chatRooms.ts';
@@ -80,6 +81,7 @@ export const routeModules: RouteModule[] = [
   registerChatV2Routes,
   registerChatAdminRoutes,
   registerChatProfileRoutes,
+  registerChatDecorationRoutes,
   registerChatPresenceRoutes,
   registerChatRoomRoutes,
   registerChatBotRoutes,

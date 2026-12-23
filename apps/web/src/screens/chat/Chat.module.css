@@ -49,6 +49,7 @@
   position: absolute;
   right: -2px;
   bottom: -2px;
+  z-index: 2;
   box-sizing: border-box;
   width: 10px;
   height: 10px;
@@ -2019,9 +2020,9 @@
 .authorCard {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: 40px;
   width: min(320px, calc(100vw - 32px));
-  padding: var(--space-6);
+  padding: 40px 32px;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-card);
   background: var(--c-surface-raised);
@@ -2030,9 +2031,42 @@
 }
 
 .authorCard .avatar {
-  width: 44px;
-  height: 44px;
-  font-size: var(--fs-md);
+  width: 72px;
+  height: 72px;
+  font-size: var(--fs-xl, 24px);
+}
+
+/* The photo on the card opens it large. */
+.authorPhoto {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.authorPhoto:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 3px;
+}
+
+/* A photo in the conversation that opens the card of its author. */
+.avatarButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  cursor: pointer;
+}
+
+.avatarButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }
 
 .authorCardName {

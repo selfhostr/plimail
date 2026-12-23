@@ -19,6 +19,7 @@ import { sql } from 'kysely';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { isBotChannel } from '../chat/bots.ts';
+import { decorationsFeature } from '../chat/decorationFiles.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { presenceTracker } from '../chat/presence.ts';
@@ -226,6 +227,7 @@ export function registerChatRoutes(api: Api): void {
           maxAttachmentBytes: maxFileBytes(deps),
           voiceTranscription: seat ? (await transcriptionNow(deps)) !== null : false,
           rooms: deps.config.livekit != null,
+          decorations: decorationsFeature(),
         },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),

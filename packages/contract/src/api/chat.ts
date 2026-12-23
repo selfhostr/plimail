@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { ChatDecorationId, ChatDecorationsFeature } from './chat-decorations.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
 import { ChatCustomStatus } from './chat-profile.ts';
 import { ChatVoice } from './chat-voice.ts';
@@ -64,6 +65,8 @@ export const ChatMember = z.object({
   customStatus: ChatCustomStatus.nullable().optional(),
   /** The member's job title; null: none. Always sent. */
   jobTitle: z.string().nullable().optional(),
+  /** The decoration the member wears around their photo (chat-decorations.md); null: none. Always sent. */
+  decoration: ChatDecorationId.nullable().optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
@@ -242,6 +245,8 @@ export const ChatFeatures = z.object({
   voiceTranscription: z.boolean().optional(),
   /** Voice rooms are set up (specs/api/chat-rooms.md). Since v2.4; optional for older servers. */
   rooms: z.boolean().optional(),
+  /** The decorations around the photo the server has images for (chat-decorations.md); null: none. */
+  decorations: ChatDecorationsFeature.nullable().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -282,6 +287,8 @@ export const ChatAdminMember = z.object({
   /** The colour of the member's avatar (auth.md#avatar-colour). */
   avatarColor: AvatarColor,
   role: ChatRole,
+  /** The mail address the admin gave the member (normalized), null: none. Specs: chat-decorations.md. */
+  email: z.string().nullable(),
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;
 
@@ -913,13 +920,19 @@ export const chatAdminRoutes = defineRoutes([
     path: '/api/admin/chat/orgs/:id/members/:userId',
     auth: 'session',
     params: MemberParams,
-    body: z.object({ role: ChatRole }),
+    body: z.object({
+      role: ChatRole,
+      /** The member's mail address: left out, it stays; null or empty clears it. At most 254 characters. */
+      email: z.string().max(254).nullable().optional(),
+    }),
     responses: {
       200: OkBody,
-      400: ErrorBody,
+      /** `chat_email_invalid`: not an address. */
+      400: ErrorBody.extend({ code: z.string().optional() }),
       401: ErrorBody,
       403: ErrorBody,
       404: ErrorBody,
+      /** `chat_other_org`, or `chat_email_taken`: another member of the organisation has that address. */
       409: CodedErrorBody,
     },
     spec: `${SPEC}#chatadminsetmember`,

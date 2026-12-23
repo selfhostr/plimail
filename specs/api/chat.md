@@ -534,8 +534,12 @@ former members get a `conversations` event (the web then reads `chat.me` again a
 
 ## chatAdmin.setMember
 
-`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member" }`. Adds the user to the
-organisation, or changes their role. An unknown user or organisation is 404; a user already in another
+`PUT /api/admin/chat/orgs/:id/members/:userId`. Body `{ "role": "admin" | "member", "email"?: string | null }`. Adds
+the user to the organisation, or changes their role. `email` is the member's mail address
+([chat-decorations.md](chat-decorations.md#the-address-of-a-member)): left out it stays, null or empty clears it;
+`400 chat_email_invalid` for a text that is not an address, `409 chat_email_taken` when another member of the
+organisation has it (nothing is changed). `chatAdmin.listMembers` returns it as `email` (null: none); the members of
+the organisation get a `profile` event for the user. An unknown user or organisation is 404; a user already in another
 organisation is `409 { "error": "This user is already in another organisation", "code": "chat_other_org" }`.
 200 `{ "ok": true }`; the user gets a `conversations` event.
 

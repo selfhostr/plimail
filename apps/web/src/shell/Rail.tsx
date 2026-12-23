@@ -2,7 +2,7 @@ import { IconCalendar, IconMail, NavItem } from '@plimail/ui';
 import { lazy, Suspense, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
-import { useChatEnabled, useChatUnread } from '../screens/chat/me.ts';
+import { useChatEnabled, useChatUnread, useDecorationsFeature } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';
 import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { t } from '../strings.ts';
@@ -12,6 +12,9 @@ import s from './Rail.module.css';
 import { RailTip } from './RailTip.tsx';
 
 const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
+// Counts the day of use and tells of a new decoration; a chunk of its own, loaded once the user is known to be in an
+// organisation.
+const DecorationWatcher = lazy(() => import('../screens/chat/decorations/DecorationWatcher.tsx'));
 
 export type AppId = 'mail' | 'calendar' | 'contacts' | 'chat' | 'settings';
 
@@ -25,6 +28,7 @@ export function Rail({ app }: { app: AppId }) {
   // Discussions exist only for a user in an organisation (chat.me): anyone else sees nothing new.
   const chatOn = useChatEnabled();
   const unread = useChatUnread();
+  const decorationsOn = useDecorationsFeature() !== null;
   const user = me.data?.user;
   // Kept here, above the swaps between the plain menu and the chat's: a click on the profile before the chat's
   // menu has loaded opens the menu that stands in, and the one that follows must come up open too.
@@ -94,6 +98,11 @@ export function Rail({ app }: { app: AppId }) {
           <ProfileMenu {...profile} />
         )}
       </div>
+      {chatOn && decorationsOn && (
+        <Suspense fallback={null}>
+          <DecorationWatcher />
+        </Suspense>
+      )}
     </nav>
   );
 }

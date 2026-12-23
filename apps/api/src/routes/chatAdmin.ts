@@ -1,6 +1,7 @@
 // chatAdmin.* (specs/api/chat.md#instance-admin): the instance admin makes the chat organisations by hand and
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
+import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
 import {
   adminCreateOrg,
@@ -15,6 +16,7 @@ import {
   orgMemberUserIds,
 } from '../chat/store.ts';
 import type { Api } from '../route.ts';
+import { tellProfile } from '../chat/profile.ts';
 import { tellConversations } from './chat.ts';
 
 export function registerChatAdminRoutes(api: Api): void {
@@ -85,8 +87,18 @@ export function registerChatAdminRoutes(api: Api): void {
     async (c, { params, body }) => {
       if (!(await adminOrgExists(db, params.id))) return c.json(notFound, 404);
       try {
-        if (!(await adminSetMember(db, params.id, params.userId, body.role))) return c.json(notFound, 404);
+        if (!(await adminSetMember(db, params.id, params.userId, body.role, body.email)))
+          return c.json(notFound, 404);
       } catch (err) {
+        if (err instanceof InvalidAddressError) {
+          return c.json({ error: 'This is not a mail address', code: 'chat_email_invalid' }, 400);
+        }
+        if (err instanceof AddressTakenError) {
+          return c.json(
+            { error: 'Another member of the organisation has this address', code: 'chat_email_taken' },
+            409,
+          );
+        }
         if (err instanceof OtherOrgError) {
           return c.json(
             { error: 'This user is already in another organisation', code: 'chat_other_org' },
@@ -96,6 +108,8 @@ export function registerChatAdminRoutes(api: Api): void {
         throw err;
       }
       tellConversations(deps, [params.userId]);
+      // A new address changes who a mail's frame belongs to: the members read the directory again.
+      await tellProfile(deps, params.userId);
       return c.json({ ok: true as const }, 200);
     },
     admin,

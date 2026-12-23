@@ -1,0 +1,36 @@
+import type { Shape } from '../../../i18n/core.ts';
+import type { tdc as fr } from './moreStrings.ts';
+
+export const tdc: Shape<typeof fr> = {
+  menu: 'Decoration',
+  title: 'Decoration',
+  none: 'None',
+  close: 'Close',
+  worn: 'Worn',
+  names: {
+    cuivre: 'Copper',
+    argent: 'Silver',
+    or: 'Gold',
+    emeraude: 'Emerald',
+    amethyste: 'Amethyst',
+    diamant: 'Diamond',
+    ocean: 'Ocean',
+    foudre: 'Lightning',
+    inferno: 'Inferno',
+    phenix: 'Phoenix',
+    cyber: 'Cyber',
+    samourai: 'Samurai',
+    faucheuse: 'Reaper',
+    cosmos: 'Cosmos',
+    mythique: 'Mythic',
+  },
+  tomorrow: 'Tomorrow',
+  inDays: (n: number) => `In ${n} days`,
+  reserved: 'Reserved for contributors',
+  fresh: (name: string) => `New decoration: ${name}`,
+  wear: 'Wear',
+  dismiss: 'Close',
+  failed: 'The decoration could not be changed.',
+  photoOf: (name: string) => `Photo of ${name}`,
+  openCard: (name: string) => `Profile of ${name}`,
+};

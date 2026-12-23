@@ -604,6 +604,11 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
   whitelist or `remoteImages=1`, and then rewritten to the image proxy, a same-origin URL). With no HTML,
   the text part, HTML-escaped, in `<div class="plimail-text">` (`white-space: pre-wrap`). With neither,
   an empty body.
+- **Emoji alone.** A body of one to ten emoji, counted by grapheme (a family, a flag or a skin tone is one), spaces and
+  line breaks allowed, is drawn large: 1 to 3 at 48 px, 4 to 10 at 32 px. The page then has `class="plimail-emoji-huge"`
+  or `plimail-emoji-big` on `<body>` and one more `<style>` that sets that size over any size of the email's own. An HTML
+  body counts only when it is made of paragraphs, line breaks and plain inline tags (`p div span br b i u strong em`):
+  a picture, a link, a table or any text beside the emoji leaves the mail exactly as it is. No animation in a mail.
 - **200.** `text/html; charset=utf-8`, a whole document:
 
   ```html

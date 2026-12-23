@@ -1,0 +1,33 @@
+/* The copies of an emoji that fly off a chip (transform and opacity only). Loaded with the Burst, when one plays. */
+.burst {
+  position: absolute;
+  top: 50%;
+  left: var(--space-6);
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.spark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 0.7em;
+  line-height: 1;
+  opacity: 0;
+  animation: spark 0.8s var(--motion-standard) both;
+}
+
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) scale(1);
+  }
+}

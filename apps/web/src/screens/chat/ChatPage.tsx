@@ -10,6 +10,8 @@ import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
+import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
+import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
@@ -42,7 +44,6 @@ import { ExternalTag } from './ExternalTag.tsx';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import {
-  dayOf,
   groupMessages,
   legacyQuoteIn,
   plainText,
@@ -706,30 +707,44 @@ function MessageView({
         {tc.edited}
       </span>
     ) : null;
-  const text =
-    shown === '' ? (
-      editedMark && <p className={s.text}>{editedMark}</p>
-    ) : (
-      <p className={s.text}>
-        {parts.map((p, i) =>
-          p.mention ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
-              {p.text}
-            </mark>
-          ) : p.href ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
-              {p.text}
-            </a>
-          ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-            <span key={i}>{p.text}</span>
-          ),
-        )}
-        {editedMark}
-      </p>
-    );
+  // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.
+  const big =
+    !message.webhook &&
+    !bot &&
+    !message.card &&
+    message.attachments.length === 0 &&
+    message.gifs.length === 0 &&
+    (message.previews ?? []).length === 0
+      ? emojiOnly(shown)
+      : null;
+  const text = big ? (
+    <div className={s.text}>
+      <BigEmoji emoji={big} fresh={isFresh(message.createdAt)} />
+      {editedMark}
+    </div>
+  ) : shown === '' ? (
+    editedMark && <p className={s.text}>{editedMark}</p>
+  ) : (
+    <p className={s.text}>
+      {parts.map((p, i) =>
+        p.mention ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
+            {p.text}
+          </mark>
+        ) : p.href ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={s.mdLink}>
+            {p.text}
+          </a>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+      {editedMark}
+    </p>
+  );
   // Only the author edits or deletes, and never a webhook's message.
   const own = !message.webhook && message.authorId === selfId;
   const mine = (emoji: string) => message.reactions.some((r) => r.emoji === emoji && r.me);

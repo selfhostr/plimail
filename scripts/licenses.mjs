@@ -10,7 +10,7 @@
 //
 // Both read `pnpm licenses list --prod --json`, so they need an installed node_modules.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // OSI-approved licenses, and the dual-license expressions found in the tree (each offers an OSI choice).
@@ -128,6 +128,10 @@ function notices(packages, targets) {
     lines.push('bundled, is available at the address given:', '');
     for (const p of copyleft) lines.push(`  ${p.id} (${p.license}): ${sourceUrl(p)}`);
     lines.push('');
+  }
+  // Assets that are not packages and that ask for an attribution: written by hand next to the code that serves them.
+  if (targets.includes('@plimail/web') && existsSync('apps/web/emoji-anim/NOTICE.txt')) {
+    lines.push('Animated emoji', '', readFileSync('apps/web/emoji-anim/NOTICE.txt', 'utf8').trim(), '');
   }
   lines.push('Summary', '');
   for (const p of packages) lines.push(`  ${p.id}  ${p.license}`);

@@ -22,10 +22,14 @@ public struct ChatMe: Codable, Equatable, Sendable {
     public var features: ChatFeatures
     /// Unread messages over all the conversations, for the tab's badge.
     public var unreadTotal: Int
+    /// May create groups (`createChannels`): false for an external user. Absent means allowed.
+    public var createChannels: Bool
 
     public init(
-        org: ChatOrg?, role: String?, userId: String, features: ChatFeatures = ChatFeatures(), unreadTotal: Int = 0
+        org: ChatOrg?, role: String?, userId: String, features: ChatFeatures = ChatFeatures(), unreadTotal: Int = 0,
+        createChannels: Bool = true
     ) {
+        self.createChannels = createChannels
         self.org = org
         self.role = role
         self.userId = userId
@@ -40,6 +44,7 @@ public struct ChatMe: Codable, Equatable, Sendable {
         userId = try c.decode(String.self, forKey: .userId)
         features = try c.decodeIfPresent(ChatFeatures.self, forKey: .features) ?? ChatFeatures()
         unreadTotal = try c.decodeIfPresent(Int.self, forKey: .unreadTotal) ?? 0
+        createChannels = try c.decodeIfPresent(Bool.self, forKey: .createChannels) ?? true
     }
 
     /// An organisation admin may create groups (`chat.createTeam`, `chat_admin_required` otherwise).

@@ -99,8 +99,9 @@ final class ChatStore {
 
     var features: ChatFeatures { me?.features ?? ChatFeatures() }
 
-    /// Any member of an organisation may create a group (and manages the ones they made).
-    var canCreateGroups: Bool { me?.org != nil }
+    /// Any member of an organisation may create a group (and manages the ones they made), unless the server says
+    /// `createChannels: false` (an external user).
+    var canCreateGroups: Bool { me?.org != nil && me?.createChannels != false }
 
     /// Whether the user may rename a group, change its people or delete it: its creator, or an organisation admin.
     func canManage(_ conversation: ChatConversation) -> Bool {

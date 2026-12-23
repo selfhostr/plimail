@@ -90,21 +90,24 @@ extension PlimailClient {
     }
 
     /// Sends `text` and the files uploaded to this conversation (`attachmentIds`, in this order).
-    /// In a posts channel `title` starts a post and `parentId` answers one (`chat_not_posts` elsewhere).
+    /// In a posts channel `title` starts a post and `parentId` answers one (`chat_not_posts` elsewhere). `replyTo` answers
+    /// a message of the same conversation (`chat_reply_to_invalid`; never in a posts channel, `chat_reply_in_posts`).
     public func chatSend(
-        conversationId: String, text: String, attachmentIds: [String] = [], title: String? = nil, parentId: String? = nil
+        conversationId: String, text: String, attachmentIds: [String] = [], title: String? = nil, parentId: String? = nil,
+        replyTo: String? = nil
     ) async throws -> ChatMessage {
         struct Input: Encodable, Sendable {
             var text: String
             var attachmentIds: [String]?
             var title: String?
             var parentId: String?
+            var replyTo: String?
         }
         struct Body: Decodable { var message: ChatMessage }
         let data = try await manageCall(
             "POST", ["chat", "conversations", conversationId, "messages"],
             body: Input(
-                text: text, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds, title: title, parentId: parentId))
+                text: text, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds, title: title, parentId: parentId, replyTo: replyTo))
         return try ChatCoding.decoder().decode(Body.self, from: data).message
     }
 

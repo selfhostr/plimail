@@ -461,14 +461,21 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var title: String?
     /// The cards of its links (v2.6), up to three; none from an older server, and a malformed entry is left out.
     public var previews: [ChatLinkPreview]
+    /// The message it answers, as it is now (specs/api/chat.md#replies); nil for an ordinary message.
+    public var replyTo: ChatReplyTo?
+    /// The server sent the `replyTo` field (null or not): it knows replies. An older server never does, and « Répondre »
+    /// then writes the quote in the text as before. Not part of the wire format; true for a message built here.
+    public var replyKnown: Bool
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
         reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil,
         botId: String? = nil, webhookId: String? = nil, parentId: String? = nil, title: String? = nil,
-        previews: [ChatLinkPreview] = []
+        previews: [ChatLinkPreview] = [], replyTo: ChatReplyTo? = nil, replyKnown: Bool = true
     ) {
+        self.replyTo = replyTo
+        self.replyKnown = replyKnown
         self.previews = previews
         self.title = title
         self.webhookId = webhookId
@@ -492,7 +499,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, editedBy, deletedAt, botId, webhookId, parentId, title, previews
+        case editedAt, editedBy, deletedAt, botId, webhookId, parentId, title, previews, replyTo
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -518,6 +525,9 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
         title = try c.decodeIfPresent(String.self, forKey: .title)
+        replyKnown = c.contains(.replyTo)
+        // Never an error: a reply that cannot be read leaves an ordinary message.
+        replyTo = (try? c.decodeIfPresent(ChatReplyTo.self, forKey: .replyTo)) ?? nil
         // Never an error: a field that is absent or not a list is no card.
         previews = Array(((try? c.decodeIfPresent(LossyArray<ChatLinkPreview>.self, forKey: .previews)) ?? nil)?.elements.prefix(3) ?? [])
     }
@@ -617,9 +627,10 @@ public enum ChatEvent: Equatable, Sendable {
     /// A member's photo, name or job title changed: read the members again.
     case profile(userId: String)
     /// The author changed a message's text (v2.1): replaces it in place.
-    case edit(ChatMessage)
+    /// `quote`: what the replies to it show of it now (put as the `replyTo` of each, `ChatReplies.applying`).
+    case edit(ChatMessage, quote: ChatReplyTo? = nil)
     /// The author deleted a message (v2.1): shown as deleted; the unread counts and the last messages may change.
-    case delete(ChatMessage)
+    case delete(ChatMessage, quote: ChatReplyTo? = nil)
     /// The transcription or the summary of a voice note changed (v2.2): replaces its `voice.transcript`.
     case voice(conversationId: String, messageId: String, attachmentId: String, transcript: ChatVoiceTranscript)
     /// A voice room was made, changed or deleted, or someone came, left, muted or shared: read the rooms again
@@ -673,7 +684,8 @@ public enum ChatThread {
             let next = index + 1 < messages.count ? messages[index + 1] : nil
             let newDay = previous.map { !calendar.isDate($0.createdAt, inSameDayAs: message.createdAt) } ?? true
             func joins(_ a: ChatMessage, _ b: ChatMessage) -> Bool {
-                key(a) == key(b) && b.createdAt.timeIntervalSince(a.createdAt) <= groupGap
+                key(a) == key(b) && b.replyTo == nil && b.legacyQuote == nil
+                    && b.createdAt.timeIntervalSince(a.createdAt) <= groupGap
                     && calendar.isDate(a.createdAt, inSameDayAs: b.createdAt)
             }
             let startsGroup = previous.map { !joins($0, message) } ?? true
@@ -736,7 +748,13 @@ extension ChatEvent {
                 let data = try? JSONSerialization.data(withJSONObject: raw),
                 let message = try? ChatCoding.decoder().decode(ChatMessage.self, from: data)
             else { return .conversationsChanged }
-            return object["kind"] as? String == "edit" ? .edit(message) : .delete(message)
+            var quote: ChatReplyTo?
+            if let raw = object["quote"], JSONSerialization.isValidJSONObject(raw),
+                let data = try? JSONSerialization.data(withJSONObject: raw)
+            {
+                quote = try? ChatCoding.decoder().decode(ChatReplyTo.self, from: data)
+            }
+            return object["kind"] as? String == "edit" ? .edit(message, quote: quote) : .delete(message, quote: quote)
         case "voice":
             guard let conversation = object["conversationId"] as? String, let message = object["messageId"] as? String,
                 let attachment = object["attachmentId"] as? String, let raw = object["transcript"],
@@ -773,6 +791,8 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "chat_message_deleted": "Ce message a été supprimé."
         case "chat_edit_conflict": "Quelqu’un a modifié ce message entre-temps."
         case "chat_message_empty": "Le message ne peut pas être vide."
+        case "chat_reply_to_invalid": "Le message auquel vous répondiez n'existe plus. Votre texte est gardé."
+        case "chat_reply_in_posts": "On ne répond pas à un message dans un canal de posts : répondez au post."
         case "chat_voice_invalid": "Cette note vocale n'a pas pu être lue par le serveur."
         case "chat_voice_too_large": "La note vocale est trop volumineuse : 8 Mio au plus."
         case "chat_voice_type": "Le serveur n'accepte pas ce format audio."

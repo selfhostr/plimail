@@ -36,7 +36,13 @@ const direct = (peer: { id: string }, name: string, more: object = {}) => ({
   mentioned: false,
   lastReadSeq: '1',
   lastMessageAt: '2026-12-17T08:00:00.000Z',
-  lastMessage: { seq: '1', authorId: peer.id, authorName: name, text: 'Salut', createdAt: '2026-12-17T08:00:00.000Z' },
+  lastMessage: {
+    seq: '1',
+    authorId: peer.id,
+    authorName: name,
+    text: 'Salut',
+    createdAt: '2026-12-17T08:00:00.000Z',
+  },
   notifications: 'all',
   hidden: false,
   hasNew: false,
@@ -98,12 +104,16 @@ describe('the people column', () => {
     await within(list).findByRole('button', { name: /Béa/ });
     expect(within(list).queryByText('Adam Zeller')).toBeNull();
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher', exact: true }), 'adam');
-    expect(await within(screen.getByRole('list', { name: 'Personnes' })).findByRole('button', { name: /Adam/ })).toBeTruthy();
+    expect(
+      await within(screen.getByRole('list', { name: 'Personnes' })).findByRole('button', { name: /Adam/ }),
+    ).toBeTruthy();
   });
 
   it('shows the first fifty, then everyone on a button; the search finds all of them', async () => {
     const user = userEvent.setup();
-    const crowd = Array.from({ length: 120 }, (_, i) => person(uuid(100 + i), `Gens ${String(i).padStart(3, '0')}`));
+    const crowd = Array.from({ length: 120 }, (_, i) =>
+      person(uuid(100 + i), `Gens ${String(i).padStart(3, '0')}`),
+    );
     get('chat.members', { members: [you, ...crowd] });
     get('chat.conversations', { conversations: [] });
     get('chat.bots', { bots: [], channelId: null });
@@ -121,7 +131,9 @@ describe('the people column', () => {
 
   it('an empty conversation that is not open is not a conversation: its person is among the others', async () => {
     get('chat.members', { members: [you, adam, bea] });
-    get('chat.conversations', { conversations: [direct(bea, 'Béa Aubert', { lastMessage: null, lastMessageAt: null })] });
+    get('chat.conversations', {
+      conversations: [direct(bea, 'Béa Aubert', { lastMessage: null, lastMessageAt: null })],
+    });
     get('chat.bots', { bots: [], channelId: null });
     get('chat.me', meBody());
     await renderApp('/chat');

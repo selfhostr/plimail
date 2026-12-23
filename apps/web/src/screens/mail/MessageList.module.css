@@ -42,7 +42,7 @@
 
 .day {
   margin: 0;
-  padding: var(--space-4) var(--space-8) var(--space-2);
+  padding: var(--space-4) var(--space-8) var(--space-4);
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
 }

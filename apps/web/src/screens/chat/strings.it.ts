@@ -60,7 +60,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     content: 'Contenuto',
     editPost: 'Modifica il post',
     editReply: 'Modifica la risposta',
-    conflict: 'Qualcuno ha modificato questo post nel frattempo. Il tuo testo resta: salva per sostituire l’altra versione.',
+    conflict:
+      'Qualcuno ha modificato questo post nel frattempo. Il tuo testo resta: salva per sostituire l’altra versione.',
     list: 'Post',
   },
   teamNameRequired: 'Dai un nome al team.',

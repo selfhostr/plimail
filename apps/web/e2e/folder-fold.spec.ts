@@ -71,7 +71,7 @@ test('the fold arrow is a 24 px target the height of its row, at the right, and 
   await shot(page, 'after.png');
 });
 
-test('a subfolder steps in by 28 px, its icon under its parent\'s name, and every arrow stays at the right', async ({
+test("a subfolder steps in by 28 px, its icon under its parent's name, and every arrow stays at the right", async ({
   page,
 }) => {
   await open(page);
@@ -101,13 +101,18 @@ test('a subfolder steps in by 28 px, its icon under its parent\'s name, and ever
     const a = await box(nav(page).getByRole('button', { name }).locator('svg'));
     rights.push(a.x + a.width);
   }
-  const acct = await box(nav(page).getByRole('button', { name: /^Association/ }).locator('svg').last());
+  const acct = await box(
+    nav(page)
+      .getByRole('button', { name: /^Association/ })
+      .locator('svg')
+      .last(),
+  );
   rights.push(acct.x + acct.width);
   expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(1);
   await shot(page, 'indent.png');
 });
 
-test('the account\'s address and the icons of its folders start on one line, no arrow at the left', async ({
+test("the account's address and the icons of its folders start on one line, no arrow at the left", async ({
   page,
 }) => {
   await open(page);

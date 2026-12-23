@@ -24,9 +24,7 @@ describe('avatar colour', () => {
     await screen.findByRole('heading', { level: 1, name: 'général' });
     await waitFor(() => expect(grounds().length).toBeGreaterThan(0));
     expect(
-      grounds().every(
-        (s) => /var\(--a\d+/.test(s) && /color: ?(#fff|white|rgb\(255, 255, 255\))/.test(s),
-      ),
+      grounds().every((s) => /var\(--a\d+/.test(s) && /color: ?(#fff|white|rgb\(255, 255, 255\))/.test(s)),
     ).toBe(true);
     expect(new Set(grounds()).size).toBeGreaterThan(1);
   });

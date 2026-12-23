@@ -5,12 +5,20 @@
 // - A reply of a post is somebody's word: its author and the administrators of the organisation (in the channel).
 // - An ordinary channel or a direct message: the author only.
 
-export type EditableMessage = { authorId: string | null; webhook: boolean; parentId?: string | null | undefined };
+export type EditableMessage = {
+  authorId: string | null;
+  webhook: boolean;
+  parentId?: string | null | undefined;
+};
 export type EditViewer = { userId: string; orgAdmin: boolean; external: boolean };
 
 const same = (a: string | null, b: string) => a !== null && a.toLowerCase() === b.toLowerCase();
 
-export function mayEditChatMessage(message: EditableMessage, viewer: EditViewer, inPostsChannel: boolean): boolean {
+export function mayEditChatMessage(
+  message: EditableMessage,
+  viewer: EditViewer,
+  inPostsChannel: boolean,
+): boolean {
   if (!message.webhook && same(message.authorId, viewer.userId)) return true;
   if (!inPostsChannel || viewer.external) return false;
   return message.parentId ? viewer.orgAdmin : true;

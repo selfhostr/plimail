@@ -204,7 +204,8 @@ function onEvent(e: EngineEvent) {
     set({ phase: e.state });
     // A new connection of the same call is a new participant for the server: it must hear of the sound being off again.
     const roomId = get().roomId;
-    if (e.state === 'connected' && roomId && get().deafened) void announceDeafened(roomId, true).catch(() => {});
+    if (e.state === 'connected' && roomId && get().deafened)
+      void announceDeafened(roomId, true).catch(() => {});
     return;
   }
   if (e.type === 'micClosed') return set({ micMuted: true });

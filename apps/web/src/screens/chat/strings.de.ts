@@ -60,7 +60,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     content: 'Inhalt',
     editPost: 'Beitrag bearbeiten',
     editReply: 'Antwort bearbeiten',
-    conflict: 'Jemand hat diesen Beitrag inzwischen geändert. Ihr Text bleibt erhalten: Speichern ersetzt die andere Fassung.',
+    conflict:
+      'Jemand hat diesen Beitrag inzwischen geändert. Ihr Text bleibt erhalten: Speichern ersetzt die andere Fassung.',
     list: 'Beiträge',
   },
   teamNameRequired: 'Geben Sie dem Team einen Namen.',

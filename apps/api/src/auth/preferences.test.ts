@@ -414,7 +414,9 @@ describe('chat order', () => {
 
   it('leaves chatOrder out of the answer when its shape is not the contract one', () => {
     expect(effectivePreferences({ chatOrder: ['t1'] })).not.toHaveProperty('chatOrder');
-    expect(effectivePreferences({ chatOrder: { teams: ['t1'] } })).toHaveProperty('chatOrder', { teams: ['t1'] });
+    expect(effectivePreferences({ chatOrder: { teams: ['t1'] } })).toHaveProperty('chatOrder', {
+      teams: ['t1'],
+    });
   });
 });
 

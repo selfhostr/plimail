@@ -641,7 +641,6 @@ describe('the matrix of an external person', () => {
     expect(await q(`SELECT 1 FROM chat_room_hidden WHERE ${theirs}`, [people])).toEqual([]);
   });
 
-
   it('sees every member and writes to each of them, and does not find out about another external person', async () => {
     const w = await world();
     const c = await crowded(w);

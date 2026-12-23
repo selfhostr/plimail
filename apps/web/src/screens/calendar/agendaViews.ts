@@ -1,12 +1,12 @@
-// The arithmetic of the week, day and list views: all-day bars over their days, the hours on show, the load of
+// The arithmetic of the views: bars over their days (all-day, and the month's long events), the hours on show, the load of
 // a day, the weeks of the list. Pure, so the screens only draw what it says.
 import type { Occurrence } from '../../app/api.ts';
 import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
-import { allDaySpan, daySegments, type Hours } from './layout.ts';
+import { allDaySpan, daySegments, type Hours, occurrencesByDay, spanOf } from './layout.ts';
 import { DAY_MINUTES, DAY_MS, startOfWeek, wall } from './zone.ts';
 
-/** An all-day occurrence over the columns it covers: `col` from 0, `span` days, stacked on `row`. */
-export type AllDayBar = {
+/** An occurrence over the columns it covers: `col` from 0, `span` days, stacked on `row`. */
+export type DayBar = {
   occurrence: Occurrence;
   col: number;
   span: number;
@@ -16,41 +16,96 @@ export type AllDayBar = {
   continuesAfter: boolean;
 };
 
-/** The all-day occurrences laid over `days` (consecutive days): one bar each, on the first row where it fits. */
-export function allDayBars(events: Occurrence[], days: Date[]): AllDayBar[] {
-  const first = days[0];
-  const last = days[days.length - 1];
-  if (!first || !last) return [];
-  const t0 = first.getTime();
-  const t1 = last.getTime();
-  const items = events
-    .filter((e) => e.allDay)
-    .map((occurrence) => ({ occurrence, ...allDaySpan(occurrence) }))
-    .filter(({ first: a, last: b }) => b.getTime() >= t0 && a.getTime() <= t1)
-    .map(({ occurrence, first: a, last: b }) => {
-      const col = Math.max(0, Math.round((a.getTime() - t0) / DAY_MS));
-      const end = Math.min(days.length - 1, Math.round((b.getTime() - t0) / DAY_MS));
-      return {
-        occurrence,
-        col,
-        span: end - col + 1,
-        continuesBefore: a.getTime() < t0,
-        continuesAfter: b.getTime() > t1,
-      };
-    });
-  items.sort(
+type Spanned = { occurrence: Occurrence; first: Date; last: Date };
+
+/**
+ * Occurrences laid over `days` (consecutive days): one bar each, on the first row where it fits. What began
+ * first comes first, so a bar that goes on from a week to the next keeps its place among the others.
+ */
+function layBars(spans: readonly Spanned[], days: readonly Date[]): DayBar[] {
+  const t0 = days[0]?.getTime();
+  const t1 = days[days.length - 1]?.getTime();
+  if (t0 === undefined || t1 === undefined) return [];
+  const on = spans.filter((s) => s.last.getTime() >= t0 && s.first.getTime() <= t1);
+  on.sort(
     (a, b) =>
-      a.col - b.col ||
-      b.span - a.span ||
+      a.first.getTime() - b.first.getTime() ||
+      b.last.getTime() - a.last.getTime() ||
       a.occurrence.summary.localeCompare(b.occurrence.summary) ||
       a.occurrence.id.localeCompare(b.occurrence.id),
   );
   const rowEnds: number[] = [];
-  return items.map((it) => {
-    let row = rowEnds.findIndex((end) => end <= it.col);
+  return on.map(({ occurrence, first, last }) => {
+    const col = Math.max(0, Math.round((first.getTime() - t0) / DAY_MS));
+    const end = Math.min(days.length - 1, Math.round((last.getTime() - t0) / DAY_MS));
+    let row = rowEnds.findIndex((e) => e <= col);
     if (row === -1) row = rowEnds.length;
-    rowEnds[row] = it.col + it.span;
-    return { ...it, row };
+    rowEnds[row] = end + 1;
+    return {
+      occurrence,
+      col,
+      span: end - col + 1,
+      row,
+      continuesBefore: first.getTime() < t0,
+      continuesAfter: last.getTime() > t1,
+    };
+  });
+}
+
+/** The all-day occurrences as bars over `days`. */
+export function allDayBars(events: readonly Occurrence[], days: readonly Date[]): DayBar[] {
+  return layBars(
+    events.filter((e) => e.allDay).map((occurrence) => ({ occurrence, ...allDaySpan(occurrence) })),
+    days,
+  );
+}
+
+/** The bars that cover the column `col`. */
+export function barsOn(bars: readonly DayBar[], col: number): DayBar[] {
+  return bars.filter((b) => b.col <= col && col < b.col + b.span);
+}
+
+/** One day of the month: the rows its bars take, the timed events under them, and how many are left out. */
+export type MonthDay = { day: Date; rows: number; timed: Occurrence[]; more: number };
+export type MonthWeek = { days: MonthDay[]; bars: DayBar[] };
+
+/**
+ * The month week by week, `shown` lines a day: first the bars (the all-day events, and the timed ones that go on
+ * past their day), then the timed events of the day in what is left.
+ */
+export function monthWeeks(
+  events: readonly Occurrence[],
+  days: readonly Date[],
+  zone: string,
+  shown: number,
+): MonthWeek[] {
+  const long: Spanned[] = [];
+  const short: Occurrence[] = [];
+  for (const occurrence of events) {
+    const span = spanOf(occurrence, zone);
+    if (occurrence.allDay || span.last.getTime() > span.first.getTime()) long.push({ occurrence, ...span });
+    else short.push(occurrence);
+  }
+  const timed = occurrencesByDay(short, days, zone);
+  return Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => {
+    const week = days.slice(w * 7, w * 7 + 7);
+    const all = layBars(long, week);
+    return {
+      bars: all.filter((b) => b.row < shown),
+      days: week.map((day, col) => {
+        const here = barsOn(all, col);
+        const drawn = here.filter((b) => b.row < shown);
+        const rows = Math.max(0, ...drawn.map((b) => b.row + 1));
+        const list = timed.get(day.getTime()) ?? [];
+        const visible = list.slice(0, shown - rows);
+        return {
+          day,
+          rows,
+          timed: visible,
+          more: here.length - drawn.length + list.length - visible.length,
+        };
+      }),
+    };
   });
 }
 

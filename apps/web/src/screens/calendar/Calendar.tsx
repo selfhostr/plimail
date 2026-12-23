@@ -37,6 +37,7 @@ import { writeError } from './errors.ts';
 import { Next, Prev, Printer, Search } from './icons.tsx';
 import { useAgendaKeys } from './keys.ts';
 import { ListView } from './ListView.tsx';
+import { mergeSame } from './merge.ts';
 import { tc, tr, trc } from './moreStrings.ts';
 import { useEventReminders, useReminderDefaults, useSetEventReminders } from './reminderQueries.ts';
 import { fitsLegacy, type Reminder, sameReminders } from './reminders.ts';
@@ -170,7 +171,12 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   // A calendar the user hid shows no events; before the list loads, everything shows.
   const hidden = new Set(calendars.filter((c) => !c.visible || c.ignored).map((c) => c.id));
-  const visible = (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId));
+  // The same event held by several calendars is shown as one, in every view.
+  const shown = mergeSame(
+    (events.data?.events ?? []).filter((e) => !hidden.has(e.calendarId)),
+    calendars.map((c) => c.id),
+  );
+  const calendarById = new Map(calendars.map((c) => [c.id, c]));
 
   const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
   const calendarPrefs = useCalendarPrefs();
@@ -393,6 +399,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
 
   const actions: Actions = {
     zone,
+    calendarOf: (id) => calendarById.get(id),
     replying,
     claimOpen,
     create: openNew,
@@ -624,8 +631,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 firstDay={firstDay}
                 now={now}
                 zone={zone}
-                events={visible}
-                calendars={calendars}
+                events={shown}
                 onGo={(d) => go('list', d)}
               />
             ) : view === 'month' ? (
@@ -633,8 +639,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 days={days}
                 month={startOfMonth(anchor)}
                 now={now}
-                events={visible}
-                calendars={calendars}
+                events={shown}
                 onOpenDay={(d) => go('day', d)}
               />
             ) : view === 'day' ? (
@@ -643,7 +648,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                   <DayBars
                     days={Array.from({ length: fetched.count }, (_, i) => addDays(fetched.first, i))}
                     counts={Array.from({ length: fetched.count }, (_, i) =>
-                      dayCount(visible, addDays(fetched.first, i), zone),
+                      dayCount(shown, addDays(fetched.first, i), zone),
                     )}
                     today={wall(now, zone).day}
                     current={anchor}
@@ -655,8 +660,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                   days={days}
                   now={now}
                   zone={zone}
-                  events={visible}
-                  calendars={calendars}
+                  events={shown}
                   ghost={ghost}
                   workingHours={calendarPrefs.workingHours}
                 />
@@ -666,8 +670,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 days={days}
                 now={now}
                 zone={zone}
-                events={visible}
-                calendars={calendars}
+                events={shown}
                 ghost={ghost}
                 workingHours={calendarPrefs.workingHours}
               />

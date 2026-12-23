@@ -1,8 +1,10 @@
 import { CALENDAR_COLORS } from '@plimail/contract';
 import type { CSSProperties } from 'react';
 import type { Calendar, Occurrence } from '../../app/api.ts';
+import { calendarColor, eventColor } from './eventColor.ts';
+import type { Shown } from './merge.ts';
 
-const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+export { calendarColor, eventColor };
 
 /**
  * The calendar's own color as the `--cal` variable of an event. The grid mixes it into the surface
@@ -12,24 +14,6 @@ const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 export function calendarVars(calendar: Pick<Calendar, 'color'> | undefined): CSSProperties {
   const color = calendarColor(calendar);
   return color ? ({ '--cal': color } as CSSProperties) : {};
-}
-
-/** The calendar's color when it is a hex color, else nothing. */
-export function calendarColor(calendar: Pick<Calendar, 'color'> | undefined): string | undefined {
-  const color = calendar?.color.trim();
-  return color && HEX.test(color) ? color : undefined;
-}
-
-/**
- * The colour an occurrence is drawn in: its own (COLOR of the event) when it has one, else its calendar's.
- * Same rules as `calendarColor`: a colour that is not hex is ignored.
- */
-export function eventColor(
-  occurrence: Pick<Occurrence, 'color'> | undefined,
-  calendar: Pick<Calendar, 'color'> | undefined,
-): string | undefined {
-  const own = occurrence?.color?.trim();
-  return own && HEX.test(own) ? own : calendarColor(calendar);
 }
 
 /** `--cal` of an occurrence: `calendarVars` with the event's own colour first. */
@@ -117,9 +101,10 @@ export function cardColor(hex: string): string {
 
 /** `--cal` of an occurrence and `--card`, the solid colour of its card in the week, day and list views. */
 export function cardVars(
-  occurrence: Pick<Occurrence, 'color'> | undefined,
+  occurrence: Pick<Shown, 'color' | 'parts'> | undefined,
   calendar: Pick<Calendar, 'color'> | undefined,
 ): CSSProperties {
-  const color = eventColor(occurrence, calendar);
+  // Several events drawn as one wear no colour: their calendars are told by dots.
+  const color = occurrence?.parts ? undefined : eventColor(occurrence, calendar);
   return color ? ({ '--cal': color, '--card': cardColor(color) } as CSSProperties) : {};
 }

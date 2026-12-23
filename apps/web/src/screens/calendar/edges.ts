@@ -1,24 +1,29 @@
-// Which edges of the working hours the week and day grids have opened to the whole day. It is the session's, not
-// a preference: it survives moving between weeks and days (the grids remount), and is gone with the page.
+// What the week and day grids have unfolded: the edges of the working hours, opened to the whole day, and the
+// all-day zone, opened to all its rows. It is the session's, not a preference: it survives moving between weeks and
+// days (the grids remount), and is gone with the page.
 import { useState } from 'react';
 
 export type Edge = 'before' | 'after';
-type Open = Record<Edge, boolean>;
+export type Fold = Edge | 'allDay';
+type Open = Record<Fold, boolean>;
 
-let open: Open = { before: false, after: false };
+const FOLDED: Open = { before: false, after: false, allDay: false };
+let open = FOLDED;
 
-/** Back to both edges folded (the tests, between two screens). */
+/** Back to everything folded (the tests, between two screens). */
 export function resetEdges(): void {
-  open = { before: false, after: false };
+  open = FOLDED;
 }
 
-export function useEdges(): { open: Open; set: (edge: Edge, value: boolean) => void } {
+export type Edges = { open: Open; set: (fold: Fold, value: boolean) => void };
+
+export function useEdges(): Edges {
   const [state, setState] = useState<Open>(open);
   return {
     open: state,
-    set: (edge, value) => {
-      if (open[edge] === value) return;
-      open = { ...open, [edge]: value };
+    set: (fold, value) => {
+      if (open[fold] === value) return;
+      open = { ...open, [fold]: value };
       setState(open);
     },
   };

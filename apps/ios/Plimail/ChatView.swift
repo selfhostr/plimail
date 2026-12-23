@@ -415,6 +415,8 @@ struct ChatThreadView: View {
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
+    @State private var postsTop: String?
+    @State private var newestInView = true
     private var detail: ChatPostDetail? { postId.flatMap { chat.postDetails[$0] } }
 
     /// Under a direct message's name: what the person shows.
@@ -501,42 +503,87 @@ struct ChatThreadView: View {
         }
     }
 
-    /// The list of posts: by day of last activity, newest first, a long press for the delete tool.
+    /// The list of posts: by day of last activity, the newest at the bottom next to the field like messages (the API's
+    /// order is turned here), older pages loading at the top without a jump, a long press for the delete tool. Leaving
+    /// and coming back takes up where the user was; a round arrow goes to the newest.
     private var postsContent: some View {
         let list = chat.postLists[conversationId] ?? []
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(ChatPostList.days(list)) { day in
-                    PostDayHeader(date: day.date)
-                    ForEach(day.posts) { post in
-                        PostRowView(post: post, time: timeFormat.time(post.lastActivityAt))
-                            .onTapGesture {
-                                postOpened = true
-                                openPost(post.id)
+        let newest = list.first?.id
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if chat.postsHasMore[conversationId] == true {
+                        Button {
+                            Task { await loadOlderPosts() }
+                        } label: {
+                            Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .accessibilityIdentifier("postsOlderButton")
+                        .onAppear { Task { await loadOlderPosts() } }
+                    }
+                    ForEach(ChatPostList.chronological(list)) { day in
+                        PostDayHeader(date: day.date)
+                        ForEach(day.posts) { post in
+                            VStack(spacing: 0) {
+                                PostRowView(post: post, time: timeFormat.time(post.lastActivityAt))
+                                    .onTapGesture {
+                                        postOpened = true
+                                        openPost(post.id)
+                                    }
+                                    .themedContextMenu(isEnabled: rowPrompt(post) != nil || mayEdit(post)) {
+                                        [MenuSection(rowActions(post))]
+                                    }
+                                RowDivider()
                             }
-                            .themedContextMenu(isEnabled: rowPrompt(post) != nil || mayEdit(post)) {
-                                [MenuSection(rowActions(post))]
-                            }
-                        RowDivider()
+                            .id(post.id)
+                            .onAppear { if post.id == newest { newestInView = true } }
+                            .onDisappear { if post.id == newest { newestInView = false } }
+                        }
                     }
                 }
-                if chat.postsHasMore[conversationId] == true {
+                .scrollTargetLayout()
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition(id: $postsTop, anchor: .top)
+            .onAppear {
+                if let back = ChatPostList.comeBack(to: chat.postsPosition[conversationId], in: list) { postsTop = back }
+            }
+            .onDisappear {
+                chat.postsPosition[conversationId] = ChatPostList.position(top: postsTop, newestVisible: newestInView)
+            }
+            // A post that arrives while the newest is in view brings the list down to it.
+            .onChange(of: newest) { _, id in
+                if newestInView, let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !newestInView, let newest {
                     Button {
-                        Task { await chat.loadMorePosts(conversationId) }
+                        withAnimation { proxy.scrollTo(newest, anchor: .bottom) }
                     } label: {
-                        Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        Image(systemName: "arrow.down").plimailFont(16, weight: .semibold).foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44)
+                            .background(Color.surface2, in: Circle())
+                            .overlay(Circle().stroke(Color.line, lineWidth: 1))
                     }
-                    .accessibilityIdentifier("postsOlderButton")
-                    .onAppear { Task { await chat.loadMorePosts(conversationId) } }
+                    .padding(16)
+                    .accessibilityLabel(String(localized: "Aller au dernier post"))
+                    .accessibilityIdentifier("postsToNewest")
+                }
+            }
+            .overlay {
+                postsState(chat.postsLoad[conversationId], empty: list.isEmpty, text: ChatPostWords.none) {
+                    Task { await chat.loadPosts(conversationId) }
                 }
             }
         }
-        .overlay {
-            postsState(chat.postsLoad[conversationId], empty: list.isEmpty, text: ChatPostWords.none) {
-                Task { await chat.loadPosts(conversationId) }
-            }
-        }
+    }
+
+    /// The next page of older posts, the oldest post that was on the screen staying where it is.
+    private func loadOlderPosts() async {
+        let keep = chat.postLists[conversationId]?.last?.id
+        await chat.loadMorePosts(conversationId)
+        if let keep { postsTop = keep }
     }
 
     /// One post: its heading, its body (without the heading line), then its replies, oldest first.

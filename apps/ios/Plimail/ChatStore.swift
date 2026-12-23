@@ -52,6 +52,8 @@ final class ChatStore {
     /// The posts of each posts channel, newest activity first, and whether older ones can be read.
     private(set) var postLists: [String: [ChatPostSummary]] = [:]
     private(set) var postsHasMore: [String: Bool] = [:]
+    /// Per posts channel, the post at the top of the screen when the user left it (none: they were at the newest).
+    var postsPosition: [String: String] = [:]
     private(set) var postsLoad: [String: PostsLoad] = [:]
     /// The posts opened on this phone, by post id: the post and its replies.
     private(set) var postDetails: [String: ChatPostDetail] = [:]

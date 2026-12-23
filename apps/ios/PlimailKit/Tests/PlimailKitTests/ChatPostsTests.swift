@@ -126,6 +126,25 @@ import Testing
         #expect(bare.title == "Écrit" && bare.shownPost.text == "x")
     }
 
+    @Test func theListTurnsWithTheNewestLast() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        // The API's order: newest first.
+        let list = [post("a", 86_400 * 3 + 100), post("b", 86_400 * 3 + 50), post("c", 86_400 + 10)]
+        let turned = ChatPostList.chronological(list, calendar: cal)
+        #expect(turned.map { $0.posts.map(\.id) } == [["c"], ["b", "a"]])
+        #expect(turned.last?.posts.last?.id == list.first?.id)
+        #expect(ChatPostList.chronological([]).isEmpty)
+    }
+
+    @Test func comingBackTakesUpWhereTheUserWas() {
+        let list = [post("a", 30), post("b", 20), post("c", 10)]
+        #expect(ChatPostList.comeBack(to: "b", in: list) == "b")
+        #expect(ChatPostList.comeBack(to: "gone", in: list) == nil && ChatPostList.comeBack(to: nil, in: list) == nil)
+        #expect(ChatPostList.position(top: "b", newestVisible: false) == "b")
+        #expect(ChatPostList.position(top: "b", newestVisible: true) == nil)
+    }
+
     @Test func daysGroupInOrder() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

@@ -51,7 +51,7 @@ describe('the chips of a message', () => {
     rerender(view(chips(['👍', 3], ['🎉', 1])));
     await waitFor(() => expect(chipOf('🎉').getAttribute('data-motion')).toBe('new'));
     expect(chipOf('👍').getAttribute('data-motion')).toBe('more');
-    expect(chipOf('🎉').querySelectorAll('[style*="--x"]').length).toBeGreaterThan(2);
+    await waitFor(() => expect(chipOf('🎉').querySelectorAll('[style*="--x"]').length).toBeGreaterThan(2));
   });
 
   it('start from the first reaction of a message that had none', async () => {

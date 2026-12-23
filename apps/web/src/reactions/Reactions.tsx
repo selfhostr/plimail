@@ -7,7 +7,7 @@ import { useAnnounce } from '../a11y/announce.ts';
 import { EmojiPicker } from '../emoji/lazy.tsx';
 import { IconReact } from '../screens/mail/icons.tsx';
 import { t } from '../strings.ts';
-import { Burst } from './Burst.tsx';
+import { BurstLazy } from './BurstLazy.tsx';
 import m from './motion.module.css';
 import { useChipMotion } from './motion.ts';
 import { groupReactions, type useReactions } from './queries.ts';
@@ -68,7 +68,7 @@ export function ReactionList({ state, own }: { state: State; own: ReadonlySet<st
               <span aria-hidden="true" className={cx(s.count, m.count)}>
                 {g.names.length}
               </span>
-              <Burst emoji={g.emoji} motion={motion} />
+              <BurstLazy emoji={g.emoji} motion={motion} />
             </li>
           ))}
         </ul>

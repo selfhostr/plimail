@@ -1,6 +1,6 @@
 // What a chip shows while its motion plays: a few small copies of the emoji flying off. Drawn only for the moment
 // of the motion, so fifty chips at rest carry nothing.
-import s from './motion.module.css';
+import s from './burst.module.css';
 import type { ChipMotion } from './motion.ts';
 
 const DIRECTIONS = [
@@ -12,7 +12,7 @@ const DIRECTIONS = [
   [22, -12],
 ] as const;
 
-export function Burst({ emoji, motion }: { emoji: string; motion: ChipMotion | undefined }) {
+export default function Burst({ emoji, motion }: { emoji: string; motion: ChipMotion | undefined }) {
   if (motion !== 'new' && motion !== 'more') return null;
   const copies = motion === 'new' ? DIRECTIONS : DIRECTIONS.slice(0, 3);
   return (

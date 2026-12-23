@@ -5,7 +5,7 @@ import type { ChatReaction } from '@plimail/contract';
 import { cx } from '@plimail/ui';
 import { Button, Dialog, DialogTrigger, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
-import { Burst } from '../../reactions/Burst.tsx';
+import { BurstLazy } from '../../reactions/BurstLazy.tsx';
 import m from '../../reactions/motion.module.css';
 import { useChipMotion } from '../../reactions/motion.ts';
 import s from './Chat.module.css';
@@ -53,7 +53,7 @@ export function ReactionChips({
             <span className={cx(s.reactionCount, m.count)} aria-hidden="true">
               {r.count}
             </span>
-            <Burst emoji={r.emoji} motion={motion} />
+            <BurstLazy emoji={r.emoji} motion={motion} />
           </button>
         </li>
       ))}

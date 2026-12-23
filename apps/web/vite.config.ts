@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import babel from '@rolldown/plugin-babel';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { noJsonSchema } from './build/noJsonSchema.ts';
 import { precompress } from './build/precompress.ts';
 import { renderBodyFont } from './build/renderBodyFont.ts';
 
@@ -63,6 +64,7 @@ export default defineConfig(({ mode }) => ({
     babel({ presets: [reactCompilerPreset()] }),
     themeInit,
     noBotApi,
+    noJsonSchema(),
     renderBodyFont(),
     pwaFiles(),
     precompress(),

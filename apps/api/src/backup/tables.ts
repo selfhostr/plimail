@@ -241,6 +241,7 @@ export const RECORDS: readonly RecordSpec[] = [
       oauth_tenant_id: true,
       sync_error_code: true,
       notifications_muted: true,
+      notification_places: true,
       signature_id: true,
     },
     dropped: { last_sync: 'the mail cache is not carried: the account syncs again' },

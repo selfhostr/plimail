@@ -28,6 +28,8 @@ data class ChatRoomParticipant(
     val joinedAt: String = "",
     val muted: Boolean = false,
     val sharingScreen: Boolean = false,
+    /** A camera is published and not muted (absent on a server without cameras in rooms: false). */
+    val camera: Boolean = false,
     /** What a bot says it does (since v2.5); null or absent for a person and for an older server. */
     val status: BotStatus? = null,
 )

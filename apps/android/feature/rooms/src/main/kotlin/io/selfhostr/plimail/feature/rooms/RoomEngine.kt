@@ -43,7 +43,13 @@ enum class CallProblem {
 }
 
 /** Something that went wrong without ending the call. */
-enum class CallNotice { MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed, NoiseFailed }
+enum class CallNotice {
+    MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed, NoiseFailed,
+    CameraDenied, NoCamera, CameraFailed, CameraUnsupported,
+}
+
+/** How a camera change ended. [Off] and [On] are the states now; the others leave the camera off. */
+enum class CameraResult { On, Off, Denied, NoCamera, Unsupported, Failed }
 
 /** One person of the room as the media client sees it. */
 data class RoomPerson(
@@ -62,6 +68,10 @@ data class RoomPerson(
     /** 0 to 1, what the user chose for this person (1 for themself and by default). */
     val volume: Float = 1f,
     val bot: Boolean = false,
+    /** A camera picture is on: published, not muted, and (for another person) subscribed. */
+    val camera: Boolean = false,
+    /** Width over height of that picture; 16:9 when it is not known yet. */
+    val cameraRatio: Float = 16f / 9f,
 )
 
 /** A screen shared in the room. */
@@ -115,6 +125,21 @@ interface RoomEngine {
      * republishes the track. False when it could not be done: the previous setting is then still the one in force.
      */
     suspend fun setNoiseReduction(on: Boolean): Boolean
+
+    /**
+     * Opens ([on]) or really stops (the capture ends, the light goes out) the phone's camera. Needs the CAMERA permission,
+     * which the caller asked for. Independent of the microphone and the sound.
+     */
+    suspend fun setCamera(on: Boolean): CameraResult
+
+    /** Front to back and back; false when it could not. */
+    suspend fun flipCamera(): Boolean
+
+    /**
+     * The picture of one person's camera in a view. [fill]: it covers the view (a tile); else it fits inside (full
+     * screen). The own front camera is mirrored for its owner only.
+     */
+    fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView
 
     /** Silences everyone locally. */
     fun setDeafened(on: Boolean)

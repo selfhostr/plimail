@@ -51,6 +51,14 @@
     <string name="rooms_share">Partager l’écran</string>
     <string name="rooms_stop_share">Arrêter le partage</string>
     <string name="rooms_output">Sortie audio</string>
+    <string name="rooms_camera_on">Activer la caméra</string>
+    <string name="rooms_camera_off">Couper la caméra</string>
+    <string name="rooms_camera_flip">Changer de caméra</string>
+    <string name="rooms_watch_camera">Voir la caméra de %1$s en grand</string>
+    <string name="rooms_notice_camera_denied">Caméra refusée : autorisez-la dans les réglages, puis réactivez-la.</string>
+    <string name="rooms_notice_no_camera">Aucune caméra trouvée.</string>
+    <string name="rooms_notice_camera_failed">La caméra ne démarre pas.</string>
+    <string name="rooms_notice_camera_unsupported">Ce serveur ne permet pas encore la caméra dans les salons.</string>
     <string name="rooms_noise_reduction">Réduction de bruit</string>
     <string name="rooms_noise_reduction_hint">Atténue les bruits de fond réguliers (ventilateur, souffle). Les touches du clavier sont seulement adoucies.</string>
     <string name="rooms_notice_noise_failed">La réduction de bruit n\'a pas pu être changée. Le micro reste comme avant.</string>
@@ -119,6 +127,8 @@
     <string name="rooms_fullscreen">Plein écran</string>
     <string name="rooms_exit_fullscreen">Quitter le plein écran</string>
     <string name="rooms_rotate">Pivoter</string>
+    <string name="rooms_camera_of">Caméra de %1$s</string>
+    <string name="rooms_your_camera">Votre caméra</string>
     <string name="rooms_share_gone">Le partage est terminé.</string>
     <string name="rooms_empty">Personne dans le salon pour le moment.</string>
 </resources>

@@ -15,12 +15,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- The camera of a call, asked at the first tap on the camera button. It is closed when the app leaves the front, so the
+         service has no camera type. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- The proximity sensor turns the screen off at the ear, on the earpiece. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- The phone has no microphone, or no Bluetooth: a call is still possible, listening only. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
     <application>
         <service

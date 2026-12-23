@@ -36,6 +36,10 @@ internal val CallNotice.message: Int
         CallNotice.NotificationsOff -> R.string.rooms_notice_notifications
         CallNotice.ActionFailed -> R.string.rooms_notice_action_failed
         CallNotice.NoiseFailed -> R.string.rooms_notice_noise_failed
+        CallNotice.CameraDenied -> R.string.rooms_notice_camera_denied
+        CallNotice.NoCamera -> R.string.rooms_notice_no_camera
+        CallNotice.CameraFailed -> R.string.rooms_notice_camera_failed
+        CallNotice.CameraUnsupported -> R.string.rooms_notice_camera_unsupported
     }
 
 @get:StringRes

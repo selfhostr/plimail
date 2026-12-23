@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -83,6 +85,9 @@ internal interface CallActions {
     fun toggleDeafen() {}
     fun selectRoute(kind: RouteKind) {}
     fun setNoiseReduction(on: Boolean) {}
+    fun toggleCamera() {}
+    fun flipCamera() {}
+    fun openCamera(person: RoomPerson) {}
     fun toggleShare() {}
     fun setVolume(person: RoomPerson, volume: Float) {}
     fun mute(person: RoomPerson) {}
@@ -157,6 +162,10 @@ internal fun CallRoute(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.micGranted() else viewModel.micDenied()
     }
+    var cameraTicket by remember { mutableStateOf(0) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.cameraPermission(cameraTicket, granted)
+    }
     val askProjection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) viewModel.startShare(data) else viewModel.shareDenied()
@@ -185,7 +194,8 @@ internal fun CallRoute(
     CallScreen(
         state,
         viewModel.manager.shareViews,
-        object : CallActions {
+        cameraViews = viewModel.manager.cameraTileViews,
+        actions = object : CallActions {
             override fun back() = onBack()
             override fun leave() {
                 viewModel.leave()
@@ -197,6 +207,16 @@ internal fun CallRoute(
             override fun toggleDeafen() = viewModel.toggleDeafen()
             override fun selectRoute(kind: RouteKind) = viewModel.selectRoute(kind)
             override fun setNoiseReduction(on: Boolean) = viewModel.setNoiseReduction(on)
+            override fun toggleCamera() {
+                // The permission is asked at the first tap only; a refusal says so and the next tap asks again.
+                val ticket = viewModel.toggleCamera(context.has(Manifest.permission.CAMERA))
+                if (ticket != null) {
+                    cameraTicket = ticket
+                    askCamera.launch(Manifest.permission.CAMERA)
+                }
+            }
+            override fun flipCamera() = viewModel.flipCamera()
+            override fun openCamera(person: RoomPerson) = onOpenShare(CAMERA_ID_PREFIX + person.identity)
             override fun toggleShare() {
                 if (state.sharing) {
                     viewModel.stopShare()
@@ -224,7 +244,7 @@ internal fun CallRoute(
  * microphone, sound, audio output, screen, leave. Stateless: [CallRoute] owns the permissions and the manager.
  */
 @Composable
-internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallActions) {
+internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallActions, cameraViews: ShareViews = shareViews) {
     val colors = PlimailTheme.colors
     Surface(Modifier.fillMaxSize().testTag("callScreen"), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -234,7 +254,7 @@ internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallA
             if (state.phase == CallPhase.Failed) {
                 FailedCall(state.problem ?: CallProblem.Failed, actions, Modifier.weight(1f))
             } else {
-                People(state, shareViews, actions, Modifier.weight(1f))
+                People(state, shareViews, cameraViews, actions, Modifier.weight(1f))
                 Controls(state, actions)
             }
         }
@@ -281,7 +301,7 @@ private fun Notice(notice: CallNotice, actions: CallActions) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(stringResource(notice.message), style = TextStyle(fontSize = 14.sp), color = colors.inkBody)
-            if (notice == CallNotice.MicDenied) {
+            if (notice == CallNotice.MicDenied || notice == CallNotice.CameraDenied) {
                 Text(
                     stringResource(R.string.rooms_open_settings),
                     style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
@@ -317,7 +337,10 @@ private fun FailedCall(problem: CallProblem, actions: CallActions, modifier: Mod
 }
 
 @Composable
-private fun People(state: CallState, shareViews: ShareViews, actions: CallActions, modifier: Modifier) {
+private fun People(state: CallState, shareViews: ShareViews, cameraViews: ShareViews, actions: CallActions, modifier: Modifier) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val filming = filming(state.people)
+    val arrangement = cameraArrangement(filming.size, sharing = state.shares.isNotEmpty(), landscape = landscape)
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = modifier.fillMaxWidth().testTag("callPeople"),
@@ -328,6 +351,22 @@ private fun People(state: CallState, shareViews: ShareViews, actions: CallAction
         if (state.shares.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "h:shares") { SectionLabel(stringResource(R.string.rooms_shares)) }
             items(state.shares, span = { GridItemSpan(maxLineSpan) }, key = { "share:" + it.id }) { share -> ShareCard(share, shareViews, actions) }
+        }
+        when (arrangement) {
+            CameraArrangement.None -> Unit
+            CameraArrangement.Strip -> item(span = { GridItemSpan(maxLineSpan) }, key = "cameras:strip") { CameraStrip(filming, cameraViews, state.canManage, actions) }
+            CameraArrangement.Single, CameraArrangement.Stacked ->
+                items(filming, span = { GridItemSpan(maxLineSpan) }, key = { "camera:" + it.identity }) { p ->
+                    CameraTile(p, tileRatio(arrangement, p.cameraRatio), cameraViews, state.canManage, actions, Modifier.fillMaxWidth())
+                }
+            CameraArrangement.SideBySide, CameraArrangement.Grid ->
+                items(filming, key = { "camera:" + it.identity }) { p ->
+                    CameraTile(p, tileRatio(arrangement, p.cameraRatio), cameraViews, state.canManage, actions, Modifier.fillMaxWidth())
+                }
+        }
+        // With a screen shared the cameras are in the strip: the list below keeps everyone, as before.
+        val others = if (arrangement == CameraArrangement.Strip) state.people else listed(state.people)
+        if (state.shares.isNotEmpty() || arrangement != CameraArrangement.None) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "h:people") { SectionLabel(stringResource(R.string.rooms_participants)) }
         }
         if (state.people.isEmpty() && state.phase == CallPhase.Connected) {
@@ -335,7 +374,7 @@ private fun People(state: CallState, shareViews: ShareViews, actions: CallAction
                 Text(stringResource(R.string.rooms_empty), style = TextStyle(fontSize = 14.sp), color = PlimailTheme.colors.ink2, modifier = Modifier.padding(8.dp))
             }
         }
-        items(state.people, key = { it.identity }) { person -> PersonTile(person, state.canManage, state.botStatus[person.identity], actions) }
+        items(others, key = { it.identity }) { person -> PersonTile(person, state.canManage, state.botStatus[person.identity], actions) }
     }
 }
 
@@ -453,7 +492,7 @@ internal fun BotLine(person: RoomPerson, status: BotStatus?) {
 
 /** The menu of someone else's tile: their volume for the user, and for a manager the mute and the removal. */
 @Composable
-private fun PersonMenu(expanded: Boolean, onDismiss: () -> Unit, person: RoomPerson, canManage: Boolean, actions: CallActions) {
+internal fun PersonMenu(expanded: Boolean, onDismiss: () -> Unit, person: RoomPerson, canManage: Boolean, actions: CallActions) {
     val colors = PlimailTheme.colors
     DropdownMenu(
         expanded = expanded,
@@ -505,6 +544,15 @@ private fun Controls(state: CallState, actions: CallActions) {
         ControlButton(if (state.micMuted) RoomIcons.MicOff else RoomIcons.Mic, micLabel, off = state.micMuted, tag = "micButton", onClick = actions::toggleMic)
         val deafLabel = stringResource(if (state.deafened) R.string.rooms_undeafen else R.string.rooms_deafen)
         ControlButton(RoomIcons.Headset, deafLabel, off = state.deafened, tag = "deafenButton", onClick = actions::toggleDeafen)
+        val camLabel = stringResource(if (state.camera) R.string.rooms_camera_off else R.string.rooms_camera_on)
+        ControlButton(
+            if (state.camera) RoomIcons.Videocam else RoomIcons.VideocamOff,
+            camLabel,
+            off = false,
+            active = state.camera,
+            tag = "cameraButton",
+            onClick = actions::toggleCamera,
+        )
         // The audio settings: where the sound comes out (when the phone offers a choice) and the noise reduction.
         Box {
             val outLabel = stringResource(R.string.rooms_output)
@@ -563,7 +611,7 @@ private fun ControlButton(icon: ImageVector, label: String, off: Boolean, tag: S
         else -> colors.ink
     }
     Box(
-        Modifier.size(56.dp).clip(CircleShape).background(container).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        Modifier.size(50.dp).clip(CircleShape).background(container).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp)) }
@@ -574,7 +622,7 @@ private fun LeaveButton(actions: CallActions) {
     val colors = PlimailTheme.colors
     val label = stringResource(R.string.rooms_leave)
     Box(
-        Modifier.size(56.dp).clip(CircleShape).background(colors.warning).clickable(role = Role.Button, onClickLabel = label, onClick = actions::leave)
+        Modifier.size(50.dp).clip(CircleShape).background(colors.warning).clickable(role = Role.Button, onClickLabel = label, onClick = actions::leave)
             .semantics { contentDescription = label }.testTag("leaveButton"),
         contentAlignment = Alignment.Center,
     ) { Icon(RoomIcons.CallEnd, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(24.dp)) }

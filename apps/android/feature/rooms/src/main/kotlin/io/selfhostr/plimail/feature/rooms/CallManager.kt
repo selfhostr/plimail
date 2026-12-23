@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +39,12 @@ data class CallState(
     val micMuted: Boolean = false,
     /** The system let the app record: false means listening only until the user allows it. */
     val micAllowed: Boolean = true,
+    /** The camera films and is shown to the room. Off at every join; never opened by itself. */
+    val camera: Boolean = false,
+    /** A camera change is in flight: the button waits. */
+    val cameraBusy: Boolean = false,
+    /** The front camera is the one in use (the default). */
+    val cameraFront: Boolean = true,
     /** The microphone's noise reduction is on (the user's setting, kept between calls). */
     val noiseReduction: Boolean = true,
     val routes: List<AudioRoute> = emptyList(),
@@ -74,6 +83,8 @@ internal class CallManager(
     online: Flow<Boolean>,
     private val scope: CoroutineScope,
     private val noise: NoiseReductionStore = MemoryNoiseReduction(),
+    /** The app is in front (true) or not: the camera goes off with the front and only comes back in the same call. */
+    appFront: Flow<Boolean> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     @Inject
     constructor(
@@ -84,7 +95,17 @@ internal class CallManager(
         sessions: SessionRepository,
         network: NetworkMonitor,
         noise: PrefsNoiseReduction,
-    ) : this(repository, events, engines, host, sessions.state, network.online, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), noise)
+    ) : this(
+        repository,
+        events,
+        engines,
+        host,
+        sessions.state,
+        network.online,
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        noise,
+        processInFront(),
+    )
 
     private val _state = MutableStateFlow(CallState())
     val state: StateFlow<CallState> = _state.asStateFlow()
@@ -113,6 +134,16 @@ internal class CallManager(
     /** Each reconnect takes a number, so that the wait for a republish of an earlier one is dropped. */
     private var reconnectGen = 0
 
+    /**
+     * Each camera start, stop, leave and removal takes a number: an answer (the permission prompt, the start of the
+     * capture) that comes after the camera was turned off, the call left or the user removed closes the capture it opened.
+     */
+    private var cameraGen = 0
+
+    /** The camera was on when the app left the front, in this call: it comes back with the front, not otherwise. */
+    private var cameraBeforeBackground = false
+    private var appIsFront = true
+
     /** The identity the server gave this device in the room: the same person in another room means another device. */
     private var myIdentity: String? = null
 
@@ -120,6 +151,9 @@ internal class CallManager(
         // A sign-out (or a token the server killed, which signs the device out) ends the call. A session that is only
         // unreadable for now (the Keystore busy) does not.
         scope.launch { sessions.collect { if (it is AuthState.SignedOut) leave() } }
+        scope.launch {
+            appFront.collect(::onAppFront)
+        }
         scope.launch {
             online.collect {
                 networkUp = it
@@ -180,7 +214,7 @@ internal class CallManager(
     private fun fail(mine: Int, problem: CallProblem) {
         if (mine != attempt) return
         stop()
-        _state.update { it.copy(phase = CallPhase.Failed, problem = problem, people = emptyList(), shares = emptyList(), sharing = false) }
+        _state.update { it.copy(phase = CallPhase.Failed, problem = problem, people = emptyList(), shares = emptyList(), sharing = false, camera = false, cameraBusy = false) }
     }
 
     /** Ends the media and the service, keeps the state. */
@@ -203,6 +237,12 @@ internal class CallManager(
         micBeforeDeafen = false
         micBeforeFocus = false
         reopenOnPublish = false
+        cameraBeforeBackground = false
+        cameraStarting = false
+        cameraRepublish = false
+        // The camera of the call that ends is closed with its engine (disconnect releases every track); an answer that
+        // is still on its way is dropped by the number.
+        cameraGen++
     }
 
     /** Leaves the room (or closes the error of a failed join): back to idle. */
@@ -228,7 +268,7 @@ internal class CallManager(
             is EngineEvent.Closed -> {
                 val mine = attempt
                 stop()
-                _state.update { it.copy(phase = CallPhase.Failed, problem = e.reason, people = emptyList(), shares = emptyList(), sharing = false) }
+                _state.update { it.copy(phase = CallPhase.Failed, problem = e.reason, people = emptyList(), shares = emptyList(), sharing = false, camera = false, cameraBusy = false) }
                 if (e.reason == CallProblem.Removed) scope.launch { explainRemoval(mine) }
             }
             is EngineEvent.Notice -> _state.update {
@@ -278,6 +318,7 @@ internal class CallManager(
     private fun afterReconnect() {
         val s = _state.value
         val eng = engine ?: return
+        if (s.camera) armCameraRepublish(eng)
         eng.setDeafened(s.deafened)
         when {
             !wantsOpen(s) -> applyMic(false)
@@ -294,6 +335,21 @@ internal class CallManager(
                         applyMic(true)
                     }
                 }
+            }
+        }
+    }
+
+    /** The camera was on when the connection was rebuilt: give the SDK time to republish it, then believe what it shows. */
+    private fun armCameraRepublish(eng: RoomEngine) {
+        cameraRepublish = true
+        val gen = cameraGen
+        scope.launch {
+            delay(REPUBLISH_WAIT_MS)
+            if (cameraRepublish && gen == cameraGen && eng === engine && _state.value.camera) {
+                cameraRepublish = false
+                // It did not come back: shown off, and closed in case it is filming without a publication.
+                _state.update { it.copy(camera = false) }
+                stopCameraOnEngine()
             }
         }
     }
@@ -316,8 +372,15 @@ internal class CallManager(
             }
             reopenOnPublish = false
         }
+        // The camera is shown as the engine has it, with three exceptions: a change in flight (the answer says), the engine
+        // being down or just back (the SDK unpublishes and republishes the camera, and a reading in that gap says nothing),
+        // and a camera the user closed that is still filming (closed again).
+        val engineCamera = me?.camera
+        if (engineCamera == true) cameraRepublish = false
+        if (engineCamera == true && !s.camera && !s.cameraBusy) stopCameraOnEngine()
         _state.update {
-            it.copy(people = snapshot.people, shares = snapshot.shares, sharing = me?.sharing ?: false, micMuted = if (muted) true else it.micMuted)
+            val keep = me == null || it.cameraBusy || (it.camera && engineCamera != true && (!engineUp || cameraRepublish)) || (!it.camera && engineCamera == true)
+            it.copy(people = snapshot.people, shares = snapshot.shares, sharing = me?.sharing ?: false, micMuted = if (muted) true else it.micMuted, camera = if (keep) it.camera else me!!.camera)
         }
     }
 
@@ -460,6 +523,143 @@ internal class CallManager(
         }
     }
 
+    /**
+     * The camera button. Returns null when it was handled (started or stopped); a number when the CAMERA permission is
+     * missing: the screen asks, then answers with [cameraPermission] and that number.
+     */
+    fun toggleCamera(hasPermission: Boolean): Int? {
+        val s = _state.value
+        if (!s.active || s.cameraBusy) return null
+        cameraBeforeBackground = false
+        if (s.camera) {
+            stopCamera()
+            return null
+        }
+        if (!hasPermission) return ++cameraGen
+        startCamera()
+        return null
+    }
+
+    /** The answer of the permission prompt asked for [ticket]; late (the camera was turned off, the call left): ignored. */
+    fun cameraPermission(ticket: Int, granted: Boolean) {
+        val s = _state.value
+        if (ticket != cameraGen || !s.active || s.camera) return
+        if (granted) startCamera() else _state.update { it.copy(notice = CallNotice.CameraDenied) }
+    }
+
+    private fun startCamera() {
+        val eng = engine ?: return
+        val gen = ++cameraGen
+        cameraStarting = true
+        _state.update { it.copy(cameraBusy = true) }
+        scope.launch {
+            val result = try {
+                eng.setCamera(true)
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                throw e
+            } catch (_: Exception) {
+                CameraResult.Failed
+            }
+            if (gen != cameraGen || eng !== engine) {
+                // Turned off, left or removed meanwhile (or started again): whoever did that owns the state. What this start
+                // opened is closed, unless a newer request wants the camera.
+                val wanted = _state.value.camera || cameraStarting
+                if (result == CameraResult.On && (eng !== engine || !wanted)) withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                return@launch
+            }
+            cameraStarting = false
+            cameraRepublish = false
+            _state.update {
+                when (result) {
+                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true)
+                    CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
+                    CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
+                    CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
+                    CameraResult.Unsupported -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraUnsupported)
+                    CameraResult.Failed -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed)
+                }
+            }
+        }
+    }
+
+    /** A start is in flight (its answer has not come). */
+    private var cameraStarting = false
+
+    /** After a full reconnect the SDK unpublishes and republishes the camera: for a while "no camera" says nothing. */
+    private var cameraRepublish = false
+
+    private fun stopCameraOnEngine() {
+        val eng = engine ?: return
+        scope.launch { runCatching { eng.setCamera(false) } }
+    }
+
+    /**
+     * Stops the capture for good (the light goes out). The button reads busy, not off, until the engine has really closed
+     * it: an off while a start is in flight waits for that start and then closes what it opened.
+     */
+    private fun stopCamera() {
+        val gen = ++cameraGen
+        cameraStarting = false
+        cameraRepublish = false
+        _state.update { it.copy(camera = false, cameraBusy = true) }
+        val eng = engine
+        if (eng == null) {
+            _state.update { it.copy(cameraBusy = false) }
+            return
+        }
+        scope.launch {
+            try {
+                eng.setCamera(false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The engine did what it could; the picture is shown off below only once nothing else is pending.
+            }
+            _state.update { if (gen == cameraGen) it.copy(cameraBusy = false) else it }
+        }
+    }
+
+    fun flipCamera() {
+        val s = _state.value
+        val eng = engine ?: return
+        if (!s.active || !s.camera || s.cameraBusy) return
+        val gen = cameraGen
+        _state.update { it.copy(cameraBusy = true) }
+        scope.launch {
+            val done = try {
+                eng.flipCamera()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            // A failed switch leaves the old camera filming (the engine checks): the front flag stays, a notice says so.
+            _state.update {
+                if (gen != cameraGen) it
+                else it.copy(cameraBusy = false, cameraFront = if (done) !it.cameraFront else it.cameraFront, notice = if (done) it.notice else CallNotice.CameraFailed)
+            }
+        }
+    }
+
+    /**
+     * The app left the front: the camera closes (the others see the avatar, not a frozen picture), the voice goes on.
+     * It comes back with the front, only if it was on in this same call.
+     */
+    private fun onAppFront(front: Boolean) {
+        appIsFront = front
+        val s = _state.value
+        if (!front) {
+            if (s.camera || s.cameraBusy) {
+                cameraBeforeBackground = true
+                stopCamera()
+            }
+        } else if (cameraBeforeBackground) {
+            cameraBeforeBackground = false
+            if (s.active && !s.camera) startCamera()
+        }
+    }
+
     fun setVolume(identity: String, volume: Float) {
         engine?.setVolume(identity, volume)
         _state.update { s -> s.copy(people = s.people.map { if (it.identity == identity) it.copy(volume = volume.coerceIn(0f, 1f)) else it }) }
@@ -488,6 +688,8 @@ internal class CallManager(
     }
 
     /** The video of a share, for a view of the call screen or of the viewer; null when there is no call. */
+    val cameraTileViews = ShareViews { context, id -> engine?.createCameraView(context, id, fill = true) }
+    val cameraFullViews = ShareViews { context, id -> engine?.createCameraView(context, id, fill = false) }
     val shareViews = ShareViews { context, id -> engine?.createShareView(context, id) }
 
     fun notificationsOff() {
@@ -552,3 +754,17 @@ internal val EXPLAIN_AGAIN_MS = listOf(700L, 1500L, 3000L)
 
 /** How long to wait for LiveKit's own republish of the microphone after a full reconnect (its limit is 20 s). */
 internal const val REPUBLISH_WAIT_MS = 25_000L
+
+/** Whether the app is in front of the user: the process is at least started. Main thread. */
+internal fun processInFront(): Flow<Boolean> = kotlinx.coroutines.flow.callbackFlow {
+    val owner = androidx.lifecycle.ProcessLifecycleOwner.get()
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        when (event) {
+            androidx.lifecycle.Lifecycle.Event.ON_START -> trySend(true)
+            androidx.lifecycle.Lifecycle.Event.ON_STOP -> trySend(false)
+            else -> Unit
+        }
+    }
+    owner.lifecycle.addObserver(observer)
+    awaitClose { owner.lifecycle.removeObserver(observer) }
+}

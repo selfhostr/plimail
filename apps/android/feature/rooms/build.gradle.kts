@@ -10,5 +10,7 @@ dependencies {
     }
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    // The app in front or not: the camera goes off with it.
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.kotlinx.coroutines.android)
 }

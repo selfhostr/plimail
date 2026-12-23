@@ -66,8 +66,16 @@ internal fun panLimit(size: Float, zoom: Float): Float = size * (zoom - 1f) / 2f
 @Composable
 internal fun ShareViewerRoute(shareId: String, onBack: () -> Unit, viewModel: CallViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val share = state.shares.firstOrNull { it.id == shareId }
-    ShareViewer(share, viewModel.manager.shareViews, onBack)
+    if (shareId.startsWith(CAMERA_ID_PREFIX)) {
+        // A camera, full screen: it closes by itself when that camera goes off (the viewer sees no picture to show).
+        val person = state.people.firstOrNull { it.identity == shareId.removePrefix(CAMERA_ID_PREFIX) && it.camera }
+        val camera = person?.let { RoomShare(it.identity, it.identity, it.name, it.local) }
+        androidx.compose.runtime.LaunchedEffect(camera == null) { if (camera == null) onBack() }
+        ShareViewer(camera, viewModel.manager.cameraFullViews, onBack, camera = true)
+    } else {
+        val share = state.shares.firstOrNull { it.id == shareId }
+        ShareViewer(share, viewModel.manager.shareViews, onBack)
+    }
 }
 
 /**
@@ -75,7 +83,7 @@ internal fun ShareViewerRoute(shareId: String, onBack: () -> Unit, viewModel: Ca
  * phone to landscape and hide the system bars. When the share ends the viewer closes.
  */
 @Composable
-internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Unit) {
+internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Unit, camera: Boolean = false) {
     val context = LocalContext.current
     val view = LocalView.current
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -132,7 +140,11 @@ internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Uni
                 ShareVideo(share.id, views, Modifier.fillMaxSize())
             }
             Text(
-                if (share.local) stringResource(R.string.rooms_your_share) else stringResource(R.string.rooms_share_of, share.name),
+                when {
+                    camera -> if (share.local) stringResource(R.string.rooms_your_camera) else stringResource(R.string.rooms_camera_of, share.name)
+                    share.local -> stringResource(R.string.rooms_your_share)
+                    else -> stringResource(R.string.rooms_share_of, share.name)
+                },
                 color = Color.White,
                 style = TextStyle(fontSize = 14.sp),
                 maxLines = 1,

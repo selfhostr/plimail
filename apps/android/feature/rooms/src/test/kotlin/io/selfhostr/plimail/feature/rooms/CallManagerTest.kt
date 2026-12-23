@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -24,6 +25,7 @@ class CallManagerTest {
     private val session = AuthState.SignedIn(StoredSession("https://plimail.example.test", "plmd_x", "d1", "ada"))
 
     private class Rig(scope: TestScope, val auth: MutableStateFlow<AuthState>, val noise: MemoryNoiseReduction = MemoryNoiseReduction()) {
+        val front = MutableStateFlow(true)
         val api = FakeRoomsApi()
         val host = FakeHost()
         val online = MutableStateFlow(true)
@@ -39,6 +41,7 @@ class CallManagerTest {
             online,
             scope.backgroundScope,
             noise,
+            front,
         )
         val engine get() = engines.last()
     }
@@ -923,5 +926,197 @@ class CallManagerTest {
         assertEquals(CallNotice.NoiseFailed, s.notice)
         assertFalse(s.micMuted)
         assertTrue(r.engine.sending)
+    }
+
+    // ---- camera
+
+    /** Turns the camera on with the permission granted. */
+    private fun TestScope.cameraOn(r: Rig) {
+        assertNull(r.manager.toggleCamera(hasPermission = true))
+        runCurrent()
+    }
+
+    @Test
+    fun `the camera is off at every join and never remembered`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        assertFalse(r.manager.state.value.camera)
+        cameraOn(r)
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+        r.manager.leave()
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engines.last().filming)
+        assertFalse(r.engines.last().calls.contains("camera:true"))
+    }
+
+    @Test
+    fun `without the permission the first tap asks, a yes starts it, a no says so`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val ticket = r.manager.toggleCamera(hasPermission = false)
+        assertNotNull(ticket)
+        assertFalse(r.engine.calls.contains("camera:true"))
+        r.manager.cameraPermission(ticket!!, granted = false)
+        assertEquals(CallNotice.CameraDenied, r.manager.state.value.notice)
+        assertFalse(r.manager.state.value.camera)
+        val again = r.manager.toggleCamera(hasPermission = false)!!
+        r.manager.cameraPermission(again, granted = true)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `turning it off stops the capture and the microphone is not touched`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        assertTrue(r.engine.sending)
+        cameraOn(r)
+        assertTrue(r.engine.sending)
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+        assertTrue(r.engine.sending)
+        assertEquals(listOf("mic:true"), r.engine.calls.filter { it.startsWith("mic:") })
+    }
+
+    @Test
+    fun `deafening does not touch the camera`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.manager.toggleDeafen()
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a start that answers after leaving closes the capture`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        r.manager.toggleCamera(true)
+        runCurrent()
+        assertTrue(r.manager.state.value.cameraBusy)
+        r.manager.leave()
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `a start that answers after an off closes the capture and shows it off`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        r.manager.toggleCamera(true)
+        runCurrent()
+        // Busy: the button waits, so the off comes from the app leaving the front.
+        r.front.value = false
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `a permission answered after leaving starts nothing`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val ticket = r.manager.toggleCamera(false)!!
+        r.manager.leave()
+        r.manager.cameraPermission(ticket, true)
+        runCurrent()
+        assertFalse(r.engine.calls.contains("camera:true"))
+        assertFalse(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `the camera goes off when the app leaves the front, the voice stays, and it comes back with the front`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.front.value = false
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+        assertTrue(r.engine.sending)
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a camera that was off stays off when the app comes back, and one turned off by the user too`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.front.value = false
+        runCurrent()
+        r.front.value = true
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        cameraOn(r)
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.front.value = false
+        runCurrent()
+        r.front.value = true
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `a camera that was on before leaving the front does not come back in another call`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.front.value = false
+        runCurrent()
+        r.manager.leave()
+        r.manager.join("r2", "Autre", true)
+        runCurrent()
+        r.front.value = true
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.engines.last().filming)
+    }
+
+    @Test
+    fun `the refusals leave it off and say why`() = runTest(StandardTestDispatcher()) {
+        for ((result, notice) in listOf(
+            CameraResult.Unsupported to CallNotice.CameraUnsupported,
+            CameraResult.NoCamera to CallNotice.NoCamera,
+            CameraResult.Failed to CallNotice.CameraFailed,
+            CameraResult.Denied to CallNotice.CameraDenied,
+        )) {
+            val r = joined()
+            r.engine.cameraResult = result
+            cameraOn(r)
+            assertFalse(r.manager.state.value.camera)
+            assertFalse(r.engine.filming)
+            assertEquals(notice, r.manager.state.value.notice)
+            assertFalse(r.manager.state.value.cameraBusy)
+        }
+    }
+
+    @Test
+    fun `the camera button flips front and back`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.manager.flipCamera()
+        runCurrent()
+        assertFalse(r.manager.state.value.cameraFront)
+        assertFalse(r.engine.front)
+        assertTrue(r.manager.state.value.camera)
+    }
+
+    @Test
+    fun `a removal closes the camera`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.emit(EngineEvent.Closed(CallProblem.Removed))
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
     }
 }

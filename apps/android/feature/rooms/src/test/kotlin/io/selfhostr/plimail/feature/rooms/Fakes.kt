@@ -44,7 +44,7 @@ internal class FakeRoomEngine : RoomEngine {
 
     /** What the engine publishes of the local person, as the real one does after each change. */
     fun snapshotLocal(muted: Boolean = !micOn, hasMic: Boolean = published) {
-        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic)) + others, shares)))
+        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic, camera = filming)) + others, shares)))
     }
 
     /** The device-level mute of the audio module: what really decides whether sound leaves the phone. */
@@ -109,6 +109,34 @@ internal class FakeRoomEngine : RoomEngine {
         noise = on
         return true
     }
+
+    /** The camera films (the light is on). */
+    var filming = false
+    var cameraResult = CameraResult.On
+    var cameraGate: CompletableDeferred<Unit>? = null
+    var front = true
+    var flipOk = true
+
+    override suspend fun setCamera(on: Boolean): CameraResult {
+        calls += "camera:$on"
+        cameraGate?.await()
+        if (!on) {
+            filming = false
+            snapshotLocal()
+            return CameraResult.Off
+        }
+        if (cameraResult == CameraResult.On) filming = true
+        snapshotLocal()
+        return cameraResult
+    }
+
+    override suspend fun flipCamera(): Boolean {
+        calls += "flip"
+        if (flipOk) front = !front
+        return flipOk
+    }
+
+    override fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView = ShareView(View(context)) {}
 
     override fun setDeafened(on: Boolean) {
         calls += "deafen:$on"

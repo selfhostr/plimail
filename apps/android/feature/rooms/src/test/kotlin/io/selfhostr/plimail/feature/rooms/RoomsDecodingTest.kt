@@ -17,7 +17,7 @@ class RoomsDecodingTest {
     private val rooms = """{"rooms":[
       {"id":"6f1b0c1e-3a2d-4b5c-8d9e-0a1b2c3d4e5f","name":"Atelier","access":"org","limit":null,"createdBy":"u1","canJoin":true,"canManage":true,"memberIds":[],
        "participants":[
-         {"identity":"u1","kind":"member","userId":"u1","name":"Ada","joinedAt":"2026-12-22T09:00:00.000Z","muted":false,"sharingScreen":true},
+         {"identity":"u1","kind":"member","userId":"u1","name":"Ada","joinedAt":"2026-12-22T09:00:00.000Z","muted":false,"sharingScreen":true,"camera":true},
          {"identity":"bot:7","kind":"bot","userId":null,"name":"DJ","joinedAt":"2026-12-22T09:01:00.000Z","muted":true,"sharingScreen":false}]},
       {"id":"r2","name":"Direction","access":"members","limit":4,"createdBy":null,"canJoin":false,"canManage":false,"memberIds":[],"participants":[]},
       {"id":"r3","name":"Nouveau","access":"a-future-access","canJoin":true,"canManage":false,"someNewField":1}]}"""
@@ -33,6 +33,9 @@ class RoomsDecodingTest {
         assertTrue(atelier.canManage)
         assertEquals(2, atelier.participants.size)
         assertTrue(atelier.participants[0].sharingScreen)
+        assertTrue(atelier.participants[0].camera)
+        // A server without cameras in rooms does not send the field: false.
+        org.junit.jupiter.api.Assertions.assertFalse(atelier.participants[1].camera)
         assertEquals("bot", atelier.participants[1].kind)
         assertNull(atelier.participants[1].userId)
         assertTrue(atelier.participants[1].muted)

@@ -9,9 +9,13 @@ import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.renderer.TextureViewRenderer
+import android.content.pm.PackageManager
+import livekit.org.webrtc.RendererCommon.ScalingType
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
@@ -23,10 +27,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.livekit.android.events.DisconnectReason as LkReason
 
 /**
@@ -168,7 +175,110 @@ internal class LiveKitRoomEngine(
             sharing = p.getTrackPublication(Track.Source.SCREEN_SHARE) != null,
             volume = volumes[identity] ?: 1f,
             bot = identity.startsWith("bot:"),
+            camera = cameraShown(p, local),
+            cameraRatio = cameraRatio(p),
         )
+    }
+
+    /** A camera picture is there to show: published, not muted, and for another person subscribed. */
+    private fun cameraShown(p: Participant, local: Boolean): Boolean {
+        val pub = p.getTrackPublication(Track.Source.CAMERA) ?: return false
+        return !pub.muted && (local || pub.track != null)
+    }
+
+    private fun cameraRatio(p: Participant): Float {
+        val d = p.getTrackPublication(Track.Source.CAMERA)?.dimensions ?: return 16f / 9f
+        return if (d.width > 0 && d.height > 0) d.width.toFloat() / d.height else 16f / 9f
+    }
+
+    /** One camera change at a time: an off waits for the start in flight (the SDK's own lock does the same), never races it. */
+    private val cameraLock = Mutex()
+
+    override suspend fun setCamera(on: Boolean): CameraResult = cameraLock.withLock {
+        val r = room ?: return@withLock CameraResult.Failed
+        val me = r.localParticipant
+        if (!on) {
+            closeCamera(me)
+            publish()
+            return@withLock CameraResult.Off
+        }
+        // An older server leaves the camera out of what a token may publish.
+        val sources = me.permissions?.canPublishSources
+        if (!sources.isNullOrEmpty() && Track.Source.CAMERA !in sources) return@withLock CameraResult.Unsupported
+        if (!app.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return@withLock CameraResult.NoCamera
+        try {
+            // 1280x720 at 30 fps, simulcast on: the SDK's own defaults, front camera first. setCameraEnabled stops what
+            // it started when the publish fails or is cancelled.
+            r.videoTrackCaptureDefaults = r.videoTrackCaptureDefaults.copy(position = CameraPosition.FRONT)
+            val done = me.setCameraEnabled(true)
+            publish()
+            if (done) CameraResult.On else CameraResult.Failed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            closeCamera(me)
+            CameraResult.Denied
+        } catch (e: Exception) {
+            // Whatever half-opened is closed: never a camera on that is shown off.
+            closeCamera(me)
+            CameraResult.Failed
+        }
+    }
+
+    /**
+     * Stops the capture for good, whatever fails on the way: the SDK's disable (queued behind a start in flight: mutes and
+     * stops the capture), then the capture and the track are stopped by hand before the unpublish, since an unpublish that
+     * throws would leave a running camera.
+     */
+    private suspend fun closeCamera(me: io.livekit.android.room.participant.LocalParticipant) {
+        try {
+            me.setCameraEnabled(false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        val track = me.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack ?: return
+        runCatching { track.stopCapture() }
+        runCatching { track.stop() }
+        runCatching { me.unpublishTrack(track, stopOnUnpublish = true) }
+    }
+
+    override suspend fun flipCamera(): Boolean = cameraLock.withLock {
+        val r = room ?: return@withLock false
+        val pub = r.localParticipant.getTrackPublication(Track.Source.CAMERA)
+        val track = pub?.track as? LocalVideoTrack ?: return@withLock false
+        val want = if (track.options.position == CameraPosition.BACK) CameraPosition.FRONT else CameraPosition.BACK
+        try {
+            track.switchCamera(position = want)
+            // The switch finishes on the capture's own thread: the position only changes once the first frame came.
+            var waited = 0L
+            while (track.options.position != want && waited < FLIP_WAIT_MS) {
+                delay(100)
+                waited += 100
+            }
+            // Turned off meanwhile: the switch must not leave a capture running.
+            val now = r.localParticipant.getTrackPublication(Track.Source.CAMERA)
+            if (now == null || now.muted || now.track !== track) runCatching { track.stopCapture() }
+            publish()
+            track.options.position == want
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    override fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView {
+        val renderer = TextureViewRenderer(context)
+        room?.initVideoRenderer(renderer)
+        renderer.setScalingType(if (fill) ScalingType.SCALE_ASPECT_FILL else ScalingType.SCALE_ASPECT_FIT)
+        val binding = Binding(identity, renderer, Track.Source.CAMERA)
+        bindings += binding
+        binding.bind()
+        return ShareView(renderer) {
+            bindings -= binding
+            binding.drop()
+        }
     }
 
     override fun disconnect() {
@@ -320,14 +430,23 @@ internal class LiveKitRoomEngine(
     }
 
     /** One view showing one person's share: bound to the track while there is one. */
-    private inner class Binding(private val identity: String, private val renderer: TextureViewRenderer) {
+    private inner class Binding(
+        private val identity: String,
+        private val renderer: TextureViewRenderer,
+        private val source: Track.Source = Track.Source.SCREEN_SHARE,
+    ) {
         private var track: VideoTrack? = null
 
         fun bind() {
             val r = room ?: return
             val p: Participant? = if (r.localParticipant.identity?.value == identity) r.localParticipant
             else r.remoteParticipants.values.firstOrNull { it.identity?.value == identity }
-            val next = p?.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
+            val pub = p?.getTrackPublication(source)
+            val next = (pub?.track as? VideoTrack)?.takeIf { source != Track.Source.CAMERA || !pub.muted }
+            // The own front camera is mirrored for its owner only (a mirror in front of the face); the back one is not.
+            if (source == Track.Source.CAMERA) {
+                renderer.setMirror(p === r.localParticipant && (next as? LocalVideoTrack)?.options?.position != CameraPosition.BACK)
+            }
             if (next === track) return
             track?.removeRenderer(renderer)
             track = next
@@ -343,6 +462,9 @@ internal class LiveKitRoomEngine(
 
     companion object {
         const val SHARE_NOTIFICATION_ID = 7411
+
+        /** How long a switch of camera may take before it counts as failed (the old camera goes on filming). */
+        const val FLIP_WAIT_MS = 3_000L
     }
 }
 

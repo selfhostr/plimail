@@ -166,9 +166,21 @@
 }
 
 .nav {
+  /* One start line and one end for every row of the column (NavItem reads these): the icons and the account
+     addresses begin 10 px in, the counts end 32 px from the edge so the arrow's 16 px slot is always free. A folder
+     row is the density's nav row, as in the Messagerie and the Agenda. */
+  --nav-pad-l: 10px;
+  --nav-pad-r: 32px;
+  --nav-gap: 10px;
+  --nav-row: var(--size-nav-item);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* Folded: the icons keep their 32 px. */
+.sidebar[data-compact] .nav {
+  --nav-row: var(--size-nav-item);
 }
 
 .primary {
@@ -192,10 +204,10 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--nav-gap);
   width: 100%;
   height: var(--size-account-row);
-  padding: 0 var(--space-6) 0 var(--space-4);
+  padding: 0 var(--space-2) 0 var(--nav-pad-l);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -217,15 +229,25 @@
 
 .chevron {
   flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  margin-left: calc(var(--space-2) * -1);
-  color: var(--c-ink-3);
+  width: 16px;
+  height: 16px;
+  color: var(--c-ink-2);
   transition: transform var(--motion-fast, 120ms) var(--motion-standard, ease);
 }
 
 .chevronClosed {
   transform: rotate(-90deg);
+}
+
+/* With the row's padding, 6 px from the edge: where the folders' arrows are (.fold). */
+.account > .chevron,
+.chevronEnd,
+.hiddenGlyph {
+  margin-right: 2px;
+}
+
+.chevronEnd {
+  margin-left: auto;
 }
 
 .favorites {
@@ -240,7 +262,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-6);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--nav-pad-l);
   border: 0;
   background: none;
   color: var(--c-ink-3);
@@ -263,7 +285,7 @@
 
 .favHint {
   margin: 0;
-  padding: var(--space-2) var(--space-6) var(--space-2);
+  padding: var(--space-2) var(--space-6) var(--space-2) var(--nav-pad-l);
   color: var(--c-ink-3);
   font: var(--fs-sm) var(--font-ui);
 }
@@ -281,6 +303,7 @@
 
 .accountName {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -294,10 +317,7 @@
 .folders {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  margin-bottom: var(--space-2);
-  /* One step in from the account, whose arrow is the column at 0: a top-level folder's arrow is the next one. */
-  padding-left: var(--space-10);
+  gap: 0;
 }
 
 .note {
@@ -324,11 +344,12 @@
   margin-bottom: var(--space-8);
 }
 
-/* A folder's row: its arrow (or the empty place of one), then its icon and name. A subfolder's row steps in by
-   --space-10 per level (MailNav.tsx), arrow included, so a level's arrow sits under its parent's icon and the
-   row's background (the folder being read, a drop) takes the arrow in with the rest. */
+/* A folder's row: its icon and name from the start line, its count and, at one fixed place on the right, its arrow
+   (.fold, only where there are subfolders; the link's right padding keeps the place free either way). A subfolder's
+   row steps in by its own padding-left (MailNav.tsx), so the row's background (the folder being read, a drop) always
+   spans the whole width. */
 .folderRow {
-  --row-lead: var(--space-12);
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -339,22 +360,22 @@
   background: var(--c-line);
 }
 
-/* The accounts' arrow (.chevron), centred in its square: it has no row margin to pull it left here. */
-.fold .chevron {
-  margin-left: 0;
-}
-
+/* The arrow's target: 24 px wide, as tall as the row, its 16 px arrow centred 6 px from the edge. It lies over the
+   link's right padding, never over its label. */
 .fold {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  z-index: 1;
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--size-nav-item);
-  height: var(--size-nav-item);
+  width: 24px;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--c-ink-3);
+  color: var(--c-ink-2);
   font-size: var(--fs-sm);
   cursor: pointer;
   outline: none;
@@ -362,20 +383,8 @@
 
 .fold[data-focus-visible] {
   outline: 2px solid var(--c-ink);
-}
-
-/* The arrow's target, as tall as the row and 24 px wide; a folder without subfolders keeps the place empty, so
-   siblings have their icons in one column. */
-.folderRow > .fold,
-.foldSpace {
-  flex-shrink: 0;
-  width: var(--space-12);
-}
-
-/* Above the lit background of a drop, which starts under it. */
-.folderRow > .fold {
-  position: relative;
-  z-index: 1;
+  outline-offset: -2px;
+  border-radius: var(--radius-item);
 }
 
 /* A folder being dragged (screens/mail/folderMove.ts): the places that would refuse it are greyed, the one
@@ -409,10 +418,10 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--nav-gap, var(--space-4));
   min-width: 0;
-  height: var(--size-nav-item);
-  padding: 0 var(--space-6);
+  height: var(--nav-row, var(--size-nav-item));
+  padding: 0 var(--nav-pad-r, var(--space-6)) 0 var(--nav-pad-l, var(--space-6));
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -439,12 +448,6 @@
   background: transparent;
 }
 
-/* In a row the icon follows the arrow's column: the row, not the link, starts at the arrow. */
-.folderRow .folderLink,
-.folderRow .noselect {
-  padding-left: 0;
-}
-
 /* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */
 .hiddenGroup {
   margin-top: var(--space-2);
@@ -455,8 +458,8 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: var(--size-nav-item);
-  padding: 0 var(--space-6);
+  height: var(--nav-row, var(--size-nav-item));
+  padding: 0 var(--space-2) 0 var(--nav-pad-l, var(--space-6));
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -465,6 +468,14 @@
   text-align: left;
   cursor: pointer;
   outline: none;
+}
+
+.hiddenGlyph {
+  display: flex;
+  justify-content: center;
+  width: 16px;
+  margin-left: auto;
+  color: var(--c-ink-2);
 }
 
 .hiddenToggle[data-focus-visible] {

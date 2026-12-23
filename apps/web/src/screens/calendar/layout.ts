@@ -18,7 +18,7 @@ function dayOfDate(value: string): Date {
 }
 
 /** The days an all-day occurrence covers (its end is exclusive). */
-export function allDaySpan(o: Occurrence): { first: Date; last: Date } {
+export function allDaySpan(o: Pick<Occurrence, 'start' | 'end'>): { first: Date; last: Date } {
   const first = dayOfDate(o.start);
   const last = addDays(dayOfDate(o.end), -1);
   return { first, last: last.getTime() < first.getTime() ? first : last };

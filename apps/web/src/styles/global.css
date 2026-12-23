@@ -235,6 +235,8 @@ html[data-text-size="small"] {
   --fs-md: 12px;
   --fs-lg: 13px;
   --fs-xl: 16px;
+  --fs-message: 14px;
+  --fs-person: 15px;
 }
 
 html[data-text-size="large"] {
@@ -243,6 +245,8 @@ html[data-text-size="large"] {
   --fs-md: 14px;
   --fs-lg: 15px;
   --fs-xl: 20px;
+  --fs-message: 16px;
+  --fs-person: 17px;
 }
 
 /* Réglages > Général > Densité, for the whole app. Controls, navigation rows and chips take their height from
@@ -257,11 +261,11 @@ html[data-text-size="large"] {
 html[data-density="compact"] {
   --density-row: 4px;
   --density-pane: 16px;
-  --size-nav-item: 28px;
-  --size-account-row: 28px;
+  --size-nav-item: 32px;
+  --size-account-row: 32px;
   --size-app-button: 28px;
   --size-icon-button: 28px;
-  --size-primary-button: 32px;
+  --size-primary-button: 36px;
   --size-control: 28px;
   --size-control-sm: 24px;
   --size-chip: 20px;
@@ -270,10 +274,10 @@ html[data-density="compact"] {
 html[data-density="airy"] {
   --density-row: 12px;
   --density-pane: 32px;
-  --size-nav-item: 36px;
-  --size-account-row: 36px;
+  --size-nav-item: 40px;
+  --size-account-row: 40px;
   --size-icon-button: 36px;
-  --size-primary-button: 40px;
+  --size-primary-button: 44px;
   --size-control: 36px;
   --size-control-sm: 32px;
   --size-chip: 28px;

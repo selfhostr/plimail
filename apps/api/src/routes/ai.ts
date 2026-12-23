@@ -5,6 +5,9 @@ import {
   AI_ASSISTANT_MAX_READS,
   AI_ASSISTANT_MAX_ROUNDS,
   AI_ASSISTANT_READ_MAX_CHARS,
+  AI_ATTACHMENT_MAX_CHARS,
+  AI_CALENDAR_MAX_CALLS,
+  AI_FILE_MAX_BYTES,
   AI_SEARCH_MAX_SEARCHES,
   type AiInstanceSettingsData,
   type AiProvider,
@@ -14,8 +17,10 @@ import {
   CHAT_VOICE_SUMMARY_MIN_WORDS,
   type ChatTranscriptionSettings,
   chatVoiceRoutes,
+  type ProposedEvent,
   ReadAction,
 } from '@plimail/contract';
+import { UUID_RE } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
@@ -29,12 +34,16 @@ import {
   updateConversation,
 } from '../ai/conversations.ts';
 import { AiFailure } from '../ai/errors.ts';
+import { CALENDAR_TOOLS, CalendarSession, eventText, overlapsOf } from '../ai/events.ts';
+import { AiFiles, filesForModel, fileView, type OpenFile } from '../ai/files.ts';
+import { fileText } from '../ai/fileText.ts';
 import {
   type EffectiveInstance,
   effectiveInstance,
   type InstanceState,
   instanceKeyTarget,
   instanceProvider,
+  instanceTarget,
   loadInstance,
   personalOffer,
   type StoredInstance,
@@ -42,6 +51,7 @@ import {
 } from '../ai/instance.ts';
 import { type AiKeyTarget, openAiKey, sealAiKey } from '../ai/key.ts';
 import { messageText, threadText } from '../ai/mailText.ts';
+import { seesImages } from '../ai/modelTraits.ts';
 import {
   buildChat,
   buildChatConversation,
@@ -57,12 +67,14 @@ import {
   completeRound,
   deltas,
   open,
+  type Seen,
   type Target,
   type ToolDef,
   type ToolRound,
   toolResults,
 } from '../ai/providers.ts';
-import { ASSISTANT_TOOLS, SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
+import { loadResources } from '../ai/resources.ts';
+import { ASSISTANT_TOOLS, type MailAttachments, SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
 import type { AiServices } from '../ai/services.ts';
 import { loadAiState, type StoredAiSettings, saveAiSettings, type UserAiState } from '../ai/store.ts';
 import {
@@ -74,11 +86,17 @@ import {
 } from '../ai/transcription.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
+import { DEFAULT_WORKING_HOURS, sanitizeWorkingHours } from '../auth/preferences.ts';
+import { calendarRuntime } from '../calendar/runtime.ts';
+import { shownOccurrence } from '../calendar/shown.ts';
 import { conversationMemberIds, conversationOf, orgOf } from '../chat/store.ts';
 import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
+import { attachmentsOf, BODY_FETCH_TIMEOUT_MS, bodyRow, withTimeout } from '../mail/body.ts';
 import { MailOps } from '../mail/engine.ts';
+import { refOf } from '../mail/store.ts';
 import type { Api } from '../route.ts';
+import { deleteUpload, storeUpload, UPLOADS_PER_MINUTE, uploadName, uploadType } from '../send/uploads.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -156,6 +174,7 @@ function wantsStream(c: Context<AppEnv>): boolean {
 
 export function registerAiRoutes(api: Api): void {
   const { deps } = api;
+  const files = new AiFiles(deps.db);
   const config = () => deps.ai?.config ?? AI_OFF;
   const invalidRequest = (c: Context<AppEnv>) => bad(c, 'invalid_request', 'Invalid request');
   const forbidden = (c: Context<AppEnv>, code: string, error: string) => c.json({ error, code }, 403);
@@ -170,29 +189,14 @@ export function registerAiRoutes(api: Api): void {
   const keyOf = (userId: string, s: StoredAiSettings) =>
     openAiKey(targetOf(userId, s), s.apiKey, deps.config.encryptionKey, deps.log);
 
-  /** The instance's account as a request target, when provider, address, model and (needed) key are there. */
-  function instanceTarget(cfg: AiConfig, eff: EffectiveInstance, inst: InstanceState): Target | null {
-    const provider = instanceProvider(cfg, eff);
-    if (!provider) return null;
-    const baseUrl = provider.baseUrl ?? eff.baseUrl;
-    const model = eff.model ?? provider.defaultModel;
-    const apiKey = openAiKey(
-      instanceKeyTarget(provider, eff),
-      inst.apiKey,
-      deps.config.encryptionKey,
-      deps.log,
-    );
-    if (!baseUrl || !model || (provider.needsKey && !apiKey)) return null;
-    // An address the admin typed is not the operator's (`trusted` is false without one): it goes through the
-    // outbound guard, as a user's.
-    return { provider, baseUrl, apiKey, model };
-  }
+  const instanceTargetOf = (cfg: AiConfig, eff: EffectiveInstance, inst: InstanceState) =>
+    instanceTarget(cfg, eff, inst, deps.config.encryptionKey, deps.log);
 
   async function policyOf(cfg: AiConfig, state: UserAiState): Promise<Policy> {
     if (!state.allowed || !deps.ai) return { offer: [], instance: null };
     const inst = await loadInstance(deps.db, deps.log);
     const eff = effectiveInstance(cfg, inst);
-    return { offer: personalOffer(cfg, eff), instance: instanceTarget(cfg, eff, inst) };
+    return { offer: personalOffer(cfg, eff), instance: instanceTargetOf(cfg, eff, inst) };
   }
 
   api.route(ai.getSettings, async (c) => {
@@ -291,7 +295,7 @@ export function registerAiRoutes(api: Api): void {
       hasKey,
       allowPersonal: eff.allowPersonal,
       fromEnvironment: eff.fromEnvironment,
-      ready: instanceTarget(cfg, eff, inst) !== null,
+      ready: instanceTargetOf(cfg, eff, inst) !== null,
       providers: cfg.catalog.map(wire),
       personalProviders: personalOffer(cfg, { ...eff, allowPersonal: true, fromEnvironment: false }).map(
         (p) => p.id,
@@ -378,7 +382,11 @@ export function registerAiRoutes(api: Api): void {
       loadTranscription(deps.db, deps.log),
       loadInstance(deps.db, deps.log),
     ]);
-    const resolved = resolveTranscription(cfg, own, inst, deps.config.encryptionKey, deps.log);
+    const inForce = (state: typeof own) =>
+      resolveTranscription(cfg, state, inst, deps.config.encryptionKey, deps.log);
+    const resolved = inForce(own);
+    // What would serve without an address of the admin's.
+    const shared = inForce({ stored: { baseUrl: null, model: null }, apiKey: null });
     const ownKey =
       own.stored.baseUrl !== null &&
       openAiKey(
@@ -400,8 +408,9 @@ export function registerAiRoutes(api: Api): void {
       baseUrl: own.stored.baseUrl,
       model: own.stored.model,
       hasKey: ownKey || envKey,
-      defaultModel: cfg.transcription.model ?? defaultModelFor(cfg, inst, own.stored),
+      defaultModel: defaultModelFor(cfg, inst, own.stored),
       via: resolved?.via ?? null,
+      shared: shared?.via === 'own' ? null : (shared?.via ?? null),
       ready: resolved !== null && deps.ai !== undefined,
     };
   }
@@ -681,10 +690,15 @@ export function registerAiRoutes(api: Api): void {
         });
         const structured = body.action === 'tasks' || body.action === 'event';
         if (structured || !wantsStream(c)) {
-          const answer = await complete(services.http, target, chat, run.signal);
-          const result: AiResult = { action: body.action, text: structured ? '' : answer.trim() };
+          const seen: Seen = {};
+          const answer = await complete(services.http, target, chat, run.signal, seen);
+          const result: AiResult = { action: body.action, text: structured ? '' : answer.trim(), ...seen };
           if (body.action === 'tasks') result.tasks = parseTasks(answer);
-          if (body.action === 'event') result.event = parseEvent(answer);
+          if (body.action === 'event') {
+            result.event = parseEvent(answer);
+            const there = result.event ? await overlapsWith(userId, result.event, timeZone) : [];
+            if (there.length) result.overlaps = there;
+          }
           return c.json(result, 200);
         }
         // Errors up to here (refused, unreachable, quota) are JSON: the stream starts only on a 2xx.
@@ -693,12 +707,13 @@ export function registerAiRoutes(api: Api): void {
         return streamSSE(c, async (stream) => {
           stream.onAbort(() => run.abort.abort());
           let full = '';
+          const seen: Seen = {};
           try {
-            for await (const piece of deltas(target, res)) {
+            for await (const piece of deltas(target, res, seen)) {
               full += piece;
               await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text: piece }) });
             }
-            const result: AiResult = { action: body.action, text: full.trim() };
+            const result: AiResult = { action: body.action, text: full.trim(), ...seen };
             await stream.writeSSE({ event: 'result', data: JSON.stringify(result) });
           } catch (err) {
             const f = streamFailure(err);
@@ -724,6 +739,34 @@ export function registerAiRoutes(api: Api): void {
     { onInvalid: invalidRequest },
   );
 
+  /** What the user's calendar has at the time of a proposed event. A calendar that cannot be read says nothing. */
+  async function overlapsWith(userId: string, event: ProposedEvent, timeZone: string) {
+    try {
+      const mine = new Set(
+        (await calendarRuntime(deps).invites.knownAddresses(userId)).map((a) => a.toLowerCase()),
+      );
+      return await overlapsOf(deps.db, userId, event, timeZone, mine, (eventId, err) =>
+        deps.log.warn({ err, eventId }, 'ai overlap: could not expand an event'),
+      );
+    } catch (err) {
+      deps.log.error({ err }, 'ai overlap failed');
+      return [];
+    }
+  }
+
+  /** The hours the user works, as the agenda shades them. */
+  async function workingHours(userId: string): Promise<{ start: number; end: number }> {
+    const row = await deps.db
+      .selectFrom('users')
+      .select('preferences')
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    const stored = (row?.preferences as { workingHours?: unknown } | null)?.workingHours;
+    return (
+      (sanitizeWorkingHours(stored) as { start: number; end: number } | undefined) ?? DEFAULT_WORKING_HOURS
+    );
+  }
+
   /** Model calls of one search message at most: the searches, the reads, `show_results`, then the answer. */
   const SEARCH_ROUNDS = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
 
@@ -748,6 +791,7 @@ export function registerAiRoutes(api: Api): void {
       chat: Chat;
       tools: ToolDef[];
       session: SearchSession;
+      calendar?: CalendarSession;
       rounds: number;
       action: 'search' | 'chat';
       /** Search mode: the `found` event (the list) before `done`; the Assistant: the messages its text cites. */
@@ -791,8 +835,10 @@ export function registerAiRoutes(api: Api): void {
             const results: string[] = [];
             for (const call of res.calls) {
               results.push(
-                await session.call(call, (query) =>
-                  stream.writeSSE({ event: 'search', data: JSON.stringify({ query }) }),
+                await session.call(
+                  call,
+                  (query) => stream.writeSSE({ event: 'search', data: JSON.stringify({ query }) }),
+                  (read) => stream.writeSSE({ event: 'read', data: JSON.stringify(read) }),
                 ),
               );
             }
@@ -806,11 +852,18 @@ export function registerAiRoutes(api: Api): void {
             await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
           } else {
             const cited = session.citedBy(text);
-            if (cited.length) {
-              await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: cited }) });
+            const events = session.eventsCitedBy(text);
+            if (cited.length || events.length) {
+              const data = { messages: cited, ...(events.length ? { events } : {}) };
+              await stream.writeSSE({ event: 'found', data: JSON.stringify(data) });
             }
           }
-          await stream.writeSSE({ event: 'done', data: '{}' });
+          const proposal = o.calendar?.proposal;
+          if (proposal) await stream.writeSSE({ event: 'proposal', data: JSON.stringify(proposal) });
+          await stream.writeSSE({
+            event: 'done',
+            data: JSON.stringify(res.model ? { model: res.model } : {}),
+          });
         } catch (err) {
           const f = streamFailure(err);
           logFailure(f);
@@ -847,10 +900,11 @@ export function registerAiRoutes(api: Api): void {
       return streamSSE(c, async (stream) => {
         stream.onAbort(() => run.abort.abort());
         try {
-          for await (const piece of deltas(target, res)) {
+          const seen: Seen = {};
+          for await (const piece of deltas(target, res, seen)) {
             await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text: piece }) });
           }
-          await stream.writeSSE({ event: 'done', data: '{}' });
+          await stream.writeSSE({ event: 'done', data: JSON.stringify(seen) });
         } catch (err) {
           const f = streamFailure(err);
           logFailure(f);
@@ -884,6 +938,72 @@ export function registerAiRoutes(api: Api): void {
   // A conversation about the mail being written or read (specs/api/ai.md#aichat): always a stream. The context
   // (the draft, the message answered or open) comes with every request and the server reads that message itself.
   // Without a draft the model has the mail tools (search, read) over the user's own mail.
+  /** The attachments of the user's own mails, for `read_attachment`. */
+  const attachmentsFor = (userId: string, open?: string): MailAttachments => ({
+    ...(open ? { open } : {}),
+    list: async (id) => {
+      const row = await bodyRow(deps.db, userId, id);
+      return row && attachmentsOf(row.attachments).filter((a) => a.filename.trim());
+    },
+    read: async (id, part) => {
+      const row = await bodyRow(deps.db, userId, id);
+      if (!row) return { ok: false, reason: 'broken' };
+      const listed = attachmentsOf(row.attachments).find((a) => a.part === part);
+      if (!listed) return { ok: false, reason: 'broken' };
+      if (listed.size > AI_FILE_MAX_BYTES * 1.4) return { ok: false, reason: 'too_large' };
+      const ops = new MailOps(deps.engine, deps.log);
+      const got = await withTimeout(ops.fetchPart(refOf(row), part), BODY_FETCH_TIMEOUT_MS);
+      if (!got) return { ok: false, reason: 'broken' };
+      if (got.content.byteLength > AI_FILE_MAX_BYTES) return { ok: false, reason: 'too_large' };
+      return fileText(got.content, AI_ATTACHMENT_MAX_CHARS);
+    },
+  });
+
+  // Files given to the assistant (specs/api/ai.md#files). Nothing leaves the server here: a file goes to the
+  // provider with the question it is joined to.
+  api.route(
+    ai.uploadFile,
+    async (c) => {
+      const userId = c.get('userId');
+      const r = await ready(c, userId);
+      if (r instanceof Response) return r;
+      const target = targetFor(c, userId, r);
+      if (target instanceof Response) return target;
+      const rate = deps.mailAccounts.rateLimiter.consume(`attach:${userId}`, UPLOADS_PER_MINUTE, 60_000);
+      if (rate.limited) {
+        c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+        return c.json({ error: 'Too many files. Try again in a minute.', code: 'rate_limited' }, 429);
+      }
+      const name = uploadName(c.req.header('x-filename'));
+      if (!name) return c.json({ error: 'Invalid file name' }, 400);
+      const data = Buffer.from(await c.req.arrayBuffer());
+      if (!data.length) return c.json({ error: 'The file is empty' }, 415);
+      if (data.length > AI_FILE_MAX_BYTES) {
+        return c.json({ error: 'File too large', maxBytes: AI_FILE_MAX_BYTES }, 413);
+      }
+      const contentType = uploadType(c.req.header('content-type'));
+      const stored = await storeUpload(deps.db, userId, { filename: name, contentType, data }, new Date());
+      if (stored === 'full') {
+        return c.json(
+          { error: 'Too many files kept', code: 'attachment_storage_full', maxBytes: AI_FILE_MAX_BYTES },
+          413,
+        );
+      }
+      const result = await files.readNew(stored.id, data);
+      return c.json(
+        fileView({ id: stored.id, name, size: stored.size }, result, seesImages(target.model)),
+        201,
+      );
+    },
+    { rawBody: true },
+  );
+
+  api.route(ai.deleteFile, async (c, { params }) => {
+    files.forget([params.id]);
+    const gone = UUID_RE.test(params.id) && (await deleteUpload(deps.db, c.get('userId'), params.id));
+    return gone ? c.json({ ok: true as const }, 200) : c.json({ error: 'File not found' }, 404);
+  });
+
   api.route(
     ai.chat,
     async (c, { body }) => {
@@ -895,7 +1015,7 @@ export function registerAiRoutes(api: Api): void {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
       // One mail in context: the one answered while writing, or the one open while reading.
-      const { draft, replyTo, message, search } = body.context;
+      const { draft, replyTo, message, event, calendar, search } = body.context;
       if (draft ? message : replyTo) {
         return bad(
           c,
@@ -906,6 +1026,13 @@ export function registerAiRoutes(api: Api): void {
       if (search && (draft || message)) {
         return bad(c, 'invalid_request', 'search goes without a draft and without a message');
       }
+      if ((event && (draft || message || search)) || (calendar && (draft || search))) {
+        return bad(c, 'invalid_request', 'event and calendar go without a draft and without search');
+      }
+      const fileIds = [...new Set(body.context.files ?? [])];
+      if (search && fileIds.length) return bad(c, 'invalid_request', 'files go without search');
+      const timeZone = body.context.timeZone ?? 'UTC';
+      if (!isTimeZone(timeZone)) return bad(c, 'invalid_request', 'Unknown time zone');
       const mailRef = draft ? replyTo : (message ?? null);
       const target = targetFor(c, userId, r);
       if (target instanceof Response) return target;
@@ -933,8 +1060,29 @@ export function registerAiRoutes(api: Api): void {
         });
       }
       // Read again on every message, from the user's own rows: a message of someone else is a 404.
+      // The same for the event, through what the user's own calendar shows.
       let mail: string | undefined;
+      let open: string | undefined;
+      const opened: OpenFile[] = [];
       try {
+        for (const id of fileIds) {
+          const file = await files.open(userId, id, new Date());
+          if (!file) {
+            run.refund();
+            run.done();
+            return c.json({ error: 'File not found' }, 404);
+          }
+          opened.push(file);
+        }
+        if (event) {
+          const occurrence = await shownOccurrence(deps.db, userId, event, timeZone);
+          if (!occurrence) {
+            run.refund();
+            run.done();
+            return c.json({ error: 'Event not found' }, 404);
+          }
+          open = eventText(occurrence, timeZone);
+        }
         if (mailRef) {
           mail = await readThread(userId, mailRef.messageId);
           if (mail === undefined) {
@@ -947,22 +1095,65 @@ export function registerAiRoutes(api: Api): void {
         run.done();
         throw err;
       }
-      const plain = buildChatConversation({ messages: body.messages, draft, mail });
+      const given = opened.length ? filesForModel(opened, seesImages(target.model)) : undefined;
+      const model = target.model;
+      const plain = buildChatConversation({
+        messages: body.messages,
+        draft,
+        mail,
+        event: open,
+        files: given,
+        model,
+      });
       if (draft) return streamedChat(c, target, services, run, plain);
+      const addresses = () => calendarRuntime(deps).invites.knownAddresses(userId);
+      let about: Awaited<ReturnType<typeof loadResources>>;
+      let calendarSession: CalendarSession | undefined;
+      try {
+        about = await loadResources(deps.db, userId, calendar === true);
+        if (calendar) {
+          calendarSession = new CalendarSession({
+            db: deps.db,
+            log: deps.log,
+            userId,
+            timeZone,
+            now: services.now(),
+            addresses,
+            hours: await workingHours(userId),
+          });
+        }
+      } catch (err) {
+        run.done();
+        throw err;
+      }
       return toolChat(c, {
+        ...(calendarSession ? { calendar: calendarSession } : {}),
         target,
         services,
         run,
-        chat: buildChatConversation({ messages: body.messages, draft: null, mail, tools: services.now() }),
-        tools: ASSISTANT_TOOLS,
+        chat: buildChatConversation({
+          messages: body.messages,
+          draft: null,
+          mail,
+          event: open,
+          files: given,
+          tools: services.now(),
+          about,
+          model,
+          ...(calendar ? { calendar: { timeZone } } : {}),
+        }),
+        tools: calendar ? [...ASSISTANT_TOOLS, ...CALENDAR_TOOLS] : ASSISTANT_TOOLS,
         session: new SearchSession({
           db: deps.db,
           log: deps.log,
           userId,
           semantic: deps.semantic,
           read: (id) => readMessage(userId, id),
+          attachments: attachmentsFor(userId, message?.messageId),
+          lookup: { addresses, now: services.now(), language: r.state.language ?? null },
+          ...(calendarSession ? { calendar: calendarSession } : {}),
         }),
-        rounds: AI_ASSISTANT_MAX_ROUNDS,
+        rounds: AI_ASSISTANT_MAX_ROUNDS + (calendar ? AI_CALENDAR_MAX_CALLS : 0),
         action: 'chat',
         found: 'cited',
         fallback: () => streamedChat(c, target, services, run, plain),
@@ -1014,13 +1205,16 @@ export function registerAiRoutes(api: Api): void {
     { onInvalid: invalidRequest },
   );
 
-  api.route(ai.deleteConversation, async (c, { params }) =>
-    (await deleteConversation(deps.db, c.get('userId'), params.id))
-      ? c.json({ ok: true as const }, 200)
-      : conversationGone(c),
-  );
+  api.route(ai.deleteConversation, async (c, { params }) => {
+    const gone = await deleteConversation(deps.db, c.get('userId'), params.id);
+    if (!gone) return conversationGone(c);
+    files.forget(gone);
+    return c.json({ ok: true as const }, 200);
+  });
 
-  api.route(ai.deleteConversations, async (c) =>
-    c.json({ deleted: await deleteConversations(deps.db, c.get('userId')) }, 200),
-  );
+  api.route(ai.deleteConversations, async (c) => {
+    const gone = await deleteConversations(deps.db, c.get('userId'));
+    files.forget(gone.files);
+    return c.json({ deleted: gone.deleted }, 200);
+  });
 }

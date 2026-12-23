@@ -45,15 +45,15 @@ export function Search() {
   );
 }
 
-export function Pin() {
+export function Pin({ size = 12 }: { size?: 12 | 16 }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="12"
-      height="12"
+      width={size}
+      height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth={size === 12 ? 2 : 1.8}
       aria-hidden="true"
       focusable="false"
       style={{ flexShrink: 0 }}
@@ -94,6 +94,24 @@ export function Printer({ size = 18 }: { size?: 14 | 18 }) {
   return (
     <Svg size={size}>
       <path d="M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z" />
+    </Svg>
+  );
+}
+
+export function Clock() {
+  return (
+    <Svg size={16}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7.5V12l3 2" />
+    </Svg>
+  );
+}
+
+export function People() {
+  return (
+    <Svg size={16}>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3 19.5c.8-3.5 3-5.2 6-5.2s5.2 1.7 6 5.2M15.5 5.5a3.2 3.2 0 0 1 0 6M17.5 14.8c1.9.7 3 2.3 3.5 4.7" />
     </Svg>
   );
 }

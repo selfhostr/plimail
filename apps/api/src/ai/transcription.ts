@@ -8,7 +8,7 @@ import type { Generated } from 'kysely';
 import type { AiConfig } from './config.ts';
 import { effectiveInstance, type InstanceState, instanceKeyTarget, instanceProvider } from './instance.ts';
 import { type AiKeyTarget, openAiKey } from './key.ts';
-import type { TranscriptionTarget } from './transcribe.ts';
+import type { TranscriptionFallback, TranscriptionTarget } from './transcribe.ts';
 
 export const TRANSCRIPTION_SETTING = 'ai_transcription';
 export const TRANSCRIPTION_KEY_NAME = 'ai_transcription_key';
@@ -17,7 +17,16 @@ export const TRANSCRIPTION_KEY_OWNER = 'instance-transcription';
 export const DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1';
 export const MISTRAL_TRANSCRIPTION_MODEL = 'voxtral-mini-latest';
 /** OpenRouter's model ids are `vendor/model`; `whisper-1` is not one of them. */
-export const OPENROUTER_TRANSCRIPTION_MODEL = 'mistralai/voxtral-mini-transcribe-3-0';
+export const OPENROUTER_TRANSCRIPTION_MODEL = 'mistralai/voxtral-mini-transcribe-3-1';
+/**
+ * On OpenRouter, for the notes the chosen model gives no text for: a cheap model whose hosts read MP4 and WebM when
+ * it refuses the format, the default's predecessor when OpenRouter does not know the model.
+ */
+export const OPENROUTER_FALLBACK: TranscriptionFallback = {
+  format: 'openai/whisper-large-v3-turbo',
+  model: 'mistralai/voxtral-mini-transcribe-3-0',
+};
+const NO_FALLBACK: TranscriptionFallback = { format: null, model: null };
 
 const hostOf = (baseUrl: string | null | undefined): string | null => {
   if (!baseUrl) return null;
@@ -112,7 +121,13 @@ export const transcriptionKeyTarget = (baseUrl: string | null): AiKeyTarget => (
   baseUrl,
 });
 
-export type Resolved = { target: TranscriptionTarget; via: TranscriptionVia };
+export type Resolved = {
+  target: TranscriptionTarget;
+  via: TranscriptionVia;
+  fallback: TranscriptionFallback;
+};
+
+const fallbackFor = (baseUrl: string) => (isOpenRouter(baseUrl) ? OPENROUTER_FALLBACK : NO_FALLBACK);
 
 /** The service to use, or null: voice notes then go without a transcription. */
 export function resolveTranscription(
@@ -130,6 +145,7 @@ export function resolveTranscription(
     const fromAdmin = own.stored.baseUrl !== null;
     return {
       via: fromAdmin ? 'own' : 'environment',
+      fallback: fallbackFor(bindingUrl),
       target: {
         baseUrl: bindingUrl,
         apiKey,
@@ -147,13 +163,31 @@ export function resolveTranscription(
   const fallback = fallbackModel(baseUrl, provider.id);
   return {
     via: 'instance',
+    fallback: fallbackFor(baseUrl),
     target: { baseUrl, apiKey, model: own.stored.model ?? fallback, trusted: provider.trusted },
   };
 }
 
-export const defaultModelFor = (cfg: AiConfig, inst: InstanceState, own?: StoredTranscription): string => {
+/** Where a transcription would be sent, whether or not its key is there; null when nothing could take it. */
+const baseOf = (cfg: AiConfig, inst: InstanceState, own?: StoredTranscription): string | null => {
+  if (own?.baseUrl ?? cfg.transcription.baseUrl) return own?.baseUrl ?? cfg.transcription.baseUrl;
   const eff = effectiveInstance(cfg, inst);
   const provider = instanceProvider(cfg, eff);
-  const base = own?.baseUrl ?? cfg.transcription.baseUrl ?? provider?.baseUrl ?? eff.baseUrl;
-  return fallbackModel(base, provider?.id);
+  return provider?.protocol === 'openai' ? (provider.baseUrl ?? eff.baseUrl) : null;
+};
+
+export async function transcriptionBase(
+  db: Database,
+  cfg: AiConfig,
+  inst: InstanceState,
+  log: Pick<Logger, 'error'>,
+): Promise<string | null> {
+  return baseOf(cfg, inst, (await loadTranscription(db, log)).stored);
+}
+
+/** The model used when the admin names none: the environment's goes with the environment's or the admin's address. */
+export const defaultModelFor = (cfg: AiConfig, inst: InstanceState, own?: StoredTranscription): string => {
+  const shared = !own?.baseUrl && !cfg.transcription.baseUrl;
+  const provider = shared ? instanceProvider(cfg, effectiveInstance(cfg, inst)) : undefined;
+  return (shared ? null : cfg.transcription.model) ?? fallbackModel(baseOf(cfg, inst, own), provider?.id);
 };

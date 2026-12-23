@@ -106,10 +106,10 @@ describe('week view, as in the mockup', () => {
 });
 
 describe('day view, as in the mockup', () => {
-  it('shows the week as bars, the current day marked, and goes to a day from them', async () => {
+  it('shows the week as a strip, the day marked, and goes to a day from it', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar?week=2026-12-02&view=day');
-    await screen.findByRole('button', { name: /Bascule G4/ });
+    await screen.findAllByRole('button', { name: /Bascule G4/ });
     const bars = screen.getAllByRole('button', {
       name: /^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) \d+ (novembre|décembre) 2026, /,
     });
@@ -127,34 +127,50 @@ describe('day view, as in the mockup', () => {
     expect(router.state.location.search).toEqual({ week: '2026-12-03', view: 'day' });
   });
 
-  it('reads the whole week from the server, for the bars', async () => {
-    const seen: URLSearchParams[] = [];
-    server.use(
-      http.get(at('calendar.listEvents'), ({ request }) => {
-        seen.push(new URL(request.url).searchParams);
-        return HttpResponse.json({ events: [] });
-      }),
-    );
-    await renderApp('/calendar?week=2026-12-02&view=day');
-    await waitFor(() => expect(seen.some((q) => q.get('from') === '2026-11-29T23:00:00.000Z')).toBe(true));
-    expect(seen.find((q) => q.get('from') === '2026-11-29T23:00:00.000Z')?.get('to')).toBe(
-      '2026-12-06T23:00:00.000Z',
-    );
+  it('says when the next event begins, and lists what begins on the days after', async () => {
+    eventsAre([allDay('Stage', '2026-12-02', '2026-12-05')]);
+    await renderApp('/calendar?week=2026-12-01&view=day');
+    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
+    // 14:20 now, 15:00 next.
+    expect(await within(panel).findByText('Dans 40 min')).toBeTruthy();
+    expect(within(panel).getByRole('heading', { name: /Maquettes UI/ })).toBeTruthy();
+    const heads = within(panel).getAllByRole('heading', { level: 2 });
+    expect(heads.map((h) => h.textContent).slice(1)).toEqual(['Demain, mercredi 2', 'Jeudi 3', 'Vendredi 4']);
+    // Three days long, it is said once, on the day it begins.
+    expect(within(panel).getAllByRole('button', { name: /Stage/ })).toHaveLength(1);
+    expect(screen.queryByText(/libres?\b/, { ignore: '.sr-only, script, style' })).toBeNull();
   });
 
-  it('says when the next event begins, and says nothing about free time', async () => {
+  it('edits the next event from the panel, and joins its call', async () => {
+    const user = userEvent.setup();
+    eventsAre([], (e) =>
+      e.summary === 'Maquettes UI' ? { location: 'https://meet.google.com/abc-defg-hij' } : {},
+    );
     await renderApp('/calendar?week=2026-12-01&view=day');
-    await screen.findByRole('button', { name: /Maquettes UI/ });
-    // 14:20 now, 15:00 next.
-    expect(screen.getByText('Dans 40 min')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Maquettes UI/ }).textContent).toContain('Dans 40 min');
-    expect(screen.queryByText(/libres?\b/, { ignore: '.sr-only, script, style' })).toBeNull();
-    expect(screen.queryByText(/à répondre/i)).toBeNull();
+    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
+    const join = await within(panel).findByRole('link', { name: 'Rejoindre' });
+    expect(join.getAttribute('href')).toBe('https://meet.google.com/abc-defg-hij');
+    expect(join.getAttribute('rel')).toContain('noopener');
+    expect(within(panel).getByText('Visioconférence')).toBeTruthy(); // not the link, spelled out
+    await user.click(within(panel).getByRole('button', { name: 'Modifier' }));
+    const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
+    expect((within(form).getByLabelText('Titre') as HTMLInputElement).value).toBe('Maquettes UI');
+  });
+
+  it('says that nothing is left today, and gives the first event of another day', async () => {
+    vi.setSystemTime(new Date('2026-12-01T22:00:00+01:00'));
+    const { router } = await renderApp('/calendar?week=2026-12-01&view=day');
+    const panel = await screen.findByRole('complementary', { name: 'À suivre' });
+    expect(within(panel).getByText('Plus rien aujourd’hui.')).toBeTruthy();
+    await router.navigate({ to: '/calendar', search: { week: '2026-12-03', view: 'day' } });
+    expect(await screen.findByText('Premier rendez-vous')).toBeTruthy();
+    expect(screen.queryByText(/^Dans /)).toBeNull();
   });
 
   it('shows the whole day of an evening event instead of a strip', async () => {
     await renderApp('/calendar?week=2026-12-04&view=day');
-    const sport = await screen.findByRole('button', { name: /Sport/ });
+    const hours = within(document.querySelector('[data-day]') as HTMLElement);
+    const sport = await hours.findByRole('button', { name: /Sport/ });
     expect(sport.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-04');
     // 18:30 widens the day: nothing waits in the strip after it.
     expect(
@@ -172,66 +188,73 @@ describe('day view, as in the mockup', () => {
 });
 
 describe('list view, as in the mockup', () => {
-  it('has one column of weeks, each with its band of seven bars and its days', async () => {
-    Element.prototype.scrollIntoView = vi.fn();
+  const list = () => screen.findByRole('region', { name: 'Prochains événements' });
+
+  it('has the days that hold something, today and tomorrow named, the month where it changes', async () => {
+    eventsAre([allDay('Bilan', '2026-12-30', '2026-12-31'), allDay('Reprise', '2027-01-04', '2027-01-05')]);
+    await renderApp('/calendar?week=2026-12-01&view=list');
+    const region = await list();
+    await within(region).findByRole('button', { name: /Bilan/ });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('À partir du 1 décembre');
+    const heads = within(region)
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent);
+    // Saturday 5 holds nothing.
+    expect(heads.slice(0, 5)).toEqual(['mardi 1', 'mercredi 2', 'jeudi 3', 'vendredi 4', 'dimanche 6']);
+    expect(within(region).getByText("aujourd'hui")).toBeTruthy();
+    expect(within(region).getByText('demain')).toBeTruthy();
+    expect(within(region).queryByText('janvier')).toBeNull(); // the 4th is past the thirty days
+  });
+
+  it('has a line for an event: hours, place, people and calendar', async () => {
+    eventsAre([], (e) =>
+      e.summary === 'Dentiste'
+        ? {
+            location: 'Sion',
+            attendees: [{ name: 'Claire Dubois', email: 'claire@example.com', status: null }],
+          }
+        : {},
+    );
     await renderApp(`${week}&view=list`);
-    const list = await screen.findByRole('region', { name: 'Prochains événements' });
-    const first = await within(list).findByRole('region', { name: '30 nov. – 6 déc.' });
+    const row = await within(await list()).findByRole('button', { name: /Dentiste/ });
+    expect([...row.children].map((c) => c.textContent)).toEqual([
+      '14:30 – 15:30',
+      '',
+      'Dentiste',
+      'Sion',
+      'Claire Dubois',
+      'Perso',
+    ]);
+  });
+
+  it('says once, above the days, what is running, and on its first day what will last', async () => {
+    eventsAre([
+      allDay('Exposition', '2026-11-20', '2026-12-11'),
+      allDay('Congés', '2026-12-01', '2026-12-05'),
+      allDay('Ski', '2026-12-08', '2026-12-12'),
+    ]);
+    await renderApp('/calendar?week=2026-12-01&view=list');
+    const region = await list();
+    const strip = (await within(region).findByRole('heading', { name: 'En ce moment' }))
+      .parentElement as HTMLElement;
     expect(
-      within(first).getAllByRole('button', {
-        name: /^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) .*, /,
-      }).length,
-    ).toBe(7);
-    expect(within(first).getByText('1 jour libre')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('À partir du 30 novembre');
-    // Nothing after the last week that holds something (21–27 December in the fixtures): no empty bands for the rest.
-    const weeks = [...list.querySelectorAll('section[aria-label]')].map((r) => r.getAttribute('aria-label'));
-    expect(weeks.at(0)).toBe('30 nov. – 6 déc.');
-    expect(weeks.at(-1)).toBe('21–27 déc.');
-    expect(weeks).toHaveLength(4);
-    // Today, and the day after.
-    expect(within(first).getByText("Aujourd'hui")).toBeTruthy();
-    expect(within(first).getByText('demain')).toBeTruthy();
-    // The weekend: Saturday is free, Sunday has the family lunch.
-    expect(within(first).getByText('Jour libre')).toBeTruthy();
-    expect(
-      within(first)
-        .getAllByRole('heading', { level: 2 })
-        .map((h) => h.textContent),
-    ).toEqual(['lundi 30', 'mardi 1', 'mercredi 2', 'jeudi 3', 'vendredi 4', 'samedi 5', 'dimanche 6']);
+      within(strip)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([
+      expect.stringContaining('Expositionjusqu’au 10 décembre'),
+      expect.stringContaining('Congés1 décembre au 4 décembre'),
+    ]);
+    const ski = within(region).getAllByRole('button', { name: /Ski/ });
+    expect(ski).toHaveLength(1);
+    expect(ski[0]?.textContent).toContain('jusqu’au 11 décembre');
+    expect(ski[0]?.closest('section')?.querySelector('h2')?.textContent).toBe('mardi 8');
   });
 
   it('puts the current time between the events of today', async () => {
-    await renderApp(`${week}&view=list`);
+    await renderApp('/calendar?week=2026-12-01&view=list');
     const now = await screen.findByRole('img', { name: 'Maintenant, 14:20' });
     expect(now.nextElementSibling?.textContent).toContain('Maquettes UI');
     expect(now.parentElement?.previousElementSibling?.textContent ?? '').toContain('Déjeuner Sophie');
-  });
-
-  it('scrolls to a day from its bar, and moves the list to a day it does not show', async () => {
-    const user = userEvent.setup();
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
-    const { router } = await renderApp('/calendar?week=2026-12-02&view=list');
-    const list = await screen.findByRole('region', { name: 'Prochains événements' });
-    await within(list).findByRole('heading', { name: 'jeudi 3' });
-    await user.click(within(list).getByRole('button', { name: /^vendredi 4 décembre 2026/ }));
-    expect(scroll).toHaveBeenCalled();
-    // Monday is behind the anchor: no block to scroll to, so the list starts there.
-    await user.click(within(list).getByRole('button', { name: /^lundi 30 novembre 2026/ }));
-    expect(router.state.location.search).toEqual({ week: '2026-11-30', view: 'list' });
-  });
-
-  it('merges consecutive free days into one block', async () => {
-    server.use(
-      http.get(at('calendar.listEvents'), () =>
-        HttpResponse.json({ events: fx.mockupWeekEvents().filter((e) => e.summary === 'Revue backend') }),
-      ),
-    );
-    await renderApp(`${week}&view=list`);
-    await screen.findByRole('button', { name: /Revue backend/ });
-    // The week's band says it, and so does the block.
-    expect(await screen.findAllByText('6 jours libres')).toHaveLength(2);
-    expect(screen.getByText('mar. 1 – dim. 6')).toBeTruthy();
   });
 });

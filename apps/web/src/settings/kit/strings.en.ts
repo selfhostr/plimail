@@ -20,6 +20,8 @@ export const k: Shape<typeof frK> = {
   loadError: "Couldn't load this section. Try again in a moment.",
   saveError: "Couldn't save. Try again in a moment.",
   unavailable: 'Not available on this server yet.',
+  adminGroups: { people: 'People', services: 'Services', maintenance: 'Maintenance' },
+  servicesWords: 'AI assistant, model, OpenRouter, transcription, Giphy GIFs, API key',
 };
 
 export const kAgo: Shape<typeof frAgo> = {

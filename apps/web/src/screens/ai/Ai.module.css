@@ -247,8 +247,10 @@
 
 .fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Two dates side by side where they fit, one under the other in the assistant's panel. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: var(--space-4) var(--space-6);
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -258,6 +260,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
 }
@@ -318,38 +321,50 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* "Discuter": the conversation, then the field. */
+/* The Assistant: its header, the conversation (or what to start from), then the field. */
 .chat {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  width: 360px;
+  min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--c-line);
   background: var(--c-surface);
 }
 
-@media (max-width: 760px) {
-  .chat {
-    width: auto;
-    height: 45%;
-    border-top: 1px solid var(--c-line);
-    border-left: 0;
-  }
+.chatHead {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  height: 56px;
+  padding: 0 var(--space-4) 0 var(--space-8);
+  color: var(--c-ink);
 }
 
-.chat .panelHead {
-  min-height: 44px;
-  border-bottom: 1px solid var(--c-line);
+.chatHead > svg {
+  flex-shrink: 0;
+}
+
+/* The way back stands where the icon was. */
+.chatHead > button:first-child {
+  margin-left: -7px;
+}
+
+.chatTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 var(--space-4);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
 }
 
 .chatLog {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-12);
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-8);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -362,173 +377,252 @@
 .chatHint {
   margin: 0;
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   line-height: 1.45;
 }
 
-.turn {
+/* An empty conversation: what can be done with what is open, at the foot, above the field. */
+.empty {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  margin: auto -4px -4px;
 }
 
-.turnUser {
-  align-items: flex-end;
-}
-
-.turnWho {
-  color: var(--c-ink-3);
-  font-size: var(--fs-xs);
-}
-
-.bubble {
-  max-width: 92%;
-  margin: 0;
-  padding: var(--space-4) var(--space-6);
-  border-radius: var(--radius-block);
-  background: var(--c-line);
-  color: var(--c-ink-body);
-  font-size: var(--fs-lg);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.turnUser .bubble {
-  background: var(--c-surface-2);
-  border: 1px solid var(--c-line-strong);
-}
-
-.turnActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-/* A mail that goes with a question, drawn as a joined file: above the field, then on the turn it went with. */
-.tile {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  box-sizing: border-box;
-  max-width: 92%;
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-surface-2);
+.emptyTitle {
+  margin: 0 0 var(--space-8);
+  padding: 0 4px;
   color: var(--c-ink);
-  text-decoration: none;
-  outline: none;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  line-height: 1.25;
 }
 
-.tile[data-joined] {
-  max-width: none;
-  margin-bottom: var(--space-4);
-}
-
-.tile svg {
-  flex-shrink: 0;
-  color: var(--c-ink-2);
-}
-
-.tile[data-hovered] {
-  background: var(--c-line);
-}
-
-.tile[data-focus-visible] {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
-.tileText {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tileTitle,
-.tileSub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tileTitle {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
-.tileSub {
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-}
-
-/* An empty conversation: a few questions to start from, at the foot, above the field. */
 .starters {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: var(--space-4);
-  margin: auto 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .starter {
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line-strong);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-4) 12px;
+  border: 0;
   border-radius: var(--radius-block);
-  background: transparent;
+  background: var(--c-surface-2);
   color: var(--c-ink);
-  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+  font: var(--fw-regular) var(--fs-lg) / 1.35 var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
 }
 
+.starter svg {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
 .starter[data-hovered] {
-  background: var(--c-line);
+  background: var(--c-line-strong);
 }
 
 .starter[data-focus-visible] {
   outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-.chatForm {
-  padding: var(--space-4) var(--space-6) var(--space-6);
-}
-
-/* A chat field: the text and the send button in one rounded box, which takes the ring while it has the caret. */
-.chatField {
+/* A question: what it is about, then its bubble at the right. */
+.question {
   display: flex;
+  flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-6);
+  gap: 8px;
+}
+
+.bubble {
+  max-width: 85%;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-radius: 14px 14px 4px;
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An answer stands on the panel itself. */
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.answerText {
+  margin: 0;
+  color: var(--c-ink-body);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.turnActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.turnActions > button {
+  height: 34px;
+  border-radius: var(--radius-control);
+}
+
+.turnActions > button:last-child {
+  width: 34px;
+}
+
+/* A mail or an event by its name, on one line: what a question is about, what an answer rests on. */
+.line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  text-decoration: none;
+  outline: none;
+}
+
+.question > .line {
+  max-width: 85%;
+}
+
+.line svg {
+  flex-shrink: 0;
+}
+
+.lineText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line[data-hovered] {
+  color: var(--c-ink);
+  text-decoration: underline;
+}
+
+.line[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.reads {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reads li {
+  display: flex;
+  min-width: 0;
+}
+
+/* The field and what goes with the question, in one box. */
+.chatForm {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 var(--space-6) var(--space-6);
+  padding: var(--space-4);
   border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-card);
+  border-radius: 14px;
   background: var(--c-surface-2);
 }
 
-.chatField:focus-within {
-  border-color: var(--c-ink-2);
+.chatForm:focus-within {
+  border-color: var(--c-ink-3);
 }
 
-.chatSend:not([data-disabled]) {
-  background: var(--c-ink);
-  color: var(--c-surface);
+.context {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  border: 0;
+  border-radius: 10px;
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+}
+
+.context > svg {
+  flex-shrink: 0;
+}
+
+.contextText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.contextTitle,
+.contextSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contextTitle {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+/* Never cut: it says when, and what else goes. */
+.contextSub {
+  color: var(--c-ink-body);
+  font-size: var(--fs-sm);
+  white-space: normal;
+}
+
+.chatField {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-left: 4px;
 }
 
 .chatInput {
   flex: 1;
   min-width: 0;
   max-height: 120px;
-  padding: var(--space-4) 0;
+  /* One line stands on the middle of the button beside it. */
+  margin-bottom: 2px;
+  padding: var(--space-2) 0;
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
+  font: var(--fs-lg) var(--font-ui);
   line-height: 1.45;
   resize: none;
   outline: none;
@@ -536,22 +630,104 @@
 }
 
 .chatInput::placeholder {
-  color: var(--c-ink-3);
+  color: var(--c-ink-2);
 }
 
-/* The Assistant of Courrier: a column at the right of every screen, the height of the window. */
+.chatSend {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.chatSend:not([data-disabled]) {
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.chatAttach {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  color: var(--c-ink-2);
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.files .context {
+  flex-shrink: 0;
+  padding-block: 8px;
+}
+
+.context[data-problem] .contextSub {
+  color: var(--c-warning-ink);
+}
+
+.drop {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--c-ink-3);
+  border-radius: 10px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+/* Which model answered: there when looked for, always there for a screen reader and on a screen without a pointer. */
+.model {
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .model {
+    opacity: 0;
+  }
+
+  .answer:hover .model,
+  .answer:focus-within .model {
+    opacity: 1;
+  }
+}
+
+.overlaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: baseline;
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-md);
+}
+
+/* A column at the right of every screen, the height of the window. */
 .dock {
+  position: relative;
+  box-sizing: border-box;
   align-self: stretch;
-  width: 360px;
-  height: auto;
-  border-top: 0;
+  width: 380px;
   border-left: 1px solid var(--c-line);
+}
+
+/* Beside the details of an event, over what they put between them and the page (dockEvent.ts). */
+.dock[data-react-aria-top-layer] {
+  z-index: 100001;
 }
 
 /* Docked against a window of Écrire (place.ts): the column fills the box it is given, as a card against the window. */
 .dockAttached {
   box-sizing: border-box;
-  align-self: auto;
   width: 100%;
   height: 100%;
   border: 1px solid var(--c-line-strong);
@@ -567,6 +743,7 @@
     right: 0;
     bottom: 0;
     z-index: 22;
+    max-width: 100%;
     box-shadow: var(--shadow-panel);
   }
 }
@@ -858,7 +1035,6 @@
   outline-offset: 2px;
 }
 
-/* What the conversation is about (the message open), one quiet line under the bar. */
 /* The delete icon shows on hover or focus; with no hover (touch) it is always there. */
 .historyItem:hover .historyDelete,
 .historyItem:focus-within .historyDelete {
@@ -888,6 +1064,11 @@
   vertical-align: baseline;
   outline: none;
   cursor: pointer;
+}
+
+.cite svg {
+  flex-shrink: 0;
+  align-self: center;
 }
 
 .cite[data-hovered] {

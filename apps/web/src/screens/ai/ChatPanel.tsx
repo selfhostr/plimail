@@ -1,26 +1,41 @@
-// A conversation with the assistant: beside the draft in Écrire (it sees the draft and the message answered),
-// and beside the reading pane in Courrier (it sees the message open). An answer goes anywhere only on one of
-// its buttons. Text is rendered as text, never as markup.
+// The conversation with the assistant, beside a draft in Écrire or at the right of any other screen. Empty, it offers
+// what can be done with what is open; then questions in bubbles, answers straight on the panel. An answer goes
+// anywhere only on one of its buttons. Text is rendered as text, never as markup.
 
-import type { AiFoundMessage } from '@plimail/contract';
+import { AI_FILES_MAX, type AiFoundMessage } from '@plimail/contract';
 import {
   IconButton,
+  IconCalendar,
   IconChevronLeft,
   IconClose,
-  IconCompose,
-  IconMail,
   IconPlus,
   Button as UiButton,
 } from '@plimail/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
-import { folderHref } from '../../shell/MailNav.tsx';
+import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
+import { dayMonth, parseIsoDay, wall } from '../calendar/zone.ts';
+import { IconPaperclip } from '../compose/icons.tsx';
+import { attachmentUrl } from '../mail/attachmentFiles.ts';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
-import { citationPieces, plainCitations } from './citations.ts';
+import { IconAssistant } from './AssistantIcon.tsx';
+import {
+  AnswerReads,
+  eventHref,
+  eventTitle,
+  mailHref,
+  QuestionAbout,
+  senderOf,
+  subjectOf,
+} from './about.tsx';
+import type { ChatMessage } from './chat.ts';
+import { type Cited, citationPieces, plainCitations } from './citations.ts';
+import { addFiles, clearFiles, FileChips, fileOf, pastedFiles, removeFile, useGivenFiles } from './files.tsx';
 import { History } from './History.tsx';
-import { IconHistory, IconSend, IconSparkle, IconStop } from './icons.tsx';
+import { IconCheck, IconCopy, IconHistory, IconSend, IconStop } from './icons.tsx';
+import { EventProposal, TasksProposal } from './Proposals.tsx';
 import { useAiSettings } from './queries.ts';
 import { RunFailure } from './ResultPanel.tsx';
 import { AiRunError } from './run.ts';
@@ -32,56 +47,69 @@ const c = ta.chat;
 /** Failures the user fixes in Réglages › Assistant IA, not by asking again. */
 const SETTINGS_CODES = new Set(['ai_disabled', 'ai_not_configured', 'ai_provider_error']);
 
-/** What an answer can become, besides copied: put in the draft, or the start of a reply. */
+/** What an answer can become, besides copied: put in the draft, or the start of a reply. The first is the main one. */
 export type AnswerAction = {
   id: string;
   label: string;
+  icon?: ReactNode;
   /** Said once it is done. */
-  done: string;
-  run: (text: string) => void;
+  done?: string;
+  /** `files`: those of the question the user chose to join to the mail. */
+  run: (text: string, files: File[]) => void;
+  /** The answer becomes a mail, which the files of the question may join. */
+  mail?: boolean;
 };
 
-/** What goes with the next question, drawn as a joined file: the open mail, or the draft of Écrire (no `mail`). */
-export type Joined = { mail?: AiFoundMessage; title: string; onRemove?: () => void };
+/** One of the buttons of the empty conversation: it asks, or starts the question for the user to finish. */
+export type Starter = { id: string; label: string; icon: ReactNode } & (
+  | { ask: () => void }
+  | { prefill: string }
+);
 
 type Applied = { index: number; how: string };
 
 export function ChatPanel({
   id,
   chat,
-  title = c.title,
-  joined,
-  starters = [],
-  placeholder = c.placeholder,
+  context,
+  heading,
+  starters,
+  onAsk,
   actions,
   onClose,
   className,
   autoFocus = true,
   notice,
+  onTop = false,
 }: {
   id?: string;
   chat: ReturnType<typeof useChat>;
-  title?: string;
-  joined?: Joined | undefined;
-  /** Questions offered while the conversation is empty; a press asks one. */
-  starters?: readonly string[];
-  placeholder?: string;
-  /** The buttons under an answer, before Copier. */
-  actions: readonly AnswerAction[];
+  /** What goes with the next question, shown in the box of the field (about.tsx); a removal gives the field back. */
+  context: (toField: () => void) => ReactNode;
+  /** Said over the buttons of the empty conversation. */
+  heading: string;
+  starters: readonly Starter[];
+  /** Asks what the user typed, about what `context` shows. */
+  onAsk: (content: string) => void;
+  /** The buttons under the answer to this question, before Copier. */
+  actions: (question: ChatMessage) => readonly AnswerAction[];
   onClose: () => void;
   className?: string;
   /** The field takes the caret once the assistant can run. */
   autoFocus?: boolean;
   /** Said above the conversation for as long as it lasts, in place of where the text goes (search mode). */
   notice?: ReactNode;
+  /** The details of an event are open: the panel stays within reach of them (dockEvent.ts). */
+  onTop?: boolean;
 }) {
   const settings = useAiSettings();
-  const { state, send, stop, retry, reset } = chat;
+  const { state, stop, retry, reset } = chat;
   const [text, setText] = useState('');
   const [applied, setApplied] = useState<Applied | null>(null);
   const [history, setHistory] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const headingId = useId();
   const blocked = aiBlocker(settings);
   const ready = !blocked;
 
@@ -96,15 +124,30 @@ export function ChatPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [state.messages]);
 
-  const ask = (q: string) => {
-    if (state.running || !q.trim()) return;
-    setApplied(null);
-    send(q, joined?.mail);
+  const toField = () => input.current?.focus();
+  const files = useGivenFiles();
+  const picker = useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
+  const give = (list: File[]) => {
+    if (list.length) setTooMany(!addFiles(list));
+    toField();
   };
+  // What is shown goes: a file still being read holds the question back.
+  const reading = files.some((x) => !x.read && !x.failed);
   const submit = () => {
-    if (state.running || !text.trim()) return;
-    ask(text);
+    if (state.running || reading || !text.trim()) return;
+    setApplied(null);
+    onAsk(text);
     setText('');
+  };
+  const start = (x: Starter) => {
+    setApplied(null);
+    if ('ask' in x) x.ask();
+    else {
+      setText(x.prefill);
+      toField();
+    }
   };
   const settingsError =
     state.error instanceof AiRunError && SETTINGS_CODES.has(state.error.code) ? state.error.code : null;
@@ -113,8 +156,24 @@ export function ChatPanel({
     <section
       id={id}
       className={className ? `${s.chat} ${className}` : s.chat}
-      aria-label={title}
+      aria-label={ta.dock.title}
       aria-busy={state.running}
+      data-react-aria-top-layer={onTop || undefined}
+      data-dropping={dropping || undefined}
+      onDragOver={(e) => {
+        if (blocked || history || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!dropping) return;
+        e.preventDefault();
+        setDropping(false);
+        give([...e.dataTransfer.files]);
+      }}
       onKeyDown={(e) => {
         // Nothing typed here reaches the message's own shortcuts (Ctrl+Entrée sends it, Échap closes it).
         if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -124,45 +183,44 @@ export function ChatPanel({
         e.stopPropagation();
       }}
     >
-      <div className={s.panelHead}>
+      <div className={s.chatHead}>
         {history ? (
           <IconButton
-            size="sm"
             aria-label={c.history.back}
-            icon={<IconChevronLeft size="sm" />}
+            icon={<IconChevronLeft />}
             onPress={() => {
               setHistory(false);
-              input.current?.focus();
+              toField();
             }}
           />
         ) : (
-          <span className={s.panelIcon}>
-            <IconSparkle size="sm" />
-          </span>
+          <IconAssistant />
         )}
-        <h3 className={s.panelTitle}>{history ? c.history.title : title}</h3>
-        {!blocked && !history ? (
-          <IconButton
-            size="sm"
-            aria-label={c.history.open}
-            icon={<IconHistory size="sm" />}
-            onPress={() => setHistory(true)}
-          />
-        ) : null}
-        {(state.messages.length > 0 || history) && !blocked ? (
-          <IconButton
-            size="sm"
-            aria-label={c.reset}
-            icon={<IconPlus size="sm" />}
-            onPress={() => {
-              setApplied(null);
-              setHistory(false);
-              reset();
-              input.current?.focus();
-            }}
-          />
-        ) : null}
-        <IconButton size="sm" aria-label={ta.panel.close} icon={<IconClose size="sm" />} onPress={onClose} />
+        <h2 className={s.chatTitle}>{history ? c.history.title : ta.dock.title}</h2>
+        {blocked ? null : (
+          <>
+            {history ? null : (
+              <IconButton
+                aria-label={c.history.title}
+                icon={<IconHistory />}
+                onPress={() => setHistory(true)}
+              />
+            )}
+            <IconButton
+              aria-label={c.reset}
+              icon={<IconPlus />}
+              onPress={() => {
+                setApplied(null);
+                setHistory(false);
+                clearFiles();
+                setTooMany(false);
+                reset();
+                toField();
+              }}
+            />
+          </>
+        )}
+        <IconButton aria-label={ta.panel.close} icon={<IconClose />} onPress={onClose} />
       </div>
       {blocked ? (
         <div className={s.chatOff}>{blocked}</div>
@@ -172,36 +230,48 @@ export function ChatPanel({
           onDone={() => {
             setApplied(null);
             setHistory(false);
-            input.current?.focus();
+            toField();
           }}
         />
       ) : (
         <>
           {notice ? <p className={s.chatNotice}>{notice}</p> : null}
           <div className={s.chatLog} ref={log} role="log" aria-label={c.log} aria-live="polite">
-            {state.messages.length === 0 && starters.length > 0 ? (
-              <ul className={s.starters} aria-label={c.starters}>
-                {starters.map((q) => (
-                  <li key={q}>
-                    <Button className={s.starter} onPress={() => ask(q)}>
-                      {q}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+            {state.messages.length === 0 ? (
+              <div className={s.empty}>
+                <h3 className={s.emptyTitle} id={headingId}>
+                  {heading}
+                </h3>
+                <ul className={s.starters} aria-labelledby={headingId}>
+                  {starters.map((x) => (
+                    <li key={x.id}>
+                      <Button className={s.starter} onPress={() => start(x)}>
+                        {x.icon}
+                        {x.label}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {state.messages.map((m, i) => {
-              // Its tile stands on the first question about a mail, not again on those that follow.
-              const before = state.messages.slice(0, i).findLast((x) => x.role === 'user')?.mail?.id;
-              const last = i === state.messages.length - 1;
-              const writing = last && state.running && m.role === 'assistant';
-              const done = applied?.index === i ? applied.how : null;
+              if (m.role === 'user') {
+                return (
+                  // The list only grows at its end: the position is the identity.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only conversation.
+                  <div key={i} className={s.question}>
+                    <span className="sr-only">{c.you}</span>
+                    <QuestionAbout question={m} />
+                    <p className={s.bubble}>{m.content}</p>
+                  </div>
+                );
+              }
+              const question = state.messages.slice(0, i).findLast((x) => x.role === 'user');
+              const writing = i === state.messages.length - 1 && state.running;
               return (
-                // The list only grows at its end: the position is the identity.
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only conversation.
-                <div key={i} className={m.role === 'user' ? `${s.turn} ${s.turnUser}` : s.turn}>
-                  <span className={s.turnWho}>{m.role === 'user' ? c.you : c.ai}</span>
-                  {m.mail && m.mail.id !== before ? <MailTile mail={m.mail} /> : null}
+                <div key={i} className={s.answer}>
+                  <span className="sr-only">{c.ai}</span>
                   {m.searches?.length ? (
                     <ul className={s.searches} aria-label={ta.search.searchesLabel}>
                       {m.searches.map((q, k) => (
@@ -210,47 +280,42 @@ export function ChatPanel({
                       ))}
                     </ul>
                   ) : null}
-                  {m.content ? (
-                    <p className={s.bubble}>
-                      {m.role === 'assistant' ? <CitedText content={m.content} cited={m.cited} /> : m.content}
+                  {m.reads?.length ? <AnswerReads reads={m.reads} /> : null}
+                  {m.tasks ? (
+                    <TasksProposal
+                      tasks={m.tasks}
+                      messageId={question?.mail?.messageId ?? null}
+                      settled={m.outcome}
+                      onSettled={(outcome) => chat.settle(i, outcome)}
+                    />
+                  ) : m.content && !(question?.run && m.proposed !== undefined) ? (
+                    <p className={s.answerText}>
+                      <CitedText content={m.content} cited={m.cited} events={m.events} />
                     </p>
                   ) : writing ? (
                     <p role="status" className={s.chatHint}>
-                      {m.searches?.length ? ta.search.searching : c.thinking}
+                      {waiting(m)}
                     </p>
                   ) : null}
-                  {m.found ? <FoundList found={m.found} /> : null}
-                  {m.role === 'assistant' && m.content && !writing && !m.found ? (
-                    <>
-                      <div className={s.turnActions}>
-                        {actions.map((a) => (
-                          <UiButton
-                            key={a.id}
-                            onPress={() => {
-                              a.run(plainCitations(m.content));
-                              setApplied({ index: i, how: a.id });
-                            }}
-                          >
-                            {a.label}
-                          </UiButton>
-                        ))}
-                        <UiButton
-                          onPress={() => {
-                            void navigator.clipboard
-                              ?.writeText(plainCitations(m.content))
-                              .then(() => setApplied({ index: i, how: 'copied' }));
-                          }}
-                        >
-                          {done === 'copied' ? c.copied : c.copy}
-                        </UiButton>
-                      </div>
-                      {done && done !== 'copied' ? (
-                        <p role="status" className={s.chatHint}>
-                          {actions.find((a) => a.id === done)?.done}
-                        </p>
-                      ) : null}
-                    </>
+                  {m.proposed !== undefined ? (
+                    <EventProposal
+                      event={m.proposed}
+                      overlaps={m.overlaps ?? []}
+                      settled={m.outcome !== undefined}
+                      onSettled={() => chat.settle(i, { created: 1, failed: 0 })}
+                    />
                   ) : null}
+                  {m.found ? <FoundList found={m.found} /> : null}
+                  {m.content && !writing && !m.found && !m.tasks && m.proposed === undefined ? (
+                    <AnswerButtons
+                      text={plainCitations(m.content)}
+                      actions={question ? actions(question) : []}
+                      files={question?.files ?? []}
+                      done={applied?.index === i ? applied.how : null}
+                      onDone={(how) => setApplied({ index: i, how })}
+                    />
+                  ) : null}
+                  {m.model && !writing ? <p className={s.model}>{ta.about.model(m.model)}</p> : null}
                 </div>
               );
             })}
@@ -267,36 +332,55 @@ export function ChatPanel({
           </div>
           {/* Not a form: Entrée here asks the assistant, it must never send the message. */}
           <div className={s.chatForm}>
-            {joined ? (
-              <div className={s.tile} data-joined="">
-                {joined.mail ? <IconMail size="sm" /> : <IconCompose size="sm" />}
-                <span className={s.tileText}>
-                  <span className={s.tileTitle}>{joined.title}</span>
-                  {joined.mail ? <span className={s.tileSub}>{senderOf(joined.mail)}</span> : null}
-                </span>
-                {joined.onRemove ? (
-                  <IconButton
-                    size="sm"
-                    aria-label={c.detach}
-                    icon={<IconClose size="sm" />}
-                    onPress={() => {
-                      joined.onRemove?.();
-                      input.current?.focus();
-                    }}
-                  />
-                ) : null}
-              </div>
+            {context(toField)}
+            <FileChips
+              files={files}
+              onRemove={(key) => {
+                removeFile(key, state.messages);
+                setTooMany(false);
+                toField();
+              }}
+            />
+            {tooMany ? (
+              <p role="alert" className={s.chatHint}>
+                {ta.files.tooMany(AI_FILES_MAX)}
+              </p>
             ) : null}
+            {dropping ? <p className={s.drop}>{ta.files.drop}</p> : null}
             <div className={s.chatField}>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => {
+                  give([...(e.currentTarget.files ?? [])]);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <IconButton
+                className={s.chatAttach}
+                aria-label={ta.files.add}
+                icon={<IconPaperclip />}
+                onPress={() => picker.current?.click()}
+              />
               <textarea
                 ref={input}
                 className={s.chatInput}
                 aria-label={c.inputLabel}
-                placeholder={placeholder}
+                placeholder={ta.dock.placeholder}
                 rows={1}
                 maxLength={4000}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = pastedFiles(e.clipboardData);
+                  if (!pasted.length) return;
+                  e.preventDefault();
+                  give(pasted);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -305,15 +389,14 @@ export function ChatPanel({
                 }}
               />
               {state.running ? (
-                <IconButton size="sm" aria-label={c.stop} icon={<IconStop size="sm" />} onPress={stop} />
+                <IconButton className={s.chatSend} aria-label={c.stop} icon={<IconStop />} onPress={stop} />
               ) : (
                 <IconButton
-                  size="sm"
                   className={s.chatSend}
                   aria-label={c.send}
-                  icon={<IconSend size="sm" />}
+                  icon={<IconSend />}
                   onPress={submit}
-                  isDisabled={!text.trim()}
+                  isDisabled={reading || !text.trim()}
                 />
               )}
             </div>
@@ -324,21 +407,80 @@ export function ChatPanel({
   );
 }
 
-const senderOf = (m: AiFoundMessage) => m.fromName || m.fromEmail || ta.search.noSender;
+/** What is said until the first word: where the assistant is looking, once it looks. */
+function waiting(m: ChatMessage): string {
+  const read = m.reads?.at(-1);
+  if (read?.attachment) return ta.about.readingFile;
+  if (read?.inbox) return ta.about.readingInbox;
+  if (read?.contact !== undefined) return ta.about.searchingContacts;
+  if (read && !read.message) return ta.about.searchingCalendar;
+  return m.searches?.length ? ta.search.searching : c.thinking;
+}
 
-/** The mail a question was asked about, on its turn: a press opens it again. */
-function MailTile({ mail }: { mail: AiFoundMessage }) {
+/** Under an answer: the useful action first, as the main button, then the others, then copy as an icon. */
+function AnswerButtons({
+  text,
+  actions,
+  files,
+  done,
+  onDone,
+}: {
+  text: string;
+  files: NonNullable<ChatMessage['files']>;
+  actions: readonly AnswerAction[];
+  done: string | null;
+  onDone: (how: string) => void;
+}) {
+  // A file the mail was written from joins it only when asked. One of another day is no longer at hand.
+  const [joined, setJoined] = useState<readonly string[]>([]);
+  const offered = actions.some((a) => a.mail) ? files.filter((f) => fileOf(f.id)) : [];
+  const copied = done === 'copied';
+  const said = copied ? c.copied : actions.find((a) => a.id === done)?.done;
   return (
-    <Link
-      className={s.tile}
-      href={`${folderHref(mail.accountId, mail.folder)}?${new URLSearchParams({ m: mail.id })}`}
-    >
-      <IconMail size="sm" />
-      <span className={s.tileText}>
-        <span className={s.tileTitle}>{mail.subject?.trim() || ta.dock.noSubject}</span>
-        <span className={s.tileSub}>{senderOf(mail)}</span>
-      </span>
-    </Link>
+    <>
+      {offered.map((f) => (
+        <label key={f.id} className={s.check}>
+          <input
+            type="checkbox"
+            checked={joined.includes(f.id)}
+            onChange={(e) =>
+              setJoined((j) => (e.target.checked ? [...j, f.id] : j.filter((id) => id !== f.id)))
+            }
+          />
+          <span className={s.lineText}>{ta.files.attach(f.name)}</span>
+        </label>
+      ))}
+      <div className={s.turnActions}>
+        {actions.map((a, i) => (
+          <UiButton
+            key={a.id}
+            variant={i === 0 ? 'primary' : 'secondary'}
+            icon={a.icon}
+            onPress={() => {
+              a.run(
+                text,
+                joined.flatMap((id) => fileOf(id) ?? []),
+              );
+              onDone(a.id);
+            }}
+          >
+            {a.label}
+          </UiButton>
+        ))}
+        <IconButton
+          aria-label={c.copy}
+          icon={copied ? <IconCheck /> : <IconCopy />}
+          onPress={() => {
+            void navigator.clipboard?.writeText(text).then(() => onDone('copied'));
+          }}
+        />
+      </div>
+      {said ? (
+        <p role="status" className={copied ? 'sr-only' : s.chatHint}>
+          {said}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -360,31 +502,44 @@ function shortDate(iso: string | null): string {
   return f.format(date);
 }
 
-/** An answer with its `[m1]` marks as links to the messages cited; a mark the server did not give is dropped. */
-export function CitedText({
-  content,
-  cited,
-}: {
-  content: string;
-  cited: readonly AiFoundMessage[] | undefined;
-}) {
-  return citationPieces(content, cited).map((p, i) =>
-    'text' in p ? (
-      // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one text, in order.
-      <span key={i}>{p.text}</span>
-    ) : (
-      <Link
-        // biome-ignore lint/suspicious/noArrayIndexKey: the same message may be cited twice.
-        key={i}
-        className={s.cite}
-        href={`${folderHref(p.cite.accountId, p.cite.folder)}?${new URLSearchParams({ m: p.cite.id })}`}
-      >
-        <span className={s.citeFrom}>{p.cite.fromName || p.cite.fromEmail || ta.search.noSender}</span>
-        <span className={s.citeSubject}>{p.cite.subject?.trim() || ta.dock.noSubject}</span>
-        <span className={s.citeDate}>{shortDate(p.cite.date)}</span>
-      </Link>
-    ),
-  );
+/** An answer with its `[m1]` and `[e1]` marks as links to what it cites; a mark the server did not give is dropped. */
+export function CitedText({ content, ...cited }: { content: string } & Cited) {
+  const { zone } = useCalendarView();
+  return citationPieces(content, cited).map((p, i) => {
+    // biome-ignore-start lint/suspicious/noArrayIndexKey: pieces of one text, in order; one may be cited twice.
+    if ('text' in p) return <span key={i}>{p.text}</span>;
+    if ('event' in p) {
+      const e = p.event;
+      const day = e.allDay ? parseIsoDay(e.start) : wall(new Date(e.start), zone).day;
+      return (
+        <Link key={i} className={s.cite} href={eventHref(e, zone)}>
+          <IconCalendar size="sm" />
+          <span className={s.citeSubject}>{eventTitle(e)}</span>
+          <span className={s.citeDate}>{day ? dayMonth(day) : ''}</span>
+        </Link>
+      );
+    }
+    const { cite } = p;
+    return (
+      <Fragment key={i}>
+        <Link className={s.cite} href={mailHref(cite)}>
+          <span className={s.citeFrom}>{senderOf(cite)}</span>
+          <span className={s.citeSubject}>{subjectOf(cite)}</span>
+          <span className={s.citeDate}>{shortDate(cite.date)}</span>
+        </Link>
+        {cite.files?.map((f) => (
+          <Fragment key={f.part}>
+            {' '}
+            <Link className={s.cite} href={attachmentUrl(cite.id, f.part)} target="_blank">
+              <IconPaperclip size="sm" />
+              <span className={s.citeSubject}>{f.name}</span>
+            </Link>
+          </Fragment>
+        ))}
+      </Fragment>
+    );
+    // biome-ignore-end lint/suspicious/noArrayIndexKey: as above.
+  });
 }
 
 /** The messages search mode found: each opens in its folder, as from the list. */
@@ -394,17 +549,13 @@ function FoundList({ found }: { found: readonly AiFoundMessage[] }) {
     <ul className={s.found} aria-label={ta.search.foundLabel(found.length)}>
       {found.map((m) => (
         <li key={m.id}>
-          <Link
-            className={s.foundItem}
-            href={`${folderHref(m.accountId, m.folder)}?${new URLSearchParams({ m: m.id })}`}
-            data-unread={m.isRead ? undefined : ''}
-          >
+          <Link className={s.foundItem} href={mailHref(m)} data-unread={m.isRead ? undefined : ''}>
             <span className={s.foundTop}>
-              <span className={s.foundFrom}>{m.fromName || m.fromEmail || ta.search.noSender}</span>
+              <span className={s.foundFrom}>{senderOf(m)}</span>
               <span className={s.foundDate}>{shortDate(m.date)}</span>
             </span>
             <span className={s.foundSubject}>
-              {m.subject?.trim() || ta.dock.noSubject}
+              {subjectOf(m)}
               {m.hasAttachments ? <span className="sr-only">{ta.search.attachment}</span> : null}
             </span>
             {m.snippet ? <span className={s.foundSnippet}>{m.snippet}</span> : null}

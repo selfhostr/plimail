@@ -11,9 +11,11 @@ import { BarName, CalendarNames, Dots } from './EventName.tsx';
 import p from './EventPopover.module.css';
 import { EventPopover } from './EventPopover.tsx';
 import type { Edges } from './edges.ts';
+import { allDaySpan } from './layout.ts';
 import { dotsOf } from './merge.ts';
 import { tc } from './moreStrings.ts';
 import s from './TimeGrid.module.css';
+import { untilText } from './whenText.ts';
 import { dayLong } from './zone.ts';
 
 /** The rows shown while the zone is folded, and the height it keeps from a week to the next. */
@@ -74,12 +76,18 @@ export function AllDayZone({
               onReveal={b.row >= ROWS && !unfolded ? reveal : undefined}
               flags={{
                 card: true,
+                bar: true,
                 ...stateOf(e),
                 ...(b.continuesBefore ? { 'cut-start': true as const } : {}),
                 ...(b.continuesAfter ? { 'cut-end': true as const } : {}),
               }}
             >
-              <BarName bar={b} days={days} columns={columnWidths} />
+              <BarName
+                bar={b}
+                days={days}
+                columns={columnWidths}
+                until={b.continuesAfter && untilText(allDaySpan(e).last, days[0] as Date)}
+              />
             </EventPopover>
           );
         })}

@@ -13,10 +13,12 @@ const NOW = new Date('2026-12-01T09:00:00+01:00');
 const sections = [
   ['users', 'Utilisateurs'],
   ['signup', 'Inscriptions'],
-  ['backup', 'Sauvegarde'],
+  ['chat', 'Organisations'],
+  ['services', 'Services et clés'],
   ['email', 'E-mail système'],
-  ['ai', 'Assistant IA'],
+  ['bots', 'Bots'],
   ['health', 'Santé'],
+  ['backup', 'Sauvegarde'],
   ['audit', "Journal d'audit"],
 ] as const;
 
@@ -28,6 +30,7 @@ const themes = ['dark', 'light'] as const;
  */
 async function open(page: Page, section: string, title: string, theme: string) {
   await page.clock.setFixedTime(NOW);
+  if (section === 'bots') await page.addInitScript(() => localStorage.setItem('plimail.mock.bots', '1'));
   if (theme === 'light') {
     await page.goto('/settings/general');
     await page.getByText('Clair', { exact: true }).click();
@@ -98,7 +101,7 @@ for (const theme of themes) {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
     await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
-    await expect(adminNav(page).getByRole('link')).toHaveCount(8);
+    await expect(adminNav(page).getByRole('link')).toHaveCount(9);
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);
@@ -116,5 +119,36 @@ for (const theme of themes) {
     await page.goto('/settings/admin/users');
     await expect(page.getByRole('heading', { level: 2, name: 'Accès réservé' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Utilisateurs' })).toHaveCount(0);
+  });
+
+  test(`${theme} admin audit: the log of the days asked for, as a file`, async ({ page }) => {
+    await open(page, 'audit', "Journal d'audit", theme);
+    await page.getByText('Actions admin', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: '3 événements' })).toBeVisible();
+    await page.getByRole('button', { name: 'Télécharger' }).click();
+    const file = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'CSV (tableur)' }).click();
+    expect((await file).suggestedFilename()).toMatch(/^plimail-audit-.*\.csv$/);
+  });
+}
+
+for (const [width, name] of [
+  [760, 'narrow window'],
+  [390, 'phone'],
+] as const) {
+  test(`admin on a ${name}: nothing runs past the edge, the controls share their lines`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [section, title] of sections) {
+      await open(page, section, title, 'dark');
+      const { over, ends } = await page.evaluate(() => {
+        const scroll = document.querySelector('[data-settings-window] [class*="scroll"]') as HTMLElement;
+        const rights = [...scroll.querySelectorAll('[class*="ctl"]')].map((el) =>
+          Math.round(el.getBoundingClientRect().right),
+        );
+        return { over: scroll.scrollWidth - scroll.clientWidth, ends: new Set(rights).size };
+      });
+      expect(over, `${section}: wider than its window`).toBeLessThanOrEqual(0);
+      expect(ends, `${section}: controls ending on several lines`).toBeLessThanOrEqual(1);
+    }
   });
 }

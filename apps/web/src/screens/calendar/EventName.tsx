@@ -49,7 +49,7 @@ export function EventName({ occurrence: o, day }: { occurrence: Shown; day?: Dat
 }
 
 /**
- * The face of a bar over days. One that stands for several events shows its dots again wherever the calendars
+ * The face of a bar over days: its dot, and its title. One that stands for several events shows its dots again wherever the calendars
  * that hold it change, at the start of that day. `columns`: the widths of the bar's days.
  */
 export function BarName({
@@ -57,26 +57,35 @@ export function BarName({
   days,
   columns,
   lead,
+  until,
 }: {
   bar: DayBar;
   /** The days of the grid the bar is laid over. */
   days: readonly Date[];
   columns: (days: Date[]) => string;
   lead?: ReactNode;
+  /** After the title, when the bar is cut: the day it ends. */
+  until?: string | false;
 }) {
   const o = bar.occurrence;
   const title = o.summary || t.agenda.untitled;
+  const end = until && <span className={s.until}>{until}</span>;
   if (!isMerged(o))
     return (
       <>
+        <Dots of={[o]} />
         {lead}
         {title}
+        {end}
       </>
     );
   const on = days.slice(bar.col, bar.col + bar.span);
+  const runs = dotRuns(o, on);
+  // The day it ends goes where there is room for it: after the dots of the longest stretch.
+  const widest = runs.reduce((best, run, i) => (run.span > (runs[best]?.span ?? 0) ? i : best), 0);
   return (
     <span className={s.runs} style={{ gridTemplateColumns: columns(on) }}>
-      {dotRuns(o, on).map((run, i) => (
+      {runs.map((run, i) => (
         <span key={run.col} className={s.run} style={{ gridColumn: `${run.col + 1} / span ${run.span}` }}>
           <Dots of={run.dots} />
           {i === 0 && (
@@ -86,6 +95,7 @@ export function BarName({
               <CalendarNames of={dotsOf(o)} />
             </span>
           )}
+          {i === widest && end}
         </span>
       ))}
     </span>

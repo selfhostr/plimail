@@ -206,6 +206,18 @@ const justified: readonly Exemption[] = [
     reason: 'media type refusals need a crafted upstream or upload; covered by the unit tests of apps/api',
   },
 
+  // « Tester »: a real request to a provider, on the operator's account.
+  {
+    route: 'ai.testInstance',
+    want: 'success',
+    reason: 'would call a real AI provider: apps/api/src/routes/aiAdmin.test.ts has a fake one',
+  },
+  {
+    route: 'chatAdmin.testTranscription',
+    want: 'success',
+    reason: 'would call a real AI provider: apps/api/src/routes/aiAdmin.test.ts has a fake one',
+  },
+
   // Backup: a real backup or restore of the lab instance would wipe the run's own data.
   {
     route: 'admin.backupConfirm',

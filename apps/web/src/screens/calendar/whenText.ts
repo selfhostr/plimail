@@ -1,10 +1,20 @@
 import type { Occurrence } from '../../app/api.ts';
 import { allDaySpan } from './layout.ts';
 import { tc } from './moreStrings.ts';
-import { addDays, dayLong, rangeShort, timeLabel, timeRange, wall } from './zone.ts';
+import {
+  addDays,
+  DAY_MS,
+  dayLong,
+  dayMonth,
+  dayMonthYear,
+  rangeShort,
+  timeLabel,
+  timeRange,
+  wall,
+} from './zone.ts';
 
 /** "mardi 1 décembre 2026, 10:00 – 11:00", or the days an all-day event covers. */
-export function whenText(o: Occurrence, zone: string): string {
+export function whenText(o: Pick<Occurrence, 'allDay' | 'start' | 'end'>, zone: string): string {
   if (o.allDay) {
     const { first, last } = allDaySpan(o);
     return first.getTime() === last.getTime() ? dayLong(first) : `${dayLong(first)} – ${dayLong(last)}`;
@@ -22,6 +32,11 @@ export function shortWhen(o: Occurrence, zone: string): string {
   if (!o.allDay) return timeRange(new Date(o.start), new Date(o.end), zone);
   const { first, last } = allDaySpan(o);
   return rangeShort(first, last);
+}
+
+/** "jusqu'au 3 janvier", with the year when that is not within the year that follows `from`. */
+export function untilText(last: Date, from: Date): string {
+  return tc.until(last.getTime() - from.getTime() < 330 * DAY_MS ? dayMonth(last) : dayMonthYear(last));
 }
 
 /** An all-day `YYYY-MM-DD` range with an exclusive end, in words. */

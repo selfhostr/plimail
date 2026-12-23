@@ -105,6 +105,10 @@ export const fontSize = {
   md: '13px',
   lg: '14px',
   xl: '18px',
+  /** Message names and text in the chat, and the composer: one step above lg, a full-width pane is read at length. */
+  message: '15px',
+  /** The names under « Personnes » in the chat column (Discord-sized rows). The only use of this size. */
+  person: '16px',
 } as const;
 
 export const fontWeight = {
@@ -144,11 +148,12 @@ export const size = {
   railButton: '40px',
   /** An icon in the rail, larger than the icons of the pages. */
   railIcon: '22px',
-  navItem: '32px',
-  accountRow: '32px',
+  /** The rows of the three left columns (mail, chat, agenda) are one height. */
+  navItem: '36px',
+  accountRow: '36px',
   appButton: '32px',
   iconButton: '32px',
-  primaryButton: '36px',
+  primaryButton: '40px',
   /** Fields, selects, search fields and buttons: one height for every control. */
   control: '32px',
   controlSm: '28px',

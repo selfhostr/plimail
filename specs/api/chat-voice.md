@@ -83,9 +83,24 @@ resolved in this order, on every job (a change needs no restart):
    administration. No variable is required.
 3. By default, the instance's AI account ([ai.md#instance-account](ai.md)), when its provider speaks the OpenAI
    protocol (OpenAI-compatible, Mistral) and is ready: its address and key, with the model `whisper-1`
-   (`voxtral-mini-latest` for Mistral, `mistralai/voxtral-mini-transcribe-3-0` when the address is openrouter.ai,
+   (`voxtral-mini-latest` for Mistral, `mistralai/voxtral-mini-transcribe-3-1` when the address is openrouter.ai,
    whose model ids are `vendor/model`) unless the admin set one. The same default applies to an address from steps 1
    and 2 when no model is set. Ollama and Anthropic cannot transcribe.
+
+### Audio formats
+
+A note is sent as it was recorded: MP4 with AAC (`voice.m4a`: iPhone, Safari) or WebM with Opus (`voice.webm`:
+Chrome, Firefox). The server does not convert audio. OpenRouter hands the file to the provider as it is, and not
+every model reads both: Cohere's (`cohere/transcribe-2`, `cohere/transcribe-2-nano`) document FLAC, MP3, OGG and WAV
+only. So on OpenRouter, once per note and never more:
+
+- the model refuses the format (a `415`, or an error whose words are about the format), or answers with no text: the
+  note goes to `openai/whisper-large-v3-turbo`, which reads both. When that one hears nothing either, the note is
+  silent: `done` with an empty text;
+- OpenRouter does not know the model: the note goes to `mistralai/voxtral-mini-transcribe-3-0`.
+
+The log says which model answered instead, without the audio or the text. Any other failure (key, credit, network)
+stands, as does every failure on another service, where no second model is known.
 
 [chat.me](chat.md#chatme) says `features.voiceTranscription: true` when one of them is usable. Without one, voice
 notes still work: they are sent and played, and the web shows a discreet « Transcription unavailable ».
@@ -94,8 +109,9 @@ notes still work: they are sent and played, and the web shows a discreet « Tran
 
 `GET /api/admin/chat/transcription`. Instance admin. 200 `ChatTranscriptionSettings`: `{ baseUrl: string | null,
 model: string | null, hasKey: boolean, defaultModel: string, via: "own" | "environment" | "instance" | null,
-ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
-force comes from (null: none, `ready` false); `defaultModel` is the model used when `model` is null.
+shared: "environment" | "instance" | null, ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
+force comes from (null: none, `ready` false); `defaultModel` is the model used when `model` is null; `shared` is what
+serves, or would, without an address of the admin's.
 
 ## chatAdmin.updateTranscription
 
@@ -104,6 +120,19 @@ apiKey?: string | null }`; a missing field is kept, null or an empty string clea
 URL on a public host (`400 { "code": "invalid_base_url" }`). Changing the address drops the stored key unless a
 new one is sent (a key is never sent to another address than the one it was given for). 200
 `ChatTranscriptionSettings`. Never returns the key.
+
+## chatAdmin.testTranscription
+
+`POST /api/admin/chat/transcription/test`. Instance admin. No body. Sends a built-in recording of three seconds, in
+French, to the service in force in both formats of the [recorders](#audio-formats), by the same path as a note.
+`200 { "ok", "model": string | null, "reason": "not_configured" | null, "formats": [{ "format": "m4a" | "webm", "ok",
+"model": string | null, "ms", "reason" }] }`:
+
+- `ok`: every format gave a text. `model`: the model in force.
+- of a format, `model` is the one that gave the text. When it is not the one in force, `reason` (`format`, `model`)
+  says why that one was left. Without a text, `reason` is one of [ai.testInstance](ai.md#aitestinstance)'s, or `format`.
+
+The text itself is not sent back. `429` past 20 tests in 10 minutes per admin, counted with `ai.testInstance`.
 
 ## chat.summarizeVoice
 

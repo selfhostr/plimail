@@ -187,6 +187,8 @@ export function ReadingPane(props: Props) {
           snippet: null,
           isRead: true,
           hasAttachments: detail.has_attachments,
+          messageId: detail.message_id,
+          thread: detail.thread_id ?? null,
         }
       : null,
   );

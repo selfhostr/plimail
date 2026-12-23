@@ -144,7 +144,7 @@ export function roleOf(
  * (0072_calendar_event_search), so a search no longer rewrites every `ical` of the user with regexes
  * (2 s at 3 400 events). Matched with LIKE against `likePattern`.
  */
-const textHas = (q: string) =>
+export const textHas = (q: string) =>
   sql<boolean>`EXISTS (SELECT 1 FROM calendar_event_search s WHERE s.event_id = e.id AND s.search_text LIKE ${likePattern(q)} ESCAPE '\\')`;
 
 /** Resources of the user's visible calendars whose text may match, open-ended series first. */

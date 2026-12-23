@@ -22,16 +22,16 @@ describe('the default transcription model', () => {
   };
 
   it('is an OpenRouter id on openrouter.ai, whisper-1 elsewhere', () => {
-    expect(modelOf(openrouter)).toBe('mistralai/voxtral-mini-transcribe-3-0');
+    expect(modelOf(openrouter)).toBe('mistralai/voxtral-mini-transcribe-3-1');
     expect(
       modelOf({ AI_PROVIDERS: 'openai-compatible', AI_OPENAI_COMPATIBLE_URL: 'https://api.openai.com/v1' }),
     ).toBe('whisper-1');
     expect(modelOf({ AI_TRANSCRIPTION_URL: 'https://openrouter.ai/api/v1' })).toBe(
-      'mistralai/voxtral-mini-transcribe-3-0',
+      'mistralai/voxtral-mini-transcribe-3-1',
     );
     expect(
       modelOf({}, { stored: { baseUrl: 'https://openrouter.ai/api/v1', model: null }, apiKey: null }),
-    ).toBe('mistralai/voxtral-mini-transcribe-3-0');
+    ).toBe('mistralai/voxtral-mini-transcribe-3-1');
     expect(modelOf({ AI_TRANSCRIPTION_URL: 'https://notopenrouter.ai.example.test/v1' })).toBe('whisper-1');
   });
 
@@ -42,7 +42,7 @@ describe('the default transcription model', () => {
   });
 
   it('is the one the admin screen announces', () => {
-    expect(defaultModelFor(aiConfigFromEnv(openrouter), inst)).toBe('mistralai/voxtral-mini-transcribe-3-0');
+    expect(defaultModelFor(aiConfigFromEnv(openrouter), inst)).toBe('mistralai/voxtral-mini-transcribe-3-1');
     expect(defaultModelFor(aiConfigFromEnv({}), inst)).toBe('whisper-1');
   });
 });

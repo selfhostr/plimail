@@ -85,7 +85,7 @@ describe('admin: backup, download', () => {
   it('can leave the secrets out, and says what that costs', async () => {
     adminMock.confirmedUntil = inFiveMinutes();
     const user = await open();
-    await user.click(screen.getByRole('checkbox', { name: 'Inclure les mots de passe et les clés' }));
+    await user.click(screen.getByRole('switch', { name: 'Inclure mots de passe et clés' }));
     expect(screen.getByText(/ressaisir/)).toBeTruthy();
     await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
     await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');

@@ -86,7 +86,9 @@ describe('openapi.json for client generators', () => {
     expect(ok('/api/ai/chat')['text/event-stream']['x-sse-events']).toEqual({
       delta: ref('SseDelta'),
       search: ref('SseSearch'),
+      read: ref('AiRead'),
       found: ref('SseFound'),
+      proposal: ref('SseProposal'),
       done: ref('SseDone'),
       error: ref('SseChatError'),
     });

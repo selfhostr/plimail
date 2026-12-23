@@ -283,6 +283,8 @@ describe('hiding a conversation', () => {
     const w = await world();
     const a = await w.org('Acme');
     const pair = await w.direct(a.ann, a.bob);
+    // An empty one is listed to the person who opened it only.
+    await w.say(a.ann, pair);
     await w.set(a.ann, pair, { hidden: true });
     await w.set(a.bob, pair, { hidden: true });
     await w.direct(a.ann, a.bob);

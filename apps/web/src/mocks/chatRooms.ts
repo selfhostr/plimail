@@ -304,6 +304,16 @@ export const chatRoomsHandlers = [
     changed();
     return { ok: true };
   }),
+  mockRoute(route('chat.roomPresence'), ({ params, body: b }) => {
+    const r = find(params.id);
+    if (!r || !sees(r) || meIn !== r.id) return notFound();
+    const me = r.people.find((x) => x.identity === fx.me.id);
+    if (!me) return notFound();
+    me.deafened = b.deafened ? true : undefined;
+    emit({ type: 'roster' });
+    changed();
+    return { ok: true };
+  }),
   mockRoute(route('chat.removeRoomParticipant'), ({ params }) => {
     const r = find(params.id);
     if (!r || !sees(r)) return notFound();

@@ -35,6 +35,8 @@ export type RoomPerson = {
   local: boolean;
   /** No open microphone. */
   muted: boolean;
+  /** Their sound is off (only said for the local person here: the others' state is the server's roster). */
+  deafened?: boolean;
   speaking: boolean;
   sharing: boolean;
   /** The id of the camera's picture when there is one to show; null: camera off, or not received yet. */

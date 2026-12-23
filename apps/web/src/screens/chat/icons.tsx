@@ -168,8 +168,8 @@ export const IconMicOff = ({ size = 18 }: { size?: number }) => (
 );
 
 /** Headphones, and headphones crossed out. */
-export const IconHeadphones = ({ off = false }: { off?: boolean }) => (
-  <Svg>
+export const IconHeadphones = ({ off = false, size }: { off?: boolean; size?: number }) => (
+  <Svg size={size}>
     <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
     <rect x="3.5" y="14" width="4" height="6" rx="1.5" />
     <rect x="16.5" y="14" width="4" height="6" rx="1.5" />

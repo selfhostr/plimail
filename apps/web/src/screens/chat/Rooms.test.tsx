@@ -8,7 +8,7 @@ import { setMyChatRole } from '../../mocks/chat.ts';
 import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { join, leave, setEngineFactory, useCall } from '../../rooms/controller.ts';
+import { join, leave, setEngineFactory, toggleDeafen, useCall } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -82,6 +82,47 @@ describe('the rooms of the left column', () => {
     // Another room keeps what the server says.
     const claire = within(list).getByText('Claire Dubois').closest('li') as HTMLElement;
     expect(within(claire).getByRole('img', { name: 'Micro coupé' })).toBeTruthy();
+  });
+
+  it('shows headphones instead of the microphone for someone whose sound is off, the microphone again after', async () => {
+    await renderApp('/chat');
+    const list = await rooms();
+    const claire = () => within(list).getByText('Claire Dubois').closest('li') as HTMLElement;
+    expect(within(claire()).getByRole('img', { name: 'Micro coupé' })).toBeTruthy();
+    act(() => mockRooms.patch(fx.id(902), { deafened: true }));
+    await waitFor(() => expect(within(claire()).getByRole('img', { name: 'Son coupé' })).toBeTruthy());
+    expect(within(claire()).queryByRole('img', { name: 'Micro coupé' })).toBeNull();
+    act(() => mockRooms.patch(fx.id(902), { deafened: false }));
+    await waitFor(() => expect(within(claire()).getByRole('img', { name: 'Micro coupé' })).toBeTruthy());
+    expect(within(claire()).queryByRole('img', { name: 'Son coupé' })).toBeNull();
+    act(() => mockRooms.patch(fx.id(902), { muted: false }));
+    await waitFor(() => expect(within(claire()).queryByRole('img', { name: 'Micro coupé' })).toBeNull());
+  });
+
+  it('tells the server when the user turns their own sound off, and shows it in the column and the room', async () => {
+    const user = userEvent.setup();
+    await renderApp('/chat');
+    const list = await rooms();
+    await user.click(within(list).getByRole('link', { name: /Atelier/ }));
+    await screen.findByRole('group', { name: 'Appel en cours' });
+    const mine = () =>
+      within(within(list).getByRole('list', { name: /personne/ }))
+        .getAllByRole('listitem')
+        .find((li) => li.textContent?.includes('Noé')) as HTMLElement;
+    await waitFor(() => expect(mine()).toBeTruthy());
+    await act(async () => {
+      await toggleDeafen();
+    });
+    await waitFor(() => expect(within(mine()).getByRole('img', { name: 'Son coupé' })).toBeTruthy());
+    expect(within(mine()).queryByRole('img', { name: 'Micro coupé' })).toBeNull();
+    await waitFor(() => expect(mockRooms.roster().find((p) => p.identity === fx.me.id)?.deafened).toBe(true));
+    await act(async () => {
+      await toggleDeafen();
+    });
+    await waitFor(() => expect(within(mine()).queryByRole('img', { name: 'Son coupé' })).toBeNull());
+    await waitFor(() =>
+      expect(mockRooms.roster().find((p) => p.identity === fx.me.id)?.deafened).toBeUndefined(),
+    );
   });
 
   it('shows nothing where the server has no rooms', async () => {

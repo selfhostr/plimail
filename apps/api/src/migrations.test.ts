@@ -1807,8 +1807,8 @@ describe('0100_chat_decoration_unique', () => {
   it('keeps the first to have chosen a decoration of each organisation, and is repeatable', async () => {
     t = await createTestDb();
     const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
-    const before = MIGRATIONS.filter((m) => m.name < '0100_chat_decoration_unique');
-    await applyMigrations(t.db, { migrations: before });
+    // The database of the first release: no index yet, so that several people may wear the same decoration.
+    await q('DROP INDEX chat_decorations_org_worn');
     const user = async (name: string) =>
       (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id;
     const [ann, bob, cy, dee, eve] = [
@@ -1848,8 +1848,8 @@ describe('0100_chat_decoration_unique', () => {
       );
     const expected = { ann: null, bob: 'or', cy: 'argent', dee: 'or', eve: 'or' };
     expect(await worn()).toEqual(expected);
-    // Run again: nothing left to change.
-    await applyMigrations(t.db, { migrations: MIGRATIONS.filter((m) => m.name === '0100_chat_decoration_unique') });
+    // Run again (the migrations run at every start): nothing left to change.
+    await applyMigrations(t.db);
     expect(await worn()).toEqual(expected);
     // The index refuses a second one, the organisation follows the user, the row goes with the membership.
     await expect(q("UPDATE chat_decorations SET worn = 'or' WHERE user_id = $1", [ann])).rejects.toThrow();

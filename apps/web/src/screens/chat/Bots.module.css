@@ -208,17 +208,32 @@
 }
 
 /* A bot's tile in a voice room */
+/* One line at the foot of the tile, out of its flow: a long title never makes the tile taller than the others. */
 .tileStatus {
-  display: block;
-  max-width: 100%;
+  position: absolute;
+  right: var(--space-8);
+  bottom: var(--space-4);
+  left: var(--space-8);
+  overflow: hidden;
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
+  line-height: 16px;
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* In the strip under a share: beside the name. */
+.tileStatusCompact {
+  position: static;
+  max-width: 160px;
 }
 
 .tileLink {
+  outline-offset: -2px;
   color: var(--c-ink);
+  pointer-events: auto;
   text-decoration: underline;
   text-underline-offset: 2px;
 }

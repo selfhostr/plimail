@@ -183,7 +183,6 @@ private final class Clock: @unchecked Sendable {
         let box = try Box()
         defer { box.done() }
         let job = try box.add()
-        #expect(await sender(box).send(job.id, owner: "other") == .notClaimed)
         await server.fail(context: .signedOut)
         #expect(await sender(box).send(job.id, owner: "o") == .kept(.signedOut))
         await server.fail()

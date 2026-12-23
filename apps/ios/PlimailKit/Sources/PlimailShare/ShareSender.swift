@@ -67,7 +67,8 @@ public enum ShareDelivery {
         guard let messages else { return .unsure }
         let mine = messages.filter { $0.authorId?.lowercased() == userId.lowercased() }
         let files = Set(attempt.attachmentIds)
-        if mine.contains(where: { files.isEmpty ? $0.text == attempt.text : !files.isDisjoint(with: $0.attachmentIds) }) {
+        let words = ShareText.clean(attempt.text)
+        if mine.contains(where: { files.isEmpty ? ShareText.clean($0.text) == words : !files.isDisjoint(with: $0.attachmentIds) }) {
             return .stored
         }
         return mine.contains(where: \.isChanged) ? .unsure : .absent
@@ -102,7 +103,13 @@ public struct ShareSender: Sendable {
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async -> ShareResult {
         guard var job = outbox.claim(id) else { return .notClaimed }
-        guard job.owner == owner, job.destination.isChat, !job.isExpired(at: now()) else {
+        // Made while nobody was signed in: whoever is now has it. Another account's is nobody's here.
+        if job.owner == nil { job.owner = owner }
+        guard job.owner == owner else {
+            outbox.finish(id)
+            return .notClaimed
+        }
+        guard job.destination.isChat, !job.isExpired(at: now()) else {
             outbox.release(job)
             return .notClaimed
         }

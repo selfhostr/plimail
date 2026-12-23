@@ -25,6 +25,43 @@ public struct ShareHTTPServer: ShareServer {
         self.session = session
     }
 
+    /// Whether the account has a code now, as the server says. The app's own word may be old: the code can be set on the web.
+    public enum Lock: Equatable, Sendable {
+        case off, on
+        /// The server refuses the session. To be treated as on.
+        case signedOut
+        /// No session here, no answer in time, an error, another account: to be treated as on.
+        case unknown
+    }
+
+    public func lock(within seconds: Double = 4) async -> Lock {
+        await withTaskGroup(of: Lock.self) { group in
+            group.addTask { await self.askLock(seconds) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return .unknown
+            }
+            let first = await group.next() ?? .unknown
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func askLock(_ seconds: Double) async -> Lock {
+        struct Reply: Decodable {
+            struct User: Decodable { var id: String; var hasLockPin: Bool }
+            var user: User
+        }
+        guard session() != nil else { return .unknown }
+        let reply: Reply
+        do { reply = try await call("GET", ["auth", "me"], timeout: seconds) } catch {
+            return error == .signedOut ? .signedOut : .unknown
+        }
+        guard let server = session()?.server, ShareDirectory.owner(serverURL: server, userId: reply.user.id) == owner
+        else { return .unknown }
+        return reply.user.hasLockPin ? .on : .off
+    }
+
     public func shareContext() async throws(ShareServerError) -> ShareContext {
         struct Me: Decodable {
             struct Org: Decodable {}
@@ -37,12 +74,12 @@ public struct ShareHTTPServer: ShareServer {
             struct Row: Decodable { var id: String; var posts: Bool? }
             var conversations: [Row]
         }
-        let me: Me = try await call("GET", ["me"])
+        let me: Me = try await call("GET", ["chat", "me"])
         guard let server = session()?.server, ShareDirectory.owner(serverURL: server, userId: me.userId) == owner else {
             throw .signedOut
         }
         guard me.org != nil else { return ShareContext(userId: me.userId, hasChat: false, maxFileBytes: 0) }
-        let list: List = try await call("GET", ["conversations"])
+        let list: List = try await call("GET", ["chat", "conversations"])
         return ShareContext(
             userId: me.userId, hasChat: true, maxFileBytes: me.features?.maxAttachmentBytes ?? ShareLimits.defaultFileBytes,
             postsChannels: Set(list.conversations.filter { $0.posts == true }.map(\.id)))
@@ -53,7 +90,7 @@ public struct ShareHTTPServer: ShareServer {
             struct Row: Decodable { var id: String }
             var conversation: Row
         }
-        let reply: Reply = try await call("POST", ["directs"], json: ["userId": userId])
+        let reply: Reply = try await call("POST", ["chat", "directs"], json: ["userId": userId])
         return reply.conversation.id
     }
 
@@ -66,7 +103,7 @@ public struct ShareHTTPServer: ShareServer {
         }
         let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()")
         let reply: Reply = try await call(
-            "POST", ["conversations", conversationId, "attachments"], file: file,
+            "POST", ["chat", "conversations", conversationId, "attachments"], file: file,
             headers: ["Content-Type": contentType, "X-Filename": name.addingPercentEncoding(withAllowedCharacters: plain) ?? "file"],
             progress: progress)
         return reply.attachment.id
@@ -79,7 +116,7 @@ public struct ShareHTTPServer: ShareServer {
         var body: [String: any Sendable] = ["text": text]
         if let title { body["title"] = title }
         if !attachmentIds.isEmpty { body["attachmentIds"] = attachmentIds }
-        let _: Reply = try await call("POST", ["conversations", conversationId, "messages"], json: body)
+        let _: Reply = try await call("POST", ["chat", "conversations", conversationId, "messages"], json: body)
     }
 
     private struct Page: Decodable {
@@ -109,7 +146,7 @@ public struct ShareHTTPServer: ShareServer {
     private func page(_ conversationId: String, before: String?, limit: Int) async throws(ShareServerError) -> Page {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
-        return try await call("GET", ["conversations", conversationId, "messages"], query: query)
+        return try await call("GET", ["chat", "conversations", conversationId, "messages"], query: query)
     }
 
     public func shareNewestSeq(conversationId: String) async throws(ShareServerError) -> String {
@@ -133,21 +170,21 @@ public struct ShareHTTPServer: ShareServer {
 
     private func call<T: Decodable>(
         _ method: String, _ path: [String], query: [URLQueryItem] = [], json: [String: any Sendable]? = nil, file: URL? = nil,
-        headers: [String: String] = [:], progress: @escaping @Sendable (Double) -> Void = { _ in }
+        headers: [String: String] = [:], timeout: Double? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws(ShareServerError) -> T {
         var tried: ShareSession?
         // A second time only when the app renewed the token in between: a 401 did nothing on the server.
         while let session = session(), session != tried {
             tried = session
             var url = session.server
-            for part in ["api", "chat"] + path { url.appendPathComponent(part) }
+            for part in ["api"] + path { url.appendPathComponent(part) }
             if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 parts.queryItems = query
                 url = parts.url ?? url
             }
             var request = URLRequest(url: url)
             request.httpMethod = method
-            request.timeoutInterval = file == nil ? 30 : 300
+            request.timeoutInterval = timeout ?? (file == nil ? 30 : 300)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             if method != "GET" { request.setValue("Plimail", forHTTPHeaderField: "X-Requested-With") }
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

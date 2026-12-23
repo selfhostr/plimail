@@ -105,18 +105,32 @@ struct Box {
         let box = try Box()
         defer { box.done() }
         try box.add([3], at: .now.addingTimeInterval(-25 * 3600))
-        let open = try box.add(at: .now.addingTimeInterval(-25 * 3600))
+        let open = try box.add(at: .now.addingTimeInterval(-24.5 * 3600))
         let kept = try box.add()
         // One the user has open is not taken from them.
         #expect(box.outbox.claim(open.id) != nil)
         #expect(box.outbox.clean(now: .now) == 1)
         #expect(box.outbox.waiting().map(\.id) == [kept.id] && box.outbox.waitingCount == 2)
+        #expect(box.outbox.clean(now: .now.addingTimeInterval(3600)) == 1)
+        #expect(box.outbox.waitingCount == 1)
         let staged = UUID()
         try box.outbox.stage(staged)
         box.outbox.clean(now: .now.addingTimeInterval(1800))
         #expect(FileManager.default.fileExists(atPath: box.outbox.stagedFile(staged, 0).deletingLastPathComponent().path))
         box.outbox.clean(now: .now.addingTimeInterval(7200))
         #expect(!FileManager.default.fileExists(atPath: box.outbox.stagedFile(staged, 0).deletingLastPathComponent().path))
+    }
+
+    @Test func whatCannotBeReadIsNotErasedAtOnce() throws {
+        let box = try Box()
+        defer { box.done() }
+        let job = try box.add([3])
+        let folder = box.outbox.root.appendingPathComponent("ready/" + job.id.uuidString)
+        // As before the first unlock: the file is there and gives nothing.
+        try Data().write(to: folder.appendingPathComponent("job.json"))
+        #expect(box.outbox.claim(job.id) == nil && box.outbox.clean(now: .now.addingTimeInterval(7200)) == 0)
+        try JSONEncoder().encode(job).write(to: folder.appendingPathComponent("job.json"))
+        #expect(box.outbox.claim(job.id) == job)
     }
 
     @Test func theNextSignInTakesWhatHasNoOwner() throws {

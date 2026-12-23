@@ -26,6 +26,12 @@
 	<!-- The Keychain group of the session, the app's and the share extension's only (SharedSessionItem). -->
 	<key>PlimailSessionGroup</key>
 	<string>$(AppIdentifierPrefix)$(PLIMAIL_BUNDLE_ID).session</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- As the app: HTTPS everywhere except a server of the local network. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

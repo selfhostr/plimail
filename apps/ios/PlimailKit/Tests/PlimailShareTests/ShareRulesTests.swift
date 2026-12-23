@@ -76,6 +76,12 @@ import Testing
         #expect(ShareItemKind.of(fileURL: false, media: false, url: false, plainText: false, data: false) == .unsupported)
     }
 
+    @Test func theEdgesAndTheLengthOfTheServer() {
+        #expect(ShareText.clean("\u{FEFF} \u{A0}a\u{FEFF}b\u{FEFF}\n\u{FEFF}") == "a\u{FEFF}b")
+        let title = ShareText.title(String(repeating: "👩‍🚀", count: 200)) ?? ""
+        #expect(title.utf16.count == 200 && title.allSatisfy { $0 == "👩‍🚀" })
+    }
+
     @Test func thePageTitle() {
         #expect(ShareText.pageTitle(title: "  A\r\nBcc: x@y.z ", text: nil, hasLink: false) == "A Bcc: x@y.z")
         #expect(ShareText.pageTitle(title: nil, text: "Le Temps", hasLink: true) == "Le Temps")

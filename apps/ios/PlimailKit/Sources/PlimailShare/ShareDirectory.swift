@@ -54,6 +54,11 @@ public struct ShareDirectory: Codable, Equatable, Sendable {
         self.maxFileBytes = maxFileBytes
         self.places = isLocked || !hasChat ? [] : Array(ShareSearch.ordered(places).prefix(Self.maxPlaces))
     }
+
+    /// The same account without a name.
+    public func locked() -> ShareDirectory {
+        ShareDirectory(owner: owner, isLocked: true, hasChat: hasChat, maxFileBytes: maxFileBytes, places: [])
+    }
 }
 
 public enum ShareSearch {

@@ -81,7 +81,8 @@ L'extension `ShareExtension/` (cible `ShareExtension`, identifiant `<PLIMAIL_BUN
 - **Messagerie** : la taille est vérifiée (`features.maxAttachmentBytes`) avant l'envoi. Sans réseau, le partage reste sur
   le téléphone, visible en haut de l'app (« Réessayer », « Supprimer »), et repart tout seul quand l'app est ouverte. Si la
   réponse du serveur se perd, l'app relit la conversation avant tout nouvel envoi.
-- **Code PIN** : avec un code sur le compte, aucun nom de conversation n'est écrit dans le conteneur ; on choisit la
+- **Code PIN** : l'extension demande au serveur s'il y a un code avant de montrer un nom et avant d'envoyer ; un code, une
+  erreur ou pas de réponse en quelques secondes, et c'est l'app qui s'en charge. Avec un code sur le compte, aucun nom de conversation n'est écrit dans le conteneur ; on choisit la
   conversation dans Plimail, après le déverrouillage, et c'est l'app qui envoie. **Déconnecté** : le partage est gardé jusqu'à la connexion.
 - Tout est effacé après l'envoi, la fermeture du composeur, l'annulation, la déconnexion, ou après 24 heures.
 

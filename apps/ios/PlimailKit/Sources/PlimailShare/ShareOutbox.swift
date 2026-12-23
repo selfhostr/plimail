@@ -102,7 +102,7 @@ public struct ShareOutbox: Sendable {
 
     /// The extension gives its share to the app. The lock file goes while the lock is held and before the move: a claim of
     /// the app's never has one.
-    func release(_ job: ShareJob, _ lease: ShareLease) {
+    public func release(_ job: ShareJob, _ lease: ShareLease) {
         withExtendedLifetime(lease) {
             try? update(job)
             try? FileManager.default.removeItem(at: folder(.claimed, job.id).appendingPathComponent(ShareLease.fileName))
@@ -122,7 +122,7 @@ public struct ShareOutbox: Sendable {
 
     public var waitingCount: Int { ids(.ready).count + ids(.claimed).count }
 
-    /// Takes a share: nil when somebody has it, or it is gone. Nobody else gets it until `release`.
+    /// Takes a share: nil when somebody has it, when it is gone, or when the phone cannot read it now. Nobody else gets it until `release`.
     public func claim(_ id: UUID) -> ShareJob? {
         // Whatever left a lock file on a free share: a claim without one is never taken for the extension's.
         let stray = folder(.ready, id).appendingPathComponent(ShareLease.fileName)
@@ -131,7 +131,8 @@ public struct ShareOutbox: Sendable {
             (try? FileManager.default.moveItem(at: folder(.ready, id), to: folder(.claimed, id))) != nil
         else { return nil }
         guard let job = read(.claimed, id) else {
-            try? FileManager.default.removeItem(at: folder(.claimed, id))
+            // Damaged, or not readable before the phone is unlocked: `clean` knows its age.
+            giveBack(id)
             return nil
         }
         return job
@@ -237,14 +238,21 @@ public struct ShareOutbox: Sendable {
         try? FileManager.default.moveItem(at: folder(.claimed, id), to: folder(.ready, id))
     }
 
-    /// Erases what is older than a day, and what an extension that died left half written. Says how many shares went.
+    /// Erases what is older than a day, and what an extension that died left half written. Says how many shares went. What
+    /// a dead extension was sending counts too; what the app has open gets an hour more (an upload may be ending).
     @discardableResult
     public func clean(now: Date) -> Int {
         for id in ids(.staging) where age(folder(.staging, id), now) > 3600 { abandon(id) }
+        takeOver()
         var gone = 0
-        for id in ids(.ready) {
-            let expired = read(.ready, id).map { $0.isExpired(at: now) } ?? (age(folder(.ready, id), now) > 3600)
-            if expired, (try? FileManager.default.removeItem(at: folder(.ready, id))) != nil { gone += 1 }
+        for (place, grace) in [(Place.ready, 0.0), (.claimed, 3600)] {
+            for id in ids(place) where place == .ready || !hasLock(id) {
+                // Without its job.json (or before the phone is unlocked), the age of the folder tells.
+                let expired =
+                    read(place, id).map { $0.isExpired(at: now, grace: grace) }
+                    ?? (age(folder(place, id), now) > ShareLimits.lifetime + grace)
+                if expired, (try? FileManager.default.removeItem(at: folder(place, id))) != nil { gone += 1 }
+            }
         }
         return gone
     }

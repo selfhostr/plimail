@@ -1,13 +1,21 @@
 import Foundation
 import ImageIO
 import PlimailShare
+import UIKit
 import UniformTypeIdentifiers
 
-/// The photos the chat would not show (HEIC) go as JPEG, as from the app, within the little memory of an extension: a
-/// decoded photo takes four bytes a pixel.
+/// The photos the chat would not show (HEIC) go as JPEG, as from the app, within the memory of an extension (120 MB).
+/// Counted at the worst, a whole decode at four bytes a pixel and then its smaller copy: a photo of 4032 x 3024 takes
+/// 49 + 20 = 69 MB, which leaves some 50 MB for the process itself. One of 24 megapixels would take 98 + 20 = 118 MB: it is
+/// left to the app. Not measured on a phone.
 enum SharePhotos {
-    private static let maxPixels = 25_000_000
-    private static let maxSide = 4096
+    private static let maxPixels = 12_500_000
+    private static let maxSide = 2560
+
+    /// Whether a picture that is only in memory can be written: that takes as much again.
+    static func fits(_ picture: UIImage) -> Bool {
+        picture.size.width * picture.scale * picture.size.height * picture.scale <= CGFloat(maxPixels)
+    }
 
     private static func isHEIC(_ file: ShareJob.File) -> Bool { ["image/heic", "image/heif"].contains(file.contentType) }
 

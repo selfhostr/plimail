@@ -28,8 +28,8 @@ final class ShareInbox {
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
-    /// The shares to try now, whatever their next time: the app came back, or the network.
-    @ObservationIgnored private var nudged: Set<UUID> = []
+    /// What goes next, and what the last tries said.
+    @ObservationIgnored private var schedule = ShareSchedule()
     /// « Plus tard »: not asked again before the app comes back.
     @ObservationIgnored private var postponed: Set<UUID> = []
     /// The claimed share the composer shows, and the request it was opened with.
@@ -40,7 +40,7 @@ final class ShareInbox {
         outbox = ShareOutbox.main
         // Before the first claim of this process: whatever is claimed was, by one that died.
         outbox?.recover()
-        // Signed out, nothing else would erase what is too old.
+        // AppModel makes this object at each launch, signed in or not: what is too old goes in any case.
         outbox?.clean(now: .now)
         Connectivity.shared.onReconnect { ShareInbox.shared.wake() }
     }
@@ -49,13 +49,10 @@ final class ShareInbox {
 
     /// The main screen of `store`'s user is there.
     func start(store: MailStore, model: AppModel) {
-        guard let outbox, store.sample == nil else { return }
+        guard outbox != nil, store.sample == nil else { return }
         self.store = store
         self.model = model
-        let owner = ShareDirectory.owner(serverURL: store.client.serverURL, userId: store.user.id)
-        guard owner != self.owner else { return }
-        self.owner = owner
-        outbox.adopt(owner: owner)
+        owner = ShareDirectory.owner(serverURL: store.client.serverURL, userId: store.user.id)
     }
 
     /// Nobody is signed in any more. On a sign-out (`forget`) nothing shared stays; when the session was refused the shares
@@ -70,7 +67,7 @@ final class ShareInbox {
         store = nil
         waiting = []
         choosing = nil
-        nudged = []
+        schedule = ShareSchedule()
         postponed = []
         lastFeed = nil
         outbox?.clearDirectory()
@@ -91,7 +88,7 @@ final class ShareInbox {
         if outbox.clean(now: .now) > 0 {
             store.show(String(localized: "Un partage non envoyé depuis plus de 24 heures a été effacé."), isError: true)
         }
-        nudged = Set(outbox.waiting().map(\.id))
+        schedule.wake(outbox.waiting())
         postponed = []
         pump()
         Task { await Self.removeNotices() }
@@ -103,17 +100,18 @@ final class ShareInbox {
         composerMayHaveClosed()
         // What the extension was sending when it was closed or killed; one it still sends is looked at again soon.
         let extensionSends = outbox.takeOver()
-        waiting = outbox.waiting()
-        present()
+        // Shared while nobody was signed in, or as somebody else, even since this screen is there.
+        outbox.adopt(owner: owner)
+        waiting = schedule.waiting(outbox.waiting(), owner: owner)
+        present(owner)
         timer?.cancel()
         timer = nil
         guard task == nil else { return }
-        guard let next = waiting.first(where: { ShareRetry.isDue($0, at: .now, nudged: nudged.contains($0.id)) }) else {
+        guard let next = schedule.next(waiting, at: .now) else {
             waitForNextTry(extensionSends: extensionSends)
             return
         }
         let id = next.id
-        nudged.remove(id)
         waiting.removeAll { $0.id == id }
         sending = id
         progress = 0
@@ -131,7 +129,7 @@ final class ShareInbox {
     }
 
     private func waitForNextTry(extensionSends: Bool) {
-        var times = waiting.filter { $0.destination.isChat && $0.failure?.isAutomatic == true }.compactMap(\.nextTry)
+        var times = [schedule.nextTry(waiting)].compactMap { $0 }
         if extensionSends { times.append(.now.addingTimeInterval(10)) }
         guard let first = times.min() else { return }
         timer = Task {
@@ -151,6 +149,7 @@ final class ShareInbox {
         guard sending == id else { return }
         sending = nil
         task = nil
+        schedule.record(result, of: id, at: .now)
         switch result {
         case .sent:
             store?.show(String(localized: "Partage envoyé"))
@@ -169,6 +168,7 @@ final class ShareInbox {
     /// « Réessayer ».
     func retry(_ id: UUID) {
         outbox?.retry(id)
+        schedule.reset(id)
         pump()
     }
 
@@ -181,6 +181,7 @@ final class ShareInbox {
     func choose(_ destination: ShareJob.Destination, for job: ShareJob) {
         choosing = nil
         outbox?.choose(destination, for: job.id)
+        schedule.reset(job.id)
         sheetClosed()
     }
 
@@ -212,11 +213,12 @@ final class ShareInbox {
     @ObservationIgnored var isCovered: @MainActor () -> Bool = { false }
 
     /// Opens the next mail in the composer, else asks where the next share goes. An open draft is never replaced.
-    private func present() {
+    private func present(_ owner: String) {
         guard let outbox, let store, store.compose == nil, composing == nil, choosing == nil, !isCovered(),
             MailtoRoute.shared.pending == nil
         else { return }
         if let mail = waiting.first(where: { $0.destination == .mail && $0.failure == nil }), let job = outbox.claim(mail.id) {
+            guard job.owner == owner else { return outbox.release(job) }
             waiting.removeAll { $0.id == job.id }
             var files: [OutgoingMessage.File] = []
             for (index, file) in job.files.enumerated() {

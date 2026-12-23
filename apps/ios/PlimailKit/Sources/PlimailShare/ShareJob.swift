@@ -85,7 +85,9 @@ public struct ShareJob: Codable, Equatable, Sendable, Identifiable {
         self.files = files
     }
 
-    public func isExpired(at now: Date) -> Bool { abs(now.timeIntervalSince(createdAt)) > ShareLimits.lifetime }
+    public func isExpired(at now: Date, grace: TimeInterval = 0) -> Bool {
+        abs(now.timeIntervalSince(createdAt)) > ShareLimits.lifetime + grace
+    }
 
     /// The note, the shared texts, then the links the text does not already hold, a blank line between them.
     public var text: String {

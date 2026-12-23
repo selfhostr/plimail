@@ -26,7 +26,8 @@ import UserNotifications
 //     A mail only opens the composer, after any draft already open, and its job goes when the composer closes.
 //  5. The app lock. What this process may show is in `Share/directory.json`, written by the app: with a code on the account
 //     (or while the app does not know) the file holds no name at all, and the conversation is chosen in the app, unlocked,
-//     which sends. Signed out there is no file: the share waits for the sign-in.
+//     which sends. The app's word may be old (a code set on the web): this process asks the server before it shows a name, and
+//     again before it sends; a code, an error or no answer in a few seconds is the same as a lock. Signed out there is no file: the share waits for the sign-in.
 //  6. Erased: when sent, when the composer closes, when cancelled, at sign-out, and after 24 hours, the next
 //     time the app or the extension runs.
 
@@ -36,6 +37,8 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        // A swipe must not drop what was written: « Annuler » does.
+        isModalInPresentation = true
         model.close = { [weak self] sent in
             guard let context = self?.extensionContext else { return }
             if sent {
@@ -105,8 +108,11 @@ final class ShareModel {
             phase = .closed(String(localized: "Trop de partages attendent déjà. Ouvrez Plimail pour les envoyer."))
             return
         }
-        directory = outbox.directory()
-        if directory == nil { destination = .undecided }
+        let account = outbox.directory()
+        if account == nil { destination = .undecided }
+        // Asked while the files are copied; no name is on the screen before the answer.
+        let checked = Task { await self.checked(account, outbox: outbox) }
+        directory = account?.locked()
         do {
             try outbox.stage(id)
         } catch {
@@ -122,10 +128,35 @@ final class ShareModel {
         title = ShareText.pageTitle(
             title: items.compactMap { $0.attributedTitle?.string }.first, text: given, hasLink: !links.isEmpty)
         // Some apps share a text as the content of the item, without an attachment.
-        if files.isEmpty, links.isEmpty, texts.isEmpty, let text = given.map(ShareText.clean), !text.isEmpty { texts = [text] }
+        if files.isEmpty, links.isEmpty, texts.isEmpty, let given, fits(given) {
+            let text = ShareText.clean(given)
+            if !text.isEmpty { texts = [text] }
+        }
         let names = ShareName.unique(files.map(\.name))
         for index in files.indices { files[index].name = names[index] }
+        directory = await checked.value
+        if cancelled { return }
         phase = .editing
+    }
+
+    /// `account` as it may be shown: without its names unless the server says, now, that it has no code.
+    private func checked(_ account: ShareDirectory?, outbox: ShareOutbox) async -> ShareDirectory? {
+        guard let account, !account.isLocked else { return account }
+        switch await Self.server(account.owner).lock() {
+        case .off: return account
+        case .on:
+            // The names of an account that has a code now leave the container too.
+            outbox.save(account.locked())
+            return account.locked()
+        case .signedOut:
+            refusals.append(ShareFailure.signedOut.text)
+            return account.locked()
+        case .unknown: return account.locked()
+        }
+    }
+
+    private static func server(_ owner: String) -> ShareHTTPServer {
+        ShareHTTPServer(owner: owner, session: { SharedSessionItem.read() })
     }
 
     private func take(_ provider: NSItemProvider, outbox: ShareOutbox) async {
@@ -149,7 +180,9 @@ final class ShareModel {
                 texts.append(text)
             }
         case .text:
-            guard let text = await Self.string(provider).map(ShareText.clean) else { return refuse(provider) }
+            guard let raw = await Self.string(provider) else { return refuse(provider) }
+            guard fits(raw) else { return }
+            let text = ShareText.clean(raw)
             // An address shared as text is a link too.
             if let link = SharedLink.web(text) {
                 if !links.contains(link) { links.append(link) }
@@ -159,6 +192,14 @@ final class ShareModel {
         case .unsupported:
             refuse(provider)
         }
+    }
+
+    /// Whether a text can be held with the others: past the length of a mail it goes nowhere, and would only fill the memory.
+    private func fits(_ text: String) -> Bool {
+        let held = texts.reduce(0) { $0 + $1.utf16.count }
+        guard held + text.utf16.count > ShareLimits.maxMailText else { return true }
+        refusals.append(ShareProblem.textTooLong(ShareLimits.maxMailText).text)
+        return false
     }
 
     private func takeFile(_ provider: NSItemProvider, isImage: Bool, outbox: ShareOutbox) async {
@@ -239,7 +280,9 @@ final class ShareModel {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Copy, any Error>) in
             _ = provider.loadObject(ofClass: UIImage.self) { @Sendable object, _ in
                 continuation.resume(with: Result {
-                    guard let data = (object as? UIImage)?.pngData() else { throw ShareCopyError.unreadable }
+                    guard let picture = object as? UIImage, SharePhotos.fits(picture), let data = picture.pngData() else {
+                        throw ShareCopyError.unreadable
+                    }
                     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                     defer { try? FileManager.default.removeItem(at: file) }
                     try data.write(to: file)
@@ -283,8 +326,8 @@ final class ShareModel {
     func send() {
         guard canSend, let destination, let outbox else { return }
         let job = job(to: destination)
-        // Read again: the lock may have been set since. Without a session here (a build without the group), the app sends.
-        if destination.isChat, let account = outbox.directory(), !account.isLocked, account.owner == job.owner,
+        // Without a session here (a build without the group), or with a lock, the app sends.
+        if destination.isChat, let account = directory, !account.isLocked, outbox.directory()?.isLocked == false,
             SharedSessionItem.read() != nil, SharePhotos.fit(job, in: outbox), let lease = try? outbox.commitClaimed(job)
         {
             sendNow(job, lease: lease, owner: account.owner, outbox: outbox)
@@ -312,8 +355,16 @@ final class ShareModel {
 
     private func sendNow(_ job: ShareJob, lease: ShareLease, owner: String, outbox: ShareOutbox) {
         phase = .sending
-        let sender = ShareSender(outbox: outbox, server: ShareHTTPServer(owner: owner, session: { SharedSessionItem.read() }))
+        let server = Self.server(owner)
+        let sender = ShareSender(outbox: outbox, server: server)
         let task = Task {
+            // The share is claimed already: if this process dies meanwhile, the app has it.
+            let lock = await server.lock()
+            guard lock == .off, !Task.isCancelled else {
+                outbox.release(job, lease)
+                self.sent(lock == .signedOut ? .kept(.signedOut) : .notClaimed, job)
+                return
+            }
             let result = await sender.send(job, lease: lease, prepare: SharePhotos.jpegs(outbox)) { share in
                 Task { @MainActor in self.report(share) }
             }

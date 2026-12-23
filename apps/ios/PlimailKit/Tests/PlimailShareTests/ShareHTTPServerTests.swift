@@ -11,12 +11,15 @@ private actor Wire: ShareTransport {
     var requests: [URLRequest] = []
     var answers: [(Int, String)] = []
     var error: URLError?
+    var delay = 0.0
+    func wait(_ seconds: Double) { delay = seconds }
     func answer(_ list: [(Int, String)]) { answers = list }
     func fail(_ code: URLError.Code) { error = URLError(code) }
 
     func send(_ request: URLRequest, file: URL?, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, Int) {
         requests.append(request)
         if let error { throw error }
+        if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
         let (status, body) = answers.removeFirst()
         return (Data(body.utf8), status)
     }
@@ -77,6 +80,26 @@ private final class Sessions: @unchecked Sendable {
         await wire.answer([(200, me), (200, #"{"conversations":[{"id":"a","posts":true},{"id":"b"}]}"#), (200, me)])
         #expect(try await server().shareContext() == ShareContext(userId: "U1", hasChat: true, maxFileBytes: 9, postsChannels: ["a"]))
         await #expect(throws: ShareServerError.signedOut) { try await server(owner: "u2@https://mail.example.org").shareContext() }
+    }
+
+    @Test func theLockIsOffOnlyWhenTheServerSaysSo() async {
+        func me(_ id: String, _ rest: String) -> (Int, String) { (200, #"{"user":{"id":"\#(id)"\#(rest)}}"#) }
+        await wire.answer([
+            me("u1", #","hasLockPin":false"#), me("u1", #","hasLockPin":true"#), me("u1", ""), me("u2", #","hasLockPin":false"#),
+            (500, "{}"), (401, "{}"), (200, "<html>"),
+        ])
+        var said: [ShareHTTPServer.Lock] = []
+        for _ in 0..<7 { said.append(await server().lock()) }
+        #expect(said == [.off, .on, .unknown, .unknown, .unknown, .signedOut, .unknown])
+        #expect(await wire.requests.allSatisfy { $0.url?.path == "/api/auth/me" && $0.httpMethod == "GET" })
+        #expect(await server([nil]).lock() == .unknown)
+        await wire.answer([me("u1", #","hasLockPin":false"#)])
+        await wire.wait(5)
+        let start = Date.now
+        #expect(await server().lock(within: 0.1) == .unknown)
+        #expect(Date.now.timeIntervalSince(start) < 3)
+        await wire.fail(.notConnectedToInternet)
+        #expect(await server().lock() == .unknown)
     }
 
     @Test func theMessagesSinceAMark() async throws {

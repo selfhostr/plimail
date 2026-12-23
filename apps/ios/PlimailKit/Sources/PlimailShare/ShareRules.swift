@@ -59,19 +59,24 @@ public enum SharedLink {
 }
 
 public enum ShareText {
+    /// What a server written in JavaScript trims besides the spaces: a text that keeps it would not be recognised once sent.
+    private static let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+
     /// Line breaks as `\n`, no other control character, nothing around.
     public static func clean(_ text: String) -> String {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let kept = lines.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }
-        return String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(String.UnicodeScalarView(kept)).trimmingCharacters(in: edges)
     }
 
-    /// The title of a shared page as a subject: one line, at most 200 characters; nil when nothing is left.
+    /// The title of a shared page as a subject: one line, at most 200 UTF-16 units (CHAT_POST_TITLE_MAX); nil when nothing is left.
     public static func title(_ text: String?) -> String? {
         guard let text else { return nil }
         let safe = text.unicodeScalars.map { ShareName.isUnsafe($0) || $0.properties.isWhitespace ? " " : $0 }
         let line = String(String.UnicodeScalarView(safe)).split(separator: " ").joined(separator: " ")
-        return line.isEmpty ? nil : String(line.prefix(200))
+        var title = String(line.prefix(200))
+        while title.utf16.count > 200 { title.removeLast() }
+        return title.isEmpty ? nil : title
     }
 
     /// The title among what the other app gave with a link: its own title, else its text when that is one short line (what

@@ -10,6 +10,7 @@ import {
   ErrorText,
   Field,
   FormDialog,
+  Grid,
   Group,
   List,
   Loading,
@@ -167,7 +168,7 @@ export function BotAdmin() {
   if (bots.isPending) return <Loading />;
 
   return (
-    <>
+    <Grid>
       {token && <Token name={token.name} token={token.token} onDone={() => setToken(null)} />}
       <Group
         title={tb.manageTitle}
@@ -244,6 +245,6 @@ export function BotAdmin() {
           onClose={() => setAsking(null)}
         />
       )}
-    </>
+    </Grid>
   );
 }

@@ -12,6 +12,7 @@ export const adx = defineStrings('admin.extra.adx', {
     orgName: 'Nom de l’organisation',
     noOrgs:
       'Aucune organisation. Créez-en une, puis ajoutez-y des utilisateurs : ils verront les Discussions.',
+    orgCount: (n: number) => `${n} organisation${n > 1 ? 's' : ''}`,
     memberCount: (n: number) => `${n} membre${n > 1 ? 's' : ''}`,
     rename: 'Renommer',
     delete: 'Supprimer l’organisation',

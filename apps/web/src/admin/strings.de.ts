@@ -155,7 +155,7 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'SMTP-Server',
+    title: 'Versandkonto',
     info: 'Dieses Konto versendet nur die E-Mails der Instanz. Die Post der Benutzer geht über ihre eigenen Konten.',
     host: 'SMTP-Server',
     port: 'Port',
@@ -303,7 +303,6 @@ export const ad: Shape<typeof fr> = {
   ai: {
     title: 'KI-Assistent',
     info: 'Das Konto, das alle Benutzer der Instanz für den Assistenten verwenden, mit seinem Modell: Ein Benutzer kann es nicht ändern. Jeder schaltet den Assistenten weiterhin selbst ein, und solange er aus ist, wird nichts gesendet.',
-    fromEnvironment: 'Standardwerte aus der Serverumgebung',
     environmentNote:
       'Diese Werte stammen aus den Umgebungsvariablen (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Ab der ersten hier gespeicherten Änderung gelten die Einstellungen dieser Seite.',
     missingProvider: 'Kein Anbieter',

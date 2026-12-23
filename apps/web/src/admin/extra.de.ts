@@ -10,6 +10,7 @@ export const adx: Shape<typeof fr> = {
     newOrg: 'Neue Organisation',
     orgName: 'Name der Organisation',
     noOrgs: 'Keine Organisation. Erstellen Sie eine und fügen Sie Benutzer hinzu: Sie sehen dann den Chat.',
+    orgCount: (n: number) => `${n} Organisation${n === 1 ? '' : 'en'}`,
     memberCount: (n: number) => `${n} Mitglied${n === 1 ? '' : 'er'}`,
     rename: 'Umbenennen',
     delete: 'Organisation löschen',

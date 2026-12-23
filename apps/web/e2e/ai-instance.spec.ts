@@ -39,7 +39,6 @@ for (const theme of ['dark', 'light'] as const) {
       .getByRole('textbox', { name: 'Modèle' });
     await model.fill('mistral-large-latest');
     await model.blur();
-    await expect(dialog.getByText("Valeurs par défaut lues dans l'environnement du serveur")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(outDir, `admin-${theme}.png`) });
     expect(await violations(page)).toEqual([]);

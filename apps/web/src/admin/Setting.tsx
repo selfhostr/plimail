@@ -240,7 +240,7 @@ export function KeySetting({
   onSave,
 }: {
   label: string;
-  info: string;
+  info?: string;
   hint?: string | undefined;
   hasKey: boolean;
   onSave: (key: string | null) => void;

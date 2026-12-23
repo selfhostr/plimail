@@ -5,7 +5,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adminHandlers, resetAdminMocks } from '../mocks/admin.ts';
+import { adminHandlers, resetAdminMocks, resetMicrosoftApp } from '../mocks/admin.ts';
 import { aiSettings, resetAiMock } from '../mocks/aiFixtures.ts';
 import { testMock } from '../mocks/aiModels.ts';
 import { resetTranscriptionMock, transcriptionPuts } from '../mocks/chatTranscription.ts';
@@ -16,6 +16,7 @@ let puts: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   resetAdminMocks();
+  resetMicrosoftApp();
   resetAiMock({}, 0);
   resetTranscriptionMock();
   testMock.assistant = null;
@@ -277,5 +278,38 @@ describe('admin: the Giphy key', () => {
     await user.click(gifs.getByRole('button', { name: 'Enregistrer la clé' }));
     await user.click(await gifs.findByRole('button', { name: 'Supprimer la clé' }));
     expect(await gifs.findByText('Sans clé, pas de recherche de GIF dans les Discussions')).toBeTruthy();
+  });
+});
+
+describe('admin: Microsoft 365', () => {
+  it('takes the application, its secret and its directory, one field at a time, and gives them up', async () => {
+    const { user } = await open();
+    const app = within(await screen.findByRole('region', { name: 'Microsoft 365' }));
+    const saved = async () => (await (await fetch('/api/integrations')).json()).microsoft;
+    expect(app.getByText('Inactif')).toBeTruthy();
+    expect(app.getByText('https://mail.exemple.ch/oauth/microsoft/callback')).toBeTruthy();
+    // Nothing to fill in before there is an application.
+    expect(app.queryByLabelText('Secret de l’application')).toBeNull();
+
+    await user.type(app.getByLabelText('ID de l’application'), 'app-1{Enter}');
+    expect(await app.findByText('Actif')).toBeTruthy();
+    const secret = app.getByLabelText('Secret de l’application') as HTMLInputElement;
+    expect(secret.type).toBe('password');
+    await user.type(secret, 'the-secret{Enter}');
+    expect(await app.findByText('Enregistrée')).toBeTruthy();
+    expect(screen.queryByDisplayValue('the-secret')).toBeNull();
+    await user.type(app.getByLabelText('ID de l’annuaire'), 'contoso.example{Enter}');
+    await waitFor(async () =>
+      expect(await saved()).toMatchObject({
+        clientId: 'app-1',
+        secretSet: true,
+        tenantId: 'contoso.example',
+      }),
+    );
+
+    await user.clear(app.getByLabelText('ID de l’application'));
+    await user.tab();
+    expect(await app.findByText('Inactif')).toBeTruthy();
+    expect(await saved()).toMatchObject({ clientId: null, secretSet: false });
   });
 });

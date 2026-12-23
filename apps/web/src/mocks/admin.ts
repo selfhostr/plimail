@@ -1,6 +1,6 @@
 // The administration's mock server: users, invites, settings, audit log and status, held in memory so a
 // change shows on the next read. Routes not in the contract yet come from `admin/proposedRoutes.ts`.
-import { route } from '@plimail/client';
+import { type CallResult, type RouteById, route } from '@plimail/client';
 import type { AuthEvent, SystemEmailConfig } from '@plimail/contract';
 import { HttpResponse, http, type RequestHandler } from 'msw';
 import type { z } from 'zod';
@@ -333,7 +333,43 @@ function log(type: string, username: string | null) {
 const findUser = (id: string) => adminMock.users.find((u) => u.id === id);
 const self = (id: string) => id === fx.me.id;
 
+type Integrations = CallResult<RouteById<'integrations.list'>>;
+const noApp = (provider: string) => ({
+  clientId: null,
+  secretSet: false,
+  source: 'none' as const,
+  configured: false,
+  redirectUri: `https://mail.exemple.ch/oauth/${provider}/callback`,
+  scopes: [],
+});
+const noMicrosoft = (): Integrations['microsoft'] => ({ ...noApp('microsoft'), tenantId: 'common' });
+/** The instance's own Microsoft app: none at first. The secret is only counted, as on the server. */
+let microsoftApp = noMicrosoft();
+export const resetMicrosoftApp = () => {
+  microsoftApp = noMicrosoft();
+};
+const integrations = (): Integrations => ({ google: noApp('google'), microsoft: microsoftApp });
+
 export const adminHandlers: RequestHandler[] = [
+  mockRoute(route('integrations.list'), integrations),
+  mockRoute(route('integrations.saveMicrosoft'), async ({ request }) => {
+    const b = await body<{ clientId: string; clientSecret?: string | null; tenantId?: string }>(request);
+    if (/\s/.test(b.clientId)) return fail(400, 'An application ID is required', { code: 'client_id' });
+    const same = microsoftApp.clientId === b.clientId;
+    microsoftApp = {
+      ...microsoftApp,
+      clientId: b.clientId,
+      secretSet: b.clientSecret === undefined ? same && microsoftApp.secretSet : b.clientSecret !== null,
+      tenantId: (b.tenantId ?? (same ? microsoftApp.tenantId : '')) || 'common',
+      source: 'settings',
+      configured: true,
+    };
+    return integrations();
+  }),
+  mockRoute(route('integrations.deleteMicrosoft'), () => {
+    resetMicrosoftApp();
+    return integrations();
+  }),
   mockRoute(listUsersRoute, ({ request }) => {
     const q = new URL(request.url).searchParams;
     const text = q.get('q') ?? '';

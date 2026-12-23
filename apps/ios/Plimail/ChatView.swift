@@ -477,11 +477,12 @@ struct ChatThreadView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
             let mine = isMine(message)
+            let prompt = deletePrompt(message)
             ChatMessageActions(
-                message: message, isMine: mine, react: { emoji in Task { await react(emoji, on: message) } },
+                message: message, isMine: mine, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
                 edit: { startEditing(message) }, delete: { Task { await remove(message) } }
             )
-            .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine)), .large])
+            .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine, canDelete: prompt != nil)), .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $reactionNames) { reaction in
@@ -641,6 +642,15 @@ struct ChatThreadView: View {
 
     private func isMine(_ message: ChatMessage) -> Bool {
         !message.webhook && !message.isDeleted && message.authorId != nil && message.authorId == chat.userId
+    }
+
+    /// What deleting `message` asks, nil when the user may not (see `ChatDeleteRights`).
+    private func deletePrompt(_ message: ChatMessage) -> ChatDeletePrompt? {
+        guard let conversation else { return nil }
+        let replies = (chat.threads[conversationId] ?? []).filter { $0.parentId == message.id && !$0.isDeleted }.count
+        return ChatDeleteRights.prompt(
+            for: message, in: conversation, userId: chat.userId, isAdmin: chat.me?.isAdmin == true,
+            mineWebhooks: chat.mineWebhooks[conversationId] ?? [], loadedReplies: replies)
     }
 
     private func startEditing(_ message: ChatMessage) {

@@ -43,6 +43,8 @@ final class ChatStore {
     private(set) var me: ChatMe?
     private(set) var conversations: [ChatConversation] = []
     private(set) var threads: [String: [ChatMessage]] = [:]
+    /// The webhooks the user made, by conversation: who may delete a webhook's message (read only where one can show).
+    private(set) var mineWebhooks: [String: Set<String>] = [:]
     private(set) var hasOlder: [String: Bool] = [:]
     private(set) var members: [ChatMember] = []
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
@@ -344,6 +346,18 @@ final class ChatStore {
         } catch {
             if threads[id] == nil { threads[id] = [] }
         }
+        await loadWebhooks(id)
+    }
+
+    /// Reads which webhooks of a team the user made, when that matters (`ChatDeleteRights.needsWebhooks`). A failure
+    /// leaves the last answer: the menu then offers less, never more.
+    private func loadWebhooks(_ id: String) async {
+        guard let client, !isSample, let conversation = conversation(id),
+            ChatDeleteRights.needsWebhooks(
+                conversation: conversation, userId: me?.userId, isAdmin: me?.isAdmin == true, messages: threads[id] ?? [])
+        else { return }
+        guard let hooks = try? await client.chatWebhooks(conversationId: id) else { return }
+        mineWebhooks[id] = Set(hooks.filter(\.mine).map(\.id))
     }
 
     func loadOlder(_ id: String) async {
@@ -351,6 +365,7 @@ final class ChatStore {
         guard let page = try? await client.chatMessages(conversationId: id, before: first.seq, limit: 50) else { return }
         threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
         hasOlder[id] = page.hasMore
+        await loadWebhooks(id)
     }
 
     // MARK: Writing
@@ -511,8 +526,11 @@ final class ChatStore {
             return
         }
         guard let client else { return }
+        // Deleting a message someone else already deleted is no error on the server: it answers the deleted message.
         let gone = try await client.chatDeleteMessage(conversationId: message.conversationId, messageId: message.id)
         replace(gone)
+        // A manager's delete of a post takes its replies with it: the thread and the list are read again.
+        await loadThread(message.conversationId)
         await refresh()
     }
 

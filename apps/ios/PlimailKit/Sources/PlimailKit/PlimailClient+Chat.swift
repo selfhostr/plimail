@@ -286,3 +286,12 @@ extension PlimailClient {
         return try JSONDecoder().decode(Reply.self, from: data).displayName
     }
 }
+
+extension PlimailClient {
+    /// The webhooks of a team (`chat.webhooks`): `mine` says whether the caller made one, hence may delete its messages.
+    public func chatWebhooks(conversationId: String) async throws -> [ChatWebhook] {
+        struct Body: Decodable { var webhooks: [ChatWebhook] }
+        let data = try await manageCall("GET", ["chat", "conversations", conversationId, "webhooks"], coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: data).webhooks
+    }
+}

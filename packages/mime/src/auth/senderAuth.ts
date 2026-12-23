@@ -27,6 +27,8 @@ export type AuthStamp = {
   receivedBy: string | null;
   /** The domain of the first From address. */
   fromDomain: string | null;
+  /** The `by` host of the very first Received line ('' when it names no host, null when the block has none). */
+  firstReceivedBy: string | null;
   /** How many Authentication-Results lines the block has (`entries` keeps the first four). */
   arCount: number;
   entries: ArEntry[];
@@ -185,7 +187,7 @@ export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStam
           .trim()
           .toLowerCase() || null
       : null;
-  return { receivedBy, fromDomain, arCount, entries };
+  return { receivedBy, firstReceivedBy: hosts[0] ?? null, fromDomain, arCount, entries };
 }
 
 export type SenderReason =
@@ -197,7 +199,9 @@ export type SenderReason =
   | 'other_server'
   | 'no_pass'
   | 'not_aligned'
-  | 'unreadable';
+  | 'unreadable'
+  | 'not_top'
+  | 'no_receipt';
 
 export type SenderVerdict = {
   /** True: the server vouches for the From domain. False: it does not. Null: nothing can be said yet. */
@@ -237,14 +241,27 @@ export function sameServer(a: string, b: string): boolean {
 }
 
 /**
+ * Providers whose server must remove an Authentication-Results header that came with the mail and carries its own
+ * name (RFC 8601 section 5, https://www.rfc-editor.org/rfc/rfc8601#section-5), and which write theirs below their own
+ * Received lines, so that the position cannot tell theirs from a forged one. Microsoft documents that it stamps the
+ * header on inbound mail (https://learn.microsoft.com/en-us/defender-office-365/message-headers-eop-mdo). Neither
+ * provider says publicly that it removes a forged one: that is the RFC's duty for them, not something measured here.
+ */
+const STRIPPING_PROVIDERS = new Set(['google.com', ...STAMP_WITHOUT_ID]);
+
+/**
  * Whether the server `trusted` vouches for the sender of a mail. `trusted` is the name learnt for the account from
- * its top Received line (null while none is known). The rules:
- * - Only a header that names the trusted server counts (or, for Microsoft's, none at all on a Microsoft server), and only
- *   one of them: two mean one came with the mail.
- * - Everything above it in the block was written by that server: a Received line of another host above it means the
- *   header was already there when the server took the mail in.
- * - Verified: `dmarc=pass` (every DMARC result of the header, and none to the contrary), or `dkim=pass` for a domain
- *   of the From domain's organisation (`aligned`). A header that cannot be read with certainty counts for nothing.
+ * its top Received lines (null while none is known). A header is believed in two cases only, and in neither is a name
+ * enough on its own (the name is in every Received line a sender has ever seen, so he can write a header with it):
+ * - A provider that removes the headers of its own name (`STRIPPING_PROVIDERS`): exactly one header names it, and
+ *   every Received line above it is the provider's.
+ * - Anywhere else, a header with no Received line above it, whatever it is called: the receiving server writes its
+ *   Received line above everything a sender sent, so the sender cannot write higher. The first Received line below
+ *   those headers must name the server (or an alias of it): a server that adds no Received line leaves the sender's
+ *   own header at the top. A header lower than that counts for nothing. The headers at the top are read together (one
+ *   milter writes DKIM, another DMARC).
+ * - Verified: `dmarc=pass` (every DMARC result, and none to the contrary), or `dkim=pass` for a domain of the From
+ *   domain's organisation (`aligned`). A header that cannot be read with certainty counts for nothing.
  */
 export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; junk: boolean }): SenderVerdict {
   const no = (reason: SenderReason, failed = false): SenderVerdict => ({ verified: false, reason, failed });
@@ -252,23 +269,32 @@ export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; jun
   if (!ctx.trusted) return { verified: null, reason: 'unknown_server', failed: false };
   if (stamp.arCount === 0) return no('no_header');
   const trusted = ctx.trusted;
-  const withoutId = STAMP_WITHOUT_ID.has(registrableDomain(trusted) ?? '');
-  const ours = stamp.entries.filter((e) => (e.id === null ? withoutId : sameServer(e.id, trusted)));
-  const [entry] = ours;
-  if (ours.length !== 1 || !entry || stamp.arCount > stamp.entries.length) return no('other_server');
-  if (entry.unreadable) return no('unreadable');
-  if (entry.above.some((host) => host !== '' && !sameServer(host, trusted))) return no('other_server');
-  const failed =
-    entry.dmarc.some((d) => FAILURES.has(d.result)) || entry.dkim.some((d) => FAILURES.has(d.result));
+  let seen: Pick<ArEntry, 'dmarc' | 'dkim'>;
+  if (STRIPPING_PROVIDERS.has(registrableDomain(trusted) ?? '')) {
+    const withoutId = STAMP_WITHOUT_ID.has(registrableDomain(trusted) ?? '');
+    const ours = stamp.entries.filter((e) => (e.id === null ? withoutId : sameServer(e.id, trusted)));
+    const [entry] = ours;
+    if (ours.length !== 1 || !entry || stamp.arCount > stamp.entries.length) return no('other_server');
+    if (entry.unreadable) return no('unreadable');
+    if (entry.above.some((host) => host !== '' && !sameServer(host, trusted))) return no('other_server');
+    seen = entry;
+  } else {
+    const top = stamp.entries.filter((e) => e.above.length === 0);
+    if (top.length === 0) return no('not_top');
+    if (!stamp.firstReceivedBy || !sameServer(stamp.firstReceivedBy, trusted)) return no('no_receipt');
+    if (top.some((e) => e.unreadable)) return no('unreadable');
+    seen = { dmarc: top.flatMap((e) => e.dmarc), dkim: top.flatMap((e) => e.dkim) };
+  }
+  const failed = seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
   const from = stamp.fromDomain ? stamp.fromDomain.toLowerCase() : null;
   if (!from || !registrableDomain(from)) return no('not_aligned', failed);
-  if (new Set(entry.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);
-  if (entry.dmarc.length > 0 && entry.dmarc.every((d) => d.result === 'pass')) {
-    if (entry.dmarc.every((d) => d.from === null || aligned(d.from, from)))
+  if (new Set(seen.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);
+  if (seen.dmarc.length > 0 && seen.dmarc.every((d) => d.result === 'pass')) {
+    if (seen.dmarc.every((d) => d.from === null || aligned(d.from, from)))
       return { verified: true, reason: 'ok', failed: false };
     return no('not_aligned', failed);
   }
-  const passes = entry.dkim.filter((d) => d.result === 'pass');
+  const passes = seen.dkim.filter((d) => d.result === 'pass');
   if (passes.some((d) => d.domain !== null && aligned(d.domain, from)))
     return { verified: true, reason: 'ok', failed: false };
   return no(passes.length > 0 ? 'not_aligned' : 'no_pass', failed);

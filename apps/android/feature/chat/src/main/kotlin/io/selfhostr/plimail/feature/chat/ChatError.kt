@@ -40,6 +40,7 @@ enum class ChatError(@StringRes val message: Int) {
     /** `chat_edit_conflict`: it was changed since the editor opened it; the typed text is kept. */
     EditConflict(R.string.chat_error_edit_conflict),
     Delete(R.string.chat_error_delete),
+    PreviewRemove(R.string.chat_error_preview),
     Create(R.string.chat_error_create),
     React(R.string.chat_error_react),
     Attach(R.string.chat_error_attach),

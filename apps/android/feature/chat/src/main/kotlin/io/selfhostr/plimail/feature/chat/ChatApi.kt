@@ -101,6 +101,14 @@ internal interface ChatApi {
         @Header("X-Voice-Waveform") voiceWaveform: String? = null,
     ): Response<AttachmentResponse>
 
+    /** The author takes a link card off their message: the message as everyone now sees it (`403 chat_not_author`). */
+    @DELETE("api/chat/conversations/{id}/messages/{messageId}/previews/{previewId}")
+    suspend fun removePreview(
+        @Path("id") id: String,
+        @Path("messageId") messageId: String,
+        @Path("previewId") previewId: String,
+    ): Response<MessageResponse>
+
     /** Any member; the summary is made once and cached for everyone. */
     @POST("api/chat/conversations/{id}/attachments/{attachmentId}/summary")
     suspend fun summarizeVoice(@Path("id") id: String, @Path("attachmentId") attachmentId: String): Response<VoiceSummaryResponse>

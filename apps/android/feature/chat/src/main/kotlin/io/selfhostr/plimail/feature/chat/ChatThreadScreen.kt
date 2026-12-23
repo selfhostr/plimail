@@ -132,6 +132,7 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun startEdit(messageId: String) {}
     fun cancelEdit() {}
     fun deleteMessage(messageId: String) {}
+    fun removePreview(messageId: String, previewId: String) {}
     fun openGroup() {}
     fun chooseSuggestion(suggestion: ChatBotSuggestion) {}
     fun sendHere() {}
@@ -218,6 +219,7 @@ internal fun ChatThreadRoute(
                 override fun startEdit(messageId: String) = viewModel.startEdit(messageId)
                 override fun cancelEdit() = viewModel.cancelEdit()
                 override fun deleteMessage(messageId: String) = viewModel.deleteMessage(messageId)
+                override fun removePreview(messageId: String, previewId: String) = viewModel.removePreview(messageId, previewId)
                 override fun openGroup() = onGroupInfo(state.title)
                 override fun chooseSuggestion(suggestion: ChatBotSuggestion) = viewModel.chooseSuggestion(suggestion)
                 override fun sendHere() = viewModel.sendHere()
@@ -616,6 +618,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                         message.card?.let { CardBody(it, ink) }
                     }
                 }
+                if (!message.deleted) LinkPreviewCards(message, state.myId, actions)
             }
             if (!message.deleted && message.reactions.isNotEmpty()) {
                 ReactionChips(message, item.mine, onNames = onNames) { emoji -> actions.toggleReaction(message.id, emoji) }

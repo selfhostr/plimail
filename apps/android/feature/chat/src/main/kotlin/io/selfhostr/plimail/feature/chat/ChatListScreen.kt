@@ -95,7 +95,7 @@ internal fun ChatListRoute(
     val chrome = LocalShellChrome.current
     LaunchedEffect(state.unreadTotal) { chrome.chat = state.unreadTotal }
     // The voice rooms: only when `chat.me` says the server has them; an older server shows the list as it was.
-    val rooms = rememberRoomsSection(state.roomsEnabled, onOpenRoom, onNewRoom, onEditRoom)
+    val rooms = rememberRoomsSection(state.roomsEnabled, onOpenRoom, onNewRoom, onEditRoom, canCreate = state.canCreateChannels)
     CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
     ChatListScreen(
         state,
@@ -149,7 +149,7 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
                         else -> ConversationList(state, actions, rooms)
                     }
                 }
-                if (!state.noOrg) NewChatButton(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
+                if (!state.noOrg) NewChatButton(actions, state.canCreateChannels, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
             }
             MainTabBar(selected = MainTab.Chat, onSelect = onTab)
         }
@@ -287,11 +287,16 @@ private val FLOATING_CLEARANCE = 88.dp
  * menu that writes to a person or creates a group.
  */
 @Composable
-private fun NewChatButton(actions: ChatListActions, modifier: Modifier) {
+private fun NewChatButton(actions: ChatListActions, canCreateGroup: Boolean, modifier: Modifier) {
     var menu by remember { mutableStateOf(false) }
     val label = stringResource(R.string.chat_new)
     Box(modifier) {
-        FloatingButton(Symbols.Add, title = label, label = label, onClick = { menu = true }, modifier = Modifier.testTag("newChatButton"))
+        FloatingButton(
+            Symbols.Add, title = label, label = label,
+            // Without the right to create a group the menu would hold one line: the button writes to a person at once.
+            onClick = { if (canCreateGroup) menu = true else actions.newMessage() },
+            modifier = Modifier.testTag("newChatButton"),
+        )
         ThemedMenu(
             expanded = menu,
             onDismiss = { menu = false },

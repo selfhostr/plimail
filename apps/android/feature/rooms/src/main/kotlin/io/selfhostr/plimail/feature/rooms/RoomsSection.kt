@@ -71,6 +71,8 @@ class RoomsSection internal constructor(
     internal val activeRoomId: String?,
     internal val actions: RoomsActions,
     internal val photos: RoomPhotos = NoPhotos,
+    /** False for an external user: the « + » that creates a room is not offered. */
+    internal val canCreate: Boolean = true,
 )
 
 /** The room the user taps: enough to open the call screen. */
@@ -82,7 +84,7 @@ class RoomRef(val id: String, val name: String)
  * the server says they changed, and every [RoomsViewModel.POLL_MS].
  */
 @Composable
-fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: () -> Unit, onEdit: (String) -> Unit): RoomsSection? {
+fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: () -> Unit, onEdit: (String) -> Unit, canCreate: Boolean = true): RoomsSection? {
     if (!enabled) return null
     val viewModel: RoomsViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -111,13 +113,13 @@ fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: 
             override fun delete(room: ChatRoom) = viewModel.delete(room)
         }
     }
-    return RoomsSection(state, call.roomId.takeIf { call.active }, actions, viewModel.photos)
+    return RoomsSection(state, call.roomId.takeIf { call.active }, actions, viewModel.photos, canCreate)
 }
 
 /** The section's rows in the chat list: its title with the « + », then one row per room. */
 fun LazyListScope.roomsSection(section: RoomsSection) {
     val state = section.state
-    item(key = "h:rooms") { RoomsHeader(section.actions) }
+    item(key = "h:rooms") { RoomsHeader(section.actions, section.canCreate) }
     if (state.rooms.isEmpty() && !state.loading) {
         item(key = "rooms:none") {
             Text(
@@ -137,7 +139,7 @@ fun LazyListScope.roomsSection(section: RoomsSection) {
 }
 
 @Composable
-private fun RoomsHeader(actions: RoomsActions) {
+private fun RoomsHeader(actions: RoomsActions, canCreate: Boolean) {
     val colors = PlimailTheme.colors
     val title = stringResource(R.string.rooms_title)
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +150,7 @@ private fun RoomsHeader(actions: RoomsActions) {
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         val add = stringResource(R.string.rooms_new)
-        Box(
+        if (canCreate) Box(
             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = add, onClick = actions::create)
                 .semantics { contentDescription = add }.testTag("newRoomButton"),
             contentAlignment = Alignment.Center,

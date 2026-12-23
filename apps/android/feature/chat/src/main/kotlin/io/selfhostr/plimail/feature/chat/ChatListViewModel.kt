@@ -30,6 +30,8 @@ data class ChatListUiState(
     val error: ChatError? = null,
     /** `chat.me` says `features.rooms`: the list shows the voice rooms section. */
     val roomsEnabled: Boolean = false,
+    /** `chat.me` says `createChannels: false` (an external user): no group and no voice room is offered. */
+    val canCreateChannels: Boolean = true,
 ) {
     val teams: List<ConversationRow> get() = rows.filter { it.conversation.isTeam }
     val directs: List<ConversationRow> get() = rows.filter { !it.conversation.isTeam }
@@ -81,6 +83,7 @@ internal class ChatListViewModel @Inject constructor(
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
                         roomsEnabled = seat.features.rooms,
+                        canCreateChannels = seat.createChannels,
                         error = null,
                         rows = conversations.map { c -> ConversationRow(c, previewFor(c, seat.userId)) },
                         presence = directory.presence,

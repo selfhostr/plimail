@@ -164,8 +164,8 @@ export function AiFields() {
   );
 }
 
-/** A text setting saved when the field is left, not on each key. Also on the administration's AI page. */
-export function TextRow({
+/** A text setting saved when the field is left, not on each key. */
+function TextRow({
   label,
   info,
   value,
@@ -201,25 +201,12 @@ export function TextRow({
   );
 }
 
-/** The key is typed, sent, and forgotten by the page. Also on the administration's AI page. */
-export function KeyRow({
-  hasKey,
-  onSave,
-  hint = st.keyHint,
-  label = st.key,
-  status,
-}: {
-  hasKey: boolean;
-  onSave: (key: string | null) => void;
-  hint?: string;
-  /** Another name than the assistant's `Clé API`, and a state line of its own. */
-  label?: string;
-  status?: string;
-}) {
+/** The key is typed, sent, and forgotten by the page. */
+function KeyRow({ hasKey, onSave }: { hasKey: boolean; onSave: (key: string | null) => void }) {
   const [editing, setEditing] = useState(!hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row label={label} hint={status ?? (hasKey ? st.keyStored : st.keyNone)} info={hint}>
+    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone} info={st.keyHint}>
       {(aria) =>
         editing || !hasKey ? (
           <form

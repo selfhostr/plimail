@@ -2,30 +2,6 @@ import type { Shape } from '../i18n/core.ts';
 import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
-  title: 'Administration',
-  sections: {
-    users: 'Users',
-    signup: 'Sign-ups',
-    email: 'Email (system)',
-    backup: 'Backup',
-    ai: 'AI assistant',
-    health: 'Health',
-    audit: 'Audit log',
-    chat: 'Organisations',
-    bots: 'Bots',
-  },
-  hints: {
-    users: 'The accounts on this instance: roles, two-factor authentication, sessions and deletion.',
-    signup: 'Who can create an account, and the invitations sent.',
-    email: 'The SMTP account the instance uses to send its own emails: invitations and resets.',
-    backup: 'Download a backup of the instance configuration, or restore it.',
-    ai: 'The providers the instance allows for the assistant, and their default model.',
-    health: 'The state of every service and mail account. A failing account shows up here, never silently.',
-    audit: 'Sign-ins and administrator actions, most recent first.',
-    chat: 'The organisations of Chat: their members see each other and can talk together.',
-    bots: 'A bot is a program run by your organisation. It reads and writes in the bot channel, and may play sound in a voice room.',
-  },
-
   denied: {
     title: 'Restricted access',
     body: 'This page is reserved for instance administrators. Ask an administrator if you need access.',
@@ -35,7 +11,6 @@ export const ad: Shape<typeof fr> = {
   users: {
     list: 'Users',
     search: 'Search for a user',
-    searchPlaceholder: 'Name or recovery address',
     create: 'Create a user',
     invite: 'Invite',
     count: (shown: number, total: number) =>
@@ -133,12 +108,10 @@ export const ad: Shape<typeof fr> = {
     modeHint:
       'By invitation, only a link sent by an administrator lets someone create an account. Closed: no account creation, even by invitation.',
     modes: { open: 'Open', invite: 'By invitation', closed: 'Closed' },
-    closedUnavailable: '“Closed” is not available on this server yet.',
     saved: 'Saved.',
-    invitesTitle: 'Invitations',
     invitesHint: 'A single-use link. It expires after the chosen delay.',
     newInvite: 'New invitation',
-    pending: 'Pending',
+    pending: 'Pending invitations',
     history: 'Used or expired',
     noPending: 'No pending invitations.',
     expires: (when: string) => `Expires ${when}`,
@@ -178,26 +151,23 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'SMTP server',
+    title: 'Sending account',
     info: 'This account only sends the instance’s own emails. Users’ mail goes out through their own accounts.',
     host: 'SMTP server',
     port: 'Port',
     portHint: '465: implicit TLS. Any other port: STARTTLS, with a verified certificate.',
     user: 'Username',
     pass: 'Password',
+    passStored: 'Saved',
     passKept: 'Password saved: leave empty to keep it.',
-    passNone: 'No password saved.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
     fromEmailHint: 'Defaults to the username.',
     save: 'Save',
     saved: 'Settings saved.',
-    test: 'Test the connection',
     testOk: 'Connected to the SMTP server: credentials accepted. No email sent.',
     testFailed: (why: string) => `The test failed: ${why}`,
-    smtpOff: 'Sending email is turned off on this server (SMTP_DISABLED).',
     notConfigured: 'No system mail configured: invitations and password resets will not go out.',
-    configured: (host: string) => `Configured: ${host}`,
     remove: 'Remove the configuration',
     removeConfirm: {
       title: 'Remove the system mail configuration?',
@@ -232,6 +202,7 @@ export const ad: Shape<typeof fr> = {
     passphrase: 'Passphrase',
     passphraseHint:
       'At least 12 characters. It signs the backup and encrypts the secrets. Plimail does not keep it: if lost, the backup can no longer be restored.',
+    passphraseMin: 'At least 12 characters',
     passphraseAgain: 'Confirm the passphrase',
     tooShort: 'At least 12 characters.',
     mismatch: 'The two passphrases do not match.',
@@ -320,38 +291,29 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: 'Instance account',
+    title: 'AI assistant',
     info: 'The account every user of the instance uses for the assistant, with its model: a user cannot change it. Each user still turns the assistant on for themselves, and nothing is sent while it is off.',
-    fromEnvironment: 'Defaults read from the server environment',
     environmentNote:
       'These values come from the environment variables (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). From the first change saved here, the settings of this page are the ones that count.',
-    state: 'State',
-    ready: 'Ready: users can use it',
-    notReady: (missing: string) => `Incomplete: ${missing}`,
-    missingProvider: 'no provider',
-    missingAddress: 'address missing',
-    missingModel: 'model missing',
-    missingKey: 'key missing',
+    missingProvider: 'No provider',
+    missingAddress: 'Address missing',
+    missingModel: 'Model missing',
+    missingKey: 'Key missing',
     provider: 'Provider',
     none: 'None',
     local: 'on this server',
-    address: 'Server address',
+    address: 'Address',
     addressHint:
       'In https, on a public address. A private service (a neighbouring Ollama) is declared in the server environment (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
-    model: 'Imposed model',
     modelHint: (defaultModel: string | null) =>
       defaultModel
         ? `The model of everyone who uses the instance’s account. Default: ${defaultModel}.`
         : 'The model of everyone who uses the instance’s account. Required: this provider has no default.',
-    modelRequired: 'Model name',
     keyHint:
       'Stored on the server, encrypted. It is never shown again, here or to users. Changing the provider or the address erases it.',
-    personalTitle: 'Personal accounts',
-    allowPersonal: 'Allow personal accounts',
+    allowPersonal: 'Personal accounts',
     allowPersonalHint:
       'Each user can then connect their own account (their provider, key and model) in their settings and use it instead of the instance’s. Off, everyone uses the instance’s account.',
-    personalProviders: 'Offered providers',
-    personalNone: 'None',
     loadError: 'Could not read the assistant configuration.',
   },
 
@@ -380,7 +342,7 @@ export const ad: Shape<typeof fr> = {
     overall: 'Overall status',
     overallOk: 'Everything is working',
     overallDegraded: 'Degraded',
-    accountsOk: (n: number) => `${n} account${n === 1 ? '' : 's'}, all synced.`,
+    accountsOk: (n: number) => `${n} account${n === 1 ? '' : 's'}, all synced`,
     accountsFailing: (n: number) => `${n} account${n === 1 ? '' : 's'} failing`,
     noAccounts: 'No mail account configured.',
     mode: { idle: 'IDLE', poll: 'Periodic polling' },
@@ -427,6 +389,7 @@ export const ad: Shape<typeof fr> = {
       admin_ai_update: 'Instance AI assistant updated',
       admin_invite_create: 'Invitation created',
       admin_invite_delete: 'Invitation revoked',
+      admin_audit_export: 'Audit log downloaded',
     },
   },
 

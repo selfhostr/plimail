@@ -257,11 +257,11 @@ html[data-text-size="large"] {
 html[data-density="compact"] {
   --density-row: 4px;
   --density-pane: 16px;
-  --size-nav-item: 28px;
-  --size-account-row: 28px;
+  --size-nav-item: 32px;
+  --size-account-row: 32px;
   --size-app-button: 28px;
   --size-icon-button: 28px;
-  --size-primary-button: 32px;
+  --size-primary-button: 36px;
   --size-control: 28px;
   --size-control-sm: 24px;
   --size-chip: 20px;
@@ -270,10 +270,10 @@ html[data-density="compact"] {
 html[data-density="airy"] {
   --density-row: 12px;
   --density-pane: 32px;
-  --size-nav-item: 36px;
-  --size-account-row: 36px;
+  --size-nav-item: 40px;
+  --size-account-row: 40px;
   --size-icon-button: 36px;
-  --size-primary-button: 40px;
+  --size-primary-button: 44px;
   --size-control: 36px;
   --size-control-sm: 32px;
   --size-chip: 28px;

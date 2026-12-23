@@ -21,7 +21,7 @@ import { EventMenu, SameEventMenu } from './EventMenu.tsx';
 import n from './EventName.module.css';
 import s from './EventPopover.module.css';
 import { type Segment, spanOf } from './layout.ts';
-import { isMerged, partsOf, type Shown } from './merge.ts';
+import { editableOf, isMerged, partsOf, type Shown } from './merge.ts';
 import { daysOfDrag } from './shift.ts';
 import g from './TimeGrid.module.css';
 import { originText } from './whenText.ts';
@@ -106,8 +106,7 @@ export function EventPopover({
   const merged = isMerged(o);
   // A drag moves one event: this one, or the only one of the group that can be edited. When several can, which
   // is meant cannot be told from the bar: the popover is the way.
-  const editable = parts.filter((part) => !part.readOnly);
-  const held = editable.length === 1 ? editable[0] : undefined;
+  const held = editableOf(o);
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -290,7 +289,7 @@ export function EventPopover({
       <button
         ref={button}
         type="button"
-        className={[className, merged && (dragging ? n.held : n.merged)].filter(Boolean).join(' ')}
+        className={[className, merged && dragging ? n.held : n.face].filter(Boolean).join(' ')}
         hidden={!!onReveal}
         style={shown}
         title={originText(o, zone) ?? undefined}

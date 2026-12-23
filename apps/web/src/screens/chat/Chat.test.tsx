@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { renderApp } from '../../test/renderApp.tsx';
 
 describe('the chat page', () => {
-  it('offers a new message, team or voice room from the « + » beside the search, and no organisation name', async () => {
+  it('offers a new message, team or voice room from « Nouveau message » above the search, and no organisation name', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
     const nav = screen.getByRole('complementary');
@@ -14,8 +14,13 @@ describe('the chat page', () => {
     );
     expect(screen.queryByText('Atelier Martin')).toBeNull();
     await within(nav).findByRole('link', { name: /Détente/ });
-    await user.click(within(nav).getByRole('button', { name: 'Nouveau' }));
-    const menu = await screen.findByRole('menu', { name: 'Nouveau' });
+    // The big button comes first, the search just under it, and the old « Nouveau » icon is gone.
+    const big = within(nav).getByRole('button', { name: 'Nouveau message' });
+    const field = within(nav).getByRole('searchbox', { name: 'Rechercher' });
+    expect(big.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: 'Nouveau' })).toBeNull();
+    await user.click(within(nav).getByRole('button', { name: 'Nouveau message' }));
+    const menu = await screen.findByRole('menu', { name: 'Nouveau message' });
     expect(
       within(menu)
         .getAllByRole('menuitem')
@@ -80,34 +85,7 @@ describe('the chat page', () => {
 
   it('no longer lists the webhooks under Administration > Organisations', async () => {
     await renderApp('/settings/admin/chat');
-    await screen.findByRole('heading', { level: 2, name: 'Organisations' });
+    await screen.findByRole('heading', { level: 2, name: '1 organisation' });
     expect(screen.queryByText('Webhooks entrants')).toBeNull();
-  });
-});
-
-describe('Administration > Organisations: the Giphy key', () => {
-  it('shows the state, saves a key as a password field, replaces it and deletes it', async () => {
-    const user = userEvent.setup();
-    await renderApp('/settings/admin/chat');
-    await screen.findByRole('heading', { level: 2, name: 'Organisations' });
-    expect(await screen.findByText('Recherche de GIF')).toBeTruthy();
-    expect(screen.getByText('Non configurée')).toBeTruthy();
-    expect(screen.getByText(/developers\.giphy\.com \(type API\)/)).toBeTruthy();
-    const field = screen.getByLabelText('Clé API Giphy') as HTMLInputElement;
-    expect(field.type).toBe('password');
-    await user.type(field, 'abcdefgh1234');
-    // The block of the transcription model has a key row too, below the Giphy one.
-    await user.click(screen.getAllByRole('button', { name: 'Enregistrer la clé' })[0] as HTMLElement);
-    expect(await screen.findByText('Configurée')).toBeTruthy();
-    // The key is gone from the page: nothing to read back.
-    expect(screen.queryByDisplayValue('abcdefgh1234')).toBeNull();
-    expect(screen.queryByLabelText('Clé API Giphy')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Remplacer' }));
-    expect((screen.getByLabelText('Clé API Giphy') as HTMLInputElement).value).toBe('');
-    await user.type(screen.getByLabelText('Clé API Giphy'), 'zzzzzzzz9999');
-    // The block of the transcription model has a key row too, below the Giphy one.
-    await user.click(screen.getAllByRole('button', { name: 'Enregistrer la clé' })[0] as HTMLElement);
-    await user.click(await screen.findByRole('button', { name: 'Supprimer la clé' }));
-    expect(await screen.findByText('Non configurée')).toBeTruthy();
   });
 });

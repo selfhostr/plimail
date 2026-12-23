@@ -1,37 +1,7 @@
 // Texts of the instance administration. They move to the app's i18n with the rest of `src/strings.ts`.
 import { defineStrings, formatDate, formatNumber } from '../i18n/core.ts';
 
-import { type AdminSectionId, adminTitle } from './sections.ts';
-
-export { type AdminSectionId, adminSectionIds, isAdminSectionId } from './sections.ts';
-
 export const ad = defineStrings('admin.strings.ad', {
-  title: adminTitle,
-  sections: {
-    users: 'Utilisateurs',
-    signup: 'Inscriptions',
-    email: 'E-mail système',
-    backup: 'Sauvegarde',
-    ai: 'Assistant IA',
-    health: 'Santé',
-    audit: "Journal d'audit",
-    chat: 'Organisations',
-    bots: 'Bots',
-  } satisfies Record<AdminSectionId, string>,
-  hints: {
-    users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
-    signup: 'Qui peut créer un compte, et les invitations envoyées.',
-    backup: "Télécharger une sauvegarde de la configuration de l'instance, ou la restaurer.",
-    ai: "Le compte d'assistant IA de l'instance, son modèle, et si chacun peut brancher le sien.",
-    email:
-      "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
-    health:
-      "L'état de chaque service et des comptes mail. Un compte en échec s'affiche ici, jamais en silence.",
-    audit: 'Les connexions et les actions des administrateurs, les plus récentes en premier.',
-    chat: 'Les organisations des Discussions : leurs membres se voient et peuvent discuter entre eux.',
-    bots: 'Un bot est un programme de votre organisation. Il lit et écrit dans le salon des bots, et peut venir jouer du son dans un salon vocal.',
-  } satisfies Record<AdminSectionId, string>,
-
   denied: {
     title: 'Accès réservé',
     body: "Cette page est réservée aux administrateurs de l'instance. Demandez à un administrateur si vous avez besoin d'y accéder.",
@@ -41,7 +11,6 @@ export const ad = defineStrings('admin.strings.ad', {
   users: {
     list: 'Utilisateurs',
     search: 'Rechercher un utilisateur',
-    searchPlaceholder: 'Nom ou adresse de récupération',
     create: 'Créer un utilisateur',
     invite: 'Inviter',
     count: (shown: number, total: number) =>
@@ -140,12 +109,10 @@ export const ad = defineStrings('admin.strings.ad', {
     modeHint:
       'Sur invitation, seul un lien envoyé par un administrateur permet de créer un compte. Fermées : aucune création, même par invitation.',
     modes: { open: 'Ouvertes', invite: 'Sur invitation', closed: 'Fermées' },
-    closedUnavailable: "« Fermées » n'est pas encore disponible sur ce serveur.",
     saved: 'Enregistré.',
-    invitesTitle: 'Invitations',
     invitesHint: 'Un lien à usage unique. Il expire après le délai choisi.',
     newInvite: 'Nouvelle invitation',
-    pending: 'En attente',
+    pending: 'Invitations en attente',
     history: 'Utilisées ou expirées',
     noPending: 'Aucune invitation en attente.',
     expires: (when: string) => `Expire ${when}`,
@@ -188,26 +155,23 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   email: {
-    title: 'Serveur SMTP',
+    title: 'Compte d’envoi',
     info: "Ce compte n'envoie que les mails de l'instance. Le courrier des utilisateurs part par leurs propres comptes.",
     host: 'Serveur SMTP',
     port: 'Port',
     portHint: '465 : TLS implicite. Tout autre port : STARTTLS, avec certificat vérifié.',
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
+    passStored: 'Enregistré',
     passKept: 'Mot de passe enregistré : laissez vide pour le conserver.',
-    passNone: 'Aucun mot de passe enregistré.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
     fromEmailHint: "Par défaut, le nom d'utilisateur.",
     save: 'Enregistrer',
     saved: 'Réglages enregistrés.',
-    test: 'Tester la connexion',
     testOk: 'Connexion au serveur SMTP réussie : identifiants acceptés. Aucun mail envoyé.',
     testFailed: (why: string) => `Le test a échoué : ${why}`,
-    smtpOff: "L'envoi de mail est désactivé sur ce serveur (SMTP_DISABLED).",
     notConfigured: 'Aucun mail système configuré : invitations et réinitialisations ne partent pas.',
-    configured: (host: string) => `Configuré : ${host}`,
     remove: 'Supprimer la configuration',
     removeConfirm: {
       title: 'Supprimer la configuration du mail système ?',
@@ -236,12 +200,13 @@ export const ad = defineStrings('admin.strings.ad', {
     exportTitle: 'Télécharger une sauvegarde',
     exportInfo:
       "Réglages, utilisateurs, comptes mail, règles, agendas et contacts. Le courrier n'est pas inclus : il se resynchronise depuis les serveurs IMAP.",
-    secrets: 'Inclure les mots de passe et les clés',
+    secrets: 'Inclure mots de passe et clés',
     secretsHint:
       'Sans eux, personne ne peut se reconnecter aux comptes mail après la restauration : chaque mot de passe est à ressaisir.',
     passphrase: 'Phrase secrète',
     passphraseHint:
       '12 caractères au moins. Elle signe la sauvegarde et chiffre les secrets. Plimail ne la garde pas : perdue, la sauvegarde ne se restaure plus.',
+    passphraseMin: '12 caractères au moins',
     passphraseAgain: 'Confirmer la phrase secrète',
     tooShort: 'Au moins 12 caractères.',
     mismatch: 'Les deux phrases ne correspondent pas.',
@@ -334,38 +299,29 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   ai: {
-    title: "Compte de l'instance",
+    title: 'Assistant IA',
     info: "Le compte que tous les utilisateurs de l'instance utilisent pour l'assistant, avec son modèle : un utilisateur ne peut pas le changer. Chacun active encore l'assistant pour lui-même, et rien n'est envoyé tant qu'il est désactivé.",
-    fromEnvironment: "Valeurs par défaut lues dans l'environnement du serveur",
     environmentNote:
       "Ces valeurs viennent des variables d'environnement (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dès le premier changement enregistré ici, ce sont les réglages de cette page qui comptent.",
-    state: 'État',
-    ready: 'Prêt : les utilisateurs peuvent s’en servir',
-    notReady: (missing: string) => `Incomplet : ${missing}`,
-    missingProvider: 'aucun fournisseur',
-    missingAddress: 'adresse manquante',
-    missingModel: 'modèle manquant',
-    missingKey: 'clé manquante',
+    missingProvider: 'Aucun fournisseur',
+    missingAddress: 'Adresse manquante',
+    missingModel: 'Modèle manquant',
+    missingKey: 'Clé manquante',
     provider: 'Fournisseur',
     none: 'Aucun',
     local: 'sur ce serveur',
-    address: 'Adresse du serveur',
+    address: 'Adresse',
     addressHint:
       "En https, sur une adresse publique. Un service privé (un Ollama voisin) se déclare dans l'environnement du serveur (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
-    model: 'Modèle imposé',
     modelHint: (defaultModel: string | null) =>
       defaultModel
         ? `Le modèle de tous ceux qui utilisent le compte de l'instance. Par défaut : ${defaultModel}.`
         : "Le modèle de tous ceux qui utilisent le compte de l'instance. Obligatoire : ce fournisseur n'en a pas par défaut.",
-    modelRequired: 'Nom du modèle',
     keyHint:
       "Enregistrée sur le serveur et chiffrée. Elle n'est jamais réaffichée, ni ici ni aux utilisateurs. Changer de fournisseur ou d'adresse l'efface.",
-    personalTitle: 'Comptes personnels',
-    allowPersonal: 'Autoriser les comptes personnels',
+    allowPersonal: 'Comptes personnels',
     allowPersonalHint:
       "Chaque utilisateur peut alors brancher son propre compte (son fournisseur, sa clé, son modèle) dans ses réglages et l'utiliser à la place de celui de l'instance. Désactivé, tout le monde utilise le compte de l'instance.",
-    personalProviders: 'Fournisseurs proposés',
-    personalNone: 'Aucun',
     loadError: "Impossible de lire la configuration de l'assistant.",
   },
 
@@ -394,7 +350,7 @@ export const ad = defineStrings('admin.strings.ad', {
     overall: 'État général',
     overallOk: 'Tout fonctionne',
     overallDegraded: 'Dégradé',
-    accountsOk: (n: number) => `${n} compte${n > 1 ? 's' : ''}, tous synchronisés.`,
+    accountsOk: (n: number) => `${n} compte${n > 1 ? 's' : ''}, tous synchronisés`,
     accountsFailing: (n: number) => `${n} compte${n > 1 ? 's' : ''} en échec`,
     noAccounts: 'Aucun compte mail configuré.',
     mode: { idle: 'IDLE', poll: 'Relevé périodique' } as Record<string, string>,
@@ -441,6 +397,7 @@ export const ad = defineStrings('admin.strings.ad', {
       admin_ai_update: 'Assistant IA de l’instance modifié',
       admin_invite_create: 'Invitation créée',
       admin_invite_delete: 'Invitation révoquée',
+      admin_audit_export: 'Journal d’audit téléchargé',
     } as Record<string, string>,
   },
 

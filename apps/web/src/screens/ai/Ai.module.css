@@ -334,7 +334,7 @@
   align-items: center;
   gap: var(--space-1);
   height: 56px;
-  padding: 0 10px 0 18px;
+  padding: 0 var(--space-4) 0 var(--space-8);
   color: var(--c-ink);
 }
 
@@ -350,8 +350,8 @@
 .chatTitle {
   flex: 1;
   min-width: 0;
-  margin: 0 0 0 10px;
-  font-size: 15px;
+  margin: 0 0 0 var(--space-4);
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
 }
 
@@ -359,9 +359,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 22px;
+  gap: var(--space-12);
   min-height: 0;
-  padding: 18px;
+  padding: var(--space-8);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -389,7 +389,7 @@
   margin: 0 0 var(--space-8);
   padding: 0 4px;
   color: var(--c-ink);
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
   line-height: 1.25;
 }
@@ -397,7 +397,7 @@
 .starters {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -446,7 +446,7 @@
 .bubble {
   max-width: 85%;
   margin: 0;
-  padding: 10px 14px;
+  padding: var(--space-4) var(--space-6);
   border-radius: 14px 14px 4px;
   background: var(--c-line-strong);
   color: var(--c-ink);
@@ -546,9 +546,9 @@
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  gap: 10px;
-  margin: 0 14px 14px;
-  padding: 10px;
+  gap: var(--space-4);
+  margin: 0 var(--space-6) var(--space-6);
+  padding: var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: 14px;
   background: var(--c-surface-2);
@@ -561,10 +561,10 @@
 .context {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-6);
   min-width: 0;
   margin: 0;
-  padding: 10px 8px 10px 12px;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
   border: 0;
   border-radius: 10px;
   background: var(--c-line-strong);
@@ -613,7 +613,9 @@
   flex: 1;
   min-width: 0;
   max-height: 120px;
-  padding: 6px 0;
+  /* One line stands on the middle of the button beside it. */
+  margin-bottom: 2px;
+  padding: var(--space-2) 0;
   border: 0;
   background: transparent;
   color: var(--c-ink);

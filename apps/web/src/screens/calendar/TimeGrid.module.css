@@ -439,43 +439,30 @@ button.allDayLabel:focus-visible {
   white-space: normal;
 }
 
-/* The day: a card is a row, the title and its place on the left, the time on the right. */
-[data-single] .event {
-  align-items: center;
-  padding: 0 var(--space-8);
-  gap: var(--space-8);
-  border-radius: var(--radius-item);
+/* The day: the hours take less of the width, what is beside them more. The labels of the strips run over the column. */
+[data-single] .allDayArea {
+  grid-template-rows: 22px;
+}
+
+[data-single] .allDayArea,
+[data-single] .column {
+  margin-right: var(--space-6);
+}
+
+[data-single] .stripLabel {
+  z-index: 1;
+  justify-content: flex-start;
+  padding: 0 0 0 var(--space-6);
+  overflow: visible;
 }
 
 [data-single] .eventTitle {
-  font-size: var(--fs-xl);
-  line-height: 20px;
+  font-size: var(--fs-lg);
 }
 
-[data-single] .eventTime {
-  display: none;
-}
-
-[data-single] .eventPlace {
-  font-size: var(--fs-md);
-  line-height: 17px;
-}
-
-@container (min-height: 40px) {
-  [data-single] .eventPlace {
-    display: block;
-  }
-}
-
-.eventRange {
-  flex-shrink: 0;
-  font-size: var(--fs-md);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--fw-semibold);
-  white-space: nowrap;
-}
-
+/* Where the panel of the day has no room (DayPanel), the card itself says that it is next. */
 .soon {
+  display: none;
   flex-shrink: 0;
   padding: 3px 10px;
   border-radius: 12px;
@@ -485,6 +472,12 @@ button.allDayLabel:focus-visible {
   font-weight: var(--fw-semibold);
   line-height: 18px;
   white-space: nowrap;
+}
+
+@container agenda (max-width: 900px) {
+  .soon {
+    display: block;
+  }
 }
 
 .now {

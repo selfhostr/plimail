@@ -15,6 +15,8 @@ const ADMIN: RouteOptions = { guard: 'admin' };
 /** What GET /system-email shows instead of the stored password. */
 export const PASSWORD_PLACEHOLDER = '••••••••';
 const INVITE_DAYS = 7;
+/** What the page offers; anything else gets the default. */
+const INVITE_DAYS_ALLOWED: readonly number[] = [1, 3, 7, 30];
 const CSS_MAX = 50_000;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SSO_UNAVAILABLE = 'Single sign-on is not available on this server.';
@@ -33,8 +35,8 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 class Refused extends Error {}
 
 /** The invite mail. The link is the only thing the reader needs. */
-function inviteMail(link: string) {
-  const expiry = `This invite expires in ${INVITE_DAYS} days and can only be used once.`;
+function inviteMail(link: string, days: number) {
+  const expiry = `This invite expires in ${days} day${days > 1 ? 's' : ''} and can only be used once.`;
   return {
     subject: "You've been invited to Plimail",
     text: `You've been invited to join Plimail.\n\nCreate your account with this link:\n${link}\n\n${expiry}`,
@@ -208,13 +210,14 @@ export function registerAdminSettingsRoutes(api: Api): void {
         return c.json({ error: 'APP_URL is not configured, set it in .env before sending invites.' }, 500);
       }
       const token = randomBytes(32).toString('hex');
+      const days = INVITE_DAYS_ALLOWED.find((d) => d === body.expiresInDays) ?? INVITE_DAYS;
       await deps.db
         .insertInto('invites')
         .values({
           email: raw.toLowerCase(),
           token,
           created_by: c.get('userId'),
-          expires_at: new Date(deps.auth.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
+          expires_at: new Date(deps.auth.now() + days * 24 * 60 * 60 * 1000),
         })
         .execute();
       const inviteUrl = `${appUrl.replace(/\/+$/, '')}/register?invite=${token}`;
@@ -222,7 +225,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
       let emailError: string | null = null;
       try {
         await deps.auth.mailer.send(
-          { to: raw, ...inviteMail(inviteUrl) },
+          { to: raw, ...inviteMail(inviteUrl, days) },
           { fallbackUserId: c.get('userId') },
         );
         emailSent = true;

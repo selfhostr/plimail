@@ -66,7 +66,7 @@ export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props
     moved: boolean;
   } | null>(null);
   const single = days.length === 1;
-  const template = `104px ${columnWidths(days)}`;
+  const template = `${single ? 88 : 104}px ${columnWidths(days)}`;
   const cols = { '--cols': days.length, gridTemplateColumns: template } as CSSProperties;
   const today = wall(now, zone);
   const todayIndex = days.findIndex((d) => sameDay(d, today.day));
@@ -320,7 +320,6 @@ export function TimeGrid({ days, now, zone, events, ghost, workingHours }: Props
                       {next && next.occurrence.id === o.id && (
                         <span className={s.soon}>{tc.soon(next.minutes)}</span>
                       )}
-                      {single && <span className={s.eventRange}>{range}</span>}
                     </EventPopover>
                   );
                 })}

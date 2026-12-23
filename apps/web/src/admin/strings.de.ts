@@ -2,32 +2,6 @@ import type { Shape } from '../i18n/core.ts';
 import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
-  title: 'Administration',
-  sections: {
-    users: 'Benutzer',
-    signup: 'Registrierungen',
-    email: 'System-E-Mail',
-    backup: 'Backup',
-    ai: 'KI-Assistent',
-    health: 'Zustand',
-    audit: 'Protokoll',
-    chat: 'Organisationen',
-    bots: 'Bots',
-  },
-  hints: {
-    users: 'Die Konten dieser Instanz: Rollen, Zwei-Faktor-Authentifizierung, Sitzungen und Löschung.',
-    signup: 'Wer ein Konto erstellen darf, und die versendeten Einladungen.',
-    email:
-      'Das SMTP-Konto, über das die Instanz ihre eigenen E-Mails versendet: Einladungen und Zurücksetzungen.',
-    backup: 'Ein Backup der Konfiguration der Instanz herunterladen oder wiederherstellen.',
-    ai: 'Die Anbieter, die die Instanz für den Assistenten zulässt, und ihr Standardmodell.',
-    health:
-      'Der Zustand aller Dienste und E-Mail-Konten. Ein fehlerhaftes Konto erscheint hier, nie stillschweigend.',
-    audit: 'Anmeldungen und Aktionen von Administratoren, neueste zuerst.',
-    chat: 'Die Organisationen des Chats: Ihre Mitglieder sehen sich und können miteinander schreiben.',
-    bots: 'Ein Bot ist ein Programm Ihrer Organisation. Er liest und schreibt im Bot-Kanal und kann in einem Sprachraum Ton abspielen.',
-  },
-
   denied: {
     title: 'Zugriff eingeschränkt',
     body: 'Diese Seite ist den Administratoren der Instanz vorbehalten. Bei Bedarf einen Administrator um Zugriff bitten.',
@@ -37,7 +11,6 @@ export const ad: Shape<typeof fr> = {
   users: {
     list: 'Benutzer',
     search: 'Benutzer suchen',
-    searchPlaceholder: 'Name oder Wiederherstellungsadresse',
     create: 'Benutzer erstellen',
     invite: 'Einladen',
     count: (shown: number, total: number) =>
@@ -136,12 +109,10 @@ export const ad: Shape<typeof fr> = {
     modeHint:
       'Auf Einladung: nur ein von einem Administrator gesendeter Link erlaubt die Kontoerstellung. Geschlossen: keine Kontoerstellung, auch nicht auf Einladung.',
     modes: { open: 'Offen', invite: 'Auf Einladung', closed: 'Geschlossen' },
-    closedUnavailable: '„Geschlossen“ ist auf diesem Server noch nicht verfügbar.',
     saved: 'Gespeichert.',
-    invitesTitle: 'Einladungen',
     invitesHint: 'Ein Link für die einmalige Verwendung. Er läuft nach der gewählten Frist ab.',
     newInvite: 'Neue Einladung',
-    pending: 'Ausstehend',
+    pending: 'Ausstehende Einladungen',
     history: 'Verwendet oder abgelaufen',
     noPending: 'Keine ausstehenden Einladungen.',
     expires: (when: string) => `Läuft ab ${when}`,
@@ -184,27 +155,24 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'SMTP-Server',
+    title: 'Versandkonto',
     info: 'Dieses Konto versendet nur die E-Mails der Instanz. Die Post der Benutzer geht über ihre eigenen Konten.',
     host: 'SMTP-Server',
     port: 'Port',
     portHint: '465: implizites TLS. Jeder andere Port: STARTTLS, mit geprüftem Zertifikat.',
     user: 'Benutzername',
     pass: 'Passwort',
+    passStored: 'Gespeichert',
     passKept: 'Passwort gespeichert: leer lassen, um es beizubehalten.',
-    passNone: 'Kein Passwort gespeichert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
     fromEmailHint: 'Standardmässig der Benutzername.',
     save: 'Speichern',
     saved: 'Einstellungen gespeichert.',
-    test: 'Verbindung testen',
     testOk: 'Verbindung zum SMTP-Server hergestellt: Zugangsdaten akzeptiert. Keine E-Mail gesendet.',
     testFailed: (why: string) => `Der Test ist fehlgeschlagen: ${why}`,
-    smtpOff: 'Der E-Mail-Versand ist auf diesem Server deaktiviert (SMTP_DISABLED).',
     notConfigured:
       'Keine System-E-Mail konfiguriert: Einladungen und Zurücksetzungen werden nicht versendet.',
-    configured: (host: string) => `Konfiguriert: ${host}`,
     remove: 'Konfiguration entfernen',
     removeConfirm: {
       title: 'Konfiguration der System-E-Mail entfernen?',
@@ -239,6 +207,7 @@ export const ad: Shape<typeof fr> = {
     passphrase: 'Passphrase',
     passphraseHint:
       'Mindestens 12 Zeichen. Sie signiert das Backup und verschlüsselt die Geheimnisse. Plimail speichert sie nicht: Geht sie verloren, lässt sich das Backup nicht mehr wiederherstellen.',
+    passphraseMin: 'Mindestens 12 Zeichen',
     passphraseAgain: 'Passphrase bestätigen',
     tooShort: 'Mindestens 12 Zeichen.',
     mismatch: 'Die beiden Passphrasen stimmen nicht überein.',
@@ -332,38 +301,29 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: 'Konto der Instanz',
+    title: 'KI-Assistent',
     info: 'Das Konto, das alle Benutzer der Instanz für den Assistenten verwenden, mit seinem Modell: Ein Benutzer kann es nicht ändern. Jeder schaltet den Assistenten weiterhin selbst ein, und solange er aus ist, wird nichts gesendet.',
-    fromEnvironment: 'Standardwerte aus der Serverumgebung',
     environmentNote:
       'Diese Werte stammen aus den Umgebungsvariablen (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Ab der ersten hier gespeicherten Änderung gelten die Einstellungen dieser Seite.',
-    state: 'Status',
-    ready: 'Bereit: Die Benutzer können es verwenden',
-    notReady: (missing: string) => `Unvollständig: ${missing}`,
-    missingProvider: 'kein Anbieter',
+    missingProvider: 'Kein Anbieter',
     missingAddress: 'Adresse fehlt',
     missingModel: 'Modell fehlt',
     missingKey: 'Schlüssel fehlt',
     provider: 'Anbieter',
     none: 'Keiner',
     local: 'auf diesem Server',
-    address: 'Serveradresse',
+    address: 'Adresse',
     addressHint:
       'Per https, unter einer öffentlichen Adresse. Ein privater Dienst (ein benachbartes Ollama) wird in der Serverumgebung angegeben (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).',
-    model: 'Vorgegebenes Modell',
     modelHint: (defaultModel: string | null) =>
       defaultModel
         ? `Das Modell aller, die das Konto der Instanz verwenden. Standard: ${defaultModel}.`
         : 'Das Modell aller, die das Konto der Instanz verwenden. Pflicht: Dieser Anbieter hat keinen Standard.',
-    modelRequired: 'Modellname',
     keyHint:
       'Verschlüsselt auf dem Server gespeichert. Er wird nie wieder angezeigt, weder hier noch den Benutzern. Ein Wechsel des Anbieters oder der Adresse löscht ihn.',
-    personalTitle: 'Persönliche Konten',
-    allowPersonal: 'Persönliche Konten erlauben',
+    allowPersonal: 'Persönliche Konten',
     allowPersonalHint:
       'Jeder Benutzer kann dann in seinen Einstellungen sein eigenes Konto (Anbieter, Schlüssel, Modell) verbinden und statt des Kontos der Instanz verwenden. Ausgeschaltet verwenden alle das Konto der Instanz.',
-    personalProviders: 'Angebotene Anbieter',
-    personalNone: 'Keiner',
     loadError: 'Die Konfiguration des Assistenten konnte nicht gelesen werden.',
   },
 
@@ -392,7 +352,7 @@ export const ad: Shape<typeof fr> = {
     overall: 'Gesamtzustand',
     overallOk: 'Alles funktioniert',
     overallDegraded: 'Eingeschränkt',
-    accountsOk: (n: number) => `${n} Konto${n === 1 ? '' : 'en'}, alle synchronisiert.`,
+    accountsOk: (n: number) => `${n} Konto${n === 1 ? '' : 'en'}, alle synchronisiert`,
     accountsFailing: (n: number) => `${n} Konto${n === 1 ? '' : 'en'} mit Fehlern`,
     noAccounts: 'Kein E-Mail-Konto konfiguriert.',
     mode: { idle: 'IDLE', poll: 'Periodische Abfrage' },
@@ -439,6 +399,7 @@ export const ad: Shape<typeof fr> = {
       admin_ai_update: 'KI-Assistent der Instanz geändert',
       admin_invite_create: 'Einladung erstellt',
       admin_invite_delete: 'Einladung widerrufen',
+      admin_audit_export: 'Protokoll heruntergeladen',
     },
   },
 

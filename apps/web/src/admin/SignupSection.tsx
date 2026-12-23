@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAnnounce } from '../a11y/announce.ts';
 import { Segmented } from '../settings/Controls.tsx';
 import {
   ConfirmDialog,
@@ -37,6 +38,7 @@ function Mode({ onForbidden }: { onForbidden: () => void }) {
   const g = ad.signup;
   const settings = useAdminSettings();
   const save = useSetRegistrationMode();
+  useAnnounce(save.isSuccess && g.saved);
   useEffect(() => {
     if (isForbidden(settings.error)) onForbidden();
   }, [settings.error, onForbidden]);
@@ -49,7 +51,7 @@ function Mode({ onForbidden }: { onForbidden: () => void }) {
     .map((m) => ({ value: m, label: g.modes[m] }));
   return (
     <>
-      <Row label={g.mode} hint={g.modeHint}>
+      <Row label={g.mode} info={g.modeHint}>
         <Segmented<RegistrationMode>
           legend={g.mode}
           value={shown}
@@ -57,10 +59,6 @@ function Mode({ onForbidden }: { onForbidden: () => void }) {
           onChange={(m) => save.mutate(m)}
         />
       </Row>
-      {!closedSupported && <Note>{g.closedUnavailable}</Note>}
-      <p role="status" className={s.notice}>
-        {save.isSuccess ? g.saved : ''}
-      </p>
       {save.error && <ErrorText>{errorText(save.error)}</ErrorText>}
     </>
   );
@@ -119,58 +117,46 @@ function Invites() {
   return (
     <>
       <Group
-        title={g.invitesTitle}
+        title={g.pending}
         info={g.invitesHint}
         action={<TextButton onPress={() => setInviting(true)}>{g.newInvite}</TextButton>}
         wide
       >
         {closed && <Note>{g.closedNote}</Note>}
-        <p role="status" className={s.notice}>
-          {notice}
-        </p>
         {invites.isPending ? (
           <Loading />
         ) : invites.isError ? (
           isForbidden(invites.error) ? null : (
             <ErrorText>{k.loadError}</ErrorText>
           )
+        ) : pending.length === 0 ? (
+          <Empty>{g.noPending}</Empty>
         ) : (
-          <>
-            <h3 className={s.sub}>{g.pending}</h3>
-            {pending.length === 0 ? (
-              <Empty>{g.noPending}</Empty>
-            ) : (
-              <List label={g.pending}>
-                {pending.map((i) => (
-                  <InviteItem
-                    key={i.id}
-                    invite={i}
-                    pending
-                    onCopied={(ok) => setNotice(ok ? g.copied : inviteLink(i.token))}
-                    onRevoke={() => setRevoking(i)}
-                  />
-                ))}
-              </List>
-            )}
-            {past.length > 0 && (
-              <>
-                <h3 className={s.sub}>{g.history}</h3>
-                <List label={g.history}>
-                  {past.map((i) => (
-                    <InviteItem
-                      key={i.id}
-                      invite={i}
-                      pending={false}
-                      onCopied={() => {}}
-                      onRevoke={() => {}}
-                    />
-                  ))}
-                </List>
-              </>
-            )}
-          </>
+          <List label={g.pending}>
+            {pending.map((i) => (
+              <InviteItem
+                key={i.id}
+                invite={i}
+                pending
+                onCopied={(ok) => setNotice(ok ? g.copied : inviteLink(i.token))}
+                onRevoke={() => setRevoking(i)}
+              />
+            ))}
+          </List>
         )}
+        <p role="status" className={s.notice}>
+          {notice}
+        </p>
       </Group>
+      {past.length > 0 && (
+        <Group title={g.history} fold={{ count: past.length }} wide>
+          <List label={g.history}>
+            {past.map((i) => (
+              <InviteItem key={i.id} invite={i} pending={false} onCopied={() => {}} onRevoke={() => {}} />
+            ))}
+          </List>
+        </Group>
+      )}
       <InviteDialog open={inviting} onClose={() => setInviting(false)} />
       <ConfirmDialog
         open={!!revoking}

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
+import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt, SmtpDisabledBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
@@ -16,6 +16,8 @@ export const AdminUser = z.object({
   username: z.string(),
   created_at: z.string(),
   avatar: z.string().nullable(),
+  /** The colour of the user's avatar (auth.md#avatar-colour). */
+  avatarColor: AvatarColor,
   isAdmin: z.boolean(),
   totpEnabled: z.boolean(),
   lastSeenAt: z.string().nullable(),

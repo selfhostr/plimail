@@ -40272,6 +40272,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "isAdmin": {
             "type": "boolean"
           },
@@ -41580,6 +41583,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "isAdmin": {
             "type": "boolean"
           },
@@ -41869,6 +41875,11 @@
           "custom",
           "reply"
         ]
+      },
+      "AvatarColor": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
       },
       "BackupConfirmBody": {
         "type": "object",
@@ -42807,6 +42818,9 @@
               "null"
             ]
           },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
+          },
           "role": {
             "$ref": "#/components/schemas/ChatRole"
           }
@@ -43060,6 +43074,9 @@
                   "string",
                   "null"
                 ]
+              },
+              "avatarColor": {
+                "$ref": "#/components/schemas/AvatarColor"
               },
               "status": {
                 "$ref": "#/components/schemas/ChatPresenceStatus"
@@ -43324,6 +43341,9 @@
               "string",
               "null"
             ]
+          },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
           },
           "status": {
             "$ref": "#/components/schemas/ChatPresenceStatus"
@@ -48592,6 +48612,9 @@
               "string",
               "null"
             ]
+          },
+          "avatarColor": {
+            "$ref": "#/components/schemas/AvatarColor"
           },
           "isAdmin": {
             "type": "boolean"

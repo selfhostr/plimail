@@ -62,7 +62,7 @@ object ReplyFieldSerializer : KSerializer<ReplyField> {
 internal data class LegacyQuote(val authorName: String, val excerpt: String, val text: String, val prefix: String)
 
 internal object ChatReplies {
-    private val legacy = Regex("""\A> ([^\n]{1,200}?): ([^\n]*)\n[ \t]*\n[\s ﻿  ]*""")
+    private val legacy = Regex("""\A> ([^\n]{1,200}?): ([^\n]*)\n[ \t]*\n[\s\u00A0\uFEFF\u2028\u2029]*""")
     private const val LEGACY_QUOTE_MAX = 120
     const val EXCERPT_MAX = 140
 

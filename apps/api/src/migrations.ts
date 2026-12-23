@@ -1537,6 +1537,25 @@ const APP_MIGRATIONS: Migration[] = [
       'ALTER TABLE chat_message_edits ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(id) ON DELETE SET NULL',
     ],
   },
+  {
+    // specs/api/chat.md#replies: the message a message of an ordinary conversation answers (`reply_to`, of the same
+    // conversation: the code checks it). One row per reply; the reply of a post is `chat_post_meta.parent_id`, another
+    // thing. What is shown of the original is read from it, never copied here. The row goes with either message.
+    // New table only: an older image ignores it and shows a reply as an ordinary message.
+    name: '0099_chat_replies',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_message_replies (
+        message_id       UUID PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        reply_to         UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        CHECK (reply_to <> message_id),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_message_replies_to_idx ON chat_message_replies (reply_to)',
+      'CREATE INDEX IF NOT EXISTS chat_message_replies_conversation_idx ON chat_message_replies (conversation_id, org_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

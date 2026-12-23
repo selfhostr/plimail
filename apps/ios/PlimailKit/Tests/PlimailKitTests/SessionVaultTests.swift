@@ -21,6 +21,8 @@ private final class FakeKeychain: @unchecked Sendable {
     var fails: Set<Int> = []
     /// Writes to the group that say they worked and kept something else.
     var corrupts = false
+    /// Not unlocked since the phone started: what is there cannot be read, what is not is known not to be.
+    var locked = false
     var sessionsSeen: [Bool] = []
 
     private func begin() -> Bool {
@@ -29,10 +31,11 @@ private final class FakeKeychain: @unchecked Sendable {
     }
     private func read(_ slot: Slot) -> KeychainRead {
         guard begin() else { return .unreadable }
-        return items[slot].map(KeychainRead.found) ?? .missing
+        guard let data = items[slot] else { return .missing }
+        return locked ? .locked : .found(data)
     }
     private func write(_ slot: Slot, _ data: Data) -> Bool {
-        guard begin() else { return false }
+        guard begin(), !locked else { return false }
         items[slot] = corrupts && slot == .shared ? Data("?".utf8) : data
         sessionsSeen.append(!items.isEmpty)
         return true
@@ -170,6 +173,21 @@ private final class FakeKeychain: @unchecked Sendable {
         #expect(chain.vault().migrate() == .moved && chain.token == "NEW")
         // Signed in to another server there, and out: the token of the first is not used for it.
         #expect(chain.vault(server: "https://other.example.org").load() == nil)
+    }
+
+    @Test func beforeTheFirstUnlockNobodyIsSignedOut() throws {
+        for moved in [false, true] {
+            let chain = try before()
+            if moved { chain.vault().migrate() }
+            chain.locked = true
+            #expect(chain.vault().isLocked && chain.vault().load() == nil)
+            #expect(chain.vault().migrate() != .moved)
+            chain.locked = false
+            #expect(!chain.vault().isLocked && chain.vault().load() == old)
+        }
+        let empty = FakeKeychain()
+        empty.locked = true
+        #expect(!empty.vault().isLocked)
     }
 
     @Test func signingOutErasesBoth() throws {

@@ -27,6 +27,9 @@ public final class KeychainCredentialStore: CredentialStore {
 
     public func save(_ credential: Credential?) { Self.lock.withLock { vault.save(credential) } }
 
+    /// The session cannot be read before the phone is unlocked for the first time after a restart.
+    public var isLocked: Bool { Self.lock.withLock { vault.isLocked } }
+
     /// Moves a token kept by an earlier version to the shared group; nothing changes when that fails.
     public func migrate() { Self.lock.withLock { _ = vault.migrate() } }
 }
@@ -54,6 +57,7 @@ private struct KeychainItem: KeychainSlot {
         switch SecItemCopyMatching(query as CFDictionary, &item) {
         case errSecSuccess: return (item as? Data).map(KeychainRead.found) ?? .unreadable
         case errSecItemNotFound: return .missing
+        case errSecInteractionNotAllowed: return .locked
         default: return .unreadable
         }
     }

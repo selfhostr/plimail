@@ -12,7 +12,9 @@ protocol KeychainSlot: Sendable {
 enum KeychainRead: Equatable, Sendable {
     case found(Data)
     case missing
-    /// It may be there: the phone was not unlocked since it started, or the group is not this build's.
+    /// It is there and cannot be read yet: the phone was not unlocked since it started.
+    case locked
+    /// Any other answer.
     case unreadable
 }
 
@@ -37,13 +39,22 @@ struct SessionVault: Sendable {
     func load() -> Credential? {
         switch own.read() {
         case .found(let data): return try? JSONDecoder().decode(Credential.self, from: data)
-        case .unreadable: return nil
+        case .locked, .unreadable: return nil
         case .missing: break
         }
         guard case .found(let data)? = shared?.read(), let item = try? JSONDecoder().decode(SharedSessionItem.self, from: data),
             item.server.absoluteString == server()?.absoluteString
         else { return nil }
         return .deviceToken(item.token, origin: DeviceTokenOrigin(rawValue: item.origin) ?? .signIn)
+    }
+
+    /// There is a session, to be read once the phone is unlocked: nobody is signed out.
+    var isLocked: Bool {
+        switch own.read() {
+        case .locked: true
+        case .missing: shared?.read() == .locked
+        case .found, .unreadable: false
+        }
     }
 
     func save(_ credential: Credential?) {

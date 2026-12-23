@@ -404,12 +404,15 @@ export function registerChatRoutes(api: Api): void {
     const { orgId } = found.seat;
     const userId = c.get('userId');
     let result: { changed: boolean; deletedIds: string[] } | null;
-    // In a posts channel (never the bot channel) its creator and the organisation admins delete any post or reply.
+    // A team's creator and the organisation admins manage it (never the bot channel, never a direct message): in a
+    // posts channel they delete any post or reply, in any team a webhook's message. The store decides from the row.
     const { conversation } = found;
-    const team = conversation.posts && !conversation.bots ? await teamOf(db, orgId, params.id) : null;
+    const team =
+      conversation.kind === 'team' && !conversation.bots ? await teamOf(db, orgId, params.id) : null;
     const manager = team !== null && mayManage(c, found.seat.role, team);
+    const who = { manager, posts: manager && !!conversation.posts };
     try {
-      result = await deleteMessage(db, orgId, params.id, params.messageId, userId, manager);
+      result = await deleteMessage(db, orgId, params.id, params.messageId, userId, who);
     } catch (err) {
       if (err instanceof MessageChangeError) return changeRefused(c, err);
       throw err;
@@ -525,7 +528,7 @@ export function registerChatRoutes(api: Api): void {
   api.route(webhooks, async (c, { params }) => {
     const found = await inTeam(c, params.id);
     if (!found) return notFound(c);
-    return c.json({ webhooks: await listWebhooks(db, found.seat.orgId, params.id) }, 200);
+    return c.json({ webhooks: await listWebhooks(db, found.seat.orgId, params.id, c.get('userId')) }, 200);
   });
 
   api.route(createWebhookRoute, async (c, { params, body }) => {

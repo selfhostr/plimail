@@ -167,17 +167,6 @@ export const tc: Shape<typeof fr> = {
     failed: 'Der Beitrag konnte nicht veröffentlicht werden.',
     list: 'Beiträge',
     markdownHint: 'Markdown: **fett**, *kursiv*, `Code`, Listen, Zitate, Links.',
-    deletePost: 'Beitrag löschen',
-    deletePostTitle: 'Diesen Beitrag löschen?',
-    deletePostText:
-      'Der Beitrag erscheint für alle als gelöscht. Die Antworten anderer bleiben. Das lässt sich nicht rückgängig machen.',
-    deletePostManagerText: (n: number) =>
-      n === 0
-        ? 'Der Beitrag wird für alle gelöscht. Das lässt sich nicht rückgängig machen.'
-        : `Der Beitrag und ${n === 1 ? 'seine Antwort werden' : `seine ${n} Antworten werden`} für alle gelöscht. Das lässt sich nicht rückgängig machen.`,
-    deleteReply: 'Antwort löschen',
-    deleteReplyTitle: 'Diese Antwort löschen?',
-    deleteReplyText: 'Die Antwort erscheint für alle als gelöscht. Das lässt sich nicht rückgängig machen.',
   },
   teamNameRequired: 'Geben Sie dem Team einen Namen.',
   teamExists: 'Ein Team mit diesem Namen gibt es schon.',

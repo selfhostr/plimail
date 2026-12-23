@@ -818,9 +818,10 @@ export async function listPosts(
     last_activity: Date;
     replies: number;
     deleted: boolean;
+    webhook_id: string | null;
   }>`
     SELECT * FROM (
-      SELECT p.id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
+      SELECT p.id, p.webhook_id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
@@ -848,6 +849,7 @@ export async function listPosts(
       replyCount: r.replies,
       excerpt: r.deleted ? '' : cutGraphemes(r.body.replace(/\s+/g, ' ').trim(), EXCERPT_MAX),
       deleted: r.deleted,
+      webhookId: r.webhook_id,
     })),
     hasMore: rows.length > limit,
   };
@@ -995,10 +997,13 @@ async function softDelete(
 
 /**
  * Deletes a message softly: text and mentions emptied, files and reactions removed, the date in
- * chat_message_edits. Without `manager` only the caller's own message (never a webhook's). With `manager` (a
- * posts channel's creator or an organisation admin, decided by the route) any message of the conversation, and
- * deleting a post deletes its replies too. `deletedIds` lists the messages really deleted now (empty when it
- * was already deleted); null when not of the conversation. Throws MessageChangeError.
+ * chat_message_edits. Who may is decided here, from the locked row (the route only says what the caller is):
+ * - a webhook's message: a manager of the team (`manager`) or the creator of that webhook while it exists; anyone
+ *   else is refused (`chat_message_webhook`);
+ * - any other message: its author, and in a posts channel (`posts`) a manager too, who then takes a post's replies
+ *   with it. The webhook's creator who is no manager takes that one message only.
+ * `deletedIds` lists the messages really deleted now (empty when it was already deleted); null when not of the
+ * conversation. Throws MessageChangeError.
  */
 export async function deleteMessage(
   db: Database,
@@ -1006,28 +1011,41 @@ export async function deleteMessage(
   conversationId: string,
   messageId: string,
   userId: string,
-  manager = false,
+  who: { manager: boolean; posts: boolean } = { manager: false, posts: false },
 ): Promise<{ changed: boolean; deletedIds: string[] } | null> {
   return db.transaction().execute(async (trx) => {
-    let target: Owned | null;
-    if (manager) {
-      const { rows } = await sql<Owned>`SELECT x.id, x.author_id, false AS is_webhook, x.body,
-          false AS deleted, 0 AS files
-        FROM chat_messages x
-        WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
-        FOR UPDATE OF x`.execute(trx);
-      target = rows[0] ?? null;
+    const { rows } = await sql<{
+      author_id: string | null;
+      is_webhook: boolean;
+      hook_creator: string | null;
+    }>`
+      SELECT x.author_id, (x.source = 'webhook') AS is_webhook,
+        (SELECT w.created_by FROM chat_webhooks w WHERE w.id = x.webhook_id) AS hook_creator
+      FROM chat_messages x
+      WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+      FOR UPDATE OF x`.execute(trx);
+    const row = rows[0];
+    if (!row) return null;
+    const me = userId.toLowerCase();
+    let cascade = false;
+    if (row.is_webhook) {
+      const creator = row.hook_creator?.toLowerCase() === me;
+      if (!who.manager && !creator) throw new MessageChangeError('chat_message_webhook');
+      cascade = who.manager && who.posts;
+    } else if (row.author_id?.toLowerCase() === me) {
+      cascade = who.manager && who.posts;
+    } else if (who.manager && who.posts) {
+      cascade = true;
     } else {
-      target = await ownMessage(trx, orgId, conversationId, messageId, userId);
+      throw new MessageChangeError('chat_not_author');
     }
-    if (!target) return null;
     const ids = [messageId];
-    if (manager) {
-      const { rows } = await sql<{ id: string }>`SELECT x.id FROM chat_messages x
+    if (cascade) {
+      const { rows: replies } = await sql<{ id: string }>`SELECT x.id FROM chat_messages x
         JOIN chat_post_meta pm ON pm.message_id = x.id
         WHERE pm.parent_id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid
         ORDER BY x.seq FOR UPDATE OF x`.execute(trx);
-      ids.push(...rows.map((r) => r.id));
+      ids.push(...replies.map((r) => r.id));
     }
     const deletedIds: string[] = [];
     for (const id of ids) if (await softDelete(trx, orgId, conversationId, id)) deletedIds.push(id);
@@ -1160,6 +1178,7 @@ type WebhookRow = {
   created_at: Date;
   last_used_at: Date | null;
   created_by: string | null;
+  mine?: boolean;
 };
 const webhook = (r: WebhookRow): ChatWebhook => ({
   id: r.id,
@@ -1167,11 +1186,17 @@ const webhook = (r: WebhookRow): ChatWebhook => ({
   createdAt: iso(r.created_at) as string,
   lastUsedAt: iso(r.last_used_at),
   createdBy: r.created_by,
+  mine: r.mine === true,
 });
 
-export async function listWebhooks(db: Database, orgId: string, teamId: string): Promise<ChatWebhook[]> {
+export async function listWebhooks(
+  db: Database,
+  orgId: string,
+  teamId: string,
+  viewerId: string,
+): Promise<ChatWebhook[]> {
   const { rows } = await sql<WebhookRow>`
-    SELECT w.id, w.name, w.created_at, w.last_used_at,
+    SELECT w.id, w.name, w.created_at, w.last_used_at, (w.created_by = ${viewerId}::uuid) AS mine,
       coalesce(nullif(u.display_name, ''), u.username) AS created_by
     FROM chat_webhooks w LEFT JOIN users u ON u.id = w.created_by
     WHERE w.org_id = ${orgId}::uuid AND w.conversation_id = ${teamId}::uuid
@@ -1200,7 +1225,7 @@ export async function createWebhook(
       VALUES (${orgId}::uuid, ${teamId}::uuid, ${name}, ${hashWebhookToken(token)}, ${userId}::uuid)
       RETURNING id`.execute(trx);
     const id = (rows[0] as { id: string }).id;
-    const list = await listWebhooks(trx, orgId, teamId);
+    const list = await listWebhooks(trx, orgId, teamId, userId);
     return { webhook: list.find((w) => w.id === id) as ChatWebhook, token };
   });
 }

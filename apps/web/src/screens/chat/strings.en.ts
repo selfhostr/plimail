@@ -166,17 +166,6 @@ export const tc: Shape<typeof fr> = {
     failed: 'The post could not be published.',
     list: 'Posts',
     markdownHint: 'Markdown: **bold**, *italic*, `code`, lists, quotes, links.',
-    deletePost: 'Delete post',
-    deletePostTitle: 'Delete this post?',
-    deletePostText:
-      'The post will show as deleted for everyone. Other people’s replies stay. This cannot be undone.',
-    deletePostManagerText: (n: number) =>
-      n === 0
-        ? 'The post will be deleted for everyone. This cannot be undone.'
-        : `The post and ${n === 1 ? 'its reply' : `its ${n} replies`} will be deleted for everyone. This cannot be undone.`,
-    deleteReply: 'Delete reply',
-    deleteReplyTitle: 'Delete this reply?',
-    deleteReplyText: 'The reply will show as deleted for everyone. This cannot be undone.',
   },
   teamNameRequired: 'Give the team a name.',
   teamExists: 'A team with this name already exists.',

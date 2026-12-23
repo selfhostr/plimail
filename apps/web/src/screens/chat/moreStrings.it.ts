@@ -73,4 +73,17 @@ export const tb: Shape<typeof fr> = {
     openLink: (text: string) => `Apri: ${text}`,
     isBot: 'Bot',
   },
+  postDelete: {
+    deletePost: 'Elimina il post',
+    deletePostTitle: 'Eliminare questo post?',
+    deletePostText:
+      'Il post risulterà eliminato per tutti. Le risposte degli altri restano. L’azione non si può annullare.',
+    deletePostManagerText: (n: number) =>
+      n === 0
+        ? 'Il post sarà eliminato per tutti. L’azione non si può annullare.'
+        : `Il post e ${n === 1 ? 'la sua risposta saranno eliminati' : `le sue ${n} risposte saranno eliminati`} per tutti. L’azione non si può annullare.`,
+    deleteReply: 'Elimina la risposta',
+    deleteReplyTitle: 'Eliminare questa risposta?',
+    deleteReplyText: 'La risposta risulterà eliminata per tutti. L’azione non si può annullare.',
+  },
 };

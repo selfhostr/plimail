@@ -167,17 +167,6 @@ export const tc: Shape<typeof fr> = {
     failed: 'Impossibile pubblicare il post.',
     list: 'Post',
     markdownHint: 'Markdown: **grassetto**, *corsivo*, `codice`, elenchi, citazioni, link.',
-    deletePost: 'Elimina il post',
-    deletePostTitle: 'Eliminare questo post?',
-    deletePostText:
-      'Il post risulterà eliminato per tutti. Le risposte degli altri restano. L’azione non si può annullare.',
-    deletePostManagerText: (n: number) =>
-      n === 0
-        ? 'Il post sarà eliminato per tutti. L’azione non si può annullare.'
-        : `Il post e ${n === 1 ? 'la sua risposta saranno eliminati' : `le sue ${n} risposte saranno eliminati`} per tutti. L’azione non si può annullare.`,
-    deleteReply: 'Elimina la risposta',
-    deleteReplyTitle: 'Eliminare questa risposta?',
-    deleteReplyText: 'La risposta risulterà eliminata per tutti. L’azione non si può annullare.',
   },
   teamNameRequired: 'Dai un nome al team.',
   teamExists: 'Esiste già un team con questo nome.',

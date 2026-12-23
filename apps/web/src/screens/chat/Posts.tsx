@@ -11,6 +11,7 @@ import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { Markdown } from './markdown.tsx';
+import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
 
 const when = (iso: string) =>
@@ -29,13 +30,13 @@ function DeleteDialog(props: {
   const { post, replies } = props.target;
   return (
     <ConfirmDialog
-      title={post ? tc.posts.deletePostTitle : tc.posts.deleteReplyTitle}
+      title={post ? tb.postDelete.deletePostTitle : tb.postDelete.deleteReplyTitle}
       text={
         !post
-          ? tc.posts.deleteReplyText
+          ? tb.postDelete.deleteReplyText
           : props.manager
-            ? tc.posts.deletePostManagerText(replies)
-            : tc.posts.deletePostText
+            ? tb.postDelete.deletePostManagerText(replies)
+            : tb.postDelete.deletePostText
       }
       action={tc.delete}
       onConfirm={() => remove.mutateAsync(props.target.id).then(() => props.onDone?.())}
@@ -51,6 +52,8 @@ export function PostsPanel(props: {
   selfId: string;
   /** The team's creator or an organisation admin: may delete any post or reply of the channel. */
   manager: boolean;
+  /** The webhooks the caller made: their posts are the caller's to delete. */
+  mineHooks: ReadonlySet<string>;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
@@ -74,6 +77,7 @@ export function PostsPanel(props: {
       conversationId={props.conversationId}
       selfId={props.selfId}
       manager={props.manager}
+      mineHooks={props.mineHooks}
       onOpen={setOpen}
       onNew={() => setComposing(true)}
     />
@@ -84,6 +88,7 @@ function PostList(props: {
   conversationId: string;
   selfId: string;
   manager: boolean;
+  mineHooks: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
@@ -121,16 +126,19 @@ function PostList(props: {
                   {p.replyCount > 0 && ` · ${tc.posts.lastActivity(when(p.lastActivityAt))}`}
                 </span>
               </button>
-              {/* A webhook's post has no author id: only a manager may delete it. */}
-              {!p.deleted && (props.manager || p.authorId === props.selfId) && (
-                <span className={s.postRowTool}>
-                  <IconButton
-                    icon={<span aria-hidden="true">×</span>}
-                    aria-label={`${tc.posts.deletePost} : ${p.title || p.excerpt || tc.posts.noTitle}`}
-                    onPress={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
-                  />
-                </span>
-              )}
+              {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
+              {!p.deleted &&
+                (props.manager ||
+                  p.authorId === props.selfId ||
+                  (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
+                  <span className={s.postRowTool}>
+                    <IconButton
+                      icon={<span aria-hidden="true">×</span>}
+                      aria-label={`${tb.postDelete.deletePost} : ${p.title || p.excerpt || tc.posts.noTitle}`}
+                      onPress={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
+                    />
+                  </span>
+                )}
             </li>
           ))}
         </ul>
@@ -260,15 +268,19 @@ function PostView(props: {
   selfId: string;
   postId: string;
   manager: boolean;
+  mineHooks: ReadonlySet<string>;
   onBack: () => void;
 }) {
   const view = usePost(props.conversationId, props.postId);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const post = view.data?.post;
   const replies = view.data?.replies ?? [];
-  // The author may delete theirs (never a webhook's); a manager any of the channel.
+  // The author may delete theirs, the creator of a webhook its messages; a manager any of the channel.
   const mayDelete = (m: ChatMessage) =>
-    !m.deletedAt && (props.manager || (!m.webhook && m.authorId === props.selfId));
+    !m.deletedAt &&
+    (props.manager ||
+      (!m.webhook && m.authorId === props.selfId) ||
+      (m.webhook && m.webhookId != null && props.mineHooks.has(m.webhookId)));
   const liveReplies = replies.filter((r) => !r.deletedAt).length;
   return (
     <div className={s.postsPane}>
@@ -293,7 +305,7 @@ function PostView(props: {
             <PostMessage message={post} tools={false} onDelete={setDeleting} />
             {mayDelete(post) && (
               <div className={s.actions}>
-                <Button onPress={() => setDeleting(post)}>{tc.posts.deletePost}</Button>
+                <Button onPress={() => setDeleting(post)}>{tb.postDelete.deletePost}</Button>
               </div>
             )}
           </article>
@@ -352,7 +364,7 @@ function PostMessage(props: {
             <span className={s.postTools}>
               <IconButton
                 icon={<span aria-hidden="true">×</span>}
-                aria-label={tc.posts.deleteReply}
+                aria-label={tb.postDelete.deleteReply}
                 onPress={() => props.onDelete(m)}
               />
             </span>

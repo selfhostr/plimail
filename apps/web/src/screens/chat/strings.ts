@@ -168,17 +168,6 @@ export const tc = defineStrings('screens.chat.strings.tc', {
     failed: 'Le post n’a pas pu être publié.',
     list: 'Posts',
     markdownHint: 'Markdown : **gras**, *italique*, `code`, listes, citations, liens.',
-    deletePost: 'Supprimer le post',
-    deletePostTitle: 'Supprimer ce post ?',
-    deletePostText:
-      'Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive.',
-    deletePostManagerText: (n: number) =>
-      n === 0
-        ? 'Le post sera supprimé pour tout le monde. Cette action est définitive.'
-        : `Le post et ${n === 1 ? 'sa réponse seront supprimés' : `ses ${n} réponses seront supprimés`} pour tout le monde. Cette action est définitive.`,
-    deleteReply: 'Supprimer la réponse',
-    deleteReplyTitle: 'Supprimer cette réponse ?',
-    deleteReplyText: 'La réponse sera marquée « supprimée » pour tout le monde. Cette action est définitive.',
   },
   teamNameRequired: 'Donnez un nom à l’équipe.',
   teamExists: 'Une équipe porte déjà ce nom.',

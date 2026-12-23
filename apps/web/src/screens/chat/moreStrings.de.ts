@@ -74,4 +74,17 @@ export const tb: Shape<typeof fr> = {
     openLink: (text: string) => `Öffnen: ${text}`,
     isBot: 'Bot',
   },
+  postDelete: {
+    deletePost: 'Beitrag löschen',
+    deletePostTitle: 'Diesen Beitrag löschen?',
+    deletePostText:
+      'Der Beitrag erscheint für alle als gelöscht. Die Antworten anderer bleiben. Das lässt sich nicht rückgängig machen.',
+    deletePostManagerText: (n: number) =>
+      n === 0
+        ? 'Der Beitrag wird für alle gelöscht. Das lässt sich nicht rückgängig machen.'
+        : `Der Beitrag und ${n === 1 ? 'seine Antwort werden' : `seine ${n} Antworten werden`} für alle gelöscht. Das lässt sich nicht rückgängig machen.`,
+    deleteReply: 'Antwort löschen',
+    deleteReplyTitle: 'Diese Antwort löschen?',
+    deleteReplyText: 'Die Antwort erscheint für alle als gelöscht. Das lässt sich nicht rückgängig machen.',
+  },
 };

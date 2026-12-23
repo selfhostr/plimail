@@ -268,9 +268,10 @@ describe('chat posts', () => {
           }),
         )
       ).message;
-      // The team's members may not delete a webhook's post; the team's creator (the admin, not a member here)
-      // may only once a member of the conversation, so the member who made the webhook is refused too.
-      expect((await del(w, a.m1, a.team, hookPost.id as string)).status).toBe(403);
+      // Another member may not delete a webhook's post; the team's creator (the admin, not a member here) may
+      // only once a member of the conversation.
+      expect((await del(w, a.m2, a.team, hookPost.id as string)).status).toBe(403);
+      expect((await del(w, a.admin, a.team, hookPost.id as string)).status).toBe(404);
       await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, a.admin] });
       expect((await del(w, a.admin, a.team, hookPost.id as string)).status).toBe(200);
       const v = await view(w, a.m1, a.team, hookPost.id as string);
@@ -308,6 +309,100 @@ describe('chat posts', () => {
       const d = (await jsonOf(await w.post(a.m1, conversation.id, { text: 'psst' }))).message;
       expect((await del(w, a.m2, conversation.id, d.id)).status).toBe(403);
       expect((await del(w, a.m1, conversation.id, d.id)).status).toBe(200);
+    });
+
+    it('the creator of a webhook who is a plain member deletes its post alone; the replies stay', async () => {
+      const w = await world();
+      const a = await w.org('D7');
+      const { url } = await w.ok(a.m1, 'POST', `/api/chat/conversations/${a.team}/webhooks`, { name: 'CI' });
+      await w.app.request(url as string, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Deploy done' }),
+      });
+      const hookPost = (await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts`)).posts[0] as Row;
+      await w.post(a.m2, a.team, { parentId: hookPost.id, text: 'thanks' });
+      expect((await del(w, a.m2, a.team, hookPost.id as string)).status).toBe(403);
+      expect((await del(w, a.m1, a.team, hookPost.id as string)).status).toBe(200);
+      const v = await view(w, a.m2, a.team, hookPost.id as string);
+      expect(v.post.deletedAt).toEqual(expect.any(String));
+      expect(v.replies[0]?.deletedAt).toBeNull();
+    });
+  });
+
+  describe('a webhook message in an ordinary channel', () => {
+    const del = (w: Awaited<ReturnType<typeof world>>, who: string, conv: string, id: string) =>
+      w.call(who, 'DELETE', `/api/chat/conversations/${conv}/messages/${id}`);
+    const hookMessage = async (
+      w: Awaited<ReturnType<typeof world>>,
+      creator: string,
+      conv: string,
+      body: Row,
+    ) => {
+      const { url } = await w.ok(creator, 'POST', `/api/chat/conversations/${conv}/webhooks`, { name: 'CI' });
+      const res = await w.app.request(url as string, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBeLessThan(300);
+      const { messages } = await w.ok(creator, 'GET', `/api/chat/conversations/${conv}/messages`);
+      return (messages as Row[]).at(-1) as Row;
+    };
+    const plain = async (w: Awaited<ReturnType<typeof world>>, name: string) => {
+      const a = await w.org(name, false);
+      // The team made by the admin, the admin a member of it (a manager in the conversation).
+      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, a.admin] });
+      return a;
+    };
+
+    it('a manager and the webhook creator delete it, with its card; others are refused', async () => {
+      const w = await world();
+      const a = await plain(w, 'H1');
+      const card = {
+        text: 'Disk 91 %',
+        title: 'disk',
+        status: 'warn',
+        fields: [{ label: 'Host', value: 'dev' }],
+      };
+      const m = await hookMessage(w, a.m1, a.team, card);
+      expect(m.card).not.toBeNull();
+      expect((await del(w, a.m2, a.team, m.id as string)).status).toBe(403);
+      expect((await del(w, a.admin, a.team, m.id as string)).status).toBe(200);
+      const gone = (await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/messages`)).messages.at(-1);
+      expect(gone).toMatchObject({ card: null, text: '', deletedAt: expect.any(String) });
+      const m2 = await hookMessage(w, a.m1, a.team, { text: 'again' });
+      expect((await del(w, a.m1, a.team, m2.id as string)).status).toBe(200);
+      // Editing a webhook's message stays refused to everyone.
+      const m3 = await hookMessage(w, a.m1, a.team, { text: 'third' });
+      const edit = await w.call(a.m1, 'PATCH', `/api/chat/conversations/${a.team}/messages/${m3.id}`, {
+        text: 'x',
+      });
+      expect(edit.status).toBe(403);
+    });
+
+    it('a manager still cannot delete what a person wrote there', async () => {
+      const w = await world();
+      const a = await plain(w, 'H2');
+      const m = (await jsonOf(await w.post(a.m1, a.team, { text: 'mine' }))).message;
+      expect((await del(w, a.admin, a.team, m.id)).status).toBe(403);
+    });
+
+    it('the creator loses the right on leaving the conversation or when the webhook is revoked', async () => {
+      const w = await world();
+      const a = await plain(w, 'H3');
+      const m = await hookMessage(w, a.m1, a.team, { text: 'one' });
+      const other = await hookMessage(w, a.m2, a.team, { text: 'two' });
+      // Revoked webhook: the message keeps no creator, so only a manager may.
+      const { webhooks } = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/webhooks`);
+      const mine = (webhooks as Row[]).find((x) => x.mine === true) as Row;
+      await w.ok(a.m2, 'DELETE', `/api/chat/conversations/${a.team}/webhooks/${mine.id}`);
+      expect((await del(w, a.m2, a.team, other.id as string)).status).toBe(403);
+      // Left the conversation: not found for them.
+      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m2, a.admin] });
+      expect((await del(w, a.m1, a.team, m.id as string)).status).toBe(404);
+      expect((await del(w, a.admin, a.team, m.id as string)).status).toBe(200);
+      expect((await del(w, a.admin, a.team, other.id as string)).status).toBe(200);
     });
   });
 

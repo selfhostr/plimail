@@ -791,11 +791,24 @@ const roomsOff = () => {
 export function addWebhookPost(
   conversationId: string,
   text: string,
-  extra: { title?: string; card?: ChatCard; parentId?: string } = {},
+  extra: { title?: string; card?: ChatCard; parentId?: string; mine?: boolean } = {},
 ): string {
   const c = db().convs.find((x) => x.id === conversationId);
   if (!c) throw new Error('unknown conversation');
-  const hook = db().hooks[0];
+  // `mine` gives the channel a webhook of its own, made (or not) by the caller.
+  let hook = db().hooks[0];
+  if (extra.mine !== undefined) {
+    hook = {
+      id: fx.id(7400 + db().hooks.length),
+      conversationId,
+      name: 'CI',
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+      createdBy: extra.mine ? fx.me.displayName : 'Théo Rossier',
+      mine: extra.mine,
+    };
+    db().hooks.push(hook);
+  }
   const m = post(c, null, text, [], { title: extra.title, parentId: extra.parentId });
   Object.assign(m, { webhook: true, webhookId: hook?.id ?? null, card: extra.card ?? null });
   return m.id;
@@ -805,6 +818,12 @@ export function addWebhookPost(
 export function setConversationCreator(conversationId: string, userId: string | null) {
   const c = db().convs.find((x) => x.id === conversationId);
   if (c) c.createdBy = userId;
+}
+
+/** Whether the caller made the mock's first webhook (its posts are then theirs to delete). */
+export function setHookMine(mine: boolean) {
+  const h = db().hooks[0];
+  if (h) h.mine = mine;
 }
 
 export function setMyChatRole(role: ChatRole) {
@@ -978,10 +997,14 @@ export const chatHandlers = [
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
     if (!c || !m) return notFound();
     // In a posts channel its creator and the admins delete any post or reply, replies of a post included.
-    const manager = !!c.posts && !c.bots && mayManage(c);
-    if (!manager) {
-      if (m.webhook) return fail(403, 'Not deletable', { code: 'chat_message_webhook' });
-      if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    const team = c.kind === 'team' && !c.bots && mayManage(c);
+    const manager = !!c.posts && team;
+    if (m.webhook) {
+      // A manager of the team, or the person who made the webhook.
+      const hook = db().hooks.find((h) => h.id === m.webhookId);
+      if (!team && !hook?.mine) return fail(403, 'Not deletable', { code: 'chat_message_webhook' });
+    } else if (!manager && m.authorId !== fx.me.id) {
+      return fail(403, 'Not the author', { code: 'chat_not_author' });
     }
     const all = manager
       ? [m, ...db().messages.filter((x) => x.conversationId === c.id && x.parentId === m.id)]
@@ -1047,6 +1070,7 @@ export const chatHandlers = [
           replyCount: replies.filter((r) => !r.deletedAt).length,
           excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
           deleted: !!p.deletedAt,
+          webhookId: p.webhookId ?? null,
         };
       })
       .filter((p) => !p.deleted || p.replyCount > 0)
@@ -1331,6 +1355,7 @@ export const chatHandlers = [
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
       createdBy: fx.me.displayName,
+      mine: true,
     };
     db().hooks.unshift(hook);
     const { conversationId: _c, ...webhook } = hook;

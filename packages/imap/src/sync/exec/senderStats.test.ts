@@ -66,7 +66,10 @@ describe('senderStats', () => {
       ...base,
       noPass: { pairs: ['auth=pass', 'spf=pass', 'dkim=none'], auth: 'same', spf: 'other' },
     });
-    senderStats.record('a4', false, 'no_pass', { ...base, noPass: { pairs: ['spf=pass', 'dkim=none'], auth: null, spf: 'none' } });
+    senderStats.record('a4', false, 'no_pass', {
+      ...base,
+      noPass: { pairs: ['spf=pass', 'dkim=none'], auth: null, spf: 'none' },
+    });
     senderStats.record('a4', true, 'ok', base);
     const c = senderStats.takeOne('a4');
     expect(c?.noPass).toEqual({

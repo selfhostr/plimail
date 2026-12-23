@@ -37,7 +37,8 @@ function noPassOf(stamp: {
 }): { pairs: string[]; auth: 'same' | 'other' | 'none' | null; spf: 'same' | 'other' | 'none' | null } {
   const place = Math.min(...stamp.entries.map((e) => e.above.length));
   const group = stamp.entries.filter((e) => e.above.length === place);
-  const who = (v: string | null): 'same' | 'other' | 'none' => (v === null ? 'none' : v === stamp.fromEmail ? 'same' : 'other');
+  const who = (v: string | null): 'same' | 'other' | 'none' =>
+    v === null ? 'none' : v === stamp.fromEmail ? 'same' : 'other';
   const auth = group.flatMap((e) => e.auth).find((a) => a.result === 'pass');
   const spf = group.find((e) => e.spf === 'pass');
   return {

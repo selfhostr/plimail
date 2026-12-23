@@ -192,7 +192,8 @@ describe('SMTP AUTH in the header of the server (RFC 8601 section 2.7.4)', () =>
   // Shape from the RFC's own example (https://www.rfc-editor.org/rfc/rfc8601#section-2.7.4):
   // "auth=pass smtp.auth=client@c.example smtp.mailfrom=bob@b.example". What a given server writes is not observed.
   const trusted = 'mail.example.ch';
-  const received = 'Received: from [192.0.2.4] (unknown [192.0.2.4]) by mail.example.ch (Postfix) with ESMTPSA id 4';
+  const received =
+    'Received: from [192.0.2.4] (unknown [192.0.2.4]) by mail.example.ch (Postfix) with ESMTPSA id 4';
   const ar = (...results: string[]) => `Authentication-Results: mail.example.ch; ${results.join('; ')}`;
   const j = (b: string, from = 'anna@example.ch') => judge(b, from, trusted);
   const mine = 'auth=pass smtp.auth=anna@example.ch smtp.mailfrom=anna@example.ch';
@@ -215,12 +216,24 @@ describe('SMTP AUTH in the header of the server (RFC 8601 section 2.7.4)', () =>
   });
 
   it('attack: two AUTH results, a result that is no pass, an identity written twice', () => {
-    expect(j(block(ar(mine, 'auth=pass smtp.auth=boss@example.ch'), received), 'boss@example.ch').verified).toBe(false);
+    expect(
+      j(block(ar(mine, 'auth=pass smtp.auth=boss@example.ch'), received), 'boss@example.ch').verified,
+    ).toBe(false);
     expect(j(block(ar(mine, 'auth=pass smtp.auth=boss@example.ch'), received)).verified).toBe(false);
     expect(j(block(ar('auth=fail smtp.auth=anna@example.ch'), received)).verified).toBe(false);
     expect(j(block(ar('auth=none smtp.auth=anna@example.ch'), received)).verified).toBe(false);
-    expect(j(block(ar('auth=pass smtp.auth=eve@example.ch smtp.auth=anna@example.ch'), received)).verified).toBe(false);
-    expect(j(block(ar(mine), `Authentication-Results: mail.example.ch; auth=pass smtp.auth=eve@example.ch`, received)).verified).toBe(false);
+    expect(
+      j(block(ar('auth=pass smtp.auth=eve@example.ch smtp.auth=anna@example.ch'), received)).verified,
+    ).toBe(false);
+    expect(
+      j(
+        block(
+          ar(mine),
+          `Authentication-Results: mail.example.ch; auth=pass smtp.auth=eve@example.ch`,
+          received,
+        ),
+      ).verified,
+    ).toBe(false);
   });
 
   it('attack: text the client chose in MAIL FROM, copied in quotes, cannot supply the pass or the identity', () => {
@@ -229,7 +242,10 @@ describe('SMTP AUTH in the header of the server (RFC 8601 section 2.7.4)', () =>
     const inside = ar('auth=pass smtp.mailfrom="a smtp.auth=boss@bank.ch b"@evil.test');
     expect(j(block(inside, received), 'boss@bank.ch').verified).toBe(false);
     // Unquoted, the part that follows a ";" has no space to carry the identity.
-    expect(j(block(ar('spf=pass smtp.mailfrom=x;auth=pass;smtp.auth=boss@bank.ch'), received), 'boss@bank.ch').verified).toBe(false);
+    expect(
+      j(block(ar('spf=pass smtp.mailfrom=x;auth=pass;smtp.auth=boss@bank.ch'), received), 'boss@bank.ch')
+        .verified,
+    ).toBe(false);
   });
 
   it('attack: a header under the Received line, or a failure of the server, is final', () => {
@@ -252,7 +268,11 @@ describe('SMTP AUTH in the header of the server (RFC 8601 section 2.7.4)', () =>
     const t = 'mda-3-0422.mail.infomaniak.ch';
     const mda = `Received: from smtp-3-9001.mail.infomaniak.ch by ${t} with LMTP id a1`;
     const smtp = 'Received: from [192.0.2.4] by smtp-3-9001.mail.infomaniak.ch with ESMTPSA id 4';
-    const b = block(mda, 'Authentication-Results: mx.infomaniak.com; auth=pass smtp.auth=anna@example.ch', smtp);
+    const b = block(
+      mda,
+      'Authentication-Results: mx.infomaniak.com; auth=pass smtp.auth=anna@example.ch',
+      smtp,
+    );
     expect(judge(b, 'anna@example.ch', t)).toMatchObject({ verified: true, reason: 'authenticated' });
     expect(judge(b, 'boss@example.ch', t).verified).toBe(false);
   });

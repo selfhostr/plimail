@@ -473,13 +473,15 @@ export function judgeSender(
  * did not come through authentication carries no such pass; one that did carries the sender's own login, which is
  * the From address only for himself.
  */
-export function authenticatedAs(auth: readonly { result: string; user: string | null }[], fromEmail: string): boolean {
+export function authenticatedAs(
+  auth: readonly { result: string; user: string | null }[],
+  fromEmail: string,
+): boolean {
   const [one, ...more] = auth;
   return (
     more.length === 0 &&
     one?.result === 'pass' &&
-    one.user !== null &&
-    one.user.includes('@') &&
+    one.user?.includes('@') &&
     fromEmail !== '' &&
     one.user === fromEmail.trim().toLowerCase()
   );

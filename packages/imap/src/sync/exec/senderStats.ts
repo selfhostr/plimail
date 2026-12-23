@@ -131,7 +131,8 @@ class SenderStats {
       if (seen.noPass) {
         c.noPass.mails++;
         for (const pair of seen.noPass.pairs) {
-          if (c.noPass.pairs.has(pair) || c.noPass.pairs.size < 40) c.noPass.pairs.set(pair, (c.noPass.pairs.get(pair) ?? 0) + 1);
+          if (c.noPass.pairs.has(pair) || c.noPass.pairs.size < 40)
+            c.noPass.pairs.set(pair, (c.noPass.pairs.get(pair) ?? 0) + 1);
         }
         if (seen.noPass.auth) c.noPass.auth[seen.noPass.auth]++;
         if (seen.noPass.spf) c.noPass.spf[seen.noPass.spf]++;

@@ -116,6 +116,8 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var replyMarks: ReplyMarks?
     /// The key of its conversation (`mail.getThread`); nil from a server that does not say, or for a lone mail.
     public var threadId: String?
+    /// As `MessageSummary.senderVerified`; nil from a server that does not say, or in a message kept before it did.
+    public var senderVerified: Bool?
 
     public init(
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,

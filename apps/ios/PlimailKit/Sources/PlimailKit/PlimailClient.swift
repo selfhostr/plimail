@@ -263,7 +263,8 @@ extension MessageSummary {
                 ConversationInfo(
                     threadId: $0.threadId, count: $0.count, subject: $0.subject,
                     role: $0.role == .sent ? .sent : .folder, more: $0.more)
-            })
+            },
+            senderVerified: row.senderVerified)
     }
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {

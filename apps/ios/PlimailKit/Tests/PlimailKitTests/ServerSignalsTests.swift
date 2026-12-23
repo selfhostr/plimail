@@ -181,4 +181,19 @@ private func parse(_ json: String, _ operation: String) -> ServerSignals {
         let again = try JSONDecoder().decode(MessageSummary.self, from: JSONEncoder().encode(row))
         #expect(again.replyMarks == ReplyMarks(answered: true))
     }
+
+    @Test func theListTheSearchAndTheReaderCarryTheSenderVerdict() async throws {
+        let client = try await signedIn()
+        let rows = try await client.messages(accountId: personnel, mailboxPath: "INBOX")
+        // The fixture says true for the first row, false for the second, null for the third; the others do not say.
+        #expect(rows.first { $0.id == camille }?.senderVerified == true)
+        #expect(rows.first { $0.id == camille }?.decorationAddress(inJunk: false, namesRecipients: false) == "camille@example.net")
+        #expect(rows.first { $0.id == "c1a20002-3b4c-4d5e-9f6a-7b8c9d0e1f2a" }?.senderVerified == false)
+        #expect(rows.first { $0.id == "c1a20003-3b4c-4d5e-9f6a-7b8c9d0e1f2a" }?.senderVerified == nil)
+        #expect(rows.filter { $0.senderVerified != true }.allSatisfy {
+            $0.decorationAddress(inJunk: false, namesRecipients: false) == nil
+        })
+        let found = try await client.search("Dîner")
+        #expect(found.first { $0.id == camille }?.senderVerified == true)
+    }
 }

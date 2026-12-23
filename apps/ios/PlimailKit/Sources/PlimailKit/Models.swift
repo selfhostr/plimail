@@ -128,12 +128,18 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var conversation: ConversationInfo?
     /// Replied, replied to all, forwarded; nil from a server that does not say (or a row kept before it did).
     public var replyMarks: ReplyMarks?
+    /// Whether the server that received the mail vouches for its sender (`sender_verified`,
+    /// specs/api/mail-sender-verified.md). Only `true` allows anything to be drawn for the sender; nil from a server
+    /// that does not say, from a mail not looked at yet, and in a row kept before the field existed.
+    public var senderVerified: Bool?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
         snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
-        labels: [String]? = nil, conversation: ConversationInfo? = nil, replyMarks: ReplyMarks? = nil
+        labels: [String]? = nil, conversation: ConversationInfo? = nil, replyMarks: ReplyMarks? = nil,
+        senderVerified: Bool? = nil
     ) {
+        self.senderVerified = senderVerified
         self.replyMarks = replyMarks
         self.to = to
         self.labels = labels
@@ -181,6 +187,14 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
         guard let recipients = listRecipients(ownAddresses: ownAddresses, inSentBox: inSentBox) else { return sender }
         let shown = recipients.prefix(2).map(\.label).joined(separator: ", ")
         return recipients.count > 2 ? "\(shown) +\(recipients.count - 2)" : shown
+    }
+
+    /// The address whose decoration the sender's avatar wears, or nil for none (`ChatDecorations.mailAddress`): only
+    /// when the server vouches for the sender, and never in Junk, for a row that names its recipients (the user's own
+    /// mail, a Sent or Drafts box) nor for the user's own reply shown as context.
+    public func decorationAddress(inJunk: Bool, namesRecipients: Bool) -> String? {
+        ChatDecorations.mailAddress(
+            fromEmail, junk: inJunk || namesRecipients || isContext, authenticated: senderVerified)
     }
 
     /// The first letter of the sender, for the avatar.

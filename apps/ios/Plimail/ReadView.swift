@@ -226,7 +226,8 @@ struct ReadView: View {
                 .accessibilityIdentifier("openMail")
             } else {
                 ReaderMailRow(
-                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses
+                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses,
+                    decorationAddress: mail.summary.decorationAddress(inJunk: inJunk, namesRecipients: isOwnSent(mail))
                 ) { current = mail.summary }
                 .id(mail.id)
             }
@@ -268,6 +269,15 @@ struct ReadView: View {
             } ?? false
     }
 
+    /// Whose decoration the header's avatar wears: the sender's, only when the server vouches for them (the message's
+    /// own answer first, once it is the open one's), never in Junk nor for the user's own sent reply.
+    private var senderDecorationAddress: String? {
+        guard !currentIsOwnSent else { return nil }
+        var shown = current
+        if let detail, detail.id == current.id, let verified = detail.senderVerified { shown.senderVerified = verified }
+        return shown.decorationAddress(inJunk: inJunk, namesRecipients: false)
+    }
+
     /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
     private var unlocking: Binding<Bool> {
         Binding(
@@ -299,7 +309,8 @@ struct ReadView: View {
             HStack(spacing: 10) {
                 SenderAvatar(
                     initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
-                    client: store.sample == nil ? store.client : nil, chosen: false)
+                    client: store.sample == nil ? store.client : nil, chosen: false,
+                    address: senderDecorationAddress)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name)
                         .plimailFont(15, weight: .semibold)

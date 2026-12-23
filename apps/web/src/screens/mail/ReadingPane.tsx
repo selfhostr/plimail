@@ -50,6 +50,7 @@ import { usePublishDockMail } from '../ai/dock.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
+import { SenderFrame } from './SenderFrame.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { IconAttachment } from './actions/icons.tsx';
 import { MenuIcon } from './actions/MenuIcon.tsx';
@@ -784,9 +785,11 @@ function ThreadMessage(
       onClick={onOpen}
       {...intent}
     >
-      <span aria-hidden="true" className={s.foldedAvatar}>
-        {initial(from)}
-      </span>
+      <SenderFrame verified={m.sender_verified === true} email={m.from_email} size={28}>
+        <span aria-hidden="true" className={s.foldedAvatar}>
+          {initial(from)}
+        </span>
+      </SenderFrame>
       <span className={s.foldedWho}>
         <span className={s.foldedFrom}>{from}</span>
         {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}

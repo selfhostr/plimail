@@ -75,14 +75,29 @@ describe('the directory of the avatars outside the Messagerie', () => {
     resetDirectory();
   });
 
-  it('draws no frame in the list of mails, even for a known address: a sender can be spoofed', async () => {
+  it('draws the frame of a sender the server vouches for, not of the same address when it does not', async () => {
+    await renderApp('/mail');
+    const list = await screen.findByRole('region', { name: 'Liste des mails' });
+    // The rail loads the directory (the mock gives the address of Mathieu a decoration).
+    await waitFor(() => expect(list.querySelector('[data-row] img[data-decoration]')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    // Two mails of the same address: the one the server vouches for wears it, the other one (nothing said) does not.
+    const rows = [...list.querySelectorAll('[data-row]')].filter((r) => /Mathieu/.test(r.textContent ?? ''));
+    const framed = rows.filter((r) => r.querySelector('img[data-decoration]'));
+    expect(framed.length).toBeGreaterThan(0);
+    expect(framed.length).toBeLessThan(rows.length);
+  });
+
+  it('draws no frame when the server says nothing, even for a known address: a sender can be spoofed', async () => {
     await renderApp('/mail');
     const list = await screen.findByRole('region', { name: 'Liste des mails' });
     await waitFor(() => expect(within(list).getAllByRole('link').length).toBeGreaterThan(1));
-    // The directory is there: the same address wears its frame elsewhere.
     const known = renderHook(() => useDecorationOf({ address: 'mathieu@selfhostr.test' }));
     await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
-    expect(list.querySelector('[data-decoration]')).toBeNull();
+    const others = [...list.querySelectorAll('[data-row]')].filter((r) => !/Mathieu/.test(r.textContent ?? ''));
+    expect(others.length).toBeGreaterThan(0);
+    for (const r of others) expect(r.querySelector('[data-decoration]')).toBeNull();
   });
 });
 

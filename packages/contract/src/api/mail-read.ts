@@ -130,6 +130,8 @@ export const ThreadListItem = MessageRowBase.extend({
   thread_id: z.string(),
   reply_from_name: z.string().nullable(),
   reply_from_email: z.string().nullable(),
+  /** `sender_verified` of the newest message (`reply_from_email`); the row's own is the opener's. */
+  reply_sender_verified: z.boolean().nullable().optional(),
   reply_subject: z.string().nullable(),
   category: StoredCategory,
   ...Unsubscribe,

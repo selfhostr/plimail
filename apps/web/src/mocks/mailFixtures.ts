@@ -34,6 +34,8 @@ const gmail = account(2);
 /** One message of the mailbox. `rank` is the mockup's list order, which the list answers keep. */
 export type Mail = {
   id: string;
+  /** The server vouches for the sender (`sender_verified`); absent: not said. */
+  senderVerified?: boolean;
   rank: number;
   account: Account;
   folder: string;
@@ -106,6 +108,7 @@ export const mails: Mail[] = [
     account: selfhostr,
     folder: 'INBOX',
     threadId: G3,
+    senderVerified: true,
     fromName: 'Mathieu',
     fromEmail: 'mathieu@selfhostr.test',
     to: [{ name: '', email: 'noe@selfhostr.test' }],
@@ -387,6 +390,7 @@ function base(m: Mail, now: Date) {
     account_email: m.account.email_address,
     account_color: m.account.color,
     delivery_addresses: null,
+    sender_verified: m.senderVerified ?? null,
     is_pinned: state.pinned.has(m.id),
     is_muted: state.muted.has(m.threadId),
     is_answered: state.handled.get(m.id) === 'reply' || state.handled.get(m.id) === 'replyAll',
@@ -445,6 +449,8 @@ export function threadedList(
       subject: opener.subject,
       from_name: opener.fromName,
       from_email: opener.fromEmail,
+      sender_verified: opener.senderVerified ?? null,
+      reply_sender_verified: newest.senderVerified ?? null,
       thread_id: newest.threadId,
       reply_from_name: newest.fromName,
       reply_from_email: newest.fromEmail,

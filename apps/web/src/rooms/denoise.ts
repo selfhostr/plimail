@@ -9,9 +9,14 @@ import workletUrl from './denoise.worklet.ts?worker&url';
 const RATE = 48_000;
 const START_MS = 3000;
 
+type OnGate = (open: boolean | null) => void;
+
 export type Denoiser = {
-  /** One processor for one microphone track. `onBroken` when it stops working after it started. */
-  processor(onBroken: () => void): TrackProcessor<Track.Kind.Audio, AudioProcessorOptions>;
+  /**
+   * One processor for one microphone track. `onBroken` when it stops working after it started. `onGate` each time the
+   * voice gate opens or closes, and null once the processor is off.
+   */
+  processor(onBroken: () => void, onGate: OnGate): TrackProcessor<Track.Kind.Audio, AudioProcessorOptions>;
   context: AudioContext;
   close(): void;
 };
@@ -46,13 +51,14 @@ export async function createDenoiser(): Promise<Denoiser> {
   return {
     context,
     close: () => void context.close().catch(() => {}),
-    processor: (onBroken) => createProcessor(context, onBroken),
+    processor: (onBroken, onGate) => createProcessor(context, onBroken, onGate),
   };
 }
 
 function createProcessor(
   context: AudioContext,
   onBroken: () => void,
+  onGate: OnGate,
 ): TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> {
   let source: MediaStreamAudioSourceNode | null = null;
   let node: AudioWorkletNode | null = null;
@@ -66,7 +72,9 @@ function createProcessor(
     source?.disconnect();
     if (node) {
       node.onprocessorerror = null;
+      node.port.onmessage = null;
       node.disconnect();
+      onGate(null);
       node.port.postMessage('stop');
     }
     for (const t of out?.stream.getTracks() ?? []) t.stop();
@@ -91,6 +99,8 @@ function createProcessor(
       'the noise reduction',
     );
     worklet.onprocessorerror = onBroken;
+    onGate(false);
+    worklet.port.onmessage = (e) => onGate(e.data === 'open');
     source = context.createMediaStreamSource(new MediaStream([track]));
     out = context.createMediaStreamDestination();
     out.channelCount = 1;

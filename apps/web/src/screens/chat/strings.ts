@@ -99,7 +99,6 @@ const base = defineStrings('screens.chat.strings.tc', {
   correct: 'Corriger',
   correctionTitle: 'Correction proposée',
   replace: 'Remplacer',
-  enterToSend: 'Entrée pour envoyer',
   replyTo: 'Répondre',
   more: 'Plus',
   copyText: 'Copier le texte',

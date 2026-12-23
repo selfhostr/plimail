@@ -89,7 +89,7 @@ describe('the left column', () => {
 });
 
 describe('the account colour dot', () => {
-  it('shows in every account header, open or folded, before the name', async () => {
+  it('shows in every account header, open or folded, after the name (the address keeps the icons line)', async () => {
     const user = userEvent.setup();
     await renderApp('/mail');
     await waitFor(() => expect(document.querySelector('aside [data-account-dot]')).toBeTruthy());
@@ -97,7 +97,8 @@ describe('the account colour dot', () => {
     expect(header.getAttribute('aria-expanded')).toBe('true');
     const dot = header.querySelector('[data-account-dot]') as HTMLElement;
     expect(dot.getAttribute('aria-hidden')).toBe('true');
-    expect(dot.nextElementSibling?.textContent).toBeTruthy();
+    expect(dot.previousElementSibling?.textContent).toBeTruthy();
+    expect(header.firstElementChild).not.toBe(dot);
     await user.click(header);
     await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
     expect(header.querySelectorAll('[data-account-dot]').length).toBe(1);
@@ -108,5 +109,12 @@ describe('the account colour dot', () => {
     expect(ACCOUNT_COLORS as readonly string[]).toContain(a);
     expect(accountColor({ id: 'abc', color: null })).toBe(a);
     expect(accountColor({ id: 'abc', color: '#112233' })).toBe('#112233');
+  });
+});
+
+describe('the indent of a subfolder', () => {
+  it('is 28 px a level, then 12 px beyond the third so deep levels stay readable', async () => {
+    const { indentOf } = await import('./MailNav.tsx');
+    expect([0, 1, 2, 3, 4, 6].map(indentOf)).toEqual([0, 28, 56, 84, 96, 120]);
   });
 });

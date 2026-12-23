@@ -26,6 +26,16 @@ export function titleOf(messages: readonly AiStoredMessage[]): string {
     : text || '…';
 }
 
+/**
+ * The `found` column (jsonb): the list of messages, or, when a message has more than that (the event of a
+ * question; the events and the reads of an answer), an object with those fields.
+ */
+type Found = Pick<AiStoredMessage, 'found' | 'event' | 'events' | 'reads'>;
+const packed = ({ found, event, events, reads }: AiStoredMessage) =>
+  event || events || reads ? { found, event, events, reads } : found;
+const unpacked = (v: AiStoredMessage['found'] | Found | null): Found =>
+  !v ? {} : Array.isArray(v) ? { found: v } : v;
+
 type Row = { id: string; title: string; updated_at: Date };
 const summary = (r: Row): AiConversationSummary => ({
   id: r.id,
@@ -55,7 +65,7 @@ export async function getConversation(
     role: 'user' | 'assistant';
     content: string;
     searches: string[] | null;
-    found: AiStoredMessage['found'] | null;
+    found: Parameters<typeof unpacked>[0];
   }>`SELECT role, content, searches, found FROM ai_conversation_messages
      WHERE conversation_id = ${id}::uuid ORDER BY position`.execute(db);
   return {
@@ -64,17 +74,18 @@ export async function getConversation(
       role: m.role,
       content: m.content,
       ...(m.searches ? { searches: m.searches } : {}),
-      ...(m.found ? { found: m.found } : {}),
+      ...unpacked(m.found),
     })),
   };
 }
 
 async function writeMessages(db: Database, id: string, messages: readonly AiStoredMessage[]): Promise<void> {
   await sql`DELETE FROM ai_conversation_messages WHERE conversation_id = ${id}::uuid`.execute(db);
-  const values = messages.map(
-    (m, position) => sql`(${id}::uuid, ${position}, ${m.role}, ${m.content},
-      ${m.found ? JSON.stringify(m.found) : null}::jsonb, ${m.searches ? JSON.stringify(m.searches) : null}::jsonb)`,
-  );
+  const values = messages.map((m, position) => {
+    const found = packed(m);
+    return sql`(${id}::uuid, ${position}, ${m.role}, ${m.content},
+      ${found ? JSON.stringify(found) : null}::jsonb, ${m.searches ? JSON.stringify(m.searches) : null}::jsonb)`;
+  });
   await sql`INSERT INTO ai_conversation_messages (conversation_id, position, role, content, found, searches)
     VALUES ${sql.join(values)}`.execute(db);
 }

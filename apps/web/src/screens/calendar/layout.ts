@@ -1,5 +1,5 @@
 import type { Occurrence } from '../../app/api.ts';
-import { addDays, DAY_MINUTES, instantAt, sameDay, wall } from './zone.ts';
+import { addDays, DAY_MINUTES, DAY_MS, instantAt, sameDay, wall } from './zone.ts';
 
 /** One day's slice of an occurrence, in minutes from midnight. */
 export type Segment = {
@@ -18,10 +18,38 @@ function dayOfDate(value: string): Date {
 }
 
 /** The days an all-day occurrence covers (its end is exclusive). */
-export function allDaySpan(o: Occurrence): { first: Date; last: Date } {
+export function allDaySpan(o: Pick<Occurrence, 'start' | 'end'>): { first: Date; last: Date } {
   const first = dayOfDate(o.start);
   const last = addDays(dayOfDate(o.end), -1);
   return { first, last: last.getTime() < first.getTime() ? first : last };
+}
+
+/** The days an occurrence is on, in `zone` (an end at midnight sharp belongs to the day before). */
+export function spanOf(o: Occurrence, zone: string): { first: Date; last: Date } {
+  if (o.allDay) return allDaySpan(o);
+  const first = wall(new Date(o.start), zone).day;
+  const end = wall(new Date(o.end), zone);
+  const last = end.minutes === 0 ? addDays(end.day, -1) : end.day;
+  return { first, last: last.getTime() < first.getTime() ? first : last };
+}
+
+/** The occurrences of each of `days` (keyed by its time): the all-day ones first, then the timed ones by start. */
+export function occurrencesByDay(
+  occurrences: readonly Occurrence[],
+  days: readonly Date[],
+  zone: string,
+): Map<number, Occurrence[]> {
+  const out = new Map<number, Occurrence[]>(days.map((d) => [d.getTime(), []]));
+  const from = days[0]?.getTime() ?? 0;
+  const to = days[days.length - 1]?.getTime() ?? -1;
+  for (const o of occurrences) {
+    const { first, last } = spanOf(o, zone);
+    for (let t = Math.max(first.getTime(), from); t <= Math.min(last.getTime(), to); t += DAY_MS)
+      out.get(t)?.push(o);
+  }
+  for (const list of out.values())
+    list.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
+  return out;
 }
 
 type Raw = { occurrence: Occurrence; start: number; end: number };

@@ -23,7 +23,7 @@ async function open() {
 }
 
 describe('the bar of tools', () => {
-  it('holds the paperclip, emoji and GIF, then Corriger, then the hint and Envoyer, in that order', async () => {
+  it('holds the paperclip, emoji and GIF, then Corriger and Envoyer, in that order', async () => {
     await open();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Corriger' })).toBeTruthy());
     const labels = [
@@ -36,7 +36,6 @@ describe('the bar of tools', () => {
       'Insérer un emoji',
       'Rechercher un GIF',
       'Corriger',
-      'Entrée pour envoyer',
       'Envoyer',
     ]);
   });
@@ -49,6 +48,41 @@ describe('the bar of tools', () => {
     await user.click(screen.getByRole('button', { name: 'Insérer un emoji' }));
     await user.click(await screen.findByRole('button', { name: '😂' }));
     expect(field.value).toBe('Salut😂 !');
+  });
+
+  it('keeps the GIFs on show while the next search loads', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const gif = (id: string) => ({
+      id,
+      title: id,
+      url: `https://media.giphy.com/media/${id}/giphy.gif`,
+      src: `/api/chat/gifs/media?u=${id}`,
+      previewSrc: `/api/chat/gifs/media?u=${id}`,
+      width: 200,
+      height: 200,
+    });
+    server.use(
+      http.get(`*${route('chat.gifSearch').path}`, async ({ request }) => {
+        if (!new URL(request.url).searchParams.get('q'))
+          return HttpResponse.json({ gifs: [gif('premier')], nextOffset: null });
+        await gate;
+        return HttpResponse.json({ gifs: [gif('second')], nextOffset: null });
+      }),
+    );
+    const { user } = await open();
+    await user.click(await screen.findByRole('button', { name: 'Rechercher un GIF' }));
+    await screen.findByRole('button', { name: /premier/ });
+    await user.type(screen.getByRole('searchbox', { name: 'Rechercher un GIF' }), 'chat');
+    await waitFor(() =>
+      expect(screen.getByRole('list', { name: 'Résultats GIF' }).getAttribute('aria-busy')).toBe('true'),
+    );
+    expect(screen.getByRole('button', { name: /premier/ })).toBeTruthy();
+    release();
+    await screen.findByRole('button', { name: /second/ });
+    expect(screen.queryByRole('button', { name: /premier/ })).toBeNull();
   });
 
   it('offers 24 emoji', async () => {

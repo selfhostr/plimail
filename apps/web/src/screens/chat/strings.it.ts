@@ -98,7 +98,6 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   correct: 'Correggi',
   correctionTitle: 'Correzione proposta',
   replace: 'Sostituisci',
-  enterToSend: 'Invio per inviare',
   replyTo: 'Rispondi',
   more: 'Altro',
   copyText: 'Copia il testo',

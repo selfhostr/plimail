@@ -1,11 +1,12 @@
 import { createContext, useContext } from 'react';
-import type { Occurrence } from '../../app/api.ts';
+import type { Calendar, Occurrence } from '../../app/api.ts';
 
 export type Answer = 'ACCEPTED' | 'TENTATIVE' | 'DECLINED';
 
 /** What the screen offers to the events and grids it shows. */
 export type Actions = {
   zone: string;
+  calendarOf: (id: string) => Calendar | undefined;
   edit: (o: Occurrence) => void;
   remove: (o: Occurrence) => void;
   reply: (o: Occurrence, answer: Answer) => void;
@@ -17,6 +18,8 @@ export type Actions = {
   /** Moves the event to another calendar. */
   changeCalendar: (o: Occurrence, calendarId: string) => void;
   create: (slot: { day: Date; start: number; end: number }) => void;
+  /** The occurrence whose details the address asks for, until one of its drawings has claimed them. */
+  asked: string | undefined;
   /**
    * Asks, once, for the details of the occurrence `id` to come up: true for the first caller (an all-day event of
    * several days is drawn several times, and only one of them opens).

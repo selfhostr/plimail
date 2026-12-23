@@ -99,7 +99,9 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 0;
+  /* 12 px between two accounts, the column's own 2 px gap included. */
+  margin-bottom: 10px;
 }
 
 .dragging {

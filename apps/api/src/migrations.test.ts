@@ -5,7 +5,13 @@ import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ensureBaseSchema } from './baseline.ts';
-import { applyMigrations, buildIndexesInBackground, MIGRATIONS, startIndexBuild } from './migrations.ts';
+import {
+  AVATAR_COLOR_COUNT,
+  applyMigrations,
+  buildIndexesInBackground,
+  MIGRATIONS,
+  startIndexBuild,
+} from './migrations.ts';
 import { createTestDb, PGLITE_EXTENSIONS, type TestDb } from './testing/db.ts';
 
 /**
@@ -636,7 +642,9 @@ describe('MIGRATIONS', () => {
     // token hash column of calendar_public_links, both idempotent and run under the migrations' lock_timeout.
     // 0066 adds a nullable column to push_devices, a table of this backend (0054) that the old one never had.
     // 0085 drops three indexes of `messages` that nothing in this backend reads (the only DROPs, by name).
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085)_/.test(x.name))) {
+    // 0089 adds a nullable column to `users`, a trigger that fills it on insert and the backfill of the existing
+    // rows: the old backend never names the column, so it still inserts and reads users after a rollback.
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085|0089)_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
   });
@@ -785,8 +793,20 @@ describe('applying to a database in each state', () => {
       'user_session_epochs',
       'user_totp_steps',
     ]);
-    expect(await Promise.all(old.map((t) => columnsOf(client, t)))).toEqual(shapes);
+    // The one change to a table of the old backend (0089): `users` gains a nullable column, last, with no default
+    // (the trigger fills it), so what the old backend reads and writes is as it was.
+    const after = await Promise.all(old.map((t) => columnsOf(client, t)));
+    const users = old.indexOf('users');
+    expect(after[users]?.slice(0, -1)).toEqual(shapes[users]);
+    expect(after[users]?.at(-1)).toEqual({
+      column_name: 'avatar_color',
+      data_type: 'smallint',
+      is_nullable: 'YES',
+      column_default: null,
+    });
+    expect(after.filter((_, i) => i !== users)).toEqual(shapes.filter((_, i) => i !== users));
     expect((await client.query('SELECT username FROM users')).rows).toEqual([{ username: 'alice' }]);
+    expect((await client.query('SELECT avatar_color FROM users')).rows).toEqual([{ avatar_color: 0 }]);
     await client.close();
   });
 
@@ -1661,6 +1681,63 @@ describe('0088_chat_bots', () => {
     await q('DELETE FROM chat_conversations WHERE id = $1', [conv]);
     expect((await q('SELECT count(*)::int AS n FROM chat_bot_channels')).rows[0]?.n).toBe(0);
     expect((await q('SELECT count(*)::int AS n FROM chat_bot_messages')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0089_user_avatar_color', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  const colours = async (names: string[]) =>
+    (
+      await t.pool.query(
+        'SELECT username, avatar_color FROM users WHERE username = ANY($1) ORDER BY created_at, username',
+        [names],
+      )
+    ).rows.map((r) => r.avatar_color as number);
+
+  it('spreads the users that exist over the palette in creation order, and runs again', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    // A database from before 0089: no column, no trigger.
+    await q('DROP TRIGGER plimail_user_avatar_color ON users');
+    await q('ALTER TABLE users DROP COLUMN avatar_color');
+    const n = AVATAR_COLOR_COUNT * 2 + 3;
+    for (let i = 0; i < n; i++) {
+      await q("INSERT INTO users (username, created_at) VALUES ($1, now() - ($2 || ' minutes')::interval)", [
+        `u${i}`,
+        String(n - i),
+      ]);
+    }
+    await applyMigrations(t.db);
+    const names = Array.from({ length: n }, (_, i) => `u${i}`);
+    const got = await colours(names);
+    expect(got).toEqual(names.map((_, i) => i % AVATAR_COLOR_COUNT));
+    await applyMigrations(t.db);
+    expect(await colours(names)).toEqual(got);
+  });
+
+  it('gives a new user the least used index, the lowest first, whatever inserts it', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const first = AVATAR_COLOR_COUNT;
+    // No reuse while a free index remains: one user each, in order.
+    for (let i = 0; i < first; i++) await q('INSERT INTO users (username) VALUES ($1)', [`n${i}`]);
+    expect(await colours(Array.from({ length: first }, (_, i) => `n${i}`))).toEqual(
+      Array.from({ length: first }, (_, i) => i),
+    );
+    // A freed index is the next one; then the lowest again.
+    await q("DELETE FROM users WHERE username = 'n3'");
+    await q("INSERT INTO users (username) VALUES ('again')");
+    expect(await colours(['again'])).toEqual([3]);
+    await q("INSERT INTO users (username) VALUES ('second')");
+    expect(await colours(['second'])).toEqual([0]);
+    // One statement with several rows counts the rows it has just inserted.
+    await q("INSERT INTO users (username) VALUES ('m1'), ('m2'), ('m3')");
+    expect(await colours(['m1', 'm2', 'm3'])).toEqual([1, 2, 3]);
+    // An index set by hand (a restore) is kept.
+    await q("INSERT INTO users (username, avatar_color) VALUES ('kept', 7)");
+    expect(await colours(['kept'])).toEqual([7]);
   });
 });
 

@@ -83,6 +83,20 @@
     zoom: 0.75;
   }
 
+  /* The all-day zone is printed whole, folded or not. */
+  body[data-agenda-print] [data-all-day] {
+    max-height: none;
+    overflow: visible;
+  }
+
+  body[data-agenda-print] [data-all-day] [data-card][hidden] {
+    display: block !important;
+  }
+
+  body[data-agenda-print] [data-all-day] [aria-haspopup] {
+    display: none !important;
+  }
+
   /* The month: a fixed height, because its rows share what the page gives them and a free height would be 0. */
   body[data-agenda-print] [data-print-month] {
     height: 150mm !important;

@@ -111,10 +111,9 @@ message, not merely while a socket is open somewhere (a background tab, another 
   and when the last `activity` with `visible: true` came. `visible: false` clears the socket's state. The state
   goes with the socket: a closed tab holds nothing back. A socket that never sent `activity` counts as hidden
   (an older client never holds a push back).
-- What it holds back, over all the user's sockets on this process: every chat push while one socket is visible
-  with an activity less than 2 min old (`WS_ACTIVITY_WINDOW_MS`); the pushes of one conversation while a visible
-  socket has it open, with an activity less than 10 min old (`WS_FOREGROUND_WINDOW_MS`: the conversation on
-  screen shows the message, but a desk left with it open still reaches the phone).
+- What it holds back, over all the user's sockets on this process: with an activity less than 2 min old
+  (`WS_ACTIVITY_WINDOW_MS`) on a visible socket, every push of the conversation it shows, and the browser pushes of
+  the other conversations. The phones still ring for those: Plimail open on a computer does not silence them.
 - A frame that does not match `WsActivity` (missing `visible`, a longer id) is ignored like any other.
 
 ## Heartbeat

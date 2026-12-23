@@ -1,0 +1,77 @@
+.dots {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-4);
+  vertical-align: middle;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+  background: var(--dot, var(--c-ink-2));
+}
+
+.plus {
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* The bar's days as columns, so that the dots sit on the day they speak of. */
+.runs {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  pointer-events: none;
+}
+
+.run {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  overflow: hidden;
+}
+
+.run:first-child {
+  padding-left: var(--space-6);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A narrow page has no room for a second set of dots beside the title: the popover says who is on which day. */
+@container agenda (max-width: 760px) {
+  .run:first-child {
+    grid-column: 1 / -1 !important;
+  }
+
+  .run:not(:first-child) {
+    display: none;
+  }
+}
+
+/* The face of an event that stands for several: the page's neutral, not one of the calendars' colours. While it is
+   dragged it is the one event that moves, in that event's colour. */
+button.merged[data-card]:not([data-ask]) {
+  background: color-mix(in srgb, var(--c-ink) 15%, var(--c-canvas));
+  color: var(--c-ink);
+}
+
+button.merged[data-card][data-past]:not([data-ask]) {
+  background: color-mix(in srgb, var(--c-ink) 8%, var(--c-canvas));
+  color: var(--c-ink-soft);
+}
+
+.held .dots {
+  display: none;
+}

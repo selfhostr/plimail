@@ -22,7 +22,50 @@
   display: grid;
   flex: 1;
   min-height: 0;
+}
+
+.week {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--c-line);
+}
+
+.week:first-child {
+  border-top: 0;
+}
+
+/* The bars of the week, over its cells, from under the day numbers. Lines of 20 px, 2 px apart, as in the cells. */
+.bars {
+  position: absolute;
+  top: calc(var(--space-2) + var(--size-chip) + var(--space-1));
+  right: 0;
+  left: 0;
+  display: grid;
+  grid-auto-rows: 20px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1) 0;
+  pointer-events: none;
+}
+
+.bar {
+  z-index: 1;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  pointer-events: auto;
+}
+
+.barTime {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-regular);
+}
+
+/* The room the bars take in a cell. */
+.under {
+  flex-shrink: 0;
+  height: calc(var(--rows) * (20px + var(--space-1)) - var(--space-1));
 }
 
 .cell {
@@ -34,17 +77,12 @@
   gap: var(--space-1);
   padding: var(--space-2) var(--space-4) var(--space-2);
   overflow: hidden;
-  border-top: 1px solid var(--c-line);
-  border-left: 1px solid var(--c-line);
+  border-right: 1px solid var(--c-line);
   cursor: default;
 }
 
-.cell:nth-child(7n + 1) {
-  border-left: 0;
-}
-
-.cell:nth-child(-n + 7) {
-  border-top: 0;
+.cell:last-child {
+  border-right: 0;
 }
 
 .cell[data-weekend] {
@@ -102,7 +140,6 @@
 .event {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
   height: 20px;
   flex-shrink: 0;
   padding: 0 var(--space-4);
@@ -120,16 +157,9 @@
   background: var(--c-line);
 }
 
-.dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-round);
-  background: var(--dot, var(--c-ink-2));
-}
-
 .time {
   flex-shrink: 0;
+  margin-right: var(--space-4);
   color: var(--c-ink-2);
 }
 

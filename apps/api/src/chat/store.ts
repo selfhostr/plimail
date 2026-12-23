@@ -75,6 +75,7 @@ type MemberRow = {
   id: string;
   username: string;
   display_name: string | null;
+  avatar_color?: number | null;
   role: ChatRole;
   photo_etag?: string | null;
 } & DetailsRow;
@@ -85,6 +86,7 @@ const member =
     id: r.id,
     username: r.username,
     displayName: r.display_name || null,
+    ...(r.avatar_color == null ? {} : { avatarColor: r.avatar_color }),
     role: r.role,
     online: online(r.id),
     photoUrl: r.photo_etag ? photoUrl(r.id, r.photo_etag) : null,
@@ -93,7 +95,7 @@ const member =
 
 export async function listOrgMembers(db: Database, orgId: string, online: Presence): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, m.role, ph.etag AS photo_etag, ${detailsColumns}
+    SELECT u.id, u.username, u.display_name, u.avatar_color, m.role, ph.etag AS photo_etag, ${detailsColumns}
     FROM chat_org_members m JOIN users u ON u.id = m.user_id
     LEFT JOIN chat_profile_photos ph ON ph.user_id = m.user_id
     LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
@@ -159,7 +161,7 @@ export async function listConversationMembers(
   online: Presence,
 ): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, om.role, ph.etag AS photo_etag, ${detailsColumns}
+    SELECT u.id, u.username, u.display_name, u.avatar_color, om.role, ph.etag AS photo_etag, ${detailsColumns}
     FROM chat_conversation_members cm
     JOIN chat_org_members om ON om.org_id = cm.org_id AND om.user_id = cm.user_id
     JOIN users u ON u.id = cm.user_id
@@ -184,6 +186,7 @@ type ConversationRow = DetailsRow & {
   peer_id: string | null;
   peer_username: string | null;
   peer_display_name: string | null;
+  peer_avatar_color: number | null;
   peer_role: ChatRole | null;
   peer_photo_etag: string | null;
   lm_seq: string | null;
@@ -281,7 +284,7 @@ export async function listConversations(
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
-      p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name,
+      p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name, pu.avatar_color AS peer_avatar_color,
       po.role AS peer_role, pph.etag AS peer_photo_etag, ${detailsColumns},
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
       lm.body AS lm_body, lm.created_at AS lm_created_at, lm.files AS lm_files,
@@ -323,6 +326,7 @@ export async function listConversations(
         id: r.peer_id,
         username: r.peer_username,
         display_name: r.peer_display_name,
+        avatar_color: r.peer_avatar_color,
         role: r.peer_role,
         photo_etag: r.peer_photo_etag,
         status_text: r.status_text,
@@ -1410,7 +1414,7 @@ export async function adminOrgExists(db: Database, id: string): Promise<boolean>
 
 export async function adminListMembers(db: Database, orgId: string): Promise<ChatAdminMember[]> {
   const { rows } = await sql<Omit<MemberRow, keyof DetailsRow>>`
-    SELECT u.id, u.username, u.display_name, m.role
+    SELECT u.id, u.username, u.display_name, u.avatar_color, m.role
     FROM chat_org_members m JOIN users u ON u.id = m.user_id
     WHERE m.org_id = ${orgId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
@@ -1418,6 +1422,7 @@ export async function adminListMembers(db: Database, orgId: string): Promise<Cha
     userId: r.id,
     username: r.username,
     displayName: r.display_name || null,
+    ...(r.avatar_color == null ? {} : { avatarColor: r.avatar_color }),
     role: r.role,
   }));
 }

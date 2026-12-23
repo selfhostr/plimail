@@ -1,9 +1,9 @@
-// The frame of every signed-out page: the logo and the name, a heading, a short line, the form, and the licence at
-// the very foot of the window.
+// The frame of every signed-out page: at the left (above, on a small screen) a sheet of folded paper with the name of
+// the app and what it holds; at the right a heading, a short line, the form, and the licence at the very foot.
 import { cx } from '@plimail/ui';
-import { type InputHTMLAttributes, type ReactNode, type Ref, useId } from 'react';
+import { type InputHTMLAttributes, type ReactNode, type Ref, useId, useState } from 'react';
 import s from './Auth.module.css';
-import { IconAlert } from './icons.tsx';
+import { IconAlert, IconEye } from './icons.tsx';
 import { a } from './strings.ts';
 
 /** The tray of the app icon (pwa-public/favicon.svg), in the colours of the theme. */
@@ -18,6 +18,45 @@ function Logo() {
   );
 }
 
+/** The folds of the paper: the two ends of each gradient are colours of the stylesheet, one set per theme. */
+const FOLDS = [
+  { id: 'auth-fold-1', at: [190, 60, 190, 470], d: 'M250 0 200 236 118 452 0 560V0Z', opacity: 0.55 },
+  { id: 'auth-fold-2', at: [240, 0, 420, 230], d: 'M250 0H556L200 236Z' },
+  { id: 'auth-fold-3', at: [300, 120, 560, 330], d: 'M556 0V470L200 236Z' },
+  { id: 'auth-fold-4', at: [200, 250, 420, 560], d: 'M200 236 556 470 404 640 118 452Z' },
+  { id: 'auth-fold-5', at: [556, 440, 430, 660], d: 'M556 470V768H470L404 640Z' },
+  { id: 'auth-fold-6', at: [130, 420, 330, 640], d: 'M118 452 404 640 470 768H0V560Z', opacity: 0.5 },
+] as const;
+
+function Paper() {
+  return (
+    <svg
+      className={s.paper}
+      viewBox="0 0 556 768"
+      preserveAspectRatio="xMaxYMid slice"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        {FOLDS.map(({ id, at: [x1, y1, x2, y2] }, i) => (
+          <linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
+            <stop offset="0" style={{ stopColor: `var(--fold-${i + 1}a)` }} />
+            <stop offset="1" style={{ stopColor: `var(--fold-${i + 1}b)` }} />
+          </linearGradient>
+        ))}
+      </defs>
+      {FOLDS.map((fold) => (
+        <path
+          key={fold.id}
+          d={fold.d}
+          fill={`url(#${fold.id})`}
+          opacity={'opacity' in fold ? fold.opacity : undefined}
+        />
+      ))}
+    </svg>
+  );
+}
+
 export function AuthPage({
   title,
   hint,
@@ -26,50 +65,74 @@ export function AuthPage({
 }: {
   title: string;
   hint?: ReactNode;
-  /** The sign-in page itself: the name is large and stands for the title. */
+  /** The sign-in page itself: one word for a title, so a larger one, and its links in the middle. */
   signIn?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className={s.page}>
-      <main id="main" className={cx(s.main, signIn && s.signIn)}>
-        <div className={s.column}>
-          <p className={s.brand}>
-            <Logo />
-            {a.brand}
-          </p>
-          <h1 className={signIn ? 'sr-only' : s.title}>{title}</h1>
+      <header className={s.panel}>
+        <Paper />
+        <p className={s.brand}>
+          <Logo />
+          {a.brand}
+        </p>
+        <p className={s.tagline}>{a.tagline}</p>
+      </header>
+      <div className={s.side}>
+        <main id="main" className={cx(s.main, signIn && s.signIn)}>
+          <h1 className={cx(s.title, !!hint && s.withHint)}>{title}</h1>
           {hint ? <p className={s.hint}>{hint}</p> : null}
           {children}
-        </div>
-      </main>
-      <footer className={s.license}>{a.license}</footer>
+        </main>
+        <footer className={s.license}>{a.license}</footer>
+      </div>
     </div>
   );
 }
 
-type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> & {
+type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'placeholder'> & {
   label: string;
   hint?: string;
   invalid?: boolean;
   ref?: Ref<HTMLInputElement>;
 };
 
-export function Field({ label, hint, invalid, className, ...input }: FieldProps) {
+/** A filled field with its name inside. A password (not a PIN, which is short and typed twice) can be shown. */
+export function Field({ label, hint, invalid, className, type, ...input }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
+  const [shown, setShown] = useState(false);
+  const password = type === 'password' && input.inputMode !== 'numeric';
   return (
     <div className={s.field}>
-      <label htmlFor={id} className={s.label}>
+      <label htmlFor={id} className="sr-only">
         {label}
       </label>
-      <input
-        id={id}
-        className={cx(s.input, className, invalid && s.invalid)}
-        aria-invalid={invalid || undefined}
-        aria-describedby={hint ? hintId : undefined}
-        {...input}
-      />
+      <div className={s.box}>
+        <input
+          id={id}
+          placeholder={label}
+          type={password && shown ? 'text' : type}
+          className={cx(s.input, password && s.withEye, className, invalid && s.invalid)}
+          aria-invalid={invalid || undefined}
+          aria-describedby={hint ? hintId : undefined}
+          // A password shown is text for the browser: nothing of it goes to a spell checker.
+          {...(password ? { autoCapitalize: 'none', spellCheck: false } : {})}
+          {...input}
+        />
+        {password ? (
+          <button
+            type="button"
+            className={s.eye}
+            aria-label={shown ? a.hidePassword : a.showPassword}
+            aria-controls={id}
+            onClick={() => setShown(!shown)}
+          >
+            <IconEye crossed={shown} />
+          </button>
+        ) : null}
+      </div>
       {hint ? (
         <span id={hintId} className={s.fieldHint}>
           {hint}

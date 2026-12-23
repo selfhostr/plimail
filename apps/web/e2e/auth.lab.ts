@@ -74,7 +74,7 @@ async function axe(page: Page) {
 
 async function signIn(page: Page) {
   await page.getByLabel("Nom d'utilisateur").fill(username);
-  await page.getByLabel('Mot de passe').fill(password);
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Vérification en deux étapes' })).toBeVisible();
   await page.getByLabel('Code').fill(await freshCode(secret, used));
@@ -96,13 +96,13 @@ test('password, TOTP, an expired session and a locked one, against apps/api', as
 
   // A wrong password.
   await page.getByLabel("Nom d'utilisateur").fill(username);
-  await page.getByLabel('Mot de passe').fill('not-the-password');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('not-the-password');
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText("Nom d'utilisateur ou mot de passe incorrect.");
   await axe(page);
 
   // The right one, a wrong code, then the right code: back on /tasks.
-  await page.getByLabel('Mot de passe').fill(password);
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Vérification en deux étapes' })).toBeVisible();
   await axe(page);

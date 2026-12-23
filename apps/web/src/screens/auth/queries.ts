@@ -1,9 +1,10 @@
 import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { api } from '../../app/api.ts';
+import { api, preferencesQuery } from '../../app/api.ts';
 import { forgetOffline } from '../../offline/offline.ts';
 import { forgetUnlockedKeys } from '../../pgp/session.ts';
+import { rememberTheme, toTheme } from '../../theme.ts';
 import { type Notice, safeRedirect } from './session.ts';
 
 export function useRegistrationStatus() {
@@ -30,14 +31,24 @@ export function useInvite(token: string | undefined) {
   });
 }
 
+/** The longest a slow server may hold the app back for the sake of its colours. */
+const THEME_WAIT_MS = 2_000;
+
 /**
  * After any completed sign-in: drop everything cached for the previous session, then open the page the user came from.
+ * The preferences are read first (the app needs them anyway): it opens in this user's theme, not in the one of whoever
+ * was here before, or in the default one and then theirs.
  */
 export function useFinishSignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return async (redirect?: string) => {
     queryClient.clear();
+    const prefs = queryClient
+      .fetchQuery({ ...preferencesQuery(), retry: false })
+      .then((p) => rememberTheme(toTheme(p.theme)))
+      .catch(() => undefined);
+    await Promise.race([prefs, new Promise((resolve) => setTimeout(resolve, THEME_WAIT_MS))]);
     await router.navigate({ href: safeRedirect(redirect), replace: true });
   };
 }

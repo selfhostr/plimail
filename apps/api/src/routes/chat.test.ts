@@ -241,6 +241,25 @@ describe('chat: teams, messages, unread, mentions', () => {
     );
   });
 
+  it('an empty direct message is listed to the one who opened it only, until the first message', async () => {
+    const w = await world();
+    const a = await w.org('Delta2', 3);
+    const [m1, m2, m3] = a.members as [string, string, string];
+    const ids = async (who: string) =>
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).map((c) => c.id);
+    const { conversation } = await w.ok(m1, 'POST', '/api/chat/directs', { userId: m2 });
+    expect(await ids(m1)).toContain(conversation.id);
+    expect(await ids(m2)).not.toContain(conversation.id);
+    // Whoever opens it now has it; the other no longer does.
+    await w.ok(m2, 'POST', '/api/chat/directs', { userId: m1 });
+    expect(await ids(m2)).toContain(conversation.id);
+    expect(await ids(m1)).not.toContain(conversation.id);
+    await w.ok(m2, 'POST', `/api/chat/conversations/${conversation.id}/messages`, { text: 'hi' });
+    expect(await ids(m1)).toContain(conversation.id);
+    expect(await ids(m2)).toContain(conversation.id);
+    expect(await ids(m3)).not.toContain(conversation.id);
+  });
+
   it('finds mentions on whole usernames only', () => {
     const people = [
       { id: 'a', username: 'ann' },

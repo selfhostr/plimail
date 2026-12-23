@@ -51,11 +51,12 @@ export function IconLock(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function IconArrow(props: SVGProps<SVGSVGElement>) {
+export function IconEye({ crossed, ...props }: SVGProps<SVGSVGElement> & { crossed: boolean }) {
   return (
-    <Small width={18} height={18} {...props}>
-      <path d="M5 12h14" />
-      <path d="m13 6 6 6-6 6" />
+    <Small width={20} height={20} {...props}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {crossed ? <path d="M4 20 20 4" /> : null}
     </Small>
   );
 }

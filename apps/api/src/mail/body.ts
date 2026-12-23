@@ -785,6 +785,20 @@ export function servedAttachmentType(declared: string | null | undefined): strin
 }
 
 /**
+ * The type a downloaded file is sent under, for this caller. The contract names `application/octet-stream`, and a
+ * client generated from it (the iPhone app up to 0.1.31) asks for that type by name and refuses any other: it gets
+ * it. Whoever takes any type (a browser) gets the file's own.
+ */
+export function downloadType(declared: string | null | undefined, accept: string | undefined): string {
+  const type = servedAttachmentType(declared);
+  const own = type.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  const asked = (accept ?? '').split(',').map((a) => a.split(';', 1)[0]?.trim().toLowerCase());
+  if (!asked.includes('application/octet-stream')) return type;
+  const takesOwn = ['*/*', own, `${own.split('/', 1)[0]}/*`].some((a) => asked.includes(a));
+  return takesOwn ? type : 'application/octet-stream';
+}
+
+/**
  * Headers for a file from a message served under Plimail's origin: never rendered inline, never
  * sniffed, and sandboxed with nothing allowed if a browser shows it anyway.
  */

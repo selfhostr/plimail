@@ -10,14 +10,14 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
-import { type ReactNode, Suspense } from 'react';
+import { type ReactNode, Suspense, useLayoutEffect } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
 import { adminSection, firstAdminSection } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
 import { AuthWatcher } from '../screens/auth/AuthWatcher.tsx';
-import { validateLoginSearch } from '../screens/auth/session.ts';
+import { isAuthPath, validateLoginSearch } from '../screens/auth/session.ts';
 import { parseAgendaSearch } from '../screens/calendar/week.ts';
 import { CATEGORY_IDS } from '../screens/mail/actions/categories.ts';
 import { useOpenByMessageId } from '../screens/mail/byMessageId.ts';
@@ -26,6 +26,7 @@ import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { legacySections, type PartId, resolveSection } from '../settings/sections.tsx';
 import { Shell } from '../shell/Shell.tsx';
+import { showSignedOutTheme } from '../theme.ts';
 import { Gate } from './Gate.tsx';
 import {
   AdminPage,
@@ -67,10 +68,21 @@ function AriaRouter({ children }: { children: ReactNode }) {
   );
 }
 
+/** The signed-out pages follow the computer; the Gate gives the chosen theme back with the app. */
+function SignedOutTheme() {
+  // The page on screen (`matches`), not the address: a sign-in page keeps its look until the next one replaces it.
+  const signedOut = useRouterState({ select: (s) => isAuthPath(s.matches.at(-1)?.pathname ?? '') });
+  useLayoutEffect(() => {
+    if (signedOut) showSignedOutTheme();
+  }, [signedOut]);
+  return null;
+}
+
 const top = createRootRoute({
   component: () => (
     <AriaRouter>
       <AuthWatcher />
+      <SignedOutTheme />
       <Outlet />
     </AriaRouter>
   ),

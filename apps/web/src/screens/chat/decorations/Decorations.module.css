@@ -59,13 +59,13 @@ div.pickerModal {
   max-width: 120px;
 }
 
-/* The photo is the middle 1 / 2.29 of the picture. */
+/* The photo fills the hole of the picture's ring (`--hole`, set per picture). */
 .photo {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 43.67%;
-  height: 43.67%;
+  width: calc(100% * var(--hole, 0.41));
+  height: calc(100% * var(--hole, 0.41));
   transform: translate(-50%, -50%);
 }
 
@@ -98,6 +98,11 @@ div.pickerModal {
 .none {
   display: flex;
   justify-content: center;
+}
+
+/* « None » and « Close » are as tall as each other. */
+.action {
+  height: var(--size-primary-button);
 }
 
 /* The lightbox of a photo with its decoration: no box, the picture on the dimmed page. */

@@ -227,7 +227,9 @@ history, already read. A list that takes an [organisation admin](#organisation-a
 
 `POST /api/chat/directs`. Body `{ "userId": uuid }`, a member of the organisation other than the caller (the
 caller's own id is `400 { "error": "Cannot open a conversation with yourself" }`). Returns the direct message of
-the pair, creating it the first time (both become members; both get a `conversations` event).
+the pair, creating it the first time (both become members; both get a `conversations` event). While it has no
+message, only the person who opened it last has it in [chat.conversations](#chatconversations): the other finds it with
+the first message, never empty.
 
 200 `{ "conversation": ChatConversation }`.
 

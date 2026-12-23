@@ -544,6 +544,24 @@
                 "null"
               ]
             },
+            "editedBy": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
             "deletedAt": {
               "type": [
                 "string",

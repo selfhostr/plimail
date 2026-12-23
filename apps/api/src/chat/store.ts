@@ -281,7 +281,8 @@ export function excerptOf(
 
 /**
  * The caller's conversations: teams by name, then direct messages, most recent first. A direct message whose
- * other member left the org is not listed (its messages stay; it comes back if they are added again). An external
+ * other member left the org is not listed (its messages stay; it comes back if they are added again), nor is an
+ * empty one the other member opened (it appears with the first message). An external
  * person is not told the id of a team's creator who is not in it.
  */
 export async function listConversations(
@@ -340,6 +341,8 @@ export async function listConversations(
     LEFT JOIN chat_decorations dc ON dc.user_id = pe.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
+      AND (c.kind <> 'direct' OR EXISTS (SELECT 1 FROM chat_messages z WHERE z.conversation_id = c.id)
+        OR c.created_by = ${userId}::uuid)
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
       c.last_message_at DESC NULLS LAST, c.created_at DESC`.execute(db);
   const out: ChatConversation[] = [];
@@ -565,6 +568,11 @@ export async function openDirect(db: Database, orgId: string, a: string, b: stri
     await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id)
       VALUES (${orgId}::uuid, ${id}::uuid, ${a}::uuid), (${orgId}::uuid, ${id}::uuid, ${b}::uuid)
       ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
+    // An empty one is listed to the person who opened it only (below): the one who opens it now owns it, so the
+    // other does not find an empty conversation they never asked for.
+    await sql`UPDATE chat_conversations c SET created_by = ${a}::uuid
+      WHERE c.id = ${id}::uuid AND c.created_by IS DISTINCT FROM ${a}::uuid
+        AND NOT EXISTS (SELECT 1 FROM chat_messages x WHERE x.conversation_id = c.id)`.execute(trx);
     // Who opens it wants to see it again.
     await comeBack(trx, id, a);
     return id;

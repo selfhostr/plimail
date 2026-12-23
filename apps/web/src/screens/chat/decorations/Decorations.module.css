@@ -118,6 +118,6 @@ div.pickerModal {
   position: relative;
   width: min(300px, 50vw);
   height: min(300px, 50vw);
-  margin: min(190px, 30vw);
+  margin: min(192px, 30vw);
   font-size: 6rem;
 }

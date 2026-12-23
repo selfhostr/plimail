@@ -106,13 +106,15 @@ describe('the picker', () => {
       within(screen.getByRole('radiogroup', { name: 'Décoration' })).getByRole('radio', {
         name: new RegExp(`^${name}`),
       });
+    const wearers = async () =>
+      ((await (await fetch('/api/chat/members')).json()).members as { decoration: string | null }[]).filter(
+        (m) => m.decoration === 'mythique',
+      ).length;
+    const before = await wearers();
     await user.click(cell('Mythique'));
     await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
-    // The server says what the others see: the member list carries it.
-    const members = await (await fetch('/api/chat/members')).json();
-    expect(
-      members.members.filter((m: { decoration: string | null }) => m.decoration === 'mythique'),
-    ).toHaveLength(1);
+    // The server says what the others see: the member list carries it, one wearer more than before.
+    expect(await wearers()).toBe(before + 1);
     await user.click(cell('Or'));
     await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
     expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');

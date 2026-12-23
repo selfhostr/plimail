@@ -208,7 +208,9 @@ test('a member becomes external, is written to, sees nothing else, then is put i
     [l, '12-lea-clair'],
     [s, '13-sophie-clair'],
   ] as const) {
-    await b.page.emulateMedia({ colorScheme: 'light' });
+    await b.page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
     await shot(b.page, name);
   }
 

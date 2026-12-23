@@ -159,7 +159,7 @@
   height: 18px;
 }
 
-.people .face .presence {
+.people .face [data-status] {
   right: -1px;
   bottom: -1px;
   width: 12px;
@@ -285,7 +285,7 @@
   height: 15px;
 }
 
-.voiceFace .presence {
+.voiceFace [data-status] {
   width: 10px;
   height: 10px;
 }

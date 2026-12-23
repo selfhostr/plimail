@@ -73,8 +73,14 @@ describe('admin: organisations', () => {
   });
 
   it('says that the bots of a member are disabled, when they become external or are removed', async () => {
-    const theo = { userId: 'u-theo', username: 'theo', displayName: 'Théo Rossier', avatarColor: 1 };
-    const lea = { userId: 'u-lea', username: 'lea', displayName: 'Léa Blanc', avatarColor: 1 };
+    const theo = {
+      userId: 'u-theo',
+      username: 'theo',
+      displayName: 'Théo Rossier',
+      avatarColor: 1,
+      email: null,
+    };
+    const lea = { userId: 'u-lea', username: 'lea', displayName: 'Léa Blanc', avatarColor: 1, email: null };
     const removed: string[] = [];
     server.use(
       http.get(`*${route('chatAdmin.listMembers').path}`, () =>

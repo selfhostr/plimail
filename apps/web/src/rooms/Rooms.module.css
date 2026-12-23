@@ -338,6 +338,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: var(--space-8);
+  /* Said outright: a tile with a ratio would otherwise keep its own height beside a taller one. */
+  align-items: stretch;
+  justify-items: stretch;
   width: 100%;
   max-width: 900px;
   margin: auto;
@@ -421,6 +424,16 @@
 /* A decorated avatar: room around the avatar for the whole frame, so that the name below stays clear of it. */
 .tileAvatar:has([data-decoration]) {
   --p: 0.85;
+  margin: 44px 0 52px;
+}
+
+/* One decoration is enough for every tile to make the same room: the avatars and the names stay in line, and the line
+   at the foot of a bot's tile stays clear of its name. */
+.grid:has([data-decoration]) .tile {
+  padding-bottom: var(--space-16);
+}
+
+.grid:has([data-decoration]) .tileAvatar {
   margin: 44px 0 52px;
 }
 
@@ -529,6 +542,10 @@
   object-fit: cover;
 }
 
+.cameraContain {
+  object-fit: contain;
+}
+
 .cameraMirrored {
   transform: scaleX(-1);
 }
@@ -558,6 +575,49 @@
   height: 48px;
   overflow: hidden;
   border-radius: var(--radius-item);
+}
+
+/* Something to enlarge: the whole tile (a camera), or the left part of a small one. */
+.tileZoom {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.tileZoom:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* On a filmed tile the person's menu keeps the name bar. */
+.tileFilmed:not(.tileCompact) .tileButton {
+  top: auto;
+  z-index: 1;
+  height: 40px;
+}
+
+.tileCompact .tileZoom {
+  right: auto;
+  z-index: 1;
+  width: 100px;
+}
+
+.stageZoomed {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+
+.stageZoomed:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -4px;
 }
 
 /* Shared screens */

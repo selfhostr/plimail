@@ -6,6 +6,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { addWebhookPost, setConversationCreator, setHookMine, setMyChatRole } from '../../mocks/chat.ts';
 import * as fx from '../../mocks/fixtures.ts';
+import { pdfBytes } from '../../mocks/previewFiles.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -27,6 +28,22 @@ const send = (id: string, body: object) =>
     body: JSON.stringify(body),
   }).then((r) => r.json() as Promise<{ message: { id: string } }>);
 
+const upload = async (id: string, name: string, type: string, bytes: BodyInit) =>
+  (
+    (await (
+      await fetch(`/api/chat/conversations/${id}/attachments`, {
+        method: 'POST',
+        headers: { 'x-filename': encodeURIComponent(name), 'content-type': type },
+        body: bytes,
+      })
+    ).json()) as { attachment: { id: string } }
+  ).attachment.id;
+const filesOf = async (id: string, name: string) => {
+  const pdf = await upload(id, name, 'application/pdf', pdfBytes(['Plan']) as BodyInit);
+  const img = await upload(id, 'facade.png', 'image/png', new Uint8Array([1, 2, 3]) as BodyInit);
+  return [pdf, img];
+};
+
 describe('posts channels', () => {
   it('the team dialog creates a posts channel', async () => {
     const user = userEvent.setup();
@@ -44,7 +61,7 @@ describe('posts channels', () => {
     expect(conversations.find((c) => c.name === 'général')?.posts).toBe(false);
   });
 
-  it('lists posts with their reply counts, the newest activity first', async () => {
+  it('lists posts with their reply counts, the newest activity last, like the messages', async () => {
     const id = await makeChannel('forum');
     const old = await send(id, { title: 'Premier', text: 'a' });
     await send(id, { title: 'Second', text: 'b' });
@@ -54,9 +71,9 @@ describe('posts channels', () => {
     const rows = within(list)
       .getAllByRole('button')
       .filter((b) => !b.getAttribute('aria-label')?.startsWith('Plus'));
-    expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Premier', 'Second']);
-    expect(rows[0]?.getAttribute('aria-label')).toContain('1 réponse');
-    expect(rows[1]?.getAttribute('aria-label')).not.toContain('réponse');
+    expect(rows.map((r) => r.getAttribute('aria-label')?.split(', ')[0])).toEqual(['Second', 'Premier']);
+    expect(rows[1]?.getAttribute('aria-label')).toContain('1 réponse');
+    expect(rows[0]?.getAttribute('aria-label')).not.toContain('réponse');
   });
 
   describe('writing a post', () => {
@@ -239,6 +256,60 @@ describe('posts channels', () => {
     const list = await screen.findByRole('list', { name: 'Posts' });
     await waitFor(() => expect(within(list).queryByText(/Deploy done/)).toBeNull());
     expect(within(list).getByText(/Not mine/)).toBeTruthy();
+  });
+
+  describe('the files of a post', () => {
+    it('shows them in the open post and in its replies, and counts them in the list', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('fichiers');
+      const post = await send(id, {
+        title: 'Chantier',
+        text: 'Voir les pièces',
+        attachmentIds: await filesOf(id, 'plan.pdf'),
+      });
+      const reply = await upload(id, 'devis.pdf', 'application/pdf', pdfBytes(['Devis']) as BodyInit);
+      await send(id, { parentId: post.message.id, text: 'Mon devis', attachmentIds: [reply] });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      const row = await within(list).findByRole('button', { name: /^Chantier/ });
+      expect(row.getAttribute('aria-label')).toContain('3 fichiers');
+      expect(row.textContent).toContain('3');
+      await user.click(row);
+      await screen.findByRole('heading', { level: 2, name: 'Chantier' });
+      expect(await screen.findByText('plan.pdf')).toBeTruthy();
+      expect(screen.getByText('devis.pdf')).toBeTruthy();
+      expect(screen.getByRole('img', { name: /facade\.png/ })).toBeTruthy();
+    });
+
+    it('a post made only of a file shows it, with no empty text', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('seul');
+      const [pdf] = await filesOf(id, 'rapport.pdf');
+      await send(id, { text: '', attachmentIds: [pdf] });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      const row = await within(list).findByRole('button', { name: /rapport\.pdf/ });
+      expect(row.getAttribute('aria-label')).toContain('1 fichier');
+      await user.click(row);
+      expect(await screen.findByText('rapport.pdf')).toBeTruthy();
+    });
+
+    it('editing the text of a post keeps its files', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('edition');
+      await send(id, { title: 'Plan', text: 'a', attachmentIds: await filesOf(id, 'plan.pdf') });
+      await renderApp(`/chat?c=${id}`);
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      await user.click(await within(list).findByRole('button', { name: /^Plan/ }));
+      await user.click(await screen.findByRole('button', { name: 'Modifier le post' }));
+      const body = await screen.findByRole('textbox', { name: 'Contenu' });
+      expect(screen.getByText('plan.pdf')).toBeTruthy();
+      await user.click(body);
+      await user.keyboard('{Control>}{End}{/Control}b{Control>}{Enter}{/Control}');
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Contenu' })).toBeNull());
+      expect(screen.getByText('ab')).toBeTruthy();
+      expect(screen.getByText('plan.pdf')).toBeTruthy();
+    });
   });
 
   describe('the look of the list', () => {

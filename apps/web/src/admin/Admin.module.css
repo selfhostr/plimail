@@ -31,9 +31,22 @@
   width: auto;
 }
 
+/* A member of an organisation: the role and the actions go under the name before they squeeze it. */
+@container (max-width: 560px) {
+  .page li > div:has(> span > .pick) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    padding-block: var(--space-6);
+  }
+
+  .page li > div > span:has(> .pick) {
+    flex-wrap: wrap;
+  }
+}
+
 /* On a phone the control goes under its label. */
 @container (max-width: 420px) {
-  .page div:has(> span > :is(.ctl, fieldset)) {
+  .page div:has(> span > :is(.ctl, .pick, fieldset)) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
@@ -43,6 +56,20 @@
   }
 
   .ctl:not(:has(> span > [role="switch"])) {
+    width: 100%;
+  }
+
+  /* The list of roles takes the room the buttons beside it leave. */
+  .page span:has(> .pick) {
+    width: 100%;
+  }
+
+  .page .pick {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .page .pick > select {
     width: 100%;
   }
 
@@ -497,6 +524,11 @@ li:last-child > .orgLink {
 .userItem button {
   position: relative;
   z-index: 1;
+}
+
+/* The same room under the head as between the groups. */
+.orgHead:has(> .person) {
+  margin-bottom: var(--space-12);
 }
 
 /* The head of a person's page: their name, what is known of them, and what can be done. */

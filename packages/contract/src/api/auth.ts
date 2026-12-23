@@ -169,7 +169,9 @@ export const Preferences = z.object({
    * per section. Personal, display only. Ids not listed (a new one) come after the listed ones; ids that no
    * longer exist are ignored. Absent: the column's own order.
    */
-  chatOrder: z.object({ teams: z.array(z.string()).optional(), rooms: z.array(z.string()).optional() }).optional(),
+  chatOrder: z
+    .object({ teams: z.array(z.string()).optional(), rooms: z.array(z.string()).optional() })
+    .optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   /** New default of every message written (Réglages › Courrier › Rédaction): a CSS font stack. Absent or empty: the client's font. */

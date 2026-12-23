@@ -46,16 +46,25 @@ function StateOf({
   sync: AccountSync | undefined;
   own: boolean;
 }) {
-  if (account.enabled === false) return <Status tone="muted" text={!own}>{a.mail.disabled}</Status>;
+  if (account.enabled === false)
+    return (
+      <Status tone="muted" text={!own}>
+        {a.mail.disabled}
+      </Status>
+    );
   if (sync?.error || account.sync_status?.last_error_reason || (!own && account.sync_error_code))
     return <Status tone="bad">{a.mail.syncError}</Status>;
   if (sync?.backfill)
     return <Status tone="busy">{a.mail.backfill(sync.backfill.synced, sync.backfill.total)}</Status>;
   const when = ago(account.sync_status?.last_success_at ?? sync?.lastSync);
   return when ? (
-    <Status tone="ok" text={!own}>{a.mail.synced(when)}</Status>
+    <Status tone="ok" text={!own}>
+      {a.mail.synced(when)}
+    </Status>
   ) : (
-    <Status tone="muted" text={!own}>{a.mail.neverSynced}</Status>
+    <Status tone="muted" text={!own}>
+      {a.mail.neverSynced}
+    </Status>
   );
 }
 
@@ -202,7 +211,8 @@ export function MailAccounts() {
                     label={a.mail.more(acc.name)}
                     actions={[
                       { id: 'edit', label: a.mail.actions.edit, onAction: () => setDialog(acc) },
-                      ...(acc.verified === false && (!acc.verification || (!own && acc.verification === 'code'))
+                      ...(acc.verified === false &&
+                      (!acc.verification || (!own && acc.verification === 'code'))
                         ? [
                             {
                               id: 'verify',

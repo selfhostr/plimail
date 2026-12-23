@@ -2,6 +2,7 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const a = defineStrings('screens.auth.strings.a', {
   brand: 'Plimail',
+  tagline: 'Vos mails, vos messages et votre agenda',
   license: 'Open source, licence MIT',
   username: "Nom d'utilisateur",
   password: 'Mot de passe',
@@ -17,6 +18,7 @@ export const a = defineStrings('screens.auth.strings.a', {
     submit: 'Se connecter',
     forgot: 'Mot de passe oublié ?',
     passkey: "Clé d'accès",
+    phone: 'Téléphone',
     noAccount: 'Pas encore de compte ?',
     register: 'Créer un compte',
     passwordOff: 'La connexion par mot de passe est désactivée sur ce serveur.',

@@ -701,6 +701,8 @@ One attachment's bytes, as a download, or inline for the reading pane's preview.
 - **Query.** `inline`: absent, or `1` for the preview (below). Any other value:
   `400 { "error": "Invalid inline flag" }`.
 - **200.** The decoded bytes. `Content-Type`: the attachment's type, or `application/octet-stream`.
+  A client whose `Accept` names `application/octet-stream` and neither the attachment's type nor a wildcard gets
+  `application/octet-stream`: that is what a client generated from the contract asks for, and it refuses any other.
   `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<encoded>` where the name has
   slashes replaced by `_`, control and bidi characters removed, at most 255 characters, `attachment`
   when empty; the ASCII form replaces non-ASCII, `"` and `\` by `_`. `Content-Length` set.

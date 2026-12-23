@@ -717,14 +717,14 @@ name it (`AiStoredMessage.files`). It is never served back.
 **Read** by its bytes, whatever its name and declared type say, in a worker thread ended after 20 seconds and capped at
 384 MB (`ai/fileTextWorker.ts`), two at a time on the instance:
 
-| Kind | What is read | Bounds |
-|---|---|---|
-| PDF | the text of its pages | 300 pages |
-| Word (`.docx`) | paragraphs and table cells, not text struck out | 60 MB once unfolded, 5 000 entries |
-| Excel (`.xlsx`) | each sheet as tab separated rows | the same, 2 000 rows and 60 columns a sheet |
-| Text (Markdown, CSV…) | UTF-8, UTF-16, else Latin-1 | |
-| PNG, JPEG | the image, 1 600 px at most, written again without its metadata | 40 megapixels |
-| WebP | the image as it is | 4 MB |
+| Kind                  | What is read                                                    | Bounds                                      |
+| --------------------- | --------------------------------------------------------------- | ------------------------------------------- |
+| PDF                   | the text of its pages                                           | 300 pages                                   |
+| Word (`.docx`)        | paragraphs and table cells, not text struck out                 | 60 MB once unfolded, 5 000 entries          |
+| Excel (`.xlsx`)       | each sheet as tab separated rows                                | the same, 2 000 rows and 60 columns a sheet |
+| Text (Markdown, CSV…) | UTF-8, UTF-16, else Latin-1                                     |                                             |
+| PNG, JPEG             | the image, 1 600 px at most, written again without its metadata | 40 megapixels                               |
+| WebP                  | the image as it is                                              | 4 MB                                        |
 
 80 000 characters of one file and 160 000 of all those of a question at most. What does not fit is cut, and both the user
 and the model are told. A file that gives nothing has a `problem`: `unsupported`, `protected`, `no_text` (a scan),

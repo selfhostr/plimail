@@ -250,7 +250,7 @@ describe('voice notes: transcription', () => {
       words: 8,
     });
     const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice');
-    expect(events.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+    expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
     expect(events[0]?.[1]).toMatchObject({
       conversationId: a.team,
       messageId: message.id,
@@ -557,7 +557,7 @@ describe('voice notes: summary', () => {
     expect(prompts[0]?.body).toContain('<voice>');
     expect(prompts[0]?.body).toContain('mot59');
     const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice');
-    expect(events.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+    expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
     expect(events[0]?.[1]).toMatchObject({
       attachmentId: id,
       transcript: { summary: 'Il propose un rendez-vous jeudi.' },

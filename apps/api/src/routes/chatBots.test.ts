@@ -366,11 +366,13 @@ describe('the bots admin routes', () => {
     await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${late}`, { role: 'member' });
     const lateList = (await w.ok(late, 'GET', '/api/chat/conversations')).conversations as Row[];
     expect(lateList.find((c) => c.id === b.channel)).toMatchObject({ unread: 0, bots: true });
-    // a role change does not put back who was taken out
+    // the place of a member written again does not put back who was taken out; becoming an admin does
     await w.ok(o.admin, 'PATCH', `/api/chat/teams/${b.channel}`, { memberIds: [o.admin, o.m1] });
-    await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${o.m2}`, { role: 'admin' });
-    const after = (await w.ok(o.m2, 'GET', '/api/chat/conversations')).conversations as Row[];
-    expect(after.find((c) => c.id === b.channel)).toBeUndefined();
+    for (const role of ['member', 'admin']) {
+      await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${o.m2}`, { role });
+      const after = (await w.ok(o.m2, 'GET', '/api/chat/conversations')).conversations as Row[];
+      expect(after.some((c) => c.id === b.channel)).toBe(role === 'admin');
+    }
     // it is never a posts channel
     const posts = await w.call(o.admin, 'PATCH', `/api/chat/teams/${b.channel}`, { posts: true });
     expect([posts.status, (await jsonOf(posts)).code]).toEqual([400, 'chat_bot_channel_posts']);
@@ -928,7 +930,7 @@ describe('the bot channel is quiet', () => {
     await w.say(plain.m1, team.team.id, 'hello there');
     await sleep(50);
     expect(await unread(plain.m2, team.team.id)).toEqual({ unread: 1, mentioned: false, total: 1 });
-    expect(w.pushed.map((p) => p.userId)).toEqual([plain.m2]);
+    expect(w.pushed.map((p) => p.userId).sort()).toEqual([plain.admin, plain.m2].sort());
     w.pushed.length = 0;
 
     // the bot channel: people, a bot and a webhook write, nobody is told

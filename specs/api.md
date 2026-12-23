@@ -14,30 +14,30 @@ same name.
 
 Every route has a `## <route id>` heading in its spec and one entry in the contract.
 
-| Spec                                           | Contract                | Scope                                                                                | Level      |
-| ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------ | ---------- |
-| [api/auth.md](api/auth.md)                     | `api/auth.ts`           | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain  | V1         |
-| [api/accounts.md](api/accounts.md)             | `api/accounts.ts`       | `/api/accounts`: mail account CRUD, aliases, reconnect, order                        | V1         |
-| [api/mail-read.md](api/mail-read.md)           | `api/mail-read.ts`      | folders, counts, message lists, threads, bodies, attachments, search                 | V1         |
-| [api/mail-actions.md](api/mail-actions.md)     | `api/mail-actions.ts`   | flags, move, delete, spam, snooze, folders, sync                                     | V1         |
-| [api/mail-send.md](api/mail-send.md)           | `api/mail-send.ts`      | send, drafts, scheduled sends, read receipts, signature images                       | V1         |
-| [api/signatures.md](api/signatures.md)         | `api/signatures.ts`     | the signature library                                                                | V1         |
-| [api/calendar.md](api/calendar.md)             | `api/calendar.ts`       | `/api/calendar`                                                                      | V1         |
-| [api/contacts.md](api/contacts.md)             | `api/contacts.ts`       | `/api/contacts` and the CardDAV server                                               | V1         |
-| [api/contact-groups.md](api/contact-groups.md) | `api/contact-groups.ts` | `/api/contact-groups`: named sets of the user's contacts                             | V1         |
-| [api/admin.md](api/admin.md)                   | `api/admin.ts`          | `/api/admin`: users, invites, sign-in settings, backup, system email                 | V1         |
-| [api/system.md](api/system.md)                 | `api/system.ts`         | `/api/health`, `/api/version`, `/api/update`                                         | V1         |
-| [api/address-books.md](api/address-books.md)   | `api/address-books.ts`  | `/api/address-books`: remote CardDAV address books (new, no old route)               | V1.1       |
-| [api/tasks.md](api/tasks.md)                   | `api/tasks.ts`          | `/api/tasks`: CalDAV task lists (new, no old route)                                  | V1.1       |
-| [api/categories.md](api/categories.md)         | `api/categories.ts`     | `/api/categories`: category sources, Recategorize                                    | V1.1       |
-| [api/ai.md](api/ai.md)                         | `api/ai.ts`             | `/api/ai/settings`, `/api/ai/run`: the assistant of the new frontend, off by default | new        |
-| [api/chat.md](api/chat.md)                     | `api/chat.ts`           | `/api/chat`, `/api/admin/chat`: team chat of an organisation (new, no old route)     | new        |
-| [api/chat-profile.md](api/chat-profile.md)     | `api/chat-profile.ts`   | `/api/chat/profiles`, `/api/chat/photos`: chat photo of a member, chat only          | new        |
+| Spec                                               | Contract                  | Scope                                                                                   | Level      |
+| -------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- | ---------- |
+| [api/auth.md](api/auth.md)                         | `api/auth.ts`             | `/api/auth`, `/api/totp`, `/api/passkeys`, OIDC read routes, session, request chain     | V1         |
+| [api/accounts.md](api/accounts.md)                 | `api/accounts.ts`         | `/api/accounts`: mail account CRUD, aliases, reconnect, order                           | V1         |
+| [api/mail-read.md](api/mail-read.md)               | `api/mail-read.ts`        | folders, counts, message lists, threads, bodies, attachments, search                    | V1         |
+| [api/mail-actions.md](api/mail-actions.md)         | `api/mail-actions.ts`     | flags, move, delete, spam, snooze, folders, sync                                        | V1         |
+| [api/mail-send.md](api/mail-send.md)               | `api/mail-send.ts`        | send, drafts, scheduled sends, read receipts, signature images                          | V1         |
+| [api/signatures.md](api/signatures.md)             | `api/signatures.ts`       | the signature library                                                                   | V1         |
+| [api/calendar.md](api/calendar.md)                 | `api/calendar.ts`         | `/api/calendar`                                                                         | V1         |
+| [api/contacts.md](api/contacts.md)                 | `api/contacts.ts`         | `/api/contacts` and the CardDAV server                                                  | V1         |
+| [api/contact-groups.md](api/contact-groups.md)     | `api/contact-groups.ts`   | `/api/contact-groups`: named sets of the user's contacts                                | V1         |
+| [api/admin.md](api/admin.md)                       | `api/admin.ts`            | `/api/admin`: users, invites, sign-in settings, backup, system email                    | V1         |
+| [api/system.md](api/system.md)                     | `api/system.ts`           | `/api/health`, `/api/version`, `/api/update`                                            | V1         |
+| [api/address-books.md](api/address-books.md)       | `api/address-books.ts`    | `/api/address-books`: remote CardDAV address books (new, no old route)                  | V1.1       |
+| [api/tasks.md](api/tasks.md)                       | `api/tasks.ts`            | `/api/tasks`: CalDAV task lists (new, no old route)                                     | V1.1       |
+| [api/categories.md](api/categories.md)             | `api/categories.ts`       | `/api/categories`: category sources, Recategorize                                       | V1.1       |
+| [api/ai.md](api/ai.md)                             | `api/ai.ts`               | `/api/ai/settings`, `/api/ai/run`: the assistant of the new frontend, off by default    | new        |
+| [api/chat.md](api/chat.md)                         | `api/chat.ts`             | `/api/chat`, `/api/admin/chat`: team chat of an organisation (new, no old route)        | new        |
+| [api/chat-profile.md](api/chat-profile.md)         | `api/chat-profile.ts`     | `/api/chat/profiles`, `/api/chat/photos`: chat photo of a member, chat only             | new        |
 | [api/chat-decorations.md](api/chat-decorations.md) | `api/chat-decorations.ts` | `/api/chat/decorations`: the frame around an avatar, free choice, and address to member | new        |
-| [api/chat-presence.md](api/chat-presence.md)   | `api/chat-presence.ts`  | `/api/chat/presence`: what each chat member shows (online, away, dnd, offline)       | new        |
-| [api/v1-1-empty.md](api/v1-1-empty.md)         | `api/v1-1-empty.ts`     | routes of V1.1 and removed features the frontend still calls                         | V1.1-empty |
-| [ws.md](ws.md)                                 | `ws.ts`                 | the `/ws` socket and its events                                                      | V1         |
-| [invariants.md](invariants.md)                 | none                    | rules the engine and API must hold                                                   | V1         |
+| [api/chat-presence.md](api/chat-presence.md)       | `api/chat-presence.ts`    | `/api/chat/presence`: what each chat member shows (online, away, dnd, offline)          | new        |
+| [api/v1-1-empty.md](api/v1-1-empty.md)             | `api/v1-1-empty.ts`       | routes of V1.1 and removed features the frontend still calls                            | V1.1-empty |
+| [ws.md](ws.md)                                     | `ws.ts`                   | the `/ws` socket and its events                                                         | V1         |
+| [invariants.md](invariants.md)                     | none                      | rules the engine and API must hold                                                      | V1         |
 
 Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `packages/contract/src/common.ts`.
 

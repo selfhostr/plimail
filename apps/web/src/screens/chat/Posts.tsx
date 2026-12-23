@@ -7,20 +7,22 @@ import {
   type ChatMember,
   type ChatMessage,
   type ChatPostSummary,
+  type EditViewer,
+  mayEditChatMessage,
 } from '@plimail/contract';
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import pop from '../mail/Popover.module.css';
+import { MessageAttachments } from './Attachments.tsx';
 import { AuthorName } from './AuthorCard.tsx';
-import { Avatar } from './Avatar.tsx';
 import { useDeleteMessage, useEditMessage, usePost, usePosts } from './api.ts';
 import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
-import { IconBot, IconEdit, IconMore, IconReplies } from './icons.tsx';
+import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
 import { Markdown } from './markdown.tsx';
@@ -28,7 +30,9 @@ import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
+import { useScrollView } from './scrollView.ts';
 import { tc } from './strings.ts';
+import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
 import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
@@ -73,9 +77,13 @@ const mayDeleteMessage = (
     (!m.webhook && m.authorId === who.selfId) ||
     (m.webhook && m.webhookId != null && who.mineHooks.has(m.webhookId)));
 
-/** May the caller edit this message? Its author only, as the server decides: never a webhook's or a bot's. */
-const mayEditMessage = (m: ChatMessage, selfId: string) =>
-  !m.deletedAt && !m.webhook && !m.botId && m.authorId === selfId;
+/** The same rule for a row of the list (a post, never a reply). */
+const mayEditPost = (p: ChatPostSummary, viewer: EditViewer) =>
+  !p.deleted && mayEditChatMessage({ authorId: p.authorId, webhook: p.webhookId != null }, viewer, true);
+
+/** May the caller edit this message of a posts channel? The contract's rule, the one the server applies. */
+const mayEditMessage = (m: ChatMessage, viewer: EditViewer) =>
+  !m.deletedAt && mayEditChatMessage(m, viewer, true);
 
 /**
  * The header of the room while a post is open: a pencil to edit it (its author), and the « ⋯ » with Supprimer
@@ -84,7 +92,7 @@ const mayEditMessage = (m: ChatMessage, selfId: string) =>
 export function PostMenu(props: {
   conversationId: string;
   postId: string;
-  selfId: string;
+  viewer: EditViewer;
   manager: boolean;
   mineHooks: ReadonlySet<string>;
   onDeleted: () => void;
@@ -94,8 +102,8 @@ export function PostMenu(props: {
   const [asking, setAsking] = useState(false);
   const post = view.data?.post;
   if (!post) return null;
-  const mayEdit = mayEditMessage(post, props.selfId);
-  const mayDelete = mayDeleteMessage(post, props);
+  const mayEdit = mayEditMessage(post, props.viewer);
+  const mayDelete = mayDeleteMessage(post, { ...props, selfId: props.viewer.userId });
   if (!mayEdit && !mayDelete) return null;
   const live = (view.data?.replies ?? []).filter((r) => !r.deletedAt).length;
   return (
@@ -132,6 +140,7 @@ export function PostsPanel(props: {
   name: string;
   members: readonly ChatMember[];
   selfId: string;
+  viewer: EditViewer;
   /** The team's creator or an organisation admin: may delete any post or reply of the channel. */
   manager: boolean;
   /** The webhooks the caller made: their posts are the caller's to delete. */
@@ -186,22 +195,7 @@ function Mark(props: { mark: PostMark }) {
   );
 }
 
-/** The round photo of an author, 40 px: a person's, or the robot of a webhook. */
-function Photo(props: { name: string; userId: string | null | undefined; webhook: boolean }) {
-  return (
-    <span className={s.postPhoto}>
-      {props.webhook ? (
-        <span className={s.postBot}>
-          <IconBot size={20} />
-        </span>
-      ) : (
-        <Avatar name={props.name} userId={props.userId ?? undefined} plain fill />
-      )}
-    </span>
-  );
-}
-
-/** One row: the photo, the heading with its status dot, « Auteur : texte » in grey, the replies and the hour. */
+/** One row: the heading with its status dot, « Auteur : texte » in grey, the replies and the hour. */
 function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
   const p = props.post;
   const status = p.status ?? null;
@@ -214,13 +208,13 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
     p.authorName,
     status ? tc.status[status] : null,
     p.replyCount > 0 ? tc.posts.replies(p.replyCount) : null,
+    p.fileCount ? tc.posts.files(p.fileCount) : null,
     hour(p.lastActivityAt),
   ]
     .filter(Boolean)
     .join(', ');
   return (
     <button type="button" className={s.postRow} aria-label={label} data-post={p.id} onClick={props.onOpen}>
-      <Photo name={p.authorName} userId={p.authorId} webhook={p.webhookId != null} />
       <span className={s.postText}>
         <span className={s.postTitleLine}>
           {!p.deleted && mark && <Mark mark={mark} />}
@@ -231,10 +225,20 @@ function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
         {preview && <span className={s.postPreview1}>{preview}</span>}
       </span>
       <span className={s.postSide}>
-        {p.replyCount > 0 ? (
-          <span className={s.postReplies}>
-            <IconReplies />
-            <span aria-hidden="true">{p.replyCount}</span>
+        {p.replyCount > 0 || p.fileCount ? (
+          <span className={s.postCounts}>
+            {p.fileCount ? (
+              <span className={s.postReplies}>
+                <IconPaperclip />
+                <span aria-hidden="true">{p.fileCount}</span>
+              </span>
+            ) : null}
+            {p.replyCount > 0 ? (
+              <span className={s.postReplies}>
+                <IconReplies />
+                <span aria-hidden="true">{p.replyCount}</span>
+              </span>
+            ) : null}
           </span>
         ) : (
           <span />
@@ -250,6 +254,7 @@ function PostList(props: {
   name: string;
   members: readonly ChatMember[];
   selfId: string;
+  viewer: EditViewer;
   manager: boolean;
   mineHooks: ReadonlySet<string>;
   /** The row that was open before: it gets the focus back. */
@@ -259,85 +264,102 @@ function PostList(props: {
 }) {
   const posts = usePosts(props.conversationId);
   const [deleting, setDeleting] = useState<{ id: string; post: boolean; replies: number } | null>(null);
-  const list = posts.data?.pages.flatMap((p) => p.posts) ?? [];
+  // The server gives the latest activity first; the list reads like the messages: the newest at the bottom.
+  const list = useMemo(() => (posts.data?.pages.flatMap((p) => p.posts) ?? []).reverse(), [posts.data]);
   const pane = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const ids = useMemo(() => list.map((p) => p.id), [list]);
+  const view = useScrollView({ key: `posts:${props.conversationId}`, scroller, attr: 'data-post', ids });
+  const older = () => {
+    if (!posts.hasNextPage || posts.isFetchingNextPage) return;
+    view.beforeOlder();
+    void posts.fetchNextPage();
+  };
   const restored = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the rows are there
   useEffect(() => {
     if (restored.current || !props.restore || list.length === 0) return;
     restored.current = true;
-    pane.current?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)?.focus();
+    pane.current
+      ?.querySelector<HTMLElement>(`[data-post="${props.restore}"]`)
+      ?.focus({ preventScroll: true });
   }, [list.length]);
   return (
     <div className={s.postsPane} ref={pane}>
-      <div className={s.postsScroll}>
-        {posts.isPending && <p className={s.note}>{tc.loading}</p>}
-        {posts.isError && (
-          <p className={s.note}>
-            {tc.loadError}{' '}
-            <button type="button" className={s.linkButton} onClick={() => void posts.refetch()}>
-              {tc.retry}
+      <div className={s.scrollFrame}>
+        <div
+          className={s.postsScroll}
+          ref={scroller}
+          onScroll={(e) => {
+            view.onScroll();
+            if (e.currentTarget.scrollTop < 120) older();
+          }}
+        >
+          {posts.hasNextPage && (
+            <button type="button" className={s.older} disabled={posts.isFetchingNextPage} onClick={older}>
+              {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
             </button>
-          </p>
-        )}
-        {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
-        <ul className={s.postList} aria-label={tc.posts.list}>
-          {byDay(list).map(([day, rows]) => (
-            <li key={day} className={s.postDay}>
-              <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
-              <ul className={s.postDayRows}>
-                {rows.map((p) => (
-                  <li key={p.id} className={s.postItem}>
-                    <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
-                    {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
-                    {!p.deleted &&
-                      (props.manager ||
-                        p.authorId === props.selfId ||
-                        (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
-                        <span className={s.postRowTool}>
-                          <MenuTrigger>
-                            <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
-                            <Popover placement="bottom end" offset={6} className={menus.popover}>
-                              <Menu
-                                aria-label={tc.more}
-                                className={pop.menu}
-                                onAction={(key) =>
-                                  key === 'edit'
-                                    ? props.onEditPost(p.id)
-                                    : setDeleting({ id: p.id, post: true, replies: p.replyCount })
-                                }
-                              >
-                                {p.webhookId == null && p.authorId === props.selfId && (
-                                  <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
-                                    <IconEdit size={16} />
-                                    {tc.edit}
+          )}
+          {posts.isPending && <p className={s.note}>{tc.loading}</p>}
+          {posts.isError && (
+            <p className={s.note}>
+              {tc.loadError}{' '}
+              <button type="button" className={s.linkButton} onClick={() => void posts.refetch()}>
+                {tc.retry}
+              </button>
+            </p>
+          )}
+          {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
+          <ul ref={view.watch} className={s.postList} aria-label={tc.posts.list}>
+            {byDay(list).map(([day, rows]) => (
+              <li key={day} className={s.postDay}>
+                <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
+                <ul className={s.postDayRows}>
+                  {rows.map((p) => (
+                    <li key={p.id} className={s.postItem}>
+                      <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
+                      {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
+                      {!p.deleted &&
+                        (props.manager ||
+                          p.authorId === props.selfId ||
+                          mayEditPost(p, props.viewer) ||
+                          (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
+                          <span className={s.postRowTool}>
+                            <MenuTrigger>
+                              <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
+                              <Popover placement="bottom end" offset={6} className={menus.popover}>
+                                <Menu
+                                  aria-label={tc.more}
+                                  className={pop.menu}
+                                  onAction={(key) =>
+                                    key === 'edit'
+                                      ? props.onEditPost(p.id)
+                                      : setDeleting({ id: p.id, post: true, replies: p.replyCount })
+                                  }
+                                >
+                                  {mayEditPost(p, props.viewer) && (
+                                    <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
+                                      <IconEdit size={16} />
+                                      {tc.edit}
+                                    </MenuItem>
+                                  )}
+                                  <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
+                                    <IconTrash size="md" />
+                                    {tb.postDelete.deletePost}
                                   </MenuItem>
-                                )}
-                                <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
-                                  <IconTrash size="md" />
-                                  {tb.postDelete.deletePost}
-                                </MenuItem>
-                              </Menu>
-                            </Popover>
-                          </MenuTrigger>
-                        </span>
-                      )}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-        {posts.hasNextPage && (
-          <button
-            type="button"
-            className={s.older}
-            disabled={posts.isFetchingNextPage}
-            onClick={() => void posts.fetchNextPage()}
-          >
-            {posts.isFetchingNextPage ? tc.loading : tc.posts.more}
-          </button>
-        )}
+                                </Menu>
+                              </Popover>
+                            </MenuTrigger>
+                          </span>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {view.far && <ToLatest label={tc.toLastPost} count={view.newer} onPress={() => view.toEnd(true)} />}
       </div>
       {/* Writing a post: the field of a message; the title line and « Publier » show once the user is in it. */}
       <Composer
@@ -364,6 +386,7 @@ function PostView(props: {
   name: string;
   members: readonly ChatMember[];
   selfId: string;
+  viewer: EditViewer;
   postId: string;
   manager: boolean;
   mineHooks: ReadonlySet<string>;
@@ -382,79 +405,96 @@ function PostView(props: {
   const liveReplies = replies.filter((r) => !r.deletedAt).length;
   // The focus goes to the heading once the post is there, so a screen reader starts reading at it.
   const loaded = !!post && !post.deletedAt;
-  const editingPost = !!post && props.editing === post.id && mayEditMessage(post, props.selfId);
+  const editingPost = !!post && props.editing === post.id && mayEditMessage(post, props.viewer);
   useEffect(() => {
-    if (loaded && !editingPost) heading.current?.focus();
+    if (loaded && !editingPost) heading.current?.focus({ preventScroll: true });
   }, [loaded, editingPost]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => (post ? [post.id, ...replies.map((r) => r.id)] : []), [post, replies]);
+  // A post opens at its top the first time, and where it was left when it comes back.
+  const scroll = useScrollView({
+    key: `post:${props.postId}`,
+    scroller,
+    attr: 'data-item',
+    ids: items,
+    startAtTop: true,
+  });
   return (
     <div className={s.postsPane}>
-      <div className={s.postsScroll}>
-        {view.isPending && <p className={s.note}>{tc.loading}</p>}
-        {view.isError && (
-          <p className={s.note}>
-            {tc.loadError}{' '}
-            <button type="button" className={s.linkButton} onClick={() => void view.refetch()}>
-              {tc.retry}
-            </button>
-          </p>
-        )}
-        {post && (
-          <article className={s.postFull} aria-label={title}>
-            {editingPost ? (
-              <PostEditor
-                conversationId={props.conversationId}
-                message={post}
-                heading={view.data?.heading ?? post.title ?? ''}
-                bodyStart={view.data?.bodyStart ?? 0}
-                onDone={() => props.onEditing(null)}
-              />
-            ) : (
-              <>
-                {!post.deletedAt && (
-                  <div className={s.postHeadingRow}>
-                    {named.mark && <Mark mark={named.mark} />}
-                    <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
-                      {named.title}
-                    </h2>
-                    {status && <span className={s.postStatus}>{tc.status[status]}</span>}
-                  </div>
-                )}
-                <PostMessage
-                  message={post}
-                  selfId={props.selfId}
-                  first
-                  bodyStart={view.data?.bodyStart ?? 0}
-                />
-              </>
+      <div className={s.scrollFrame}>
+        <div className={s.postsScroll} ref={scroller} onScroll={scroll.onScroll}>
+          <div ref={scroll.watch}>
+            {view.isPending && <p className={s.note}>{tc.loading}</p>}
+            {view.isError && (
+              <p className={s.note}>
+                {tc.loadError}{' '}
+                <button type="button" className={s.linkButton} onClick={() => void view.refetch()}>
+                  {tc.retry}
+                </button>
+              </p>
             )}
-          </article>
-        )}
-        {post && replies.length > 0 && (
-          <h3 className={s.replyCount} id="post-replies">
-            {tc.posts.replies(replies.length)}
-          </h3>
-        )}
-        {post && (
-          <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
-            {replies.map((r) => (
-              <li key={r.id} className={s.reply}>
-                {props.editing === r.id && mayEditMessage(r, props.selfId) ? (
+            {post && (
+              <article className={s.postFull} aria-label={title} data-item={post.id}>
+                {editingPost ? (
                   <PostEditor
                     conversationId={props.conversationId}
-                    message={r}
+                    message={post}
+                    heading={view.data?.heading ?? post.title ?? ''}
+                    bodyStart={view.data?.bodyStart ?? 0}
                     onDone={() => props.onEditing(null)}
                   />
                 ) : (
-                  <PostMessage
-                    message={r}
-                    selfId={props.selfId}
-                    onEdit={mayEditMessage(r, props.selfId) ? () => props.onEditing(r.id) : undefined}
-                    onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
-                  />
+                  <>
+                    {!post.deletedAt && (
+                      <div className={s.postHeadingRow}>
+                        {named.mark && <Mark mark={named.mark} />}
+                        <h2 className={s.postHeading} ref={heading} tabIndex={-1}>
+                          {named.title}
+                        </h2>
+                        {status && <span className={s.postStatus}>{tc.status[status]}</span>}
+                      </div>
+                    )}
+                    <PostMessage
+                      message={post}
+                      viewer={props.viewer}
+                      first
+                      bodyStart={view.data?.bodyStart ?? 0}
+                    />
+                  </>
                 )}
-              </li>
-            ))}
-          </ol>
+              </article>
+            )}
+            {post && replies.length > 0 && (
+              <h3 className={s.replyCount} id="post-replies">
+                {tc.posts.replies(replies.length)}
+              </h3>
+            )}
+            {post && (
+              <ol className={s.replyList} aria-labelledby={replies.length > 0 ? 'post-replies' : undefined}>
+                {replies.map((r) => (
+                  <li key={r.id} className={s.reply} data-item={r.id}>
+                    {props.editing === r.id && mayEditMessage(r, props.viewer) ? (
+                      <PostEditor
+                        conversationId={props.conversationId}
+                        message={r}
+                        onDone={() => props.onEditing(null)}
+                      />
+                    ) : (
+                      <PostMessage
+                        message={r}
+                        viewer={props.viewer}
+                        onEdit={mayEditMessage(r, props.viewer) ? () => props.onEditing(r.id) : undefined}
+                        onDelete={mayDeleteMessage(r, props) ? () => setDeleting(r) : undefined}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+        {scroll.far && (
+          <ToLatest label={tc.toLastMessage} count={scroll.newer} onPress={() => scroll.toEnd(true)} />
         )}
       </div>
       {post && !post.deletedAt && (
@@ -484,7 +524,7 @@ function PostView(props: {
  */
 function PostMessage(props: {
   message: ChatMessage;
-  selfId: string;
+  viewer: EditViewer;
   first?: boolean;
   /** Where the text starts when its first line is already the post's heading. */
   bodyStart?: number;
@@ -493,7 +533,9 @@ function PostMessage(props: {
 }) {
   const m = props.message;
   const text = props.bodyStart ? m.text.slice(props.bodyStart).replace(/^\s*\n/, '') : m.text;
-  const body = m.deletedAt ? (
+  // A post or a reply made only of files has no text to draw: the files are all there is.
+  const filesOnly = !m.deletedAt && !m.card && text.trim() === '' && m.attachments.length > 0;
+  const body = filesOnly ? null : m.deletedAt ? (
     <p className={s.deletedText}>{tc.deleted}</p>
   ) : m.card ? (
     <WebhookCard card={m.card} hideHead>
@@ -507,16 +549,20 @@ function PostMessage(props: {
       previews={m.previews}
       conversationId={m.conversationId}
       messageId={m.id}
-      own={mayEditMessage(m, props.selfId)}
+      own={!m.webhook && !m.botId && m.authorId === props.viewer.userId}
     />
   );
-  const edited = m.editedAt && !m.deletedAt && <span className={s.edited}>{tc.edited}</span>;
+  const files = !m.deletedAt && (
+    <MessageAttachments attachments={m.attachments} conversationId={m.conversationId} author={m.authorName} />
+  );
+  const edited = m.editedAt && !m.deletedAt && (
+    <span className={s.edited}>{m.editedBy ? tc.editedBy(m.editedBy.name) : tc.edited}</span>
+  );
   if (props.first) {
     return (
       <div className={s.postMain}>
         <div className={s.postMessage}>
-          <Photo name={m.authorName} userId={m.authorId} webhook={m.webhook} />
-          <div className={s.postMessageBody}>
+          <div className={cx(s.postMessageBody, s.postByline)}>
             <AuthorName name={m.authorName} userId={m.authorId ?? undefined} />
             <time className={s.postDate} dateTime={m.createdAt}>
               {when(m.createdAt)}
@@ -527,13 +573,13 @@ function PostMessage(props: {
         <div className={s.postText1}>
           {body}
           {previews}
+          {files}
         </div>
       </div>
     );
   }
   return (
     <div className={cx(s.postMessage, s.postReply)}>
-      <Photo name={m.authorName} userId={m.authorId} webhook={m.webhook} />
       <div className={s.postMessageBody}>
         <div className={s.groupHead}>
           <AuthorName name={m.authorName} userId={m.authorId ?? undefined} />
@@ -545,6 +591,7 @@ function PostMessage(props: {
         <div className={s.replyText}>
           {body}
           {previews}
+          {files}
         </div>
       </div>
       {(props.onDelete || props.onEdit) && (
@@ -580,6 +627,9 @@ function PostEditor(props: {
   const m = props.message;
   const isPost = props.heading !== undefined;
   const edit = useEditMessage(props.conversationId);
+  // The version the editor opened: a save made on an older one is refused by the server (409), the typed text stays.
+  const opened = useRef(m.editedAt ?? null);
+  const [conflict, setConflict] = useState(false);
   // The text split in two: what stays before the content (a heading line taken from the text), and the content.
   const lead =
     !m.title && props.bodyStart
@@ -605,18 +655,29 @@ function PostEditor(props: {
     const renamed = isPost && name !== (props.heading ?? '').trim();
     // The first line taken as the title stays in the text while the title is the same; renamed, it goes.
     const next = lead && !renamed ? `${lead}${content}`.trimEnd() : content;
-    if (next === '' && m.attachments.length === 0) return setError(tc.posts.bodyRequired);
+    if (next === '' && m.attachments.length === 0 && !m.card) return setError(tc.posts.bodyRequired);
     if (next.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
     if (next === m.text && !renamed) return props.onDone();
     setError(null);
     edit.mutate(
-      { messageId: m.id, text: next, ...(renamed ? { title: name } : {}) },
+      {
+        messageId: m.id,
+        text: next,
+        ...(renamed ? { title: name } : {}),
+        // After a refusal the user has seen the notice: a second save replaces what was written meanwhile (no check).
+        ...(conflict ? {} : { expectedEditedAt: opened.current }),
+      },
       {
         onSuccess: props.onDone,
-        onError: (err) =>
+        onError: (err) => {
+          if (err instanceof ApiError && err.code === 'chat_edit_conflict') {
+            setConflict(true);
+            return setError(tc.posts.conflict);
+          }
           setError(
             err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
-          ),
+          );
+        },
       },
     );
   };
@@ -665,6 +726,12 @@ function PostEditor(props: {
           setError(null);
         }}
         onKeyDown={onKeyDown}
+      />
+      {/* Editing the text leaves the files where they are: they stay under the field. */}
+      <MessageAttachments
+        attachments={m.attachments}
+        conversationId={m.conversationId}
+        author={m.authorName}
       />
       {error && (
         <p className={s.error} role="alert">

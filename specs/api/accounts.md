@@ -764,7 +764,7 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
   email provider that rewrites the `Message-ID` leaves the code to type. A restart of the server stops the
   reading.
 - **`verification`** of an account: `checking` while the first phase runs, `code` when a code is pending and was not
-  found (it can be typed), else null. Every change comes with an `account_connected` event.
+  found (it can be typed), else null. Every change comes with an `accounts_changed` event (`mail`).
 - **No alert.** That mail is taken out of `alertMessages` and of the pushes, recognised by its account and its
   whole subject, code included (`accounts/verificationMails.ts`). Other mail of the same moment still alerts.
 - **Provider sign-in.** A Google sign-in of a Gmail or Workspace address, a Microsoft work account whose address is

@@ -134,7 +134,8 @@ export const WsAccountError = event('account_error', {
 });
 /**
  * An account of the user was added, changed or removed outside this client: by an administrator
- * (specs/api/admin.md#admin-user-accounts), or its first sync ended (`calendar`, `contacts`). Read the accounts again.
+ * (specs/api/admin.md#admin-user-accounts), the verification of its
+ * address moved on (`mail`), or its first sync ended (`calendar`, `contacts`). Read the accounts again.
  */
 export const WsAccountsChanged = event('accounts_changed', {
   kind: z.enum(['mail', 'calendar', 'contacts']),

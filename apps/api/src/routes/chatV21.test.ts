@@ -67,21 +67,21 @@ async function world() {
     if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     return jsonOf(res);
   };
-  /** An org with an admin (not in the team), two members and a team of the two members. */
+  /** An org with an admin, two members, a team of the three, and `out`, a member of the org who is not in it. */
   const org = async (name: string) => {
     const { org: o } = await ok(root, 'POST', '/api/admin/chat/orgs', { name });
     const people: string[] = [];
-    for (const role of ['admin', 'member', 'member']) {
+    for (const role of ['admin', 'member', 'member', 'member']) {
       const id = await user(name);
       await ok(root, 'PUT', `/api/admin/chat/orgs/${o.id}/members/${id}`, { role });
       people.push(id);
     }
-    const [admin, m1, m2] = people as [string, string, string];
+    const [admin, m1, m2, out] = people as [string, string, string, string];
     const { team } = await ok(admin, 'POST', '/api/chat/teams', {
       name: `${name}-team`,
       memberIds: [m1, m2],
     });
-    return { id: o.id as string, admin, m1, m2, team: team.id as string };
+    return { id: o.id as string, admin, m1, m2, out, team: team.id as string };
   };
   const send = async (who: string, conv: string, text: string, attachmentIds?: string[]) =>
     (await ok(who, 'POST', `/api/chat/conversations/${conv}/messages`, { text, attachmentIds })).message;
@@ -102,7 +102,7 @@ describe('chat v2.1: edit', () => {
     expect(message.editedAt).toEqual(expect.any(String));
     expect(message.reactions).toEqual([{ emoji: '👍', count: 1, me: false, users: [expect.any(Object)] }]);
     const edits = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'edit');
-    expect(edits.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+    expect(edits.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
     const toM2 = edits.find(([u]) => u === a.m2)?.[1] as {
       message: { text: string; reactions: { me: boolean }[] };
     };
@@ -133,8 +133,8 @@ describe('chat v2.1: edit', () => {
     const other = await w.call(a.m2, 'PATCH', path, { text: 'hacked' });
     expect(other.status).toBe(403);
     expect((await jsonOf(other)).code).toBe('chat_not_author');
-    // Not a member of the team (the org admin), another org, no org: the same 404 as an unknown id.
-    for (const who of [a.admin, b.m1, outsider]) {
+    // Of the org but not of the team, another org, no org: the same 404 as an unknown id.
+    for (const who of [a.out, b.m1, outsider]) {
       expect((await w.call(who, 'PATCH', path, { text: 'hacked' })).status).toBe(404);
     }
     // A message of another conversation through this one: 404.
@@ -197,7 +197,7 @@ describe('chat v2.1: delete', () => {
     const other = await w.call(a.m2, 'DELETE', w.msgPath(a.team, m.id));
     expect(other.status).toBe(403);
     expect((await jsonOf(other)).code).toBe('chat_not_author');
-    expect((await w.call(a.admin, 'DELETE', w.msgPath(a.team, m.id))).status).toBe(404);
+    expect((await w.call(a.out, 'DELETE', w.msgPath(a.team, m.id))).status).toBe(404);
     const { message } = await w.ok(a.m1, 'DELETE', w.msgPath(a.team, m.id));
     expect(message).toMatchObject({
       id: m.id,
@@ -211,7 +211,7 @@ describe('chat v2.1: delete', () => {
     });
     expect(message.deletedAt).toEqual(expect.any(String));
     const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'delete');
-    expect(events.map(([u]) => u).sort()).toEqual([a.m1, a.m2].sort());
+    expect(events.map(([u]) => u).sort()).toEqual([a.admin, a.m1, a.m2].sort());
     expect(events[0]?.[1]).toMatchObject({ conversationId: a.team, messageId: m.id, seq: m.seq });
     // Files removed from storage, reactions dropped.
     expect((await w.call(a.m2, 'GET', attachment.url)).status).toBe(404);
@@ -270,7 +270,7 @@ describe('chat v2.1: messages around a seq', () => {
     expect(older.messages.map((m: { text: string }) => m.text)).toEqual(['m1', 'm2']);
     expect(older).toMatchObject({ hasBefore: true, hasAfter: true });
     expect((await w.call(a.m2, 'GET', `${base}?around=1&before=2`)).status).toBe(400);
-    for (const who of [a.admin, b.m1]) {
+    for (const who of [a.out, b.m1]) {
       expect((await w.call(who, 'GET', `${base}?around=${seqs[4]}`)).status).toBe(404);
     }
   });

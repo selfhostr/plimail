@@ -54,7 +54,9 @@ function TwoFactor({ person, guard }: { person: PersonDetail; guard: Guard }) {
   if (person.totpEnabled)
     return (
       <Row label={adu.mfaOn}>
-        <Status tone="ok" text>{adu.mfaActive}</Status>
+        <Status tone="ok" text>
+          {adu.mfaActive}
+        </Status>
       </Row>
     );
   const exempt = save.isPending ? save.variables : person.mfaExempt;
@@ -106,11 +108,11 @@ function Person({ person }: { person: PersonDetail }) {
       </div>
       {actions.said}
       <Grid>
-        <Group title={adu.security} wide>
-          <div className={s.wholeLabel}>
+        <div className={s.wholeLabel}>
+          <Group title={adu.security} wide>
             <TwoFactor person={person} guard={guard} />
-          </div>
-        </Group>
+          </Group>
+        </div>
         <AccountsScopeContext value={scope}>
           <MailAccounts />
           <CaldavGroup />

@@ -2,11 +2,15 @@
 // files as a card with a name, a size and a download, and the GIF links of the text shown animated through the
 // server's proxy (the browser never loads the GIF's own host).
 import type { ChatAttachment, ChatGifLink } from '@plimail/contract';
-import { IconButton, IconClose, IconDownload } from '@plimail/ui';
-import { useState } from 'react';
+import { cx, IconButton, IconClose, IconDownload } from '@plimail/ui';
+import { useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { formatSize } from '../compose/draft.ts';
+import { AttachmentPreview } from '../mail/AttachmentPreviewLazy.tsx';
+import { previewKind } from '../mail/attachmentFiles.ts';
+import { hasThumb, useThumb } from '../mail/attachments/thumb.ts';
 import s from './Chat.module.css';
+import t from './FileTiles.module.css';
 import { IconFile } from './icons.tsx';
 import { tc } from './strings.ts';
 import { VoiceNote } from './VoiceNote.tsx';
@@ -48,8 +52,105 @@ function Lightbox({ attachment, onClose }: { attachment: ChatAttachment; onClose
   );
 }
 
-/** A file that is not shown inline: its type, name and size, and the authenticated download. */
-export function FileCard({ attachment }: { attachment: ChatAttachment }) {
+/** The file as the viewer of the mails wants to name it (`part` is the chat file's id). */
+const asMailFile = (a: ChatAttachment) => ({
+  part: a.id,
+  filename: a.filename,
+  type: a.contentType,
+  size: a.size,
+});
+
+/** The authenticated bytes of a chat file: the address of its download. */
+async function loadFile(url: string, signal: AbortSignal): Promise<Uint8Array> {
+  const res = await fetch(url, { credentials: 'include', signal });
+  if (!res.ok) throw new Error(String(res.status));
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+const sourceOf = (a: ChatAttachment) => ({
+  href: a.url,
+  load: (signal: AbortSignal) => loadFile(a.url, signal),
+});
+
+/**
+ * A file with a look at its first page: the tile shows it once the message is near the screen (the place is kept
+ * from the start), a click opens the viewer of the mails, « Télécharger » stays. When the page cannot be drawn
+ * (a protected or damaged file) the card takes its place.
+ */
+function FileTile({ attachment, onOpen }: { attachment: ChatAttachment; onOpen: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const { thumb, settled } = useThumb(asMailFile(attachment), ref, true, {
+    key: ['chat.attachment.thumb', attachment.id],
+    load: (signal) => loadFile(attachment.url, signal),
+  });
+  if (settled && !thumb) return <FileCard attachment={attachment} onOpen={onOpen} />;
+  return (
+    <div className={t.tile}>
+      <button type="button" className={t.open} aria-haspopup="dialog" onClick={onOpen}>
+        <span ref={ref} className={cx(t.page, !thumb && t.idle)} aria-hidden="true">
+          {thumb?.kind === 'image' ? (
+            <img src={thumb.url} alt="" draggable={false} />
+          ) : thumb?.kind === 'text' ? (
+            <span className={t.lines}>
+              {thumb.lines.map((line, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one page, in order, never reordered.
+                <span key={i}>{line}</span>
+              ))}
+            </span>
+          ) : (
+            <IconFile />
+          )}
+        </span>
+        <span className={t.caption}>
+          <span className={t.name}>{attachment.filename}</span>
+          <span className={t.size}>{formatSize(attachment.size)}</span>
+        </span>
+      </button>
+      <a
+        className={t.get}
+        href={attachment.url}
+        download={attachment.filename}
+        aria-label={tc.download(attachment.filename)}
+      >
+        <IconDownload size="sm" />
+      </a>
+    </div>
+  );
+}
+
+/**
+ * A file that is not shown inline: its type, name and size, and the authenticated download. When the viewer can open
+ * it, the card opens it (`onOpen`) and « Télécharger » is its own button.
+ */
+export function FileCard({
+  attachment,
+  onOpen,
+}: {
+  attachment: ChatAttachment;
+  onOpen?: (() => void) | undefined;
+}) {
+  if (onOpen)
+    return (
+      <div className={s.fileCard}>
+        <button type="button" className={t.cardOpen} aria-haspopup="dialog" onClick={onOpen}>
+          <span className={s.fileIcon}>
+            <IconFile />
+          </span>
+          <span className={s.fileText}>
+            <span className={s.fileName}>{attachment.filename}</span>
+            <span className={s.fileSize}>{formatSize(attachment.size)}</span>
+          </span>
+        </button>
+        <a
+          className={s.fileGet}
+          href={attachment.url}
+          download={attachment.filename}
+          aria-label={tc.download(attachment.filename)}
+        >
+          <IconDownload size="sm" />
+        </a>
+      </div>
+    );
   return (
     <a
       className={s.fileCard}
@@ -81,6 +182,7 @@ export function MessageAttachments({
   author: string;
 }) {
   const [open, setOpen] = useState<ChatAttachment | null>(null);
+  const [viewing, setViewing] = useState<ChatAttachment | null>(null);
   if (attachments.length === 0) return null;
   const pictures = attachments.filter((a) => a.inline);
   const voices = attachments.filter((a) => a.voice);
@@ -113,9 +215,27 @@ export function MessageAttachments({
           />
         ) : null,
       )}
-      {files.map((a) => (
-        <FileCard key={a.id} attachment={a} />
-      ))}
+      {files.length > 0 && (
+        <div className={t.tiles}>
+          {files.map((a) =>
+            hasThumb(asMailFile(a)) ? (
+              <FileTile key={a.id} attachment={a} onOpen={() => setViewing(a)} />
+            ) : (
+              <FileCard
+                key={a.id}
+                attachment={a}
+                onOpen={previewKind(asMailFile(a)) ? () => setViewing(a) : undefined}
+              />
+            ),
+          )}
+        </div>
+      )}
+      <AttachmentPreview
+        messageId={conversationId}
+        attachment={viewing ? asMailFile(viewing) : null}
+        source={viewing ? sourceOf(viewing) : undefined}
+        onClose={() => setViewing(null)}
+      />
       {open && <Lightbox attachment={open} onClose={() => setOpen(null)} />}
     </div>
   );

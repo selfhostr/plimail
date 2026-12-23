@@ -25,10 +25,12 @@ import type {
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
+import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
 import * as fx from './fixtures.ts';
+import { pdfBytes } from './previewFiles.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
 const ORG = { id: fx.id(7000), name: 'Atelier Martin' };
@@ -345,7 +347,17 @@ function seed() {
       'application/pdf',
       1_433_600,
       false,
-      new Uint8Array([37, 80]),
+      pdfBytes(['Plan de l’atelier', 'Page deux']),
+    ),
+    file(
+      general,
+      photoMsg,
+      theo,
+      'devis-favre.pdf',
+      'application/pdf',
+      96_256,
+      false,
+      pdfBytes(['Devis Favre']),
     ),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
@@ -655,7 +667,7 @@ function nameOf(p: ChatMessage): { heading: string | null; preview: string } {
   if (p.deletedAt) return { heading: null, preview: '' };
   const plain = (l: string) => l.replace(/[*_`#>]/g, '').trim();
   const lines = p.text.split('\n').map(plain).filter(Boolean);
-  const heading = p.title ?? p.card?.title ?? lines[0] ?? null;
+  const heading = p.title ?? p.card?.title ?? lines[0] ?? p.attachments[0]?.filename ?? null;
   const rest = p.title || p.card?.title ? lines : lines.slice(1);
   return { heading, preview: rest.join(' ').slice(0, 140) };
 }
@@ -715,6 +727,12 @@ if (typeof window !== 'undefined') {
   (window as unknown as { __mockChat: unknown }).__mockChat = {
     /** A webhook's post in a posts channel, for a look at the list (screenshots). */
     hookPost: addWebhookPost,
+    /** Someone with no conversation at all, as a member or an external person (screenshots). */
+    fresh(role: ChatAdminRole = 'member') {
+      setMyChatRole(role);
+      db().convs = [];
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    },
     incoming(conversationId: string, text: string, username = 'theo') {
       const c = db().convs.find((x) => x.id === conversationId);
       const author = db().people.find((p) => p.username === username) ?? null;
@@ -797,9 +815,14 @@ const teamOf = (c: Conv) => ({
   posts: !!c.posts,
 });
 
+/** They are in every team (specs/api/chat.md#organisation-admins). */
+const adminIds = () => [...db().roles].filter(([, role]) => role === 'admin').map(([id]) => id);
+
 const managerRequired = () =>
   fail(403, 'Team creator or organisation admin required', { code: 'chat_team_manager_required' });
-const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
+const mayManage = (c: Conv) =>
+  (db().roles.get(fx.me.id) ?? 'member') !== 'external' &&
+  ((db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id);
 
 /** Tests: the role of the caller in the organisation (admin by default). */
 /** The signed-in user has a chat photo (tests of where the photo shows). */
@@ -810,6 +833,7 @@ export function setMyChatPhoto() {
 /** What the voice rooms' mock (chatRooms.ts) reads of this one. */
 export const chatState = {
   people: () => db().people.map((p) => ({ id: p.id, username: p.username, displayName: p.displayName })),
+  adminIds: () => adminIds(),
   isAdmin: () => (db().roles.get(fx.me.id) ?? 'member') === 'admin',
   off: () => chatOff(),
   send: (message: string) => broadcast?.(message),
@@ -938,7 +962,7 @@ export function setHookMine(mine: boolean) {
   if (h) h.mine = mine;
 }
 
-export function setMyChatRole(role: ChatRole) {
+export function setMyChatRole(role: ChatAdminRole) {
   db().roles.set(fx.me.id, role);
 }
 
@@ -963,6 +987,7 @@ export const chatHandlers = [
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
             decorations: decorationsFeature(),
+            createChannels: !roleOf(fx.me.id).external,
           },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
@@ -1001,9 +1026,7 @@ export const chatHandlers = [
       id: fx.id(7500 + Number(seq)),
       kind: 'team',
       name,
-      members: new Set(
-        (db().roles.get(fx.me.id) ?? 'member') === 'admin' ? b.memberIds : [...b.memberIds, fx.me.id],
-      ),
+      members: new Set([...b.memberIds, fx.me.id, ...adminIds()]),
       read: new Map(),
       createdBy: fx.me.id,
       posts: b.posts ?? false,
@@ -1016,9 +1039,11 @@ export const chatHandlers = [
     if (!c) return notFound();
     if (!mayManage(c)) return managerRequired();
     const b = await body<{ name?: string; memberIds?: string[]; posts?: boolean }>(request);
+    if (b.memberIds && adminIds().some((id) => c.members.has(id) && !b.memberIds?.includes(id)))
+      return fail(409, 'Organisation admins stay in every channel', { code: 'chat_admin_stays' });
     if (b.posts !== undefined) c.posts = b.posts;
     if (b.name) c.name = b.name.trim().replace(/^#+/, '').trim();
-    if (b.memberIds) c.members = new Set(b.memberIds);
+    if (b.memberIds) c.members = new Set([...b.memberIds, ...adminIds()]);
     return { team: teamOf(c) };
   }),
   mockRoute(route('chat.deleteTeam'), ({ params }) => {
@@ -1089,20 +1114,30 @@ export const chatHandlers = [
     const c = mine(params.id);
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
     if (!c || !m) return notFound();
-    if (m.webhook) return fail(403, 'Not editable', { code: 'chat_message_webhook' });
-    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    const role = db().roles.get(fx.me.id) ?? 'member';
+    const viewer = { userId: fx.me.id, orgAdmin: role === 'admin', external: role === 'external' };
+    if (!mayEditChatMessage(m, viewer, !!c.posts)) {
+      return m.webhook
+        ? fail(403, 'Not editable', { code: 'chat_message_webhook' })
+        : fail(403, 'Not the author', { code: 'chat_not_author' });
+    }
     if (m.deletedAt) return fail(409, 'Deleted', { code: 'chat_message_deleted' });
-    const sent = await body<{ text: string; title?: string }>(request);
+    const sent = await body<{ text: string; title?: string; expectedEditedAt?: string | null }>(request);
+    if (sent.expectedEditedAt !== undefined && (m.editedAt ?? null) !== sent.expectedEditedAt)
+      return fail(409, 'Changed meanwhile', { code: 'chat_edit_conflict' });
     const text = sent.text.replace(/^\s*\n/, '').trimEnd();
     if (sent.title !== undefined && (!c.posts || m.parentId))
       return fail(400, 'Only a post has a title', { code: 'chat_not_posts' });
-    if (text === '' && m.attachments.length === 0)
+    if (text === '' && m.attachments.length === 0 && !m.card)
       return fail(400, 'Message is empty', { code: 'chat_message_empty' });
     const renamed = sent.title !== undefined && sent.title !== m.title;
     if (text !== m.text || renamed) {
       if (renamed) m.title = sent.title;
       m.text = text;
       m.editedAt = new Date().toISOString();
+      m.editedBy = editedByOther(m, fx.me.id)
+        ? { id: fx.me.id, name: fx.me.displayName ?? fx.me.username }
+        : null;
       m.gifs = [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((g) => ({
         url: g[0],
         src: `/api/chat/gifs/media?u=${encodeURIComponent(g[0])}`,
@@ -1217,6 +1252,7 @@ export const chatHandlers = [
           createdAt: p.createdAt,
           lastActivityAt: last,
           replyCount: replies.filter((r) => !r.deletedAt).length,
+          fileCount: [p, ...replies].reduce((n, m) => n + m.attachments.length, 0),
           excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
           deleted: !!p.deletedAt,
           webhookId: p.webhookId ?? null,

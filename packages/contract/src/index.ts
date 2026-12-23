@@ -38,6 +38,7 @@ export * from './api/sync.ts';
 export * from './api/system.ts';
 export * from './api/tasks.ts';
 export * from './api/v1-1-empty.ts';
+export * from './chatRights.ts';
 export * from './common.ts';
 export * from './dav.ts';
 export * from './mailEngine.ts';

@@ -130,8 +130,11 @@ export function registerChatAdminRoutes(api: Api): void {
         // Out of the voice rooms before the answer; a call that cannot be ended now is retried by the reading.
         await deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       }
-      // The teams and the people others see changed with a member who came, or became external, or the reverse.
-      const told = !was || was.external !== external ? [...before, ...(await aware())] : [];
+      // The teams and the people others see changed with a member who came, became external or an admin (who is in
+      // every team and closed room), or the reverse.
+      const moved = !was || was.external !== external || was.role !== body.role;
+      const told = moved ? [...before, ...(await aware())] : [];
+      if (moved && body.role === 'admin') deps.rooms?.changed(params.id);
       // A new address changes who a mail's frame belongs to: the members read the directory again.
       await tellProfile(deps, userId);
       tellConversations(deps, [...(external && was && !was.external ? [] : [userId]), ...told]);

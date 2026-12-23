@@ -374,7 +374,25 @@ describe('whose account it is', () => {
     const k = await build();
     await k.confirm();
     const mine = await k.seedMail(k.adminId);
+    const dav = async (table: string) =>
+      (
+        await q(
+          `INSERT INTO ${table} (user_id, name, server_url, username, password)
+           VALUES ($1, 'Mine', $2, 'admin', $3) RETURNING id`,
+          [k.adminId, `${k.caldav.origin}/`, encrypt(SECRET, TEST_ENCRYPTION_KEY)],
+        )
+      )[0].id as string;
+    const accounts = { caldav: await dav('caldav_accounts'), carddav: await dav('carddav_accounts') };
+    const onDav = (['caldav', 'carddav'] as const).flatMap((kind) => [
+      ['POST', `/${kind}`, { serverUrl: 'https://imap.example.org/dav/', mailAccountId: mine }] as const,
+      ['PATCH', `/${kind}/${accounts[kind]}`, { name: 'x' }] as const,
+      ['POST', `/${kind}/${accounts[kind]}/test`, {}] as const,
+      ['POST', `/${kind}/${accounts[kind]}/sync`, undefined] as const,
+      ['DELETE', `/${kind}/${accounts[kind]}`, undefined] as const,
+    ]);
     for (const [method, path, body] of [
+      ...onDav,
+      ['POST', `/mail-accounts/${mine}/verification`, undefined],
       ['PATCH', `/mail-accounts/${mine}`, { name: 'x' }],
       ['DELETE', `/mail-accounts/${mine}`, undefined],
       ['POST', `/mail-accounts/${mine}/reconnect`, undefined],
@@ -385,6 +403,8 @@ describe('whose account it is', () => {
       expect((await k.ann(method, path, body)).status, path).toBe(404);
     }
     expect((await k.mailOf(k.adminId))[0].name).toBe('Work');
+    for (const table of ['caldav_accounts', 'carddav_accounts'])
+      expect(await q(`SELECT name FROM ${table}`)).toEqual([{ name: 'Mine' }]);
   });
 
   it('gives the handler the person and nothing of the administrator’s session', () => {
@@ -588,15 +608,24 @@ describe('the address of an added account', () => {
   it('is proven by a code sent to it and read from their mailbox: theirs, told to them, the code to nobody', async () => {
     const k = await build();
     const id = await k.seedMail(k.annId);
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: null });
-    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toEqual({ status: 200, body: { sent: true } });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: false,
+      verification: null,
+    });
+    expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toEqual({
+      status: 200,
+      body: { sent: true },
+    });
     const { sent } = k.deps.auth.mailer;
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'ann@example.org' });
     const code = /Code: (\d{8})/.exec(sent[0]?.text ?? '')?.[1] as string;
     expect(code).toMatch(/^\d{8}$/);
     // Not readable here: a code is pending, and only Ann can type it.
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: false, verification: 'code' });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: false,
+      verification: 'code',
+    });
     expect((await k.ann('POST', `/mail-accounts/${id}/verification/confirm`, { code })).status).toBe(404);
     expect((await k.call('POST', `/api/accounts/${id}/verification/confirm`, { code })).status).toBe(404);
     const cookie = await k.cookieOf(k.annId, 'ann');
@@ -604,7 +633,10 @@ describe('the address of an added account', () => {
       status: 200,
       body: { verified: true },
     });
-    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({ verified: true, verification: null });
+    expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({
+      verified: true,
+      verification: null,
+    });
     expect(await k.ann('POST', `/mail-accounts/${id}/verification`)).toMatchObject({
       status: 409,
       body: { code: 'already_verified' },

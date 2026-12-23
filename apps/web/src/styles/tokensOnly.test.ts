@@ -9,6 +9,25 @@ const root = join(import.meta.dirname, '..');
 
 /** `file (relative to src)` to the literals it may keep, each with the reason. */
 const ALLOWED: Record<string, string[]> = {
+  // The folded paper of the signed-out pages and their filled fields (the validated mockup): one set per theme.
+  'screens/auth/Auth.module.css': [
+    '#0d0f12',
+    '#14171c',
+    '#22262c',
+    '#3a3f48',
+    '#191c21',
+    '#101216',
+    '#2d3138',
+    '#08090b',
+    '#f1f1f1',
+    '#efefef',
+    '#e4e4e6',
+    '#fafafa',
+    '#d9d9da',
+    '#c3c4c7',
+    '#ffffff',
+    '#adafb4',
+  ],
   // The page behind a previewed PDF: the viewer draws white sheets, in either theme.
   'screens/mail/Preview.module.css': ['#ffffff'],
   // One colour per family of files (the validated icon sheet), mixed with the theme's tokens in the stylesheet.

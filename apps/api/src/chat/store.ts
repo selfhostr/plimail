@@ -19,6 +19,7 @@ import type {
   ChatTeam,
   ChatWebhook,
 } from '@plimail/contract';
+import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
@@ -27,13 +28,23 @@ import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { previewsOf, removePreview } from './linkPreviewStore.ts';
 import { setMemberAddress } from './memberAddress.ts';
-import { admit, holdMaker, holdOrg, knownTo, type Viewer } from './people.ts';
+import {
+  admit,
+  enterEverywhere,
+  holdMaker,
+  holdOrg,
+  knownTo,
+  orgAdminIds,
+  type Viewer,
+  withAdmins,
+} from './people.ts';
 import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
 import { comeBack, isSilent, notSilent } from './settings.ts';
 
 export {
+  AdminStaysError,
   ExternalRefusedError,
   knownIds,
   type OrgSeat,
@@ -270,7 +281,8 @@ export function excerptOf(
 
 /**
  * The caller's conversations: teams by name, then direct messages, most recent first. A direct message whose
- * other member left the org is not listed (its messages stay; it comes back if they are added again). An external
+ * other member left the org is not listed (its messages stay; it comes back if they are added again), nor is an
+ * empty one the other member opened (it appears with the first message). An external
  * person is not told the id of a team's creator who is not in it.
  */
 export async function listConversations(
@@ -329,6 +341,8 @@ export async function listConversations(
     LEFT JOIN chat_decorations dc ON dc.user_id = pe.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
+      AND (c.kind <> 'direct' OR EXISTS (SELECT 1 FROM chat_messages z WHERE z.conversation_id = c.id)
+        OR c.created_by = ${userId}::uuid)
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
       c.last_message_at DESC NULLS LAST, c.created_at DESC`.execute(db);
   const out: ChatConversation[] = [];
@@ -437,6 +451,7 @@ export async function teamFor(db: Database, viewer: Viewer, teamId: string): Pro
   return team && (!viewer.external || team.memberIds.includes(viewer.userId)) ? team : null;
 }
 
+/** A new team: its creator and the organisation admins are in it, whatever `memberIds` says. */
 export async function createTeam(
   db: Database,
   orgId: string,
@@ -455,8 +470,8 @@ export async function createTeam(
         VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
       if (posts) await setPostsChannel(trx, orgId, id, true);
-      await setTeamMembers(trx, orgId, id, memberIds, externals);
-      return { id, name, memberIds: [...new Set(memberIds)].sort(), createdBy, posts };
+      const inside = await setTeamMembers(trx, orgId, id, [...memberIds, createdBy], externals);
+      return { id, name, memberIds: inside.sort(), createdBy, posts };
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new TeamExistsError();
@@ -477,14 +492,16 @@ async function setPostsChannel(db: Database, orgId: string, teamId: string, post
   }
 }
 
+/** Replaces the members of a team; the organisation admins stay in it (AdminStaysError). Returns who is in it. */
 async function setTeamMembers(
   db: Database,
   orgId: string,
   teamId: string,
   memberIds: readonly string[],
   externals: boolean,
-) {
-  const ids = [...new Set(memberIds)];
+): Promise<string[]> {
+  const admins = await orgAdminIds(db, orgId);
+  const ids = withAdmins(memberIds, admins, await conversationMemberIds(db, orgId, teamId));
   await admit(db, orgId, ids, externals, () => conversationMemberIds(db, orgId, teamId));
   await sql`
     DELETE FROM chat_conversation_members
@@ -496,7 +513,7 @@ async function setTeamMembers(
     DELETE FROM chat_webhooks
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
       AND created_by IS NOT NULL AND NOT (created_by = ANY(${ids}::uuid[]))`.execute(db);
-  if (ids.length === 0) return;
+  if (ids.length === 0) return ids;
   // New members start with everything read: they see the history without a wall of unread.
   await sql`
     INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
@@ -504,6 +521,7 @@ async function setTeamMembers(
       coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = ${teamId}::uuid), 0)
     FROM unnest(${ids}::uuid[]) AS u
     ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(db);
+  return ids;
 }
 
 export async function updateTeam(
@@ -550,6 +568,11 @@ export async function openDirect(db: Database, orgId: string, a: string, b: stri
     await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id)
       VALUES (${orgId}::uuid, ${id}::uuid, ${a}::uuid), (${orgId}::uuid, ${id}::uuid, ${b}::uuid)
       ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
+    // An empty one is listed to the person who opened it only (below): the one who opens it now owns it, so the
+    // other does not find an empty conversation they never asked for.
+    await sql`UPDATE chat_conversations c SET created_by = ${a}::uuid
+      WHERE c.id = ${id}::uuid AND c.created_by IS DISTINCT FROM ${a}::uuid
+        AND NOT EXISTS (SELECT 1 FROM chat_messages x WHERE x.conversation_id = c.id)`.execute(trx);
     // Who opens it wants to see it again.
     await comeBack(trx, id, a);
     return id;
@@ -594,6 +617,7 @@ const message = (
   reactions: [],
   gifs: edit.deletedAt ? [] : gifLinksOf(r.body),
   editedAt: edit.editedAt,
+  editedBy: edit.editedBy ?? null,
   deletedAt: edit.deletedAt,
   title: edit.deletedAt ? null : meta.title,
   parentId: meta.parentId,
@@ -618,16 +642,34 @@ async function postMetaOf(
   return out;
 }
 
-type EditDates = { editedAt: string | null; deletedAt: string | null };
+type EditDates = {
+  editedAt: string | null;
+  deletedAt: string | null;
+  editedBy?: { id: string; name: string } | null;
+};
 
 /** When these messages were edited or deleted (0078_chat_v21), by message id; absent: never. */
 async function editsOf(db: Database, orgId: string, ids: readonly string[]): Promise<Map<string, EditDates>> {
   const out = new Map<string, EditDates>();
   if (ids.length === 0) return out;
-  const { rows } = await sql<{ message_id: string; edited_at: Date | null; deleted_at: Date | null }>`
-    SELECT message_id, edited_at, deleted_at FROM chat_message_edits
-    WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...ids]}::uuid[])`.execute(db);
-  for (const r of rows) out.set(r.message_id, { editedAt: iso(r.edited_at), deletedAt: iso(r.deleted_at) });
+  const { rows } = await sql<{
+    message_id: string;
+    edited_at: Date | null;
+    deleted_at: Date | null;
+    by_id: string | null;
+    by_name: string | null;
+  }>`
+    SELECT e.message_id, e.edited_at, e.deleted_at, u.id AS by_id,
+      coalesce(nullif(u.display_name, ''), u.username) AS by_name
+    FROM chat_message_edits e LEFT JOIN users u ON u.id = e.edited_by
+    WHERE e.org_id = ${orgId}::uuid AND e.message_id = ANY(${[...ids]}::uuid[])`.execute(db);
+  for (const r of rows) {
+    out.set(r.message_id, {
+      editedAt: iso(r.edited_at),
+      deletedAt: iso(r.deleted_at),
+      editedBy: r.by_id && r.by_name && !r.deleted_at ? { id: r.by_id, name: r.by_name } : null,
+    });
+  }
   return out;
 }
 
@@ -913,10 +955,13 @@ export async function listPosts(
     webhook_id: string | null;
     card: ChatCard | null;
     first_file: string | null;
+    files: number;
   }>`
     SELECT * FROM (
       SELECT p.id, p.webhook_id, p.card,
-        (SELECT a.filename FROM chat_attachments a WHERE a.message_id = p.id ORDER BY a.created_at, a.id LIMIT 1) AS first_file, pm.title, p.author_id, p.author_name, p.body, p.created_at,
+        (SELECT a.filename FROM chat_attachments a WHERE a.message_id = p.id ORDER BY a.created_at, a.id LIMIT 1) AS first_file,
+        (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = p.id
+           OR a.message_id IN (SELECT rm2.message_id FROM chat_post_meta rm2 WHERE rm2.parent_id = p.id)) AS files, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
@@ -951,6 +996,7 @@ export async function listPosts(
         createdAt: iso(r.created_at) as string,
         lastActivityAt: iso(r.last_activity) as string,
         replyCount: r.replies,
+        fileCount: r.files,
         excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
         deleted: r.deleted,
         webhookId: r.webhook_id,
@@ -1052,7 +1098,8 @@ export type MessageChangeCode =
   | 'chat_message_webhook'
   | 'chat_message_deleted'
   | 'chat_message_empty'
-  | 'chat_not_post';
+  | 'chat_not_post'
+  | 'chat_edit_conflict';
 
 export class MessageChangeError extends Error {
   readonly code: MessageChangeCode;
@@ -1111,11 +1158,18 @@ export async function removeOwnPreview(
   });
 }
 
+/** What `editMessage` needs of the caller besides their id: their place in the organisation. */
+export type Editor = { orgAdmin: boolean; external: boolean };
+
 /**
- * Replaces the text of the caller's own message and its mentions (files, reactions, seq unchanged), and, for a post
- * of a posts channel, its title when `title` is given; `changed` false when nothing is different. A title on any
- * other message (a reply, a message of another channel) is refused (`chat_not_post`). Null when the message is not
- * of the conversation. Throws MessageChangeError.
+ * Replaces the text of a message and its mentions (files, card, reactions, seq unchanged), and, for a post of a posts
+ * channel, its title when `title` is given; `changed` false when nothing is different. Who may is `mayEditChatMessage`
+ * (the contract's rule, shared with the web app), decided here on the locked row and the channel: the author, and in
+ * a posts channel the members for any post and the administrators for any reply. When somebody else than the author
+ * edits, the mentions are left as they were (nobody is told again) and `edited_by` says who. `expectedEditedAt` is the
+ * `editedAt` the editor opened (null: never edited): a message changed since is `chat_edit_conflict`; undefined: no
+ * check. A title on any other message (a reply, a message of another channel) is refused (`chat_not_post`). Null when
+ * the message is not of the conversation. Throws MessageChangeError.
  */
 export async function editMessage(
   db: Database,
@@ -1123,26 +1177,53 @@ export async function editMessage(
   conversationId: string,
   messageId: string,
   userId: string,
+  editor: Editor,
   text: string,
   mentions: readonly string[],
   title?: string,
+  expectedEditedAt?: string | null,
 ): Promise<{ changed: boolean } | null> {
   return db.transaction().execute(async (trx) => {
-    const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
+    const { rows } = await sql<{
+      author_id: string | null;
+      is_webhook: boolean;
+      body: string;
+      has_card: boolean;
+      deleted: boolean;
+      files: number;
+      edited_at: Date | null;
+      posts: boolean;
+      parent_id: string | null;
+      title: string | null;
+    }>`
+      SELECT x.author_id, (x.source = 'webhook') AS is_webhook, x.body, (x.card IS NOT NULL) AS has_card,
+        (e.deleted_at IS NOT NULL) AS deleted, e.edited_at,
+        (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files,
+        EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = x.conversation_id) AS posts,
+        pm.parent_id, pm.title
+      FROM chat_messages x
+      LEFT JOIN chat_message_edits e ON e.message_id = x.id
+      LEFT JOIN chat_post_meta pm ON pm.message_id = x.id
+      WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+      FOR UPDATE OF x`.execute(trx);
+    const own = rows[0];
     if (!own) return null;
+    const subject = { authorId: own.author_id, webhook: own.is_webhook, parentId: own.parent_id };
+    if (!mayEditChatMessage(subject, { userId, ...editor }, own.posts)) {
+      throw new MessageChangeError(own.is_webhook ? 'chat_message_webhook' : 'chat_not_author');
+    }
     if (own.deleted) throw new MessageChangeError('chat_message_deleted');
-    if (text.trim().length === 0 && own.files === 0) throw new MessageChangeError('chat_message_empty');
+    if (expectedEditedAt !== undefined && (iso(own.edited_at) ?? null) !== expectedEditedAt) {
+      throw new MessageChangeError('chat_edit_conflict');
+    }
+    // A webhook's card is its own text: without one, an empty body is no message.
+    if (text.trim().length === 0 && own.files === 0 && !own.has_card) {
+      throw new MessageChangeError('chat_message_empty');
+    }
     let titleChanged = false;
     if (title !== undefined) {
-      const { rows } = await sql<{ posts: boolean; parent_id: string | null; title: string | null }>`
-        SELECT EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
-          pm.parent_id, pm.title
-        FROM chat_conversations c
-        LEFT JOIN chat_post_meta pm ON pm.message_id = ${messageId}::uuid
-        WHERE c.id = ${conversationId}::uuid AND c.org_id = ${orgId}::uuid`.execute(trx);
-      const meta = rows[0];
-      if (!meta?.posts || meta.parent_id !== null) throw new MessageChangeError('chat_not_post');
-      titleChanged = meta.title !== title;
+      if (!own.posts || own.parent_id !== null) throw new MessageChangeError('chat_not_post');
+      titleChanged = own.title !== title;
       if (titleChanged) {
         await sql`INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id)
           VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, ${title}, NULL)
@@ -1151,13 +1232,20 @@ export async function editMessage(
     }
     const textChanged = text !== own.body;
     if (!textChanged && !titleChanged) return { changed: false };
+    const other = editedByOther(subject, userId);
     if (textChanged) {
-      await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
-        WHERE id = ${messageId}::uuid`.execute(trx);
+      if (other) {
+        await sql`UPDATE chat_messages SET body = ${text} WHERE id = ${messageId}::uuid`.execute(trx);
+      } else {
+        await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
+          WHERE id = ${messageId}::uuid`.execute(trx);
+      }
     }
-    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at)
-      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
-      ON CONFLICT (message_id) DO UPDATE SET edited_at = EXCLUDED.edited_at`.execute(trx);
+    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at, edited_by)
+      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW(), ${other ? userId : null}::uuid)
+      ON CONFLICT (message_id) DO UPDATE SET edited_at = EXCLUDED.edited_at, edited_by = EXCLUDED.edited_by`.execute(
+      trx,
+    );
     return { changed: true };
   });
 }
@@ -1549,7 +1637,8 @@ export class LastAdminError extends Error {}
 export type PlaceChange = { disabledBots: string[] };
 
 /**
- * Adds the user to the org or changes their role. Null when the user does not exist. `external` takes a member out
+ * Adds the user to the org or changes their role. Null when the user does not exist. `admin` puts them in every team
+ * and closed voice room; an admin made a member again stays in them. `external` takes a member out
  * of every team and voice room, with the webhooks they made, and disables the bots they made (they know their
  * tokens); their direct messages stay. The org's row is held, so that a bot channel made at the same time does not
  * take them in.
@@ -1585,6 +1674,7 @@ export async function adminSetMember(
           FROM chat_bot_channels bc WHERE bc.org_id = ${orgId}::uuid
           ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
       }
+      if (role === 'admin') await enterEverywhere(trx, orgId, userId);
       return { disabledBots: [] };
     });
   } catch (err) {

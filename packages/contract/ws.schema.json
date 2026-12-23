@@ -544,6 +544,24 @@
                 "null"
               ]
             },
+            "editedBy": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
             "deletedAt": {
               "type": [
                 "string",
@@ -567,6 +585,75 @@
                 "string",
                 "null"
               ]
+            },
+            "previews": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "siteName": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "video": {
+                    "type": "boolean"
+                  },
+                  "image": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "src": {
+                        "type": "string"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "height": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "large": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "src",
+                      "width",
+                      "height",
+                      "large"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "url",
+                  "siteName",
+                  "title",
+                  "description",
+                  "video",
+                  "image"
+                ]
+              }
             }
           },
           "required": [

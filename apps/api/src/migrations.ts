@@ -1528,6 +1528,46 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_room_hidden_user_idx ON chat_room_hidden (user_id)',
     ],
   },
+  {
+    // specs/api/chat.md#organisation-admins: the admins of an organisation are in every team and every voice room that
+    // has a member list. Those made before the rule, and whatever an older image wrote since: run at every start,
+    // it finds nothing to add once they are all in. Direct messages are not concerned. An admin starts with everything
+    // read, so the history they get counts no unread message (and nothing here sends an event or a push). The rows are
+    // held, so that a team, a room or a membership deleted at this moment is passed over.
+    name: '0097_chat_admins_everywhere',
+    statements: [
+      `INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
+        SELECT t.org_id, t.id, t.user_id,
+          COALESCE((SELECT max(x.seq) FROM chat_messages x WHERE x.conversation_id = t.id), 0)
+        FROM (
+          SELECT c.org_id, c.id, m.user_id
+          FROM chat_conversations c JOIN chat_org_members m ON m.org_id = c.org_id AND m.role = 'admin'
+          WHERE c.kind = 'team' AND NOT EXISTS (
+            SELECT 1 FROM chat_conversation_members i WHERE i.conversation_id = c.id AND i.user_id = m.user_id)
+          FOR KEY SHARE OF c, m
+        ) t
+        ON CONFLICT (conversation_id, user_id) DO NOTHING`,
+      `INSERT INTO chat_room_members (org_id, room_id, user_id)
+        SELECT t.org_id, t.id, t.user_id
+        FROM (
+          SELECT r.org_id, r.id, m.user_id
+          FROM chat_rooms r JOIN chat_org_members m ON m.org_id = r.org_id AND m.role = 'admin'
+          WHERE r.access <> 'org' AND NOT EXISTS (
+            SELECT 1 FROM chat_room_members i WHERE i.room_id = r.id AND i.user_id = m.user_id)
+          FOR KEY SHARE OF r, m
+        ) t
+        ON CONFLICT (room_id, user_id) DO NOTHING`,
+    ],
+  },
+  {
+    // specs/api/chat.md#chateditmessage: who changed a message when it was not its author (an administrator of the
+    // organisation editing a post or a reply of a posts channel). NULL: the author, or an edit made before this column
+    // existed. An older image never reads or writes it, so a rollback loses nothing but the mention of the editor.
+    name: '0098_chat_edit_by',
+    statements: [
+      'ALTER TABLE chat_message_edits ADD COLUMN IF NOT EXISTS edited_by UUID REFERENCES users(id) ON DELETE SET NULL',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

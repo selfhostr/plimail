@@ -76,4 +76,18 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
     openLink: (text: string) => `Ouvrir : ${text}`,
     isBot: 'Bot',
   },
+  // Deleting a post in a posts channel (specs/api/chat.md#chatdeletemessage).
+  postDelete: {
+    deletePost: 'Supprimer le post',
+    deletePostTitle: 'Supprimer ce post ?',
+    deletePostText:
+      'Le post sera marqué « supprimé » pour tout le monde. Les réponses des autres restent. Cette action est définitive.',
+    deletePostManagerText: (n: number) =>
+      n === 0
+        ? 'Le post sera supprimé pour tout le monde. Cette action est définitive.'
+        : `Le post et ${n === 1 ? 'sa réponse seront supprimés' : `ses ${n} réponses seront supprimés`} pour tout le monde. Cette action est définitive.`,
+    deleteReply: 'Supprimer la réponse',
+    deleteReplyTitle: 'Supprimer cette réponse ?',
+    deleteReplyText: 'La réponse sera marquée « supprimée » pour tout le monde. Cette action est définitive.',
+  },
 });

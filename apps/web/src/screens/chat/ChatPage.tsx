@@ -37,6 +37,7 @@ import {
   useMembers,
   useMessages,
   useReact,
+  useWebhooks,
 } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import b from './Bots.module.css';
@@ -248,6 +249,18 @@ function Conversation({
   // open its webhooks. A team is its conversation, so its members are the conversation's: `chat.teams` (admin
   // only) is not needed. Not offered before the members are read, or the dialog would start from an empty list.
   const manager = isAdmin || (conversation.createdBy ?? null) === selfId;
+  // A webhook's message is deleted by a manager of its team or by the person who made that webhook: the webhooks
+  // are read only where one shows (a posts channel, or a loaded webhook message), and not for a manager.
+  const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
+  const showsHooks =
+    conversation.kind === 'team' &&
+    !inBotChannel &&
+    !manager &&
+    (!!conversation.posts || messages.some((m) => m.webhook));
+  const hooks = useWebhooks(id, showsHooks).data?.webhooks;
+  const mineHooks = useMemo(() => new Set((hooks ?? []).filter((h) => h.mine).map((h) => h.id)), [hooks]);
+  const mayDeleteHook = (m: ChatMessage) =>
+    m.webhook && !m.deletedAt && (hookManager || (m.webhookId != null && mineHooks.has(m.webhookId)));
   const team =
     conversation.kind === 'team' && manager && members.length > 0
       ? { id, name: conversation.name, memberIds: members.map((m) => m.id), posts: conversation.posts }
@@ -312,7 +325,8 @@ function Conversation({
             name={title}
             members={members}
             selfId={selfId}
-            onDelete={setDeleting}
+            manager={hookManager}
+            mineHooks={mineHooks}
           />
         ) : (
           <>
@@ -417,6 +431,7 @@ function Conversation({
                               editing={editingId === m.id}
                               onEdit={() => setEditingId(m.id)}
                               onEditDone={() => setEditingId(null)}
+                              canDelete={mayDeleteHook(m)}
                               onDelete={() => setDeleting(m)}
                               onReact={toggleReaction}
                               onReply={(m) =>
@@ -557,6 +572,7 @@ function MessageView({
   showTime,
   flash,
   editing,
+  canDelete,
   onEdit,
   onEditDone,
   onDelete,
@@ -576,6 +592,8 @@ function MessageView({
   flash: boolean;
   /** The text is being edited in place. */
   editing: boolean;
+  /** A webhook's message the caller may delete (a manager, or the creator of the webhook). */
+  canDelete: boolean;
   onEdit: () => void;
   onEditDone: () => void;
   onDelete: () => void;
@@ -660,7 +678,11 @@ function MessageView({
             <IconEdit />
           </button>
         )}
-        <MessageMenu text={shown} onEdit={own ? onEdit : undefined} onDelete={own ? onDelete : undefined} />
+        <MessageMenu
+          text={shown}
+          onEdit={own ? onEdit : undefined}
+          onDelete={own || canDelete ? onDelete : undefined}
+        />
       </span>
       {editing ? (
         <MessageEditor message={message} conversationId={conversationId} onDone={onEditDone} />

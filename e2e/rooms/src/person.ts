@@ -77,13 +77,19 @@ export class Person {
     this.page = page;
   }
 
-  static async open(browser: Browser, m: Member, holdMic = false): Promise<Person> {
+  static async open(browser: Browser, m: Member, holdMic = false, denoise = false): Promise<Person> {
     const context = await browser.newContext({
       baseURL: BASE_URL,
       permissions: ['microphone'],
       locale: 'en-US',
     });
     await context.addInitScript(PC_HOOK);
+    // The fake microphone is a tone, which the noise reduction takes for noise: off unless a test is about it.
+    if (!denoise)
+      await context.addInitScript(() => {
+        if (!localStorage.getItem('plimail.rooms.prefs'))
+          localStorage.setItem('plimail.rooms.prefs', JSON.stringify({ denoise: false }));
+      });
     if (holdMic) await context.addInitScript(HOLD_MIC);
     const page = await context.newPage();
     const p = new Person(m, context, page);

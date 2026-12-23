@@ -35,7 +35,7 @@ export default defineConfig({
     { name: 'lk-udp-blocked', testMatch: 'udp-blocked.spec.ts', use },
     {
       name: 'plimail',
-      testMatch: /(plimail|dbg)\.spec\.ts/,
+      testMatch: /(plimail|noise|dbg)\.spec\.ts/,
       use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
     },
     // The long call (ROOMS_LONG minutes, default 16): run-long.sh up first, see README.md. Not part of a plain run.

@@ -170,6 +170,15 @@ host. This is not tested in the lab: the lab proves the UDP and the TCP paths on
 - Browsers need the page in a secure context (HTTPS) to open the microphone and the screen. The Plimail header
   `Permissions-Policy` already allows both for its own origin.
 
+## Noise reduction
+
+In the browser, each person's microphone goes through RNNoise before it is sent: keyboards, clicks and fans are taken down
+on the speaker's side (12 to 37 dB for typing alone in a real call; keys hit while the person speaks are softened, not
+gone), and nothing goes to a third party. It is on by default; the switch is in the room, under
+"Devices". It adds about 20 ms and about 1 % of a CPU core. It needs `'wasm-unsafe-eval'` in the `script-src` of the
+page, which Plimail sends when LiveKit is configured: a reverse proxy that sets its own `Content-Security-Policy` must
+allow it too. Without it the microphone works and the person is told that the noise reduction does not.
+
 ## What it costs
 
 LiveKit forwards packets (an SFU): it does not mix nor transcode, so the cost is network first and CPU second. The

@@ -1,7 +1,7 @@
 // The livekit engine against a fake `Room`: the microphone's wanted state against late permission answers, the
 // default devices, the volumes, the disconnection reasons, a screen picked after leaving, and the own track-to-element
 // map. The fake Room is the only thing replaced: the engine's own code runs.
-import { DisconnectReason, RoomEvent } from 'livekit-client';
+import { DisconnectReason, LocalAudioTrack, RoomEvent } from 'livekit-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineEvent } from './types.ts';
 
@@ -131,6 +131,9 @@ vi.mock('livekit-client', async (orig) => {
   return { ...real, Room: FakeRoom };
 });
 
+const d = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock('./denoise.ts', () => ({ createDenoiser: d.create }));
+
 import { createLivekitEngine } from './livekitEngine.ts';
 
 type FR = {
@@ -160,7 +163,7 @@ async function connected(volumes: Record<string, number> = {}) {
   const engine = createLivekitEngine();
   const events: EngineEvent[] = [];
   engine.subscribe((e) => events.push(e));
-  const done = engine.connect('wss://x', 't', { micId: null, outId: null, volumes });
+  const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: true, volumes });
   fake().connectResult.resolve();
   await done;
   return { engine, events };
@@ -251,7 +254,7 @@ describe('a full reconnection, in LiveKit order', () => {
     r.micOpen = false;
     r.fire(RoomEvent.LocalTrackUnpublished);
     r.micOpen = true;
-    r.fire(RoomEvent.LocalTrackPublished);
+    r.fire(RoomEvent.LocalTrackPublished, { source: 'microphone' });
   }
   const mutedEvent = (r: FR & { localParticipant: unknown }) =>
     r.fire(RoomEvent.TrackMuted, { source: 'microphone' }, r.localParticipant);
@@ -366,7 +369,7 @@ describe('disconnections', () => {
     const engine = createLivekitEngine();
     const events: EngineEvent[] = [];
     engine.subscribe((e) => events.push(e));
-    const done = engine.connect('wss://x', 't', { micId: null, outId: null, volumes: {} });
+    const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: true, volumes: {} });
     fake().fire(RoomEvent.Disconnected, DisconnectReason.JOIN_FAILURE);
     fake().connectResult.reject(new Error('unreachable'));
     await expect(done).rejects.toThrow();
@@ -428,5 +431,102 @@ describe('the audio elements', () => {
     expect(document.body.contains(el)).toBe(true);
     fake().fire(RoomEvent.TrackUnsubscribed, track, pub, bob);
     expect(document.body.contains(el)).toBe(false);
+  });
+});
+
+describe('the noise reduction', () => {
+  type Broken = () => void;
+  /** A published microphone that keeps its processor as LiveKit does. */
+  function micTrack() {
+    let current: unknown;
+    const track = Object.assign(Object.create(LocalAudioTrack.prototype) as object, {
+      getProcessor: () => current,
+      setAudioContext: vi.fn(async () => {}),
+      setProcessor: vi.fn(async (p: unknown) => {
+        current = p;
+      }),
+      stopProcessor: vi.fn(async () => {
+        current = undefined;
+      }),
+    });
+    const room = fake() as unknown as { localParticipant: Record<string, unknown> };
+    room.localParticipant.getTrackPublication = (source: string) =>
+      source === 'microphone' ? { track, source } : undefined;
+    return { track, drop: () => (current = undefined) };
+  }
+  let broken: Broken[] = [];
+  const close = vi.fn();
+  beforeEach(() => {
+    broken = [];
+    close.mockClear();
+    d.create.mockReset().mockImplementation(async () => ({
+      context: {},
+      close,
+      processor: (onBroken: Broken) => {
+        broken.push(onBroken);
+        return { name: 'test' };
+      },
+    }));
+  });
+
+  it('goes on the microphone once it is open, off and on during the call, and ends with it', async () => {
+    const { engine } = await connected();
+    const { track } = micTrack();
+    await engine.setMic(true);
+    await vi.waitFor(() => expect(track.getProcessor()).toBeTruthy());
+    await engine.setDenoise(false);
+    expect(track.getProcessor()).toBeUndefined();
+    await engine.setDenoise(true);
+    expect(track.getProcessor()).toBeTruthy();
+    expect(d.create).toHaveBeenCalledTimes(1);
+    expect(fake().micCalls).toEqual([true]);
+    engine.disconnect();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it('is not loaded when the person turned it off', async () => {
+    const engine = createLivekitEngine();
+    const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: false, volumes: {} });
+    fake().connectResult.resolve();
+    await done;
+    micTrack();
+    await engine.setMic(true);
+    await engine.setMic(false);
+    expect(d.create).not.toHaveBeenCalled();
+  });
+
+  it('comes back when a reconnection published the microphone again without it', async () => {
+    const { engine } = await connected();
+    const { track, drop } = micTrack();
+    await engine.setMic(true);
+    await vi.waitFor(() => expect(track.getProcessor()).toBeTruthy());
+    drop();
+    fake().fire(RoomEvent.LocalTrackPublished, { source: 'microphone' });
+    await vi.waitFor(() => expect(track.getProcessor()).toBeTruthy());
+  });
+
+  it('leaves the microphone open and says so once when it cannot run', async () => {
+    d.create.mockRejectedValue(new Error('no wasm'));
+    const { engine, events } = await connected();
+    micTrack();
+    await engine.setMic(true);
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'notice', notice: 'denoiseFailed' }));
+    await engine.setMic(false);
+    await engine.setMic(true);
+    await engine.setMic(true);
+    expect(events.filter((e) => e.type === 'notice')).toHaveLength(1);
+    expect(fake().micOpen).toBe(true);
+  });
+
+  it('is taken off when it breaks during the call: a voice without it, never silence', async () => {
+    const { engine, events } = await connected();
+    const { track } = micTrack();
+    await engine.setMic(true);
+    await vi.waitFor(() => expect(broken).toHaveLength(1));
+    await vi.waitFor(() => expect(track.getProcessor()).toBeTruthy());
+    broken[0]?.();
+    await vi.waitFor(() => expect(track.getProcessor()).toBeUndefined());
+    expect(events).toContainEqual({ type: 'notice', notice: 'denoiseFailed' });
+    expect(fake().micOpen).toBe(true);
   });
 });

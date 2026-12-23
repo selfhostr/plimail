@@ -76,7 +76,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   author's name as stored on the message (a webhook's name for a webhook). `excerpt`: the text on one line
   (white space runs become one space), cut to 140 characters on a grapheme boundary with `…`; a message with no
   text says its first file, `📎 <filename>` (an image GIF file or a message that is only a GIF link: `GIF`), with
-  ` (+N)` when more files follow. Read in the same query as the list (no query per conversation).
+  ` (+N)` when more files follow. In a [posts channel](#posts-channels) the text is said without its Markdown marks. Read in the same query as the list (no query per conversation).
 - `ChatMessage`: `{ id, seq, conversationId, authorId: uuid | null, authorName, webhookId: uuid | null,
   webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt, attachments: ChatAttachment[],
   reactions: ChatReaction[], gifs: ChatGifLink[], editedAt: ISO | null, deletedAt: ISO | null }`. `editedAt`: when
@@ -227,6 +227,8 @@ author (`authorId` is the caller), to a manager (the team's `createdBy` or an or
 [chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`) and, for a
 post made by a webhook (`webhookId`), to the person who made it (`mine` in [chat.webhooks](#chatwebhooks)). The
 summary also carries `webhookId` (null when a person wrote the post).
+`excerpt` is the start of the text without its Markdown marks (a link is its words), on one line; `title` is as
+written, and the web shows it without marks too.
 
 ## chat.post
 

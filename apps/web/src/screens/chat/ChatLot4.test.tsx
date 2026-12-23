@@ -268,7 +268,8 @@ describe('what the chat shows of a profile', () => {
     const user = userEvent.setup();
     await renderApp(`/chat?c=${GENERAL}`);
     await screen.findByText('Voici les photos du nouvel atelier.');
-    const author = (await screen.findAllByRole('button', { name: 'Théo Rossier' }))[0] as HTMLElement;
+    const main = await screen.findByRole('main');
+    const author = (await within(main).findAllByRole('button', { name: 'Théo Rossier' }))[0] as HTMLElement;
     await user.click(author);
     const card = await screen.findByRole('dialog', { name: 'Théo Rossier' });
     expect(within(card).queryByText('Gérant')).toBeNull();
@@ -281,7 +282,8 @@ describe('who manages a team', () => {
     setMyChatRole('member');
     const user = userEvent.setup();
     await renderApp(`/chat?c=${GENERAL}`);
-    await user.click(await screen.findByRole('button', { name: 'Nouvelle équipe' }));
+    await user.click(await screen.findByRole('button', { name: 'Nouveau' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouvelle équipe' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom de l’équipe'), 'achats');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));

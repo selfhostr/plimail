@@ -1,0 +1,331 @@
+/* The left column of the Discussions screen: the search and its « + », then the teams, the voice rooms and the people
+   as rows of one height. */
+
+.top {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  cursor: text;
+}
+
+.field:focus-within {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -1px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-md) var(--font-ui);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--c-ink-2);
+  opacity: 1;
+}
+
+.create {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+}
+
+.create[data-hovered],
+.create[aria-expanded="true"] {
+  background: var(--c-line-strong);
+}
+
+.nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.title {
+  margin: var(--space-8) 0 var(--space-2);
+  padding: 0 10px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+}
+
+.row[data-hovered],
+.person:hover {
+  background: var(--c-surface);
+}
+
+.row[aria-current="page"] {
+  background: var(--c-selected);
+}
+
+.unread {
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+}
+
+/* The count of what is unread: a full pill, the only solid mark of the column. The label comes before it. */
+.unread > span[aria-hidden="true"]:not(:first-child) {
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--c-ink);
+  color: var(--c-canvas);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Unread messages that mention the user: the count says so with an @. */
+.mention > span[aria-hidden="true"]:not(:first-child)::before {
+  content: "@ ";
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.person:hover {
+  color: var(--c-ink);
+}
+
+.person:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.face {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.face > span {
+  width: 24px;
+  height: 24px;
+}
+
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.botName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.botTag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--c-line-strong);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+}
+
+/* The voice rooms */
+
+.roomRow {
+  position: relative;
+}
+
+.inRoom > svg {
+  color: var(--c-signal);
+}
+
+.roomLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.roomMeta {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+/* Over the end of the row, so that it takes nothing from the name while it does not show. */
+.roomEdit {
+  position: absolute;
+  inset: 0 3px 0 auto;
+  margin-block: auto;
+  opacity: 0;
+}
+
+.roomRow:hover .roomEdit,
+.roomRow:has(:focus-visible) .roomEdit {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .roomEdit {
+    opacity: 1;
+  }
+}
+
+.voices {
+  padding-bottom: var(--space-2);
+}
+
+/* One height whatever the person does: a ring, a microphone or a screen moves nothing. */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 38px;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-align: left;
+}
+
+.voiceButton {
+  cursor: pointer;
+}
+
+.voiceButton:hover {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.voiceButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.voiceFace {
+  display: flex;
+  flex-shrink: 0;
+  border-radius: var(--radius-round);
+}
+
+.voiceFace > span {
+  width: 20px;
+  height: 20px;
+}
+
+.speaking {
+  box-shadow:
+    0 0 0 2px var(--c-canvas),
+    0 0 0 4px var(--c-signal);
+}
+
+.voiceName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted,
+.live {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.muted {
+  color: var(--c-warning-ink);
+}
+
+.live {
+  color: var(--c-signal);
+}
+
+/* The folded column: the « + » and the icons of the rows. */
+[data-compact] .field,
+[data-compact] .title,
+[data-compact] .row > span,
+[data-compact] .roomEdit,
+[data-compact] .voiceName,
+[data-compact] .muted,
+[data-compact] .live {
+  display: none;
+}
+
+[data-compact] .top {
+  margin-bottom: var(--space-4);
+}
+
+[data-compact] .nav {
+  align-self: stretch;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+[data-compact] .row {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+[data-compact] .voices {
+  padding-bottom: 0;
+}
+
+[data-compact] .voice {
+  justify-content: center;
+  padding: 0;
+}

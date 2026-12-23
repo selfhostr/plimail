@@ -12,7 +12,7 @@ export const tb: Shape<typeof fr> = {
   helpIntro: 'Each bot answers the commands that start with its prefix.',
   helpNone: 'No bot yet.',
   helpNoCommands: 'This bot has not announced its commands yet.',
-  helpAdmin: 'Organisation admins create bots from "Manage bots".',
+  helpAdmin: 'Organisation admins create bots in the settings.',
   prefix: 'Prefix',
   online: 'Online',
   offline: 'Offline',
@@ -27,8 +27,6 @@ export const tb: Shape<typeof fr> = {
   sendHere: 'Send here anyway',
   manage: 'Manage bots',
   manageTitle: 'Organisation bots',
-  manageIntro:
-    'A bot is a program run by your organisation. It reads and writes in the bot channel, and may play sound in a voice room.',
   newBot: 'New bot',
   name: 'Name',
   namePlaceholder: 'djsnake',
@@ -66,12 +64,15 @@ export const tb: Shape<typeof fr> = {
     chat_bot_limit: 'The maximum number of bots is reached.',
     chat_admin_required: 'Only organisation admins manage bots.',
   },
+  // The menus of the left column and of the room view.
+  menu: {
+    create: 'New',
+    volume: 'Volume',
+    message: 'Send a message',
+    read: 'Mark as read',
+  },
   room: {
-    remove: 'Remove',
-    removeLabel: (name: string) => `Remove ${name} from the room`,
     status: (name: string) => `What ${name} is doing`,
-    openLink: (text: string) => `Open: ${text}`,
-    isBot: 'Bot',
   },
   postDelete: {
     deletePost: 'Delete post',

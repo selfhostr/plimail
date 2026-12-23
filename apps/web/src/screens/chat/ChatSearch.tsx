@@ -3,19 +3,22 @@
 // conversation (`/chat?c=<conversation>&m=<seq>`: the page reads older pages until it is there).
 import type { ChatMessage } from '@plimail/contract';
 import { CHAT_SEARCH_MAX, CHAT_SEARCH_MIN } from '@plimail/contract';
+import { plainText } from '@plimail/contract/chat-markdown';
 import { IconButton, IconClose, IconSearch } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 import { formatDate } from '../../i18n/core.ts';
 import { useChatSearch, useConversations } from './api.ts';
+import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { snippet } from './model.ts';
 import { tc } from './strings.ts';
 
 const DEBOUNCE_MS = 300;
 
-function excerptOf(m: ChatMessage): string {
-  if (m.text.trim() !== '') return m.text;
+/** `markdown`: said in a posts channel, whose texts are Markdown: its marks are not part of what it says. */
+function excerptOf(m: ChatMessage, markdown: boolean): string {
+  if (m.text.trim() !== '') return markdown ? plainText(m.text) : m.text;
   // A voice note is found by what was said: show that.
   const said = m.attachments.find((a) => a.voice?.transcript.text)?.voice?.transcript.text;
   return said ? `🎤 ${said}` : m.attachments.map((a) => a.filename).join(', ');
@@ -47,11 +50,6 @@ export function ChatSearch() {
   const long = q.length >= CHAT_SEARCH_MIN;
   const search = useChatSearch(q, long);
   const messages = long ? (search.data?.messages ?? []) : [];
-  const name = (c: { kind: 'team' | 'direct'; name: string }) => (c.kind === 'team' ? `#${c.name}` : c.name);
-  const where = (m: ChatMessage) => {
-    const c = conversations.find((x) => x.id === m.conversationId);
-    return c ? name(c) : '';
-  };
   const go = (m: ChatMessage) => {
     setOpen(false);
     setText('');
@@ -117,13 +115,17 @@ export function ChatSearch() {
               </p>
               <ul className={s.searchList}>
                 {messages.map((m) => {
-                  const part = snippet(excerptOf(m), q);
+                  const c = conversations.find((x) => x.id === m.conversationId);
+                  const part = snippet(excerptOf(m, c?.posts === true), q);
                   return (
                     <li key={m.id}>
                       <button type="button" className={s.searchResult} onClick={() => go(m)}>
                         <span className={s.resultHead}>
                           <span className={s.resultAuthor}>{m.authorName}</span>
-                          <span className={s.resultWhere}>{where(m)}</span>
+                          <span className={s.resultWhere}>
+                            {c?.kind === 'team' && <ChannelIcon posts={c.posts} size={12} />}
+                            {c?.name}
+                          </span>
                           <time className={s.resultTime} dateTime={m.createdAt}>
                             {formatDate(m.createdAt, { day: 'numeric', month: 'short' })}
                           </time>

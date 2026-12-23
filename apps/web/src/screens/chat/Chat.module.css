@@ -1,87 +1,6 @@
 /* The Discussions screen, its left column and its dialogs. Colours come from the tokens only: the status dots of
    a webhook card are --c-signal (ok), --c-advisory (warn) and --c-warning (bad). */
 
-/* Left column */
-
-.newMessage {
-  flex-shrink: 0;
-  margin-bottom: var(--space-8);
-}
-
-.navHead {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin-bottom: var(--space-1);
-  padding: 0 var(--space-2);
-}
-
-.orgName {
-  margin: 0;
-  padding: 0 var(--space-4);
-  overflow: hidden;
-  color: var(--c-ink);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search {
-  height: var(--size-control-sm);
-  padding: 0 var(--space-6);
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-control);
-  background: var(--c-canvas);
-  color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
-  outline: none;
-}
-
-.search::placeholder {
-  color: var(--c-ink-3);
-}
-
-.search:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
-.nav {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 0;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.sectionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-  margin: var(--space-2) 0 0;
-  padding: 0 var(--space-2) 0 var(--space-6);
-}
-
-.sectionTitle {
-  margin: 0;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
-}
-
-.unreadItem {
-  color: var(--c-ink);
-  font-weight: var(--fw-semibold);
-}
-
-/* Unread messages that mention the user: the count says so with an @. */
-.mentionItem > span:last-child:not(:first-of-type)::before {
-  content: "@ ";
-}
-
 .navEmpty {
   margin: 0;
   padding: var(--space-2) var(--space-6);
@@ -90,48 +9,9 @@
   list-style: none;
 }
 
-.people {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin-top: var(--space-6);
-}
-
-.people .sectionTitle {
-  padding: 0 var(--space-6) var(--space-2);
-}
-
-.personButton {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: var(--size-nav-item);
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-item);
-  background: transparent;
-  color: var(--c-ink-2);
-  font: var(--fs-md) var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.personButton:hover {
-  background: var(--c-surface);
-  color: var(--c-ink);
-}
-
-.personButton:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
-}
-
-.personName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.channelIcon {
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 /* Avatars and presence */
@@ -745,6 +625,9 @@
 }
 
 .dialogTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   margin: 0;
   color: var(--c-ink);
   font-size: var(--fs-lg);
@@ -1038,35 +921,6 @@
   outline-offset: 2px;
 }
 
-/* Conversation rows with the newest message under the name */
-
-.withPreview {
-  height: auto;
-  min-height: 36px;
-  padding-block: var(--space-1);
-  line-height: 1.25;
-}
-
-.rowStack {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.rowTitle,
-.rowPreview {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rowPreview {
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
-}
-
 /* The foot of the left column: who I am and the status I show */
 
 .selfError {
@@ -1266,6 +1120,11 @@
 
 .resultAuthor {
   font-weight: var(--fw-semibold);
+}
+
+.resultWhere svg {
+  margin-right: 2px;
+  vertical-align: -2px;
 }
 
 .resultWhere {
@@ -2697,97 +2556,6 @@
 .mdRule {
   border: 0;
   border-top: 1px solid var(--c-line);
-}
-
-/* Voice rooms in the left column */
-
-.roomList,
-.roomPeople {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.roomRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.roomLink {
-  flex: 1;
-  min-width: 0;
-}
-
-.roomLabel {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.roomName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.roomMeta {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  color: var(--c-ink-3);
-  font-size: var(--fs-xs);
-}
-
-.roomEdit {
-  flex-shrink: 0;
-  opacity: 0;
-}
-
-.roomRow:hover .roomEdit,
-.roomRow:focus-within .roomEdit {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .roomEdit {
-    opacity: 1;
-  }
-}
-
-.roomPeople {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1) 0 var(--space-2) calc(var(--space-6) + var(--space-8));
-}
-
-.roomPerson {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-}
-
-.roomPersonName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.roomFlag {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--c-ink-3);
-}
-
-.roomLive {
-  color: var(--c-signal);
 }
 
 .radioRow {

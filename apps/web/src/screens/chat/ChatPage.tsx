@@ -42,6 +42,7 @@ import {
 import { BotAvatar } from './BotAvatar.tsx';
 import b from './Bots.module.css';
 import { useBots } from './botsApi.ts';
+import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
@@ -57,7 +58,6 @@ import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
 
 const BotHelp = lazy(() => import('./BotHelp.tsx').then((m) => ({ default: m.BotHelp })));
-const BotAdmin = lazy(() => import('./BotAdmin.tsx').then((m) => ({ default: m.BotAdmin })));
 const NO_BOTS: never[] = [];
 
 export function ChatPage() {
@@ -157,7 +157,6 @@ function Conversation({
   const [editing, setEditing] = useState(false);
   const [settings, setSettings] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [manageBots, setManageBots] = useState(false);
   const navigate = useNavigate();
   const inBotChannel = conversation.bots === true;
   const bots = useBots(true).data?.bots ?? NO_BOTS;
@@ -265,7 +264,8 @@ function Conversation({
     conversation.kind === 'team' && manager && members.length > 0
       ? { id, name: conversation.name, memberIds: members.map((m) => m.id), posts: conversation.posts }
       : undefined;
-  const title = conversation.kind === 'team' ? `#${conversation.name}` : conversation.name;
+  const title =
+    conversation.kind === 'team' && !conversation.posts ? `#${conversation.name}` : conversation.name;
 
   return (
     <div className={s.page}>
@@ -276,7 +276,7 @@ function Conversation({
             {inBotChannel ? (
               <IconBot />
             ) : conversation.kind === 'team' ? (
-              <IconHash />
+              <ChannelIcon posts={conversation.posts} />
             ) : (
               <Avatar
                 name={conversation.name}
@@ -507,20 +507,15 @@ function Conversation({
             onClose={() => setHelpOpen(false)}
             onManage={() => {
               setHelpOpen(false);
-              setManageBots(true);
+              void navigate({ to: '/settings/admin/$page', params: { page: 'bots' } });
             }}
           />
-        </Suspense>
-      )}
-      {manageBots && (
-        <Suspense fallback={null}>
-          <BotAdmin onClose={() => setManageBots(false)} />
         </Suspense>
       )}
       {settings && (
         <ChatModal onClose={() => setSettings(false)} wide>
           <Heading slot="title" className={s.dialogTitle}>
-            {tc.teamSettings} · #{conversation.name}
+            <ChannelIcon posts={conversation.posts} /> {tc.teamSettings} · {conversation.name}
           </Heading>
           {team && (
             <div>

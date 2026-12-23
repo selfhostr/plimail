@@ -1,6 +1,7 @@
+import { parseBlocks, parseInline, safeHref } from '@plimail/contract/chat-markdown';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Markdown, parseBlocks, parseInline, safeHref } from './markdown.tsx';
+import { Markdown } from './markdown.tsx';
 
 const html = (text: string) => {
   const { container } = render(<Markdown text={text} />);

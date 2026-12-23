@@ -16,6 +16,7 @@ export const ad = defineStrings('admin.strings.ad', {
     health: 'Santé',
     audit: "Journal d'audit",
     chat: 'Organisations',
+    bots: 'Bots',
   } satisfies Record<AdminSectionId, string>,
   hints: {
     users: 'Les comptes de cette instance : rôles, double authentification, sessions et suppression.',
@@ -28,6 +29,7 @@ export const ad = defineStrings('admin.strings.ad', {
       "L'état de chaque service et des comptes mail. Un compte en échec s'affiche ici, jamais en silence.",
     audit: 'Les connexions et les actions des administrateurs, les plus récentes en premier.',
     chat: 'Les organisations des Discussions : leurs membres se voient et peuvent discuter entre eux.',
+    bots: 'Un bot est un programme de votre organisation. Il lit et écrit dans le salon des bots, et peut venir jouer du son dans un salon vocal.',
   } satisfies Record<AdminSectionId, string>,
 
   denied: {

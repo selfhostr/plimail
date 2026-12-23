@@ -1,7 +1,8 @@
 // The profile menu of the rail (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
 // as every other menu, with on top the chat photo (a click opens « Change » and « Remove ») beside the name, then the
 // status in one line that unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my
-// events »), then Contacts, Réglages, Se déconnecter and the theme switch. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded
+// events »), then the notifications of this browser, Contacts, Réglages, Se déconnecter and the theme switch. The one
+// place the user sets their chat presence: elsewhere the plain menu shows. Loaded
 // apart from the shell (lazy in shell/Rail.tsx) so the main bundle does not carry the chat's queries.
 import { cx, IconChevronDown, IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
@@ -24,6 +25,7 @@ import {
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
+import { IconBell } from './icons.tsx';
 import m from './ProfileMenuPanel.module.css';
 import { bannerOpen, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';
@@ -226,28 +228,18 @@ function Panel({
               data-nav=""
               onClick={() => change({ calendarDnd: !dnd })}
             >
-              <span className={m.grow} style={{ whiteSpace: 'normal' }}>
-                {tc.calendarDnd}
-              </span>
+              <span className={cx(m.grow, m.wraps)}>{tc.calendarDnd}</span>
               <span className={cx(m.switch, dnd && m.switchOn)} aria-hidden="true" />
             </button>
           </div>
         )}
         <hr className={m.separator} />
-        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
-          <IconContacts />
-          {ps.menu.contacts}
-        </button>
-        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/settings')}>
-          <IconSettings />
-          {ps.menu.settings}
-        </button>
         {push.state.kind !== 'unsupported' && push.state.kind !== 'loading' && (
           <button
             type="button"
             role="menuitemcheckbox"
             aria-checked={push.state.kind === 'on'}
-            className={cx(m.row, m.dnd)}
+            className={m.row}
             data-nav=""
             disabled={push.pending}
             onClick={() => {
@@ -257,12 +249,19 @@ function Panel({
               close();
             }}
           >
-            <span className={m.grow} style={{ whiteSpace: 'normal' }}>
-              {tc.push.menu}
-            </span>
+            <IconBell />
+            <span className={cx(m.grow, m.wraps)}>{tc.push.menu}</span>
             <span className={cx(m.switch, push.state.kind === 'on' && m.switchOn)} aria-hidden="true" />
           </button>
         )}
+        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
+          <IconContacts />
+          {ps.menu.contacts}
+        </button>
+        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/settings')}>
+          <IconSettings />
+          {ps.menu.settings}
+        </button>
         <hr className={m.separator} />
         <button
           type="button"

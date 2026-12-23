@@ -1,4 +1,5 @@
-// The four buttons of a call: microphone, sound, screen, leave. In the call bar and under the room view.
+// The buttons of a call: microphone, sound, screen, leave. In the call panel (in a row, or in a column when the left
+// column is folded) and in the bar under the room view, which adds its own before the last.
 import { cx, IconButton } from '@plimail/ui';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipTrigger } from 'react-aria-components';
@@ -7,7 +8,7 @@ import { tc } from '../screens/chat/strings.ts';
 import { canShare, leave, toggleDeafen, toggleMute, toggleShare, useCall } from './controller.ts';
 import s from './Rooms.module.css';
 
-function Tip({ text, children }: { text: string; children: ReactNode }) {
+export function Tip({ text, children }: { text: string; children: ReactNode }) {
   return (
     <TooltipTrigger delay={400}>
       {children}
@@ -18,7 +19,9 @@ function Tip({ text, children }: { text: string; children: ReactNode }) {
   );
 }
 
-export function CallControls({ large = false }: { large?: boolean }) {
+const looks = { dock: s.controlsDock, column: s.controlsColumn, room: s.controlsRoom };
+
+export function CallControls({ look, children }: { look: keyof typeof looks; children?: ReactNode }) {
   const r = tc.rooms;
   // One value each: a speaker's ring moving in `people` does not draw the buttons again.
   const micMuted = useCall((c) => c.micMuted);
@@ -31,7 +34,7 @@ export function CallControls({ large = false }: { large?: boolean }) {
   const screen = sharing ? r.stopShare : r.share;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of buttons, not a form fieldset
-    <div className={cx(s.controls, large && s.controlsLarge)} role="group" aria-label={r.callBar}>
+    <div className={cx(s.controls, looks[look])} role="group" aria-label={r.callBar}>
       <Tip text={mic}>
         <IconButton
           icon={micMuted ? <IconMicOff /> : <IconMic />}
@@ -61,6 +64,7 @@ export function CallControls({ large = false }: { large?: boolean }) {
           />
         </Tip>
       )}
+      {children}
       <Tip text={r.leave}>
         <IconButton
           icon={<IconHangup />}

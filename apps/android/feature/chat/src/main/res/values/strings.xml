@@ -116,6 +116,20 @@
     <string name="chat_group_readonly">Seuls le créateur du groupe et les administrateurs de l’organisation peuvent le renommer, changer ses membres ou le supprimer.</string>
 
     <string name="chat_edit">Modifier</string>
+    <!-- Réponses (specs/api/chat.md, Replies) et « est en train d’écrire » (Typing). -->
+    <string name="chat_reply">Répondre</string>
+    <string name="chat_reply_to">Réponse à</string>
+    <string name="chat_reply_cancel">Annuler la réponse</string>
+    <string name="chat_reply_open">En réponse à %1$s : %2$s</string>
+    <string name="chat_reply_open_bare">En réponse à %1$s</string>
+    <string name="chat_reply_file">Pièce jointe</string>
+    <string name="chat_reply_voice">Message vocal</string>
+    <string name="chat_reply_gone">Le message auquel vous répondiez n’existe plus. Votre texte est gardé.</string>
+    <string name="chat_reply_original_gone">Le message d’origine n’existe plus.</string>
+    <string name="chat_back_to_latest">Derniers messages</string>
+    <string name="chat_typing_one">%1$s est en train d’écrire</string>
+    <string name="chat_typing_two">%1$s et %2$s sont en train d’écrire</string>
+    <string name="chat_typing_many">Plusieurs personnes sont en train d’écrire</string>
     <string name="chat_edit_banner">Modifier le message</string>
     <string name="chat_edit_cancel">Annuler la modification</string>
     <string name="chat_edit_save">Enregistrer la modification</string>

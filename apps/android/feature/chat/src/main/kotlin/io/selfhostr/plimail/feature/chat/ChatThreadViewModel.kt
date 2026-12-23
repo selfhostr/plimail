@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import io.selfhostr.plimail.feature.rooms.BotTicks
+import io.selfhostr.plimail.feature.rooms.ChatLive
+import io.selfhostr.plimail.feature.rooms.LiveEvent
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -77,6 +80,13 @@ internal object NoBotTicks : BotTicks {
     override fun botTicks(): kotlinx.coroutines.flow.Flow<Unit> = emptyFlow()
 
     override fun edits(): kotlinx.coroutines.flow.Flow<String> = emptyFlow()
+}
+
+/** No socket for the open conversation: no one is seen typing, nothing is said. */
+internal object NoChatLive : ChatLive {
+    override fun events(): kotlinx.coroutines.flow.Flow<LiveEvent> = emptyFlow()
+
+    override fun sendTyping(conversationId: String, parentId: String?): Boolean = false
 }
 
 /** Where "Aller dans #bots" goes: the channel, and the text it takes along. */
@@ -168,7 +178,24 @@ data class ChatThreadUiState(
     val postBodyStart: Int = 0,
     /** The open post was deleted by the user here: the screen goes back (once). */
     val postDeleted: Boolean = false,
+    /** The message being answered: a bar above the field says so, and the next message carries its id (`replyTo`). */
+    val replyingTo: ChatMessage? = null,
+    /** Who is typing here (this conversation, or the replies of the open post), first to start first. */
+    val typing: List<Typist> = emptyList(),
+    /** The `seq` of a message the screen is to bring into view and mark for a moment (the original of a reply), once. */
+    val focusSeq: String? = null,
+    /** The page shown was read around an old message: the newest messages are not in [messages] (and nothing is marked read). */
+    val detached: Boolean = false,
+    val loadingNewer: Boolean = false,
 ) {
+    /** The bar above the field: the message being answered as it is now (it may have been edited or deleted meanwhile). */
+    internal val replyBar: ChatReplies.Shown? get() = replyingTo?.let { ChatReplies.shownAsOriginal(messages.firstOrNull { m -> m.id == it.id } ?: it) }
+
+    internal val typingLine: TypingLine get() = ChatTyping.line(typing)
+
+    /** « Répondre » is offered on a message of an ordinary conversation: not in a posts channel, not on a deleted one, not while editing. */
+    internal fun canReply(message: ChatMessage): Boolean = editing == null && !postsList && ChatReplies.canReplyTo(message, inPostsChannel)
+
     val mode: ThreadMode get() = when {
         postId != null -> ThreadMode.Post
         postsList -> ThreadMode.PostList
@@ -263,6 +290,7 @@ internal class ChatThreadViewModel @Inject constructor(
     captureFactory: VoiceCaptureFactory,
     val playback: VoicePlayback,
     private val botTicks: BotTicks = NoBotTicks,
+    private val live: ChatLive = NoChatLive,
 ) : ViewModel() {
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
@@ -285,6 +313,13 @@ internal class ChatThreadViewModel @Inject constructor(
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
+
+    // The open conversation on the socket (see [follow]): only while its screen is on the front.
+    private var following = false
+    private val typists = HashMap<String, Job>()
+    private val typingThrottle = TypingThrottle()
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+    internal var typingExpireMs: Long = ChatTyping.EXPIRE_MS
 
     /** The `editedAt` the composer's edit opened, sent so that a change in between is caught; and whether the user chose to overwrite. */
     private var editExpected: String? = null
@@ -324,6 +359,8 @@ internal class ChatThreadViewModel @Inject constructor(
 
     private fun reload(refreshing: Boolean) {
         if (postsList || postId != null) return reloadPosts(refreshing)
+        // Read around an old message: the newest page would leave a hole. Pulling goes back to the newest; the poll waits.
+        if (_state.value.detached) return if (refreshing) backToLatest() else Unit
         load?.cancel()
         load = viewModelScope.launch {
             if (refreshing) _state.update { it.copy(refreshing = true) }
@@ -334,9 +371,11 @@ internal class ChatThreadViewModel @Inject constructor(
                 _state.update {
                     // The first read says whether older messages exist; later ones only add.
                     val first = it.messages.isEmpty()
+                    val known = it.messages.mapTo(HashSet()) { m -> m.id }
                     it.copy(
                         myId = myId,
                         features = features,
+                        typing = page.messages.filter { m -> m.id !in known }.fold(it.typing) { list, m -> if (m.authorId != null && m.parentId == postId) forgetTypist(list, m.authorId) else list },
                         messages = mergeMessages(it.messages, page.messages),
                         hasMore = if (first) page.hasMore else it.hasMore,
                         loading = false,
@@ -525,7 +564,167 @@ internal class ChatThreadViewModel @Inject constructor(
         }
     }
 
-    fun onDraft(value: String) = _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+    fun onDraft(value: String) {
+        val before = _state.value.draft
+        _state.update { it.copy(draft = value, postProblem = null, notice = if (it.notice == ChatError.DirectClosed) it.notice else null) }
+        announceTyping(before, value)
+    }
+
+    // --- The socket of the open conversation ---
+
+    /**
+     * Follows the socket for this conversation until cancelled: who is typing, the messages that arrive (read at once, the
+     * poll stays as the fallback), an edit or a delete (the replies at hand show the original's new state) and each
+     * reconnection (nothing is replayed: the thread is read again and who was typing is forgotten). The screen calls it
+     * only while it is on the front (`repeatOnLifecycle(STARTED)`): the socket then closes with the last screen that
+     * needs it, and nothing is sent from the background.
+     */
+    suspend fun follow() {
+        following = true
+        try {
+            live.events().collect { onLive(it) }
+        } finally {
+            following = false
+            typingThrottle.reset()
+            clearTyping()
+        }
+    }
+
+    private fun onLive(event: LiveEvent) {
+        when (event) {
+            LiveEvent.Reconnected -> {
+                clearTyping()
+                sync()
+            }
+            is LiveEvent.Typing -> noteTyping(event)
+            is LiveEvent.Posted -> if (event.conversationId == id) {
+                val author = event.authorId
+                if (author != null && event.parentId == postId) removeTypist(author)
+                if (event.authorId == null || event.authorId != _state.value.myId) sync()
+            }
+            is LiveEvent.Edited -> if (event.conversationId == id) sync()
+            is LiveEvent.Quote -> if (event.conversationId == id) {
+                ChatReplies.parseQuote(event.quote)?.let { q -> _state.update { it.copy(messages = ChatReplies.applyQuote(it.messages, q)) } }
+            }
+        }
+    }
+
+    private fun noteTyping(event: LiveEvent.Typing) {
+        val s = _state.value
+        if (event.userId == s.myId || !ChatTyping.belongsHere(event.conversationId, event.parentId, id, postId, postsList)) return
+        _state.update { it.copy(typing = ChatTyping.note(it.typing, Typist(event.userId, event.name))) }
+        typists.remove(event.userId)?.cancel()
+        typists[event.userId] = viewModelScope.launch {
+            delay(typingExpireMs)
+            removeTypist(event.userId)
+        }
+    }
+
+    private fun removeTypist(userId: String) {
+        typists.remove(userId)?.cancel()
+        _state.update { it.copy(typing = ChatTyping.remove(it.typing, userId)) }
+    }
+
+    private fun forgetTypist(list: List<Typist>, userId: String): List<Typist> {
+        if (list.none { it.userId == userId }) return list
+        typists.remove(userId)?.cancel()
+        return ChatTyping.remove(list, userId)
+    }
+
+    private fun clearTyping() {
+        typists.values.forEach { it.cancel() }
+        typists.clear()
+        _state.update { if (it.typing.isEmpty()) it else it.copy(typing = emptyList()) }
+    }
+
+    /** The user typed: said at most every 4 s, and only in the cases of the spec (see [ChatTyping.isTyping]). */
+    private fun announceTyping(before: String, after: String) {
+        if (!following) return
+        val s = _state.value
+        val forBot = ChatBotRules.command(after.trim(), s.bots) != null || (s.isBotChannel && s.suggestions.isNotEmpty())
+        if (!ChatTyping.isTyping(before, after, editing = s.editing != null, newPost = s.postsList, forBot = forBot)) return
+        typingThrottle.tryNow(clock()) { live.sendTyping(id, postId) }
+    }
+
+    // --- Replies ---
+
+    /**
+     * « Répondre »: a bar above the field names the message, and the next one goes with its id. A server that knows no
+     * replies (no `replyTo` on its messages) gets the older quote at the start of the text instead.
+     */
+    fun startReply(messageId: String) {
+        val s = _state.value
+        val message = s.messages.firstOrNull { it.id == messageId } ?: return
+        if (!s.canReply(message)) return
+        if (!message.repliesKnown) {
+            val rest = ChatReplies.splitLegacyQuote(s.draft)?.text ?: s.draft
+            _state.update { it.copy(draft = ChatReplies.legacyQuoteFor(message) + rest, notice = null) }
+            return
+        }
+        _state.update { it.copy(replyingTo = message, notice = null) }
+    }
+
+    fun cancelReply() = _state.update { it.copy(replyingTo = null) }
+
+    /** A tap on what a reply answers: its message is brought into view, read around its `seq` when it is not on hand. */
+    fun openOriginal(seq: String) {
+        if (_state.value.messages.any { it.seq == seq }) return _state.update { it.copy(focusSeq = seq) }
+        viewModelScope.launch {
+            try {
+                val page = repository.messagesAround(id, seq)
+                if (page.messages.none { it.seq == seq }) return@launch _state.update { it.copy(notice = ChatError.OriginalGone) }
+                val older = page.hasBefore ?: page.hasMore
+                val newer = page.hasAfter == true
+                _state.update {
+                    val firstShown = it.messages.firstOrNull()?.order
+                    it.copy(
+                        // Reaching the newest messages leaves no hole: merged. Else the page replaces the thread.
+                        messages = if (newer) page.messages.sortedBy { m -> m.order } else mergeMessages(it.messages, page.messages),
+                        hasMore = if (newer || firstShown == null || (page.messages.firstOrNull()?.order ?: Long.MAX_VALUE) < firstShown) older else it.hasMore,
+                        detached = newer,
+                        focusSeq = seq,
+                        notice = null,
+                    )
+                }
+                if (!newer) markRead()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toChatError(ChatError.Load)) }
+            }
+        }
+    }
+
+    fun focusHandled() = _state.update { it.copy(focusSeq = null) }
+
+    /** Reading down a page that is not the newest: the messages after the last one, until the newest are reached. */
+    fun loadNewer() {
+        val s = _state.value
+        val last = s.messages.lastOrNull() ?: return
+        if (!s.detached || s.loadingNewer) return
+        _state.update { it.copy(loadingNewer = true) }
+        viewModelScope.launch {
+            try {
+                val page = repository.messagesAfter(id, last.seq)
+                val more = page.hasAfter ?: (page.messages.size >= ChatRepository.PAGE)
+                _state.update { it.copy(messages = mergeMessages(it.messages, page.messages), detached = more && page.messages.isNotEmpty(), loadingNewer = false) }
+                if (!_state.value.detached) {
+                    markRead()
+                    sync()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loadingNewer = false, notice = e.toChatError(ChatError.Load)) }
+            }
+        }
+    }
+
+    /** Back from a page read around an old message to the newest messages. */
+    fun backToLatest() {
+        _state.update { it.copy(detached = false, messages = emptyList(), hasMore = false, loading = true, focusSeq = null) }
+        sync()
+    }
 
     /**
      * The bell's choice, shown at once and sent; put back with a notice when the server refuses. Hiding leaves the
@@ -598,10 +797,11 @@ internal class ChatThreadViewModel @Inject constructor(
         }
         val ids = s.attachments.mapNotNull { it.uploaded?.id }
         val sentKeys = s.attachments.map { it.key }.toSet()
+        val reply = s.replyingTo?.takeIf { !s.inPosts }
         _state.update { it.copy(sending = true, notice = null) }
         viewModelScope.launch {
             try {
-                val message = repository.send(id, text, ids, title = if (s.postsList) s.postTitle.trim() else null, parentId = postId)
+                val message = repository.send(id, text, ids, title = if (s.postsList) s.postTitle.trim() else null, parentId = postId, replyTo = reply?.id)
                 if (s.postsList) {
                     // The post is written: the screen opens it, and the list is read again behind it.
                     _state.update {
@@ -621,6 +821,7 @@ internal class ChatThreadViewModel @Inject constructor(
                         messages = mergeMessages(it.messages, listOf(message)),
                         draft = if (it.draft.trim() == text) "" else it.draft,
                         attachments = it.attachments.filterNot { a -> a.key in sentKeys },
+                        replyingTo = if (reply != null && it.replyingTo?.id == reply.id) null else it.replyingTo,
                         sending = false,
                         loading = false,
                     )
@@ -629,7 +830,9 @@ internal class ChatThreadViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(sending = false, notice = e.toChatError(ChatError.Send)) }
+                val error = e.toChatError(ChatError.Send)
+                // The message answered is gone: the answer goes as an ordinary message next time, the text is kept.
+                _state.update { it.copy(sending = false, notice = error, replyingTo = if (error == ChatError.ReplyGone) null else it.replyingTo) }
             }
         }
     }
@@ -937,16 +1140,23 @@ internal class ChatThreadViewModel @Inject constructor(
             try {
                 val body = UploadBody("audio/mp4".toMediaTypeOrNull(), take.file.length(), { take.file.inputStream() })
                 uploaded = repository.uploadVoice(id, VOICE_FILENAME, body, take.durationMs, take.waveform)
-                val message = repository.send(id, "", listOf(uploaded.id))
+                val reply = _state.value.replyingTo?.takeIf { !_state.value.inPosts }
+                val message = repository.send(id, "", listOf(uploaded.id), replyTo = reply?.id)
                 recorder.cancel()
-                _state.update { it.copy(messages = mergeMessages(it.messages, listOf(message)), voiceSending = false, loading = false) }
+                _state.update {
+                    it.copy(
+                        messages = mergeMessages(it.messages, listOf(message)), voiceSending = false, loading = false,
+                        replyingTo = if (reply != null && it.replyingTo?.id == reply.id) null else it.replyingTo,
+                    )
+                }
                 markRead()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // The take stays, to send again; a file the server holds but no message uses is given back.
                 uploaded?.let { u -> runCatching { repository.deleteAttachment(id, u.id) } }
-                _state.update { it.copy(voiceSending = false, notice = e.toChatError(ChatError.VoiceSend)) }
+                val error = e.toChatError(ChatError.VoiceSend)
+                _state.update { it.copy(voiceSending = false, notice = error) }
             }
         }
     }
@@ -1083,13 +1293,20 @@ internal class ChatThreadViewModel @Inject constructor(
         _state.update { it.copy(gif = null, sending = true, notice = null) }
         viewModelScope.launch {
             try {
-                val message = repository.send(id, gif.url)
-                _state.update { it.copy(messages = mergeMessages(it.messages, listOf(message)), sending = false, loading = false) }
+                val reply = _state.value.replyingTo?.takeIf { !_state.value.inPosts }
+                val message = repository.send(id, gif.url, replyTo = reply?.id)
+                _state.update {
+                    it.copy(
+                        messages = mergeMessages(it.messages, listOf(message)), sending = false, loading = false,
+                        replyingTo = if (reply != null && it.replyingTo?.id == reply.id) null else it.replyingTo,
+                    )
+                }
                 markRead()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(sending = false, notice = e.toChatError(ChatError.Send)) }
+                val error = e.toChatError(ChatError.Send)
+                _state.update { it.copy(sending = false, notice = error, replyingTo = if (error == ChatError.ReplyGone) null else it.replyingTo) }
             }
         }
     }
@@ -1097,7 +1314,7 @@ internal class ChatThreadViewModel @Inject constructor(
     /** Moves the read mark to the newest message shown; a failure is silent (the next tick tries again). */
     private suspend fun markRead() {
         // A post's replies are not the whole channel: only the posts list (and a thread) mark it read.
-        if (postId != null || postsList) return
+        if (postId != null || postsList || _state.value.detached) return
         val last = _state.value.messages.lastOrNull() ?: return
         if (last.order <= markedSeq) return
         try {

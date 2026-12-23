@@ -9,13 +9,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -51,13 +55,47 @@ internal fun editedConversation(text: String): String? {
     return obj.str("conversationId") ?: obj["message"]?.let { (it as? JsonObject)?.str("conversationId") }
 }
 
+/** `chat_typing` (specs/ws.md): [userId] is typing in the conversation, or in the replies of the post [parentId]. */
+internal fun typingFrame(text: String): ChatFrame.Typing? {
+    val obj = frame(text) ?: return null
+    if (obj.str("type") != "chat_typing") return null
+    val conversation = obj.str("conversationId") ?: return null
+    val user = obj.str("userId") ?: return null
+    return ChatFrame.Typing(conversation, obj.str("parentId"), user, obj.str("name").orEmpty())
+}
+
+/** The chat event `message`: someone's message arrived in a conversation (and, with it, they stopped typing). */
+internal fun postedFrame(text: String): ChatFrame.Posted? {
+    val obj = frame(text) ?: return null
+    if (obj.str("type") != "chat" || obj.str("kind") != "message") return null
+    val message = obj["message"] as? JsonObject
+    val conversation = obj.str("conversationId") ?: message?.str("conversationId") ?: return null
+    return ChatFrame.Posted(conversation, message?.str("authorId"), message?.str("parentId"))
+}
+
+/** The `quote` an `edit` or `delete` frame carries (what the replies to that message now show of it), as raw JSON. */
+internal fun quoteFrame(text: String): ChatFrame.Quote? {
+    val obj = frame(text) ?: return null
+    if (obj.str("type") != "chat" || (obj.str("kind") != "edit" && obj.str("kind") != "delete")) return null
+    val quote = obj["quote"] as? JsonObject ?: return null
+    val conversation = obj.str("conversationId") ?: (obj["message"] as? JsonObject)?.str("conversationId") ?: return null
+    return ChatFrame.Quote(conversation, quote.toString())
+}
+
+/** What the phone says on the socket: `{"type":"typing","conversationId","parentId"?}` (specs/ws.md#typing). */
+internal fun typingPayload(conversationId: String, parentId: String?): String = buildJsonObject {
+    put("type", "typing")
+    put("conversationId", conversationId)
+    if (parentId != null) put("parentId", parentId)
+}.toString()
+
 private fun frame(text: String): JsonObject? = try {
     Json.parseToJsonElement(text) as? JsonObject
 } catch (_: Exception) {
     null
 }
 
-private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.takeIf { p -> p !is JsonNull }?.content }.getOrNull() }
 
 /** What the one socket tells: it (re)opened, the rooms or the bots changed, a message of a conversation was edited. */
 internal sealed interface ChatFrame {
@@ -65,6 +103,44 @@ internal sealed interface ChatFrame {
     data object Rooms : ChatFrame
     data object Bots : ChatFrame
     data class Edit(val conversationId: String) : ChatFrame
+    data class Typing(val conversationId: String, val parentId: String?, val userId: String, val name: String) : ChatFrame
+    data class Posted(val conversationId: String, val authorId: String?, val parentId: String?) : ChatFrame
+    data class Quote(val conversationId: String, val quote: String) : ChatFrame
+}
+
+/** What a chat screen follows on the socket (see [ChatLive]). */
+sealed interface LiveEvent {
+    /** The socket (re)opened: nothing is replayed, so the screen reads again and forgets who was typing. */
+    data object Reconnected : LiveEvent
+
+    data class Typing(val conversationId: String, val parentId: String?, val userId: String, val name: String) : LiveEvent
+
+    /** A message arrived: [authorId] is no longer typing in [conversationId] (in the post [parentId], if any). */
+    data class Posted(val conversationId: String, val authorId: String?, val parentId: String?) : LiveEvent
+
+    data class Edited(val conversationId: String) : LiveEvent
+
+    /** An edit or a delete of a message: [quote] is the JSON of its `ChatReplyTo` for the replies at hand. */
+    data class Quote(val conversationId: String, val quote: String) : LiveEvent
+}
+
+/**
+ * The chat module's view of the socket for the open conversation. Collecting [events] holds the socket open (it closes
+ * with the last collector), so a screen collects only while it is on the front. [sendTyping] says it to the server and
+ * is false when no accepted socket is there to carry it: nothing is queued or sent later.
+ */
+interface ChatLive {
+    fun events(): Flow<LiveEvent>
+
+    fun sendTyping(conversationId: String, parentId: String?): Boolean
+}
+
+/** The accepted socket, for what the phone sends. */
+internal class SocketSender {
+    @Volatile
+    var socket: WebSocket? = null
+
+    fun send(text: String): Boolean = socket?.send(text) ?: false
 }
 
 /** A tick each time the rooms changed on the server. */
@@ -90,9 +166,16 @@ interface BotTicks {
  * sent at each (re)connection: the callers read again.
  */
 @Singleton
-internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : RoomTicks, BotTicks {
+internal class RoomsEvents(
+    source: Flow<ChatFrame>,
+    scope: CoroutineScope,
+    private val sender: (String) -> Boolean = { false },
+) : RoomTicks, BotTicks, ChatLive {
     @Inject
-    constructor(client: OkHttpClient) : this(socket(client), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    constructor(client: OkHttpClient) : this(SocketSender(), client)
+
+    private constructor(sender: SocketSender, client: OkHttpClient) :
+        this(socket(client, sender), CoroutineScope(SupervisorJob() + Dispatchers.Default), sender::send)
 
     private val frames: Flow<ChatFrame> = source.shareIn(scope, SharingStarted.WhileSubscribed(), replay = 0)
 
@@ -102,13 +185,26 @@ internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : Roo
 
     override fun edits(): Flow<String> = frames.filterIsInstance<ChatFrame.Edit>().map { it.conversationId }
 
+    override fun events(): Flow<LiveEvent> = frames.mapNotNull {
+        when (it) {
+            ChatFrame.Open -> LiveEvent.Reconnected
+            is ChatFrame.Typing -> LiveEvent.Typing(it.conversationId, it.parentId, it.userId, it.name)
+            is ChatFrame.Posted -> LiveEvent.Posted(it.conversationId, it.authorId, it.parentId)
+            is ChatFrame.Edit -> LiveEvent.Edited(it.conversationId)
+            is ChatFrame.Quote -> LiveEvent.Quote(it.conversationId, it.quote)
+            else -> null
+        }
+    }
+
+    override fun sendTyping(conversationId: String, parentId: String?): Boolean = sender(typingPayload(conversationId, parentId))
+
     private companion object {
         const val FIRST_PAUSE_MS = 2_000L
         const val MAX_PAUSE_MS = 60_000L
 
         private enum class Raw { Open, Accepted }
 
-        fun socket(client: OkHttpClient): Flow<ChatFrame> {
+        fun socket(client: OkHttpClient, sender: SocketSender): Flow<ChatFrame> {
             val http = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
             return channelFlow {
                 var pause = FIRST_PAUSE_MS
@@ -124,10 +220,19 @@ internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : Roo
 
                                 override fun onMessage(webSocket: WebSocket, text: String) {
                                     when {
-                                        isConnectedFrame(text) -> trySend(Raw.Accepted)
+                                        isConnectedFrame(text) -> {
+                                            // Only a session the server accepted carries what the phone says.
+                                            sender.socket = webSocket
+                                            trySend(Raw.Accepted)
+                                        }
                                         isRoomsEvent(text) -> trySend(ChatFrame.Rooms)
                                         isBotsEvent(text) -> trySend(ChatFrame.Bots)
-                                        else -> editedConversation(text)?.let { trySend(ChatFrame.Edit(it)) }
+                                        else -> {
+                                            editedConversation(text)?.let { trySend(ChatFrame.Edit(it)) }
+                                            quoteFrame(text)?.let { trySend(it) }
+                                            typingFrame(text)?.let { trySend(it) }
+                                            postedFrame(text)?.let { trySend(it) }
+                                        }
                                     }
                                 }
 
@@ -136,15 +241,20 @@ internal class RoomsEvents(source: Flow<ChatFrame>, scope: CoroutineScope) : Roo
                                 }
 
                                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                                    if (sender.socket === webSocket) sender.socket = null
                                     close()
                                 }
 
                                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                                    if (sender.socket === webSocket) sender.socket = null
                                     close()
                                 }
                             },
                         )
-                        awaitClose { socket.cancel() }
+                        awaitClose {
+                            if (sender.socket === socket) sender.socket = null
+                            socket.cancel()
+                        }
                     }
                     opened.collect {
                         // An upgrade the server then drops (a bad token) is not a good connection: the pause only goes

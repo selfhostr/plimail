@@ -134,7 +134,20 @@ data class ChatMessage(
     val title: String? = null,
     /** The last editor when it was not the author: « modifié par <name> »; null otherwise and on an older server. */
     val editedBy: ChatEditor? = null,
+    /** v2.7: what the message answers. Read as the three states of the wire (key absent, null, set): see [ReplyField]. */
+    @kotlinx.serialization.SerialName("replyTo")
+    @kotlinx.serialization.Serializable(with = ReplyFieldSerializer::class)
+    val replyField: ReplyField? = ReplyField.Unknown,
 ) {
+    /** The message this one answers (`replyTo`), null for an ordinary message, a deleted one and a server without replies. */
+    val replyTo: ChatReplyTo? get() = (replyField as? ReplyField.To)?.reply
+
+    /**
+     * The server knows replies (v2.7: `replyTo` is always on a message, null when it answers nothing). A null is the field
+     * set to null (the client's `coerceInputValues` would turn it into the default of a non-null property, so it is nullable).
+     */
+    val repliesKnown: Boolean get() = replyField != ReplyField.Unknown
+
     val deleted: Boolean get() = deletedAt != null
 
     /** Written by a bot: it has no author and is shown with the "Bot" badge. */
@@ -273,7 +286,13 @@ internal data class ConversationsResponse(val conversations: List<ChatConversati
 internal data class ConversationResponse(val conversation: ChatConversation)
 
 @Serializable
-data class MessagesPage(val messages: List<ChatMessage>, val hasMore: Boolean = false)
+data class MessagesPage(
+    val messages: List<ChatMessage>,
+    val hasMore: Boolean = false,
+    /** v2.1: older and newer messages exist (the page of `around` and `after`); absent from an older server. */
+    val hasBefore: Boolean? = null,
+    val hasAfter: Boolean? = null,
+)
 
 
 @Serializable
@@ -293,6 +312,8 @@ internal data class SendBody(
     val title: String? = null,
     /** Answers this post (a reply has no title). */
     val parentId: String? = null,
+    /** v2.7: answers this message of the same conversation (never in a posts channel: `400 chat_reply_in_posts`). */
+    val replyTo: String? = null,
 )
 
 @Serializable

@@ -44,10 +44,13 @@ fun message(
     editedAt: String? = null,
     deletedAt: String? = null,
     botId: String? = null,
+    /** v2.7 `replyTo`: null leaves the key out (a server without replies), `"null"` is the JSON null, else the object. */
+    reply: String? = null,
+    parentId: String? = null,
 ) = """{"id":"$id","seq":"$seq","conversationId":"$conversation",${botId?.let { "\"botId\":\"$it\"," } ?: ""}"authorId":${author?.let { "\"$it\"" } ?: "null"},"authorName":"$name",
   "webhookId":null,"webhook":false,"text":"$text","card":${card ?: "null"},"mentions":[],"createdAt":"$at",
   "attachments":[${attachments.joinToString(",")}],"reactions":$reactions,"gifs":$gifs,
-  "editedAt":${editedAt?.let { "\"$it\"" } ?: "null"},"deletedAt":${deletedAt?.let { "\"$it\"" } ?: "null"}}"""
+  "editedAt":${editedAt?.let { "\"$it\"" } ?: "null"},"deletedAt":${deletedAt?.let { "\"$it\"" } ?: "null"}${reply?.let { ""","replyTo":$it""" } ?: ""}${parentId?.let { ""","parentId":"$it"""" } ?: ""}}"""
 
 fun page(vararg messages: String, hasMore: Boolean = false) = """{"messages":[${messages.joinToString(",")}],"hasMore":$hasMore}"""
 

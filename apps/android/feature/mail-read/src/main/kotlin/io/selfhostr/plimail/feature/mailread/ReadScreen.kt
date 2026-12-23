@@ -296,7 +296,15 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
 @Composable
 private fun Avatar(message: ReaderMessage) {
     val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    SenderAvatar(initial = initial, background = PlimailTheme.colors.selected, domain = faviconDomain(message.fromEmail), chosen = false)
+    // A junk mail is not trusted for the decoration (the sender can be spoofed); the authentication result is not known here.
+    SenderAvatar(
+        initial = initial,
+        background = PlimailTheme.colors.selected,
+        domain = faviconDomain(message.fromEmail),
+        chosen = false,
+        address = message.fromEmail,
+        trusted = !message.inJunk,
+    )
 }
 
 /** "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more. */

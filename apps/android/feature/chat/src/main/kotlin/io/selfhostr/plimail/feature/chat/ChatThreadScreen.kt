@@ -413,6 +413,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                     background = if (state.direct) colors.selected else colors.lineStrong,
                     photoPath = state.peerId?.let { state.photos[it] },
                     status = state.peerId?.let { state.presence[it] },
+                    userId = state.peerId,
                 )
             }
             Column(Modifier.weight(1f).padding(start = if (state.postId == null) Space.s6 else 4.dp)) {
@@ -555,7 +556,7 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
             // Others' messages: their photo (or initial) beside the last bubble of a run, the room kept on the others.
             Box(Modifier.width(32.dp).padding(end = 6.dp)) {
                 if (item.showTime) {
-                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null)
+                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null, userId = message.authorId.takeUnless { message.fromBot })
                 }
             }
         }

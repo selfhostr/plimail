@@ -26,7 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.DecorationFrame
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.decoratedPhoto
+import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
 
 internal fun initialOf(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 
@@ -41,16 +44,22 @@ internal fun RoomAvatar(name: String, size: Dp, speaking: Boolean = false, bot: 
     }
     val colors = PlimailTheme.colors
     val ring by animateColorAsState(if (speaking) colors.signal else androidx.compose.ui.graphics.Color.Transparent, label = "speaking")
-    Box(
-        Modifier.size(size).border(3.dp, ring, CircleShape).padding(3.dp)
-            .clip(CircleShape).background(if (bot) colors.selectedLine else colors.selected),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            initialOf(name),
-            style = TextStyle(fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold),
-            color = colors.ink,
-        )
-        photo?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    // The decoration of the person, if they wear one: the photo and the speaking ring shrink together and the frame is
+    // drawn around them, over nothing of either. A bot has none.
+    val decoration = rememberAvatarDecoration(size.value.toInt(), userId = userId.takeUnless { bot })
+    Box(Modifier.size(size)) {
+        Box(
+            Modifier.matchParentSize().decoratedPhoto(decoration).border(3.dp, ring, CircleShape).padding(3.dp)
+                .clip(CircleShape).background(if (bot) colors.selectedLine else colors.selected),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                initialOf(name),
+                style = TextStyle(fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
+            )
+            photo?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        DecorationFrame(decoration)
     }
 }

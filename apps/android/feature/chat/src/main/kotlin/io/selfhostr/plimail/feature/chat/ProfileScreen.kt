@@ -108,6 +108,7 @@ internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalCh
         // The chat's photo stays in the chat: another tab draws the initial.
         photoPath = state.mine.photo.takeIf { photo },
         status = if (state.chatOn) state.mine.effective else null,
+        userId = state.mine.userId,
     )
 }
 

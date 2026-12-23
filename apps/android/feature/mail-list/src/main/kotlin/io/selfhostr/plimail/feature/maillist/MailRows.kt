@@ -54,9 +54,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.DecorationFrame
 import io.selfhostr.plimail.core.designsystem.LabelChips
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.core.designsystem.decoratedPhoto
+import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import kotlinx.coroutines.delay
 
@@ -109,6 +112,7 @@ internal fun MessageRow(
                     background = if (index % 2 == 0) colors.selected else colors.lineStrong,
                     domain = row.faviconDomain,
                     chosen = selected,
+                    address = row.senderAddress,
                     // A tap on the avatar selects, as on the web; screen readers have « Sélectionner » on the row.
                     modifier = if (onAvatarClick != null) {
                         Modifier.pointerInput(onAvatarClick) { detectTapGestures { onAvatarClick() } }
@@ -181,7 +185,17 @@ private fun ThreadCount(count: Int) {
  * initial. While the row is on screen, a failed icon is asked again once its retry delay has passed.
  */
 @Composable
-fun SenderAvatar(initial: String, background: Color, domain: String?, chosen: Boolean, modifier: Modifier = Modifier) {
+fun SenderAvatar(
+    initial: String,
+    background: Color,
+    domain: String?,
+    chosen: Boolean,
+    modifier: Modifier = Modifier,
+    /** The sender's address: a member of the organisation with this address shows their decoration around the circle. */
+    address: String? = null,
+    /** False for a mail classed as junk or whose authentication failed: a sender can be spoofed, no decoration then. */
+    trusted: Boolean = true,
+) {
     val colors = PlimailTheme.colors
     val source = LocalFavicons.current
     var image by remember(domain, source) { mutableStateOf<ImageBitmap?>(domain?.let { source?.cached(it) }) }
@@ -199,15 +213,19 @@ fun SenderAvatar(initial: String, background: Color, domain: String?, chosen: Bo
             delay(wait + 1_000)
         }
     }
+    val decoration = rememberAvatarDecoration(40, address = address, trusted = trusted)
     Box(modifier.size(40.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         val shown = image
-        when {
-            chosen -> Box(Modifier.size(40.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
-                Icon(Symbols.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+        Box(Modifier.matchParentSize().decoratedPhoto(decoration), contentAlignment = Alignment.Center) {
+            when {
+                chosen -> Box(Modifier.size(40.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
+                    Icon(Symbols.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+                }
+                shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(CircleShape))
+                else -> InitialAvatar(initial, background)
             }
-            shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp).clip(CircleShape))
-            else -> InitialAvatar(initial, background)
         }
+        DecorationFrame(decoration)
     }
 }
 

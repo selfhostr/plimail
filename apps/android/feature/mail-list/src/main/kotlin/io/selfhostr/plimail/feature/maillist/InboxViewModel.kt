@@ -86,6 +86,8 @@ data class MessageItem(
     val toRecipients: Boolean = false,
     /** The domain whose icon the avatar shows; null draws the initial. */
     val faviconDomain: String? = null,
+    /** The address behind the avatar (the sender, or the first recipient of the user's own mail): the member's decoration. */
+    val senderAddress: String? = null,
     val accountId: String = "",
 ) {
     val initial: String get() = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
@@ -690,6 +692,7 @@ internal fun MailRow.toItem(
         name = listName(own, sentBox),
         toRecipients = recipients != null,
         faviconDomain = faviconDomain(if (recipients != null) recipients.firstOrNull()?.email else fromEmail),
+        senderAddress = if (recipients != null) recipients.firstOrNull()?.email else fromEmail,
         accountId = accountId,
     )
 }

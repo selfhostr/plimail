@@ -2,7 +2,7 @@
 // latest, and the place kept when going elsewhere and back. jsdom does not lay out: the sizes are given to the scroller.
 import { fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { forgetScrollMemory } from './scrollView.ts';
@@ -104,5 +104,55 @@ describe('messages', () => {
     await renderApp(`/chat?c=${id}`);
     await screen.findByText('un');
     expect(screen.queryAllByRole('button', { name: /Revenir au dernier message/ }).length).toBe(0);
+  });
+});
+
+describe('coming back to a list left far from its end', () => {
+  const tops = new WeakMap<object, number>();
+  const saved = ['scrollHeight', 'clientHeight', 'scrollTop'].map(
+    (k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const,
+  );
+  afterEach(() => {
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(Element.prototype, k, d);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[k];
+    }
+  });
+
+  it('shows the arrow at once, without a scroll, for posts and for messages', async () => {
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => 3000 });
+    Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get() {
+        return tops.get(this) ?? 0;
+      },
+      set(v: number) {
+        tops.set(this, v);
+      },
+    });
+    const user = userEvent.setup();
+    const wiki = await makeChannel('wiki', true);
+    const chat = await makeChannel('salon', false);
+    await send(wiki, { title: 'Premier', text: 'a' });
+    await send(chat, { text: 'un' });
+    await renderApp(`/chat?c=${wiki}`);
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await within(list).findByRole('button', { name: /^Premier/ });
+    const posts = list.closest('[class*="postsScroll"]') as HTMLElement;
+    posts.scrollTop = 900;
+    fireEvent.scroll(posts);
+    await screen.findByRole('button', { name: 'Revenir au dernier post' });
+    await user.click(await screen.findByRole('button', { name: /salon/ }));
+    await screen.findByText('un');
+    expect(screen.queryByRole('button', { name: 'Revenir au dernier post' })).toBeNull();
+    const msgs = screen.getByRole('list', { name: /salon/ }).parentElement as HTMLElement;
+    msgs.scrollTop = 900;
+    fireEvent.scroll(msgs);
+    await screen.findByRole('button', { name: 'Revenir au dernier message' });
+    // Back to the posts: the arrow is there before anybody touches the wheel.
+    await user.click(await screen.findByRole('button', { name: /wiki/ }));
+    await within(await screen.findByRole('list', { name: 'Posts' })).findByRole('button', { name: /^Premier/ });
+    expect(screen.getByRole('button', { name: 'Revenir au dernier post' })).toBeTruthy();
   });
 });

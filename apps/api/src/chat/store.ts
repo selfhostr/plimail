@@ -24,6 +24,7 @@ import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { previewsOf, removePreview } from './linkPreviewStore.ts';
+import { namePost } from './postTitle.ts';
 import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
 
@@ -833,9 +834,12 @@ export async function listPosts(
     replies: number;
     deleted: boolean;
     webhook_id: string | null;
+    card: ChatCard | null;
+    first_file: string | null;
   }>`
     SELECT * FROM (
-      SELECT p.id, p.webhook_id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
+      SELECT p.id, p.webhook_id, p.card,
+        (SELECT a.filename FROM chat_attachments a WHERE a.message_id = p.id ORDER BY a.created_at, a.id LIMIT 1) AS first_file, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
@@ -853,18 +857,31 @@ export async function listPosts(
       AND (${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz)
     ORDER BY t.last_activity DESC, t.id DESC LIMIT ${limit + 1}`.execute(db);
   return {
-    posts: rows.slice(0, limit).map((r) => ({
-      id: r.id,
-      title: r.deleted ? null : r.title,
-      authorId: r.author_id,
-      authorName: r.author_name,
-      createdAt: iso(r.created_at) as string,
-      lastActivityAt: iso(r.last_activity) as string,
-      replyCount: r.replies,
-      excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
-      deleted: r.deleted,
-      webhookId: r.webhook_id,
-    })),
+    posts: rows.slice(0, limit).map((r) => {
+      const named = r.deleted
+        ? null
+        : namePost({
+            title: r.title,
+            cardTitle: r.card?.title ?? null,
+            body: r.body,
+            firstFile: r.first_file,
+          });
+      return {
+        id: r.id,
+        title: r.deleted ? null : r.title,
+        authorId: r.author_id,
+        authorName: r.author_name,
+        createdAt: iso(r.created_at) as string,
+        lastActivityAt: iso(r.last_activity) as string,
+        replyCount: r.replies,
+        excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
+        deleted: r.deleted,
+        webhookId: r.webhook_id,
+        heading: named?.heading ?? null,
+        preview: named?.preview ?? '',
+        status: r.deleted ? null : (r.card?.status ?? null),
+      };
+    }),
     hasMore: rows.length > limit,
   };
 }
@@ -877,7 +894,12 @@ export async function postWithReplies(
   postId: string,
   viewerId: string,
   max: number,
-): Promise<{ post: ChatMessage; replies: ChatMessage[] } | null> {
+): Promise<{
+  post: ChatMessage;
+  replies: ChatMessage[];
+  heading: string | null;
+  bodyStart: number;
+} | null> {
   const { rows: posts } = await sql<MessageRow>`SELECT ${MESSAGE_COLUMNS} FROM chat_messages
     WHERE id = ${postId}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
       AND NOT EXISTS (SELECT 1 FROM chat_post_meta pm WHERE pm.message_id = chat_messages.id AND pm.parent_id IS NOT NULL)`.execute(
@@ -889,7 +911,45 @@ export async function postWithReplies(
       AND id IN (SELECT message_id FROM chat_post_meta WHERE parent_id = ${postId}::uuid)
     ORDER BY chat_messages.seq LIMIT ${max}`.execute(db);
   const all = await enrich(db, orgId, viewerId, [...posts, ...replies]);
-  return { post: all[0] as ChatMessage, replies: all.slice(1) };
+  const post = all[0] as ChatMessage;
+  const { rows: file } = await sql<{ filename: string }>`SELECT filename FROM chat_attachments
+    WHERE message_id = ${postId}::uuid ORDER BY created_at, id LIMIT 1`.execute(db);
+  const named = post.deletedAt
+    ? null
+    : namePost({
+        title: post.title ?? null,
+        cardTitle: post.card?.title ?? null,
+        body: post.text,
+        firstFile: file[0]?.filename ?? null,
+      });
+  return {
+    post,
+    replies: all.slice(1),
+    heading: named?.heading ?? null,
+    bodyStart: named?.bodyStart ?? 0,
+  };
+}
+
+/**
+ * What a webhook's `replyTo` points at: a post (no parent) of that conversation made by that same webhook, live
+ * (`ok`), deleted (`deleted`), or anything else (`invalid`).
+ */
+export async function hookPostState(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  webhookId: string,
+  postId: string,
+): Promise<'ok' | 'deleted' | 'invalid'> {
+  const { rows } = await sql<{ deleted: boolean }>`SELECT (${notDeleted('x')}) IS NOT TRUE AS deleted
+    FROM chat_messages x
+    WHERE x.id = ${postId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+      AND x.webhook_id = ${webhookId}::uuid
+      AND NOT EXISTS (SELECT 1 FROM chat_post_meta pm WHERE pm.message_id = x.id AND pm.parent_id IS NOT NULL)`.execute(
+    db,
+  );
+  const r = rows[0];
+  return r ? (r.deleted ? 'deleted' : 'ok') : 'invalid';
 }
 
 /** Whether `postId` is a post (no parent) of the conversation. */

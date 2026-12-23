@@ -1,107 +1,8 @@
 // Texts of the team chat (screens/chat) and of its page in the administration (admin/ChatSection.tsx).
-import { defineStrings } from '../../i18n/core.ts';
+import { defineStrings, shareNamespace } from '../../i18n/core.ts';
+import { tcs } from './shellStrings.ts';
 
-export const tc = defineStrings('screens.chat.strings.tc', {
-  app: 'Discussions',
-  rooms: {
-    title: 'Salons vocaux',
-    newRoom: 'Nouveau salon vocal',
-    editRoom: 'Modifier le salon',
-    deleteRoom: 'Supprimer le salon',
-    deleteRoomConfirm: (name: string) =>
-      `Supprimer le salon « ${name} » ? Les personnes connectées en seront déconnectées.`,
-    noRooms: 'Aucun salon vocal.',
-    name: 'Nom du salon',
-    access: 'Accès',
-    accessOrg: 'Tout le monde',
-    accessOrgHint: 'Chaque membre voit le salon et peut y entrer.',
-    accessMembers: 'Membres seulement',
-    accessMembersHint: 'Les autres voient le salon avec un cadenas.',
-    accessHidden: 'Caché',
-    accessHiddenHint: 'Seuls les membres savent que le salon existe.',
-    members: 'Membres du salon',
-    limit: 'Limite de personnes',
-    limitHelp: 'De 2 à 50. Vide : 50.',
-    limitInvalid: 'La limite doit être un nombre de 2 à 50.',
-    nameRequired: 'Donnez un nom au salon.',
-    exists: 'Un salon porte déjà ce nom.',
-    tooMany: 'Le nombre maximal de salons est atteint.',
-    managerRequired: 'Seuls le créateur du salon et les administrateurs peuvent le modifier.',
-    saveFailed: 'Le salon n’a pas pu être enregistré.',
-    locked: 'Réservé aux membres',
-    count: (n: number, limit: number) => `${n} sur ${limit}`,
-    inRoom: (n: number) => (n === 0 ? 'Personne' : `${n} personne${n > 1 ? 's' : ''}`),
-    muted: 'Micro coupé',
-    sharing: 'Partage son écran',
-    speaking: 'Parle',
-    you: 'vous',
-    join: 'Rejoindre',
-    joinHint: 'Rejoignez le salon pour parler et écouter.',
-    leave: 'Quitter le salon',
-    mute: 'Couper le micro',
-    unmute: 'Réactiver le micro',
-    deafen: 'Couper le son',
-    undeafen: 'Réactiver le son',
-    share: 'Partager l’écran',
-    stopShare: 'Arrêter le partage',
-    callBar: 'Appel en cours',
-    state: {
-      joining: 'Connexion…',
-      connected: 'Connecté',
-      reconnecting: 'Reconnexion…',
-      failed: 'Déconnecté',
-    },
-    dismiss: 'Fermer',
-    openRoom: 'Ouvrir le salon',
-    problems: {
-      full: 'Le salon est plein.',
-      forbidden: 'Ce salon est réservé à ses membres.',
-      gone: 'Ce salon n’existe plus.',
-      unreachable: 'Le serveur audio ne répond pas. Réessayez dans un instant.',
-      rateLimited: 'Trop de tentatives d’entrée. Attendez un instant, puis réessayez.',
-      unavailable: 'Les salons vocaux ne sont pas disponibles.',
-      removed: 'Un responsable vous a retiré du salon.',
-      deleted: 'Le salon a été supprimé.',
-      otherDevice: 'Vous êtes entré dans un salon depuis un autre appareil.',
-      lost: 'La connexion a été perdue.',
-      failed: 'Impossible de rejoindre le salon.',
-    },
-    notices: {
-      micDenied:
-        'Micro refusé : vous écoutez seulement. Autorisez-le dans votre navigateur, puis réactivez-le.',
-      noMic: 'Aucun micro trouvé : vous écoutez seulement.',
-      micFailed: 'Le micro ne démarre pas.',
-      shareDenied: 'Le partage d’écran a été refusé.',
-      shareFailed: 'Le partage d’écran ne démarre pas.',
-      audioFailed: 'Le son n’a pas pu démarrer.',
-      denoiseFailed: 'La réduction de bruit ne fonctionne pas ici : votre micro continue sans elle.',
-    },
-    soundBlocked: 'Le navigateur bloque le son.',
-    enableSound: 'Activer le son',
-    volume: (name: string) => `Volume de ${name}`,
-    devices: 'Micro et haut-parleurs',
-    microphone: 'Microphone',
-    denoise: 'Réduction de bruit',
-    denoiseHint: 'Les autres entendent votre voix, pas votre clavier ni vos clics.',
-    output: 'Sortie audio',
-    defaultDevice: 'Par défaut',
-    personMenu: (name: string) => `Actions pour ${name}`,
-    muteThem: 'Couper son micro',
-    removeThem: 'Déconnecter du salon',
-    participants: 'Participants',
-    shares: 'Écrans partagés',
-    shareOf: (name: string) => `Écran de ${name}`,
-    yourShare: 'Votre écran',
-    fullscreen: 'Plein écran',
-    exitFullscreen: 'Quitter le plein écran',
-    watch: (name: string) => `Afficher l’écran de ${name}`,
-    joined: (name: string) => `${name} a rejoint le salon`,
-    left: (name: string) => `${name} a quitté le salon`,
-    empty: 'Personne dans le salon pour le moment.',
-    actionFailed: 'L’action a échoué.',
-    loadError: 'Impossible de charger le salon.',
-    chunkFailed: 'Le chargement des salons vocaux a échoué.',
-  },
+const base = defineStrings('screens.chat.strings.tc', {
   nav: 'Discussions de l’organisation',
   search: 'Rechercher',
   teams: 'Salons',
@@ -308,7 +209,6 @@ export const tc = defineStrings('screens.chat.strings.tc', {
   searchResultCount: (n: number, more: boolean) =>
     `${n}${more ? ' ou plus' : ''} résultat${n > 1 ? 's' : ''}`,
   searchMissing: 'Ce message est trop ancien pour être affiché ici.',
-  unreadTotal: (n: number) => `${n} message${n > 1 ? 's' : ''} non lu${n > 1 ? 's' : ''}`,
   profile: {
     editPhoto: 'Modifier la photo',
     photoChange: 'Changer',
@@ -381,3 +281,11 @@ export const tc = defineStrings('screens.chat.strings.tc', {
     gifFailed: 'La clé n’a pas pu être enregistrée.',
   },
 });
+
+/** What the shell needs of the chat lives in shellStrings.ts (the first load carries that, not this file). */
+const SHELL_KEYS = new Set<string | symbol>(['app', 'unreadTotal', 'rooms']);
+export const tc = new Proxy(base, {
+  get: (target, key, receiver) =>
+    SHELL_KEYS.has(key) ? Reflect.get(tcs, key) : Reflect.get(target, key, receiver),
+}) as typeof base & Pick<typeof tcs, 'app' | 'unreadTotal' | 'rooms'>;
+shareNamespace(tc, base);

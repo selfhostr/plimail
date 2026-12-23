@@ -36,6 +36,7 @@ import {
   editMessage,
   excerptOf,
   findMentions,
+  hookPostState,
   insertMessage,
   isPostOf,
   listConversationMembers,
@@ -650,6 +651,22 @@ export function registerChatRoutes(api: Api): void {
         body.title !== undefined || body.status !== undefined || body.fields?.length
           ? { title: body.title ?? null, status: body.status ?? null, fields: body.fields ?? [] }
           : null;
+      const conversation = await conversationKindOf(db, target.orgId, target.conversationId);
+      // In a posts channel the title a webhook gives is the post's title too (the list and the open post name the
+      // post by it); `replyTo` makes this call a reply of an earlier post of the same webhook.
+      let parentId: string | undefined;
+      if (body.replyTo !== undefined) {
+        const bad = (code: string, error: string) => {
+          refuse(c, code, { webhookId: target.id });
+          return c.json({ error, code }, 400);
+        };
+        if (body.title !== undefined) return bad('chat_reply_title', 'A reply has no title');
+        if (!conversation?.posts) return bad('chat_not_posts', 'This channel has no posts');
+        const state = await hookPostState(db, target.orgId, target.conversationId, target.id, body.replyTo);
+        if (state === 'deleted') return bad('chat_reply_to_deleted', 'That post was deleted');
+        if (state === 'invalid') return bad('chat_reply_to_invalid', 'Not a post of this webhook');
+        parentId = body.replyTo;
+      }
       const message = await insertMessage(db, target.orgId, target.conversationId, {
         authorId: null,
         authorName: target.name,
@@ -657,6 +674,10 @@ export function registerChatRoutes(api: Api): void {
         text: body.text,
         card,
         mentions: [],
+        ...(conversation?.posts && parentId === undefined && body.title !== undefined
+          ? { title: body.title }
+          : {}),
+        ...(parentId !== undefined ? { parentId } : {}),
       });
       await touchWebhook(db, target.id);
       const memberIds = await conversationMemberIds(db, target.orgId, target.conversationId);
@@ -666,7 +687,6 @@ export function registerChatRoutes(api: Api): void {
         conversationId: target.conversationId,
         message,
       });
-      const conversation = await conversationKindOf(db, target.orgId, target.conversationId);
       if (conversation) pushMessage(deps, conversation, message, memberIds);
       links.posted(
         {

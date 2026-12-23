@@ -3,7 +3,7 @@
 // is in the left column (ChatNav.tsx). Only for a user in an organisation; anyone else goes to the mail.
 
 import { ApiError } from '@plimail/client';
-import type { ChatCard as Card, ChatConversation, ChatMessage } from '@plimail/contract';
+import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
@@ -47,6 +47,7 @@ import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
+import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, textParts } from './model.ts';
 import { LinkPreviews } from './LinkPreviews.tsx';
@@ -56,6 +57,7 @@ import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
+import { WebhookCard } from './WebhookCard.tsx';
 import { Webhooks } from './Webhooks.tsx';
 
 const BotHelp = lazy(() => import('./BotHelp.tsx').then((m) => ({ default: m.BotHelp })));
@@ -109,12 +111,6 @@ export function ChatPage() {
       target={search.m}
     />
   );
-}
-
-function dayLabel(day: string, now = new Date()): string {
-  if (day === dayOf(now.toISOString())) return tc.today;
-  if (day === dayOf(new Date(now.getTime() - 86_400_000).toISOString())) return tc.yesterday;
-  return formatDate(`${day}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 const timeOf = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-digit' });
@@ -807,42 +803,6 @@ function MessageEditor({
           {tc.save}
         </Button>
       </div>
-    </div>
-  );
-}
-
-const statusClass = { ok: s.dotOk, warn: s.dotWarn, bad: s.dotBad } as const;
-
-export function WebhookCard({ card, children }: { card: Card; children: React.ReactNode }) {
-  return (
-    <div
-      className={cx(s.card, card.status && s[`card_${card.status}`])}
-      data-status={card.status ?? undefined}
-    >
-      {(card.title || card.status) && (
-        <div className={s.cardHead}>
-          {card.status && (
-            <span
-              className={cx(s.dot, statusClass[card.status])}
-              role="img"
-              aria-label={tc.status[card.status]}
-            />
-          )}
-          {card.title && <span className={s.cardTitle}>{card.title}</span>}
-        </div>
-      )}
-      {children}
-      {card.fields.length > 0 && (
-        <dl className={s.fields}>
-          {card.fields.map((f, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the rows of one card never move
-            <div key={i} className={s.fieldRow}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </div>
   );
 }

@@ -70,12 +70,12 @@ export async function notifyReminder(
   const body = hidden ? when : [when, event.location].filter(Boolean).join(' · ');
   try {
     n.show(
-      hidden ? 'Plimail' : event.summary || tr.notice.untitled,
+      hidden ? tr.notice.kind : `${tr.notice.kind} · ${event.summary || tr.notice.untitled}`,
       {
         body,
         tag: `reminder:${event.key}`,
-        icon: '/icon-512.png',
-        badge: '/badge-96.png',
+        icon: '/icon-calendar-192.png',
+        badge: '/badge-calendar-96.png',
         data: { path: event.url },
       },
       () => open(event.url),

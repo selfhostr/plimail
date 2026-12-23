@@ -37,8 +37,8 @@ export function joinCall(id: string, name: string) {
       // The chunk did not load (offline, a new version replaced it): nothing was joined, so nothing is held.
       setActiveCall(null);
       setCallLive(false);
-      void import('../screens/chat/strings.ts').then(
-        ({ tc }) => say(tc.rooms.chunkFailed, tc.rooms.dismiss),
+      void import('../screens/chat/shellStrings.ts').then(
+        ({ tcs }) => say(tcs.rooms.chunkFailed, tcs.rooms.dismiss),
         () => say('Voice rooms failed to load.', 'Close'),
       );
     },

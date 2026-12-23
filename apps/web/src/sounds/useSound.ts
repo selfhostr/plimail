@@ -13,6 +13,7 @@ let interacted = false;
 export function noteInteraction() {
   interacted = true;
 }
+export const hasInteracted = () => interacted;
 if (typeof window !== 'undefined') {
   for (const type of ['pointerdown', 'keydown', 'touchstart'] as const)
     window.addEventListener(type, noteInteraction, { once: true, capture: true, passive: true });

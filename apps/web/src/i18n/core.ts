@@ -126,6 +126,12 @@ function live(ns: string, path: readonly string[], target: object): object {
   });
 }
 
+/** Makes `alias` (a view that hands some keys to another module) answer to the namespace of `view`. */
+export function shareNamespace(alias: object, view: object): void {
+  const ns = namespaces.get(view);
+  if (ns) namespaces.set(alias, ns);
+}
+
 /** The namespace a `defineStrings` result was registered under. */
 export function namespaceOf(view: object): string | undefined {
   return namespaces.get(view);
@@ -154,9 +160,11 @@ export function subscribeLanguage(listener: () => void): () => void {
 export async function loadLanguage(code: Language): Promise<void> {
   if (code === 'fr') return;
   if (!english) english = (await import('./en.ts')).default;
-  if (code === 'de' && !trees.has(code)) trees.set(code, (await import('./de.ts')).default);
-  else if (code === 'it' && !trees.has(code)) trees.set(code, (await import('./it.ts')).default);
-  else if (code !== 'en' && !flats.has(code)) {
+  if (code === 'de') {
+    if (!trees.has(code)) trees.set(code, (await import('./de.ts')).default);
+  } else if (code === 'it') {
+    if (!trees.has(code)) trees.set(code, (await import('./it.ts')).default);
+  } else if (code !== 'en' && !flats.has(code)) {
     const mod = (await import(`./catalogues/${code}.json`)) as { default: Flat };
     flats.set(code, mod.default);
   }

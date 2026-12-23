@@ -415,6 +415,96 @@ describe('chat posts', () => {
     });
   });
 
+  describe('names and webhook replies', () => {
+    const hook = async (w: Awaited<ReturnType<typeof world>>, who: string, conv: string) => {
+      const { url } = await w.ok(who, 'POST', `/api/chat/conversations/${conv}/webhooks`, { name: 'Veille' });
+      const call = (body: Row) =>
+        w.app.request(url as string, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      return call;
+    };
+    const posts = async (w: Awaited<ReturnType<typeof world>>, who: string, conv: string) =>
+      (await w.ok(who, 'GET', `/api/chat/conversations/${conv}/posts`)).posts as Row[];
+
+    it('a webhook title becomes the post title; a plain text is named by its first line', async () => {
+      const w = await world();
+      const a = await w.org('N1');
+      const call = await hook(w, a.m1, a.team);
+      const first = await call({ text: 'Rien de neuf.', title: 'Rapport hebdo', status: 'warn' });
+      expect(first.status).toBe(201);
+      await new Promise((r) => setTimeout(r, 5));
+      await call({
+        text: '## **Veille du 21 déc.**\nRien de neuf depuis [7h46](https://x.test) : verdict inchangé.',
+      });
+      const [plain, titled] = await posts(w, a.m2, a.team);
+      expect(titled).toMatchObject({ title: 'Rapport hebdo', heading: 'Rapport hebdo', status: 'warn' });
+      expect(titled?.preview).toBe('Rien de neuf.');
+      expect(plain).toMatchObject({
+        title: null,
+        heading: 'Veille du 21 déc.',
+        preview: 'Rien de neuf depuis 7h46 : verdict inchangé.',
+        status: null,
+      });
+      const v = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts/${plain?.id}`);
+      expect(v).toMatchObject({
+        heading: 'Veille du 21 déc.',
+        bodyStart: '## **Veille du 21 déc.**\n'.length,
+      });
+      const v2 = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts/${titled?.id}`);
+      expect(v2).toMatchObject({ heading: 'Rapport hebdo', bodyStart: 0 });
+      expect(v2.post.title).toBe('Rapport hebdo');
+    });
+
+    it('a post of files only is named by its first file', async () => {
+      const w = await world();
+      const a = await w.org('N2');
+      const up = await w.call(a.m1, 'POST', `/api/chat/conversations/${a.team}/attachments`, GIF, {
+        'x-filename': 'plan.gif',
+        'content-type': 'image/gif',
+      });
+      const { attachment } = await jsonOf(up);
+      await w.post(a.m1, a.team, { text: '', attachmentIds: [attachment.id] });
+      const [p] = await posts(w, a.m2, a.team);
+      expect(p).toMatchObject({ heading: 'plan.gif', preview: '' });
+    });
+
+    it('replyTo makes a reply of an earlier post of the same webhook', async () => {
+      const w = await world();
+      const a = await w.org('N3');
+      const call = await hook(w, a.m1, a.team);
+      const first = await jsonOf(await call({ text: 'Part one', title: 'Report' }));
+      const more = await call({ text: 'Part two', replyTo: first.id });
+      expect(more.status).toBe(201);
+      const list = await posts(w, a.m2, a.team);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ id: first.id, replyCount: 1 });
+      const v = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/posts/${first.id}`);
+      expect(v.replies.map((r: Row) => r.text)).toEqual(['Part two']);
+      // Refusals: with a title, another webhook's post, a person's post, a reply, deleted, not a posts channel.
+      const code = async (r: Response) => (await jsonOf(r)).code;
+      const withTitle = await call({ text: 'x', title: 't', replyTo: first.id });
+      expect([withTitle.status, await code(withTitle)]).toEqual([400, 'chat_reply_title']);
+      const other = await hook(w, a.m1, a.team);
+      const foreign = await other({ text: 'x', replyTo: first.id });
+      expect([foreign.status, await code(foreign)]).toEqual([400, 'chat_reply_to_invalid']);
+      const person = (await jsonOf(await w.post(a.m2, a.team, { title: 'P', text: 'p' }))).message;
+      expect(await code(await call({ text: 'x', replyTo: person.id }))).toBe('chat_reply_to_invalid');
+      const replyId = v.replies[0].id;
+      expect(await code(await call({ text: 'x', replyTo: replyId }))).toBe('chat_reply_to_invalid');
+      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, a.admin] });
+      await w.ok(a.admin, 'DELETE', `/api/chat/conversations/${a.team}/messages/${first.id}`);
+      expect(await code(await call({ text: 'x', replyTo: first.id }))).toBe('chat_reply_to_deleted');
+      const plain = await w.org('N4', false);
+      const plainCall = await hook(w, plain.m1, plain.team);
+      const res = await plainCall({ text: 'x', replyTo: first.id });
+      expect([res.status, await code(res)]).toEqual([400, 'chat_not_posts']);
+      expect((await w.call(a.m1, 'GET', `/api/chat/conversations/${a.team}/messages`)).status).toBe(200);
+    });
+  });
+
   it('refuses titles and replies in a plain channel, and bad replies in a posts channel', async () => {
     const w = await world();
     const plain = await w.org('P3', false);

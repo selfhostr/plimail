@@ -568,7 +568,10 @@ function queueTranscripts(message: ChatMessage) {
 }
 
 /** The pages the mock server knows: a video, a post, an article with a wide picture, a site with a small one. */
-const PAGES: Record<string, Omit<ChatLinkPreview, 'id' | 'url' | 'image'> & { image?: [number, number, boolean] }> = {
+const PAGES: Record<
+  string,
+  Omit<ChatLinkPreview, 'id' | 'url' | 'image'> & { image?: [number, number, boolean] }
+> = {
   'https://www.youtube.com/watch?v=aqz-KE-bpKQ': {
     siteName: 'YouTube',
     title: 'Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film',
@@ -623,6 +626,16 @@ function previewLater(m: ChatMessage) {
   }, 150);
 }
 
+/** The mock's version of the server's naming of a post: the title, else the first line of the text. */
+function nameOf(p: ChatMessage): { heading: string | null; preview: string } {
+  if (p.deletedAt) return { heading: null, preview: '' };
+  const plain = (l: string) => l.replace(/[*_`#>]/g, '').trim();
+  const lines = p.text.split('\n').map(plain).filter(Boolean);
+  const heading = p.title ?? p.card?.title ?? lines[0] ?? null;
+  const rest = p.title || p.card?.title ? lines : lines.slice(1);
+  return { heading, preview: rest.join(' ').slice(0, 140) };
+}
+
 function post(
   c: Conv,
   author: Person | null,
@@ -674,6 +687,8 @@ function post(
 
 if (typeof window !== 'undefined') {
   (window as unknown as { __mockChat: unknown }).__mockChat = {
+    /** A webhook's post in a posts channel, for a look at the list (screenshots). */
+    hookPost: addWebhookPost,
     incoming(conversationId: string, text: string, username = 'theo') {
       const c = db().convs.find((x) => x.id === conversationId);
       const author = db().people.find((p) => p.username === username) ?? null;
@@ -849,7 +864,7 @@ const roomsOff = () => {
 export function addWebhookPost(
   conversationId: string,
   text: string,
-  extra: { title?: string; card?: ChatCard; parentId?: string; mine?: boolean } = {},
+  extra: { title?: string; card?: ChatCard; parentId?: string; mine?: boolean; minutesAgo?: number } = {},
 ): string {
   const c = db().convs.find((x) => x.id === conversationId);
   if (!c) throw new Error('unknown conversation');
@@ -869,6 +884,7 @@ export function addWebhookPost(
   }
   const m = post(c, null, text, [], { title: extra.title, parentId: extra.parentId });
   Object.assign(m, { webhook: true, webhookId: hook?.id ?? null, card: extra.card ?? null });
+  if (extra.minutesAgo) m.createdAt = ago(extra.minutesAgo);
   return m.id;
 }
 
@@ -1087,7 +1103,15 @@ export const chatHandlers = [
       : [m];
     for (const x of all) {
       if (x.deletedAt) continue;
-      Object.assign(x, { text: '', card: null, mentions: [], attachments: [], gifs: [], previews: [], title: undefined });
+      Object.assign(x, {
+        text: '',
+        card: null,
+        mentions: [],
+        attachments: [],
+        gifs: [],
+        previews: [],
+        title: undefined,
+      });
       x.deletedAt = new Date().toISOString();
       db().reactions.delete(x.id);
       broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(x) }));
@@ -1147,6 +1171,8 @@ export const chatHandlers = [
           excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
           deleted: !!p.deletedAt,
           webhookId: p.webhookId ?? null,
+          ...nameOf(p),
+          status: p.deletedAt ? null : (p.card?.status ?? null),
         };
       })
       .filter((p) => !p.deleted || p.replyCount > 0)
@@ -1159,7 +1185,13 @@ export const chatHandlers = [
     const all = db().messages.filter((m) => m.conversationId === c?.id);
     const post = all.find((m) => m.id === params.postId && !m.parentId);
     if (!c || !post) return notFound();
-    return { post: render(post), replies: all.filter((m) => m.parentId === post.id).map(render) };
+    const { heading } = nameOf(post);
+    return {
+      post: render(post),
+      replies: all.filter((m) => m.parentId === post.id).map(render),
+      heading: post.deletedAt ? null : heading,
+      bodyStart: 0,
+    };
   }),
   mockRoute(route('chat.summarizeVoice'), ({ params }) => {
     const c = mine(params.id);

@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appIsInForeground,
+  type Card,
   cardFor,
+  defaultPrefs,
   INLINE_CACHE,
   inlineImageKey,
   parsePrefs,
@@ -68,7 +71,7 @@ describe('the notification', () => {
 
   it('shows the sender and the subject, one tag per message, and opens that message', () => {
     const card = cardFor(one, { hideContent: false });
-    expect(card.title).toBe('Alice <alice@x.test>');
+    expect(card.title).toBe('Mail · Alice <alice@x.test>');
     expect(card.options.body).toBe('Facture de mars');
     expect(card.options.tag).toBe('msg:m-1');
     expect(card.options.data).toEqual({ path: '/mail?m=m-1', messageId: 'm-1' });
@@ -76,7 +79,7 @@ describe('the notification', () => {
 
   it('with the content hidden, shows neither the sender nor the subject', () => {
     const card = cardFor(one, { hideContent: true });
-    expect(card.title).toBe('Plimail');
+    expect(card.title).toBe('Mail');
     expect(card.options.body).toBe('Nouveau message');
     expect(JSON.stringify(card)).not.toMatch(/Alice|Facture/);
   });
@@ -84,7 +87,7 @@ describe('the notification', () => {
   it('turns the server count text into French, hidden or not', () => {
     const many = { title: 'Bob', body: '3 new messages', url: '/' };
     expect(cardFor(many, { hideContent: false }).options.body).toBe('3 nouveaux messages');
-    expect(cardFor(many, { hideContent: true }).title).toBe('Plimail');
+    expect(cardFor(many, { hideContent: true }).title).toBe('Mail');
     expect(cardFor(many, { hideContent: false }).options.tag).toBe('new-mail');
   });
 
@@ -114,7 +117,7 @@ describe('the notification', () => {
   it('survives a payload that is not JSON', () => {
     expect(parsePush('not json')).toEqual({});
     expect(parsePush(null)).toEqual({});
-    expect(cardFor(parsePush('[]'), { hideContent: false }).title).toBe('Plimail');
+    expect(cardFor(parsePush('[]'), { hideContent: false }).title).toBe('Mail');
   });
 });
 
@@ -224,7 +227,7 @@ describe('a calendar reminder', () => {
       { hideContent: false },
       { now, locale: 'en' },
     );
-    expect(card.title).toBe('Standup');
+    expect(card.title).toBe('Calendar · Standup');
     expect(card.options.body).toMatch(/^in 15 minutes \(.*\) - Room 4$/);
     expect(card.options.tag).toBe('reminder:ev1||123');
     expect(card.options.data.path).toBe('/calendar?view=day&week=2026-12-16&open=ev1');
@@ -253,7 +256,7 @@ describe('a calendar reminder', () => {
       { hideContent: true },
       { now, locale: 'en' },
     );
-    expect(card.title).toBe('Plimail');
+    expect(card.title).toBe('Calendar');
     expect(card.options.body).not.toContain('Room');
   });
 });
@@ -274,7 +277,7 @@ describe('a team chat message', () => {
 
   it('shows the team and the author with the text, tagged by the conversation, and opens it', () => {
     const card = cardFor(chat, { hideContent: false });
-    expect(card.title).toBe('support');
+    expect(card.title).toBe('Discussion · support');
     expect(card.options.body).toBe('Ann Example: @bob can you look at the disk alert?');
     expect(card.options.tag).toBe('chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
     expect(card.options.data.path).toBe('/chat?c=6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
@@ -283,7 +286,7 @@ describe('a team chat message', () => {
 
   it('hides the names and the text with the content preference, keeping the tag and the target', () => {
     const card = cardFor(chat, { hideContent: true });
-    expect(card.title).toBe('Plimail');
+    expect(card.title).toBe('Discussion');
     expect(card.options.body).toBe('Vous êtes mentionné');
     expect(JSON.stringify(card)).not.toContain('Ann');
     expect(JSON.stringify(card)).not.toContain('disk alert');
@@ -300,6 +303,35 @@ describe('a team chat message', () => {
       '/chat',
     );
     expect(cardFor({ ...chat, key: undefined }, { hideContent: false }).options.tag).toBeUndefined();
+  });
+});
+
+describe('the three kinds side by side', () => {
+  const card = (kind: string | undefined, locale?: string) =>
+    cardFor({ kind, title: 'X', icon: '/icon-512.png', badge: '/badge-96.png' }, defaultPrefs, {
+      ...(locale && { locale }),
+    });
+
+  it('have their own word, icon, badge and vibration, whatever icon the server sends', () => {
+    const cards = [card(undefined), card('chat_message'), card('reminder')];
+    for (const of of [
+      (c: Card) => c.title,
+      (c: Card) => c.options.icon,
+      (c: Card) => c.options.badge,
+      (c: Card) => JSON.stringify(c.options.vibrate),
+    ])
+      expect(new Set(cards.map(of)).size).toBe(3);
+  });
+
+  it('say the word in the language of the browser, in English for one the app does not speak', () => {
+    expect(card('reminder', 'de-CH').title).toBe('Kalender · X');
+    expect(card('chat_message', 'pt').title).toBe('Chat · X');
+  });
+
+  it('use pictures that are in the build', () => {
+    for (const c of [card(undefined), card('chat_message'), card('reminder')])
+      for (const file of [c.options.icon, c.options.badge])
+        expect(existsSync(`pwa-public${file}`), file).toBe(true);
   });
 });
 

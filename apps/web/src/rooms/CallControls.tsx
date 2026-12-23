@@ -4,7 +4,7 @@ import { cx, IconButton } from '@plimail/ui';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipTrigger } from 'react-aria-components';
 import { IconHangup, IconHeadphones, IconMic, IconMicOff, IconScreen } from '../screens/chat/icons.tsx';
-import { tc } from '../screens/chat/strings.ts';
+import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { canShare, leave, toggleDeafen, toggleMute, toggleShare, useCall } from './controller.ts';
 import s from './Rooms.module.css';
 

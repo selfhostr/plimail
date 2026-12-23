@@ -1,9 +1,10 @@
 // The organisation admins are in every team and closed room (specs/api/chat.md#organisation-admins): the dialogs show
 // them chosen and locked, and send them.
-import { render, screen, waitFor } from '@testing-library/react';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server.ts';
 import type { ChatMember } from './api.ts';
@@ -17,7 +18,11 @@ const person = (id: string, name: string, role: ChatMember['role']): ChatMember 
   role,
   online: false,
 });
-const members = [person('a1', 'Alice', 'admin'), person('m1', 'Moi', 'member'), person('m2', 'Alan', 'member')];
+const members = [
+  person('a1', 'Alice', 'admin'),
+  person('m1', 'Moi', 'member'),
+  person('m2', 'Alan', 'member'),
+];
 
 const show = (ui: React.ReactElement) =>
   render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);

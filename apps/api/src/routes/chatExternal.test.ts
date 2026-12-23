@@ -168,7 +168,10 @@ async function crowded(w: World) {
   const secretTeam = await team('general-secret', [boss, stranger, peer]);
   const secretPosts = await team('posts-secret', [boss, stranger, peer], true);
   // Made by someone who is not in it any more.
-  const { team: sharedTeam } = await w.ok(stranger, 'POST', '/api/chat/teams', { name: 'Shared', memberIds: [] });
+  const { team: sharedTeam } = await w.ok(stranger, 'POST', '/api/chat/teams', {
+    name: 'Shared',
+    memberIds: [],
+  });
   const shared: string = sharedTeam.id;
   await w.ok(boss, 'PATCH', `/api/chat/teams/${shared}`, { memberIds: [boss, peer, guest, x] });
   const room = async (name: string, access: string, memberIds?: string[]): Promise<string> =>
@@ -367,7 +370,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // Theirs to see: the server went as far as reading the picture, which it refuses.
     'chat.previewImage': {
       mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+        {
+          path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`),
+          status: 502,
+        },
       ],
       hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
@@ -542,9 +548,9 @@ describe('the matrix of an external person', () => {
     });
     const { members } = (await w.ok(c.x, 'GET', '/api/chat/members')) as { members: ChatMember[] };
     expect(members.map((m) => m.id).sort()).toEqual([c.boss, c.guest, c.peer, c.x].sort());
-    expect(members.every((m) => m.role === (m.id === c.boss ? 'admin' : 'member') && !('external' in m))).toBe(
-      true,
-    );
+    expect(
+      members.every((m) => m.role === (m.id === c.boss ? 'admin' : 'member') && !('external' in m)),
+    ).toBe(true);
     const { conversations } = await w.ok(c.x, 'GET', '/api/chat/conversations');
     expect(conversations.map((x: Row) => x.id).sort()).toEqual([c.direct, c.shared].sort());
     // The creator of the team is not in it: their id is not given.

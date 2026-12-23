@@ -103,11 +103,7 @@ export function PeoplePicker(
             const m = byId.get(id);
             if (!m) return null;
             return (
-              <span
-                key={id}
-                className={s.chip}
-                title={locked.has(id) ? tb.adminStays : `@${m.username}`}
-              >
+              <span key={id} className={s.chip} title={locked.has(id) ? tb.adminStays : `@${m.username}`}>
                 <Avatar name={nameOf(m)} userId={m.id} plain small />
                 <span className={s.chipName}>
                   {nameOf(m)}

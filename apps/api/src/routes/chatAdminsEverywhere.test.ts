@@ -34,7 +34,9 @@ async function world() {
   const { app } = createTestApp(deps);
   const cookies = new Map<string, string>();
   const user = async (name: string, instanceAdmin = false): Promise<string> => {
-    const { rows } = await t.pool.query('INSERT INTO users (username) VALUES ($1) RETURNING id', [`${name}-${++n}`]);
+    const { rows } = await t.pool.query('INSERT INTO users (username) VALUES ($1) RETURNING id', [
+      `${name}-${++n}`,
+    ]);
     const id = rows[0]?.id as string;
     deps.users.add(id, instanceAdmin);
     cookies.set(id, await loginCookie(deps, { userId: id }));
@@ -59,20 +61,30 @@ async function world() {
   const { org } = await ok(root, 'POST', '/api/admin/chat/orgs', { name: `Org ${++n}` });
   const set = (who: string, role: string) =>
     ok(root, 'PUT', `/api/admin/chat/orgs/${org.id}/members/${who}`, { role });
-  const [boss, chief, ann, bob] = [await user('boss'), await user('chief'), await user('ann'), await user('bob')];
+  const [boss, chief, ann, bob] = [
+    await user('boss'),
+    await user('chief'),
+    await user('ann'),
+    await user('bob'),
+  ];
   await set(boss, 'admin');
   await set(chief, 'admin');
   await set(ann, 'member');
   await set(bob, 'member');
   const team = async (who: string, name: string, memberIds: string[], posts = false) =>
-    (await ok(who, 'POST', '/api/chat/teams', { name, memberIds, posts })).team as { id: string; memberIds: string[] };
+    (await ok(who, 'POST', '/api/chat/teams', { name, memberIds, posts })).team as {
+      id: string;
+      memberIds: string[];
+    };
   const room = async (who: string, name: string, access: string, memberIds: string[] = []) =>
     (await ok(who, 'POST', '/api/chat/rooms', { name, access, memberIds })).room as {
       id: string;
       memberIds: string[];
     };
   const inTeam = async (who: string, id: string) =>
-    ((await ok(who, 'GET', `/api/chat/conversations/${id}/members`)).members as Row[]).map((m) => m.id).sort();
+    ((await ok(who, 'GET', `/api/chat/conversations/${id}/members`)).members as Row[])
+      .map((m) => m.id)
+      .sort();
   const rooms = async (who: string) => (await ok(who, 'GET', '/api/chat/rooms')).rooms as Row[];
   return { call, ok, set, root, boss, chief, ann, bob, team, room, inTeam, rooms, sent, pushed };
 }
@@ -99,7 +111,9 @@ describe('the organisation admins', () => {
     expect((await w.rooms(w.chief)).every((r) => r.canJoin && r.canManage)).toBe(true);
 
     const { conversation } = await w.ok(w.ann, 'POST', '/api/chat/directs', { userId: w.bob });
-    expect((await w.call(w.boss, 'GET', `/api/chat/conversations/${conversation.id}/messages`)).status).toBe(404);
+    expect((await w.call(w.boss, 'GET', `/api/chat/conversations/${conversation.id}/messages`)).status).toBe(
+      404,
+    );
     // The instance admin is not of the organisation.
     expect((await w.call(w.root, 'GET', `/api/chat/conversations/${alone.id}/messages`)).status).toBe(404);
   });
@@ -137,7 +151,9 @@ describe('the organisation admins', () => {
       const { id } = await w.room(w.ann, name, 'org');
       const { room } = await w.ok(w.ann, 'PATCH', `/api/chat/rooms/${id}`, body);
       expect([...room.memberIds].sort()).toEqual([w.ann, w.boss, w.chief].sort());
-      expect((await w.ok(w.ann, 'PATCH', `/api/chat/rooms/${id}`, { access: 'org' })).room.memberIds).toEqual([]);
+      expect((await w.ok(w.ann, 'PATCH', `/api/chat/rooms/${id}`, { access: 'org' })).room.memberIds).toEqual(
+        [],
+      );
     }
   });
 

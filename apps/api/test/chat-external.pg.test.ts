@@ -230,7 +230,9 @@ describe.runIf(url)('someone becoming external at the same moment', () => {
           true,
         ),
       ),
-      loop((i) => updateRoomRow(t.db, room, { memberIds: i % 2 ? [w.boss, w.x, w.peer] : [w.boss, w.peer] }, i % 3 > 0)),
+      loop((i) =>
+        updateRoomRow(t.db, room, { memberIds: i % 2 ? [w.boss, w.x, w.peer] : [w.boss, w.peer] }, i % 3 > 0),
+      ),
       loop(() => insertMessage(t.db, w.org, w.team, { ...said, authorId: w.x })),
       loop(async (i) => {
         await createWebhook(t.db, w.org, w.team, w.x, `hook ${i}`);

@@ -1919,7 +1919,12 @@ describe('0097_chat_admins_everywhere', () => {
     const org = (name: string) => id('INSERT INTO chat_orgs (name) VALUES ($1)', [name]);
     const user = (name: string) => id('INSERT INTO users (username) VALUES ($1)', [name]);
     const [a, b] = [await org('A'), await org('B')];
-    const [boss, ann, eve, other] = [await user('boss'), await user('ann'), await user('eve'), await user('o')];
+    const [boss, ann, eve, other] = [
+      await user('boss'),
+      await user('ann'),
+      await user('eve'),
+      await user('o'),
+    ];
     for (const [o, u, role] of [
       [a, boss, 'admin'],
       [a, ann, 'member'],
@@ -1947,10 +1952,10 @@ describe('0097_chat_admins_everywhere', () => {
       ]);
     for (const c of [pair, direct]) for (const u of [ann, eve]) await enter(c, u);
     for (const c of [pair, direct])
-      await q("INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'b')", [
-        a,
-        c,
-      ]);
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'b')",
+        [a, c],
+      );
     const room = (name: string, access: string) =>
       id('INSERT INTO chat_rooms (org_id, name, access) VALUES ($1, $2, $3)', [a, name, access]);
     const [open, closed, hidden] = [
@@ -1978,9 +1983,9 @@ describe('0097_chat_admins_everywhere', () => {
     );
     expect(seen?.all_read).toBe(true);
     expect(
-      (await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])).map(
-        (r) => r.n,
-      ),
+      (
+        await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])
+      ).map((r) => r.n),
     ).toEqual([0, 0]);
   });
 });

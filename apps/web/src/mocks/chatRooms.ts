@@ -237,7 +237,8 @@ export const chatRoomsHandlers = [
       access: b.access,
       limit: b.limit ?? null,
       createdBy: fx.me.id,
-      memberIds: b.access === 'org' ? [] : [...new Set([fx.me.id, ...(b.memberIds ?? []), ...chatState.adminIds()])],
+      memberIds:
+        b.access === 'org' ? [] : [...new Set([fx.me.id, ...(b.memberIds ?? []), ...chatState.adminIds()])],
       people: [],
     };
     rooms.push(r);

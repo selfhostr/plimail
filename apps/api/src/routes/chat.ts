@@ -24,6 +24,7 @@ import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
 import {
+  AdminStaysError,
   conversationKindOf,
   conversationMemberIds,
   conversationOf,
@@ -33,7 +34,6 @@ import {
   deleteMessage,
   deleteTeam,
   directIsOpen,
-  AdminStaysError,
   ExternalRefusedError,
   editMessage,
   excerptOf,

@@ -32,7 +32,12 @@ async function world() {
   await adminSetMember(t.db, org, ann, 'member');
   await adminSetMember(t.db, org, x, 'member');
   const team = (await createTeam(t.db, org, ann, 'Team', [])).id;
-  const roomId = await createRoomRow(t.db, org, ann, { name: 'Room', access: 'members', memberIds: [], limit: null });
+  const roomId = await createRoomRow(t.db, org, ann, {
+    name: 'Room',
+    access: 'members',
+    memberIds: [],
+    limit: null,
+  });
   return { org, boss, ann, x, team, roomId };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -95,20 +100,41 @@ describe.runIf(url)('someone becoming an organisation admin at the same moment',
   it('is in a team or a room being made, whichever comes first', async () => {
     const makes: Array<(w: World) => Promise<unknown>> = [
       (w) => createTeam(t.db, w.org, w.ann, 'Late', []),
-      (w) => createRoomRow(t.db, w.org, w.ann, { name: 'Late', access: 'hidden', memberIds: [], limit: null }),
+      (w) =>
+        createRoomRow(t.db, w.org, w.ann, { name: 'Late', access: 'hidden', memberIds: [], limit: null }),
     ];
     for (const make of makes) {
       // The promotion first, stopped at the team it enters; what is made then sees them as an admin.
       let w = await world();
-      const team: [string, unknown[]] = ['SELECT 1 FROM chat_conversations WHERE id = $1 FOR UPDATE', [w.team]];
-      expect(await interleave(team, () => promote(w), () => make(w))).toEqual([null, null]);
+      const team: [string, unknown[]] = [
+        'SELECT 1 FROM chat_conversations WHERE id = $1 FOR UPDATE',
+        [w.team],
+      ];
+      expect(
+        await interleave(
+          team,
+          () => promote(w),
+          () => make(w),
+        ),
+      ).toEqual([null, null]);
       expect(await missing(w.org)).toEqual([]);
       // The making first, stopped at the people it holds; the promotion then finds what was made.
       w = await world();
-      const boss: [string, unknown[]] = ['SELECT 1 FROM chat_org_people WHERE user_id = $1 FOR UPDATE', [w.boss]];
-      expect(await interleave(boss, () => make(w), () => promote(w))).toEqual([null, null]);
+      const boss: [string, unknown[]] = [
+        'SELECT 1 FROM chat_org_people WHERE user_id = $1 FOR UPDATE',
+        [w.boss],
+      ];
+      expect(
+        await interleave(
+          boss,
+          () => make(w),
+          () => promote(w),
+        ),
+      ).toEqual([null, null]);
       expect(await missing(w.org)).toEqual([]);
-      expect(await rows('SELECT 1 FROM chat_org_members WHERE user_id = $1 AND role = $2', [w.x, 'admin'])).toHaveLength(1);
+      expect(
+        await rows('SELECT 1 FROM chat_org_members WHERE user_id = $1 AND role = $2', [w.x, 'admin']),
+      ).toHaveLength(1);
     }
   });
 
@@ -119,7 +145,13 @@ describe.runIf(url)('someone becoming an organisation admin at the same moment',
     ] as const) {
       const w = await world();
       const row: [string, unknown[]] = [`SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE`, [w[id]]];
-      expect(await interleave(row, () => remove(w), () => promote(w))).toEqual([null, null]);
+      expect(
+        await interleave(
+          row,
+          () => remove(w),
+          () => promote(w),
+        ),
+      ).toEqual([null, null]);
       expect(await rows(`SELECT 1 FROM ${table} WHERE id = $1`, [w[id]])).toEqual([]);
       expect(await missing(w.org)).toEqual([]);
     }
@@ -132,11 +164,20 @@ describe.runIf(url)('someone becoming an organisation admin at the same moment',
       for (let i = 0; i < 40; i++) await step(i).catch((err) => errors.push(err));
     };
     const all = [w.boss, w.ann, w.x];
-    const said = { authorId: w.ann, authorName: 'ann', webhookId: null, text: 'hi', card: null, mentions: [] };
+    const said = {
+      authorId: w.ann,
+      authorName: 'ann',
+      webhookId: null,
+      text: 'hi',
+      card: null,
+      mentions: [],
+    };
     await Promise.all([
       loop((i) => adminSetMember(t.db, w.org, w.x, i % 2 ? 'member' : 'admin')),
       loop((i) => updateTeam(t.db, w.org, w.team, { name: `Team ${i}`, memberIds: all })),
-      loop(async (i) => updateRoomRow(t.db, await room(w), i % 2 ? { access: 'org' } : { access: 'members' })),
+      loop(async (i) =>
+        updateRoomRow(t.db, await room(w), i % 2 ? { access: 'org' } : { access: 'members' }),
+      ),
       loop(() => insertMessage(t.db, w.org, w.team, said)),
       loop(async (i) => {
         const { id } = await createTeam(t.db, w.org, w.ann, `Made ${i}`, []);
@@ -161,7 +202,14 @@ describe.runIf(url)('someone becoming an organisation admin at the same moment',
 describe.runIf(url)('a start on what was made before the rule', () => {
   it('puts the admins in, all read, beside a team being deleted, and changes nothing the second time', async () => {
     const w = await world();
-    const said = { authorId: w.ann, authorName: 'ann', webhookId: null, text: 'hi', card: null, mentions: [w.boss] };
+    const said = {
+      authorId: w.ann,
+      authorName: 'ann',
+      webhookId: null,
+      text: 'hi',
+      card: null,
+      mentions: [w.boss],
+    };
     const gone = (await createTeam(t.db, w.org, w.ann, 'Gone', [])).id;
     for (let i = 0; i < 5; i++) await insertMessage(t.db, w.org, w.team, said);
     await rows('DELETE FROM chat_conversation_members WHERE user_id = $1', [w.boss]);
@@ -169,7 +217,11 @@ describe.runIf(url)('a start on what was made before the rule', () => {
     expect(await missing(w.org)).toHaveLength(3);
     const row: [string, unknown[]] = ['SELECT 1 FROM chat_conversations WHERE id = $1 FOR UPDATE', [gone]];
     expect(
-      await interleave(row, () => deleteTeam(t.db, w.org, gone), () => applyMigrations(t.db)),
+      await interleave(
+        row,
+        () => deleteTeam(t.db, w.org, gone),
+        () => applyMigrations(t.db),
+      ),
     ).toEqual([null, null]);
     expect(await missing(w.org)).toEqual([]);
     const marks = () =>

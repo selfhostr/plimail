@@ -7,8 +7,8 @@ import { Button } from '@plimail/ui';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Tip } from '../compose/Formatting.tsx';
-import { IconSparkle } from '../compose/icons.tsx';
 import { AiMenu, type AiMenuItem, assistantItem } from './AiMenu.tsx';
+import { IconAssistant } from './AssistantIcon.tsx';
 import type { ChatContext } from './chat.ts';
 import { type DockCompose, useAssistantDock } from './dock.ts';
 import { useAiRun } from './queries.ts';
@@ -77,7 +77,7 @@ export function useComposeAssistant(
       renderTrigger={(props) => (
         <Tip label={ta.assistant}>
           <AriaButton {...props} className={triggerClassName}>
-            <IconSparkle />
+            <IconAssistant px={18} />
           </AriaButton>
         </Tip>
       )}

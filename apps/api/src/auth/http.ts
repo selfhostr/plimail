@@ -24,11 +24,20 @@ export type UserRow = {
   username: string;
   display_name: string | null;
   avatar: string | null;
+  avatar_color: number | null;
   is_admin: boolean;
   totp_enabled: boolean;
 };
 
-export const USER_COLUMNS = ['id', 'username', 'display_name', 'avatar', 'is_admin', 'totp_enabled'] as const;
+export const USER_COLUMNS = [
+  'id',
+  'username',
+  'display_name',
+  'avatar',
+  'avatar_color',
+  'is_admin',
+  'totp_enabled',
+] as const;
 
 /** The `user` object of every completed sign-in. */
 export function authUser(u: UserRow) {
@@ -37,6 +46,7 @@ export function authUser(u: UserRow) {
     username: u.username,
     displayName: u.display_name,
     avatar: u.avatar,
+    ...(u.avatar_color === null ? {} : { avatarColor: u.avatar_color }),
     isAdmin: u.is_admin,
     totpEnabled: u.totp_enabled,
   };

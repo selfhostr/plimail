@@ -2,6 +2,7 @@ import { IconSearch, NavItem } from '@plimail/ui';
 import { type ReactNode, useId, useMemo } from 'react';
 import { type AdminSectionId, adminSectionIds, mayOpen } from '../admin/sections.ts';
 import { useAccounts, useMe } from '../app/api.ts';
+import { avatarStyle } from '../avatarStyle.ts';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { sectionContent } from './content.tsx';
@@ -135,7 +136,7 @@ export function SettingsNav({
         )}
       </nav>
       <div className={s.who}>
-        <span aria-hidden="true" className={s.whoAvatar}>
+        <span aria-hidden="true" className={s.whoAvatar} style={avatarStyle(me?.avatarColor)}>
           {name.slice(0, 1).toUpperCase()}
         </span>
         <span className={s.whoText}>

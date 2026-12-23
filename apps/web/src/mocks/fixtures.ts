@@ -23,6 +23,7 @@ export const me: In<typeof MeUser> = {
   username: 'noe',
   displayName: 'Noé',
   avatar: null,
+  avatarColor: 0,
   isAdmin: true,
   totpEnabled: true,
   hasPassword: true,
@@ -178,7 +179,8 @@ function occurrence(
   const cal = calendars[calendarIndex];
   if (!cal) throw new Error(`no calendar ${calendarIndex}`);
   const value: In<typeof Occurrence> = {
-    id: id(6000 + n),
+    // As the server builds it: the event, then which occurrence of it (none here).
+    id: `${id(6000 + n)}:`,
     eventId: id(6000 + n),
     calendarId: cal.id,
     readOnly: false,
@@ -237,7 +239,10 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
   return [
     ev(1, 1, 'Revue backend', '11-30', '09:00', '10:00'),
     ev(2, 1, 'Point shadow run', '12-01', '10:00', '11:00', 'Visio'),
-    ev(3, 0, 'Déjeuner Sophie', '12-01', '12:00', '13:30', 'Café du Marché, Lausanne'),
+    {
+      ...ev(3, 0, 'Déjeuner Sophie', '12-01', '12:00', '13:30', 'Café du Marché, Lausanne'),
+      attendees: [{ name: 'Sophie Rey', email: 'sophie@example.org', status: 'ACCEPTED' }],
+    },
     ev(4, 1, 'Maquettes UI', '12-01', '15:00', '17:00'),
     ev(5, 1, 'Bascule G4, répétition', '12-02', '09:00', '11:30'),
     ev(6, 0, 'Dentiste', '12-03', '14:30', '15:30', 'Rue du Lac 12, Vevey'),

@@ -1,7 +1,7 @@
 // Team chat of an organisation: teams, direct messages, incoming webhooks, and the instance admin's
 // organisations. Behaviour: specs/api/chat.md.
 import { z } from 'zod';
-import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
+import { AvatarColor, BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
 import { ChatCustomStatus } from './chat-profile.ts';
@@ -56,6 +56,8 @@ export const ChatMember = z.object({
    * server; optional for older servers): no need for chat.profiles to show the list.
    */
   photoUrl: z.string().nullable().optional(),
+  /** The colour of the member's avatar, an index into the palette of `@plimail/tokens` (auth.md#avatar-colour). */
+  avatarColor: AvatarColor,
   /** What the member shows now (chat-presence.md), as chat.presence says it. Since v2.1, like `photoUrl`. */
   status: ChatPresenceStatus.optional(),
   /** The member's current custom status (specs/api/chat-profile.md); null: none or expired. Always sent. */
@@ -207,6 +209,16 @@ export const ChatPostSummary = z.object({
   deleted: z.boolean(),
   /** The webhook that made the post, when one did (optional for older servers; always set here). */
   webhookId: z.string().nullable().optional(),
+  /**
+   * What names the post in a list (specs/api/chat.md#the-title-of-a-post): the title, else the title a webhook gave,
+   * else the first line of the text without Markdown, else the first file; null when deleted. Optional for older
+   * servers; always set here.
+   */
+  heading: z.string().nullable().optional(),
+  /** One plain line of what follows the heading, never repeating it ('' when nothing does). */
+  preview: z.string().optional(),
+  /** The `status` of the webhook's card, when the post has one. */
+  status: ChatCardStatus.nullable().optional(),
 });
 export type ChatPostSummary = z.infer<typeof ChatPostSummary>;
 
@@ -267,6 +279,8 @@ export const ChatAdminMember = z.object({
   userId: z.string(),
   username: z.string(),
   displayName: z.string().nullable(),
+  /** The colour of the member's avatar (auth.md#avatar-colour). */
+  avatarColor: AvatarColor,
   role: ChatRole,
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;
@@ -375,6 +389,11 @@ export const ChatWebhookPayload = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   status: ChatCardStatus.optional(),
   fields: z.array(ChatCardField).max(20).optional(),
+  /**
+   * The `id` an earlier call of the same webhook returned, in a posts channel: this call becomes a reply of that
+   * post (a long report is one post and its replies). Not with `title`.
+   */
+  replyTo: uuid.optional(),
 });
 export type ChatWebhookPayload = z.infer<typeof ChatWebhookPayload>;
 
@@ -584,7 +603,14 @@ export const chatRoutes = defineRoutes([
     auth: 'session',
     params: z.object({ id: uuid, postId: uuid }),
     responses: {
-      200: z.object({ post: ChatMessage, replies: z.array(ChatMessage) }),
+      200: z.object({
+        post: ChatMessage,
+        replies: z.array(ChatMessage),
+        /** The post's heading (same rule as the list's). Optional for older servers. */
+        heading: z.string().nullable().optional(),
+        /** Where the text goes on once a heading taken from its first line is left out (0: show it all). */
+        bodyStart: z.number().int().nonnegative().optional(),
+      }),
       400: CodedErrorBody,
       401: ErrorBody,
       404: NotFound,
@@ -806,7 +832,7 @@ export const chatRoutes = defineRoutes([
     body: ChatWebhookPayload,
     responses: {
       201: z.object({ ok: z.literal(true), id: z.string() }),
-      400: ErrorBody,
+      400: ErrorBody.extend({ code: z.string().optional() }),
       404: ErrorBody,
       413: ErrorBody,
       429: CodedErrorBody,

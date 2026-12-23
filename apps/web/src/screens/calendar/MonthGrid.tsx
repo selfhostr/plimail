@@ -1,14 +1,19 @@
 import type { CSSProperties } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import type { Calendar, Occurrence } from '../../app/api.ts';
+import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
-import { eventColor } from './color.ts';
+import { monthWeeks } from './agendaViews.ts';
+import { cardVars } from './color.ts';
+import { BarName, CalendarNames, Dots } from './EventName.tsx';
 import { EventPopover } from './EventPopover.tsx';
-import { allDaySpan } from './layout.ts';
+import { spanOf } from './layout.ts';
 import s from './MonthGrid.module.css';
-import { addDays, dayLong, dayNumber, sameDay, timeLabel, wall, weekdayShort } from './zone.ts';
+import { dotsOf, isMerged } from './merge.ts';
+import g from './TimeGrid.module.css';
+import { dayLong, dayNumber, rangeShort, sameDay, timeLabel, wall, weekdayShort } from './zone.ts';
 
+/** The lines of a day: its bars, then its timed events; the others are behind « + n autres ». */
 const SHOWN = 3;
 
 type Props = {
@@ -18,38 +23,18 @@ type Props = {
   month: Date;
   now: Date;
   events: Occurrence[];
-  calendars: Calendar[];
   onOpenDay: (day: Date) => void;
 };
 
-/** The last day an occurrence covers (an end at midnight sharp belongs to the day before). */
-function lastDayOf(e: Occurrence, zone: string): Date {
-  if (e.allDay) return allDaySpan(e).last;
-  const start = wall(new Date(e.start), zone).day;
-  const end = wall(new Date(e.end), zone);
-  return end.minutes === 0 && end.day.getTime() > start.getTime() ? addDays(end.day, -1) : end.day;
-}
+const columns = (days: Date[]) => `repeat(${days.length}, minmax(0, 1fr))`;
 
-/** The events of a day: the all-day ones first, then the timed ones by start. */
-export function eventsOn(events: Occurrence[], day: Date, zone: string): Occurrence[] {
-  const on = events.filter((e) => {
-    if (e.allDay) {
-      const { first, last } = allDaySpan(e);
-      return day.getTime() >= first.getTime() && day.getTime() <= last.getTime();
-    }
-    const start = wall(new Date(e.start), zone).day;
-    const end = wall(new Date(e.end), zone);
-    const lastDay = end.minutes === 0 && end.day.getTime() > start.getTime() ? addDays(end.day, -1) : end.day;
-    return day.getTime() >= start.getTime() && day.getTime() <= lastDay.getTime();
-  });
-  return on.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
-}
-
-/** The month as whole weeks of day cells, each with its first events; a click on a cell starts an event. */
-export function MonthGrid({ days, month, now, events, calendars, onOpenDay }: Props) {
-  const { zone, create } = useActions();
+/**
+ * The month as whole weeks of day cells. What lasts is a bar over its days, cut at the end of the week; under the
+ * bars, each day's first timed events. A click on a cell starts an event.
+ */
+export function MonthGrid({ days, month, now, events, onOpenDay }: Props) {
+  const { zone, create, calendarOf } = useActions();
   const today = wall(now, zone).day;
-  const byCalendar = new Map(calendars.map((c) => [c.id, c]));
   return (
     <div className={s.page}>
       <div className={s.head}>
@@ -65,52 +50,104 @@ export function MonthGrid({ days, month, now, events, calendars, onOpenDay }: Pr
         data-print-month
         style={{ gridTemplateRows: `repeat(${days.length / 7}, minmax(0, 1fr))` }}
       >
-        {days.map((d) => {
-          const here = eventsOn(events, d, zone);
-          const outside = d.getUTCMonth() !== month.getUTCMonth();
-          const isToday = sameDay(d, today);
+        {monthWeeks(events, days, zone, SHOWN).map((week) => {
+          const weekDays = week.days.map((d) => d.day);
           return (
-            <div
-              key={d.getTime()}
-              className={s.cell}
-              data-outside={outside || undefined}
-              data-weekend={d.getUTCDay() % 6 === 0 || undefined}
-            >
-              {/* Behind the content: a click on the empty part of the cell starts an event there. */}
-              <AriaButton
-                className={s.fill}
-                aria-label={t.agenda.newOn(dayLong(d))}
-                excludeFromTabOrder
-                onPress={() => create({ day: d, start: 9 * 60, end: 10 * 60 })}
-              />
-              <AriaButton
-                className={s.number}
-                data-today={isToday || undefined}
-                aria-label={t.agenda.openDay(dayLong(d))}
-                aria-current={isToday ? 'date' : undefined}
-                onPress={() => onOpenDay(d)}
-              >
-                {dayNumber(d)}
-              </AriaButton>
-              {here.slice(0, SHOWN).map((e) => (
-                <EventPopover
-                  key={e.id}
-                  segment={{ occurrence: e }}
-                  calendar={byCalendar.get(e.calendarId)}
-                  className={s.event}
-                  style={{ '--dot': eventColor(e, byCalendar.get(e.calendarId)) } as CSSProperties}
-                  dayDrag={{ weekRows: true, isLast: sameDay(lastDayOf(e, zone), d) }}
-                >
-                  <span aria-hidden="true" className={s.dot} />
-                  {!e.allDay && <span className={s.time}>{timeLabel(new Date(e.start), zone)}</span>}
-                  <span className={s.name}>{e.summary || t.agenda.untitled}</span>
-                </EventPopover>
-              ))}
-              {here.length > SHOWN && (
-                <AriaButton className={s.more} onPress={() => onOpenDay(d)}>
-                  {t.agenda.more(here.length - SHOWN)}
-                </AriaButton>
+            <div key={weekDays[0]?.getTime()} className={s.week} data-week>
+              {week.bars.length > 0 && (
+                <div className={s.bars}>
+                  {week.bars.map((b) => {
+                    const e = b.occurrence;
+                    const { first, last } = spanOf(e, zone);
+                    const over = e.allDay ? last.getTime() < today.getTime() : new Date(e.end) <= now;
+                    return (
+                      <EventPopover
+                        key={e.id}
+                        segment={{ occurrence: e }}
+                        className={`${g.allDayEvent} ${s.bar}`}
+                        style={{
+                          ...cardVars(e, calendarOf(e.calendarId)),
+                          gridColumn: `${b.col + 1} / span ${b.span}`,
+                          gridRow: b.row + 1,
+                        }}
+                        dayDrag={{ weekRows: true, isLast: !b.continuesAfter }}
+                        flags={{
+                          card: true,
+                          ...(over ? { past: true as const } : {}),
+                          ...(e.myStatus === 'NEEDS-ACTION' ? { ask: true as const } : {}),
+                          ...(b.continuesBefore ? { 'cut-start': true as const } : {}),
+                          ...(b.continuesAfter ? { 'cut-end': true as const } : {}),
+                        }}
+                      >
+                        <BarName
+                          bar={b}
+                          days={weekDays}
+                          columns={columns}
+                          lead={
+                            !e.allDay &&
+                            !b.continuesBefore && (
+                              <span className={s.barTime}>{timeLabel(new Date(e.start), zone)} </span>
+                            )
+                          }
+                        />
+                        {last.getTime() > first.getTime() && (
+                          <span className="sr-only">, {rangeShort(first, last)}</span>
+                        )}
+                      </EventPopover>
+                    );
+                  })}
+                </div>
               )}
+              {week.days.map(({ day: d, rows, timed, more }) => {
+                const isToday = sameDay(d, today);
+                return (
+                  <div
+                    key={d.getTime()}
+                    className={s.cell}
+                    data-outside={d.getUTCMonth() !== month.getUTCMonth() || undefined}
+                    data-weekend={d.getUTCDay() % 6 === 0 || undefined}
+                  >
+                    {/* Behind the content: a click on the empty part of the cell starts an event there. */}
+                    <AriaButton
+                      className={s.fill}
+                      aria-label={t.agenda.newOn(dayLong(d))}
+                      excludeFromTabOrder
+                      onPress={() => create({ day: d, start: 9 * 60, end: 10 * 60 })}
+                    />
+                    <AriaButton
+                      className={s.number}
+                      data-today={isToday || undefined}
+                      aria-label={t.agenda.openDay(dayLong(d))}
+                      aria-current={isToday ? 'date' : undefined}
+                      onPress={() => onOpenDay(d)}
+                    >
+                      {dayNumber(d)}
+                    </AriaButton>
+                    {rows > 0 && <div className={s.under} style={{ '--rows': rows } as CSSProperties} />}
+                    {timed.map((e) => (
+                      <EventPopover
+                        key={e.id}
+                        segment={{ occurrence: e }}
+                        className={s.event}
+                        style={{}}
+                        dayDrag={{ weekRows: true, isLast: true }}
+                      >
+                        <Dots of={dotsOf(e)} />
+                        <span className={s.time}>{timeLabel(new Date(e.start), zone)}</span>
+                        <span className={s.name}>
+                          {e.summary || t.agenda.untitled}
+                          {isMerged(e) && <CalendarNames of={dotsOf(e)} />}
+                        </span>
+                      </EventPopover>
+                    ))}
+                    {more > 0 && (
+                      <AriaButton className={s.more} onPress={() => onOpenDay(d)}>
+                        {t.agenda.more(more)}
+                      </AriaButton>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           );
         })}

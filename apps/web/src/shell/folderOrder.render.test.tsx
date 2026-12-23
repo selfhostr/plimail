@@ -164,14 +164,14 @@ describe('folder order in the left column', () => {
   it('steps in the whole row of a subfolder, icon and name together', async () => {
     await renderApp(`/mail/${asso}/INBOX`);
     await within(nav()).findByRole('link', { name: /^Banque/ });
-    // The row steps in, arrow included; nothing inside it is indented on its own.
+    // The row steps in by its own padding (28 px a level), so its background keeps the full width; nothing inside it is indented on its own.
     for (const path of ['Archive', 'Archive/2025', 'Archive/2025/Banque', 'Projets', 'Projets/Rénovation'])
       expect(row(path).querySelector('[style*="padding-left"], [style*="margin-left"]')).toBeNull();
     expect(row('Archive').dataset.indent).toBeUndefined();
     expect(row('Archive/2025').dataset.indent).toBe('1');
-    expect(row('Archive/2025').style.marginLeft).toBe('calc(1 * var(--space-10))');
+    expect(row('Archive/2025').style.paddingLeft).toBe('28px');
     expect(row('Archive/2025/Banque').dataset.indent).toBe('2');
-    expect(row('Archive/2025/Banque').style.marginLeft).toBe('calc(2 * var(--space-10))');
+    expect(row('Archive/2025/Banque').style.paddingLeft).toBe('56px');
     // The unselectable Projets and its subfolders step in the same way.
     expect(row('Projets').dataset.indent).toBeUndefined();
     expect(row('Projets/Rénovation').dataset.indent).toBe('1');

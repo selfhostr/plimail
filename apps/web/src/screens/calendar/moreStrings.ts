@@ -19,6 +19,13 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   after: (time: string) => `Après ${time}`,
   edgeUnfold: 'Afficher toute la journée de ce côté',
   edgeFold: 'Replier',
+  /** Several events of the same name shown as one. */
+  same: {
+    count: (n: number) => `${n} événements du même nom`,
+    calendars: (names: string) => `agendas : ${names}`,
+    choose: (title: string) => `Quel événement ${title} ?`,
+  },
+  allDayUnfold: 'Afficher toutes les journées entières',
   wholeDay: 'journée',
   toAnswer: 'à répondre',
   dayLoad: (day: string, n: number) =>
@@ -162,6 +169,7 @@ export const tr = defineStrings('screens.calendar.moreStrings.tr', {
     dismiss: 'Fermer',
     dismissOf: (title: string) => `Fermer le rappel de ${title}`,
     untitled: 'Sans titre',
+    kind: 'Agenda',
     offerDesktop: 'Recevoir aussi les rappels en notification sur cet ordinateur',
     offerDesktopButton: 'Activer',
   },

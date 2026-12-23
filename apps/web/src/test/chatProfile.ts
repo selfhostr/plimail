@@ -16,5 +16,6 @@ export async function expandStatus(user: { click: (el: Element) => Promise<void>
 }
 
 export async function chatProfileReady() {
-  await waitFor(() => expect(document.querySelector('[data-photo]')).toBeTruthy());
+  // The first load of the chat's own chunk in a test file takes more than the default second on a busy machine.
+  await waitFor(() => expect(document.querySelector('[data-photo]')).toBeTruthy(), { timeout: 15_000 });
 }

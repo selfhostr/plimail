@@ -70,6 +70,11 @@ export function SoundGroup() {
         <TextButton onPress={preview} isDisabled={!on || sound === 'none'}>
           <span aria-hidden="true">▶</span> {playing ? n.previewing : n.preview}
         </TextButton>
+        {(['chat', 'calendar'] as const).map((kind) => (
+          <TextButton key={kind} onPress={() => playSound(kind, volume)} isDisabled={!on}>
+            <span aria-hidden="true">▶</span> {n.previewKinds[kind]}
+          </TextButton>
+        ))}
       </Row>
     </Group>
   );

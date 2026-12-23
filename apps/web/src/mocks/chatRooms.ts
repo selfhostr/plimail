@@ -41,6 +41,7 @@ const live = (userId: string, muted: boolean, sharing = false): Live => {
     joinedAt: new Date(Date.now() - 60_000).toISOString(),
     muted,
     sharingScreen: sharing,
+    camera: false,
     speaking: false,
   };
 };
@@ -129,7 +130,7 @@ export const mockRooms = {
     return () => listeners.delete(fn);
   },
   /** The caller closes the microphone or shares: the room's roster says so. */
-  setMine(patch: Partial<Pick<Live, 'muted' | 'sharingScreen'>>) {
+  setMine(patch: Partial<Pick<Live, 'muted' | 'sharingScreen' | 'camera'>>) {
     const me = find(meIn)?.people.find((p) => p.identity === fx.me.id);
     if (!me) return;
     Object.assign(me, patch);
@@ -164,6 +165,7 @@ export const mockRooms = {
       joinedAt: new Date().toISOString(),
       muted: false,
       sharingScreen: false,
+      camera: false,
       status,
       speaking: false,
     });

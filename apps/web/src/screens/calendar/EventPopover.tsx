@@ -8,23 +8,27 @@ import {
   useState,
 } from 'react';
 import { Dialog, Popover } from 'react-aria-components';
-import type { Calendar } from '../../app/api.ts';
+import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { showDockEvent, usePublishDockEvent } from '../ai/dockEvent.ts';
 import { useActions } from './actions.ts';
 import { usePointMenu } from './ContextMenu.tsx';
+import { cardVars } from './color.ts';
+import { useDialogFocus } from './dialogFocus.ts';
 import { columnAt, DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
 import { EventDetails } from './EventDetails.tsx';
-import { EventMenu } from './EventMenu.tsx';
+import { EventMenu, SameEventMenu } from './EventMenu.tsx';
+import n from './EventName.module.css';
 import s from './EventPopover.module.css';
-import type { Segment } from './layout.ts';
+import { type Segment, spanOf } from './layout.ts';
+import { isMerged, partsOf, type Shown } from './merge.ts';
 import { daysOfDrag } from './shift.ts';
 import g from './TimeGrid.module.css';
 import { originText } from './whenText.ts';
 import { addDays, instantAt, sameDay, wall } from './zone.ts';
 
 type Props = {
-  segment: Pick<Segment, 'occurrence'> & Partial<Pick<Segment, 'start' | 'end'>>;
-  calendar: Calendar | undefined;
+  segment: { occurrence: Shown } & Partial<Pick<Segment, 'start' | 'end'>>;
   style: CSSProperties;
   className?: string;
   /** The face of the event inside the grid. */
@@ -44,6 +48,8 @@ type Props = {
   flags?: Record<string, true | undefined>;
   /** The pointer of a drag is over the strip of hours before or after the grid: the grid opens that side. */
   onEdge?: (edge: 'before' | 'after') => void;
+  /** Given while the grid folds the event away: it is there, hidden, and this unfolds it (a search leads to it). */
+  onReveal?: (() => void) | undefined;
 };
 
 /** The columns of the grid the event is in (the day heads carry `data-col`), as they are now; none outside one. */
@@ -83,7 +89,6 @@ type Preview = { days: number; dx: number; start: number; end: number; mode: 'mo
 /** An event of a grid that opens its details in a popover, and (in the day grid) follows the mouse. */
 export function EventPopover({
   segment,
-  calendar,
   style,
   className,
   children,
@@ -93,32 +98,43 @@ export function EventPopover({
   scale = 1,
   flags,
   onEdge,
+  onReveal,
 }: Props) {
-  const { zone, move, moveDays, claimOpen } = useActions();
+  const { zone, move, moveDays, asked: wanted, claimOpen, calendarOf } = useActions();
   const o = segment.occurrence;
+  const parts = partsOf(o);
+  const merged = isMerged(o);
+  // A drag moves one event: this one, or the only one of the group that can be edited. When several can, which
+  // is meant cannot be told from the bar: the popover is the way.
+  const editable = parts.filter((part) => !part.readOnly);
+  const held = editable.length === 1 ? editable[0] : undefined;
   const title = o.summary || t.agenda.untitled;
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = usePointMenu();
-  const dialog = useRef<HTMLElement>(null);
-  // React Aria focuses the dialog before the popover is placed, misses, and tries again half a second later:
-  // until then Échap and Tab go nowhere. Once placed (the next frame), the focus goes in.
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => {
-      if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
+  const [asked, setAsked] = useState<string | null>(null);
+  // The assistant is given one real event, never the group: the one asked for, else the first.
+  const about = parts.find((part) => part.id === asked) ?? parts[0] ?? o;
+  const show = (event: Occurrence) => {
+    showDockEvent(event);
+    setOpen(true);
+  };
+  usePublishDockEvent(about, open);
+  const dialog = useDialogFocus(open);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
-  // A search that led here asks for this occurrence's details: they come up, and the event is brought into view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with the id
+  // A search, or a link of the assistant, that led here asks for this occurrence's details: they come up, and the event is brought into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `claimOpen` changes with the screen, not with what is asked
   useEffect(() => {
-    if (!claimOpen(o.id)) return;
+    // One event's details at a time: these make way for the ones asked for.
+    if (wanted && !parts.some((part) => part.id === wanted)) setOpen(false);
+    const found = parts.find((part) => claimOpen(part.id));
+    if (!found) return;
+    setAsked(found.id);
+    onReveal?.();
     button.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-    setOpen(true);
-  }, [o.id]);
+    show(found);
+  }, [parts.map((part) => part.id).join(), wanted]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const dayState = useRef<DayDrag | null>(null);
   const [dayPreview, setDayPreview] = useState<{
@@ -127,12 +143,14 @@ export function EventPopover({
     dx: number;
     dy: number;
   } | null>(null);
-  const canDayDrag = !!dayDrag && !o.readOnly;
+  const canDayDrag = !!dayDrag && !!held;
+  // The end of the bar is the end of the event held, or pulling it would not do what it shows.
+  const canStretch = canDayDrag && dayDrag.isLast && sameDay(spanOf(held, zone).last, spanOf(o, zone).last);
 
   const startDay = wall(new Date(o.start), zone).day;
   const sameDayEvent = !o.allDay && sameDay(startDay, wall(new Date(o.end), zone).day);
   const canDrag =
-    draggable && sameDayEvent && !o.readOnly && segment.start !== undefined && segment.end !== undefined;
+    draggable && sameDayEvent && !!held && segment.start !== undefined && segment.end !== undefined;
   const span = { start: segment.start ?? 0, end: segment.end ?? 0 };
 
   const previewOf = (d: Drag, e: PointerEvent): Preview => {
@@ -153,7 +171,9 @@ export function EventPopover({
 
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     if (canDayDrag && e.button === 0) {
-      const cell = button.current?.parentElement?.getBoundingClientRect();
+      // In the month a bar is laid over its week: a day is a seventh of it.
+      const week = dayDrag?.weekRows ? button.current?.closest('[data-week]') : null;
+      const cell = (week ?? button.current?.parentElement)?.getBoundingClientRect();
       const cols = dayDrag?.weekRows ? [] : gridColumns(button.current);
       dayState.current = {
         cols,
@@ -161,7 +181,7 @@ export function EventPopover({
         x: e.clientX,
         y: e.clientY,
         mode: (e.target as HTMLElement).dataset.resize === 'true' ? 'resize' : 'move',
-        w: cell?.width ?? 0,
+        w: (cell?.width ?? 0) / (week ? 7 : 1),
         h: cell?.height ?? 0,
         moved: false,
       };
@@ -215,11 +235,11 @@ export function EventPopover({
       setTimeout(() => {
         justDragged.current = false;
       }, 0);
-      if (!apply || !e) return;
+      if (!apply || !e || !held) return;
       const days = dayOf(dd, e);
       if (days === 0) return;
-      if (dd.mode === 'resize') moveDays(o, 0, days);
-      else moveDays(o, days, 0);
+      if (dd.mode === 'resize') moveDays(held, 0, days);
+      else moveDays(held, days, 0);
       return;
     }
     const d = drag.current;
@@ -231,11 +251,11 @@ export function EventPopover({
     setTimeout(() => {
       justDragged.current = false;
     }, 0);
-    if (!apply || !e) return;
+    if (!apply || !e || !held) return;
     const p = previewOf(d, e);
     if (p.days === 0 && p.start === span.start && p.end === span.end) return;
     const day = addDays(startDay, p.days);
-    move(o, instantAt(day, p.start, zone), instantAt(day, p.end, zone));
+    move(held, instantAt(day, p.start, zone), instantAt(day, p.end, zone));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -245,7 +265,12 @@ export function EventPopover({
     }
   };
 
-  const shown: CSSProperties = { ...style };
+  const dragging = !!(preview || dayPreview);
+  // What is dragged out of a group shows its own colour: the others stay.
+  const shown: CSSProperties = {
+    ...style,
+    ...(merged && dragging && held ? cardVars(held, calendarOf(held.calendarId)) : {}),
+  };
   if (dayPreview) {
     shown.transform =
       dayPreview.mode === 'move' ? `translate(${dayPreview.dx}px, ${dayPreview.dy}px)` : undefined;
@@ -265,13 +290,15 @@ export function EventPopover({
       <button
         ref={button}
         type="button"
-        className={className}
+        className={[className, merged && (dragging ? n.held : n.merged)].filter(Boolean).join(' ')}
+        hidden={!!onReveal}
         style={shown}
         title={originText(o, zone) ?? undefined}
-        data-dragging={preview || dayPreview ? true : undefined}
+        data-dragging={dragging || undefined}
+        data-merged={merged || undefined}
         {...Object.fromEntries(Object.entries(flags ?? {}).map(([k, v]) => [`data-${k}`, v]))}
         onClick={() => {
-          if (!justDragged.current) setOpen(true);
+          if (!justDragged.current) show(about);
         }}
         onContextMenu={menu.onContextMenu}
         onPointerDown={onPointerDown}
@@ -282,11 +309,14 @@ export function EventPopover({
       >
         {children}
         {canDrag && <span aria-hidden="true" data-resize="true" className={g.resize} />}
-        {canDayDrag && dayDrag?.isLast && (
-          <span aria-hidden="true" data-resize="true" className={g.resizeRight} />
-        )}
+        {canStretch && <span aria-hidden="true" data-resize="true" className={g.resizeRight} />}
       </button>
-      {menu.point && <EventMenu occurrence={o} point={menu.point} onClose={menu.close} />}
+      {menu.point &&
+        (merged ? (
+          <SameEventMenu occurrence={o} point={menu.point} onClose={menu.close} />
+        ) : (
+          <EventMenu occurrence={o} point={menu.point} onClose={menu.close} />
+        ))}
       <Popover
         triggerRef={button}
         isOpen={open}
@@ -298,7 +328,7 @@ export function EventPopover({
         UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
       >
         <Dialog ref={dialog} aria-label={title} className={s.dialog}>
-          <EventDetails occurrence={o} calendar={calendar} close={() => setOpen(false)} />
+          <EventDetails occurrence={o} close={() => setOpen(false)} asked={asked} />
         </Dialog>
       </Popover>
     </>

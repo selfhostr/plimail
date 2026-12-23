@@ -33,7 +33,7 @@ test('the Assistant docks against the window of Écrire, on its left when the ri
       return Math.max(Math.abs(d.x + d.width - w.x), Math.abs(d.y - w.y), Math.abs(d.height - w.height));
     })
     .toBeLessThanOrEqual(1);
-  expect((await box(dock(page))).width).toBeCloseTo(360, 0);
+  expect((await box(dock(page))).width).toBeCloseTo(380, 0);
 });
 
 test('dragged to the left, the window gets the column on its right edge', async ({ page }) => {

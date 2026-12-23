@@ -431,7 +431,7 @@
   height: 24px;
   gap: var(--space-4);
   max-width: 100%;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
   pointer-events: none;
 }
@@ -486,6 +486,51 @@
 
 .tileCompact .tileName {
   font-size: var(--fs-md);
+}
+
+/* A camera fills the tile; the name, the flags and the ring stay above it. */
+.gridFilmed {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+.camera {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-canvas-deep);
+  object-fit: cover;
+}
+
+.cameraMirrored {
+  transform: scaleX(-1);
+}
+
+.tileFilmed:not(.tileCompact) {
+  justify-content: flex-end;
+}
+
+.tileFilmed:not(.tileCompact) .tileAvatar {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.tileFilmed:not(.tileCompact) .tileName {
+  position: relative;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-raised);
+}
+
+.tileCompact.tileFilmed .tileAvatar {
+  width: 86px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--radius-item);
 }
 
 /* Shared screens */

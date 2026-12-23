@@ -138,8 +138,8 @@ service shows a push it cannot read as « Nouveau message », and the Android ap
 
 To an install that declared the feature `chat` at registration (`features` of `push.registerDevice`, as for
 `calendar_reminder`), when a team chat message arrives in one of the user's conversations, under the rules of
-[chat.md#push-notifications](chat.md#push-notifications) (not the author, not while they can see it, not in
-do-not-disturb, quiet hours let mentions through, one per conversation every 10 s). Same encryption, relay and
+[chat.md#push-notifications](chat.md#push-notifications) (not the author, not while it is on their screen, not in
+do-not-disturb, quiet hours let mentions through, one per conversation every 2 s). Same encryption, relay and
 delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
 
 ```json
@@ -190,7 +190,7 @@ low. The decrypted JSON:
 
 ### In a browser
 
-The same message also goes, under the same rules and the same 10 s window, to every browser subscription of the
+The same message also goes, under the same rules and the same 2 s window (and not while they use Plimail on a visible page), to every browser subscription of the
 user (`auth.pushSubscribe`, `push_subscriptions`), so a closed tab still hears of it. Web Push (VAPID, RFC 8291)
 straight to the browser's push service, TTL 1 hour, urgency high; an expired subscription (404, 410) is removed.
 The payload has the shape of the new mail push (`packages/push/src/payload.ts`), with `kind` set, and the same
@@ -218,6 +218,12 @@ privacy: the names and the text, which the service worker hides when the user ch
   replaces the previous notification. `mention`: the message mentions the user.
 - No `messageId`: an older service worker reads it as a mail and would offer Mark as read and Archive. Such a
   worker shows `title` and `body` and opens `url`.
+
+In a browser the service worker gives each kind its own look, whatever `icon` and `badge` the push carries: the icon
+(mail dark, chat blue, calendar orange), the one-colour badge and the vibration of Android, and a word at the start of
+the title in the browser's language (`Mail`, `Chat`, `Calendar`), which stays when the content is hidden. A browser
+cannot choose the sound of a notification: for a chat message or a reminder the worker asks an open page of the app to
+play the sound of the kind (`{type: 'SOUND', kind}`), and shows the notification silently when the page did.
 
 ## Post-quantum layer
 

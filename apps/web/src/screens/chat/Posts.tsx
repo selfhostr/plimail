@@ -1,7 +1,13 @@
 // The body of a posts channel (specs/api/chat.md#posts-channels): the list of posts by latest activity, one post
 // with its replies, and the form of a new post (title and Markdown text, with a preview).
-import { CHAT_POST_TITLE_MAX, CHAT_TEXT_MAX, type ChatMember, type ChatMessage } from '@plimail/contract';
-import { Button, cx, IconButton } from '@plimail/ui';
+import {
+  CHAT_POST_TITLE_MAX,
+  CHAT_TEXT_MAX,
+  type ChatMember,
+  type ChatMessage,
+  type ChatPostSummary,
+} from '@plimail/contract';
+import { Button, cx, IconButton, IconChevronLeft, IconTrash } from '@plimail/ui';
 import { type FormEvent, useState } from 'react';
 import { formatDate } from '../../i18n/core.ts';
 import { AuthorName } from './AuthorCard.tsx';
@@ -10,9 +16,12 @@ import { useDeleteMessage, usePost, usePosts, useSend } from './api.ts';
 import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
+import { dayLabel } from './dayLabel.ts';
 import { Markdown } from './markdown.tsx';
+import { dayOf } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
+import { statusClass, WebhookCard } from './WebhookCard.tsx';
 
 const when = (iso: string) =>
   formatDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -84,6 +93,54 @@ export function PostsPanel(props: {
   );
 }
 
+/** What names a post: the server's heading, else (an older server) the title, the start of the text, the author. */
+const nameOf = (p: ChatPostSummary) => p.heading || p.title || p.excerpt || tc.posts.noTitle;
+
+/** The posts of a page grouped by the day of their last activity, in the order they come. */
+function byDay(list: readonly ChatPostSummary[]): [string, ChatPostSummary[]][] {
+  const days = new Map<string, ChatPostSummary[]>();
+  for (const p of list) {
+    const day = dayOf(p.lastActivityAt);
+    days.set(day, [...(days.get(day) ?? []), p]);
+  }
+  return [...days];
+}
+
+const hour = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-digit' });
+
+/** One row: status dot, the heading on one line, a grey preview on one line, replies (when any) and the hour. */
+function PostRow(props: { post: ChatPostSummary; onOpen: () => void }) {
+  const p = props.post;
+  // The author only stands in the preview line when there is nothing else to say.
+  const preview = p.deleted ? '' : p.preview || p.authorName;
+  const status = p.status ?? null;
+  // The name a screen reader hears: the heading, who, how it stands, the replies and the hour (never the colour alone).
+  const label = [
+    p.deleted ? tc.deleted : nameOf(p),
+    p.authorName,
+    status ? tc.status[status] : null,
+    p.replyCount > 0 ? tc.posts.replies(p.replyCount) : null,
+    hour(p.lastActivityAt),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <button type="button" className={s.postRow} aria-label={label} onClick={props.onOpen}>
+      <span className={cx(s.dot, s.postDot, status ? statusClass[status] : s.dotNone)} aria-hidden="true" />
+      <span className={s.postText}>
+        <span className={cx(s.postTitle, p.deleted && s.deletedText)}>
+          {p.deleted ? tc.deleted : nameOf(p)}
+        </span>
+        {preview && <span className={s.postPreview1}>{preview}</span>}
+      </span>
+      <span className={s.postSide}>
+        {p.replyCount > 0 && <span>{tc.posts.replies(p.replyCount)}</span>}
+        <time dateTime={p.lastActivityAt}>{hour(p.lastActivityAt)}</time>
+      </span>
+    </button>
+  );
+}
+
 function PostList(props: {
   conversationId: string;
   selfId: string;
@@ -115,30 +172,29 @@ function PostList(props: {
         )}
         {posts.isSuccess && list.length === 0 && <p className={s.note}>{tc.posts.none}</p>}
         <ul className={s.postList} aria-label={tc.posts.list}>
-          {list.map((p) => (
-            <li key={p.id} className={s.postItem}>
-              <button type="button" className={s.postRow} onClick={() => props.onOpen(p.id)}>
-                <span className={cx(s.postTitle, p.deleted && s.deletedText)}>
-                  {p.deleted ? tc.deleted : p.title || p.excerpt || tc.posts.noTitle}
-                </span>
-                <span className={s.postMeta}>
-                  {p.authorName} · {when(p.createdAt)} · {tc.posts.replies(p.replyCount)}
-                  {p.replyCount > 0 && ` · ${tc.posts.lastActivity(when(p.lastActivityAt))}`}
-                </span>
-              </button>
-              {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
-              {!p.deleted &&
-                (props.manager ||
-                  p.authorId === props.selfId ||
-                  (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
-                  <span className={s.postRowTool}>
-                    <IconButton
-                      icon={<span aria-hidden="true">×</span>}
-                      aria-label={`${tb.postDelete.deletePost} : ${p.title || p.excerpt || tc.posts.noTitle}`}
-                      onPress={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
-                    />
-                  </span>
-                )}
+          {byDay(list).map(([day, rows]) => (
+            <li key={day} className={s.postDay}>
+              <h3 className={s.postDayLabel}>{dayLabel(day)}</h3>
+              <ul className={s.postDayRows}>
+                {rows.map((p) => (
+                  <li key={p.id} className={s.postItem}>
+                    <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
+                    {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
+                    {!p.deleted &&
+                      (props.manager ||
+                        p.authorId === props.selfId ||
+                        (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
+                        <span className={s.postRowTool}>
+                          <IconButton
+                            icon={<span aria-hidden="true">×</span>}
+                            aria-label={`${tb.postDelete.deletePost} : ${nameOf(p)}`}
+                            onPress={() => setDeleting({ id: p.id, post: true, replies: p.replyCount })}
+                          />
+                        </span>
+                      )}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
@@ -274,6 +330,7 @@ function PostView(props: {
   const view = usePost(props.conversationId, props.postId);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const post = view.data?.post;
+  const heading = view.data?.heading ?? post?.title ?? tc.posts.noTitle;
   const replies = view.data?.replies ?? [];
   // The author may delete theirs, the creator of a webhook its messages; a manager any of the channel.
   const mayDelete = (m: ChatMessage) =>
@@ -285,9 +342,18 @@ function PostView(props: {
   return (
     <div className={s.postsPane}>
       <div className={s.postsBar}>
-        <button type="button" className={s.linkButton} onClick={props.onBack}>
-          ‹ {tc.posts.back}
-        </button>
+        <IconButton
+          icon={<IconChevronLeft size="md" />}
+          aria-label={tc.posts.back}
+          onPress={props.onBack}
+        />
+        {post && mayDelete(post) && (
+          <IconButton
+            icon={<IconTrash size="md" />}
+            aria-label={tb.postDelete.deletePost}
+            onPress={() => setDeleting(post)}
+          />
+        )}
       </div>
       <div className={s.postsScroll}>
         {view.isPending && <p className={s.note}>{tc.loading}</p>}
@@ -300,14 +366,14 @@ function PostView(props: {
           </p>
         )}
         {post && (
-          <article className={s.postFull} aria-label={post.title ?? tc.posts.noTitle}>
-            {!post.deletedAt && <h2 className={s.postHeading}>{post.title ?? tc.posts.noTitle}</h2>}
-            <PostMessage message={post} tools={false} onDelete={setDeleting} />
-            {mayDelete(post) && (
-              <div className={s.actions}>
-                <Button onPress={() => setDeleting(post)}>{tb.postDelete.deletePost}</Button>
-              </div>
-            )}
+          <article className={s.postFull} aria-label={heading}>
+            {!post.deletedAt && <h2 className={s.postHeading}>{heading}</h2>}
+            <PostMessage
+              message={post}
+              tools={false}
+              onDelete={setDeleting}
+              bodyStart={view.data?.bodyStart ?? 0}
+            />
           </article>
         )}
         {post && (
@@ -347,9 +413,13 @@ function PostMessage(props: {
   message: ChatMessage;
   /** Show the small delete tool (replies; the post has its own button). */
   tools: boolean;
+  /** Where the text starts when its first line is already the post's heading. */
+  bodyStart?: number;
   onDelete: (message: ChatMessage) => void;
 }) {
   const m = props.message;
+  const text = props.bodyStart ? m.text.slice(props.bodyStart).replace(/^\s*\n/, '') : m.text;
+  const hidden = m.card?.title != null && m.card.title === m.title;
   return (
     <div className={s.postMessage}>
       <Avatar name={m.authorName} userId={m.authorId ?? undefined} small />
@@ -370,7 +440,15 @@ function PostMessage(props: {
             </span>
           )}
         </div>
-        {m.deletedAt ? <p className={s.deletedText}>{tc.deleted}</p> : <Markdown text={m.text} />}
+        {m.deletedAt ? (
+          <p className={s.deletedText}>{tc.deleted}</p>
+        ) : m.card ? (
+          <WebhookCard card={m.card} hideTitle={hidden}>
+            {text && <Markdown text={text} />}
+          </WebhookCard>
+        ) : (
+          <Markdown text={text} />
+        )}
       </div>
     </div>
   );

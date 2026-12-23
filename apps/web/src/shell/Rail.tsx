@@ -4,7 +4,7 @@ import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useChatEnabled, useChatUnread } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';
-import { tc } from '../screens/chat/strings.ts';
+import { tcs as tc } from '../screens/chat/shellStrings.ts';
 import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { AssistantButton } from './AssistantButton.tsx';
@@ -35,6 +35,7 @@ export function Rail({ app }: { app: AppId }) {
     label: t.profile,
     className: s.profile,
     avatarClass: s.avatar,
+    color: user?.avatarColor,
     open: menuOpen,
     onOpenChange: setMenuOpen,
   };

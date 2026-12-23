@@ -214,7 +214,7 @@ test('4a. a manager mutes and removes someone, who may join again at once', asyn
     await inRoom(room, 2);
     // mute by the manager, from the UI of the tile
     await pa.btn(`Actions for ${ben.username}`).click();
-    await pa.page.getByRole('button', { name: 'Mute their microphone' }).click();
+    await pa.page.getByRole('menuitem', { name: 'Mute their microphone' }).click();
     await pa.page.keyboard.press('Escape');
     await expect(pb.btn('Unmute microphone')).toBeVisible({ timeout: 15_000 });
     await expect
@@ -226,7 +226,7 @@ test('4a. a manager mutes and removes someone, who may join again at once', asyn
     await expect(pb.btn('Mute microphone')).toBeVisible();
     // removal by the manager
     await pa.btn(`Actions for ${ben.username}`).click();
-    await pa.page.getByRole('button', { name: 'Remove from room' }).click();
+    await pa.page.getByRole('menuitem', { name: 'Disconnect from the room' }).click();
     await expect(alert(pb, 'A manager removed you from the room.')).toBeVisible({ timeout: 15_000 });
     await inRoom(room, 1);
     // token_revocation on: a plain removal does not block coming back, at once
@@ -432,7 +432,8 @@ test('6a. the call goes on while navigating mail and calendar', async ({ browser
       await navigate(pa.page, to);
       await expect(pa.page).toHaveURL(new RegExp(`${to}`));
       await sleep(1500);
-      await expect(pa.page.getByRole('region', { name: 'Call in progress' })).toBeVisible();
+      // The navigation is also shown in a dialog on a narrow page: the same dock twice.
+      await expect(pa.page.getByRole('region', { name: 'Call in progress' }).first()).toBeVisible();
     }
     const a = await pa.stats();
     await sleep(3000);
@@ -679,7 +680,7 @@ test('11. the default microphone can be chosen again', async ({ browser }) => {
     await pa.join(room.name);
     await pb.join(room.name);
     await inRoom(room, 2);
-    await pa.btn('Devices').click();
+    await pa.btn('Microphone and speakers').click();
     const select = pa.page.locator('select').first();
     await expect
       .poll(async () => await select.locator('option').count(), { timeout: 10_000 })

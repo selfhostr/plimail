@@ -45,7 +45,7 @@ describe('notifyReminder', () => {
     const shown = fake();
     expect(await notifyReminder(event, () => {}, NOW)).toBe(true);
     expect(shown).toHaveLength(1);
-    expect(shown[0]?.title).toBe('Dentiste');
+    expect(shown[0]?.title).toBe('Agenda · Dentiste');
     expect(shown[0]?.options.tag).toBe('reminder:e1||29956380');
     expect(shown[0]?.options.body).toMatch(/^Commence dans 60 minutes \(.+\) · Berne$/);
     expect(shown[0]?.options.data).toEqual({ path: event.url });
@@ -75,7 +75,7 @@ describe('notifyReminder', () => {
   it('keeps the title and the place off the screen with « masquer le contenu »', async () => {
     const shown = fake({ hideContent: async () => true });
     await notifyReminder(event, () => {}, NOW);
-    expect(shown[0]?.title).toBe('Plimail');
+    expect(shown[0]?.title).toBe('Agenda');
     expect(shown[0]?.options.body).not.toContain('Berne');
   });
 
@@ -86,7 +86,7 @@ describe('notifyReminder', () => {
       () => {},
       NOW,
     );
-    expect(shown[0]?.title).toBe('Sans titre');
+    expect(shown[0]?.title).toBe('Agenda · Sans titre');
     expect(shown[0]?.options.body).toMatch(/^Commence vendredi 18 décembre · Berne$/);
   });
 });

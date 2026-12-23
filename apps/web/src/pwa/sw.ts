@@ -6,6 +6,7 @@ import {
   cardFor,
   INLINE_CACHE,
   inlineImageKey,
+  kindOf,
   OFFLINE_DB,
   offlineRenderHeaders,
   offlineRenderKey,
@@ -21,7 +22,7 @@ import {
 
 // The DOM lib types `self` as a window; this is the worker side of it, with only what is used here.
 type Client = { url: string; visibilityState?: string; focused?: boolean; focus(): Promise<unknown> };
-type WindowClient = Client & { postMessage(message: unknown): void };
+type WindowClient = Client & { postMessage(message: unknown, transfer?: Transferable[]): void };
 type Notif = { close(): void; data?: { path?: string; messageId?: string } };
 type Ev = { waitUntil(p: Promise<unknown>): void };
 type Scope = {
@@ -163,6 +164,18 @@ sw.addEventListener('fetch', ((event: FetchEv) => {
   );
 }) as (e: never) => void);
 
+/** Asks an open page to play the sound of the kind; true when it does. No answer in time (a frozen tab) is a no. */
+async function pageSounds(windows: WindowClient[], kind: string): Promise<boolean> {
+  const page = windows.find((w) => w.visibilityState === 'visible') ?? windows[0];
+  if (!page) return false;
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => resolve(e.data === true);
+    setTimeout(() => resolve(false), 400);
+    page.postMessage({ type: 'SOUND', kind }, [port2]);
+  });
+}
+
 sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) => {
   event.waitUntil(
     (async () => {
@@ -174,9 +187,12 @@ sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) =
         await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
       }
       const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      // A new mail has its own sound in the page already (sounds/useSound.ts), chosen in the settings.
+      const kind = kindOf(data);
+      const silent = kind !== 'mail' && (await pageSounds(windows, kind));
       if (appIsInForeground(windows)) return;
       const card = cardFor(data, prefs, { now: new Date(), locale: sw.navigator.language });
-      await sw.registration.showNotification(card.title, card.options);
+      await sw.registration.showNotification(card.title, { ...card.options, ...(silent && { silent }) });
     })().catch((err) => console.error('push: not shown', err)),
   );
 }) as (e: never) => void);

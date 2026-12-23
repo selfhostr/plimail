@@ -194,6 +194,28 @@ test.describe('PWA', () => {
     await page.waitForTimeout(500);
     expect(await shown()).toEqual([]);
 
+    // A chat message: the open page plays its sound when asked, once the user has touched it.
+    const chat = {
+      kind: 'chat_message',
+      title: 'support',
+      body: 'Ann: hello',
+      key: 'chat:c1',
+      url: '/chat?c=c1',
+    };
+    await page.evaluate(() => {
+      const w = window as unknown as { __tones: number };
+      w.__tones = 0;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (this: OscillatorNode, when?: number) {
+        w.__tones++;
+        start.call(this, when);
+      };
+    });
+    await page.locator('h1, h2').first().click();
+    await deliver(chat);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __tones: number }).__tones)).toBe(2);
+    expect(await shown()).toEqual([]);
+
     // The app is closed: the sender and the subject, and the page that opens is the message.
     await page.close();
     await deliver(push('m1'));
@@ -203,6 +225,11 @@ test.describe('PWA', () => {
     // The count the server sends reaches the icon even when no notification is shown.
     expect(await worker.evaluate(() => (self as unknown as { __badge: unknown[] }).__badge)).toEqual([4, 4]);
 
+    await deliver(chat);
+    await expect
+      .poll(async () => (await shown()).at(1))
+      .toEqual({ title: 'Discussion · support', body: 'Ann: hello', tag: 'chat:c1', path: '/chat?c=c1' });
+
     // With the content hidden, nothing of the mail shows.
     const settings = await context.newPage();
     await stubApi(settings, seen);
@@ -211,8 +238,8 @@ test.describe('PWA', () => {
     await settings.waitForTimeout(300);
     await settings.close();
     await deliver(push('m2'));
-    await expect.poll(async () => (await shown()).length).toBe(2);
-    const hidden = JSON.stringify((await shown()).at(1));
+    await expect.poll(async () => (await shown()).length).toBe(3);
+    const hidden = JSON.stringify((await shown()).at(2));
     expect(hidden).toContain('Nouveau message');
     expect(hidden).not.toMatch(/Alice|Facture/);
   });

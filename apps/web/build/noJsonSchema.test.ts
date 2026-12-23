@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { generatorStub, reduceProcessors } from './noJsonSchema.ts';
 
-const zodFile = (name: string) =>
-  readFileSync(createRequire(import.meta.url).resolve('zod/v4/core').replace('index.js', name), 'utf8');
+const zodDir = dirname(createRequire(import.meta.url).resolve('zod/package.json'));
+const zodFile = (name: string) => readFileSync(join(zodDir, 'v4/core', name), 'utf8');
 
 describe('the web build without the JSON Schema generator of zod', () => {
   it('keeps aggregateChecks and the exports the classic schemas import, and drops the processors', () => {

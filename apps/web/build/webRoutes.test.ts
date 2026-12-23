@@ -36,6 +36,12 @@ describe('the route groups left out of the web registry', () => {
 
   it('keeps every other group in the named registry, and fails when the client file changes', () => {
     const groups = routeGroups(contractSrc);
+    // The sources say the same as the package: no group is missed by the pattern.
+    const exported = Object.entries(contract)
+      .filter(([name, value]) => name.endsWith('Routes') && Array.isArray(value))
+      .map(([name]) => name)
+      .sort();
+    expect(groups).toEqual(exported);
     expect(groups).toContain('mailReadRoutes');
     expect(groups).toEqual(expect.arrayContaining(UNCALLED_GROUPS.filter((g) => g !== 'botApiRoutes')));
     const code = namedRegistry("import * as contract from '@plimail/contract';\nrest", groups);

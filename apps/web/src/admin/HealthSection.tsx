@@ -44,7 +44,17 @@ function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
   const h = ad.health;
   const bad = lines.filter((l) => l.cause);
   return (
-    <Group title={h.accountsTitle} wide>
+    <Group
+      title={h.accountsTitle}
+      action={
+        bad.length > 0 && (
+          <Status tone="bad" live>
+            {h.accountsFailing(bad.length)}
+          </Status>
+        )
+      }
+      wide
+    >
       {total === 0 ? (
         <Empty>{h.noAccounts}</Empty>
       ) : bad.length === 0 ? (
@@ -55,7 +65,6 @@ function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
         </Row>
       ) : (
         <>
-          <ErrorText>{h.accountsFailing(bad.length)}</ErrorText>
           <List label={h.accountsFailing(bad.length)}>
             {bad.map((l) => (
               <li key={l.id}>

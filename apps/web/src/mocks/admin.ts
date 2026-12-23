@@ -146,7 +146,7 @@ function seedEvents(): Event[] {
     ev(2, 'login_failed', 'admin', 18, false, null, '203.0.113.7'),
     ev(3, 'login_failed', 'admin', 19, false, null, '203.0.113.7'),
     ev(4, 'login', 'theo', 42, true, null, '203.0.113.24'),
-    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 5, true, 'noe'),
+    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 2, true, 'noe'),
     ev(6, 'login', 'claire', 60 * 3, true, null, '198.51.100.4'),
     ev(7, 'admin_totp_disable', 'julien', 60 * 20, true, 'theo'),
     ev(8, 'register', 'sam', 60 * 24 * 2),

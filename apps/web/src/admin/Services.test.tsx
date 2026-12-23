@@ -58,8 +58,10 @@ describe('admin: the assistant', () => {
   });
 
   it('starts from the environment, and says what the account lacks', async () => {
-    const { assistant } = await open();
-    expect(assistant.getByText("Valeurs par défaut lues dans l'environnement du serveur")).toBeTruthy();
+    const { assistant, user } = await open();
+    await user.click(assistant.getAllByRole('button', { name: 'Plus d’informations' })[0] as HTMLElement);
+    expect(await screen.findByText(/viennent des variables d'environnement/)).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect((assistant.getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement).value).toBe(
       'mistral',
     );

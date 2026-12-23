@@ -155,7 +155,7 @@ export const ad = defineStrings('admin.strings.ad', {
   },
 
   email: {
-    title: 'Serveur SMTP',
+    title: 'Compte d’envoi',
     info: "Ce compte n'envoie que les mails de l'instance. Le courrier des utilisateurs part par leurs propres comptes.",
     host: 'Serveur SMTP',
     port: 'Port',
@@ -301,7 +301,6 @@ export const ad = defineStrings('admin.strings.ad', {
   ai: {
     title: 'Assistant IA',
     info: "Le compte que tous les utilisateurs de l'instance utilisent pour l'assistant, avec son modèle : un utilisateur ne peut pas le changer. Chacun active encore l'assistant pour lui-même, et rien n'est envoyé tant qu'il est désactivé.",
-    fromEnvironment: "Valeurs par défaut lues dans l'environnement du serveur",
     environmentNote:
       "Ces valeurs viennent des variables d'environnement (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dès le premier changement enregistré ici, ce sont les réglages de cette page qui comptent.",
     missingProvider: 'Aucun fournisseur',

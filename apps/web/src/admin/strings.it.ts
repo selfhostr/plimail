@@ -153,7 +153,7 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'Server SMTP',
+    title: 'Account di invio',
     info: "Questo account invia solo le email dell'istanza. La posta degli utenti parte dai loro account.",
     host: 'Server SMTP',
     port: 'Porta',
@@ -299,7 +299,6 @@ export const ad: Shape<typeof fr> = {
   ai: {
     title: 'Assistente IA',
     info: "L'account che tutti gli utenti dell'istanza usano per l'assistente, con il suo modello: un utente non può cambiarlo. Ognuno attiva comunque l'assistente per sé, e nulla viene inviato finché è disattivato.",
-    fromEnvironment: "Valori predefiniti letti dall'ambiente del server",
     environmentNote:
       "Questi valori vengono dalle variabili d'ambiente (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dalla prima modifica salvata qui, contano le impostazioni di questa pagina.",
     missingProvider: 'Nessun provider',

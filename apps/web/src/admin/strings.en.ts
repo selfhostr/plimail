@@ -151,7 +151,7 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'SMTP server',
+    title: 'Sending account',
     info: 'This account only sends the instance’s own emails. Users’ mail goes out through their own accounts.',
     host: 'SMTP server',
     port: 'Port',
@@ -293,7 +293,6 @@ export const ad: Shape<typeof fr> = {
   ai: {
     title: 'AI assistant',
     info: 'The account every user of the instance uses for the assistant, with its model: a user cannot change it. Each user still turns the assistant on for themselves, and nothing is sent while it is off.',
-    fromEnvironment: 'Defaults read from the server environment',
     environmentNote:
       'These values come from the environment variables (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). From the first change saved here, the settings of this page are the ones that count.',
     missingProvider: 'No provider',

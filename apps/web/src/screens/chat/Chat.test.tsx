@@ -80,7 +80,7 @@ describe('the chat page', () => {
 
   it('no longer lists the webhooks under Administration > Organisations', async () => {
     await renderApp('/settings/admin/chat');
-    await screen.findByRole('heading', { level: 2, name: 'Organisations' });
+    await screen.findByRole('heading', { level: 2, name: '1 organisation' });
     expect(screen.queryByText('Webhooks entrants')).toBeNull();
   });
 });

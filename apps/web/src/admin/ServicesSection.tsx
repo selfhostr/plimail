@@ -124,7 +124,6 @@ function Assistant({ data }: { data: AiInstanceSettingsData }) {
     <Group
       title={t.title}
       info={data.fromEnvironment ? `${t.info} ${t.environmentNote}` : t.info}
-      hint={data.fromEnvironment ? t.fromEnvironment : undefined}
       wide
     >
       <StateRow

@@ -353,7 +353,7 @@ describe('admin: health', () => {
     const services = await screen.findByRole('list', { name: 'Services' });
     expect(within(services).getByText('IDLE (temps réel)')).toBeTruthy();
     expect(within(services).getByText('Dégradé')).toBeTruthy();
-    expect(screen.getByText('1 compte en échec', { selector: '[role=alert]' })).toBeTruthy();
+    expect(screen.getByText('1 compte en échec')).toBeTruthy();
     expect(screen.getByText('contact@atelier-bois.ch (atelier)')).toBeTruthy();
     expect(screen.getByText('Authentification refusée par le serveur depuis 5 h')).toBeTruthy();
     expect(screen.getByText('0007_user_disabled', { exact: false })).toBeTruthy();

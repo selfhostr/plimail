@@ -148,6 +148,10 @@
   font-size: var(--fs-person);
 }
 
+.people .face {
+  margin: 0 var(--space-4) 0 var(--space-2);
+}
+
 .people .face > span {
   width: 34px;
   height: 34px;

@@ -144,7 +144,7 @@ export const space = {
 export const size = {
   sidebar: '260px',
   /** The strip of app icons at the far left. */
-  rail: '48px',
+  rail: '56px',
   railButton: '40px',
   /** An icon in the rail, larger than the icons of the pages. */
   railIcon: '22px',

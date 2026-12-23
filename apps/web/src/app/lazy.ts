@@ -111,6 +111,9 @@ export const ComposePopup = lazyRouteComponent(
 
 // A module the first screen reaches only on an event: the agenda's reminder notification.
 export const reminderNotify = () => import('../screens/calendar/reminderNotify.ts');
+/** The notifications of a browser whose Web Push does not work, and what looks after its subscription. */
+export const desktopPush = () => import('./desktopPush.ts');
+export const pushStore = () => import('../settings/notifications/pushStore.ts');
 
 export const ReminderToasts = lazyRouteComponent(
   () => import('../screens/calendar/ReminderToasts.tsx'),

@@ -1,21 +1,29 @@
 // The Web Push state of this browser, one for the whole page: the chat's bar, the profile menu and Réglages all read
 // it here, so turning it on or off in one place shows in the others, and an error outlives the menu that raised it.
-// Opening a page that uses it also registers a subscription the user turned on with the server again, once per page
-// load: the server may have lost it (expired, other sign-in, restored data) while the browser still holds it.
+// Nothing asks the user anything on its own. Once per page load, what they turned on is put right without a word: the
+// server may have lost the subscription (expired, other sign-in, restored data), the browser too, or its push may work
+// again (Brave's setting changed). A failure of that is only remembered.
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   type BrowserPushState,
   disableBrowserPush,
   enableBrowserPush,
-  pushFailure,
+  pushChoice,
   readBrowserPush,
-  registerBrowserPush,
+  subscribeBrowser,
 } from './browserPush.ts';
+import { onPushChoice } from './pushChoice.ts';
+import { lastPushFailure, type PushFailure, pushFailureOf } from './pushFailure.ts';
 
-export type PushError = 'blocked' | 'not_configured' | 'other' | 'disable';
-export type PushSnapshot = { state: BrowserPushState; pending: boolean; error: PushError | null };
+/** `error`: what the last click of this page met. `known`: the last failure in this browser, whenever it was. */
+export type PushSnapshot = {
+  state: BrowserPushState;
+  pending: boolean;
+  error: PushFailure | null;
+  known: PushFailure | null;
+};
 
-const initial: PushSnapshot = { state: { kind: 'loading' }, pending: false, error: null };
+const initial: PushSnapshot = { state: { kind: 'loading' }, pending: false, error: null, known: null };
 let snap = initial;
 const listeners = new Set<() => void>();
 let synced = new Set<string>();
@@ -32,34 +40,32 @@ export function resetPushStore() {
 }
 
 async function refresh(userId: string) {
+  const known = lastPushFailure(userId);
   try {
-    set({ state: await readBrowserPush(userId) });
+    set({ state: await readBrowserPush(userId), known });
   } catch {
-    set({ state: { kind: 'off' } });
+    set({ state: { kind: 'off' }, known });
   }
 }
 
-/** Reads the state; then, once per page load and user, tells the server about a subscription they turned on. */
-async function start(userId: string) {
+/** Reads the state; then, once per page load and user, puts right what they turned on. */
+export async function startPush(userId: string) {
   await refresh(userId);
-  if (snap.state.kind !== 'on' || synced.has(userId)) return;
+  const { kind } = snap.state;
+  const wanted = kind === 'on' || kind === 'open' || (kind === 'off' && pushChoice(userId) === 'on');
+  if (!wanted || synced.has(userId)) return;
   synced.add(userId);
-  try {
-    await registerBrowserPush();
-  } catch {
-    synced.delete(userId); // Retried at the next page that uses it; nothing to tell the user meanwhile.
-  }
+  const failure = await subscribeBrowser(userId);
+  // Not the browser's fault (signed out, server away): tried again by the next page that uses it.
+  if (failure && pushChoice(userId) !== 'open') synced.delete(userId);
+  await refresh(userId);
 }
 
-async function run(userId: string, action: () => Promise<boolean>, fail: PushError) {
+async function run(userId: string, action: () => Promise<PushFailure | null>) {
   if (snap.pending) return;
   set({ pending: true, error: null });
-  try {
-    if (!(await action())) set({ error: 'blocked' });
-  } catch (e) {
-    set({ error: pushFailure(e) === 'not_configured' ? 'not_configured' : fail });
-  }
-  set({ pending: false });
+  const error = await action().catch(pushFailureOf);
+  set({ pending: false, error });
   await refresh(userId);
 }
 
@@ -72,25 +78,29 @@ export function usePushState(userId: string | undefined) {
     () => snap,
   );
   useEffect(() => {
-    if (userId) void start(userId);
+    if (!userId) return;
+    void startPush(userId);
+    // Turned on or off in another tab.
+    return onPushChoice(() => void refresh(userId));
   }, [userId]);
   const enable = useCallback(() => {
     if (!userId) return;
     synced.add(userId); // enabling registers it with the server itself
-    void run(userId, () => enableBrowserPush(userId), 'other');
+    void run(userId, () => enableBrowserPush(userId));
   }, [userId]);
   const disable = useCallback(() => {
     if (userId)
-      void run(
-        userId,
-        async () => {
-          synced.delete(userId);
+      void run(userId, async () => {
+        synced.delete(userId);
+        try {
           await disableBrowserPush(userId);
-          return true;
-        },
-        'disable',
-      );
+          return null;
+        } catch (err) {
+          return { cause: 'disable', detail: (await pushFailureOf(err)).detail };
+        }
+      });
   }, [userId]);
+  const dismissError = useCallback(() => set({ error: null }), []);
   const canEnable = s.state.kind === 'ask' || s.state.kind === 'off';
-  return { ...s, canEnable, enable, disable };
+  return { ...s, canEnable, enable, disable, dismissError };
 }

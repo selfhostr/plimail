@@ -11,7 +11,7 @@ import {
   resetNotificationsMocks,
 } from '../../mocks/settings/notifications.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { setPushChoice } from './browserPush.ts';
+import { pushChoice, setPushChoice } from './browserPush.ts';
 import { browserPushEnv, type PushEnv, type PushSub, setPushEnv } from './pushEnv.ts';
 import { resetPushStore } from './pushStore.ts';
 
@@ -23,6 +23,10 @@ const sub: PushSub = { endpoint: 'https://push.example.test/abc', keys: { p256dh
 function fakeEnv(
   over: Partial<{
     supported: boolean;
+    notifications: boolean;
+    brave: boolean;
+    /** The name of the error `subscribe` throws. */
+    fails: string;
     permission: NotificationPermission;
     granted: NotificationPermission;
     sub: PushSub | null;
@@ -36,6 +40,8 @@ function fakeEnv(
   };
   const env: PushEnv = {
     supported: () => over.supported ?? true,
+    notifications: () => over.notifications ?? over.supported ?? true,
+    brave: async () => over.brave ?? false,
     permission: () => state.permission,
     requestPermission: async () => {
       state.permission = over.granted ?? 'granted';
@@ -44,6 +50,7 @@ function fakeEnv(
     current: async () => state.sub,
     subscribe: async (key) => {
       state.keys.push(key);
+      if (over.fails) throw new DOMException('no', over.fails);
       state.sub = sub;
       return sub;
     },
@@ -108,6 +115,58 @@ describe('settings notifications, this browser', () => {
     await user.click(await screen.findByRole('button', { name: 'Activer' }));
     expect(await screen.findByText(/pas configuré sur ce serveur/)).toBeTruthy();
     expect(notificationsMock.subscribes).toEqual([]);
+  });
+
+  it.each([
+    ['AbortError', false, /ne répond pas/, true],
+    ['AbortError', true, /Brave coupe son service/, true],
+    ['NotSupportedError', false, /ou pas dans une fenêtre privée/, true],
+    ['InvalidAccessError', false, /a refusé de s’abonner/, true],
+    ['NotAllowedError', false, /Notifications bloquées/, false],
+  ])('%s (Brave: %s) has its own words, and the page notifies by itself: %s', async (fails, brave, words, own) => {
+    fakeEnv({ fails, brave });
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(words);
+    expect(alert.textContent).toContain(fails);
+    expect(screen.queryByText('Tant que Plimail est ouvert') !== null).toBe(own);
+    expect(screen.queryByRole('button', { name: 'Copier l’adresse' }) !== null).toBe(brave);
+  });
+
+  it.each([
+    [401, /session a expiré/],
+    [400, /refusé d’enregistrer/],
+    [500, /n’a pas pu enregistrer/],
+  ])('a %i of the server is not the fault of the browser', async (status, words) => {
+    fakeEnv();
+    server.use(
+      http.post('*/api/auth/push/subscribe', () => HttpResponse.json({ error: 'x' }, { status })),
+    );
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    await user.click(await screen.findByRole('button', { name: 'Activer' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(words);
+    // Nothing to replace: the push works here, the server will take it next time.
+    expect(pushChoice(fx.me.id)).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+  });
+
+  it('keeps the last failure readable, with « Réessayer », and turns the page’s own notifications off', async () => {
+    fakeEnv({ permission: 'granted', fails: 'AbortError' });
+    setPushChoice(fx.me.id, 'open');
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText('Tant que Plimail est ouvert')).toBeTruthy();
+    expect(await screen.findByText(/ne répond pas/)).toBeTruthy();
+    // Known, not news: no alert.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Désactiver' }));
+    expect(await screen.findByText('Désactivées')).toBeTruthy();
+    expect(screen.queryByText(/ne répond pas/)).toBeNull();
+    expect(pushChoice(fx.me.id)).toBe('off');
   });
 
   it('unsubscribes the browser and the server', async () => {

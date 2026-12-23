@@ -44,12 +44,14 @@ export const WS_ACTIVITY_WINDOW_MS = 120_000;
  * visible or hidden, when the conversation on screen changes, and at most every 30 s while the user interacts
  * (keys, pointer, touch, scroll) with a visible page. `visible`: the page is shown (`document.visibilityState`,
  * the app in the foreground). `conversationId`: the chat conversation open on screen, null or absent when none.
- * No answer. A socket that never sent one counts as hidden.
+ * No answer. A socket that never sent one counts as hidden. `notify`: this page shows the notifications of the computer
+ * itself, because Web Push does not work in its browser: the server then sends it `push` (specs/ws.md#push).
  */
 export const WsActivity = z.object({
   type: z.literal('activity'),
   visible: z.boolean(),
   conversationId: z.string().max(64).nullable().optional(),
+  notify: z.boolean().optional(),
 });
 export type WsActivity = z.infer<typeof WsActivity>;
 
@@ -249,6 +251,18 @@ export const WsCalendarReminder = event('calendar_reminder', {
   url: z.string(),
 });
 
+/**
+ * What Web Push would have brought this browser, for a page that said it shows the notifications itself (`activity`
+ * with `notify: true`): the same payload, decided by the same rules (specs/api/push.md#without-web-push). Never sent to
+ * any other socket.
+ */
+export const WsPush = event('push', {
+  /** One per push: the tabs of a browser all get it, and show it once. */
+  id: z.string(),
+  /** The JSON of the Web Push, as the service worker reads it (`kind`, `title`, `body`, `url`...). */
+  payload: z.record(z.string(), z.unknown()),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -279,6 +293,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsQrPairing,
   WsChat,
   WsCalendarReminder,
+  WsPush,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

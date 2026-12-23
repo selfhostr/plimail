@@ -308,6 +308,14 @@ describe('WsClientMessage', () => {
     );
   });
 
+  it('lets a page say that it shows the notifications itself', () => {
+    expect(WsClientMessage.parse({ type: 'activity', visible: false, notify: true })).toEqual({
+      type: 'activity',
+      visible: false,
+      notify: true,
+    });
+  });
+
   it('rejects an activity without visible or with a too long conversation id', () => {
     expect(WsClientMessage.safeParse({ type: 'activity' }).success).toBe(false);
     expect(

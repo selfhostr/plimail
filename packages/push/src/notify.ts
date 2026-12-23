@@ -11,6 +11,16 @@ import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type Thread
 import { PushEndpointRefused, type PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
 
+/**
+ * The user's open pages that show the notifications themselves, because Web Push does not work in their browser
+ * (specs/api/push.md#without-web-push): `any` before the costlier reads, `send` the browser payload, answering how
+ * many browsers it reached.
+ */
+export type LivePush = {
+  any(userId: string): boolean;
+  send(userId: string, payload: Record<string, unknown>): number;
+};
+
 export type NotifierDeps = {
   /**
    * `notifyRules` and `threadIds` apply the user's notification rules (important senders, muted threads,
@@ -19,7 +29,9 @@ export type NotifierDeps = {
    */
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
     Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse' | 'snippet'>>;
-  send: PushSender;
+  /** Null without VAPID keys: no browser subscription is pushed to, only the open pages (`live`). */
+  send: PushSender | null;
+  live?: LivePush;
   log: Pick<Logger, 'warn' | 'error'>;
   /**
    * The native app installs (`push_devices`). They get the same pushes, after the same mute, folder and
@@ -298,10 +310,11 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
     try {
       const { messages } = selection;
       if (messages.length === 0) return;
-      const subs = await store.list(userId);
+      const subs = send ? await store.list(userId) : [];
       // A user without a browser subscription or an app install costs no unread count and no dedup entry.
-      const devices = deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
-      if (subs.length === 0 && !devices) return;
+      const devices = send && deps.devices && (await deps.devices.any(userId)) ? deps.devices : null;
+      const live = deps.live?.any(userId) ? deps.live : null;
+      if (subs.length === 0 && !devices && !live) return;
 
       const total = selection.count;
       list = claim(messages);
@@ -325,9 +338,10 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
           : null;
 
       const dead: number[] = [];
-      let reached = 0;
+      let reached = live?.send(userId, payload) ?? 0;
       const browsers = Promise.allSettled(
         subs.map(async (s) => {
+          if (!send) return;
           try {
             await sendBrowserWithRetry(send, s, body, deps.browserRetry);
             reached++;
@@ -349,7 +363,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
         }),
       );
       const claimed = list;
-      const apps = devices
+      const apps = send && devices
         ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
             JSON.stringify(
               mobileNewMailPayload(

@@ -286,6 +286,35 @@ describe('WsHub activity (chat pushes, specs/ws.md#activity)', () => {
     o.ws.close();
   });
 
+  it('sends a push only to the pages that show the notifications themselves, one id for the tabs of a browser', async () => {
+    const { url, deps } = await start();
+    const cookie = await loginCookie(deps, { userId: 'a' }, 's1');
+    const [one, two] = [await connected(url, cookie), await connected(url, cookie)];
+    const other = await connected(url, await loginCookie(deps, { userId: 'a' }, 's2'));
+    const stranger = await connected(url, await loginCookie(deps, { userId: 'b' }, 's3'));
+    const pushes = (o: Opened) => o.frames.filter((f) => (f as { type: string }).type === 'push');
+    await tell(other, { type: 'activity', visible: false });
+    await tell(stranger, { type: 'activity', visible: false, notify: true });
+    expect(deps.hub.wantsPush('a')).toBe(false);
+    expect(deps.hub.sendPush('a', { title: 'x' })).toBe(0);
+    await tell(one, { type: 'activity', visible: false, notify: true });
+    await tell(two, { type: 'activity', visible: false, notify: true });
+    expect(deps.hub.wantsPush('a')).toBe(true);
+    // Two tabs, one browser.
+    expect(deps.hub.sendPush('a', { title: 'x' })).toBe(1);
+    await until(() => pushes(one).length === 1 && pushes(two).length === 1);
+    expect(pushes(one)[0]).toEqual({ type: 'push', id: expect.any(String), payload: { title: 'x' } });
+    expect(pushes(two)).toEqual(pushes(one));
+    await tell(other);
+    await tell(stranger);
+    expect([...pushes(other), ...pushes(stranger)]).toEqual([]);
+    // Web Push works there again.
+    await tell(one, { type: 'activity', visible: false });
+    await tell(two, { type: 'activity', visible: true });
+    expect(deps.hub.wantsPush('a')).toBe(false);
+    for (const o of [one, two, other, stranger]) o.ws.close();
+  });
+
   it('over all sockets: a background tab does not silence, a visible one does, until it closes', async () => {
     const { url, deps } = await start();
     const hidden = await connected(url, await loginCookie(deps, { userId: 'a' }, 's1'));

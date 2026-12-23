@@ -321,6 +321,14 @@ function reminderCard(data: PushData, prefs: NotifyPrefs, now: Date, locale?: st
   };
 }
 
+/** Remembers the last ids it was given: true the first time, so the tabs that all hand over one push show it once. */
+export function firstTime(seen: Set<string>, id: string, keep = 100): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  if (seen.size > keep) seen.delete(seen.values().next().value as string);
+  return true;
+}
+
 /** Chrome lets a push go unshown only when the user is looking at the app; then the page already shows the mail. */
 export function appIsInForeground(
   clients: readonly { visibilityState?: string; focused?: boolean }[],

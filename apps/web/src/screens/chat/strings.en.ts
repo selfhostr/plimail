@@ -244,10 +244,6 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     banner: 'Get chat notifications on this computer',
     enable: 'Turn on',
     later: 'Not now',
-    failed: "Couldn't turn on notifications. Try again in a moment.",
-    notConfigured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',
     menu: 'Notifications on this computer',
-    blocked: 'Notifications are blocked: allow them in the site settings, left of the address.',
-    disableFailed: "Couldn't turn off notifications. Try again in a moment.",
   },
 };

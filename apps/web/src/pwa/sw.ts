@@ -4,6 +4,7 @@
 import {
   appIsInForeground,
   cardFor,
+  firstTime,
   INLINE_CACHE,
   inlineImageKey,
   kindOf,
@@ -13,6 +14,7 @@ import {
   PREFS_CACHE,
   PREFS_KEY,
   parsePrefs,
+  type PushData,
   parsePush,
   SHELL_CACHE,
   shellPage,
@@ -68,10 +70,21 @@ sw.addEventListener('activate', ((event: Ev) => {
   );
 }) as (e: never) => void);
 
-sw.addEventListener('message', ((event: {
-  data?: { type?: string };
-  source?: { postMessage(m: unknown): void };
-}) => {
+/** The pushes handed over by the pages of a browser where Web Push does not work (app/desktopPush.ts). */
+const handed = new Set<string>();
+
+sw.addEventListener('message', ((
+  event: {
+    data?: { type?: string; id?: unknown; payload?: unknown };
+    source?: { postMessage(m: unknown): void };
+    ports?: readonly { postMessage(m: unknown): void }[];
+  } & Ev,
+) => {
+  const { type, id, payload } = event.data ?? {};
+  if (type === 'PUSH' && typeof id === 'string' && payload && typeof payload === 'object') {
+    event.ports?.[0]?.postMessage(true);
+    if (firstTime(handed, id)) event.waitUntil(show(payload as PushData));
+  }
   if (event.data?.type === 'SKIP_WAITING') void sw.skipWaiting();
   // Unique per build: the worker file differs on every release, which is what makes a browser fetch the update.
   if (event.data?.type === 'VERSION') event.source?.postMessage({ type: 'VERSION', build: __BUILD_ID__ });
@@ -176,10 +189,9 @@ async function pageSounds(windows: WindowClient[], kind: string): Promise<boolea
   });
 }
 
-sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) => {
-  event.waitUntil(
-    (async () => {
-      const data = parsePush(event.data ? event.data.text() : null);
+/** Shows what a push brought, whichever way it came. Never rejects. */
+function show(data: PushData): Promise<void> {
+  return (async () => {
       const unread = unreadCountOf(data);
       const prefs = await readPrefs();
       if (prefs.noBadge) await sw.navigator.clearAppBadge?.();
@@ -193,8 +205,11 @@ sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) =
       if (appIsInForeground(windows)) return;
       const card = cardFor(data, prefs, { now: new Date(), locale: sw.navigator.language });
       await sw.registration.showNotification(card.title, { ...card.options, ...(silent && { silent }) });
-    })().catch((err) => console.error('push: not shown', err)),
-  );
+  })().catch((err) => console.error('push: not shown', err));
+}
+
+sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) => {
+  event.waitUntil(show(parsePush(event.data ? event.data.text() : null)));
 }) as (e: never) => void);
 
 sw.addEventListener('notificationclick', ((event: { notification: Notif } & Ev) => {

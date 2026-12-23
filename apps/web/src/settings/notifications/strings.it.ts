@@ -16,6 +16,7 @@ export const n: Shape<typeof fr> = {
   pushLabel: 'Notifiche push',
   states: {
     on: 'Attive',
+    open: 'Finché Plimail è aperto',
     off: 'Disattivate',
     ask: 'Non attivate',
     denied: 'Bloccate dal browser',
@@ -26,14 +27,10 @@ export const n: Shape<typeof fr> = {
   offHelp:
     'Attivale per essere avvisato di nuove mail, promemoria del calendario e messaggi della chat, anche a scheda chiusa.',
   onHelp: 'Questo browser è avvisato di nuove mail, promemoria del calendario e messaggi della chat.',
+  openHelp: 'Il push non funziona in questo browser: le notifiche arrivano solo finché Plimail è aperto in una scheda, anche in secondo piano.',
   deniedHelp:
     "Questo browser blocca le notifiche di Plimail, quindi non arriverà nulla finché restano bloccate. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
   unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',
-  notConfigured:
-    "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
-  enableError: 'Impossibile attivare le notifiche. Riprova tra un attimo.',
-  blocked: 'Notifiche bloccate: consentile nelle impostazioni del sito, a sinistra dell’indirizzo.',
-  disableError: 'Impossibile disattivare le notifiche. Riprova tra un attimo.',
   accountsTitle: 'Per account',
   accountsLabel: 'Account che notificano',
   accountsEmpty: 'Ancora nessun account di posta.',

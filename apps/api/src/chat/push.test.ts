@@ -43,6 +43,8 @@ function setup(opts: {
   failing?: Record<string, number>;
   /** What each user chose for the conversation; an error: it cannot be read. */
   settings?: Record<string, ChatConversationSettings> | Error;
+  /** Users with an open page that shows the notifications itself. */
+  live?: string[];
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
@@ -56,7 +58,16 @@ function setup(opts: {
   let n = 0;
   for (const [u, list] of Object.entries(opts.browsers || {}))
     for (const e of list) subs.set(++n, { userId: u, endpoint: e });
+  const live: Array<{ userId: string; json: Record<string, unknown> }> = [];
   const pusher = createChatPusher({
+    live: {
+      any: (userId) => opts.live?.includes(userId) ?? false,
+      send: (userId, json) => {
+        if (!opts.live?.includes(userId)) return 0;
+        live.push({ userId, json });
+        return 1;
+      },
+    },
     ...(opts.browsers === false
       ? {}
       : {
@@ -127,7 +138,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, options, web, removed, logs, tick: (ms: number) => (clock += ms) };
+  return { pusher, bodies, options, web, live, removed, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -471,5 +482,44 @@ describe('chat read push', () => {
     await s.pusher.notify(msg(), [BOB]);
     await s.pusher.notify(msg({ authorId: BOB, seq: '11' }), [AUTHOR, BOB]);
     expect(reads(s)).toHaveLength(2);
+  });
+});
+
+describe('an open page that shows the notifications itself', () => {
+  const quiet = { devices: {}, noRelay: true, live: [BOB] } as const;
+
+  it('gets the payload of a browser, without VAPID keys too', async () => {
+    const s = setup({ ...quiet, browsers: false });
+    expect((await s.pusher.notify(msg({ mentions: [BOB] }), [AUTHOR, BOB])).get(BOB)).toBe('sent');
+    expect(s.live).toEqual([
+      { userId: BOB, json: JSON.parse(chatWebPushBody(msg({ mentions: [BOB] }), BOB)) },
+    ]);
+    const both = setup({ ...quiet, browsers: { [BOB]: ['wb'] } });
+    await both.pusher.notify(msg(), [BOB]);
+    expect([both.live.length, both.web.length]).toEqual([1, 1]);
+  });
+
+  it('is held back by everything that holds back a browser', async () => {
+    const muted = { muted: true, hidden: false, notifications: 'all' } as unknown as ChatConversationSettings;
+    const phone = { muted: false, hidden: false, notifications: 'phone' } as unknown as ChatConversationSettings;
+    for (const over of [
+      { dnd: [BOB] },
+      { quiet: [BOB] },
+      { attention: { [BOB]: 'active' as const } },
+      { attention: { [BOB]: 'foreground' as const } },
+      { settings: { [BOB]: muted } },
+      { settings: { [BOB]: phone } },
+    ]) {
+      const s = setup({ ...quiet, ...over });
+      await s.pusher.notify(msg(), [BOB]);
+      expect(s.live, JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it('still gets a conversation kept for the computer', async () => {
+    const computer = { muted: false, hidden: false, notifications: 'computer' };
+    const s = setup({ ...quiet, settings: { [BOB]: computer as unknown as ChatConversationSettings } });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(s.live).toHaveLength(1);
   });
 });

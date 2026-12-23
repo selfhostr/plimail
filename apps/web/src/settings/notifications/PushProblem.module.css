@@ -1,0 +1,21 @@
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--c-ink-body);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.problem p {
+  margin: 0;
+}
+
+.problem .meanwhile {
+  color: var(--c-ink-2);
+}
+
+.problem .detail {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}

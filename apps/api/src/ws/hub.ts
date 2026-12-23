@@ -1,5 +1,6 @@
 // The `/ws` hub (specs/ws.md, INV-22): authenticates the upgrade with the session cookie, pushes
 // per-user events, answers pings, and closes the sockets of a session that ends or locks.
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import {
@@ -111,6 +112,8 @@ type Client = {
   seenAt: number;
   /** The last `activity` with `visible: true` (specs/ws.md#activity); absent while hidden or never told. */
   activity?: { at: number; conversationId: string | null };
+  /** The page shows the notifications itself: Web Push does not work in its browser (`activity.notify`). */
+  notify?: boolean;
 };
 
 /** Why a user can see a chat message now: active on a visible page, or the conversation open on one. */
@@ -258,6 +261,29 @@ export class WsHub {
     for (const c of this.clients) {
       if (c.userId === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(frame);
     }
+  }
+
+  /** Whether one of the user's open pages shows the notifications itself (`sendPush`). */
+  wantsPush(userId: string): boolean {
+    for (const c of this.clients)
+      if (c.userId === userId && c.notify && c.ws.readyState === c.ws.OPEN) return true;
+    return false;
+  }
+
+  /**
+   * The Web Push payload `payload` to the user's pages that show the notifications themselves (specs/ws.md#push), and
+   * to no other socket. Returns how many browsers (sessions) it reached.
+   */
+  sendPush(userId: string, payload: Record<string, unknown>): number {
+    const sessions = new Set<string>();
+    const event: WsServerEvent = { type: 'push', id: randomUUID(), payload };
+    const frame = JSON.stringify(event);
+    for (const c of this.clients) {
+      if (c.userId !== userId || !c.notify || c.ws.readyState !== c.ws.OPEN) continue;
+      c.ws.send(frame);
+      sessions.add(c.sessionId);
+    }
+    return sessions.size;
   }
 
   /** Whether the user holds an open socket on this process (the chat's presence dot). */
@@ -461,6 +487,7 @@ export class WsHub {
           // In memory, per socket: no answer and no database write (specs/ws.md#activity).
           const parsed = WsActivity.safeParse(msg);
           if (!parsed.success) return;
+          client.notify = parsed.data.notify === true;
           if (parsed.data.visible) {
             client.activity = { at: client.seenAt, conversationId: parsed.data.conversationId ?? null };
           } else delete client.activity;

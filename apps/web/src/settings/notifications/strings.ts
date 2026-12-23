@@ -15,6 +15,7 @@ export const n = defineStrings('settings.notifications.strings.n', {
   pushLabel: 'Notifications push',
   states: {
     on: 'Activées',
+    open: 'Tant que Plimail est ouvert',
     off: 'Désactivées',
     ask: 'Non activées',
     denied: 'Bloquées par le navigateur',
@@ -26,14 +27,10 @@ export const n = defineStrings('settings.notifications.strings.n', {
     'Activez-les pour être prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie, même onglet fermé.',
   onHelp:
     'Ce navigateur est prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie.',
+  openHelp: 'Le push ne marche pas dans ce navigateur : les notifications n’arrivent que tant que Plimail est ouvert dans un onglet, même en arrière-plan.',
   deniedHelp:
     "Ce navigateur bloque les notifications de Plimail : rien n'arrivera tant qu'elles sont bloquées. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
-  notConfigured:
-    "Le push n'est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.",
-  enableError: "Impossible d'activer les notifications. Réessayez dans un instant.",
-  blocked: 'Notifications bloquées : autorisez-les dans les réglages du site, à gauche de l’adresse.',
-  disableError: 'Impossible de désactiver les notifications. Réessayez dans un instant.',
   accountsTitle: 'Par compte',
   accountsLabel: 'Comptes qui notifient',
   accountsEmpty: "Aucun compte mail pour l'instant.",

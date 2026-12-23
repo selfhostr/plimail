@@ -56,8 +56,8 @@ test('the Assistant column talks about the open message, keeps its conversation,
   expect(Math.round(d.x + d.width)).toBe(view.width);
   expect(d.x).toBeGreaterThanOrEqual(r.x + r.width - 1);
   expect(d.height).toBeGreaterThan(view.height - 2);
-  // The reading pane keeps its width beside the column (400 px before the 56 px rail came in).
-  expect(r.width).toBeGreaterThan(400 - 56);
+  // The reading pane keeps its width beside the column (400 px before the 48 px rail came in).
+  expect(r.width).toBeGreaterThan(400 - 48);
 
   const field = dock.getByRole('textbox', { name: 'Votre demande à l’assistant' });
   await expect(field).toBeFocused();

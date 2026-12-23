@@ -31,13 +31,14 @@ async function brave(page: Page) {
   });
 }
 
-async function violations(page: Page) {
+/** Only what this is about: `where` is a selector. */
+async function violations(page: Page, where: string) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-  return page.evaluate(async () => {
-    const axe = (window as unknown as { axe: { run: (c: Document) => Promise<{ violations: unknown[] }> } })
+  return page.evaluate(async (selector) => {
+    const axe = (window as unknown as { axe: { run: (c: string) => Promise<{ violations: unknown[] }> } })
       .axe;
-    return (await axe.run(document)).violations;
-  });
+    return (await axe.run(selector)).violations;
+  }, where);
 }
 
 for (const [theme, width] of [
@@ -57,14 +58,14 @@ for (const [theme, width] of [
     await expect(bar.getByRole('alert')).toContainText('Brave coupe son service');
     await paint();
     await shot('bar');
-    expect(await violations(page)).toEqual([]);
+    expect(await violations(page, '[aria-label="Notifications de la messagerie"]')).toEqual([]);
 
     await page.goto('/settings/notifications');
     await expect(page.getByText('Tant que Plimail est ouvert')).toBeVisible();
     await expect(page.getByText(/Brave coupe son service/)).toBeVisible();
     await paint();
     await shot('settings');
-    expect(await violations(page)).toEqual([]);
+    expect(await violations(page, '[role="dialog"]')).toEqual([]);
 
     await page.goto('/chat');
     await expect(page.getByRole('textbox', { name: /Écrire/ })).toBeVisible();

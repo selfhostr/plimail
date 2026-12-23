@@ -132,6 +132,8 @@ public enum CallNotice: Equatable, Sendable {
     case cameraUnavailable
     /// The camera would not start, or would not switch.
     case cameraFailed
+    /// The screen could not be shared (the broadcast would not start, or the server refuses it).
+    case screenShareFailed
 
     public var text: String {
         switch self {
@@ -143,6 +145,7 @@ public enum CallNotice: Equatable, Sendable {
         case .cameraNotFound: "Aucune caméra trouvée."
         case .cameraUnavailable: "Ce serveur ne permet pas encore la caméra dans les salons."
         case .cameraFailed: "La caméra ne démarre pas."
+        case .screenShareFailed: "Le partage d'écran ne démarre pas."
         }
     }
 }
@@ -197,6 +200,13 @@ public protocol CallMedia: AnyObject, Sendable {
     func setCamera(enabled: Bool, facing: CameraFacing) async throws
     /// Moves the running camera to the other side. Throws when it cannot; the camera then goes on as it was.
     func switchCamera(to facing: CameraFacing) async throws
+    /// This phone can share its screen: the broadcast extension and its App Group are there. False in a build without them.
+    var canShareScreen: Bool { get }
+    /// Starts (true) or stops (false) the sharing of the phone's screen. Starting only asks iOS for its broadcast sheet:
+    /// the sharing is on when the user starts it there, and the media then tells it through the peers (`isSharingScreen`
+    /// of the user). Stopping ends the broadcast (the red pill goes) and takes the picture off. Throws when it could not
+    /// be asked.
+    func setScreenShare(enabled: Bool) async throws
     /// 0 to 1, for one person's voice.
     func setVolume(_ volume: Double, identity: String)
     /// Silences everyone for the user only.
@@ -204,6 +214,11 @@ public protocol CallMedia: AnyObject, Sendable {
     /// Asks the media server to send (or stop sending) someone's shared screen: nobody pays for a screen nobody watches.
     func setWatching(identity: String, _ watching: Bool)
     func disconnect() async
+}
+
+extension CallMedia {
+    public var canShareScreen: Bool { false }
+    public func setScreenShare(enabled: Bool) async throws {}
 }
 
 public struct RoomCallState: Equatable, Sendable {
@@ -243,6 +258,10 @@ public struct RoomCallState: Equatable, Sendable {
     public var cameraDenied = false
     /// Which camera films, for the mirror and the switch.
     public var cameraFacing = CameraFacing.front
+    /// The phone can share its screen in this call (the media says so once connected): the call shows the button.
+    public var screenShareAvailable = false
+    /// The user's own screen is being shared (the media's own peer says so, also when iOS's red pill started or stopped it).
+    public var isSharingOwnScreen: Bool { peers.contains { $0.isLocal && $0.isSharingScreen } }
 
     public init() {}
 
@@ -401,6 +420,7 @@ public final class RoomCallController {
             return
         }
         if state.phase == .joining { state.phase = .connected }
+        state.screenShareAvailable = media.canShareScreen
         for (identity, volume) in state.volumes { media.setVolume(volume, identity: identity) }
         await openMicrophone(attempt: mine)
     }
@@ -622,6 +642,18 @@ public final class RoomCallController {
     }
 
     // MARK: The camera
+
+    /// The share-screen button. Not sharing: asks iOS for its broadcast sheet (the user starts the sharing there, and the
+    /// button then shows it through the media's peers). Sharing: ends the broadcast. Nothing happens in a build that cannot.
+    public func toggleScreenShare() async {
+        guard state.isActive, state.screenShareAvailable, let media else { return }
+        let start = !state.isSharingOwnScreen
+        do {
+            try await media.setScreenShare(enabled: start)
+        } catch {
+            if self.media === media, state.isActive { state.notice = .screenShareFailed }
+        }
+    }
 
     /// The camera button. Off to on: asks the permission (iOS answers at once once it was chosen), then starts the capture;
     /// on to off, or a tap while it starts: stops the capture. Independent of the microphone and of deafening.

@@ -175,6 +175,7 @@ final class CallCenter {
     func toggleDeafened() { Task { await controller.toggleDeafened() } }
     func toggleCamera() { Task { await controller.toggleCamera() } }
     func switchCamera() { Task { await controller.switchCamera() } }
+    func toggleScreenShare() { Task { await controller.toggleScreenShare() } }
 
     /// The picture of someone's camera for their tile, nil while there is none (the avatar shows then).
     func cameraView(for person: CallPeer, fit: Bool = false) -> AnyView? {

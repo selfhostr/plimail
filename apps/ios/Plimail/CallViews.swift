@@ -459,6 +459,14 @@ struct CallScreen: View {
                     ? String(localized: "Couper la caméra") : String(localized: "Activer la caméra"),
                 id: "callCamera"
             ) { call.toggleCamera() }
+            if state.screenShareAvailable {
+                roundButton(
+                    symbol: state.isSharingOwnScreen ? "rectangle.on.rectangle.slash" : "rectangle.on.rectangle",
+                    filled: state.isSharingOwnScreen,
+                    label: state.isSharingOwnScreen ? String(localized: "Arrêter le partage d'écran") : String(localized: "Partager l'écran"),
+                    id: "callScreenShare"
+                ) { call.toggleScreenShare() }
+            }
             routeMenu
             roundButton(
                 symbol: "phone.down.fill", filled: true, label: String(localized: "Quitter le salon"), id: "callLeave",

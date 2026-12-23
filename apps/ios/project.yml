@@ -35,6 +35,7 @@ targets:
         product: LiveKit
       - target: NotificationService
       - target: PlimailWidgets
+      - target: PlimailBroadcast
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.
       - framework: Vendor/Pgpcore.xcframework
         embed: false
@@ -83,6 +84,23 @@ targets:
     settings:
       base:
         INFOPLIST_FILE: Widgets/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+  # The screen sharing of the voice rooms: iOS's broadcast sheet starts this extension, which sends the images to the app
+  # (LiveKit's LKSampleHandler, a socket in the App Group). Bundle `<PLIMAIL_BUNDLE_ID>.broadcast` and the group
+  # `group.<PLIMAIL_BUNDLE_ID>`, which LiveKit looks for by itself.
+  PlimailBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [Broadcast]
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+    configFiles:
+      Debug: Broadcast.xcconfig
+      Release: Broadcast.xcconfig
+    settings:
+      base:
+        INFOPLIST_FILE: Broadcast/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
   PlimailUITests:
     type: bundle.ui-testing

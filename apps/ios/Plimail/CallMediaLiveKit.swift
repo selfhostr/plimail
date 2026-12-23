@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import LiveKit
 import Observation
@@ -50,6 +51,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// The software noise filter on the microphone. On unless the user turned it off; read when a microphone track is made.
     private var noiseReduction = true
     private var heartbeat: Task<Void, Never>?
+    private var broadcastWatch: AnyCancellable?
     private var lastPeers: [CallPeer] = []
     private var lastShares: Set<String> = []
     private var lastScreens: Set<String> = []
@@ -81,9 +83,20 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // calls that start and stop them. The cameras off screen are stopped by `setVisibleCameras` instead. Dynacast: the
         // layers nobody asked for are not encoded. The SDK's own suspension of the camera in the background is off: the call stops and restarts the camera
         // itself (RoomCallController.appWentToBackground), so that only a camera that was on comes back.
-        livekit = Room(roomOptions: RoomOptions(dynacast: true, suspendLocalVideoTracksInBackground: false))
+        // The phone's screen goes through the broadcast extension (`PlimailBroadcast`): no sound of the apps, 15 images a second.
+        livekit = Room(
+            roomOptions: RoomOptions(
+                defaultScreenShareCaptureOptions: ScreenShareCaptureOptions(
+                    dimensions: .h720_169, fps: 15, appAudio: false, useBroadcastExtension: true),
+                dynacast: true, suspendLocalVideoTracksInBackground: false))
         super.init()
         livekit.delegates.add(delegate: self)
+        // The broadcast ends without the app (iOS's red pill, the extension stopping, memory): the picture is taken off, so that
+        // the others do not look at a frozen screen.
+        broadcastWatch = BroadcastManager.shared.isBroadcastingPublisher.removeDuplicates().dropFirst().sink { [weak self] on in
+            guard !on, let self else { return }
+            Task { try? await self.livekit.localParticipant.setScreenShare(enabled: false) }
+        }
     }
 
     // MARK: CallMedia
@@ -105,6 +118,28 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // The options only count when the track is made (a first opening, or after a change of the filter); an existing
         // track is just unmuted or muted.
         try await livekit.localParticipant.setMicrophone(enabled: enabled, captureOptions: captureOptions())
+        publishPeers(force: true)
+    }
+
+    // MARK: The screen
+
+    /// The extension and the App Group are in this build (signed with them): without the group's container there is no
+    /// socket between the extension and the app, and the sharing could not work.
+    var canShareScreen: Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(id)") != nil
+    }
+
+    /// On: the SDK shows iOS's broadcast sheet (`BroadcastManager.requestActivation`) and publishes the screen when the
+    /// user starts it there. Off: the broadcast is asked to stop (the red pill goes) and the track is unpublished.
+    func setScreenShare(enabled: Bool) async throws {
+        if enabled {
+            guard canShareScreen else { throw LiveKitError(.invalidState, message: "no broadcast extension") }
+            _ = try await livekit.localParticipant.setScreenShare(enabled: true)
+        } else {
+            if BroadcastManager.shared.isBroadcasting { BroadcastManager.shared.requestStop() }
+            _ = try? await livekit.localParticipant.setScreenShare(enabled: false)
+        }
         publishPeers(force: true)
     }
 
@@ -369,6 +404,8 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         }
         stopHeartbeat()
         _ = try? await flipInProgress()?.value
+        // Leaving, or being removed, ends the sharing too: the red pill must not stay behind a call that is over.
+        if BroadcastManager.shared.isBroadcasting { BroadcastManager.shared.requestStop() }
         await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()

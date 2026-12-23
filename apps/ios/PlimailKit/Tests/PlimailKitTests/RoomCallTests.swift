@@ -13,6 +13,10 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     /// Fails `setNoiseReduction` (the microphone calls that follow still work unless `microphoneError` is set too).
     var noiseReductionError: (any Error)?
     var cameraError: (any Error)?
+    /// The phone can share its screen, and what asking for it does.
+    var screenShareAllowed = true
+    var screenShareError: (any Error)?
+    var canShareScreen: Bool { screenShareAllowed }
     var switchError: (any Error)?
     /// Held until it returns, for a camera that starts late.
     var cameraGate: (@Sendable () async -> Void)?
@@ -60,6 +64,11 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         if enabled, let gate = lock.withLock({ cameraGate }) { await gate() }
         if !enabled, let gate = lock.withLock({ cameraOffGate }) { await gate() }
         if enabled, let cameraError { throw cameraError }
+    }
+
+    func setScreenShare(enabled: Bool) async throws {
+        note("screen \(enabled)")
+        if let screenShareError { throw screenShareError }
     }
 
     func switchCamera(to facing: CameraFacing) async throws {
@@ -196,6 +205,45 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         #expect(s.controller.state.phase == .ended(reason))
         #expect(s.controller.state.peers.isEmpty)
         #expect(s.media.calls.last == "disconnect")
+    }
+
+    @Test func theScreenButtonAsksToStartThenToStopWhatTheMediaShows() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        #expect(s.controller.state.screenShareAvailable)
+        await s.controller.toggleScreenShare()
+        #expect(s.media.calls.last == "screen true")
+        // Starting is iOS's sheet: the state follows what the media says of the user, not the tap.
+        #expect(!s.controller.state.isSharingOwnScreen)
+        var sharing = me
+        sharing.isSharingScreen = true
+        s.media.send(.peers([sharing, camille]))
+        await settle()
+        #expect(s.controller.state.isSharingOwnScreen)
+        await s.controller.toggleScreenShare()
+        #expect(s.media.calls.last == "screen false")
+        s.media.send(.peers([me, camille]))
+        await settle()
+        #expect(!s.controller.state.isSharingOwnScreen)
+    }
+
+    @Test func withoutTheBroadcastExtensionThereIsNoScreenButton() async {
+        let s = make()
+        s.media.screenShareAllowed = false
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        #expect(!s.controller.state.screenShareAvailable)
+        await s.controller.toggleScreenShare()
+        #expect(!s.media.calls.contains { $0.hasPrefix("screen") })
+    }
+
+    @Test func aScreenShareThatCannotStartSaysSo() async {
+        struct Boom: Error {}
+        let s = make()
+        s.media.screenShareError = Boom()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleScreenShare()
+        #expect(s.controller.state.notice == .screenShareFailed)
+        #expect(s.controller.state.phase == .connected)
     }
 
     @Test func aRequestedDisconnectionIsNotAnError() async {

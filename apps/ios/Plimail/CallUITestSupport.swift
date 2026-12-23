@@ -16,6 +16,7 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
     private var continuation: AsyncStream<CallMediaEvent>.Continuation?
     private var microphone = false
     private var camera = false
+    private var screen = false
     let tracks = CallScreenTracks()
     private var camilleSpeaking = false
     private var ticker: Task<Void, Never>?
@@ -27,9 +28,9 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
     private func emit(_ event: CallMediaEvent) { _ = lock.withLock { continuation }?.yield(event) }
 
     private func peers() -> [CallPeer] {
-        let (mic, speaking, cam) = lock.withLock { (microphone, camilleSpeaking, camera) }
+        let (mic, speaking, cam, sharing) = lock.withLock { (microphone, camilleSpeaking, camera, screen) }
         var list = [
-            CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic, hasCamera: cam),
+            CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic, isSharingScreen: sharing, hasCamera: cam),
             CallPeer(identity: Self.camille, name: "Camille Roy", isSpeaking: speaking),
             CallPeer(identity: Self.marc, name: "marc", isMuted: true, isSharingScreen: true),
         ]
@@ -74,6 +75,12 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
         lock.withLock { camera = enabled }
         emit(.peers(peers()))
         await MainActor.run { tracks.changed() }
+    }
+    var canShareScreen: Bool { true }
+    /// The real media shows iOS's sheet and the sharing starts when the user starts it there: here it starts at once.
+    func setScreenShare(enabled: Bool) async throws {
+        lock.withLock { screen = enabled }
+        emit(.peers(peers()))
     }
     func switchCamera(to facing: CameraFacing) async throws {}
     func setVolume(_ volume: Double, identity: String) {}

@@ -453,14 +453,14 @@ conversation, in this order:
    everyone else gets the outcome `silent`, before the rules below.
 2. Not while the member can see it, from the `activity` their clients send on `/ws`
    ([ws.md#activity](../ws.md#activity)), over all their sockets on this process: a visible page or app with
-   an activity in the last 2 minutes holds back every chat push; a visible page or app with this conversation
-   open, with an activity in the last 10 minutes, holds back the pushes of this conversation. An open socket
+   this conversation open and an activity in the last 2 minutes holds back every push of it; on any other page of
+   Plimail, only the browser pushes are held back (the page notifies by itself) and the phones ring. An open socket
    alone (a background tab, another computer, a client that sends no `activity`) holds nothing back.
 3. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
    nobody is).
 4. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
    them.
-5. At most one push per conversation and member every 10 seconds; a message in that window is not pushed
+5. At most one push per conversation and member every 2 seconds; a message in that window is not pushed
    (the newest one shows when the app opens the conversation). The push's `key` is the conversation id, so the
    phone replaces the previous notification of that conversation.
 

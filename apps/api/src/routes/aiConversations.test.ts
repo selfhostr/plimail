@@ -70,6 +70,34 @@ describe('conversations', () => {
     expect(got.messages).toEqual(msgs(`  Plan\nthe   week ${long}`));
   });
 
+  it('keeps the event of a question, and the events and reads of its answer', async () => {
+    const u = await user();
+    const event = {
+      eventId: randomUUID(),
+      recurrenceId: '2027-01-14T11:00:00Z',
+      summary: 'Lunch',
+      start: '2027-01-14T11:00:00.000Z',
+      end: '2027-01-14T12:30:00.000Z',
+      allDay: false,
+    };
+    const messages = [
+      { role: 'user', content: 'Prepare it', event },
+      {
+        role: 'assistant',
+        content: 'See [e1]',
+        events: [{ ...event, ref: 'e1' }],
+        reads: [{ calendar: { from: '2027-01-11', to: '2027-01-17' } }],
+      },
+    ];
+    const res = await call(u, 'POST', '/api/ai/conversations', { messages });
+    expect(res.status).toBe(200);
+    const { id } = (await res.json()) as { id: string };
+    const got = (await (await call(u, 'GET', `/api/ai/conversations/${id}`)).json()) as {
+      messages: unknown[];
+    };
+    expect(got.messages).toEqual(messages);
+  });
+
   it('keeps the search results of a message', async () => {
     const u = await user();
     const messages = [

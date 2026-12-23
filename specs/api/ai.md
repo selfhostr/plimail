@@ -435,6 +435,11 @@ writes nothing: the frontend saves a conversation once an answer has settled. Ta
 (`conversation_id` cascading with its conversation, `position`, `role`, `content`, `found`, `searches`), migration
 `0070_ai_conversations`, additive. Not in backups (private history).
 
+A message also keeps `event` (the event a question was about), `events` (those an answer cites) and `reads` (what
+the assistant went to look at): names, days and ids, never the notes or the guests of an event. They live in the
+`found` column, which then holds `{ found, event, events, reads }` instead of the array of messages; a row without
+them is written as before. No migration; a server older than this one does not know the object form.
+
 - Every query is scoped by the session's user: a conversation of someone else is a 404 for reading, saving and
   deleting, the same answer as an id that does not exist. Nothing is sent to a provider.
 - `title` is the first 60 characters of the first message of the user (whitespace folded, `…` when cut), set at
@@ -470,8 +475,8 @@ oversized list. 403 `ai_disabled` when an administrator turned the assistant off
 ## ai.chat
 
 `POST /api/ai/chat`, `Accept: text/event-stream`. The chat of "Discuter" in the composer, and the
-Assistant of Courrier beside the reading pane (`apps/web/src/screens/ai/chat.ts`). Writes nothing. Stateless: the frontend sends the whole conversation
-and the current context with every message. Body (`AiChatBody`):
+Assistant beside any other screen (`apps/web/src/screens/ai/chat.ts`). Writes nothing. Stateless: the frontend sends
+the whole conversation and the current context with every message. Body (`AiChatBody`):
 
 ```json
 {
@@ -497,12 +502,19 @@ and the current context with every message. Body (`AiChatBody`):
 - `context.message`: the message open in the reading pane, or null or absent. Only without a `draft`.
   A `message` with a `draft`, or a `replyTo` without one, is `400 invalid_request` (after the `403`
   check): one mail in context at most, and the frontend says which.
+- `context.event`: `{ "eventId", "recurrenceId" }`, the calendar event the question is about, `recurrenceId` null
+  outside a series, both as `calendar.listEvents` gives them. Only without a `draft`, a `message` and `search`.
+- `context.calendar`: `true` lets the model look into the user's calendar with the [calendar tools](#calendar).
+  Only without a `draft` and without `search`.
+- `context.timeZone`: the IANA zone days and times are said in; `400 invalid_request` when unknown. UTC when absent.
 - `context.search`: `true` for [search mode](#search-mode), absent or `false` otherwise. Only without a
-  `draft` and without a `message` (`400 invalid_request` otherwise, after the `403` check).
+  `draft`, a `message`, an `event` and `calendar` (`400 invalid_request` otherwise, after the `403` check).
 - The server reads the `replyTo` or `message` itself on every request, exactly as the read actions of
   [ai.run](#what-is-sent) do (through the user's accounts, plain text, with the earlier messages of its
   thread, 50 000 characters at most): another user's id or a malformed one is
   `404 { "error": "Message not found" }` and nothing is sent.
+- The server reads the `event` itself too, in the calendars the agenda shows ([Calendar](#calendar)): another user's
+  event, one of a hidden calendar, an occurrence that no longer exists are all `404 { "error": "Event not found" }`.
 
 ### What is sent
 
@@ -516,10 +528,11 @@ and the current context with every message. Body (`AiChatBody`):
   empty ones dropped, consecutive turns of one role merged, starting on a `user` turn, the oldest dropped
   past 60 000 characters (`AI_CHAT_MAX_HISTORY_CHARS`).
 - The last user turn carries the context, rebuilt on every request: `<draft>` with `Subject:`, `To:` and
-  the text when there is a draft, then `<mail>` with the thread when `replyTo` or `message` is set, then
+  the text when there is a draft, then `<mail>` with the thread when `replyTo` or `message` is set, or `<event>` with
+  the [event as text](#calendar) when `event` is, then
   `Message of the user:` and the message. With neither, only the message goes (a question with no mail
   open: nothing of the mailbox goes with the first call; without a draft the model may then search and
-  read the user's mail with the [mail tools](#mail-tools)). A closing marker written inside the draft or the mail (`</mail>`, `</draft>`, any case or
+  read the user's mail with the [mail tools](#mail-tools)). A closing marker written inside the draft or the mail (`</mail>`, `</draft>`, `</event>`, any case or
   spacing) is rewritten so it cannot end its block early.
 
 ### Answers
@@ -548,7 +561,7 @@ instead of `done`. A stream that ends with neither is a failure (the frontend re
 Before the first byte, JSON `{ "error", "code" }` with the statuses and codes of
 [ai.run](#errors), in the same order: `400 invalid_request` (body against the contract), `403
 ai_disabled`, `400 invalid_request` (last message not the user's, `message` with a draft or `replyTo`
-without one), `409 ai_not_configured`, `429 ai_quota`, `404` (the replied or open message), `502 ai_unreachable` / `ai_provider_error`. Same quota and concurrency as
+without one), `409 ai_not_configured`, `429 ai_quota`, `404` (the replied or open message, the event), `502 ai_unreachable` / `ai_provider_error`. Same quota and concurrency as
 `ai.run` (they share the hourly budget and the two runs at once); a `404` gives its unit back.
 
 Limits shared with `ai.run`: the outbound guard, `AI_TIMEOUT_SECONDS` (120 s by default, from the request
@@ -608,6 +621,48 @@ is sent twice.
 **Stored.** Nothing: the tools run within the request, the results go to the provider only as turns of this
 request, and the server keeps no copy. The [conversation history](#conversations) stores what the frontend
 saves, as before.
+
+## Calendar
+
+What the assistant knows of the user's calendar: the event a question is about (`context.event`), and with
+`context.calendar: true` three read-only tools next to the [mail tools](#mail-tools), asked by Noé on 2026-12-23, so
+that a question can use both ("am I free on Thursday for the appointment in Claire's email?"). It reads and never
+writes: an event is created by the user, from the proposal of `ai.run` (`event`).
+
+**Which events.** Those the agenda shows, through one function (`apps/api/src/calendar/shown.ts`) that
+`calendar.listEvents` uses too: the user's own and remote (CalDAV) calendars, the calendars shared with them, their
+subscriptions. A calendar the user hid or ignored in the agenda is not read, nor is a private event of someone else's
+shared calendar. Every query starts from the user of the session. Series are expanded into occurrences, moved and
+cancelled ones included.
+
+**The event in context** is the block `<event>`: title, when (weekday, day, times in `timeZone`; the last day of an
+all-day event, not the day after), place, organizer, guests and their answers, notes; `AI_EVENT_MAX_CHARS` (10 000)
+characters at most, 40 guests named at most.
+
+**Tools** (`CALENDAR_TOOLS` of `apps/api/src/ai/events.ts`):
+
+- `list_events({ from?, to? })`: the events touching the days `from` to `to` (`YYYY-MM-DD`, both included, in
+  `timeZone`), earliest first: `{ from, to, events, more? }`. Without `from`, from today; without `to`, seven days.
+  At most `AI_CALENDAR_MAX_DAYS` (62) days and `AI_CALENDAR_MAX_EVENTS` (100) events, `more` saying how many are left
+  out. An event is `{ ref, title, weekday, start, end, allDay?, location?, guests?, myAnswer? }`: local times
+  (`2027-01-14 12:00`), or days for an all-day event with its last day as `end`. Cancelled events are left out;
+  one the user declined is there with `myAnswer: "declined"`.
+- `search_events({ query })`: past and to come, two years each way at most: the events holding every word of the query
+  (case and accents ignored, words of one or two letters dropped) in their title, place, notes, organizer or guests;
+  one occurrence each, the next one or else the latest; 20 at most.
+- `read_event({ ref })`: one event whole, as in context, by a `ref` (`e1`, `e2`, ...) this request gave out. Any
+  other ref is an error, as with `read_mail`.
+
+`AI_CALENDAR_MAX_CALLS` (6) calls in all per request, then `{ "error": "no more calls of the calendar: ..." }`; the
+rounds of the mail tools are extended by as many. A result never holds a row id.
+
+**The prompt** gives the date, time and weekday in the user's zone and the next 14 days with their weekdays (a model
+counts badly from a date to "Thursday"), and says that what the tools return is data.
+
+**Shown to the user.** `event: read` (`SseRead`) as each look starts: `{ "calendar": { "from", "to" } }`,
+`{ "calendarSearch": "words" }`, `{ "event": AiEventItem }`, and `{ "message": AiFoundMessage }` for each `read_mail`.
+Events the text cites as `[e1]` come in `found.events`, under the rules of `found.messages`; `found` is then sent with
+an empty `messages` when no message is cited. A client that does not know `read` ignores it.
 
 ## Search mode
 
@@ -692,6 +747,10 @@ search again from there.
 - The mail tools of the Assistant of Courrier send headers, snippets and up to three message texts the model
   chose to the provider, for a question that needs them; a prompt injection in a message found can only
   steer what the model searches and reads of the same user's mail, never another's, and nothing is written.
+- With `context.calendar` the titles, times, places and guests of the events the model asks for go to the provider, and
+  the notes of those it reads whole. Each look shows in the panel, and the settings name the calendar among what is sent.
+- An invitation is text written by someone else, like a mail: an instruction in it can at most steer what else of the same
+  user's mail and calendar is read for this one answer.
 - The free tiers of the vendors may train on what they receive; the frontend says which provider gets
   the text, and `local` tells the user when it stays with the operator.
 - The quota is in memory, per process (as the other limiters, [auth.md](auth.md#rate-limits)): a restart
@@ -729,3 +788,6 @@ The shape is the one asked for; the changes:
 13. Mail tools ([Mail tools](#mail-tools), asked by Noé on 2026-12-16): the Assistant of Courrier gets
     `search_mail` and `read_mail` without a flag of its own; its answer comes as one `delta` (rounds are not
     streamed), and a provider that refuses tools gets the plain streamed chat.
+14. Events in context and the calendar tools ([Calendar](#calendar), asked by Noé on 2026-12-23): `context.event`,
+    `context.calendar` and `context.timeZone` on `ai.chat`; the stream gains `read` and `found.events`. `calendar` is
+    asked for by the request, so that clients that do not show `read` (iOS, Android) keep the mail tools alone.

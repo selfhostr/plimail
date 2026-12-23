@@ -52,4 +52,28 @@ describe('streamChat', () => {
     });
     expect(answer).toEqual({ text: 'Part le 20 [m1].', found: [m] });
   });
+
+  it('tells what the model reads as it does, and gives the events cited', async () => {
+    const reads: unknown[] = [];
+    const period = { calendar: { from: '2026-12-14', to: '2026-12-20' } };
+    const event = {
+      ref: 'e1',
+      eventId: 'x',
+      recurrenceId: null,
+      summary: 'Dentiste',
+      start: '2026-12-15',
+      end: '2026-12-16',
+      allDay: true,
+    };
+    const answer = await streamChat(ask, {
+      fetch: sse(
+        `event: read\ndata: ${JSON.stringify(period)}\n\n` +
+          'event: delta\ndata: {"text":"Mardi [e1]."}\n\n' +
+          `event: found\ndata: ${JSON.stringify({ messages: [], events: [event] })}\n\nevent: done\ndata: {}\n\n`,
+      ),
+      onRead: (r) => reads.push(r),
+    });
+    expect(reads).toEqual([period]);
+    expect(answer).toEqual({ text: 'Mardi [e1].', found: [], events: [event] });
+  });
 });

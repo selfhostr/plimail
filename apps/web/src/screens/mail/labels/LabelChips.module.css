@@ -47,12 +47,15 @@
   font-size: var(--fs-sm);
 }
 
-/* The left column's label rows: a dot in the label's colour where a folder has its icon. */
+/* The left column's label rows: a dot in the label's colour where a folder has its icon, as wide with its margin and its
+   clear border as the icon's 18 px. */
 .navDot {
+  box-sizing: content-box;
   display: block;
   width: 8px;
   height: 8px;
-  margin: 4px;
+  margin: var(--space-2);
+  border: 1px solid transparent;
   border-radius: 50%;
-  background: var(--label);
+  background: var(--label) padding-box;
 }

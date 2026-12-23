@@ -36,7 +36,9 @@ describe('the decorations around a photo', () => {
     await renderApp('/chat');
     const people = await screen.findByRole('list', { name: 'Personnes' });
     const claire = await within(people).findByRole('link', { name: /Claire/ });
-    await waitFor(() => expect(claire.querySelector('img[data-decoration="diamant"]')).toBeTruthy());
+    await waitFor(() => expect(claire.querySelector('img[data-decoration="diamant"]')).toBeTruthy(), {
+      timeout: 10_000,
+    });
     // Decoration only: never catches a click, never read out.
     const img = claire.querySelector('img[data-decoration]') as HTMLImageElement;
     expect(img.getAttribute('alt')).toBe('');

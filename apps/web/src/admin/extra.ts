@@ -104,6 +104,7 @@ export const adx = defineStrings('admin.extra.adx', {
     incomplete: 'Clé manquante',
     invalidUrl: 'L’adresse doit être une URL https sur un hôte public.',
   },
+  chat: { title: 'Discussions', linkPreviews: 'Aperçus des liens' },
   gif: {
     title: 'GIF',
     key: 'Clé Giphy',

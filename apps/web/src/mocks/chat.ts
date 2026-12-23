@@ -81,6 +81,7 @@ let state: {
   orgs: { id: string; name: string; createdAt: string }[];
   /** A Giphy key saved from the administration. */
   gifKey: boolean;
+  linkPreviews: boolean;
 } | null = null;
 
 const chatOff = () => {
@@ -411,6 +412,7 @@ function seed() {
     hooks,
     orgs: [{ id: ORG.id, name: ORG.name, createdAt: ago(60 * 24 * 30) }],
     gifKey: false,
+    linkPreviews: true,
     attachments: stored,
     reactions: rx,
     photos: new Map([[uid(1), 1]]),
@@ -495,7 +497,7 @@ function render(m: ChatMessage): ChatMessage {
           }),
         }))
     : [];
-  return { ...m, reactions };
+  return { ...m, reactions, previews: db().linkPreviews ? (m.previews ?? []) : [] };
 }
 
 const excerptOf = (m: ChatMessage) => {
@@ -1510,8 +1512,11 @@ export const chatHandlers = [
   }),
 
   // The Giphy key: only whether one is saved, like the server.
-  mockRoute(route('chatAdmin.getLinkPreviews'), () => ({ enabled: true })),
-  mockRoute(route('chatAdmin.setLinkPreviews'), ({ request }) => body<{ enabled: boolean }>(request)),
+  mockRoute(route('chatAdmin.getLinkPreviews'), () => ({ enabled: db().linkPreviews })),
+  mockRoute(route('chatAdmin.setLinkPreviews'), async ({ request }) => {
+    db().linkPreviews = (await body<{ enabled: boolean }>(request)).enabled;
+    return { enabled: db().linkPreviews };
+  }),
   mockRoute(route('chatAdmin.getGifs'), () => gifSettings()),
   mockRoute(route('chatAdmin.setGifKey'), () => {
     db().gifKey = true;

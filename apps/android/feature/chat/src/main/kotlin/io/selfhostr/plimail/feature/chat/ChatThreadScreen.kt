@@ -540,16 +540,22 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
     // A message arrives: follow it when the bottom is in view, or when it is the user's own.
     LaunchedEffect(newest?.id) {
         if (!positioned) return@LaunchedEffect
-        if (newest != null && (listState.firstVisibleItemIndex <= 1 || newest.authorId == state.myId)) listState.animateScrollToItem(0)
+        if (newest != null && ChatScrollRules.followsMessage(state.detached, state.focusSeq != null, listState.firstVisibleItemIndex, newest.authorId == state.myId)) {
+            listState.animateScrollToItem(0)
+        }
     }
     // The original of a reply is brought into view and marked for a moment.
     val focus = state.focusSeq
     LaunchedEffect(focus, reversed) {
         if (focus == null) return@LaunchedEffect
         val index = reversed.indexOfFirst { it is ThreadItem.Bubble && it.message.seq == focus }
-        if (index < 0) return@LaunchedEffect
+        if (index < 0) return@LaunchedEffect actions.focusHandled()
         listState.scrollToItem(index)
-        listState.animateScrollBy(-listState.layoutInfo.viewportSize.height / 3f)
+        val info = listState.layoutInfo
+        info.visibleItemsInfo.firstOrNull { it.index == index }?.let { item ->
+            val lift = ChatScrollRules.liftOriginal(item.offset, item.size, info.viewportEndOffset - info.viewportStartOffset)
+            if (lift > 0f) listState.animateScrollBy(-lift)
+        }
         flash = (reversed[index] as ThreadItem.Bubble).message.id
         actions.focusHandled()
     }
@@ -560,11 +566,13 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         }
     }
     // Reading down a page that is not the newest: the messages after it.
-    LaunchedEffect(listState, state.detached) {
-        if (state.detached) snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it <= 1) actions.loadNewer() }
+    val jumping = focus != null
+    LaunchedEffect(listState, state.detached, jumping) {
+        if (state.detached && ChatScrollRules.mayLoadMore(jumping)) snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it <= 1) actions.loadNewer() }
     }
     // The top is in view: older messages.
-    LaunchedEffect(listState, reversed.size) {
+    LaunchedEffect(listState, reversed.size, jumping) {
+        if (!ChatScrollRules.mayLoadMore(jumping)) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (reversed.isNotEmpty() && last >= reversed.lastIndex - 2) actions.loadOlder()
         }

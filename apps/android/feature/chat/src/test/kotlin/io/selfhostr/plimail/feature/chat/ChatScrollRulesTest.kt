@@ -29,4 +29,29 @@ class ChatScrollRulesTest {
         // Short: it goes up so that its replies show below it.
         assertEquals(-500f, ChatScrollRules.postStartDelta(300, 800))
     }
+
+    @Test
+    fun `a message follows the newest only on the newest page and not while a jump is under way`() {
+        assertTrue(ChatScrollRules.followsMessage(detached = false, jumping = false, firstVisibleIndex = 0, mine = false))
+        assertTrue(ChatScrollRules.followsMessage(detached = false, jumping = false, firstVisibleIndex = 30, mine = true))
+        assertFalse(ChatScrollRules.followsMessage(detached = false, jumping = false, firstVisibleIndex = 30, mine = false))
+        // A page around an old message, or the jump itself: the "newest" of the page is not the thread's.
+        assertFalse(ChatScrollRules.followsMessage(detached = true, jumping = false, firstVisibleIndex = 0, mine = true))
+        assertFalse(ChatScrollRules.followsMessage(detached = false, jumping = true, firstVisibleIndex = 0, mine = true))
+    }
+
+    @Test
+    fun `older and newer pages wait for the jump`() {
+        assertFalse(ChatScrollRules.mayLoadMore(true))
+        assertTrue(ChatScrollRules.mayLoadMore(false))
+    }
+
+    @Test
+    fun `an original is lifted a third of the viewport, never out of the top`() {
+        assertEquals(300f, ChatScrollRules.liftOriginal(offset = 0, size = 100, viewport = 900))
+        // Near the top of the page (nothing older to scroll past): only what is left above it.
+        assertEquals(50f, ChatScrollRules.liftOriginal(offset = 750, size = 100, viewport = 900))
+        assertEquals(0f, ChatScrollRules.liftOriginal(offset = 800, size = 100, viewport = 900))
+        assertEquals(0f, ChatScrollRules.liftOriginal(offset = 850, size = 100, viewport = 900))
+    }
 }

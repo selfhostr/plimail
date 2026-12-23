@@ -2,9 +2,11 @@ import { IconClose } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
-import type { AdminSectionId } from '../admin/sections.ts';
+import { type AdminSectionId, mayOpen } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
-import { AdminPage } from '../app/lazy.ts';
+import { AdminPage, SettingsDock } from '../app/lazy.ts';
+import { useActiveCall } from '../rooms/callStore.ts';
+import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { backgroundView } from './background.ts';
 import { type Part, sectionContent } from './content.tsx';
@@ -37,6 +39,8 @@ export function SettingsPage({
 }) {
   const content = sectionContent[section];
   const me = useMe().data?.user;
+  const chatRole = useChatMe().data?.role;
+  const calling = useActiveCall() !== null;
   const router = useRouter();
   const titleId = useId();
   const [query, setQuery] = useState('');
@@ -49,9 +53,9 @@ export function SettingsPage({
   }, [part]);
   const parts: Part[] | null = admin || sub ? null : Array.isArray(content) ? content : null;
   const Single = admin || sub || Array.isArray(content) ? null : content;
-  // A user who is not an admin never sees the name of an admin page, only « Accès réservé » under this title.
+  // Who may not open an admin page never sees its name, only « Accès réservé » under this title.
   const title = admin
-    ? me && !me.isAdmin
+    ? me && !mayOpen(admin, me.isAdmin, chatRole)
       ? t.admin.title
       : t.admin.pages[admin]
     : sub
@@ -66,10 +70,15 @@ export function SettingsPage({
       }}
       className={s.overlay}
     >
-      <Modal className={s.modal}>
+      <Modal className={calling ? `${s.modal} ${s.modalCall}` : s.modal}>
         <Dialog aria-labelledby={titleId} data-settings-window="" ref={dialogRef} className={s.dialog}>
           {({ close }) => (
             <>
+              {calling && (
+                <Suspense fallback={null}>
+                  <SettingsDock />
+                </Suspense>
+              )}
               <SettingsNav section={section} admin={admin} query={query} onQuery={setQuery} />
               <div className={s.content}>
                 <header className={s.head}>

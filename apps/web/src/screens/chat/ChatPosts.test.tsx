@@ -3,9 +3,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { addWebhookPost, setConversationCreator, setHookMine, setMyChatRole } from '../../mocks/chat.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
+const SUPPORT = '00000000-0000-4000-8000-000000007101';
 const GENERAL = '00000000-0000-4000-8000-000000007102';
 
 async function makeChannel(name: string): Promise<string> {
@@ -27,7 +29,8 @@ describe('posts channels', () => {
   it('the team dialog creates a posts channel', async () => {
     const user = userEvent.setup();
     await renderApp(`/chat?c=${GENERAL}`);
-    await user.click(await screen.findByRole('button', { name: 'Nouvelle équipe' }));
+    await user.click(await screen.findByRole('button', { name: 'Nouveau' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouvelle équipe' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom de l’équipe'), 'annonces');
     await user.click(within(dialog).getByRole('checkbox', { name: 'Salon de posts' }));
@@ -46,7 +49,9 @@ describe('posts channels', () => {
     await send(id, { parentId: old.message.id, text: 'une réponse' });
     await renderApp(`/chat?c=${id}`);
     const list = await screen.findByRole('list', { name: 'Posts' });
-    const rows = within(list).getAllByRole('button');
+    const rows = within(list)
+      .getAllByRole('button')
+      .filter((b) => !b.getAttribute('aria-label'));
     expect(rows.map((r) => r.querySelector('span')?.textContent)).toEqual(['Premier', 'Second']);
     expect(rows[0]?.textContent).toContain('1 réponse');
     expect(rows[1]?.textContent).toContain('Aucune réponse');
@@ -82,5 +87,125 @@ describe('posts channels', () => {
     await renderApp(`/chat?c=${GENERAL}`);
     await screen.findByRole('heading', { level: 1, name: 'général' });
     expect(screen.queryByRole('button', { name: 'Nouveau post' })).toBeNull();
+  });
+
+  describe('deleting', () => {
+    const row = async (name: RegExp) => {
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      return within(list).findByRole('button', { name });
+    };
+
+    it('a manager deletes a webhook post from the list, with its replies, staying in the list', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('hooks');
+      const card = { title: 'Disk', status: 'warn' as const, fields: [{ label: 'Host', value: 'dev' }] };
+      const hookPost = addWebhookPost(id, 'Disk at 91 %', { card });
+      addWebhookPost(id, 'ack', { parentId: hookPost });
+      await send(id, { title: 'Keep', text: 'k' });
+      await renderApp(`/chat?c=${id}`);
+      await row(/^Disk at 91/);
+      await user.click(screen.getByRole('button', { name: /Supprimer le post : Disk at 91/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('Le post et sa réponse seront supprimés pour tout le monde');
+      await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByText(/Disk at 91/)).toBeNull());
+      const list = await screen.findByRole('list', { name: 'Posts' });
+      expect(within(list).getAllByRole('button', { name: /^Keep/ })).toHaveLength(1);
+      const res = await fetch(`/api/chat/conversations/${id}/posts/${hookPost}`);
+      const { post, replies } = (await res.json()) as {
+        post: { deletedAt: string | null; card: unknown };
+        replies: { deletedAt: string | null }[];
+      };
+      expect(post.deletedAt).toBeTruthy();
+      expect(post.card).toBeNull();
+      expect(replies.every((r) => r.deletedAt)).toBe(true);
+    });
+
+    it('the open post has a clear button, and after deleting it the list is back', async () => {
+      const user = userEvent.setup();
+      const id = await makeChannel('open');
+      await send(id, { title: 'Mine', text: 'x' });
+      await renderApp(`/chat?c=${id}`);
+      await user.click(await row(/^Mine/));
+      await user.click(await screen.findByRole('button', { name: 'Supprimer le post' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('Le post sera supprimé pour tout le monde');
+      await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+      expect(await screen.findByText('Aucun post pour le moment.')).toBeTruthy();
+    });
+
+    it('a member who is not a manager has no delete button on the post of a webhook', async () => {
+      setMyChatRole('member');
+      const user = userEvent.setup();
+      const id = await makeChannel('plain');
+      setConversationCreator(id, '00000000-0000-4000-8000-0000000000aa');
+      addWebhookPost(id, 'From CI');
+      await renderApp(`/chat?c=${id}`);
+      await user.click(await row(/^From CI/));
+      await screen.findByRole('heading', { name: 'Sans titre' });
+      expect(screen.queryByRole('button', { name: 'Supprimer le post' })).toBeNull();
+    });
+  });
+
+  describe('a webhook message in an ordinary channel', () => {
+    const menuOf = async (text: string) => {
+      const msg = (await screen.findByText(text)).closest('[data-seq]') as HTMLElement;
+      return within(msg);
+    };
+
+    it('a manager has « Supprimer le message » on a card, and confirms it', async () => {
+      const user = userEvent.setup();
+      await renderApp(`/chat?c=${SUPPORT}`);
+      const m = await menuOf('Le service IMAP ne répond plus.');
+      await user.click(m.getByRole('button', { name: 'Plus' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Supprimer le message' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+      await waitFor(() => expect(screen.queryByText('Le service IMAP ne répond plus.')).toBeNull());
+    });
+
+    it('the creator of the webhook, a plain member, has it; another member does not', async () => {
+      setMyChatRole('member');
+      setConversationCreator(SUPPORT, '00000000-0000-4000-8000-0000000000aa');
+      setHookMine(true);
+      const user = userEvent.setup();
+      await renderApp(`/chat?c=${SUPPORT}`);
+      const m = await menuOf('Le disque se remplit.');
+      await waitFor(async () => {
+        await user.click(m.getByRole('button', { name: 'Plus' }));
+        expect(await screen.findByRole('menuitem', { name: 'Supprimer le message' })).toBeTruthy();
+      });
+    });
+
+    it('a member who did not make the webhook has no delete', async () => {
+      setMyChatRole('member');
+      setConversationCreator(SUPPORT, '00000000-0000-4000-8000-0000000000aa');
+      setHookMine(false);
+      const user = userEvent.setup();
+      await renderApp(`/chat?c=${SUPPORT}`);
+      const m = await menuOf('Le disque se remplit.');
+      await user.click(m.getByRole('button', { name: 'Plus' }));
+      await screen.findByRole('menuitem', { name: 'Copier le texte' });
+      expect(screen.queryByRole('menuitem', { name: 'Supprimer le message' })).toBeNull();
+    });
+  });
+
+  it('the creator of a webhook, a plain member, deletes its post from the list; not another one', async () => {
+    setMyChatRole('member');
+    const user = userEvent.setup();
+    const id = await makeChannel('mine');
+    setConversationCreator(id, '00000000-0000-4000-8000-0000000000aa');
+    addWebhookPost(id, 'Deploy done', { mine: true });
+    addWebhookPost(id, 'Not mine', { mine: false });
+    await renderApp(`/chat?c=${id}`);
+    await user.click(await screen.findByRole('button', { name: /Supprimer le post : Deploy done/ }));
+    expect(screen.queryByRole('button', { name: /Supprimer le post : Not mine/ })).toBeNull();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('Les réponses des autres restent');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await waitFor(() => expect(within(list).queryByText(/Deploy done/)).toBeNull());
+    expect(within(list).getByText(/Not mine/)).toBeTruthy();
   });
 });

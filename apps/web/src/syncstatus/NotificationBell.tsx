@@ -147,7 +147,7 @@ export function NotificationBell() {
       {/* Inside `main`, as everything on the page must be (axe `region`). */}
       <Popover
         placement="right bottom"
-        offset={16}
+        offset={12}
         className={s.popover}
         UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
       >

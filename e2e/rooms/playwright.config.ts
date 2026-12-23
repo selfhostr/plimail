@@ -11,6 +11,10 @@ const use = {
     args: [
       '--use-fake-device-for-media-stream',
       '--use-fake-ui-for-media-stream',
+      // A recorded voice (PCM WAV) as the microphone of everyone: the scenarios then run with the noise reduction on.
+      ...(process.env.ROOMS_VOICE_WAV
+        ? [`--use-file-for-fake-audio-capture=${process.env.ROOMS_VOICE_WAV}`]
+        : []),
       '--auto-select-desktop-capture-source=Entire screen',
       '--auto-accept-this-tab-capture',
       '--autoplay-policy=no-user-gesture-required',
@@ -35,7 +39,7 @@ export default defineConfig({
     { name: 'lk-udp-blocked', testMatch: 'udp-blocked.spec.ts', use },
     {
       name: 'plimail',
-      testMatch: /(plimail|dbg)\.spec\.ts/,
+      testMatch: /(plimail|noise|dbg)\.spec\.ts/,
       use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
     },
     // The long call (ROOMS_LONG minutes, default 16): run-long.sh up first, see README.md. Not part of a plain run.

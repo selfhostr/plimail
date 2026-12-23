@@ -23,10 +23,10 @@ import { p as ps } from './strings.ts';
 import { ThemeMenuSection } from './ThemeSwitch.tsx';
 
 /**
- * From the avatar (32 px, centred in the 56 px rail) to 8 px past the rail's edge: the menu opens over the column,
+ * From the avatar (30 px, centred in the 48 px rail) to 8 px past the rail's edge: the menu opens over the column,
  * not against the avatar.
  */
-const RAIL_GAP = 20;
+const RAIL_GAP = 17;
 
 const VISUALLY_HIDDEN = {
   position: 'absolute',

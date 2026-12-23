@@ -22,6 +22,14 @@
   outline: none;
 }
 
+/* During a call its panel stays in reach at the foot of the left column (rooms/CallDock.tsx measures that column into
+   `--call-side`): the window keeps clear of it, and stays centred when there is room for both. */
+.modalCall {
+  --w: min(900px, 90vw, calc(100vw - var(--call-side, 0px) - 36px));
+  width: var(--w);
+  margin-left: max(0px, calc(2 * (var(--call-side, 0px) + 12px) - (100vw - var(--w))));
+}
+
 .dialog {
   display: flex;
   width: 100%;

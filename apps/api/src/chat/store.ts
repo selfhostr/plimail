@@ -17,6 +17,7 @@ import type {
   ChatTeam,
   ChatWebhook,
 } from '@plimail/contract';
+import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
@@ -233,15 +234,20 @@ function durationLabel(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** The start of a Markdown text without its marks: enough of it for an excerpt, whatever its length. */
+const plainStart = (text: string) => plainText(text.slice(0, 4000));
+
 /**
  * A message in a few words (specs/api/chat.md#shapes, ChatLastMessage.excerpt): its text on one line, cut to 140
  * characters; without text its first file (`📎 name`, a GIF file `GIF`) and how many more; only GIF links: `GIF`.
+ * `markdown`: the text of a posts channel, said without its marks.
  */
 export function excerptOf(
   text: string,
   files: { count: number; first: { filename: string; contentType: string; voiceMs?: number | null } | null },
+  markdown = false,
 ): string {
-  const line = text.replace(/\s+/g, ' ').trim();
+  const line = markdown ? plainStart(text) : text.replace(/\s+/g, ' ').trim();
   if (line) return isOnlyGifs(text) ? 'GIF' : cutGraphemes(line, EXCERPT_MAX);
   if (!files.first) return '';
   const label =
@@ -351,12 +357,16 @@ function lastMessageOf(r: ConversationRow): ChatLastMessage | null {
     seq: String(r.lm_seq),
     authorId: r.lm_author_id,
     authorName: r.lm_author_name ?? '',
-    excerpt: excerptOf(r.lm_body ?? '', {
-      count: r.lm_files ?? 0,
-      first: r.lm_file_name
-        ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '', voiceMs: r.lm_voice_ms }
-        : null,
-    }),
+    excerpt: excerptOf(
+      r.lm_body ?? '',
+      {
+        count: r.lm_files ?? 0,
+        first: r.lm_file_name
+          ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '', voiceMs: r.lm_voice_ms }
+          : null,
+      },
+      r.kind === 'team' && r.posts,
+    ),
     createdAt: iso(r.lm_created_at) as string,
   };
 }
@@ -822,9 +832,10 @@ export async function listPosts(
     last_activity: Date;
     replies: number;
     deleted: boolean;
+    webhook_id: string | null;
   }>`
     SELECT * FROM (
-      SELECT p.id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
+      SELECT p.id, p.webhook_id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
@@ -838,7 +849,8 @@ export async function listPosts(
       WHERE p.org_id = ${orgId}::uuid AND p.conversation_id = ${conversationId}::uuid
         AND pm.parent_id IS NULL
     ) t
-    WHERE ${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz
+    WHERE (NOT t.deleted OR t.replies > 0)
+      AND (${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz)
     ORDER BY t.last_activity DESC, t.id DESC LIMIT ${limit + 1}`.execute(db);
   return {
     posts: rows.slice(0, limit).map((r) => ({
@@ -849,8 +861,9 @@ export async function listPosts(
       createdAt: iso(r.created_at) as string,
       lastActivityAt: iso(r.last_activity) as string,
       replyCount: r.replies,
-      excerpt: r.deleted ? '' : cutGraphemes(r.body.replace(/\s+/g, ' ').trim(), EXCERPT_MAX),
+      excerpt: r.deleted ? '' : cutGraphemes(plainStart(r.body), EXCERPT_MAX),
       deleted: r.deleted,
+      webhookId: r.webhook_id,
     })),
     hasMore: rows.length > limit,
   };
@@ -970,9 +983,41 @@ export async function editMessage(
   });
 }
 
+/** Soft-deletes one message of the conversation (text, title, files, reactions gone); false when already deleted. */
+async function softDelete(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<boolean> {
+  const { rows } = await sql`SELECT 1 FROM chat_message_edits
+    WHERE message_id = ${messageId}::uuid AND deleted_at IS NOT NULL`.execute(trx);
+  if (rows.length) return false;
+  await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`UPDATE chat_post_meta SET title = NULL WHERE message_id = ${messageId}::uuid`.execute(trx);
+  await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+    trx,
+  );
+  await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)
+    VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
+    ON CONFLICT (message_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`.execute(trx);
+  return true;
+}
+
 /**
- * Deletes the caller's own message softly: text and mentions emptied, files and reactions removed, the date in
- * chat_message_edits. `changed` false when it was already deleted; null when not of the conversation.
+ * Deletes a message softly: text and mentions emptied, files and reactions removed, the date in
+ * chat_message_edits. Who may is decided here, from the locked row (the route only says what the caller is):
+ * - a webhook's message: a manager of the team (`manager`) or the creator of that webhook while it exists; anyone
+ *   else is refused (`chat_message_webhook`);
+ * - any other message: its author, and in a posts channel (`posts`) a manager too, who then takes a post's replies
+ *   with it. The webhook's creator who is no manager takes that one message only.
+ * `deletedIds` lists the messages really deleted now (empty when it was already deleted); null when not of the
+ * conversation. Throws MessageChangeError.
  */
 export async function deleteMessage(
   db: Database,
@@ -980,25 +1025,45 @@ export async function deleteMessage(
   conversationId: string,
   messageId: string,
   userId: string,
-): Promise<{ changed: boolean } | null> {
+  who: { manager: boolean; posts: boolean } = { manager: false, posts: false },
+): Promise<{ changed: boolean; deletedIds: string[] } | null> {
   return db.transaction().execute(async (trx) => {
-    const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
-    if (!own) return null;
-    if (own.deleted) return { changed: false };
-    await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`UPDATE chat_post_meta SET title = NULL WHERE message_id = ${messageId}::uuid`.execute(trx);
-    await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
-      trx,
-    );
-    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)
-      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
-      ON CONFLICT (message_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`.execute(trx);
-    return { changed: true };
+    const { rows } = await sql<{
+      author_id: string | null;
+      is_webhook: boolean;
+      hook_creator: string | null;
+    }>`
+      SELECT x.author_id, (x.source = 'webhook') AS is_webhook,
+        (SELECT w.created_by FROM chat_webhooks w WHERE w.id = x.webhook_id) AS hook_creator
+      FROM chat_messages x
+      WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+      FOR UPDATE OF x`.execute(trx);
+    const row = rows[0];
+    if (!row) return null;
+    const me = userId.toLowerCase();
+    let cascade = false;
+    if (row.is_webhook) {
+      const creator = row.hook_creator?.toLowerCase() === me;
+      if (!who.manager && !creator) throw new MessageChangeError('chat_message_webhook');
+      cascade = who.manager && who.posts;
+    } else if (row.author_id?.toLowerCase() === me) {
+      cascade = who.manager && who.posts;
+    } else if (who.manager && who.posts) {
+      cascade = true;
+    } else {
+      throw new MessageChangeError('chat_not_author');
+    }
+    const ids = [messageId];
+    if (cascade) {
+      const { rows: replies } = await sql<{ id: string }>`SELECT x.id FROM chat_messages x
+        JOIN chat_post_meta pm ON pm.message_id = x.id
+        WHERE pm.parent_id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid
+        ORDER BY x.seq FOR UPDATE OF x`.execute(trx);
+      ids.push(...replies.map((r) => r.id));
+    }
+    const deletedIds: string[] = [];
+    for (const id of ids) if (await softDelete(trx, orgId, conversationId, id)) deletedIds.push(id);
+    return { changed: deletedIds.length > 0, deletedIds };
   });
 }
 
@@ -1127,6 +1192,7 @@ type WebhookRow = {
   created_at: Date;
   last_used_at: Date | null;
   created_by: string | null;
+  mine?: boolean;
 };
 const webhook = (r: WebhookRow): ChatWebhook => ({
   id: r.id,
@@ -1134,11 +1200,17 @@ const webhook = (r: WebhookRow): ChatWebhook => ({
   createdAt: iso(r.created_at) as string,
   lastUsedAt: iso(r.last_used_at),
   createdBy: r.created_by,
+  mine: r.mine === true,
 });
 
-export async function listWebhooks(db: Database, orgId: string, teamId: string): Promise<ChatWebhook[]> {
+export async function listWebhooks(
+  db: Database,
+  orgId: string,
+  teamId: string,
+  viewerId: string,
+): Promise<ChatWebhook[]> {
   const { rows } = await sql<WebhookRow>`
-    SELECT w.id, w.name, w.created_at, w.last_used_at,
+    SELECT w.id, w.name, w.created_at, w.last_used_at, (w.created_by = ${viewerId}::uuid) AS mine,
       coalesce(nullif(u.display_name, ''), u.username) AS created_by
     FROM chat_webhooks w LEFT JOIN users u ON u.id = w.created_by
     WHERE w.org_id = ${orgId}::uuid AND w.conversation_id = ${teamId}::uuid
@@ -1167,7 +1239,7 @@ export async function createWebhook(
       VALUES (${orgId}::uuid, ${teamId}::uuid, ${name}, ${hashWebhookToken(token)}, ${userId}::uuid)
       RETURNING id`.execute(trx);
     const id = (rows[0] as { id: string }).id;
-    const list = await listWebhooks(trx, orgId, teamId);
+    const list = await listWebhooks(trx, orgId, teamId, userId);
     return { webhook: list.find((w) => w.id === id) as ChatWebhook, token };
   });
 }

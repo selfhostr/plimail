@@ -207,6 +207,8 @@ export const ChatPostSummary = z.object({
   /** The start of the body as plain text, a few words. */
   excerpt: z.string(),
   deleted: z.boolean(),
+  /** The webhook that made the post, when one did (optional for older servers; always set here). */
+  webhookId: z.string().nullable().optional(),
 });
 export type ChatPostSummary = z.infer<typeof ChatPostSummary>;
 
@@ -250,6 +252,8 @@ export const ChatWebhook = z.object({
   createdAt: IsoInstant,
   lastUsedAt: IsoInstant.nullable(),
   createdBy: z.string().nullable(),
+  /** The caller made this webhook (optional for older servers; always set here). */
+  mine: z.boolean().optional(),
 });
 export type ChatWebhook = z.infer<typeof ChatWebhook>;
 

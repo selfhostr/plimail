@@ -17,7 +17,14 @@ export type CallProblem =
   | 'failed';
 
 /** Something that went wrong without ending the call. */
-export type CallNotice = 'micDenied' | 'noMic' | 'micFailed' | 'shareDenied' | 'shareFailed' | 'audioFailed';
+export type CallNotice =
+  | 'micDenied'
+  | 'noMic'
+  | 'micFailed'
+  | 'shareDenied'
+  | 'shareFailed'
+  | 'audioFailed'
+  | 'denoiseFailed';
 
 export type RoomPerson = {
   identity: string;
@@ -50,6 +57,8 @@ export type EngineEvent =
 export type ConnectOptions = {
   micId: string | null;
   outId: string | null;
+  /** The noise reduction of the microphone. */
+  denoise: boolean;
   /** Saved local volume per identity, applied before anyone is heard. */
   volumes: Record<string, number>;
 };
@@ -73,6 +82,11 @@ export interface RoomEngine {
   /** `volume` from 0 to 1 for one person. */
   setVolume(identity: string, volume: number): void;
   setMicDevice(id: string | null): Promise<void>;
+  /**
+   * The noise reduction of the own microphone, during a call too. When it cannot run the microphone stays as it is and
+   * a `denoiseFailed` notice says so.
+   */
+  setDenoise(on: boolean): Promise<void>;
   setOutputDevice(id: string | null): Promise<void>;
   startShare(): Promise<void>;
   stopShare(): Promise<void>;

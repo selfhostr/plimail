@@ -3,15 +3,10 @@
 // so no browser ever got the chat's pushes. It shows while this browser is neither subscribed nor blocked, and
 // goes away for good on « Pas maintenant » (the avatar menu still offers it, and Réglages shows the state).
 import { Button } from '@plimail/ui';
-import { useMutation } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
-import {
-  type BrowserPushState,
-  enableBrowserPush,
-  pushFailure,
-  readBrowserPush,
-} from '../../settings/notifications/browserPush.ts';
+import { useState } from 'react';
+import { usePushState } from '../../settings/notifications/pushStore.ts';
 import s from './Chat.module.css';
+import { useChatMe } from './me.ts';
 import { tc } from './strings.ts';
 
 const DISMISSED = 'plimail.chat.pushBanner';
@@ -24,27 +19,23 @@ function dismissed(): boolean {
   }
 }
 
-/** This browser's push state, read again after each change; `enable` asks the permission and subscribes. */
+/** This browser's push state, the same object everywhere on the page (`pushStore.ts`). */
 export function useChatPush() {
-  const [state, setState] = useState<BrowserPushState>({ kind: 'loading' });
-  const refresh = useCallback(async () => {
-    try {
-      setState(await readBrowserPush());
-    } catch {
-      setState({ kind: 'off' });
-    }
-  }, []);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  const enable = useMutation({ mutationFn: enableBrowserPush, onSettled: refresh });
-  const error = enable.isError
-    ? pushFailure(enable.error) === 'not_configured'
-      ? tc.push.notConfigured
-      : tc.push.failed
+  const push = usePushState(useChatMe().data?.userId);
+  const error = push.error
+    ? {
+        blocked: tc.push.blocked,
+        not_configured: tc.push.notConfigured,
+        other: tc.push.failed,
+        disable: tc.push.disableFailed,
+      }[push.error]
     : null;
-  const canEnable = state.kind === 'ask' || state.kind === 'off';
-  return { state, canEnable, enable: () => enable.mutate(), pending: enable.isPending, error };
+  return { ...push, error };
+}
+
+/** The bar is up: it carries the push error itself; otherwise the profile menu's area does. */
+export function bannerOpen(canEnable: boolean): boolean {
+  return canEnable && !dismissed();
 }
 
 export function PushBanner() {

@@ -1,42 +1,35 @@
-// The top of the left column on the Discussions screen: the organisation's name, a search, its teams with their
-// unread counters, then the direct messages with a presence dot. Any member creates teams from here.
-import { Button, cx, IconButton, IconCompose, IconPlus, NavItem } from '@plimail/ui';
+// The top of the left column on the Discussions screen: a search with a « + » beside it, the text teams with their
+// unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
+import { cx, IconButton, IconPlus, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
+import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { menuOn } from '../calendar/ContextMenu.tsx';
+import p from '../mail/Popover.module.css';
 import { Avatar } from './Avatar.tsx';
-import {
-  type ChatConversation,
-  type ChatMember,
-  useChatMe,
-  useConversations,
-  useMembers,
-  useOpenDirect,
-} from './api.ts';
-import b from './Bots.module.css';
+import { type ChatMember, useChatMe, useConversations, useMembers, useOpenDirect, useRooms } from './api.ts';
+import { BotAvatar } from './BotAvatar.tsx';
 import { useBots } from './botsApi.ts';
+import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
+import n from './ChatNav.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
-import { IconBot, IconHash } from './icons.tsx';
+import { IconHash, IconMessage, IconRoom } from './icons.tsx';
+import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
+import { usePersonMenu } from './PersonMenu.tsx';
+import { RoomDialog } from './RoomDialog.tsx';
 import { RoomsNav } from './RoomsNav.tsx';
 import { tc } from './strings.ts';
 
-const BotAdmin = lazy(() => import('./BotAdmin.tsx').then((m) => ({ default: m.BotAdmin })));
-
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
-/** A conversation's row: its name over the newest message (`lastMessage` of the conversation), when there is one. */
-function RowText({ c, selfId }: { c: ChatConversation; selfId: string }) {
-  const last = c.lastMessage;
-  if (!last) return <>{c.name}</>;
-  const who = last.authorId === selfId ? tc.youPrefix : c.kind === 'team' ? `${last.authorName}: ` : '';
+/** A bot's row: its name, and that it is a bot. */
+function BotName({ name }: { name: string }) {
   return (
-    <span className={s.rowStack}>
-      <span className={s.rowTitle}>{c.name}</span>
-      <span className={s.rowPreview}>
-        {who}
-        {last.excerpt}
-      </span>
+    <span className={n.botName}>
+      <span className={n.clip}>{name}</span>
+      <span className={n.botTag}>{tb.badge}</span>
     </span>
   );
 }
@@ -48,26 +41,39 @@ export function ChatNav() {
   const conversations = useConversations(!!me?.org).data?.conversations ?? [];
   const members = useMembers(!!me?.org).data?.members ?? [];
   const openDirect = useOpenDirect();
+  const { openPerson, personMenu } = usePersonMenu();
   const [query, setQuery] = useState('');
-  const [newTeam, setNewTeam] = useState(false);
-  const [newDirect, setNewDirect] = useState(false);
-  const [manageBots, setManageBots] = useState(false);
+  const [creating, setCreating] = useState<'message' | 'team' | 'room' | null>(null);
   // An older server has no bots: the query fails once and the nav shows nothing of them.
-  const botsKnown = useBots(!!me?.org).isSuccess;
+  const bots = useBots(!!me?.org).data?.bots ?? [];
+  const [pickedBot, setPickedBot] = useState<string | null>(null);
+  const rooms = me?.features.rooms === true;
+  const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
 
   const q = query.trim().toLowerCase();
   const match = (text: string) => !q || text.toLowerCase().includes(q);
-  const teams = conversations.filter((c) => c.kind === 'team' && match(c.name));
+  const teams = conversations.filter((c) => c.kind === 'team' && !c.bots && match(c.name));
   const directs = conversations.filter(
     (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
   );
   const withDirect = new Set(conversations.flatMap((c) => (c.peer ? [c.peer.id] : [])));
   const people = q
     ? members.filter(
-        (m) => m.id !== me.userId && !withDirect.has(m.id) && (match(nameOf(m)) || match(m.username)),
+        (x) => x.id !== me.userId && !withDirect.has(x.id) && (match(nameOf(x)) || match(x.username)),
       )
     : [];
+
+  // The bots share one conversation (specs/api/chat-bots.md#the-bot-channel): each is a way into it. What waits in it
+  // is said once, on the first; its count is only of the messages that mention the reader.
+  const channel = conversations.find((c) => c.bots);
+  const known = bots.filter((b) => b.enabled);
+  const botRows = channel
+    ? (known.length > 0 ? known : [{ id: channel.id, name: channel.name, online: false }]).filter(
+        (b) => match(b.name) || match(channel.name),
+      )
+    : [];
+  const shownBot = botRows.find((b) => b.id === pickedBot) ?? botRows[0];
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
@@ -75,127 +81,148 @@ export function ChatNav() {
 
   return (
     <>
-      <Button
-        variant="primary"
-        icon={<IconCompose />}
-        className={s.newMessage}
-        data-create
-        onPress={() => setNewDirect(true)}
-      >
-        {tc.newMessage}
-      </Button>
-      <div className={s.navHead}>
-        <h2 className={s.orgName}>{me.org.name}</h2>
-        <input
-          type="search"
-          className={s.search}
-          aria-label={tc.search}
-          placeholder={tc.searchPlaceholder}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-      <nav aria-label={tc.nav} className={s.nav}>
-        <div className={s.sectionHead}>
-          <h3 className={s.sectionTitle}>{tc.teams}</h3>
-          <IconButton
-            size="sm"
-            icon={<IconPlus size="sm" />}
-            aria-label={tc.newTeam}
-            onPress={() => setNewTeam(true)}
+      <search className={n.top}>
+        <label className={n.field}>
+          <IconSearch size="sm" />
+          <input
+            type="search"
+            className={n.input}
+            aria-label={tc.search}
+            placeholder={tc.search}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
-        {[...teams.filter((c) => !c.bots), ...teams.filter((c) => c.bots)].map((c) =>
-          c.bots ? (
-            // The bot channel: its own icon, a quieter look and no preview. Its count is only of the messages that
-            // mention the reader (specs/api/chat-bots.md#the-bot-channel).
-            <NavItem
-              key={c.id}
-              href={`/chat?c=${c.id}`}
-              icon={<IconBot />}
-              isActive={search.c === c.id}
-              count={c.unread}
-              countLabel={(n) => `${tc.unread(n)}, ${tc.mentioned}`}
-              className={cx(b.navItem, c.unread > 0 && s.mentionItem)}
-            >
-              {c.name}
-            </NavItem>
-          ) : (
-            <NavItem
-              key={c.id}
-              href={`/chat?c=${c.id}`}
-              icon={<IconHash />}
-              isActive={search.c === c.id}
-              count={c.unread}
-              countLabel={(n) => (c.mentioned ? `${tc.unread(n)}, ${tc.mentioned}` : tc.unread(n))}
-              className={cx(
-                c.unread > 0 && s.unreadItem,
-                c.mentioned && s.mentionItem,
-                c.lastMessage && s.withPreview,
+        </label>
+        <MenuTrigger>
+          <IconButton icon={<IconPlus />} aria-label={tb.menu.create} className={n.create} data-create />
+          <Popover placement="bottom end" offset={6} className={m.popover} aria-label={tb.menu.create}>
+            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+              <MenuItem id="message" className={p.item}>
+                <IconMessage size={16} />
+                {tc.newMessage}
+              </MenuItem>
+              <MenuItem id="team" className={p.item}>
+                <IconHash size={16} />
+                {tc.newTeam}
+              </MenuItem>
+              {roomsReady && (
+                <MenuItem id="room" className={p.item}>
+                  <IconRoom size={16} />
+                  {tc.rooms.newRoom}
+                </MenuItem>
               )}
-            >
-              <RowText c={c} selfId={me.userId} />
-            </NavItem>
-          ),
-        )}
-        {botsKnown && me.role === 'admin' && (
-          <button type="button" className={cx(s.linkButton, b.navManage)} onClick={() => setManageBots(true)}>
-            {tb.manage}
-          </button>
-        )}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      </search>
+      <nav aria-label={tc.nav} className={n.nav}>
+        <h3 className={n.title} id="chat-teams">
+          {tc.teams}
+        </h3>
+        <ul className={n.list} aria-labelledby="chat-teams">
+          {teams.map((c) => (
+            <li key={c.id}>
+              <NavItem
+                href={`/chat?c=${c.id}`}
+                icon={<ChannelIcon posts={c.posts} />}
+                isActive={search.c === c.id}
+                count={c.unread}
+                countLabel={(x) => (c.mentioned ? `${tc.unread(x)}, ${tc.mentioned}` : tc.unread(x))}
+                className={cx(n.row, c.unread > 0 && n.unread, c.mentioned && n.mention)}
+              >
+                {c.name}
+              </NavItem>
+            </li>
+          ))}
+        </ul>
         {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
-        <RoomsNav members={members} selfId={me.userId} enabled={me.features.rooms === true} />
-        <div className={s.sectionHead}>
-          <h3 className={s.sectionTitle}>{tc.directs}</h3>
-        </div>
-        {directs.map((c) => (
-          <NavItem
-            key={c.id}
-            href={`/chat?c=${c.id}`}
-            icon={<Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />}
-            isActive={search.c === c.id}
-            count={c.unread}
-            countLabel={tc.unread}
-            className={cx(c.unread > 0 && s.unreadItem, c.lastMessage && s.withPreview)}
-          >
-            <RowText c={c} selfId={me.userId} />
-          </NavItem>
-        ))}
-        {directs.length === 0 && people.length === 0 && (
+        <RoomsNav members={members} selfId={me.userId} enabled={rooms} openPerson={openPerson} />
+        <h3 className={n.title} id="chat-people">
+          {tc.people}
+        </h3>
+        <ul className={n.list} aria-labelledby="chat-people">
+          {channel &&
+            botRows.map((b) => (
+              // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+              <li key={b.id} {...menuOn(openPerson({ name: b.name, userId: null }))}>
+                <NavItem
+                  href={`/chat?c=${channel.id}`}
+                  icon={
+                    <div className={n.face}>
+                      <BotAvatar small online={b.online} />
+                    </div>
+                  }
+                  isActive={search.c === channel.id && b === shownBot}
+                  onPress={() => setPickedBot(b.id)}
+                  count={b === botRows[0] ? channel.unread : 0}
+                  countLabel={(x) => `${tc.unread(x)}, ${tc.mentioned}`}
+                  className={cx(n.row, b === botRows[0] && channel.unread > 0 && cx(n.unread, n.mention))}
+                >
+                  <BotName name={b.name} />
+                </NavItem>
+              </li>
+            ))}
+          {directs.map((c) => (
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside
+            <li
+              key={c.id}
+              {...(c.peer && menuOn(openPerson({ name: c.name, userId: c.peer.id, conversation: c })))}
+            >
+              <NavItem
+                href={`/chat?c=${c.id}`}
+                icon={
+                  <div className={n.face}>
+                    <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />
+                  </div>
+                }
+                isActive={search.c === c.id}
+                count={c.unread}
+                countLabel={tc.unread}
+                className={cx(n.row, c.unread > 0 && n.unread)}
+              >
+                {c.name}
+              </NavItem>
+            </li>
+          ))}
+          {people.map((x) => (
+            <li key={x.id}>
+              <button type="button" className={cx(n.row, n.person)} onClick={() => startDirect(x.id)}>
+                <div className={n.face}>
+                  <Avatar name={nameOf(x)} userId={x.id} online={x.online} small />
+                </div>
+                <span className={n.clip}>{nameOf(x)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {botRows.length + directs.length + people.length === 0 && (
           <p className={s.navEmpty}>{q ? tc.noMatch : tc.noDirects}</p>
         )}
-        {people.length > 0 && (
-          <div className={s.people}>
-            <h3 className={s.sectionTitle}>{tc.people}</h3>
-            {people.map((m) => (
-              <button key={m.id} type="button" className={s.personButton} onClick={() => startDirect(m.id)}>
-                <Avatar name={nameOf(m)} userId={m.id} online={m.online} small />
-                <span className={s.personName}>{nameOf(m)}</span>
-              </button>
-            ))}
-          </div>
-        )}
       </nav>
-      {manageBots && (
-        <Suspense fallback={null}>
-          <BotAdmin onClose={() => setManageBots(false)} />
-        </Suspense>
-      )}
-      {newTeam && (
+      {personMenu}
+      {creating === 'team' && (
         <TeamDialog
           members={members}
-          onClose={() => setNewTeam(false)}
+          onClose={() => setCreating(null)}
           onSaved={(id) => open(id)}
           selfId={me.userId}
         />
       )}
-      {newDirect && (
-        <DirectDialog
-          members={members.filter((m) => m.id !== me.userId)}
+      {creating === 'room' && (
+        <RoomDialog
+          members={members}
           selfId={me.userId}
-          onClose={() => setNewDirect(false)}
+          onClose={() => setCreating(null)}
+          onSaved={(room) => void navigate({ to: '/chat', search: { room: room.id } })}
+        />
+      )}
+      {creating === 'message' && (
+        <DirectDialog
+          members={members.filter((x) => x.id !== me.userId)}
+          selfId={me.userId}
+          onClose={() => setCreating(null)}
           onPick={(id) => {
-            setNewDirect(false);
+            setCreating(null);
             startDirect(id);
           }}
         />

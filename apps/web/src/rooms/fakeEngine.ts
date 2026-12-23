@@ -84,6 +84,7 @@ export function createFakeEngine(): RoomEngine {
     setDeafened() {},
     setVolume() {},
     async setMicDevice() {},
+    async setDenoise() {},
     async setOutputDevice() {},
     async startShare() {
       if (flag('shareDenied')) {

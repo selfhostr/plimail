@@ -1,4 +1,4 @@
-/* The call bar and the room view. Colours and sizes come from the tokens only. */
+/* The call panel and the room view. Colours and sizes come from the tokens only. */
 
 .srOnly {
   position: absolute;
@@ -9,66 +9,165 @@
   white-space: nowrap;
 }
 
-/* The call bar */
+/* The call panel, at the foot of the left column */
 
-.bar {
+.callDock {
   display: flex;
   flex-shrink: 0;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 var(--space-6) var(--space-6);
+  padding: var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.callHead {
+  display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: var(--size-control);
-  padding: var(--space-2) var(--space-8);
-  border-bottom: 1px solid var(--c-line);
-  background: var(--c-surface);
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
+  min-width: 0;
 }
 
-.barFailed {
-  background: var(--c-surface-2);
-}
-
-.barName {
-  overflow: hidden;
+.callName {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  border-radius: var(--radius-item);
   color: var(--c-ink);
   font-weight: var(--fw-semibold);
   text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.barName:hover {
+.callName:hover .callNameText {
   text-decoration: underline;
 }
 
-.barState {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+.callName:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.callName svg {
+  flex-shrink: 0;
   color: var(--c-ink-2);
+}
+
+.callDock[data-phase="connected"] .callName svg {
+  color: var(--c-signal);
+}
+
+.callDock[data-phase="reconnecting"] .callName svg {
+  color: var(--c-advisory);
+}
+
+.callDock[data-phase="failed"] .callName svg {
+  color: var(--c-warning);
+}
+
+.callNameText {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.barFailed .barState {
+/* Only the state of a steady call is in it, for screen readers: it takes no room then. */
+.callNotes {
+  display: contents;
+}
+
+.callNote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.callNote > button {
+  flex-shrink: 0;
+}
+
+.callNote:has(> button:not(.callSound)) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.callNoteBad {
   color: var(--c-warning-ink);
 }
 
-@media (max-width: 640px) {
-  .bar {
-    flex-wrap: wrap;
-    padding: var(--space-2) var(--space-4);
-  }
+.callSound {
+  width: 100%;
+  height: var(--size-control);
+  justify-content: center;
+}
 
-  .barState {
-    order: 3;
-    flex-basis: 100%;
-    white-space: normal;
-  }
+/* A folded column: the same buttons one under the other, what there is to say beside them. */
+.callDockCompact {
+  position: relative;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 auto var(--space-6);
+  padding: var(--space-2);
+}
 
-  .controls {
-    margin-left: auto;
-  }
+.callDockCompact .callName {
+  justify-content: center;
+  width: 36px;
+  height: 32px;
+}
+
+.callDockCompact .callNameText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.callDockCompact .callNotes {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + var(--space-6));
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.callDockCompact .callNote:not(.srOnly) {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 240px;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+}
+
+/* A mere word on the state covers nothing one could want to click. */
+.callDockCompact .callNote:not(:has(button)) {
+  pointer-events: none;
+}
+
+/* Over the settings window, at the place of the column's own panel. */
+.settingsDock {
+  position: fixed;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
 }
 
 /* Controls */
@@ -77,58 +176,81 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-2);
 }
 
-.controlsLarge {
-  justify-content: center;
-  gap: var(--space-6);
-}
-
-/* The controls of a call are its main thing: large, round, filled. */
-.controlsLarge .control {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-round);
+.control {
   background: var(--c-line-strong);
   color: var(--c-ink);
 }
 
-.controlsLarge .control svg {
-  width: 24px;
-  height: 24px;
+.control[data-hovered] {
+  background: color-mix(in srgb, var(--c-ink) 14%, var(--c-line-strong));
 }
 
-.controlsLarge .controlOff {
-  background: var(--c-surface-raised);
+.controlOff,
+.controlOff[data-hovered] {
+  background: color-mix(in srgb, var(--c-warning) 16%, var(--c-surface-2));
   color: var(--c-warning-ink);
-  outline: 2px solid var(--c-warning);
-  outline-offset: -2px;
 }
 
-.controlsLarge .controlLive {
+.controlLive,
+.controlLive[data-hovered] {
   background: var(--c-signal);
   color: var(--c-on-primary);
-  outline: none;
 }
 
-.controlsLarge .controlLeave {
+.controlLeave,
+.controlLeave[data-hovered] {
   background: var(--c-warning);
   color: var(--c-on-primary);
 }
 
-.controlOff {
-  background: var(--c-line);
-  color: var(--c-ink);
+.controlLeave[data-hovered] {
+  background: color-mix(in srgb, var(--c-ink) 14%, var(--c-warning));
 }
 
-.controlLive {
-  background: var(--c-signal);
-  color: var(--c-on-primary);
+.controlsDock {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 6px;
 }
 
-.controlLeave {
-  color: var(--c-warning-ink);
+.controlsDock .control {
+  width: 100%;
+  height: 36px;
+  border-radius: var(--radius-control);
+}
+
+.controlsColumn {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.controlsColumn .control {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+}
+
+/* Under the room view: one pill of round buttons. */
+.controlsRoom {
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 32px;
+  background: var(--c-surface-2);
+}
+
+.controlsRoom .control {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-round);
+}
+
+.controlsRoom .control svg {
+  width: 20px;
+  height: 20px;
 }
 
 /* The room view */
@@ -145,17 +267,20 @@
 .head {
   display: flex;
   flex-shrink: 0;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
-  min-height: var(--size-control);
-  padding: var(--space-4) var(--space-8);
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 var(--space-8) 0 28px;
   border-bottom: 1px solid var(--c-line);
 }
 
-.title {
+.head svg {
   flex-shrink: 0;
-  max-width: 100%;
+  color: var(--c-ink-2);
+}
+
+.title {
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   color: var(--c-ink);
@@ -166,7 +291,6 @@
 }
 
 .sub {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--c-ink-3);
@@ -181,7 +305,7 @@
   flex-direction: column;
   gap: var(--space-6);
   min-height: 0;
-  padding: var(--space-8);
+  padding: 28px;
   overflow-y: auto;
 }
 
@@ -212,16 +336,24 @@
 
 .grid {
   display: grid;
-  flex: 1;
-  grid-auto-rows: minmax(160px, 300px);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  align-content: center;
-  gap: var(--space-6);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-8);
   width: 100%;
-  max-width: 1100px;
-  margin: 0 auto;
+  max-width: 900px;
+  margin: auto;
   padding: 0;
   list-style: none;
+}
+
+/* One person alone: the tile keeps to the height of the view. */
+.grid:has(> :only-child) {
+  max-width: min(900px, calc((100vh - 240px) * 1.6));
+}
+
+/* From five people on, smaller tiles: they all fit the view before it scrolls. */
+.gridMany {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  max-width: 1100px;
 }
 
 .tile {
@@ -230,40 +362,78 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-  padding: var(--space-8) var(--space-6) var(--space-6);
+  gap: var(--space-8);
+  box-sizing: border-box;
+  aspect-ratio: 16 / 10;
+  min-width: 0;
+  padding: var(--space-8);
   border: 1px solid var(--c-line);
-  border-radius: var(--radius-card);
-  background: var(--c-surface);
+  border-radius: 16px;
+  background: var(--c-surface-2);
   color: var(--c-ink);
 }
 
-/* Who speaks: a ring, and the text for screen readers (never the colour alone). */
-.tileSpeaking {
-  border-color: var(--c-signal);
-  box-shadow: 0 0 0 2px var(--c-signal);
+/* The whole tile opens the person's menu; what a bot links to stays above it. */
+.tileButton {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tileButton:hover {
+  background: color-mix(in srgb, var(--c-ink) 4%, transparent);
+}
+
+.tileButton:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.tile a {
+  position: relative;
 }
 
 .tileAvatar {
   display: flex;
-  width: 64px;
-  height: 64px;
-  font-size: var(--fs-xl);
+  flex-shrink: 0;
+  width: 88px;
+  height: 88px;
+  border-radius: var(--radius-round);
+  font-size: 36px;
+  pointer-events: none;
 }
 
 .tileAvatar > span {
   width: 100%;
   height: 100%;
+  font-size: inherit;
+}
+
+.tile .tileAvatar svg {
+  width: 40%;
+  height: 40%;
+}
+
+/* Who speaks: a ring around the avatar, and the text for screen readers (never the colour alone). */
+.tileSpeaking .tileAvatar {
+  box-shadow:
+    0 0 0 2px var(--c-surface-2),
+    0 0 0 5px var(--c-signal);
 }
 
 .tileName {
   display: flex;
   align-items: center;
   height: 24px;
-  gap: var(--space-2);
+  gap: var(--space-4);
   max-width: 100%;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+  pointer-events: none;
 }
 
 .tileName > span:first-child {
@@ -272,38 +442,28 @@
   white-space: nowrap;
 }
 
+.tileYou {
+  flex-shrink: 0;
+  color: var(--c-ink-3);
+  font-weight: var(--fw-regular);
+}
+
 .tileFlags {
   display: inline-flex;
   gap: var(--space-2);
-  color: var(--c-ink-3);
+  color: var(--c-warning-ink);
+}
+
+.tileFlags > span {
+  display: flex;
+}
+
+.tileFlags:empty {
+  display: none;
 }
 
 .tileLive {
   color: var(--c-signal);
-}
-
-.volume {
-  width: 100%;
-  accent-color: var(--c-ink);
-}
-
-.personPanel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 240px;
-  padding: var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-card);
-  background: var(--c-surface-raised);
-  box-shadow: var(--shadow-float);
-  color: var(--c-ink);
-  font-size: var(--fs-md);
-  outline: none;
-}
-
-.panelDanger {
-  color: var(--c-warning-ink);
 }
 
 /* During a share the people are small tiles in the strip. */
@@ -311,25 +471,21 @@
   flex-direction: row;
   flex-shrink: 0;
   gap: var(--space-4);
+  aspect-ratio: auto;
   min-width: 160px;
   height: 64px;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-card);
 }
 
 .tileCompact .tileAvatar {
   width: 36px;
   height: 36px;
+  font-size: 15px;
+}
+
+.tileCompact .tileName {
   font-size: var(--fs-md);
-}
-
-.tileCompact .tileMenu {
-  position: static;
-}
-
-.tileMenu {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
 }
 
 /* Shared screens */
@@ -497,6 +653,28 @@
   font-size: var(--fs-sm);
 }
 
+.denoise {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  max-width: 280px;
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+
+.denoise input {
+  flex-shrink: 0;
+  margin: var(--space-1) 0 0;
+  accent-color: var(--c-ink);
+}
+
+.denoise small {
+  display: block;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
 .dock {
   display: flex;
   flex-shrink: 0;
@@ -504,8 +682,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-6);
-  padding: var(--space-4) var(--space-8);
-  border-top: 1px solid var(--c-line);
+  padding: 0 28px 28px;
 }
 
 .joinHint {
@@ -523,6 +700,12 @@
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: var(--space-4);
+  }
+
+  .tileAvatar {
+    width: 64px;
+    height: 64px;
+    font-size: 26px;
   }
 
   .thumb {

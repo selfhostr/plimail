@@ -1,7 +1,8 @@
 // The profile menu of the rail (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
 // as every other menu, with on top the chat photo (a click opens « Change » and « Remove ») beside the name, then the
 // status in one line that unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my
-// events »), then Contacts, Réglages, Se déconnecter and the theme switch. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded
+// events »), then the notifications of this browser, Contacts, Réglages, Se déconnecter and the theme switch. The one
+// place the user sets their chat presence: elsewhere the plain menu shows. Loaded
 // apart from the shell (lazy in shell/Rail.tsx) so the main bundle does not carry the chat's queries.
 import { cx, IconChevronDown, IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
@@ -24,8 +25,9 @@ import {
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
+import { IconBell } from './icons.tsx';
 import m from './ProfileMenuPanel.module.css';
-import { useChatPush } from './PushBanner.tsx';
+import { bannerOpen, useChatPush } from './PushBanner.tsx';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
@@ -226,14 +228,32 @@ function Panel({
               data-nav=""
               onClick={() => change({ calendarDnd: !dnd })}
             >
-              <span className={m.grow} style={{ whiteSpace: 'normal' }}>
-                {tc.calendarDnd}
-              </span>
+              <span className={cx(m.grow, m.wraps)}>{tc.calendarDnd}</span>
               <span className={cx(m.switch, dnd && m.switchOn)} aria-hidden="true" />
             </button>
           </div>
         )}
         <hr className={m.separator} />
+        {push.state.kind !== 'unsupported' && push.state.kind !== 'loading' && (
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={push.state.kind === 'on'}
+            className={m.row}
+            data-nav=""
+            disabled={push.pending}
+            onClick={() => {
+              if (push.state.kind === 'on') return push.disable();
+              // The permission prompt and a possible error are the page's: the menu would hide them.
+              push.enable();
+              close();
+            }}
+          >
+            <IconBell />
+            <span className={cx(m.grow, m.wraps)}>{tc.push.menu}</span>
+            <span className={cx(m.switch, push.state.kind === 'on' && m.switchOn)} aria-hidden="true" />
+          </button>
+        )}
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
           <IconContacts />
           {ps.menu.contacts}
@@ -242,20 +262,6 @@ function Panel({
           <IconSettings />
           {ps.menu.settings}
         </button>
-        {push.canEnable && (
-          <button
-            type="button"
-            role="menuitem"
-            className={cx(m.row, m.quiet)}
-            data-nav=""
-            onClick={() => {
-              push.enable();
-              close();
-            }}
-          >
-            {tc.push.menu}
-          </button>
-        )}
         <hr className={m.separator} />
         <button
           type="button"
@@ -323,7 +329,7 @@ export default function ChatProfileMenu(props: {
           />
         )}
       />
-      {(error ?? push.error) && (
+      {(error ?? (bannerOpen(push.canEnable) ? null : push.error)) && (
         <p className={s.selfError} role="alert">
           {error ?? push.error}
         </p>

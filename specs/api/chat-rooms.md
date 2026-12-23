@@ -20,7 +20,8 @@ Without them `chat.me` says `features.rooms: false`, the web shows no room, and 
 `connect-src` of the Content-Security-Policy gains the public address when set, following its scheme: `wss://host`
 gives `wss://host https://host`, `ws://host` (labs, local tests) gives `ws://host http://host`. Any other scheme is a boot
 config error. A plain `ws://` address on a host that is not loopback or private is warned about at boot.
-`Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`.
+`Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`. With LiveKit configured, `script-src` also carries
+`'wasm-unsafe-eval'`: the noise reduction of the microphone is WebAssembly (no JavaScript eval is allowed).
 
 ## Access
 
@@ -128,3 +129,14 @@ deleted, or someone came, left, muted or shared. It goes only to those whose vie
 may enter it; for a room made, changed or deleted, those who see it now or saw it before, and the organisation admins.
 The members of a hidden room are not told of what happens in another one. Coalesced: at most one per second and
 organisation, the last change always sent. Who speaks is not sent here: livekit-client gives it inside a room.
+
+## In the web
+
+- The left column of the chat lists each room with who is in it, in the server's order (arrival). For the room the user
+  is in, muted, sharing and speaking come from the call itself. None of them moves a row.
+- A call has one panel (room, microphone, sound, screen, leave) at the foot of the left column on every screen, a narrow
+  one when the column is folded, and over the settings window. It says when the call is joining, reconnecting or
+  failed, and why. It is hidden while the room itself is open, whose own bar has the same controls.
+- A person in a room has a menu: their volume on this device, a message, and for who may manage the room their microphone
+  and their place in it. There is none on oneself. A room has one too: enter or leave, and for who may manage it change
+  or delete.

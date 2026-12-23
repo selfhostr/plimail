@@ -109,6 +109,9 @@ final class ChatStore {
         phase == .ready ? conversations.reduce(0) { $0 + Self.counted($1) } : (me?.unreadTotal ?? 0)
     }
 
+    /// The tab's number when it is known (nil before `chat.me` or the list was read): what the app icon adds to the mail.
+    var knownUnread: Int? { phase == .ready ? totalUnread : me?.unreadTotal }
+
     /// What a conversation adds to the badge.
     static func counted(_ conversation: ChatConversation) -> Int {
         // A muted or hidden conversation counts nothing (ChatConversation.badgeCount), as the web counts.

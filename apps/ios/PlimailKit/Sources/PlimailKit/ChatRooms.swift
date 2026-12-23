@@ -95,11 +95,15 @@ public struct ChatRoom: Codable, Equatable, Sendable, Identifiable {
     public var memberIds: [String]
     /// Who is in it now, by arrival. Empty for a caller who may not enter.
     public var participants: [ChatRoomParticipant]
+    /// The caller took it off their own list (`chat.setRoomSettings`); false from an older server.
+    public var hidden: Bool
 
     public init(
         id: String, name: String, access: ChatRoomAccess = .org, limit: Int? = nil, createdBy: String? = nil,
-        canJoin: Bool = true, canManage: Bool = false, memberIds: [String] = [], participants: [ChatRoomParticipant] = []
+        canJoin: Bool = true, canManage: Bool = false, memberIds: [String] = [], participants: [ChatRoomParticipant] = [],
+        hidden: Bool = false
     ) {
+        self.hidden = hidden
         self.id = id
         self.name = name
         self.access = access
@@ -112,7 +116,7 @@ public struct ChatRoom: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, access, limit, createdBy, canJoin, canManage, memberIds, participants
+        case id, name, access, limit, createdBy, canJoin, canManage, memberIds, participants, hidden
     }
 
     public init(from decoder: any Decoder) throws {
@@ -126,6 +130,7 @@ public struct ChatRoom: Codable, Equatable, Sendable, Identifiable {
         canManage = try c.decodeIfPresent(Bool.self, forKey: .canManage) ?? false
         memberIds = try c.decodeIfPresent([String].self, forKey: .memberIds) ?? []
         participants = try c.decodeIfPresent([Lossy<ChatRoomParticipant>].self, forKey: .participants)?.compactMap(\.value) ?? []
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
     }
 
     /// The most people at once.

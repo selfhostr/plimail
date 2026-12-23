@@ -62,6 +62,8 @@ final class ChatStore {
     private var reading: Set<String> = []
     private var readAgain: Set<String> = []
     private(set) var members: [ChatMember] = []
+    /// The order the user gave the groups and the voice rooms (the `chatOrder` preference, read only here).
+    private(set) var order = ChatOrder()
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
     /// the conversations' peers came with, until they are read again.
     private(set) var presence: [String: ChatPresence] = [:]
@@ -109,7 +111,8 @@ final class ChatStore {
 
     /// What a conversation adds to the badge.
     static func counted(_ conversation: ChatConversation) -> Int {
-        conversation.isBotChannel && !conversation.mentioned ? 0 : conversation.unread
+        // A muted or hidden conversation counts nothing (ChatConversation.badgeCount), as the web counts.
+        conversation.badgeCount
     }
 
     var features: ChatFeatures { me?.features ?? ChatFeatures() }
@@ -154,6 +157,7 @@ final class ChatStore {
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
             await refreshRooms()
+            await loadOrder()
             await refreshBots()
         } catch is CancellationError {
             return
@@ -333,6 +337,49 @@ final class ChatStore {
         if let list = try? await client.chatMembers() {
             members = list
             presence = [:]
+        }
+    }
+
+    /// The user's own order; a server without it, or a failure, keeps what is there.
+    func loadOrder() async {
+        guard let client, !isSample else { return }
+        if let read = try? await client.chatOrder() { order = read }
+    }
+
+    /// What the home list shows: groups and rooms in the user's order, what is hidden apart, then the people.
+    var home: ChatHomeList {
+        ChatHomeList(conversations: conversations, rooms: rooms, members: members, me: me?.userId, order: order)
+    }
+
+    // MARK: Mute and hide
+
+    /// Applies a choice at once and tells the server; a refusal puts the list back as the server has it.
+    func setSettings(_ id: String, notifications: ChatNotifications? = nil, hidden: Bool? = nil) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return false }
+        conversations[index] = conversations[index].applying(notifications: notifications, hidden: hidden)
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatSetConversationSettings(id: id, notifications: notifications, hidden: hidden)
+            // The server counts again what is unread once the choice is lifted.
+            await refresh()
+            return true
+        } catch {
+            await refresh()
+            return false
+        }
+    }
+
+    /// Takes a voice room off the user's list or puts it back.
+    func setRoomHidden(_ id: String, _ hidden: Bool) async -> Bool {
+        if let index = rooms.firstIndex(where: { $0.id == id }) { rooms[index].hidden = hidden }
+        guard let client, !isSample else { return true }
+        do {
+            try await client.chatSetRoomSettings(id: id, hidden: hidden)
+            await refreshRooms()
+            return true
+        } catch {
+            await refreshRooms()
+            return false
         }
     }
 
@@ -638,12 +685,15 @@ final class ChatStore {
 
     /// The direct message with `member`, opened (created the first time).
     func openDirect(with member: ChatMember) async throws -> ChatConversation {
-        if let existing = conversations.first(where: { $0.peer?.id == member.id }) { return existing }
+        // A hidden direct message is shown again by opening it: the server does that, so it is asked.
+        if let existing = conversations.first(where: { $0.peer?.id == member.id }), !existing.isHidden { return existing }
         guard let client else {
             return ChatConversation(id: "direct-\(member.id)", kind: .direct, name: member.name, peer: member)
         }
         let conversation = try await client.chatOpenDirect(userId: member.id)
-        if !conversations.contains(where: { $0.id == conversation.id }) {
+        if let index = conversations.firstIndex(where: { $0.id == conversation.id }) {
+            conversations[index].hidden = conversation.hidden
+        } else {
             conversations = Self.sorted(conversations + [conversation])
         }
         return conversation

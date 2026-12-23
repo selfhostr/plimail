@@ -34,6 +34,8 @@ struct RoomRow: View {
     let open: () -> Void
     let edit: () -> Void
     let delete: () -> Void
+    /// More entries for the long press, after the manage ones (« Masquer »): one menu holds both.
+    var extraSections: [MenuSection] = []
 
     /// People shown under the name before « et n autres ».
     private static let shown = 5
@@ -42,7 +44,7 @@ struct RoomRow: View {
         HStack(alignment: .top, spacing: 0) {
             content
             if room.canManage {
-                ThemedMenu(sections: { [MenuSection(manageActions)] }) {
+                ThemedMenu(sections: { menuSections }) {
                     Image(systemName: "ellipsis")
                         .plimailFont(16, weight: .semibold)
                         .foregroundStyle(Color.ink2)
@@ -115,12 +117,14 @@ struct RoomRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
-        .themedContextMenu(isEnabled: room.canManage) { [MenuSection(manageActions)] }
+        .themedContextMenu(isEnabled: room.canManage || !extraSections.isEmpty) { menuSections }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("room-\(room.name)")
     }
+
+    private var menuSections: [MenuSection] { (room.canManage ? [MenuSection(manageActions)] : []) + extraSections }
 
     private var manageActions: [MenuAction] {
         [

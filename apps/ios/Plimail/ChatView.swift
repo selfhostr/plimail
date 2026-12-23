@@ -194,33 +194,47 @@ struct ChatView: View {
     }
 
     private var list: some View {
-        let teams = chat.conversations.filter { $0.kind == .team }
-        let directs = chat.conversations.filter { $0.kind == .direct }
+        let home = chat.home
         return List {
-            if !teams.isEmpty {
+            if !home.teams.isEmpty {
                 SectionLabel(text: String(localized: "Salons"), top: 4).listRowStyle()
-                ForEach(teams) { row($0) }
+                ForEach(home.teams) { row($0) }
             }
             // Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
             if chat.roomsEnabled {
                 RoomsHeader { roomSheet = RoomSheet(room: nil) }.listRowStyle()
-                if chat.rooms.isEmpty {
+                if home.rooms.isEmpty {
                     Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
                         .padding(.horizontal, 20).padding(.vertical, 6)
                         .accessibilityIdentifier("roomsEmpty")
                         .listRowStyle()
                 }
-                ForEach(chat.rooms) { room in
+                ForEach(home.rooms) { room in
                     RoomRow(
                         room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
-                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room }
+                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room },
+                        extraSections: ChatHomeMenu.roomSections(room, store: store)
                     )
                     .listRowStyle()
                 }
             }
-            if !directs.isEmpty {
-                SectionLabel(text: String(localized: "Messages directs"), top: teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
-                ForEach(directs) { row($0) }
+            // Every member of the organisation: the conversations the user has first, then the others by name.
+            if !home.people.isEmpty {
+                SectionLabel(text: String(localized: "Personnes"), top: home.teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
+                ForEach(home.people) { entry in
+                    if let conversation = entry.conversation, !conversation.isHidden {
+                        row(conversation)
+                    } else {
+                        ChatPersonRow(member: entry.member) { open(entry.member) }.listRowStyle()
+                    }
+                }
+            }
+            if home.hiddenCount > 0 {
+                ChatHiddenSection(
+                    conversations: home.hiddenConversations, rooms: home.hiddenRooms,
+                    open: { path.append(.conversation($0)) }
+                )
+                .listRowStyle()
             }
             Color.clear.frame(height: 100).listRowStyle()
         }
@@ -230,11 +244,23 @@ struct ChatView: View {
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
         .overlay {
-            if chat.conversations.isEmpty && !chat.roomsEnabled {
+            if chat.conversations.isEmpty && home.people.isEmpty && !chat.roomsEnabled {
                 EmptyState(
                     text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
                     symbol: "bubble.left.and.bubble.right")
                 .accessibilityIdentifier("chatEmpty")
+            }
+        }
+    }
+
+    /// A tap on a person with no conversation yet: it is created, as « Nouveau message » does, and opens.
+    private func open(_ member: ChatMember) {
+        Task {
+            do {
+                let conversation = try await chat.openDirect(with: member)
+                path.append(.conversation(conversation.id))
+            } catch {
+                store.show(String(localized: "La conversation n'a pas pu être ouverte."), isError: true)
             }
         }
     }
@@ -246,6 +272,7 @@ struct ChatView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat-\(conversation.name)")
+            .themedContextMenu { ChatHomeMenu.sections(conversation, store: store) }
             .listRowStyle()
     }
 }
@@ -297,8 +324,10 @@ private struct ChatRowView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(conversation.name)
                         .plimailFont(16, weight: unread > 0 ? .semibold : .regular)
-                        .foregroundStyle(quiet && unread == 0 ? Color.ink2 : Color.ink)
+                        .foregroundStyle((quiet || conversation.isMuted) && unread == 0 ? Color.ink2 : Color.ink)
                         .lineLimit(1)
+                    if conversation.peer?.isExternal == true { ExternalTag() }
+                    if conversation.isMuted { MutedMark() }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
@@ -312,7 +341,11 @@ private struct ChatRowView: View {
                         .foregroundStyle(unread > 0 ? Color.inkBody : Color.ink2)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if unread > 0 { UnreadBadge(count: unread) }
+                    if unread > 0 {
+                        UnreadBadge(count: unread)
+                    } else if conversation.hasNewWhileQuiet {
+                        NewDot()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -761,6 +794,9 @@ struct ChatThreadView: View {
                     .accessibilityLabel(String(localized: "Plus d'actions"))
                     .accessibilityIdentifier("postMenu")
                 }
+            }
+            if mode != .post, let conversation {
+                ToolbarItem(placement: .topBarTrailing) { ChatSettingsMenu(conversation: conversation) { leave() } }
             }
             if mode != .post, let conversation, chat.canManage(conversation) {
                 ToolbarItem(placement: .topBarTrailing) {

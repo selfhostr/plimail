@@ -111,12 +111,15 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     /// What the member shows now, as `chat.presence` says it (v2.1); nil from an older server.
     public var status: ChatPresenceStatus?
     public var jobTitle: String?
+    /// Someone outside the organisation (v2.6, `external: true`); absent for everybody else and for an external caller.
+    public var external: Bool?
 
     public init(
         id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false,
         photoUrl: String? = nil, status: ChatPresenceStatus? = nil,
-        jobTitle: String? = nil
+        jobTitle: String? = nil, external: Bool? = nil
     ) {
+        self.external = external
         self.id = id
         self.username = username
         self.displayName = displayName
@@ -132,6 +135,9 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
         let shown = displayName?.trimmingCharacters(in: .whitespaces) ?? ""
         return shown.isEmpty ? username : shown
     }
+
+    /// Whether the person is external to the organisation (the list marks them).
+    public var isExternal: Bool { external == true }
 
     /// The first letter of `name`, in capitals.
     public var initial: String { name.first.map { String($0).uppercased() } ?? "?" }
@@ -157,6 +163,11 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public var bots: Bool?
     /// A posts channel (absent on an older server): its main view is a list of posts, answered by replies.
     public var posts: Bool?
+    /// The user's own choices for this conversation (v2.6, specs/api/chat.md#mute-and-hide); absent on an older server.
+    public var notifications: ChatNotifications?
+    public var hidden: Bool?
+    /// Something is unread while the conversation is muted or hidden (its `unread` is then 0).
+    public var hasNew: Bool?
 
     public var isPostsChannel: Bool { posts == true }
 
@@ -167,8 +178,12 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public init(
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
         lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
-        createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil
+        createdBy: String? = nil, bots: Bool? = nil, posts: Bool? = nil, notifications: ChatNotifications? = nil,
+        hidden: Bool? = nil, hasNew: Bool? = nil
     ) {
+        self.notifications = notifications
+        self.hidden = hidden
+        self.hasNew = hasNew
         self.posts = posts
         self.bots = bots
         self.lastMessage = lastMessage

@@ -59,8 +59,8 @@ describe('statementNeeded', () => {
     );
     expect(columns.length).toBeGreaterThanOrEqual(6);
     for (const s of columns) expect(await statementNeeded(t.db, s), s).toBe(false);
-    const add = 'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN';
-    await t.pool.query('ALTER TABLE messages DROP COLUMN sender_verified');
+    const add = 'ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS xwing_key TEXT';
+    await t.pool.query('ALTER TABLE push_devices DROP COLUMN xwing_key');
     expect(await statementNeeded(t.db, add)).toBe(true);
     await applyMigrations(t.db);
     expect(await statementNeeded(t.db, add)).toBe(false);

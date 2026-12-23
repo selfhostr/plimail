@@ -79,7 +79,7 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?) 
             shape = shape,
             color = colors.surface2,
             border = BorderStroke(1.dp, colors.line),
-            modifier = Modifier.widthIn(max = 300.dp).clip(shape)
+            modifier = Modifier.testTag("linkPreview-${preview.id}").widthIn(max = 300.dp).clip(shape)
                 .combinedClickable(
                     role = Role.Button,
                     onClick = { if (ChatLinkPreviewRules.opens(preview.url)) runCatching { uri.openUri(preview.url) } },
@@ -90,8 +90,7 @@ internal fun LinkPreviewCard(preview: ChatLinkPreview, onRemove: (() -> Unit)?) 
                     contentDescription = preview.spoken
                     role = Role.Button
                     if (onRemove != null) customActions = listOf(CustomAccessibilityAction(remove) { onRemove(); true })
-                }
-                .testTag("linkPreview-${preview.id}"),
+                },
         ) {
             when (layout) {
                 ChatLinkPreviewLayout.TextOnly -> PreviewText(preview, Modifier.padding(10.dp))

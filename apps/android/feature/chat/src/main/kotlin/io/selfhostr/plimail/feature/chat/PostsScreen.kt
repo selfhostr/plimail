@@ -178,7 +178,8 @@ private fun PostRow(row: ChatPostSummary, state: ChatThreadUiState, h24: Boolean
     val label = listOfNotNull(if (row.deleted) deletedText else named?.title, row.authorName.takeIf { it.isNotBlank() }, status, replies, time.takeIf { it.isNotEmpty() })
         .joinToString(", ")
     val menu = stringResource(R.string.chat_post_menu)
-    val tool = state.deletePromptFor(row) != null
+    // Editing and deleting have their own rules: the menu opens for either.
+    val tool = state.canEditRow(row) || state.deletePromptFor(row) != null
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp)
             .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = if (tool) onMenu else null)

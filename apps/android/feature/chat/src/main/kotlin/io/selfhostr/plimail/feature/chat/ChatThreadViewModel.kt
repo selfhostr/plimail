@@ -207,14 +207,14 @@ data class ChatThreadUiState(
 
     /** Whether the user may edit [message] by the contract's rule (a post: every member; a reply: its author and the admins). */
     fun canEdit(message: ChatMessage): Boolean =
-        !message.deleted && myId.isNotEmpty() && ChatEditRights.mayEdit(message.authorId, message.webhook, message.parentId, myId, isAdmin, external, inPostsChannel)
+        !message.deleted && !myId.isNullOrEmpty() && ChatEditRights.mayEdit(message.authorId, message.webhook, message.parentId, myId, isAdmin, external, inPostsChannel)
 
     /** The text of a message edited in the composer (a message or a reply, never the open post: it has its own editor). */
     fun canEditInComposer(message: ChatMessage): Boolean = canEdit(message) && message.id != postId
 
     /** Whether the user may edit the post of a row of the list. */
     fun canEditRow(row: ChatPostSummary): Boolean =
-        !row.deleted && myId.isNotEmpty() && ChatEditRights.mayEdit(row.authorId, row.webhookId != null, null, myId, isAdmin, external, true)
+        !row.deleted && !myId.isNullOrEmpty() && ChatEditRights.mayEdit(row.authorId, row.webhookId != null, null, myId, isAdmin, external, true)
 
     /** Whether the user may edit or delete [message]: their own, not a webhook's, not already deleted. */
     fun canChange(message: ChatMessage): Boolean =

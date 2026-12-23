@@ -15,7 +15,7 @@ import javax.inject.Inject
 /** A conversation of the list with its last message, when the server sent one. */
 data class ConversationRow(val conversation: ChatConversation, val preview: String? = null)
 
-data class ChatListUiState(
+internal data class ChatListUiState(
     val loading: Boolean = true,
     /** A pull on the list: true until the reload ends. */
     val refreshing: Boolean = false,
@@ -90,8 +90,9 @@ internal class ChatListViewModel @Inject constructor(
                 val conversations = repository.conversations()
                 val order = repository.chatOrder()
                 val members = repository.membersOrNull()
-                val directory = ChatDirectory.of(conversations.mapNotNull { it.peer })
                 _state.update {
+                    // The members bring theirs too: « Personnes » lists the ones without a conversation.
+                    val directory = ChatDirectory.of((members ?: it.members) + conversations.mapNotNull { c -> c.peer })
                     it.copy(
                         loading = false,
                         refreshing = false,

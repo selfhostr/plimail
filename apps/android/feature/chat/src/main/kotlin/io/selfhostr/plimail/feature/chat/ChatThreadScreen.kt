@@ -553,10 +553,11 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
         verticalAlignment = Alignment.Bottom,
     ) {
         // In a post, replies carry no picture nor initials: the name and the date only.
-        if (!item.mine && state.postId == null) {
+        if (!item.mine && !state.inPostsChannel) {
             // Others' messages: their photo (or initial) beside the last bubble of a run, the room kept on the others.
             Box(Modifier.width(32.dp).padding(end = 6.dp)) {
-                if (item.showTime) {
+                // Opened from a notification, it may still prove to be a posts channel, which shows nobody's picture: wait.
+                if (item.showTime && state.kindResolved) {
                     ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] }, glyph = if (message.fromBot) BotIcons.Bot else null)
                 }
             }

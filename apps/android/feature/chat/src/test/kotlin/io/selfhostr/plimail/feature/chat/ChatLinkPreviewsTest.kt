@@ -74,7 +74,7 @@ class ChatLinkPreviewsDecodingTest {
 
     @Test
     fun `the picture comes from this instance only, else the card has none`() {
-        for (src in listOf("https://evil.example/p.png", "//evil.example/p.png", "http://x/y", "relative/path", "/a/https://b", "\\\\evil\\p", "")) {
+        for (src in listOf("https://evil.example/p.png", "//evil.example/p.png", "http://x/y", "relative/path", "/a/https://b", "\\\\\\\\evil\\\\p", "")) {
             val p = read("[${card(image = picture(src = src))}]").previews.single()
             assertNull(p.image, src)
         }

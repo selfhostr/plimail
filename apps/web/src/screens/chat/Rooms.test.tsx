@@ -245,7 +245,10 @@ describe('a room and the call panel', () => {
     const muted = await screen.findByRole('menuitem', { name: 'Couper son micro' });
     expect(muted.getAttribute('aria-disabled')).toBe('true');
     await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter du salon' }));
-    await waitFor(() => expect(screen.queryByText('Théo Rossier')).toBeNull());
+    // Out of the room; still one of the people of the column.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Actions pour Théo Rossier' })).toBeNull(),
+    );
   });
 
   it('puts the local volume in the tile menu, for everyone but the caller, and keeps it', async () => {

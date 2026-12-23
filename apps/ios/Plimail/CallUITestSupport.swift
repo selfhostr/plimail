@@ -15,6 +15,8 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: AsyncStream<CallMediaEvent>.Continuation?
     private var microphone = false
+    private var camera = false
+    let tracks = CallScreenTracks()
     private var camilleSpeaking = false
     private var ticker: Task<Void, Never>?
 
@@ -25,9 +27,9 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
     private func emit(_ event: CallMediaEvent) { _ = lock.withLock { continuation }?.yield(event) }
 
     private func peers() -> [CallPeer] {
-        let (mic, speaking) = lock.withLock { (microphone, camilleSpeaking) }
+        let (mic, speaking, cam) = lock.withLock { (microphone, camilleSpeaking, camera) }
         var list = [
-            CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic),
+            CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic, hasCamera: cam),
             CallPeer(identity: Self.camille, name: "Camille Roy", isSpeaking: speaking),
             CallPeer(identity: Self.marc, name: "marc", isMuted: true, isSharingScreen: true),
         ]
@@ -68,6 +70,12 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
     }
 
     func setNoiseReduction(enabled: Bool) async throws {}
+    func setCamera(enabled: Bool, facing: CameraFacing) async throws {
+        lock.withLock { camera = enabled }
+        emit(.peers(peers()))
+        await MainActor.run { tracks.changed() }
+    }
+    func switchCamera(to facing: CameraFacing) async throws {}
     func setVolume(_ volume: Double, identity: String) {}
     func setDeafened(_ deafened: Bool) {}
     func setWatching(identity: String, _ watching: Bool) {}
@@ -83,6 +91,16 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
+    }
+}
+
+extension UITestCallMedia: CallCameraProviding {
+    @MainActor
+    func cameraView(identity: String, isLocal: Bool, mirrored: Bool) -> AnyView? {
+        guard isLocal, lock.withLock({ camera }) else { return nil }
+        return AnyView(
+            LinearGradient(colors: [.orange, .pink], startPoint: .top, endPoint: .bottom)
+                .accessibilityIdentifier("callFakeCamera"))
     }
 }
 

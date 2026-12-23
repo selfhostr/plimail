@@ -15,6 +15,12 @@ protocol CallScreenProviding: AnyObject {
     func screenView(identity: String) -> AnyView
 }
 
+/// What a tile needs to show someone's camera instead of the avatar; nil while there is no picture.
+@MainActor
+protocol CallCameraProviding: AnyObject {
+    func cameraView(identity: String, isLocal: Bool, mirrored: Bool) -> AnyView?
+}
+
 /// A change counter the screen view reads, so that it is drawn again when a track arrives or goes.
 @MainActor @Observable
 final class CallScreenTracks {
@@ -34,12 +40,16 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// What the call wants of the microphone, set first thing by `setMicrophone`: LiveKit publishes it again by itself after a
     /// full reconnection, and the heartbeat closes it when the call does not want it open.
     private var micWanted = false
+    /// What the call wants of the camera: the heartbeat closes a camera the call does not want (one the media published
+    /// again by itself, for example).
+    private var cameraWanted = false
     /// The software noise filter on the microphone. On unless the user turned it off; read when a microphone track is made.
     private var noiseReduction = true
     private var heartbeat: Task<Void, Never>?
     private var lastPeers: [CallPeer] = []
     private var lastShares: Set<String> = []
     private var lastScreens: Set<String> = []
+    private var lastCameraTracks: Set<String> = []
     let tracks = CallScreenTracks()
 
     /// Makes WebRTC's own audio session code register its observers (the audio device module is created on first use) and
@@ -56,7 +66,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // The app owns the audio session (CallAudioSession): category, mode, routes, interruptions. LiveKit must not
         // change it behind our back, nor deactivate it under the voice notes.
         AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
-        livekit = Room()
+        // Adaptive stream: a camera nobody looks at (off screen) is not sent down. Dynacast: the layers nobody asked for are not
+        // encoded. The SDK's own suspension of the camera in the background is off: the call stops and restarts the camera
+        // itself (RoomCallController.appWentToBackground), so that only a camera that was on comes back.
+        livekit = Room(roomOptions: RoomOptions(adaptiveStream: true, dynacast: true, suspendLocalVideoTracksInBackground: false))
         super.init()
         livekit.delegates.add(delegate: self)
     }
@@ -81,6 +94,101 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // track is just unmuted or muted.
         try await livekit.localParticipant.setMicrophone(enabled: enabled, captureOptions: captureOptions())
         publishPeers(force: true)
+    }
+
+    // MARK: The camera
+
+    /// Starts or ends the camera. Ending unpublishes the track, which stops the capture (the light goes out) and takes the
+    /// picture off at once: the others see the avatar. Nothing here touches the microphone or the audio session: the camera
+    /// capturer has no audio input.
+    func setCamera(enabled: Bool, facing: CameraFacing) async throws {
+        lock.withLock { cameraWanted = enabled }
+        let local = livekit.localParticipant
+        if enabled {
+            if cameraPublication() == nil {
+                do {
+                    try await local.setCamera(
+                        enabled: true, captureOptions: CameraCaptureOptions(position: facing == .front ? .front : .back))
+                } catch {
+                    throw Self.cameraError(error)
+                }
+            }
+            // Turned off while it was starting: closed again, never left filming.
+            if !lock.withLock({ cameraWanted }) { try await endCamera() }
+        } else {
+            try await endCamera()
+        }
+        publishPeers(force: true)
+        applyCameras()
+    }
+
+    func switchCamera(to facing: CameraFacing) async throws {
+        guard let track = cameraPublication()?.track as? LocalVideoTrack, let capturer = track.capturer as? CameraCapturer else {
+            throw LiveKitError(.invalidState, message: "no camera to switch")
+        }
+        try await capturer.set(cameraPosition: facing == .front ? .front : .back)
+    }
+
+    private func cameraPublication() -> LocalTrackPublication? {
+        livekit.localParticipant.localVideoTracks.first { $0.source == .camera }
+    }
+
+    private func endCamera() async throws {
+        let local = livekit.localParticipant
+        for publication in local.localVideoTracks where publication.source == .camera {
+            try await local.unpublish(publication: publication)
+        }
+    }
+
+    /// What the call's words say of a failed start.
+    private static func cameraError(_ error: any Error) -> any Error {
+        guard let failure = error as? LiveKitError else { return error }
+        switch failure.type {
+        case .deviceNotFound: return CallMediaCameraError.notFound
+        case .insufficientPermissions: return CallMediaCameraError.notAllowed
+        default: return error
+        }
+    }
+
+    /// The picture of someone's camera, once it is subscribed and not muted; nil: the tile shows the avatar. The own
+    /// camera is the local track.
+    @MainActor
+    fileprivate func cameraTrack(identity: String, isLocal: Bool) -> VideoTrack? {
+        for participant in everyone()
+        where isLocal ? participant is LocalParticipant : participant.identity?.stringValue == identity {
+            for publication in participant.videoTracks where publication.source == .camera && !publication.isMuted {
+                if let track = publication.track as? VideoTrack { return track }
+            }
+        }
+        return nil
+    }
+
+    private func everyone() -> [Participant] {
+        var all: [Participant] = [livekit.localParticipant]
+        for remote in livekit.remoteParticipants.values { all.append(remote) }
+        return all
+    }
+
+    /// The tiles are drawn again when a camera picture arrives or goes (same counter as the shared screens).
+    private func applyCameras() {
+        var present = Set<String>()
+        for participant in everyone() {
+            for publication in participant.videoTracks
+            where publication.source == .camera && !publication.isMuted && publication.track != nil {
+                present.insert(participant.identity?.stringValue ?? "")
+            }
+        }
+        let changed = lock.withLock { () -> Bool in
+            defer { lastCameraTracks = present }
+            return lastCameraTracks != present
+        }
+        if changed { Task { @MainActor in self.tracks.changed() } }
+    }
+
+    /// A full reconnection can publish the camera again by itself: when the call has it off, it is closed again.
+    private func closeUnwantedCamera() {
+        guard !lock.withLock({ cameraWanted }), cameraPublication() != nil else { return }
+        Task { try? await self.endCamera() }
     }
 
     /// What the microphone track is made with. Echo cancellation, gain control and the rest stay the SDK's own defaults for
@@ -161,9 +269,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         let microphones = participant.audioTracks.filter { $0.source == .microphone }
         let muted = microphones.isEmpty || microphones.allSatisfy { $0.isMuted }
         let sharing = participant.videoTracks.contains { $0.source == .screenShareVideo && !$0.isMuted }
+        let filming = participant.videoTracks.contains { $0.source == .camera && !$0.isMuted }
         return CallPeer(
             identity: identity, name: name, isLocal: isLocal, isSpeaking: participant.isSpeaking, isMuted: muted,
-            isSharingScreen: sharing)
+            isSharingScreen: sharing, hasCamera: filming)
     }
 
     /// Tells the call who is in the room now (only when something changed).
@@ -230,6 +339,8 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
                 self.closeUnwantedMicrophone()
+                self.closeUnwantedCamera()
+                self.applyCameras()
                 self.publishPeers(force: true)
                 self.applyAudio()
                 self.applyScreens()
@@ -287,6 +398,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
         applyAudio()
         applyScreens()
+        applyCameras()
+    }
+    func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
+        applyCameras()
     }
     func room(
         _ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool
@@ -305,6 +420,17 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             }
         }
         return nil
+    }
+}
+
+extension LiveKitCallMedia: CallCameraProviding {
+    @MainActor
+    func cameraView(identity: String, isLocal: Bool, mirrored: Bool) -> AnyView? {
+        guard let track = cameraTrack(identity: identity, isLocal: isLocal) else { return nil }
+        // Cover: the picture fills its tile. Mirrored for its owner only, and only the front camera (a mirror shows the
+        // person themselves the way they see themselves; the others always get the true picture).
+        return AnyView(
+            SwiftUIVideoView(track, layoutMode: .fill, mirrorMode: isLocal && mirrored ? .mirror : .off))
     }
 }
 

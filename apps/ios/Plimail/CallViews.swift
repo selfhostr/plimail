@@ -258,12 +258,26 @@ struct CallScreen: View {
 
     private func personRow(_ person: CallPeer) -> some View {
         let speaking = person.isSpeaking && !person.isMuted
+        // Read so that the tile is drawn again when a camera picture arrives or goes.
+        let _ = call.cameraRevision
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
-                InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 44)
-                    .padding(3)
-                    .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
-                    .accessibilityHidden(true)
+                if person.hasCamera, let picture = call.cameraView(for: person) {
+                    // The picture replaces the avatar (cover, 16:9); the ring, the name and the muted icon stay.
+                    picture
+                        .frame(width: 112, height: 63)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10).stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3)
+                        )
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("callCameraTile-\(person.name)")
+                } else {
+                    InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 44)
+                        .padding(3)
+                        .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(person.isLocal ? String(localized: "\(person.name) (vous)") : person.name)
                         .plimailFont(16, weight: .medium).foregroundStyle(Color.ink).lineLimit(1)
@@ -275,6 +289,21 @@ struct CallScreen: View {
                 }
                 if person.isSharingScreen {
                     Image(systemName: "rectangle.on.rectangle").plimailFont(14).foregroundStyle(Color.info)
+                }
+                if person.isLocal, person.hasCamera, state.cameraEnabled {
+                    Button {
+                        call.switchCamera()
+                    } label: {
+                        Image(systemName: "camera.rotate")
+                            .plimailFont(16, weight: .semibold)
+                            .foregroundStyle(Color.ink2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.cameraBusy)
+                    .accessibilityLabel(String(localized: "Changer de caméra"))
+                    .accessibilityIdentifier("callSwitchCamera")
                 }
                 if !person.isLocal {
                     ThemedMenu(sections: { [MenuSection(personActions(person))] }) {
@@ -341,6 +370,7 @@ struct CallScreen: View {
         if person.isSpeaking && !person.isMuted { parts.append(String(localized: "Parle")) }
         if person.isMuted { parts.append(String(localized: "Micro coupé")) }
         if person.isSharingScreen { parts.append(String(localized: "Partage son écran")) }
+        if person.hasCamera { parts.append(String(localized: "Caméra allumée")) }
         return parts.joined(separator: ", ")
     }
 
@@ -380,7 +410,7 @@ struct CallScreen: View {
     // MARK: Controls
 
     private var controls: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 10) {
             roundButton(
                 symbol: state.micEnabled ? "mic.fill" : "mic.slash.fill", filled: state.micEnabled && !state.deafened,
                 label: state.micEnabled ? String(localized: "Couper le micro") : String(localized: "Réactiver le micro"),
@@ -391,6 +421,11 @@ struct CallScreen: View {
                 label: state.deafened ? String(localized: "Réactiver le son") : String(localized: "Couper le son"),
                 id: "callDeafen"
             ) { call.toggleDeafened() }
+            roundButton(
+                symbol: state.cameraEnabled ? "video.fill" : "video.slash.fill", filled: state.cameraEnabled,
+                label: state.cameraEnabled ? String(localized: "Couper la caméra") : String(localized: "Activer la caméra"),
+                id: "callCamera"
+            ) { call.toggleCamera() }
             routeMenu
             roundButton(
                 symbol: "phone.down.fill", filled: true, label: String(localized: "Quitter le salon"), id: "callLeave",
@@ -435,7 +470,7 @@ struct CallScreen: View {
         Image(systemName: symbol)
             .plimailFont(20, weight: .semibold)
             .foregroundStyle(tint != nil ? Color.white : (filled ? Color.onPrimary : Color.ink))
-            .frame(width: 56, height: 56)
+            .frame(width: 50, height: 50)
             .background(tint ?? (filled ? Color.primaryFill : Color.surface2), in: Circle())
             .contentShape(Circle())
     }

@@ -48,7 +48,7 @@
 		</dict>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
+	<string>Plimail utilise la caméra pour lire les QR codes de connexion affichés par Plimail sur ordinateur et pour montrer votre image dans les salons vocaux, quand vous activez la caméra.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Plimail utilise le micro pour enregistrer les notes vocales de la messagerie et pour parler dans les salons vocaux.</string>
 	<key>NSFaceIDUsageDescription</key>

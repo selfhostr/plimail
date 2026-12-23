@@ -278,7 +278,7 @@ const graphemes = (text) => [...new Intl.Segmenter('fr', { granularity: 'graphem
 // Voice rooms. `rooms=on` makes four: "Café" (everyone, Camille in it, Marc muted and sharing his screen), "Réunion" (members,
 // at most 3), "Privé" (members, a lock for the user) and "Plein" (everyone, two of two). The user is an organisation admin
 // unless `role=member`: an admin sees and manages them all.
-const roomPerson = (p, extra = {}) => ({ identity: p.id, kind: 'member', userId: p.id, name: p.displayName ?? p.username, joinedAt: new Date().toISOString(), muted: false, sharingScreen: false, ...extra });
+const roomPerson = (p, extra = {}) => ({ identity: p.id, kind: 'member', userId: p.id, name: p.displayName ?? p.username, joinedAt: new Date().toISOString(), muted: false, sharingScreen: false, camera: false, ...extra });
 function seedRooms() {
   const [alex, camille, marc, sophie] = chat.people;
   const room = (n, name, access, extra = {}) => ({ id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name, access, limit: null, createdBy: camille.id, memberIds: [], participants: [], ...extra });

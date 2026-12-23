@@ -99,6 +99,10 @@ struct RoomRow: View {
                                 Image(systemName: "rectangle.on.rectangle").plimailFont(11).foregroundStyle(Color.info)
                                     .accessibilityIdentifier("roomSharing-\(person.name)")
                             }
+                            if person.camera {
+                                Image(systemName: "video.fill").plimailFont(11).foregroundStyle(Color.info)
+                                    .accessibilityIdentifier("roomCamera-\(person.name)")
+                            }
                         }
                     }
                     if room.participants.count > Self.shown {
@@ -139,6 +143,7 @@ struct RoomRow: View {
                 var line = person.name
                 if person.muted { line += ", " + String(localized: "Micro coupé") }
                 if person.sharingScreen { line += ", " + String(localized: "Partage son écran") }
+                if person.camera { line += ", " + String(localized: "Caméra allumée") }
                 parts.append(line)
             }
         }

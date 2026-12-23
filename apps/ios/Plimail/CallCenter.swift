@@ -2,6 +2,7 @@ import AVFoundation
 import Observation
 import PlimailKit
 import SwiftUI
+import UIKit
 
 /// The call of the user, one at a time, for the whole app: it outlives the screens that started it (the call bar, the
 /// call screen and the chat list all read it). It joins a room (`chat.joinRoom`), holds the audio session
@@ -54,11 +55,24 @@ final class CallCenter {
                 return try await client.chatJoinRoom(id: id)
             },
             askMicrophone: { await Self.microphonePermission() },
+            askCamera: { await Self.cameraPermission() },
             readRooms: { [weak self] in
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 return try await client.chatRooms()
             })
         controller.onChange = { [weak self] in self?.sync() }
+        // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)
+        // and brings back only a camera that was on in this same call.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.controller.appWentToBackground() }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.controller.appCameToFront() }
+        }
         audio.onInterruption = { [weak self] began, resume in
             guard let self else { return }
             Task {
@@ -75,6 +89,18 @@ final class CallCenter {
     private static func makeEngine() -> any CallMedia {
         if ProcessInfo.processInfo.arguments.contains("-callFakeMedia") { return UITestCallMedia() }
         return LiveKitCallMedia()
+    }
+
+    /// Whether the user lets the app use the camera (asks the first time). The camera is never opened without it, and the
+    /// answer is read again by the controller: one that comes after the user left or turned the camera off opens nothing.
+    private static func cameraPermission() async -> Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-callFakeMedia") { return !arguments.contains("-callFakeCamDenied") }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .video)
+        default: return false
+        }
     }
 
     private static func microphonePermission() async -> Bool {
@@ -147,6 +173,17 @@ final class CallCenter {
 
     func toggleMicrophone() { Task { await controller.toggleMicrophone() } }
     func toggleDeafened() { Task { await controller.toggleDeafened() } }
+    func toggleCamera() { Task { await controller.toggleCamera() } }
+    func switchCamera() { Task { await controller.switchCamera() } }
+
+    /// The picture of someone's camera for their tile, nil while there is none (the avatar shows then).
+    func cameraView(for person: CallPeer) -> AnyView? {
+        (media as? CallCameraProviding)?.cameraView(
+            identity: person.identity, isLocal: person.isLocal, mirrored: state.cameraFacing == .front)
+    }
+
+    /// Changes when a camera picture arrives or goes, so that the tiles are drawn again.
+    var cameraRevision: Int { (media as? LiveKitCallMedia)?.tracks.revision ?? (media as? UITestCallMedia)?.tracks.revision ?? 0 }
     func setVolume(_ volume: Double, of identity: String) { controller.setVolume(volume, of: identity) }
     /// The noise filter switch (works during the call; the microphone keeps its open or closed state).
     func setNoiseReduction(_ on: Bool) { Task { await controller.setNoiseReduction(on) } }

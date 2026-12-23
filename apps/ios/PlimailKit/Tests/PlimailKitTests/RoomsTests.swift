@@ -27,6 +27,19 @@ import Testing
         #expect(room.occupancy == nil && room.capacity == 50)
     }
 
+    @Test func theCameraFieldIsReadAndMissingMeansOff() throws {
+        let json = """
+            {"rooms":[{"id":"r1","name":"Cafe","canJoin":true,"participants":[
+              {"identity":"u1","name":"A","camera":true},{"identity":"u2","name":"B"},
+              {"identity":"u3","name":"C","camera":"yes"}]}]}
+            """
+        let room = try rooms(json)[0]
+        #expect(room.participants.map(\.camera) == [true, false, false])
+        #expect(room.cameras.map(\.identity) == ["u1"])
+        // An older server's own sample (no camera field at all).
+        #expect(try rooms(#"{"rooms":[\#(Self.room)]}"#)[0].cameras.isEmpty)
+    }
+
     @Test func aLimitedRoomShowsItsCount() throws {
         let json = #"{"rooms":[{"id":"r2","name":"Petit","access":"members","limit":3,"canJoin":false,"canManage":false}]}"#
         let room = try rooms(json)[0]

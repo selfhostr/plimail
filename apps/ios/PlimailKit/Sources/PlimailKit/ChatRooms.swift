@@ -36,6 +36,8 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
     /// No open microphone.
     public var muted: Bool
     public var sharingScreen: Bool
+    /// A camera is published and not muted; false from an older server, which does not send the field.
+    public var camera: Bool
     /// What a bot shows on its tile (v2.5); nil: nothing, or an older server.
     public var status: ChatBotStatus?
 
@@ -43,8 +45,9 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         identity: String, kind: Kind = .member, userId: String? = nil, name: String, joinedAt: String = "",
-        muted: Bool = false, sharingScreen: Bool = false, status: ChatBotStatus? = nil
+        muted: Bool = false, sharingScreen: Bool = false, camera: Bool = false, status: ChatBotStatus? = nil
     ) {
+        self.camera = camera
         self.status = status
         self.identity = identity
         self.kind = kind
@@ -55,7 +58,7 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         self.sharingScreen = sharingScreen
     }
 
-    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen, status }
+    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen, camera, status }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -66,6 +69,7 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         joinedAt = try c.decodeIfPresent(String.self, forKey: .joinedAt) ?? ""
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         sharingScreen = try c.decodeIfPresent(Bool.self, forKey: .sharingScreen) ?? false
+        camera = (try? c.decodeIfPresent(Bool.self, forKey: .camera)) ?? false
         // A status this app cannot read is no status: the tile stays right.
         status = (try? c.decodeIfPresent(ChatBotStatus.self, forKey: .status)) ?? nil
     }
@@ -136,6 +140,7 @@ public struct ChatRoom: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var sharers: [ChatRoomParticipant] { participants.filter(\.sharingScreen) }
+    public var cameras: [ChatRoomParticipant] { participants.filter(\.camera) }
 
     /// The rooms by name, as the server sorts them (case and accents ignored).
     public static func sorted(_ rooms: [ChatRoom]) -> [ChatRoom] {

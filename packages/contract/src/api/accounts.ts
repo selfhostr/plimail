@@ -14,8 +14,13 @@ export const AccountErrorBody = ErrorBody.extend({ code: z.string().optional() }
 // `AccountErrorCode` (the sync error codes the front maps to copy and actions) lives in `../ws.ts`.
 
 export const SignatureMovedError = ErrorBody.extend({ code: z.literal('signature_moved') });
+/**
+ * Any change of a host, port, encryption, certificate check or username needs the password typed again; `password` says
+ * which one is missing. Optional for older servers.
+ */
 export const PasswordRequiredForHostError = ErrorBody.extend({
   code: z.literal('password_required_for_host'),
+  password: z.enum(['imap', 'smtp']).optional(),
 });
 
 /**

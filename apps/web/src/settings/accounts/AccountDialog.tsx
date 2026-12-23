@@ -252,7 +252,8 @@ function MailAccountDialog({
                   error={passwordError}
                 />
               )}
-              {!oauth && account?.smtp_own_password && (
+              {/* One's own accounts do not say that they have one: it shows once the server asks for it. */}
+              {!oauth && (account?.smtp_own_password || f.smtpPasswordError || draft.smtpPassword) && (
                 <Field
                   label={a.form.smtpPassword}
                   type="password"

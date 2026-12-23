@@ -109,6 +109,14 @@ async function expectDecorationsClear(page: Page, min = 1) {
   expect(report.problems).toEqual([]);
 }
 
+/** The conversation opens scrolled to its last message: show its beginning, where the first photo is whole. */
+async function toTop(page: Page) {
+  await page.locator('img[data-decoration]').first().waitFor();
+  await page.locator('[class*="_scroller_"]').first().evaluate((e) => {
+    e.scrollTop = 0;
+  });
+}
+
 async function shot(page: Page, name: string) {
   mkdirSync(shots, { recursive: true });
   await page.mouse.move(0, 0);
@@ -121,6 +129,7 @@ for (const light of [false, true]) {
   test(`in the conversation, the list, the card and the large photo (${theme})`, async ({ page }) => {
     await start(page, light, 'mythique');
     await page.goto('/chat');
+    await toTop(page);
     const people = page.getByRole('list', { name: 'Personnes' });
     await expect(people.getByText(/Claire/).first()).toBeVisible();
     await expect(page.locator('img[data-decoration]').first()).toBeVisible();
@@ -147,6 +156,7 @@ for (const light of [false, true]) {
   test(`the picker of the profile menu (${theme})`, async ({ page }) => {
     await start(page, light);
     await page.goto('/chat');
+    await toTop(page);
     await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
     await page.getByRole('menuitem', { name: /Décoration/ }).click();
     const grid = page.getByRole('radiogroup', { name: 'Décoration' });
@@ -168,23 +178,13 @@ for (const light of [false, true]) {
     await expectDecorationsClear(page, 2);
   });
 
-  test(`the mails: the list and the reading wear the frame of a sender with an address (${theme})`, async ({
-    page,
-  }) => {
+  test(`the mails: a sender wears no frame, for an address can be spoofed (${theme})`, async ({ page }) => {
     await start(page, light, 'phenix');
     await page.goto('/mail');
-    const row = page.locator('[data-row] [data-decoration]').first();
-    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-decoration="phenix"]').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-row]').first()).toBeVisible();
+    await expect(page.locator('[data-row] [data-decoration]')).toHaveCount(0);
     await shot(page, `mails-${theme}`);
-    await expectDecorationsClear(page, 2);
-    await page
-      .locator('[data-row]')
-      .filter({ has: page.locator('[data-decoration]') })
-      .first()
-      .click();
-    await page.waitForLoadState('networkidle');
-    await shot(page, `reading-${theme}`);
-    await expectDecorationsClear(page, 2);
   });
 
   test(`the call tiles keep the speaking ring above the frame (${theme})`, async ({ page }) => {

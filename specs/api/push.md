@@ -64,13 +64,19 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   "folder": "INBOX",
   "count": 2,
   "messageId": "uuid",
-  "unreadCount": 14
+  "unreadCount": 14,
+  "badgeCount": 17
 }
 ```
 
 - No mail content by default: the app fetches the message (`messageId`, the latest of the `count` new
   ones) over its authenticated connection. `unreadCount` (unread INBOX mail over the enabled accounts, the
-  badge) is left out when it could not be read.
+  badge) is left out when it could not be read. `badgeCount` is what the app icon shows: `unreadCount` plus the unread
+  chat messages (`unreadTotal` of `chat.me`, the very same count: muted and hidden conversations are left out, the message
+  announced is in). It is left out when either part could not be read, so a wrong number never replaces a right one; a
+  client uses `badgeCount`, else `unreadCount`, else leaves its icon alone. `unreadCount` keeps meaning mail only (Android
+  adds the counts of its notifications up). The chat pushes, browser and native, carry `badgeCount` too, under the same rule.
+  With the icon switched off in the settings, a client shows nothing.
 - `from` (sender name, else address), `subject` and `preview` (the start of the text: the message's
   snippet, on one line, at most 600 JSON bytes; left out while the sync has not read it, which providers
   without the snippet index never do) are added only when the install registered with `previews: true`,

@@ -3,6 +3,7 @@
 // answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
 import {
   appIsInForeground,
+  badgeFor,
   cardFor,
   firstTime,
   INLINE_CACHE,
@@ -19,7 +20,6 @@ import {
   SHELL_CACHE,
   shellPage,
   strategyFor,
-  unreadCountOf,
 } from './swCore.ts';
 
 // The DOM lib types `self` as a window; this is the worker side of it, with only what is used here.
@@ -192,11 +192,11 @@ async function pageSounds(windows: WindowClient[], kind: string): Promise<boolea
 /** Shows what a push brought, whichever way it came. Never rejects. */
 function show(data: PushData): Promise<void> {
   return (async () => {
-    const unread = unreadCountOf(data);
     const prefs = await readPrefs();
-    if (prefs.noBadge) await sw.navigator.clearAppBadge?.();
-    else if (unread !== null && sw.navigator.setAppBadge) {
-      await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
+    const badge = badgeFor(data, prefs);
+    if (badge === 'clear') await sw.navigator.clearAppBadge?.();
+    else if (badge !== null && sw.navigator.setAppBadge) {
+      await (badge > 0 ? sw.navigator.setAppBadge(badge) : sw.navigator.clearAppBadge?.());
     }
     const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // A new mail has its own sound in the page already (sounds/useSound.ts), chosen in the settings.

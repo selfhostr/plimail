@@ -1,7 +1,12 @@
-// The server reads the verification code back from the account's INBOX, verifies, and deletes that one mail.
+// The server sends a verification code when an account is added, reads it back from the account's mailbox,
+// verifies, and deletes that one mail.
+import { EventBus } from '@plimail/core';
 import { describe, expect, it } from 'vitest';
+import { VerificationMails } from '../accounts/verificationMails.ts';
 import type { FakeMailEngine } from '../fakeEngine.ts';
+import { startBusPush } from '../push/notifier.ts';
 import { createTestApp, createTestDeps, loginCookie } from '../testing.ts';
+import { muteAwareMapper } from '../ws/mapEvent.ts';
 
 const JSON_H = { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json' };
 
@@ -21,22 +26,36 @@ const rawMail = (messageId: string, code: string) =>
     ].join('\r\n'),
   );
 
-async function setup(attempts = 3) {
+type Options = {
+  /** Looks of the first phase; then those of the second. */
+  looks?: number;
+  lateLooks?: number;
+  /** Where to put the account: the address code is sent when it is added. */
+  before?: (deps: ReturnType<typeof createTestDeps>) => void;
+};
+
+async function setup({ looks: first = 3, lateLooks = 0, before }: Options = {}) {
   const deps = createTestDeps();
   const runs: Promise<unknown>[] = [];
-  const looks = { n: 0, onLook: (_n: number) => {} };
+  const engine = deps.engine as FakeMailEngine;
+  const looks = { n: 0, onLook: async (_n: number) => {} };
   deps.mailAccounts.autoVerify = {
-    attempts,
-    pollMs: 1,
-    sleep: async () => {
+    // 1 ms and 2 ms only tell the phases apart; the wait for the connection sleeps 500.
+    delaysMs: Array.from({ length: first }, () => 1),
+    lateDelaysMs: Array.from({ length: lateLooks }, () => 2),
+    sleep: async (ms) => {
+      if (ms > 2) return;
       looks.n++;
-      looks.onLook(looks.n);
+      await looks.onLook(looks.n);
     },
     track: (p) => runs.push(p),
   };
+  before?.(deps);
   const { app } = createTestApp(deps);
   deps.users.add('u1');
   const cookie = await loginCookie(deps, { userId: 'u1' });
+  const frames: Array<{ type: string; accountId?: string }> = [];
+  deps.hub.send = (_u, event) => void frames.push(event as never);
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await app.request(path, {
       method,
@@ -46,87 +65,264 @@ async function setup(attempts = 3) {
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null };
   };
-  const created = await call('POST', '/api/accounts', {
-    name: 'Work',
-    email_address: 'bob@example.org',
-    imap_host: 'imap.example.org',
-    smtp_host: 'smtp.example.org',
-    auth_user: 'me',
-    auth_pass: 'secret',
-  });
-  const id = created.json.id as string;
-  const engine = deps.engine as FakeMailEngine;
-  const sentMail = () => deps.auth.mailer.sent.at(-1) as { messageId?: string; text: string };
-  const code = () => /Code: (\d{8})/.exec(sentMail().text)?.[1] as string;
-  const settle = () => Promise.all(runs);
-  return { deps, call, id, engine, sentMail, code, settle, looks };
+  const add = (over: Record<string, unknown> = {}) =>
+    call('POST', '/api/accounts', {
+      name: 'Work',
+      email_address: 'bob@example.org',
+      imap_host: 'imap.example.org',
+      smtp_host: 'smtp.example.org',
+      auth_user: 'me',
+      auth_pass: 'secret',
+      ...over,
+    });
+  const sent = deps.auth.mailer.sent as Array<{ messageId?: string; subject: string; text: string }>;
+  const codeOf = (i: number) => /Code: (\d{8})/.exec(sent.at(i)?.text ?? '')?.[1] as string;
+  const arrive = (id: string, folder = 'INBOX', i = -1) =>
+    engine.seed(id, folder, {
+      messageId: sent.at(i)?.messageId as string,
+      raw: rawMail(sent.at(i)?.messageId as string, codeOf(i)),
+    });
+  /** Every background run, those a run starts included. */
+  const settle = async () => {
+    for (let n = -1; n !== runs.length; ) {
+      n = runs.length;
+      await Promise.all(runs);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  const account = async (id: string) =>
+    (await call('GET', '/api/accounts')).json.find((x: { id: string }) => x.id === id);
+  const removed = () => engine.calls.filter((c) => c.method === 'remove');
+  return { deps, call, add, engine, sent, codeOf, arrive, settle, looks, account, removed, frames };
 }
 
-describe('address verification read back from the INBOX', () => {
-  it('sends the mail under a Message-ID, verifies from the INBOX copy and deletes only that mail', async () => {
-    const { call, id, engine, sentMail, code, settle, looks } = await setup();
-    const other = engine.seed(id, 'INBOX', {
-      messageId: 'someone-else@example.net',
-      raw: rawMail('x', '00000000'),
-    });
-    // Mail with the same code but another Message-ID is not ours either.
-    const lookalike = engine.seed(id, 'INBOX', {
-      messageId: 'plimail-verify-fake@verify.invalid',
-      raw: rawMail('f', '11111111'),
-    });
-    looks.onLook = (n) => {
+describe('address verification on its own', () => {
+  it('starts when an account is added: the answer does not wait, and only that mail is deleted', async () => {
+    const t = await setup();
+    let others: number[] = [];
+    t.looks.onLook = async (n) => {
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
       if (n === 1) {
-        engine.seed(id, 'INBOX', {
-          messageId: sentMail().messageId as string,
-          raw: rawMail(sentMail().messageId as string, code()),
-        });
+        expect((await t.account(id)).verification).toBe('checking');
+        others = [
+          t.engine.seed(id, 'INBOX', { messageId: 'someone@example.net', raw: rawMail('x', '00000000') }),
+          // Another Message-ID is not ours, whatever its code.
+          t.engine.seed(id, 'INBOX', {
+            messageId: 'plimail-verify-fake@verify.invalid',
+            raw: rawMail('f', t.codeOf(-1)),
+          }),
+        ];
       }
+      if (n === 2) t.arrive(id);
     };
-    expect((await call('POST', `/api/accounts/${id}/verification`)).status).toBe(200);
-    expect(sentMail().messageId).toMatch(/^plimail-verify-[0-9a-f]{32}@/);
-    await settle();
-    expect((await call('GET', '/api/accounts')).json[0].verified).toBe(true);
-    const left = engine.messages(id, 'INBOX').map((m) => m.uid);
-    expect(left).toEqual([other, lookalike]);
-    const removed = engine.calls.filter((c) => c.method === 'remove');
-    expect(removed).toHaveLength(1);
+    const made = await t.add();
+    expect(made.status).toBe(200);
+    expect(made.json.verified).toBe(false);
+    await t.settle();
+    const id = made.json.id as string;
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]?.messageId).toMatch(/^plimail-verify-[0-9a-f]{32}@/);
+    expect(await t.account(id)).toMatchObject({ verified: true, verification: null });
+    expect(t.engine.messages(id, 'INBOX').map((m) => m.uid)).toEqual(others);
+    expect(t.removed()).toHaveLength(1);
+    // The open pages hear of it at once.
+    expect(t.frames.at(-1)).toEqual({ type: 'account_connected', accountId: id });
   });
 
-  it('leaves the manual code in place when the mail never shows up, and does not delete anything', async () => {
-    const { call, id, engine, code, settle } = await setup();
-    const keep = engine.seed(id, 'INBOX', {
+  it('sends nothing without a system email, and the account is added all the same', async () => {
+    const t = await setup({
+      before: (deps) => {
+        deps.auth.mailer.fail = true;
+      },
+    });
+    const { status, json } = await t.add();
+    expect(status).toBe(200);
+    await t.settle();
+    expect(await t.account(json.id)).toMatchObject({ verified: false, verification: null });
+    expect(t.deps.mailAccounts.store.verificationSends.size).toBe(0);
+  });
+
+  it('sends nothing for an account the server refuses, then once its password is corrected', async () => {
+    const t = await setup();
+    const start = t.engine.start.bind(t.engine);
+    t.engine.start = async (id) => t.engine.fail(id, 'authentication failed');
+    const { json } = await t.add();
+    await t.settle();
+    expect(t.sent).toHaveLength(0);
+    t.engine.start = start;
+    t.looks.onLook = async (n) => {
+      if (n === 1) t.arrive(json.id);
+    };
+    expect((await t.call('PUT', `/api/accounts/${json.id}`, { auth_pass: 'right' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    await t.settle();
+    expect(t.sent).toHaveLength(1);
+    expect((await t.account(json.id)).verified).toBe(true);
+  });
+
+  it('respects the send limits: the same address added twice gets one mail', async () => {
+    const t = await setup();
+    await t.add();
+    await t.settle();
+    expect((await t.add()).status).toBe(200);
+    await t.settle();
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it('offers the code only once it was not found, and a late mail still verifies', async () => {
+    const t = await setup({ looks: 3, lateLooks: 2 });
+    const seen: unknown[] = [];
+    t.looks.onLook = async (n) => {
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
+      seen.push((await t.account(id)).verification);
+      if (n === 5) t.arrive(id);
+    };
+    const { json } = await t.add();
+    await t.settle();
+    expect(seen).toEqual(['checking', 'checking', 'checking', 'code', 'code']);
+    expect((await t.account(json.id)).verified).toBe(true);
+    expect(t.engine.messages(json.id, 'INBOX')).toHaveLength(0);
+  });
+
+  it('sending again does not lose the first mail: it verifies, and both are deleted', async () => {
+    const t = await setup({ looks: 2, lateLooks: 3 });
+    t.looks.onLook = async (n) => {
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
+      if (n === 3) {
+        // Past the limit of one a minute.
+        for (const s of t.deps.mailAccounts.store.verificationSends.values()) s.at -= 61_000;
+        expect((await t.call('POST', `/api/accounts/${id}/verification`)).status).toBe(200);
+      }
+      if (n === 4) t.arrive(id, 'INBOX', 0);
+      if (n === 6) t.arrive(id, 'INBOX', 1);
+    };
+    const { json } = await t.add();
+    await t.settle();
+    expect(t.sent).toHaveLength(2);
+    expect((await t.account(json.id)).verified).toBe(true);
+    expect(t.engine.messages(json.id, 'INBOX')).toHaveLength(0);
+    expect(t.removed()).toHaveLength(2);
+  });
+
+  it('deletes the mail that comes after the user typed the code', async () => {
+    const t = await setup({ looks: 1, lateLooks: 2 });
+    t.looks.onLook = async (n) => {
+      if (n !== 2) return;
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
+      const ok = await t.call('POST', `/api/accounts/${id}/verification/confirm`, { code: t.codeOf(-1) });
+      expect(ok.json).toEqual({ verified: true });
+      t.arrive(id);
+    };
+    const { json } = await t.add();
+    await t.settle();
+    expect((await t.account(json.id)).verified).toBe(true);
+    expect(t.engine.messages(json.id, 'INBOX')).toHaveLength(0);
+  });
+
+  it('leaves the code to type when the mail never shows up, and does not delete anything', async () => {
+    const t = await setup();
+    const { json } = await t.add();
+    const keep = t.engine.seed(json.id, 'INBOX', {
       messageId: 'someone-else@example.net',
       raw: rawMail('x', '00000000'),
     });
-    await call('POST', `/api/accounts/${id}/verification`);
-    await settle();
-    expect((await call('GET', '/api/accounts')).json[0].verified).toBe(false);
-    expect(engine.messages(id, 'INBOX').map((m) => m.uid)).toEqual([keep]);
-    expect(engine.calls.some((c) => c.method === 'remove')).toBe(false);
-    const ok = await call('POST', `/api/accounts/${id}/verification/confirm`, { code: code() });
+    await t.settle();
+    expect(await t.account(json.id)).toMatchObject({ verified: false, verification: 'code' });
+    expect(t.engine.messages(json.id, 'INBOX').map((m) => m.uid)).toEqual([keep]);
+    expect(t.removed()).toHaveLength(0);
+    const ok = await t.call('POST', `/api/accounts/${json.id}/verification/confirm`, { code: t.codeOf(-1) });
     expect(ok.json).toEqual({ verified: true });
   });
 
   it('does not verify, nor delete, a mail carrying another code', async () => {
-    const { call, id, engine, sentMail, settle, looks } = await setup();
-    looks.onLook = (n) => {
+    const t = await setup();
+    t.looks.onLook = async (n) => {
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
       if (n === 1)
-        engine.seed(id, 'INBOX', {
-          messageId: sentMail().messageId as string,
+        t.engine.seed(id, 'INBOX', {
+          messageId: t.sent[0]?.messageId as string,
           raw: rawMail('m', '99999999'),
         });
     };
-    await call('POST', `/api/accounts/${id}/verification`);
-    await settle();
-    expect((await call('GET', '/api/accounts')).json[0].verified).toBe(false);
-    expect(engine.messages(id, 'INBOX')).toHaveLength(1);
-    expect(engine.calls.some((c) => c.method === 'remove')).toBe(false);
+    const { json } = await t.add();
+    await t.settle();
+    expect((await t.account(json.id)).verified).toBe(false);
+    expect(t.engine.messages(json.id, 'INBOX')).toHaveLength(1);
+    expect(t.removed()).toHaveLength(0);
   });
 
-  it('is off with attempts 0: the engine is never asked', async () => {
-    const { call, id, engine, settle } = await setup(0);
-    await call('POST', `/api/accounts/${id}/verification`);
-    await settle();
-    expect(engine.calls.some((c) => c.method === 'findUidByMessageId')).toBe(false);
+  it('is off without looks: nothing is sent on adding, a code sent on request is typed', async () => {
+    const t = await setup({ looks: 0 });
+    const { json } = await t.add();
+    await t.settle();
+    expect(t.sent).toHaveLength(0);
+    await t.call('POST', `/api/accounts/${json.id}/verification`);
+    await t.settle();
+    expect((await t.account(json.id)).verification).toBe('code');
+    expect(t.engine.calls.some((c) => c.method === 'findUidByMessageId')).toBe(false);
+  });
+});
+
+describe('the verification mail alerts nobody', () => {
+  const preview = (id: string, subject: string) => ({
+    id,
+    accountId: 'a1',
+    folder: 'INBOX',
+    subject,
+    fromName: null,
+    fromEmail: 'system@example.org',
+  });
+  const event = (messages: ReturnType<typeof preview>[], accountId = 'a1') => ({
+    type: 'new_messages' as const,
+    accountId,
+    folder: 'INBOX',
+    messages,
+    count: messages.length,
+    alertMessages: messages,
+    alertCount: messages.length,
+  });
+  const ours = preview('m1', 'Your Plimail verification code: 12345678');
+  const other = preview('m2', 'Your Plimail verification code: 87654321');
+
+  it('takes out that mail only, for that account only, and forgets it', () => {
+    const mails = new VerificationMails();
+    mails.expect('a1', ours.subject);
+    expect(mails.quiet(event([ours]))).toMatchObject({ alertMessages: [], alertCount: 0, count: 1 });
+    expect(mails.quiet(event([ours, other]))).toMatchObject({ alertMessages: [other], alertCount: 1 });
+    expect(mails.quiet(event([ours, other]), { pushes: true })).toMatchObject({
+      messages: [other],
+      count: 1,
+    });
+    expect(mails.quiet(event([ours], 'a2')).alertCount).toBe(1);
+    expect(mails.quiet(event([ours]), {}, Date.now() + 3 * 3_600_000).alertCount).toBe(1);
+  });
+
+  it('is held back from the web alerts and from the pushes', async () => {
+    const mails = new VerificationMails();
+    mails.expect('a1', ours.subject);
+    const map = muteAwareMapper(
+      { find: async () => ({ notifications_muted: false }) as never },
+      undefined,
+      mails,
+    );
+    expect(await map('u1', event([ours, other]))).toMatchObject({ alertMessages: [other], alertCount: 1 });
+    const pushed: unknown[] = [];
+    const bus = new EventBus();
+    startBusPush({
+      bus,
+      log: { warn() {}, error() {} },
+      env: {},
+      verificationMails: () => mails,
+      notifier: {
+        select: async (_u: string, _a: string, messages: unknown[]) => {
+          pushed.push(messages);
+          return null;
+        },
+        deliver: async () => {},
+      } as never,
+    });
+    bus.publish('u1', event([ours]));
+    bus.publish('u1', event([ours, other]));
+    expect(pushed).toEqual([[other]]);
   });
 });

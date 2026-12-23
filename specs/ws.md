@@ -315,10 +315,11 @@ Who and when (the engine):
   clears an error a restart left in the database;
 - a recorded account error was cleared by a successful connect or sync (only on an error to clear
   transition, never on every tick);
-- an explicit retry ("Try again") forgot the recorded error before reconnecting.
+- an explicit retry ("Try again") forgot the recorded error before reconnecting;
+- `apps/api`: the address verification of a connected account moved on (`verified`, `verification`).
 
 Frontend: sets `sync_error` and `sync_error_code` of that account to `null` in the store. This is the
-only way an error banner disappears without a reload.
+only way an error banner disappears without a reload. The account list is read again (also on `account_error`).
 
 Source: `backend/src/services/imapManager.js:3489,3566,3703-3710,3813-3830`,
 `frontend/src/hooks/useWebSocket.js:195-198`.

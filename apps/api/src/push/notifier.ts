@@ -1,6 +1,7 @@
 import type { EngineEvent } from '@plimail/contract';
 import type { EventBus, Logger } from '@plimail/core';
 import { type NewMailNotifier, pushableOf } from '@plimail/push';
+import type { VerificationMails } from '../accounts/verificationMails.ts';
 import { pushDisabled } from './guard.ts';
 
 export type BusPushDeps = {
@@ -8,6 +9,8 @@ export type BusPushDeps = {
   /** `createNewMailNotifier(...)` of `@plimail/push`: mute, subscriptions, payload and pruning live there. */
   notifier: NewMailNotifier;
   log: Pick<Logger, 'warn' | 'error'>;
+  /** The verification mails Plimail reads and deletes itself: they push nothing. Read at each event. */
+  verificationMails?: () => VerificationMails;
   env?: NodeJS.ProcessEnv;
   /** Pushes allowed per user in each window. Default 10 per minute: a burst is dropped, not queued. */
   maxPerWindow?: number;
@@ -71,6 +74,6 @@ export function startBusPush(deps: BusPushDeps): () => void {
   return deps.bus.subscribe((userId: string, event: EngineEvent) => {
     if (event.type !== 'new_messages') return;
     if (pushDisabled(env)) return;
-    push(userId, event);
+    push(userId, deps.verificationMails?.().quiet(event, { pushes: true }) ?? event);
   });
 }

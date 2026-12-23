@@ -333,17 +333,6 @@ internal class ChatThreadViewModel @Inject constructor(
         }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
-        // The app's one chat socket is followed only where bots exist: the bots or their commands changed (read them again;
-        // it also says so at each connection), or a message of this conversation was edited (a bot's "now playing" card).
-        viewModelScope.launch {
-            _state.map { it.bots.isNotEmpty() }.distinctUntilChanged().flatMapLatest { followed ->
-                if (!followed) {
-                    emptyFlow()
-                } else {
-                    merge(botTicks.botTicks().map { BotEvent.Bots }, botTicks.edits().filter { it == id }.map { BotEvent.Edited })
-                }
-            }.collect { if (it == BotEvent.Bots) readBots() else sync() }
-        }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
     }
@@ -582,12 +571,34 @@ internal class ChatThreadViewModel @Inject constructor(
     suspend fun follow() {
         following = true
         try {
-            live.events().collect { onLive(it) }
+            kotlinx.coroutines.coroutineScope {
+                // Back on the front: the bots (their status, their answers) may have changed meanwhile, nothing is replayed.
+                if (_state.value.bots.isNotEmpty()) {
+                    readBots()
+                    sync()
+                }
+                launch { followBots() }
+                live.events().collect { onLive(it) }
+            }
         } finally {
             following = false
             typingThrottle.reset()
             clearTyping()
         }
+    }
+
+    /**
+     * The same socket where bots exist: the bots or their commands changed (read them again; it also says so at each
+     * connection), or a message of this conversation was edited (a bot's "now playing" card). Only while followed.
+     */
+    private suspend fun followBots() {
+        _state.map { it.bots.isNotEmpty() }.distinctUntilChanged().flatMapLatest { followed ->
+            if (!followed) {
+                emptyFlow()
+            } else {
+                merge(botTicks.botTicks().map { BotEvent.Bots }, botTicks.edits().filter { it == id }.map { BotEvent.Edited })
+            }
+        }.collect { if (it == BotEvent.Bots) readBots() else sync() }
     }
 
     private fun onLive(event: LiveEvent) {

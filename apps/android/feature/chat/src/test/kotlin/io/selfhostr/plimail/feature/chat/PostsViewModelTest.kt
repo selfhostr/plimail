@@ -244,6 +244,34 @@ class PostsViewModelTest {
     }
 
     @Test
+    fun `Back on an editor with nothing changed closes at once, with typed text it asks first and keeps the text`() = runTest {
+        val vm = openPost(titled("p1", ME, "Noé", "Texte", "Mon titre"))
+        vm.startPostEdit()
+        vm.askCancelPostEdit()
+        assertNull(vm.state.value.postEdit)
+        vm.startPostEdit()
+        vm.onPostEditText("Texte changé")
+        vm.askCancelPostEdit()
+        val asked = vm.state.value.postEdit!!
+        assertTrue(asked.confirmDiscard)
+        assertEquals("Texte changé", asked.text)
+        // « Continuer » : back to the text. Back again, then « Abandonner » : gone.
+        vm.keepPostEdit()
+        assertFalse(vm.state.value.postEdit!!.confirmDiscard)
+        assertEquals("Texte changé", vm.state.value.postEdit!!.text)
+        vm.askCancelPostEdit()
+        vm.cancelPostEdit()
+        assertNull(vm.state.value.postEdit)
+        // Typing the original text back is no change; a changed title counts.
+        vm.startPostEdit()
+        vm.onPostEditText("x")
+        vm.onPostEditText("Texte")
+        assertFalse(vm.state.value.postEdit!!.changed)
+        vm.onPostEditTitle("Autre")
+        assertTrue(vm.state.value.postEdit!!.changed)
+    }
+
+    @Test
     fun `a post never edited is sent with a null expectedEditedAt, and an unchanged title is left out`() = runTest {
         val vm = openPost(titled("p1", ME, "Noé", "Texte", "Mon titre"))
         vm.startPostEdit()

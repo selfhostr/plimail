@@ -1,9 +1,10 @@
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, Suspense, useEffect, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
+import { showChosenTheme } from '../theme.ts';
 import { type Me, useMe } from './api.ts';
 import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
@@ -58,9 +59,16 @@ export function Gate({ children }: { children: ReactNode }) {
     void router.navigate({ to: '/login', search: { redirect }, replace: true });
   }, [expired, router]);
 
-  if (expired || me.isPending) return null;
+  const blank = expired || me.isPending;
   // Any other failure of `auth.me` (offline, server error) leaves the app to show its own errors.
   const showApp = ready || opened || (me.isError && !locked);
+  // Before the paint that shows the app or its lock screen, never on the empty page before it: a visitor without a
+  // session goes from here to the sign-in page, which follows the computer.
+  useLayoutEffect(() => {
+    if (!blank) showChosenTheme();
+  }, [blank]);
+
+  if (blank) return null;
   return (
     <>
       {ready && me.data?.user.hasLockPin ? <AutoLock /> : null}

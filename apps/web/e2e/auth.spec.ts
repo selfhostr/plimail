@@ -11,12 +11,12 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'auth');
 type Theme = 'dark' | 'light';
 
 async function prepare(page: Page, theme: Theme, session?: 'signedOut' | 'locked') {
+  // Signed out, the page follows the computer; the lock screen has the theme chosen in the app.
+  await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript(
     ([t, s]) => {
       if (s) localStorage.setItem('plimail.mock.session', s);
-      // The cached theme preference, applied before the first paint like the app's own start script.
       localStorage.setItem('plimail.theme', t as string);
-      if (document.documentElement) document.documentElement.dataset.theme = t as string;
     },
     [theme, session ?? ''],
   );
@@ -52,7 +52,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/login');
       await page.getByLabel("Nom d'utilisateur").fill('noe');
-      await page.getByLabel('Mot de passe').fill('wrong');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('wrong');
       await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
       await expect(page.getByRole('alert')).toHaveText("Nom d'utilisateur ou mot de passe incorrect.");
     },
@@ -62,7 +62,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/login');
       await page.getByLabel("Nom d'utilisateur").fill('lent');
-      await page.getByLabel('Mot de passe').fill('whatever');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
       await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
       await expect(page.getByRole('alert')).toContainText("Trop d'essais");
     },
@@ -79,7 +79,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/login');
       await page.getByLabel("Nom d'utilisateur").fill('totp');
-      await page.getByLabel('Mot de passe').fill('whatever');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
       await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
       await expect(h1(page, 'Vérification en deux étapes')).toBeVisible();
     },
@@ -89,7 +89,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/login');
       await page.getByLabel("Nom d'utilisateur").fill('totp');
-      await page.getByLabel('Mot de passe').fill('whatever');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
       await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
       await page.getByLabel('Code').fill('000000');
       await page.getByRole('button', { name: 'Vérifier' }).click();
@@ -101,7 +101,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     open: async (page) => {
       await page.goto('/login');
       await page.getByLabel("Nom d'utilisateur").fill('enroll');
-      await page.getByLabel('Mot de passe').fill('whatever');
+      await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
       await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
       await expect(page.getByRole('img', { name: /Code QR/ })).toBeVisible();
     },
@@ -159,7 +159,7 @@ test('sign-in with the authenticator code opens the page the user came from', as
   await page.goto('/tasks');
   await expect(h1(page, 'Connexion')).toBeVisible();
   await page.getByLabel("Nom d'utilisateur").fill('totp');
-  await page.getByLabel('Mot de passe').fill('whatever');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
   await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
   await page.getByLabel('Code').fill('123456');
   await page.getByRole('button', { name: 'Vérifier' }).click();
@@ -176,3 +176,44 @@ test('the lock screen gives the app back with the PIN', async ({ page }) => {
   await page.getByLabel('Code PIN').press('Enter');
   await expect(page.getByRole('navigation', { name: 'Boîtes aux lettres' })).toBeVisible();
 });
+
+test('signed out, the page follows the computer; signed in, the chosen theme is back', async ({ page }) => {
+  // Chosen here before: light. The computer: dark. (The mock server's own preference is dark.)
+  await prepare(page, 'dark', 'signedOut');
+  await page.addInitScript(() => localStorage.setItem('plimail.theme', 'light'));
+  const canvas = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await page.goto('/login');
+  await expect(h1(page, 'Connexion')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+  expect(await canvas()).toBe('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  expect(await canvas()).toBe('light');
+  await page.getByLabel("Nom d'utilisateur").fill('noe');
+  await page.getByLabel('Mot de passe', { exact: true }).fill('whatever');
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Boîtes aux lettres' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+for (const width of [320, 390, 760]) {
+  test(`${width} px: nothing of the signed-out pages is cut`, async ({ page }) => {
+    mkdirSync(outDir, { recursive: true });
+    for (const theme of ['dark', 'light'] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await prepare(page, theme);
+      for (const screen of screens.filter((x) => !x.session)) {
+        await screen.open(page);
+        await settle(page);
+        const over = await page.evaluate(() => {
+          const wide = [...document.querySelectorAll('header, main, main *, footer')].filter((el) => {
+            const box = el.getBoundingClientRect();
+            return box.width > 1 && (box.right > innerWidth + 0.5 || box.left < -0.5);
+          });
+          return wide.map((el) => el.outerHTML.slice(0, 120));
+        });
+        expect(over, screen.name).toEqual([]);
+        await page.screenshot({ path: join(outDir, `${theme}-${screen.name}-${width}.png`) });
+      }
+    }
+  });
+}

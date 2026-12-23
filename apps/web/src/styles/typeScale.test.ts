@@ -11,8 +11,8 @@ const ui = join(src, '..', '..', '..', 'packages', 'ui', 'src');
 
 /** Font sizes drawn to the size of a glyph rather than read as text: avatar initials, emoji, file-type plates. */
 const GLYPHS: Record<string, string[]> = {
-  // The name beside the logo on the sign-in page: a wordmark, drawn to the logo's height.
-  'screens/auth/Auth.module.css': ['38px'],
+  // The signed-out pages: the wordmark beside the logo, the line at the foot of the sheet, the titles.
+  'screens/auth/Auth.module.css': ['28px', '26px', '26px', '32px'],
   'screens/auth/LockScreen.module.css': ['28px'],
   'screens/contacts/Detail.module.css': ['24px'],
   'screens/mail/ReadingPane.module.css': ['16px'],
@@ -41,6 +41,8 @@ const GLYPHS: Record<string, string[]> = {
  * rail of the navigation, validated on screen (a pixel more or less shows).
  */
 const OFF_GRID: Record<string, string[]> = {
+  // The fields and buttons of the sign-in page, to the pixel of the validated mockup.
+  'screens/auth/Auth.module.css': ['gap: 10px', 'margin-top: 10px', 'gap: 10px'],
   // The rail, its tooltip and the profile menu opened from it, to the pixel of the validated navigation mockup.
   'shell/Rail.module.css': ['gap: 6px', 'padding: 14px 0', 'padding: 5px 9px'],
   'pages/ProfileMenu.module.css': ['padding: 6px', 'padding: 8px 10px 6px'],

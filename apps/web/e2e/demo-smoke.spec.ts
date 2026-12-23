@@ -69,7 +69,7 @@ test('the demo, read only', async ({ page }) => {
   await run('login', async () => {
     await page.goto('/demo-login.html');
     await page.getByLabel('Utilisateur').fill(USER);
-    await page.getByLabel('Mot de passe').fill(PASSWORD);
+    await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.waitForURL('**/mail**');
     await expect(page.getByRole('region', { name: 'Liste des mails' })).toBeVisible();

@@ -1,18 +1,18 @@
 // `/login`: password (then the second factor the server asks for) or passkey. After sign-in, the page the
 // user was on before the session expired, from `?redirect=`.
 import { route } from '@plimail/client';
-import { cx } from '@plimail/ui';
+import { Button } from '@plimail/ui';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { createError, isUnavailable } from '../../qr/errors.ts';
 import { pkceSupported } from '../../qr/pkce.ts';
 import { qr } from '../../qr/strings.ts';
 import s from './Auth.module.css';
-import { AuthPage, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
+import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
-import { IconArrow, IconKey, IconPhone } from './icons.tsx';
+import { IconKey, IconPhone } from './icons.tsx';
 import { NewPinStep } from './NewPin.tsx';
 import { createLoginRequest, type LoginRequest, PhoneSignIn } from './PhoneSignIn.tsx';
 import { getAssertion, passkeysSupported } from './passkey.ts';
@@ -134,80 +134,72 @@ function PasswordStep({
 
   const passwordOff = registration.data?.internalAuthDisabled === true;
   const showPasskey = !passwordOff && passkeys.data?.available === true && passkeysSupported();
+  const showPhone = pkceSupported();
   const busy = login.isPending || passkey.isPending || phone.isPending;
-  const id = useId();
 
   return (
     <AuthPage title={a.login.title} signIn>
       {search.notice ? <Notice>{a.notice[search.notice]}</Notice> : null}
       {passwordOff ? (
-        <Notice>{a.login.passwordOff}</Notice>
+        <>
+          <Notice>{a.login.passwordOff}</Notice>
+          <FormAlert message={error} />
+        </>
       ) : (
         <Form onSubmit={submit}>
-          <div className={cx(s.duo, invalid && s.duoInvalid)}>
-            <div className={s.duoRow}>
-              <label htmlFor={`${id}-user`} className="sr-only">
-                {a.username}
-              </label>
-              <input
-                id={`${id}-user`}
-                name="username"
-                placeholder={a.username}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username webauthn"
-                autoCapitalize="none"
-                spellCheck={false}
-                // biome-ignore lint/a11y/noAutofocus: the first field of a page that is only this form
-                autoFocus
-                aria-invalid={invalid || undefined}
-              />
-            </div>
-            <div className={s.duoRow}>
-              <label htmlFor={`${id}-password`} className="sr-only">
-                {a.password}
-              </label>
-              <input
-                ref={passwordRef}
-                id={`${id}-password`}
-                name="password"
-                type="password"
-                placeholder={a.password}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                aria-invalid={invalid || undefined}
-              />
-              <button type="submit" className={s.go} aria-label={a.login.submit} disabled={busy}>
-                <IconArrow />
-              </button>
-            </div>
-          </div>
+          <Field
+            label={a.username}
+            name="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username webauthn"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus
+            invalid={invalid}
+          />
+          <Field
+            ref={passwordRef}
+            label={a.password}
+            name="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            invalid={invalid}
+          />
           <FormAlert message={error} />
+          <Button type="submit" variant="primary" className={s.submit} isDisabled={busy}>
+            {a.login.submit}
+          </Button>
         </Form>
       )}
-      <div className={s.others}>
-        {showPasskey ? (
-          <button type="button" className={s.quiet} disabled={busy} onClick={() => passkey.mutate()}>
-            <IconKey />
-            {a.login.passkey}
-          </button>
-        ) : null}
-        {pkceSupported() ? (
-          <button
-            type="button"
-            className={s.quiet}
-            disabled={busy || phoneSoon}
-            onClick={() => {
-              setError(null);
-              phone.mutate();
-            }}
-          >
-            <IconPhone />
-            {phoneSoon ? qr.soon : qr.login.link}
-          </button>
-        ) : null}
-      </div>
+      {showPasskey || showPhone ? (
+        <div className={s.others}>
+          {showPasskey ? (
+            <button type="button" className={s.other} disabled={busy} onClick={() => passkey.mutate()}>
+              <IconKey />
+              {a.login.passkey}
+            </button>
+          ) : null}
+          {showPhone ? (
+            <button
+              type="button"
+              className={s.other}
+              // One word beside the icon; the full name for whoever does not see it.
+              aria-label={phoneSoon ? undefined : qr.login.link}
+              disabled={busy || phoneSoon}
+              onClick={() => {
+                setError(null);
+                phone.mutate();
+              }}
+            >
+              <IconPhone />
+              {phoneSoon ? qr.soon : a.login.phone}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {passwordOff ? null : (
         <Link to="/forgot" className={s.forgot}>
           {a.login.forgot}

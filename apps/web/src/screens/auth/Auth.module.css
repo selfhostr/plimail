@@ -1,53 +1,92 @@
-/* Signed-out pages: the whole window in the canvas colour, one column of 360 px in the middle, the licence at the
-   very foot. */
+/* Signed-out pages: a sheet of folded paper at the left, the form in the middle of the rest, the licence at the very
+   foot. On a small screen the sheet is a band above the form. */
 
 .page {
+  --paper: #0d0f12;
+  --field: #14171c;
+  --fold-1a: #0d0f12;
+  --fold-1b: #22262c;
+  --fold-2a: #3a3f48;
+  --fold-2b: #191c21;
+  --fold-3a: #101216;
+  --fold-3b: #2d3138;
+  --fold-4a: #2d3138;
+  --fold-4b: #191c21;
+  --fold-5a: #08090b;
+  --fold-5b: #101216;
+  --fold-6a: #22262c;
+  --fold-6b: #0d0f12;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  gap: var(--space-8);
   height: 100%;
+  padding: var(--space-6);
   overflow: auto;
   background: var(--c-canvas);
 }
 
-.main {
-  display: flex;
-  flex: 1 0 auto;
-  align-items: center;
-  justify-content: center;
-  padding: 48px var(--space-12) var(--space-12);
+/* These pages always follow the computer (showSignedOutTheme), so its preference is the only thing to look at. */
+@media (prefers-color-scheme: light) {
+  .page {
+    --paper: #f1f1f1;
+    --field: #efefef;
+    --fold-1a: #f1f1f1;
+    --fold-1b: #e4e4e6;
+    --fold-2a: #fafafa;
+    --fold-2b: #d9d9da;
+    --fold-3a: #c3c4c7;
+    --fold-3b: #ffffff;
+    --fold-4a: #ffffff;
+    --fold-4b: #d9d9da;
+    --fold-5a: #adafb4;
+    --fold-5b: #c3c4c7;
+    --fold-6a: #e4e4e6;
+    --fold-6b: #f1f1f1;
+  }
 }
 
-.column {
+.panel {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  width: 360px;
-  max-width: 100%;
+  flex-shrink: 0;
+  justify-content: space-between;
+  gap: var(--space-12);
+  box-sizing: border-box;
+  min-height: 168px;
+  padding: var(--space-10);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--c-ink);
 }
 
-.license {
-  flex-shrink: 0;
-  padding: 0 var(--space-12) 20px;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-  text-align: center;
+.paper {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  margin: 0 0 32px;
-  color: var(--c-ink);
-  font-size: var(--fs-xl);
+  gap: var(--space-6);
+  margin: 0;
+  font-size: 28px;
   font-weight: var(--fw-semibold);
-  letter-spacing: -0.02em;
+  line-height: 36px;
+  letter-spacing: -0.03em;
 }
 
 .logo {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   fill: none;
   stroke: var(--c-ink);
   stroke-width: 4.5;
@@ -61,169 +100,168 @@
   stroke-width: 1;
 }
 
-.signIn .brand {
-  justify-content: center;
-  gap: var(--space-8);
-  margin-bottom: 36px;
-  font-size: 38px;
-  line-height: 60px;
-  letter-spacing: -0.03em;
+.tagline {
+  max-width: 330px;
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  line-height: 24px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
-.signIn .logo {
-  width: 60px;
-  height: 60px;
-}
-
-/* The two fields in one box, the arrow that sends them at the end of the second. */
-.duo {
-  overflow: hidden;
-  border: 1px solid var(--c-line-strong);
-  border-radius: 14px;
-  background: var(--c-surface-2);
-}
-
-.duo:focus-within {
-  border-color: var(--c-ink-2);
-}
-
-.duoInvalid,
-.duoInvalid:focus-within {
-  border-color: var(--c-warning);
-}
-
-.duoRow {
+.side {
   display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
   align-items: center;
-}
-
-.duoRow + .duoRow {
-  border-top: 1px solid var(--c-line-strong);
-}
-
-.duoRow input {
-  box-sizing: border-box;
-  flex: 1;
   min-width: 0;
-  height: 50px;
-  padding: 0 var(--space-8);
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fs-lg) var(--font-ui);
 }
 
-.duoRow input::placeholder {
-  color: var(--c-ink-3);
-  opacity: 1;
-}
-
-/* The browser paints the fields it fills in its own colour, over the box: this puts the box's back. */
-.duoRow input:-webkit-autofill {
-  box-shadow: 0 0 0 60px var(--c-surface-2) inset;
-  -webkit-text-fill-color: var(--c-ink);
-  caret-color: var(--c-ink);
-}
-
-.go {
+.main {
   display: flex;
-  flex-shrink: 0;
-  align-items: center;
+  flex: 1 0 auto;
+  flex-direction: column;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  margin-right: var(--space-4);
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: var(--c-primary);
-  color: var(--c-on-primary);
-  cursor: pointer;
+  box-sizing: border-box;
+  width: 336px;
+  max-width: 100%;
+  padding: var(--space-8) 0 var(--space-16);
 }
 
-.go:disabled {
-  opacity: 0.5;
-  cursor: default;
+.license {
+  flex-shrink: 0;
+  padding: 0 var(--space-8) var(--space-6);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  text-align: center;
 }
 
-.go:focus-visible,
-.quiet:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 2px;
+@media (min-width: 720px) {
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.216fr);
+    align-items: start;
+    padding: var(--space-8);
+  }
+
+  /* As tall as the window, and still there when a long form scrolls beside it. */
+  .panel {
+    position: sticky;
+    top: var(--space-8);
+    height: calc(100dvh - 2 * var(--space-8));
+    padding: 28px;
+  }
+
+  .tagline {
+    font-size: 26px;
+    line-height: 34px;
+  }
+
+  .side {
+    min-height: calc(100dvh - 2 * var(--space-8));
+  }
+
+  .main {
+    padding: var(--space-16) 0 56px;
+  }
 }
 
-/* The two other ways to sign in, on one line, with the same space between them as at each end (the buttons' own
-   padding, which only shows on hover, is taken back so that it does not count). */
+/* The other ways to sign in, side by side under the button. */
 .others {
   display: flex;
-  justify-content: space-evenly;
-  margin-top: var(--space-4);
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
 }
 
-.others > button {
-  margin-inline: calc(-1 * var(--space-4));
-}
-
-.quiet {
+.other {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: center;
   gap: var(--space-4);
-  height: 40px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: 10px;
-  background: none;
+  min-width: max-content;
+  height: 46px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: transparent;
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  font: var(--fw-medium) var(--fs-lg) var(--font-ui);
   cursor: pointer;
 }
 
-.quiet svg {
+.other svg {
   width: 18px;
   height: 18px;
 }
 
-.quiet:hover {
-  background: var(--c-surface-2);
+.other:hover:not(:disabled) {
+  background: var(--field);
 }
 
-.quiet:disabled {
+.other:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
+.other:focus-visible,
+.eye:focus-visible,
+.forgot:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
 .forgot {
   align-self: center;
-  margin-top: var(--space-4);
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
+  margin-top: var(--space-8);
+  padding: var(--space-6);
+  border-radius: var(--radius-item);
+  color: var(--c-ink);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: 20px;
   text-decoration: none;
 }
 
 .forgot:hover {
-  color: var(--c-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--c-ink-2);
 }
 
 .title {
-  margin: 0 0 4px;
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
+  margin: 0 0 var(--space-12);
+  font-size: 26px;
+  font-weight: var(--fw-bold);
+  line-height: 32px;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.withHint {
+  margin-bottom: var(--space-4);
+}
+
+.signIn .title {
+  margin-bottom: 28px;
+  font-size: 32px;
+  line-height: 40px;
+  letter-spacing: -0.03em;
 }
 
 .hint {
-  margin: 0 0 20px;
+  margin: 0 0 var(--space-12);
   color: var(--c-ink-2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   line-height: 1.5;
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: 10px;
 }
 
 .field {
@@ -232,30 +270,40 @@
   gap: var(--space-2);
 }
 
-.label {
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+.box {
+  position: relative;
 }
 
 .fieldHint {
+  padding: 0 var(--space-8);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
+  line-height: 16px;
 }
 
 .input {
   box-sizing: border-box;
-  height: 44px;
-  padding: 0 var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-surface-2);
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-card);
+  background: var(--field);
   color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
+  font: var(--fs-message) var(--font-ui);
 }
 
 .input::placeholder {
-  color: var(--c-ink-3);
+  color: var(--c-ink-2);
+  opacity: 1;
+}
+
+/* The browser paints the fields it fills in its own colour: this puts the page's back. */
+.input:-webkit-autofill {
+  box-shadow: 0 0 0 60px var(--field) inset;
+  -webkit-text-fill-color: var(--c-ink);
+  caret-color: var(--c-ink);
 }
 
 .input:focus-visible {
@@ -267,9 +315,37 @@
   border-color: var(--c-warning);
 }
 
-.code {
+.withEye {
+  padding-right: 48px;
+}
+
+.eye {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-block);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+
+.eye:hover {
+  color: var(--c-ink);
+}
+
+.eye:focus-visible {
+  outline-offset: -4px;
+}
+
+.code:not(:placeholder-shown) {
   font-family: var(--font-code);
-  font-size: var(--fs-lg);
   letter-spacing: 0.2em;
 }
 
@@ -289,11 +365,12 @@
   accent-color: var(--c-ink);
 }
 
-.submit {
+.main .submit {
   justify-content: center;
   width: 100%;
-  height: 44px;
-  margin-top: var(--space-2);
+  height: 46px;
+  border-radius: var(--radius-card);
+  font-size: var(--fs-message);
 }
 
 .alertSlot:empty {
@@ -318,9 +395,8 @@
 .notice {
   margin: 0 0 var(--space-8);
   padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-surface-2);
+  border-radius: var(--radius-card);
+  background: var(--field);
   color: var(--c-ink-soft);
   font-size: var(--fs-md);
   line-height: 1.45;

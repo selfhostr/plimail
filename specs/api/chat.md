@@ -42,7 +42,6 @@ who is not of the organisation is not concerned, and a direct message stays betw
   "error": "Organisation admins stay in every channel", "code": "chat_admin_stays" }` and change nothing.
 - An admin made a member again stays where they are, and can then be taken out. One made external leaves everything
   ([below](#external-people)).
-- An external person in a team therefore shares it with the admins, and knows them.
 - Migration `0097_chat_admins_everywhere` puts the admins in what was made before, at every start.
 
 ## External people
@@ -60,17 +59,19 @@ member of the organisation », it is not them, except as said here.
   chat_not_found`, as for an unknown team). Anyone else who manages the team or the room may leave them
   in or take them out, and gets `403 chat_admin_required` for putting one in. They are never in a room of
   `access: org`.
-- **Whom they know.** Themselves, and the people they share a conversation or a voice room with, now. Anyone else, and
-  every team, room, bot, message, file or photo that is not theirs, answers what an unknown id answers. This holds for
+- **Whom they know.** Themselves and every member of the organisation, admins included: they see their name, photo, profile and
+  presence, are told when those change, and may write to each of them. Another external person only while they share a conversation or a
+  voice room: two customers do not find out about each other. Such a person, and
+  every team, room, bot, message or file that is not theirs, answers what an unknown id answers. This holds for
   `chat.members`, `chat.profiles`, `chat.photo`, `chat.presence`, `chat.openDirect` and the events. `createdBy` of a
-  team or a room, a webhook's `createdBy` and the names of a reaction are left out when they are of someone they do
-  not know (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
+  team or a room and the names of a reaction are left out when they are of someone who is not in it with
+  them (a reaction's `count` stays). A message keeps its author's name, also of someone who left the team.
 - **What they do not do.** They create no team, room or bot (`404 chat_not_found`; `chat.me` says `features.createChannels:
   false`) and manage none (`403`, as an ordinary member of it).
 - **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
   they are in no room, and no answer or event sent to an external person says that someone is external.
-- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they do not
-  know answers, and lists, as an address nobody here has.
+- **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they
+  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has.
 - **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
 - **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
   ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin

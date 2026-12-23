@@ -777,6 +777,8 @@ describe('websocket', () => {
       const other = await w.org('events-other');
       w.sent.length = 0;
       const events = () => w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms');
+      // Making the organisation told its people of its admins: the window of that event is over.
+      skew += windowMs;
       const members = [o.admin, o.creator, o.m1, o.m2].sort();
       const told = () =>
         events()

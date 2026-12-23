@@ -687,7 +687,7 @@ describe('editing a post', () => {
 
   describe('who edits what in a posts channel', () => {
     // An organisation with a plain member who wrote the post, another member, an external guest and an administrator
-    // in the channel, an administrator who is NOT in the channel, and another organisation.
+    // in the channel, a member who is NOT in the channel (`a.out`), and another organisation.
     const setup = async () => {
       const w = await world();
       const a = await w.org('M');
@@ -695,7 +695,9 @@ describe('editing a post', () => {
       await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${a.id}/members/${guest}`, { role: 'external' });
       const boss = await w.user('boss');
       await w.ok(w.root, 'PUT', `/api/admin/chat/orgs/${a.id}/members/${boss}`, { role: 'admin' });
-      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, { memberIds: [a.m1, a.m2, guest, boss] });
+      await w.ok(a.admin, 'PATCH', `/api/chat/teams/${a.team}`, {
+        memberIds: [a.admin, a.m1, a.m2, guest, boss],
+      });
       const out = await w.org('OUT');
       const post = (await jsonOf(await w.post(a.m1, a.team, { title: 'Plan', text: 'corps' }))).message;
       const reply = (await jsonOf(await w.post(a.m1, a.team, { parentId: post.id, text: 'réponse' }))).message;
@@ -714,8 +716,8 @@ describe('editing a post', () => {
       expect(await status(s, s.a.m2, s.post.id, { title: 'Autre titre', text: 'par m2' })).toBe(200);
       expect(await status(s, s.boss, s.post.id)).toBe(200);
       expect(await status(s, s.guest, s.post.id)).toBe(403);
-      // An administrator who is not in the channel does not see it; neither does another organisation.
-      expect(await status(s, s.a.admin, s.post.id)).toBe(404);
+      // A member who is not in the channel does not see it; neither does another organisation.
+      expect(await status(s, s.a.out, s.post.id)).toBe(404);
       expect(await status(s, s.out.m1, s.post.id)).toBe(404);
     });
 

@@ -5,7 +5,6 @@ export const tb: Shape<typeof fr> = {
   badge: 'Bot',
   external: 'Esterno',
   adminStays: 'Amministratore, sempre membro',
-  noConversation: 'Nessuna conversazione',
   channel: 'Canale dei bot',
   channelSub: 'I comandi dei bot si digitano qui',
   emptyTitle: 'Nessun comando per ora',

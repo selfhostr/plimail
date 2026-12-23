@@ -5,7 +5,6 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   badge: 'Bot',
   external: 'Externe',
   adminStays: 'Administrateur, toujours membre',
-  noConversation: 'Aucune conversation',
   channel: 'Salon des bots',
   channelSub: 'Les commandes des bots se tapent ici',
   emptyTitle: 'Aucune commande pour l’instant',

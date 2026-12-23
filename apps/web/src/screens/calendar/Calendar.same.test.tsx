@@ -126,9 +126,10 @@ describe('one event for the same name', () => {
     expect(within(month).getAllByRole('button', { name: /Camping/ })).toHaveLength(1);
     await router.navigate({ to: '/calendar', search: { week: '2026-12-02', view: 'list' } });
     const list = await screen.findByRole('region', { name: 'Prochains événements' });
-    // The list says each day: once a day, with the calendars of that day.
-    const days = await within(list).findAllByRole('button', { name: /cong[eé]s/i });
-    expect(days.map(colours)).toEqual([[blue], [blue, green, amber], [blue, green, amber], [green, amber]]);
+    // Once, in the strip of what is running, with every calendar.
+    const bars = await within(list).findAllByRole('button', { name: /cong[eé]s/i });
+    expect(bars.map(colours)).toEqual([[blue, green, amber]]);
+    expect(within(list).getAllByRole('button', { name: /Camping.*Perso, selfhostr/ })).toHaveLength(1);
   });
 
   it('shows four dots at most, then how many more', async () => {

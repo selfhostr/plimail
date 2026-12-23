@@ -161,15 +161,27 @@ export function dayMonth(day: Date): string {
   return new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'long' }).format(day);
 }
 
+/** "3 janvier 2028". */
+export function dayMonthYear(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'long', year: 'numeric' }).format(
+    day,
+  );
+}
+
+/** "janvier". */
+export function monthName(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, month: 'long' }).format(day);
+}
+
+/** "mercredi". */
+export function weekdayLong(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, weekday: 'long' }).format(day);
+}
+
 /** "14 – 20 déc.", "28 déc. – 3 janv.": a month shared by both ends is written once. */
 export function rangeShort(first: Date, last: Date): string {
   const f = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short' });
   return f.formatRange(first, last).replaceAll('\u2009', ' ');
-}
-
-/** "lun. 14": the short weekday and the day number, under a bar of the week. */
-export function weekdayDay(day: Date): string {
-  return `${weekdayShort(day)} ${dayNumber(day)}`;
 }
 
 /** "Mercredi 16": the day of the list, the weekday capitalised by the stylesheet. */

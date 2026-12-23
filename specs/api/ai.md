@@ -73,7 +73,7 @@ and names the variable. Details and defaults in [configuration reference](https:
 
 ## Instance account
 
-One account for everyone on the instance, set by an admin in Réglages › Administration › Assistant IA
+One account for everyone on the instance, set by an admin in Réglages › Administration › Services et clés
 ([ai.getInstance](#aigetinstance), [ai.updateInstance](#aiupdateinstance)), and the policy on personal accounts.
 
 - **What it is:** a provider of the catalogue (the four of [Operator configuration](#operator-configuration),
@@ -276,6 +276,35 @@ The [instance's account](#instance-account) needs no migration either:
 (`fromEnvironment` becomes false). Changing `provider` or `baseUrl` deletes the stored key unless the same
 request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", "code" }` or
 `invalid_request`. Logged in the audit log as `admin_ai_update`.
+
+## ai.testInstance
+
+`POST /api/ai/instance/test`. Admin. No body. Sends one short request to the instance's account as it is saved (the
+request a run would send, 30 seconds at most) and answers `200 { "ok", "model": string | null, "ms", "reason" }`:
+
+- `ok: true`: `model` is the one the provider says answered (else the one asked), `reason` null.
+- `ok: false`: `reason` is `not_configured` (nothing was sent), `key` (refused), `credit` (none left), `model`
+  (unknown to the provider), `quota`, `unreachable` or `error`. The start of the provider's error is read to tell
+  them apart; its text is neither sent back nor logged.
+
+`429` past 20 tests in 10 minutes per admin, counted with
+[chatAdmin.testTranscription](chat-voice.md#chatadmintesttranscription).
+
+## ai.listModels
+
+`GET /api/ai/instance/models?kind=chat|transcription`. Admin. The models OpenRouter offers when the service in force
+for that kind is OpenRouter: `200 { "models": AiModel[] }`, empty for any other service. `AiModel`: `{ id, name,
+pricePerHour, priceIn, priceOut }` in US dollars, each number or null.
+
+- `transcription`: cheapest first, `pricePerHour` of audio (the published price per second times 3600). Null for a
+  model priced by token, and for one whose published price is not per second (more than $20 an hour). The `:batch`
+  variants are left out: they do not answer at once.
+- `chat`: by id, only models that take tools (the assistant searches with them); `priceIn` and `priceOut` per
+  million tokens.
+
+The lists are public: the server asks `https://openrouter.ai/api/v1/models` without a key, through the outbound
+guard, 10 seconds and 4 MiB at most, and keeps the answer 6 hours in memory. `502 { "code": "ai_unreachable" }` when
+it cannot be read (asked again after a minute): a name typed by hand is saved all the same.
 
 ## ai.run
 

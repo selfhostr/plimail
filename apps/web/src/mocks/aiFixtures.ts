@@ -95,6 +95,9 @@ function applyInstance() {
   settings.source = settings.provider && settings.providers.length > 0 ? 'personal' : 'instance';
 }
 
+/** The instance's account as it is now: the transcription may run on it (chatTranscription.ts). */
+export const aiInstance = () => instance;
+
 const available = () => settings.instance !== null || settings.providers.length > 0;
 /** Pause between two streamed pieces. Tests set 0. */
 let pace = 25;

@@ -146,7 +146,7 @@ function seedEvents(): Event[] {
     ev(2, 'login_failed', 'admin', 18, false, null, '203.0.113.7'),
     ev(3, 'login_failed', 'admin', 19, false, null, '203.0.113.7'),
     ev(4, 'login', 'theo', 42, true, null, '203.0.113.24'),
-    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 5, true, 'noe'),
+    ev(5, 'admin_invite_create', 'lea.dubois@gmail.com', 60 * 2, true, 'noe'),
     ev(6, 'login', 'claire', 60 * 3, true, null, '198.51.100.4'),
     ev(7, 'admin_totp_disable', 'julien', 60 * 20, true, 'theo'),
     ev(8, 'register', 'sam', 60 * 24 * 2),
@@ -257,6 +257,9 @@ export const adminMock = {
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
   prepareBodies: [] as Record<string, unknown>[],
   restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],
+  /** The queries of the audit log's downloads, and what the server answers them. */
+  exports: [] as Record<string, string>[],
+  exportStatus: 200,
   /** The `createInvite` bodies received. */
   inviteBodies: [] as unknown[],
   /** The system email as the server shows it (password masked), or null. */
@@ -298,6 +301,8 @@ export function resetAdminMocks() {
   adminMock.status = seedStatus();
   adminMock.revoked = [];
   adminMock.inviteBodies = [];
+  adminMock.exports = [];
+  adminMock.exportStatus = 200;
   adminMock.systemEmail = null;
   adminMock.systemEmailBodies = [];
   adminMock.systemEmailTestError = null;
@@ -526,11 +531,31 @@ export const adminHandlers: RequestHandler[] = [
       headers: { 'Content-Type': 'application/x-ndjson' },
     });
   }),
+  mockRoute(route('admin.exportAuthEvents'), ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    adminMock.exports.push(Object.fromEntries(q));
+    if (adminMock.exportStatus !== 200)
+      return fail(adminMock.exportStatus, 'Too many downloads. Try again later.');
+    const format = q.get('format') ?? 'csv';
+    return new HttpResponse(format === 'csv' ? '\uFEFFcreated_at_utc;event_type\r\n' : '[]', {
+      headers: {
+        'content-type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
+        'content-disposition': `attachment; filename="plimail-audit-2026-12-01.${format}"`,
+      },
+    });
+  }),
   mockRoute(route('admin.getAuthEvents'), ({ request }) => {
     const q = new URL(request.url).searchParams;
+    const [kind, from, to] = [q.get('kind'), q.get('from'), q.get('to')];
+    const events = adminMock.events.filter((e) => {
+      const admin = e.event_type.startsWith('admin_');
+      if (kind === 'failed' ? e.success : kind === 'admin' ? !admin : kind === 'signin' && admin)
+        return false;
+      return (!from || e.created_at >= from) && (!to || e.created_at < to);
+    });
     const offset = Number(q.get('offset') ?? 0);
     const limit = Number(q.get('limit') ?? 100);
-    return { events: adminMock.events.slice(offset, offset + limit), total: adminMock.events.length };
+    return { events: events.slice(offset, offset + limit), total: events.length };
   }),
   mockRoute(statusRoute, () => adminMock.status ?? fail(404, 'Not found')),
 ];

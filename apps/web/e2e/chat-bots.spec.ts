@@ -102,9 +102,11 @@ for (const light of [false, true]) {
     await page.getByRole('button', { name: 'Aide des commandes' }).click();
     await page.getByRole('button', { name: 'Gérer les bots' }).click();
     const dialog = page.getByRole('dialog', { name: 'Bots' });
-    await dialog.getByLabel('Nom').fill('metro');
-    await dialog.getByLabel(/Préfixe des commandes/).fill('%');
-    await dialog.getByRole('button', { name: 'Créer le bot' }).click();
+    await dialog.getByRole('button', { name: 'Nouveau bot' }).click();
+    const form = page.getByRole('dialog', { name: 'Nouveau bot' });
+    await form.getByLabel('Nom').fill('metro');
+    await form.getByLabel('Préfixe des commandes').fill('%');
+    await form.getByRole('button', { name: 'Créer le bot' }).click();
     await expect(dialog.getByLabel('Jeton du bot')).toHaveValue(/^plb_/);
     await shot(page, `token-${theme}`);
     await dialog.getByRole('button', { name: 'J’ai copié le jeton' }).click();

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { CodedErrorBody, ErrorBody } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { AiTestReason } from './ai.ts';
 
 const SPEC = 'specs/api/chat-voice.md';
 
@@ -53,6 +54,8 @@ export const ChatTranscriptionSettings = z.object({
   defaultModel: z.string(),
   /** Where the service in force comes from; null: none. */
   via: z.enum(['own', 'environment', 'instance']).nullable(),
+  /** What serves when the admin saved no address: the environment's service, the assistant's account, or nothing. */
+  shared: z.enum(['environment', 'instance']).nullable(),
   /** Voice notes are transcribed. */
   ready: z.boolean(),
 });
@@ -65,6 +68,30 @@ export const ChatTranscriptionPatch = z.object({
   apiKey: z.string().max(4000).nullable().optional(),
 });
 export type ChatTranscriptionPatch = z.infer<typeof ChatTranscriptionPatch>;
+
+/** The built-in sample in one of the two formats the apps record: `m4a` (iPhone, Safari), `webm` (Chrome, Firefox). */
+export const ChatTranscriptionFormatTest = z.object({
+  format: z.enum(['m4a', 'webm']),
+  /** A text came back. */
+  ok: z.boolean(),
+  /** The model that gave it: another than the one chosen when that one refused the format; null without a text. */
+  model: z.string().nullable(),
+  ms: z.number().int().nonnegative(),
+  /** Why there was no text, or, with `ok` and another model, why the chosen one was left. */
+  reason: AiTestReason.nullable(),
+});
+export type ChatTranscriptionFormatTest = z.infer<typeof ChatTranscriptionFormatTest>;
+
+export const ChatTranscriptionTest = z.object({
+  /** Every format gave a text. */
+  ok: z.boolean(),
+  /** The model in force; null when no service is set up. */
+  model: z.string().nullable(),
+  /** Set when nothing was sent (`not_configured`); else each format has its own. */
+  reason: AiTestReason.nullable(),
+  formats: z.array(ChatTranscriptionFormatTest),
+});
+export type ChatTranscriptionTest = z.infer<typeof ChatTranscriptionTest>;
 
 const NotFound = CodedErrorBody;
 
@@ -103,5 +130,13 @@ export const chatVoiceRoutes = defineRoutes([
     body: ChatTranscriptionPatch,
     responses: { 200: ChatTranscriptionSettings, 400: CodedErrorBody, 401: ErrorBody, 403: ErrorBody },
     spec: `${SPEC}#chatadminupdatetranscription`,
+  },
+  {
+    id: 'chatAdmin.testTranscription',
+    method: 'POST',
+    path: '/api/admin/chat/transcription/test',
+    auth: 'session',
+    responses: { 200: ChatTranscriptionTest, 401: ErrorBody, 403: ErrorBody, 429: ErrorBody },
+    spec: `${SPEC}#chatadmintesttranscription`,
   },
 ]);

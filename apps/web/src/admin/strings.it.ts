@@ -2,31 +2,6 @@ import type { Shape } from '../i18n/core.ts';
 import type { ad as fr } from './strings.ts';
 
 export const ad: Shape<typeof fr> = {
-  title: 'Amministrazione',
-  sections: {
-    users: 'Utenti',
-    signup: 'Registrazioni',
-    email: 'Email di sistema',
-    backup: 'Backup',
-    ai: 'Assistente IA',
-    health: 'Stato',
-    audit: 'Registro attività',
-    chat: 'Organizzazioni',
-    bots: 'Bots',
-  },
-  hints: {
-    users: 'Gli account di questa istanza: ruoli, autenticazione a due fattori, sessioni ed eliminazione.',
-    signup: 'Chi può creare un account e gli inviti inviati.',
-    email: "L'account SMTP con cui l'istanza invia le proprie email: inviti e reimpostazioni.",
-    backup: "Scarica un backup della configurazione dell'istanza, oppure ripristinalo.",
-    ai: "I provider che l'istanza consente per l'assistente e il loro modello predefinito.",
-    health:
-      'Lo stato di ogni servizio e account di posta. Un account in errore compare qui, mai in silenzio.',
-    audit: 'Accessi e azioni degli amministratori, dal più recente.',
-    chat: 'Le organizzazioni della Chat: i loro membri si vedono e possono scriversi.',
-    bots: 'Un bot è un programma della vostra organizzazione. Legge e scrive nel canale dei bot e può riprodurre audio in una stanza vocale.',
-  },
-
   denied: {
     title: 'Accesso riservato',
     body: "Questa pagina è riservata agli amministratori dell'istanza. Chiedi a un amministratore se ti serve l'accesso.",
@@ -36,7 +11,6 @@ export const ad: Shape<typeof fr> = {
   users: {
     list: 'Utenti',
     search: 'Cerca un utente',
-    searchPlaceholder: 'Nome o indirizzo di recupero',
     create: 'Crea un utente',
     invite: 'Invita',
     count: (shown: number, total: number) =>
@@ -134,12 +108,10 @@ export const ad: Shape<typeof fr> = {
     modeHint:
       'Su invito, solo un link inviato da un amministratore permette di creare un account. Chiusa: nessuna creazione di account, nemmeno su invito.',
     modes: { open: 'Aperta', invite: 'Su invito', closed: 'Chiusa' },
-    closedUnavailable: '“Chiusa” non è ancora disponibile su questo server.',
     saved: 'Salvato.',
-    invitesTitle: 'Inviti',
     invitesHint: 'Un link monouso. Scade dopo il periodo scelto.',
     newInvite: 'Nuovo invito',
-    pending: 'In attesa',
+    pending: 'Inviti in attesa',
     history: 'Usati o scaduti',
     noPending: 'Nessun invito in attesa.',
     expires: (when: string) => `Scade ${when}`,
@@ -181,26 +153,23 @@ export const ad: Shape<typeof fr> = {
   },
 
   email: {
-    title: 'Server SMTP',
+    title: 'Account di invio',
     info: "Questo account invia solo le email dell'istanza. La posta degli utenti parte dai loro account.",
     host: 'Server SMTP',
     port: 'Porta',
     portHint: '465: TLS implicito. Qualsiasi altra porta: STARTTLS, con certificato verificato.',
     user: 'Nome utente',
     pass: 'Password',
+    passStored: 'Salvata',
     passKept: 'Password salvata: lascia vuoto per mantenerla.',
-    passNone: 'Nessuna password salvata.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
     fromEmailHint: 'Per impostazione predefinita, il nome utente.',
     save: 'Salva',
     saved: 'Impostazioni salvate.',
-    test: 'Verifica la connessione',
     testOk: 'Connessione al server SMTP riuscita: credenziali accettate. Nessuna email inviata.',
     testFailed: (why: string) => `La verifica non è riuscita: ${why}`,
-    smtpOff: "L'invio di email è disattivato su questo server (SMTP_DISABLED).",
     notConfigured: 'Nessuna email di sistema configurata: inviti e reimpostazioni non vengono inviati.',
-    configured: (host: string) => `Configurato: ${host}`,
     remove: 'Rimuovi la configurazione',
     removeConfirm: {
       title: "Rimuovere la configurazione dell'email di sistema?",
@@ -235,6 +204,7 @@ export const ad: Shape<typeof fr> = {
     passphrase: 'Frase segreta',
     passphraseHint:
       'Almeno 12 caratteri. Firma il backup e cifra i segreti. Plimail non la conserva: se la perdi, il backup non si può più ripristinare.',
+    passphraseMin: 'Almeno 12 caratteri',
     passphraseAgain: 'Conferma la frase segreta',
     tooShort: 'Almeno 12 caratteri.',
     mismatch: 'Le due frasi non coincidono.',
@@ -327,38 +297,29 @@ export const ad: Shape<typeof fr> = {
   },
 
   ai: {
-    title: "Account dell'istanza",
+    title: 'Assistente IA',
     info: "L'account che tutti gli utenti dell'istanza usano per l'assistente, con il suo modello: un utente non può cambiarlo. Ognuno attiva comunque l'assistente per sé, e nulla viene inviato finché è disattivato.",
-    fromEnvironment: "Valori predefiniti letti dall'ambiente del server",
     environmentNote:
       "Questi valori vengono dalle variabili d'ambiente (AI_PROVIDERS, AI_*_MODEL, AI_*_URL). Dalla prima modifica salvata qui, contano le impostazioni di questa pagina.",
-    state: 'Stato',
-    ready: 'Pronto: gli utenti possono usarlo',
-    notReady: (missing: string) => `Incompleto: ${missing}`,
-    missingProvider: 'nessun provider',
-    missingAddress: 'indirizzo mancante',
-    missingModel: 'modello mancante',
-    missingKey: 'chiave mancante',
+    missingProvider: 'Nessun provider',
+    missingAddress: 'Indirizzo mancante',
+    missingModel: 'Modello mancante',
+    missingKey: 'Chiave mancante',
     provider: 'Provider',
     none: 'Nessuno',
     local: 'su questo server',
-    address: 'Indirizzo del server',
+    address: 'Indirizzo',
     addressHint:
       "In https, su un indirizzo pubblico. Un servizio privato (un Ollama vicino) si dichiara nell'ambiente del server (AI_OLLAMA_URL, AI_OPENAI_COMPATIBLE_URL).",
-    model: 'Modello imposto',
     modelHint: (defaultModel: string | null) =>
       defaultModel
         ? `Il modello di chi usa l'account dell'istanza. Predefinito: ${defaultModel}.`
         : "Il modello di chi usa l'account dell'istanza. Obbligatorio: questo provider non ne ha uno predefinito.",
-    modelRequired: 'Nome del modello',
     keyHint:
       'Salvata sul server, cifrata. Non viene mai più mostrata, né qui né agli utenti. Cambiare provider o indirizzo la cancella.',
-    personalTitle: 'Account personali',
-    allowPersonal: 'Consenti gli account personali',
+    allowPersonal: 'Account personali',
     allowPersonalHint:
       "Ogni utente può allora collegare il proprio account (provider, chiave, modello) nelle sue impostazioni e usarlo al posto di quello dell'istanza. Disattivato, tutti usano l'account dell'istanza.",
-    personalProviders: 'Provider proposti',
-    personalNone: 'Nessuno',
     loadError: "Impossibile leggere la configurazione dell'assistente.",
   },
 
@@ -387,7 +348,7 @@ export const ad: Shape<typeof fr> = {
     overall: 'Stato generale',
     overallOk: 'Tutto funziona',
     overallDegraded: 'Degradato',
-    accountsOk: (n: number) => `${n} account, tutti sincronizzati.`,
+    accountsOk: (n: number) => `${n} account, tutti sincronizzati`,
     accountsFailing: (n: number) => `${n} account in errore`,
     noAccounts: 'Nessun account di posta configurato.',
     mode: { idle: 'IDLE', poll: 'Polling periodico' },
@@ -434,6 +395,7 @@ export const ad: Shape<typeof fr> = {
       admin_ai_update: "Assistente IA dell'istanza modificato",
       admin_invite_create: 'Invito creato',
       admin_invite_delete: 'Invito revocato',
+      admin_audit_export: 'Registro attività scaricato',
     },
   },
 

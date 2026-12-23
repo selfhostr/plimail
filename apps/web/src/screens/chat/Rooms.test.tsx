@@ -368,7 +368,7 @@ describe('the room dialog', () => {
     const user = userEvent.setup();
     await renderApp('/chat');
     await rooms();
-    await user.click(screen.getByRole('button', { name: 'Nouveau' }));
+    await user.click(screen.getByRole('button', { name: 'Nouveau message' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Nouveau salon vocal' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom du salon'), 'Projet');
@@ -388,7 +388,7 @@ describe('the room dialog', () => {
     const user = userEvent.setup();
     await renderApp('/chat');
     await rooms();
-    await user.click(screen.getByRole('button', { name: 'Nouveau' }));
+    await user.click(screen.getByRole('button', { name: 'Nouveau message' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Nouveau salon vocal' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom du salon'), 'atelier');

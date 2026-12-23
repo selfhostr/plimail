@@ -1365,6 +1365,29 @@ const APP_MIGRATIONS: Migration[] = [
       END $$`,
     ],
   },
+  {
+    // specs/api/chat-decorations.md: the decoration a user wears around their avatar (one id; what exists is the
+    // server's folder of images, so no list of ids is fixed here), and the mail address an organisation admin gave to
+    // each member, which only tells the others who an address is so as to draw that person's decoration beside a
+    // mail (it opens no access). New tables only. An address belongs to one member per organisation (compared in its
+    // normalized form, which the code stores); it goes with the membership. The decoration goes with the user.
+    name: '0091_chat_decorations',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_decorations (
+        user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        worn        TEXT CHECK (length(worn) BETWEEN 1 AND 32),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_member_addresses (
+        org_id   UUID NOT NULL,
+        user_id  UUID NOT NULL,
+        address  TEXT NOT NULL CHECK (length(address) BETWEEN 3 AND 254 AND address = lower(address)),
+        PRIMARY KEY (org_id, user_id),
+        UNIQUE (org_id, address),
+        FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

@@ -360,6 +360,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [
         { path: conv(c.direct, '/messages'), body: { text: 'hi back' }, status: 201 },
         { path: conv(c.shared, '/messages'), body: { text: 'hi', mentions: [c.peer] }, status: 201 },
+        // Answering is sending: what is theirs to read is theirs to answer, and nothing else is.
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.sharedMessage }, status: 201 },
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.secretMessage }, status: 400 },
+        { path: conv(c.shared, '/messages'), body: { text: 'hi', replyTo: c.directMessage }, status: 400 },
       ],
       hidden: inConversation('/messages', { text: 'let me in' }),
     },
@@ -528,8 +532,14 @@ const matrix = (c: Crowd): Record<string, Line> => {
   };
 };
 
-/** The routes that list people: the members are in them. */
-const PEOPLE = new Set(['chat.members', 'chat.profiles', 'chat.presence', 'chat.decorationDirectory']);
+/** The routes that list people: the members are in them (the organisation admins are in every team). */
+const PEOPLE = new Set([
+  'chat.members',
+  'chat.conversationMembers',
+  'chat.decorationDirectory',
+  'chat.profiles',
+  'chat.presence',
+]);
 
 const SESSION_ROUTES = [
   ...chatRoutes,

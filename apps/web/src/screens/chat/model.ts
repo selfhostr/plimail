@@ -1,6 +1,13 @@
 // What the chat screen computes from the messages: groups by person and day, the parts of a text that mention
 // someone, and the `@word` being typed in the composer. Pure, tested in model.test.ts.
-import type { ChatMessage, ChatReaction } from '@plimail/contract';
+import {
+  type ChatMember,
+  type ChatMessage,
+  type ChatReaction,
+  type ChatReplyTo,
+  isLegacyQuoteOf,
+  splitLegacyChatQuote,
+} from '@plimail/contract';
 import { splitLinks } from '@plimail/contract/chat-markdown';
 
 /** Consecutive messages of one author closer than this stay in one group. */
@@ -40,7 +47,10 @@ function authorKeyOf(m: ChatMessage, inBotChannel: boolean): string {
   return `u:${m.authorId ?? m.authorName}`;
 }
 
-/** The messages (oldest first) by day, then by author: a new group when the author changes or after a pause. */
+/**
+ * The messages (oldest first) by day, then by author: a new group when the author changes, after a pause, or for a
+ * reply (what it answers is said above the photo of its author).
+ */
 export function groupMessages(messages: readonly ChatMessage[], inBotChannel = false): DayBlock[] {
   const days: DayBlock[] = [];
   let group: MessageGroup | null = null;
@@ -55,7 +65,7 @@ export function groupMessages(messages: readonly ChatMessage[], inBotChannel = f
     }
     const key = authorKeyOf(m, inBotChannel);
     const gap = last ? Date.parse(m.createdAt) - Date.parse(last.createdAt) : 0;
-    if (!group || group.authorKey !== key || gap > GROUP_GAP_MS) {
+    if (!group || group.authorKey !== key || gap > GROUP_GAP_MS || m.replyTo || legacyQuoteIn(m)) {
       group = {
         key: m.id,
         authorKey: key,
@@ -238,11 +248,62 @@ export function insertAt(text: string, caret: number, insert: string): { text: s
   return { text: text.slice(0, at) + insert + text.slice(at), caret: at + insert.length };
 }
 
-/** A message quoted at the start of an answer: `> Author: first line`, then a blank line. */
-export function quoteOf(author: string, text: string): string {
-  const first = text.split('\n').find((l) => l.trim() !== '') ?? '';
-  const short = first.length > 120 ? `${first.slice(0, 120)}…` : first;
-  return `> ${author}: ${short}\n\n`;
+/** What a reply shows of the message it answers. `seq` null: which message it was is not known. */
+export type ShownReply = Omit<ChatReplyTo, 'id' | 'seq'> & { seq: string | null };
+
+/**
+ * The quote an older app put at the start of an answer (contract, chatReply.ts), for a message a person wrote in an
+ * ordinary conversation. The screens of a posts channel do not ask: there `>` is Markdown.
+ */
+export function legacyQuoteIn(m: ChatMessage) {
+  return m.replyTo || m.webhook || m.botId || m.deletedAt ? null : splitLegacyChatQuote(m.text);
+}
+
+/** What a reply to `m` shows of it, before the server says so: for the bar above the field, and for the old quotes. */
+export function shownAsOriginal(m: ChatMessage): ShownReply {
+  const text = plainText(
+    legacyQuoteIn(m)?.text ?? m.text,
+    m.gifs.map((g) => g.url),
+  );
+  const excerpt = text.replace(/\s+/g, ' ') || (m.gifs.length > 0 ? 'GIF' : '') || (m.card?.title ?? '');
+  const file = m.attachments[0];
+  return {
+    seq: m.seq,
+    authorId: m.authorId,
+    authorName: m.authorName,
+    botId: m.botId ?? null,
+    excerpt: m.deletedAt ? '' : excerpt,
+    attachment: m.deletedAt || excerpt || !file ? null : file.voice ? 'voice' : 'file',
+    deleted: !!m.deletedAt,
+  };
+}
+
+/**
+ * What `m` answers, null for an ordinary message. An old quote is looked for among the `messages` read before it; not
+ * there, it is shown as it was written, without a way to it.
+ */
+export function repliedTo(
+  m: ChatMessage,
+  messages: readonly ChatMessage[],
+  members: readonly Pick<ChatMember, 'id' | 'username' | 'displayName'>[],
+): ShownReply | null {
+  if (m.deletedAt) return null;
+  if (m.replyTo) return m.replyTo;
+  const quote = legacyQuoteIn(m);
+  if (!quote) return null;
+  const seq = BigInt(m.seq);
+  const original = messages.findLast((x) => BigInt(x.seq) < seq && !x.deletedAt && isLegacyQuoteOf(quote, x));
+  if (original) return shownAsOriginal(original);
+  const author = members.find((x) => (x.displayName || x.username) === quote.authorName);
+  return {
+    seq: null,
+    authorId: author?.id ?? null,
+    authorName: quote.authorName,
+    botId: null,
+    excerpt: quote.excerpt,
+    attachment: null,
+    deleted: false,
+  };
 }
 
 /** The tooltip of a reaction: who put it ("Claire, Julien and you", "Claire, you and 3 others"). */

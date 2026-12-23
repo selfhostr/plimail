@@ -768,6 +768,7 @@ describe('applying to a database in each state', () => {
       'chat_link_previews',
       'chat_member_addresses',
       'chat_message_edits',
+      'chat_message_replies',
       'chat_messages',
       'chat_org_members',
       'chat_org_people',
@@ -2133,5 +2134,47 @@ describe('0097_chat_admins_everywhere', () => {
         await q('SELECT last_read_seq::int AS n FROM chat_conversation_members WHERE user_id = $1', [ann])
       ).map((r) => r.n),
     ).toEqual([0, 0]);
+  });
+});
+
+describe('0099_chat_replies', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps which message a reply answers, runs again without error, and goes with either of them', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const id = async (text: string, values: unknown[] = []) => (await q(text, values)).rows[0]?.id as string;
+    const org = await id("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id");
+    const team = await id(
+      "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+      [org],
+    );
+    const say = (text: string) =>
+      id(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'Ann', $3) RETURNING id",
+        [org, team, text],
+      );
+    const [first, second, third] = [await say('one'), await say('two'), await say('three')];
+    const reply = (message: string, to: string | null) =>
+      q(
+        'INSERT INTO chat_message_replies (message_id, org_id, conversation_id, reply_to) VALUES ($1, $2, $3, $4)',
+        [message, org, team, to],
+      );
+    await expect(reply(second, null)).rejects.toThrow();
+    await expect(reply(second, second)).rejects.toThrow();
+    await reply(second, first);
+    await reply(third, second);
+    await expect(reply(third, first)).rejects.toThrow();
+    await applyMigrations(t.db);
+    const left = async () =>
+      (await q('SELECT message_id FROM chat_message_replies ORDER BY message_id')).rows.map(
+        (r) => r.message_id,
+      );
+    expect(await left()).toEqual([second, third].sort());
+    await q('DELETE FROM chat_messages WHERE id = $1', [first]);
+    expect(await left()).toEqual([third]);
+    await q('DELETE FROM chat_messages WHERE id = $1', [third]);
+    expect(await left()).toEqual([]);
   });
 });

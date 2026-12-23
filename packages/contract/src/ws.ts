@@ -1,6 +1,6 @@
 // Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
 import { z } from 'zod';
-import { ChatMessage, ChatReaction } from './api/chat.ts';
+import { ChatMessage, ChatReaction, ChatReplyTo } from './api/chat.ts';
 import { ChatPresence } from './api/chat-presence.ts';
 import { ChatVoiceTranscript } from './api/chat-voice.ts';
 
@@ -205,6 +205,8 @@ export const WsChat = event('chat', {
   ]),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),
+  /** With `edit` and `delete`: what the replies to that message show of it now (their `replyTo`, by its `id`). */
+  quote: ChatReplyTo.optional(),
   seq: z.string().optional(),
   messageId: z.string().optional(),
   reactions: z.array(ChatReaction).optional(),

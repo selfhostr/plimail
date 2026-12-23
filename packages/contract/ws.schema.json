@@ -657,6 +657,62 @@
                   "image"
                 ]
               }
+            },
+            "replyTo": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "string"
+                },
+                "authorId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "authorName": {
+                  "type": "string"
+                },
+                "botId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "excerpt": {
+                  "type": "string"
+                },
+                "attachment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "file",
+                    "voice",
+                    null
+                  ]
+                },
+                "deleted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "seq",
+                "authorId",
+                "authorName",
+                "botId",
+                "excerpt",
+                "attachment",
+                "deleted"
+              ]
             }
           },
           "required": [
@@ -674,6 +730,59 @@
             "attachments",
             "reactions",
             "gifs"
+          ]
+        },
+        "quote": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "string"
+            },
+            "authorId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorName": {
+              "type": "string"
+            },
+            "botId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "excerpt": {
+              "type": "string"
+            },
+            "attachment": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "file",
+                "voice",
+                null
+              ]
+            },
+            "deleted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "seq",
+            "authorId",
+            "authorName",
+            "botId",
+            "excerpt",
+            "attachment",
+            "deleted"
           ]
         },
         "seq": {

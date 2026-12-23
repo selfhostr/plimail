@@ -14,7 +14,13 @@ type Take = { blob: Blob; mime: string; durationMs: number; url: string };
 /** The last seconds before the limit are counted down. */
 const COUNTDOWN_MS = 30_000;
 
-export function VoiceRecorder(props: { conversationId: string; onSent: () => void; onClose: () => void }) {
+export function VoiceRecorder(props: {
+  conversationId: string;
+  /** The message the note answers. */
+  replyTo?: string | undefined;
+  onSent: () => void;
+  onClose: () => void;
+}) {
   const [phase, setPhase] = useState<'starting' | 'recording' | 'review' | 'sending'>('starting');
   const [elapsed, setElapsed] = useState(0);
   const [take, setTake] = useState<Take | null>(null);
@@ -119,7 +125,7 @@ export function VoiceRecorder(props: { conversationId: string; onSent: () => voi
         waveform,
       });
       uploaded = attachment.id;
-      await send.mutateAsync({ text: '', attachmentIds: [attachment.id] });
+      await send.mutateAsync({ text: '', attachmentIds: [attachment.id], replyTo: props.replyTo });
       props.onSent();
       props.onClose();
     } catch {

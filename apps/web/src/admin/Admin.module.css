@@ -26,19 +26,28 @@
   align-self: stretch;
 }
 
+/* A switch takes its own width: the rest is its label's. */
+.ctl:has(> span > [role="switch"]) {
+  width: auto;
+}
+
 /* On a phone the control goes under its label. */
 @container (max-width: 420px) {
-  .page div:has(> span > .ctl) {
+  .page div:has(> span > :is(.ctl, fieldset)) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
 
-  .page div:has(> span > .ctl > span:has(> [role="switch"])) {
+  .page div:has(> span > .ctl > span > [role="switch"]) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .ctl {
+  .ctl:not(:has(> span > [role="switch"])) {
     width: 100%;
+  }
+
+  .toolbar > .search {
+    flex-basis: 100%;
   }
 }
 

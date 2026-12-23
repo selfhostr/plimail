@@ -83,19 +83,19 @@ export function SettingsNav({
   const isAdmin = me?.isAdmin === true;
   const adminHeading = useId();
   const nav = useRef<HTMLElement>(null);
-  // The page in force stays in sight, in a low window as in the strip of a phone.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another page is what moves it
-  useEffect(() => {
-    nav.current
-      ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [section, admin, isAdmin]);
   const shown = useMemo(() => filterNav(query), [query]);
   const chatRole = useChatMe().data?.role;
   const adminShown = useMemo(
     () => filterAdmin(query).filter((page) => mayOpen(page, isAdmin, chatRole)),
     [query, isAdmin, chatRole],
   );
+  // The page in force stays in sight, in a low window as in the strip of a phone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another page moves it, and so does the group of the administration when it comes
+  useEffect(() => {
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }, [section, admin, adminShown.length]);
   const name = me ? (me.displayName ?? me.username) : '';
   return (
     <div className={s.navCol}>

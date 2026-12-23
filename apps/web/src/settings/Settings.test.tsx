@@ -225,6 +225,8 @@ describe('settings page', () => {
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(within(dialog).getByRole('button', { name: 'Fermer les réglages' })).toBeTruthy();
     expect(await within(dialog).findByText(/^\d+ comptes?$/)).toBeTruthy();
+    // The avatar is on the colour of the user, as in the rail.
+    expect(within(dialog).getByText('N').getAttribute('style')).toMatch(/var\(--a0/);
   });
 
   it('opens over the mail when the address is typed, and Échap goes back to the mail', async () => {

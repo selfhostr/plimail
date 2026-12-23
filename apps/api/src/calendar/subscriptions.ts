@@ -316,17 +316,26 @@ export async function loadSubscription(
     null) as SubscriptionRow | null;
 }
 
-/** The events of the user's visible subscriptions that may fall in [from, to), shaped like `calendar_events` rows. */
-export async function subscriptionEventsBetween(db: Database, userId: string, fromMs: number, toMs: number) {
+/** Events of a calendar to read: those that may fall in [fromMs, toMs), or one by its id. */
+export type Which = { fromMs: number; toMs: number } | { eventId: string };
+
+/** The events of the user's visible subscriptions `which` names, shaped like `calendar_events` rows. */
+export async function shownSubscriptionEvents(db: Database, userId: string, which: Which) {
   const rows = await subscriptionTables(db)
     .selectFrom('calendar_subscription_events as e')
     .innerJoin('calendar_subscriptions as s', 's.id', 'e.subscription_id')
-    .select(['e.id', 'e.subscription_id as calendar_id', 'e.ical'])
+    .select(['e.id', 'e.subscription_id as calendar_id', 'e.ical', 'e.range_start', 'e.range_end'])
     .where('s.user_id', '=', userId)
     .where('s.visible', '=', true)
     .where('s.ignored', '=', false)
-    .where('e.range_start', '<', new Date(toMs))
-    .where((eb) => eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]))
+    .where((eb) =>
+      'eventId' in which
+        ? eb('e.id', '=', which.eventId)
+        : eb.and([
+            eb('e.range_start', '<', new Date(which.toMs)),
+            eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(which.fromMs))]),
+          ]),
+    )
     .execute();
   return rows.map((r) => ({ ...r, read_only: true }));
 }

@@ -5,11 +5,14 @@
 // A request to agree for Thursday, or to be more polite, gets a whole body, as the server's prompt asks for one.
 // Messages stand in for failures: "panne" answers 502 `ai_unreachable`, "quota" 429 `ai_quota` (retryAfter 90),
 // "sans clé" 409 `ai_not_configured`.
+// About an event (`context.event`) it says so; "semaine" or "libre" looks into the calendar fixtures (`context.calendar`):
+// a `read` event, then an answer citing the events of the week as `[e1]`.
 // Search mode (`context.search`) searches the mail fixtures with each word of 4 letters or more of the request in
 // turn, as the model would, until one finds something: a `search` event for each, then `found` and a sentence.
-import type { AiFoundMessage } from '@plimail/contract';
+import type { AiEventItem, AiFoundMessage, AiRead } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import { CHAT_PATH, type ChatRequest } from '../screens/ai/chat.ts';
+import { mockupDecemberEvents, mockupWeekEvents } from './fixtures.ts';
 import { searchResults } from './mailFixtures.ts';
 
 /** The requests the mock received, for the tests. */
@@ -58,8 +61,35 @@ function searchFor(req: ChatRequest): { queries: string[]; found: AiFoundMessage
   return { queries, found, text };
 }
 
+type Looked = { found: AiFoundMessage[]; events?: AiEventItem[]; read?: AiRead; text: string };
+
+const DAY = 86_400_000;
+
+/** The week of the calendar fixtures, Monday to Sunday. */
+function weekFor(): Looked {
+  const now = new Date();
+  const monday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const [from, to] = [iso(monday), iso(monday + 6 * DAY)];
+  const events = [...mockupWeekEvents(), ...mockupDecemberEvents()]
+    .filter((o) => o.start.slice(0, 10) >= from && o.start.slice(0, 10) <= to)
+    .slice(0, 8)
+    .map((o, i) => ({
+      ref: `e${i + 1}`,
+      eventId: o.eventId,
+      recurrenceId: o.recurrenceId,
+      summary: o.summary,
+      start: o.start,
+      end: o.end,
+      allDay: o.allDay,
+    }));
+  const lines = events.map((e) => `- [${e.ref}]`);
+  const text = events.length ? `Voici votre semaine :\n${lines.join('\n')}` : 'Rien de prévu cette semaine.';
+  return { found: [], events, read: { calendar: { from, to } }, text };
+}
+
 /** The Assistant citing mail it found: `[m1]` for a message of the fixtures, and a mark the server never gave. */
-function citedFor(): { found: AiFoundMessage[]; text: string } {
+function citedFor(): Looked {
   const [m] = searchResults(new Date(), 'shadow', { limit: 1 }).messages;
   const found: AiFoundMessage[] = m
     ? [
@@ -88,7 +118,12 @@ function answerTo(req: ChatRequest): string {
     return 'Bonjour,\n\nMerci beaucoup pour votre message. Je reviens vers vous dès que possible.\n\nBien cordialement,';
   }
   if (!req.context.draft) {
-    // The Assistant of Courrier: the open message, or nothing.
+    if (req.context.event) {
+      return asked.includes('invités')
+        ? 'Bonjour,\n\nJe vous confirme notre rendez-vous.\n\nÀ bientôt,'
+        : 'Je lis l’événement ouvert : prévoyez dix minutes de trajet et confirmez la réservation.';
+    }
+    // The Assistant without a draft: the open message, or nothing.
     if (!req.context.message) return 'Aucun mail n’est ouvert : je réponds à votre question seule.';
     if (asked.includes('résume')) {
       return 'Résumé du fil :\n- Le lancement peut se faire ce soir.\n- Il attend votre validation. (Je lis le message ouvert et son fil.)';
@@ -127,7 +162,13 @@ export const aiChatHandlers = [
     const enc = new TextEncoder();
     const send = (event: string, data: unknown) =>
       enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    const cites = !body.context.search && !body.context.draft && asked?.includes('cite') ? citedFor() : null;
+    const free = !body.context.search && !body.context.draft;
+    const cites =
+      free && asked?.includes('cite')
+        ? citedFor()
+        : free && body.context.calendar && /semaine|libre/.test(asked ?? '')
+          ? weekFor()
+          : null;
     const search = body.context.search ? searchFor(body) : null;
     const pieces = (search?.text ?? cites?.text ?? answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
     const stream = new ReadableStream<Uint8Array>({
@@ -136,12 +177,19 @@ export const aiChatHandlers = [
           if (paceMs) await wait(paceMs * 5);
           ctrl.enqueue(send('search', { query }));
         }
+        if (cites?.read) {
+          ctrl.enqueue(send('read', cites.read));
+          if (paceMs) await wait(paceMs * 20);
+        }
         for (const p of pieces) {
           if (paceMs) await wait(paceMs);
           ctrl.enqueue(enc.encode(`event: delta\ndata: ${JSON.stringify({ text: p })}\n\n`));
         }
         if (search) ctrl.enqueue(send('found', { messages: search.found }));
-        if (cites) ctrl.enqueue(send('found', { messages: cites.found }));
+        if (cites)
+          ctrl.enqueue(
+            send('found', { messages: cites.found, ...(cites.events ? { events: cites.events } : {}) }),
+          );
         ctrl.enqueue(enc.encode('event: done\ndata: {}\n\n'));
         ctrl.close();
       },

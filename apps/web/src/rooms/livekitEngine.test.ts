@@ -163,7 +163,13 @@ async function connected(volumes: Record<string, number> = {}) {
   const engine = createLivekitEngine();
   const events: EngineEvent[] = [];
   engine.subscribe((e) => events.push(e));
-  const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: true, volumes });
+  const done = engine.connect('wss://x', 't', {
+    micId: null,
+    camId: null,
+    outId: null,
+    denoise: true,
+    volumes,
+  });
   fake().connectResult.resolve();
   await done;
   return { engine, events };
@@ -372,7 +378,13 @@ describe('disconnections', () => {
     const engine = createLivekitEngine();
     const events: EngineEvent[] = [];
     engine.subscribe((e) => events.push(e));
-    const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: true, volumes: {} });
+    const done = engine.connect('wss://x', 't', {
+      micId: null,
+      camId: null,
+      outId: null,
+      denoise: true,
+      volumes: {},
+    });
     fake().fire(RoomEvent.Disconnected, DisconnectReason.JOIN_FAILURE);
     fake().connectResult.reject(new Error('unreachable'));
     await expect(done).rejects.toThrow();
@@ -489,7 +501,13 @@ describe('the noise reduction', () => {
 
   it('is not loaded when the person turned it off', async () => {
     const engine = createLivekitEngine();
-    const done = engine.connect('wss://x', 't', { micId: null, outId: null, denoise: false, volumes: {} });
+    const done = engine.connect('wss://x', 't', {
+      micId: null,
+      camId: null,
+      outId: null,
+      denoise: false,
+      volumes: {},
+    });
     fake().connectResult.resolve();
     await done;
     micTrack();
@@ -540,5 +558,93 @@ describe('the noise reduction', () => {
     await vi.waitFor(() => expect(track.getProcessor()).toBeUndefined());
     expect(events).toContainEqual({ type: 'notice', notice: 'denoiseFailed' });
     expect(fake().micOpen).toBe(true);
+  });
+});
+
+describe('the camera', () => {
+  /** A room whose camera answers when the test says so. */
+  function camera() {
+    const calls: boolean[] = [];
+    const answers: ((err?: Error) => void)[] = [];
+    const lp = (fake() as unknown as { localParticipant: Record<string, unknown> }).localParticipant;
+    lp.isCameraEnabled = false;
+    lp.setCameraEnabled = (on: boolean) => {
+      calls.push(on);
+      return new Promise<void>((resolve, reject) =>
+        answers.push((err) => {
+          if (err) return reject(err);
+          lp.isCameraEnabled = on;
+          resolve();
+        }),
+      );
+    };
+    return {
+      calls,
+      lp,
+      answer: (err?: Error) => vi.waitFor(() => answers.length).then(() => answers.shift()?.(err)),
+    };
+  }
+
+  it('goes off again when it was turned off while the browser was asking', async () => {
+    const { engine } = await connected();
+    const c = camera();
+    const on = engine.setCamera(true);
+    await vi.waitFor(() => expect(c.calls).toEqual([true]));
+    const off = engine.setCamera(false);
+    await c.answer();
+    await vi.waitFor(() => expect(c.calls).toEqual([true, false]));
+    await c.answer();
+    await Promise.all([on, off]);
+    expect(c.lp.isCameraEnabled).toBe(false);
+  });
+
+  it('is stopped when the answer comes after the person left', async () => {
+    const { engine } = await connected();
+    const c = camera();
+    const on = engine.setCamera(true);
+    await vi.waitFor(() => expect(c.calls).toEqual([true]));
+    engine.disconnect();
+    const stop = vi.fn();
+    (c.lp.trackPublications as Map<string, unknown>).set('cam', { track: { stop } });
+    await c.answer();
+    await on;
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('says a refusal, and does not come back after a reconnection', async () => {
+    const { engine, events } = await connected();
+    const c = camera();
+    const on = engine.setCamera(true);
+    await c.answer(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    await on;
+    expect(events).toContainEqual({ type: 'notice', notice: 'camDenied' });
+    fake().fire(RoomEvent.Reconnecting);
+    fake().fire(RoomEvent.Reconnected);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(c.calls).toEqual([true]);
+  });
+
+  it('comes back after a reconnection of the call when it was on, not after it was unplugged', async () => {
+    const { engine } = await connected();
+    const c = camera();
+    const on = engine.setCamera(true);
+    await c.answer();
+    await on;
+    fake().fire(RoomEvent.Reconnecting);
+    c.lp.isCameraEnabled = false;
+    fake().fire(RoomEvent.LocalTrackUnpublished, { source: 'camera' });
+    fake().fire(RoomEvent.Reconnected);
+    await c.answer();
+    await vi.waitFor(() => expect(c.lp.isCameraEnabled).toBe(true));
+    // Well after the reconnection.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 60_000);
+    c.lp.isCameraEnabled = false;
+    fake().fire(RoomEvent.TrackMuted, { source: 'camera' }, c.lp);
+    fake().fire(RoomEvent.Reconnecting);
+    fake().fire(RoomEvent.Reconnected);
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(c.calls).toEqual([true, true]);
   });
 });

@@ -123,11 +123,18 @@
   font-size: var(--fs-md);
 }
 
-.dot {
+/* One dot for each calendar that holds the event, down the side of its two lines. */
+.dots {
+  display: flex;
   flex-shrink: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-2);
+}
+
+.dot {
   width: 8px;
   height: 8px;
-  margin-top: 4px;
   border-radius: var(--radius-round);
   background: var(--event-color, var(--c-ink-2));
 }

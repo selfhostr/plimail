@@ -1,7 +1,7 @@
 // The folders of the left column (retours de Noé, 10 décembre): a folder dragged into the gap above or below a
 // sibling changes the column's order only (no move reaches the server), a folder dragged onto Favoris is
 // starred, a subfolder steps in by one step per level with its icon, name and chevron together (retours du
-// 11 décembre), 8 px between an icon and its name, and Réglages › Général can drop the account colours from the
+// 11 décembre), 10 px between an icon and its name, 28 px a level, the arrows at the right, and Réglages › Général can drop the account colours from the
 // column. Against the MSW mailbox: the
 // Association account has Projets/{Copropriété, Rénovation} and Archive/2025/Banque.
 import { mkdirSync } from 'node:fs';
@@ -126,7 +126,7 @@ test('drag a folder onto Favoris: it is starred, nothing moves on the server', a
   expect(writes).toEqual([]);
 });
 
-test('a level steps in by one step, icon, name and chevron together, 8 px from icon to name', async ({
+test('a level steps in by 28 px, icon and name together, 10 px from icon to name, every arrow at the right', async ({
   page,
 }) => {
   await open(page);
@@ -155,21 +155,21 @@ test('a level steps in by one step, icon, name and chevron together, 8 px from i
   const by = Object.fromEntries(geometry.map((g) => [g.path, g]));
   const inbox = by.INBOX;
   if (!inbox) throw new Error('no inbox row');
-  // One step per level (--space-10), the same at every level: the icon of a folder at depth d is d steps in.
+  // One step per level (28 px), the same at every level: the icon of a folder at depth d is d steps in.
   const step = Math.round((by['Archive/2025']?.icon ?? 0) - (by.Archive?.icon ?? 0));
-  expect(step).toBe(20);
+  expect(step).toBe(28);
   const depth = (path: string) => path.split('/').length - 1;
   for (const g of geometry) expect(Math.round(g.icon - inbox.icon), g.path).toBe(depth(g.path) * step);
-  // 8 px from the icon to where the name's box starts, at every level.
-  for (const g of geometry) expect(Math.round(g.label - g.iconRight), g.path).toBe(8);
+  // 10 px from the icon to where the name's box starts, at every level.
+  for (const g of geometry) expect(Math.round(g.label - g.iconRight), g.path).toBe(10);
   // The name steps in with its icon.
   expect(Math.round((by['Archive/2025']?.text ?? 0) - (by.Archive?.text ?? 0))).toBe(step);
   expect(Math.round((by['Archive/2025/Banque']?.text ?? 0) - (by.Archive?.text ?? 0))).toBe(2 * step);
-  // Each chevron ends left of the icon it opens, and steps in with it.
+  // Each arrow is at the right of its row, at one place whatever the level.
   const folds = geometry.filter((g) => g.chevron !== null);
   expect(folds.map((g) => g.path).sort()).toEqual(['Archive', 'Archive/2025', 'Projets']);
-  for (const g of folds) expect(g.chevron as number, g.path).toBeLessThanOrEqual(g.icon);
-  expect(Math.round((by['Archive/2025']?.chevron ?? 0) - (by.Archive?.chevron ?? 0))).toBe(step);
+  for (const g of folds) expect(g.chevron as number, g.path).toBeGreaterThan(g.label);
+  expect(by['Archive/2025']?.chevron).toBe(by.Archive?.chevron);
   expect(by.Projets?.chevron).toBe(by.Archive?.chevron);
   await nav(page)
     .locator('[data-account-row]', { hasText: 'Association' })

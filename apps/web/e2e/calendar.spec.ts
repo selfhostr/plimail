@@ -17,13 +17,16 @@ test('the week view lays the week out by hours', async ({ page }) => {
   const review = await box(/Revue backend/);
   const lunchBox = await lunch.boundingBox();
   expect(review && lunchBox).toBeTruthy();
-  // Monday 09:00 and Tuesday 12:00: three hours apart, an hour a row of 60 px.
   const monday = page.locator('[data-day="2026-11-30"]');
   const tuesday = page.locator('[data-day="2026-12-01"]');
   const [m, t] = [await monday.boundingBox(), await tuesday.boundingBox()];
   expect(m && t).toBeTruthy();
-  expect((lunchBox?.y ?? 0) - (t?.y ?? 0)).toBeCloseTo(4 * 60 + 2, 0);
-  expect((review?.y ?? 0) - (m?.y ?? 0)).toBeCloseTo(60 + 2, 0);
+  // 08:00 to 18:00 share the height the window leaves them, and an hour is never less than 60 px.
+  const hour = (t?.height ?? 0) / 10;
+  expect(hour).toBeGreaterThanOrEqual(60);
+  // Monday 09:00 and Tuesday 12:00: one hour and four hours under the top, each card 2 px inside its slot.
+  expect((lunchBox?.y ?? 0) - (t?.y ?? 0)).toBeCloseTo(4 * hour + 2, 0);
+  expect((review?.y ?? 0) - (m?.y ?? 0)).toBeCloseTo(hour + 2, 0);
   // The weekend columns are narrower than a weekday's.
   const sunday = await page.locator('[data-day="2026-12-06"]').boundingBox();
   expect((sunday?.width ?? 0) / (t?.width ?? 1)).toBeCloseTo(0.64, 1);

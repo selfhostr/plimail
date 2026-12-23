@@ -25,9 +25,12 @@ export type CallState = {
   deafened: boolean;
   /** The user's own microphone is closed (or was never opened: listening only). */
   micMuted: boolean;
+  /** The user's own camera is on, or being turned on. */
+  camera: boolean;
   prefs: RoomPrefs;
   mics: Device[];
   outputs: Device[];
+  cams: Device[];
   /** Said to screen readers: who came or left. */
   announcement: string;
 };
@@ -43,9 +46,11 @@ const initial = (): CallState => ({
   playbackBlocked: false,
   deafened: false,
   micMuted: false,
+  camera: false,
   prefs: loadPrefs(),
   mics: [],
   outputs: [],
+  cams: [],
   announcement: '',
 });
 
@@ -76,6 +81,8 @@ let hooked = false;
 let mutedBeforeDeafen = false;
 /** Microphone openings the browser has not answered yet. */
 let micPending = 0;
+/** Camera changes the browser has not answered yet: until then the screen shows the wish. */
+let camPending = 0;
 /** After a reconnection the people come back one by one: no sound for them until this instant. */
 let quietUntil = 0;
 const QUIET_MS = 3000;
@@ -108,6 +115,7 @@ export function problemOf(err: unknown): CallProblem {
 function release() {
   attempt++;
   micPending = 0;
+  camPending = 0;
   unsubscribe?.();
   unsubscribe = null;
   engine?.disconnect();
@@ -244,6 +252,13 @@ function onEvent(e: EngineEvent) {
   for (const p of people) lastNames.set(p.identity, p.name);
   set({ people, shares, playbackBlocked, announcement });
   reconcileMic();
+  if (camPending === 0) followCamera();
+}
+
+/** The button says what the camera does. */
+function followCamera() {
+  const camera = !!get().people.find((p) => p.local)?.camera;
+  if (camera !== get().camera) set({ camera });
 }
 
 const lastNames = new Map<string, string>();
@@ -264,6 +279,8 @@ function hookPage() {
   navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices());
 }
 
+const LABELS = { audioinput: 'Mic', audiooutput: 'Out', videoinput: 'Cam' } as const;
+
 export async function refreshDevices() {
   try {
     const all = (await navigator.mediaDevices?.enumerateDevices?.()) ?? [];
@@ -272,11 +289,11 @@ export async function refreshDevices() {
         .filter((d) => d.kind === kind && d.deviceId)
         .map((d, i) => ({
           id: d.deviceId,
-          label: d.label || `${kind === 'audioinput' ? 'Mic' : 'Out'} ${i + 1}`,
+          label: d.label || `${LABELS[kind]} ${i + 1}`,
         }));
-    set({ mics: pick('audioinput'), outputs: pick('audiooutput') });
+    set({ mics: pick('audioinput'), outputs: pick('audiooutput'), cams: pick('videoinput') });
   } catch {
-    set({ mics: [], outputs: [] });
+    set({ mics: [], outputs: [], cams: [] });
   }
 }
 
@@ -300,6 +317,7 @@ export async function join(id: string, name: string) {
     prefs: get().prefs,
     mics: get().mics,
     outputs: get().outputs,
+    cams: get().cams,
   });
   const fail = (problem: CallProblem) => {
     if (mine !== attempt) return;
@@ -327,6 +345,7 @@ export async function join(id: string, name: string) {
     selfIdentity = granted.identity;
     await next.connect(granted.url, granted.token, {
       micId: prefs.micId,
+      camId: prefs.camId,
       outId: prefs.outId,
       denoise: prefs.denoise,
       volumes: prefs.volumes,
@@ -353,7 +372,7 @@ export function leave() {
   const was = engine !== null;
   release();
   if (was) cue.leave();
-  set({ ...initial(), prefs: get().prefs, mics: get().mics, outputs: get().outputs });
+  set({ ...initial(), prefs: get().prefs, mics: get().mics, outputs: get().outputs, cams: get().cams });
   setActiveCall(null);
 }
 
@@ -379,6 +398,24 @@ export async function toggleDeafen() {
   }
 }
 
+export async function toggleCamera() {
+  const e = engine;
+  if (!e) return;
+  const camera = !get().camera;
+  set({ camera, notice: null });
+  camPending++;
+  try {
+    await e.setCamera(camera);
+  } finally {
+    if (engine === e) {
+      camPending--;
+      if (camPending === 0) followCamera();
+      // The names of the cameras are only given once one was allowed.
+      if (camera) void refreshDevices();
+    }
+  }
+}
+
 export async function toggleShare() {
   if (!engine) return;
   const mine = get().people.find((p) => p.local);
@@ -387,6 +424,10 @@ export async function toggleShare() {
     set({ notice: null });
     await engine.startShare();
   }
+}
+
+export function attachCamera(identity: string, el: HTMLVideoElement): () => void {
+  return engine ? engine.attachCamera(identity, el) : () => {};
 }
 
 export function attachShare(id: string, el: HTMLVideoElement): () => void {
@@ -405,6 +446,13 @@ export async function chooseMic(id: string | null) {
   savePrefs(prefs);
   set({ prefs });
   await engine?.setMicDevice(id);
+}
+
+export async function chooseCamera(id: string | null) {
+  const prefs = { ...get().prefs, camId: id };
+  savePrefs(prefs);
+  set({ prefs });
+  await engine?.setCameraDevice(id);
 }
 
 export async function chooseDenoise(on: boolean) {
@@ -431,6 +479,11 @@ export async function startAudio() {
 
 export function dismissNotice() {
   set({ notice: null });
+}
+
+/** Whether this page can open a camera: not over plain http. */
+export function canFilm(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
 }
 
 /** Whether this browser can share a screen: not on a phone, which has no `getDisplayMedia`. */

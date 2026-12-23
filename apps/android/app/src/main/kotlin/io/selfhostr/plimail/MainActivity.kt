@@ -48,6 +48,7 @@ import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.EventToOpen
+import io.selfhostr.plimail.feature.compose.MailtoLink
 import io.selfhostr.plimail.feature.lock.LockGate
 import io.selfhostr.plimail.feature.rooms.EXTRA_OPEN_CALL
 import io.selfhostr.plimail.feature.lock.LockRoute
@@ -77,7 +78,10 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Not on a recreation: the notification's message was opened the first time.
-        if (savedInstanceState == null) openFromNotification(intent)
+        if (savedInstanceState == null) {
+            openFromNotification(intent)
+            openMailto(intent)
+        }
         // No mail in screenshots or the recents thumbnail once a PIN is set, nor while locked; set before the
         // first frame, then followed (a PIN set or removed, the lock showing).
         secureWindow(appLock.secureNow())
@@ -98,6 +102,26 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openFromNotification(intent)
+        openMailto(intent)
+    }
+
+    /**
+     * A mailto: link (ACTION_SENDTO or ACTION_VIEW): the composer, once the app can show it. The extras of a
+     * SENDTO come along. Not an intent replayed from the recents list, and not a rotation (see onCreate).
+     */
+    private fun openMailto(intent: Intent?) {
+        intent ?: return
+        if (intent.action != Intent.ACTION_SENDTO && intent.action != Intent.ACTION_VIEW) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val link = MailtoLink.of(
+            data = intent.dataString,
+            email = intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList().orEmpty(),
+            cc = intent.getStringArrayExtra(Intent.EXTRA_CC)?.toList().orEmpty(),
+            bcc = intent.getStringArrayExtra(Intent.EXTRA_BCC)?.toList().orEmpty(),
+            subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
+            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
+        ) ?: return
+        app.openMailto(link)
     }
 
     private fun openFromNotification(intent: Intent?) {

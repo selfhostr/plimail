@@ -39,6 +39,7 @@ import io.selfhostr.plimail.core.ui.LocalTimeFormat
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
+import io.selfhostr.plimail.feature.compose.ComposeDestination
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
@@ -169,6 +170,17 @@ fun PlimailNavHost(
             navController.navigate(ChatThreadDestination(chat.id, chat.name, "")) { launchSingleTop = true }
         }
         app.chatOpened()
+    }
+
+    // A mailto: link: the composer once the app is signed in, unlocked and no draft is open (never replacing one).
+    val pendingMailto by app.pendingMailto.collectAsStateWithLifecycle()
+    val locked by app.locked.collectAsStateWithLifecycle()
+    val composerOpen = navController.currentBackStackEntryAsState().value?.destination?.hasRoute(ComposeDestination::class) == true
+    LaunchedEffect(pendingMailto, signedIn, locked, composerOpen) {
+        val link = pendingMailto ?: return@LaunchedEffect
+        if (!canDeliverMailto(signedIn, locked, composerOpen)) return@LaunchedEffect
+        app.mailtoOpened()
+        navController.navigateToCompose(link)
     }
 
     // A tapped agenda widget: the Agenda tab.

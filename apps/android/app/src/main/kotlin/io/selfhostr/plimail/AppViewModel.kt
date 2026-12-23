@@ -15,6 +15,7 @@ import io.selfhostr.plimail.core.ui.TimeFormatStore
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
 import io.selfhostr.plimail.feature.agenda.EventToOpen
+import io.selfhostr.plimail.feature.compose.MailtoLink
 import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -178,6 +179,22 @@ class AppViewModel @Inject constructor(
 
     fun callOpened() {
         _openCall.value = false
+    }
+
+    private val _pendingMailto = MutableStateFlow<MailtoLink?>(null)
+
+    /**
+     * A `mailto:` link the phone handed to the app: it waits here (through a rotation, the lock, the sign-in) until
+     * the NavHost can show the composer, then [mailtoOpened]. It only ever opens the composer.
+     */
+    val pendingMailto: StateFlow<MailtoLink?> = _pendingMailto.asStateFlow()
+
+    fun openMailto(link: MailtoLink) {
+        _pendingMailto.value = link
+    }
+
+    fun mailtoOpened() {
+        _pendingMailto.value = null
     }
 
     private companion object {

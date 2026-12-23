@@ -97,9 +97,11 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
     }
 }
 
-/** The browser (or the mail or phone app), never inside Plimail. */
+/** The browser (or the phone app); a mailto: link goes straight to Plimail's own composer, no chooser. */
 private fun Context.openLink(url: String): Boolean = try {
-    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (url.startsWith("mailto:", ignoreCase = true)) view.setPackage(packageName)
+    startActivity(view)
     true
 } catch (_: ActivityNotFoundException) {
     false

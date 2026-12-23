@@ -195,11 +195,15 @@ describe('the server name an account is judged against', () => {
       `INSERT INTO folders (account_id, name, path, delimiter, special_use) VALUES ($1, 'Sent', 'Sent', '/', '\\Sent'), ($1, 'Drafts', 'Drafts', '/', '\\Drafts')`,
       [accountId],
     );
-    await sync([A, A, A, A]);
+    for (let i = 0; i < 5; i++)
+      await q(
+        `INSERT INTO sender_server_votes (account_id, uid, host, received_at) VALUES ($1, $2, $3, now() - interval '2 days')`,
+        [accountId, 70_000 + i, A],
+      );
+    await sync([A]);
     await sync([A], 'Sent');
     await sync([A], 'Drafts');
-    expect((await verdicts()).slice(-2)).toEqual([null, null]);
-    await q('UPDATE sender_account_state SET rule = $2 WHERE account_id = $1', [accountId, SENDER_RULE]);
+    expect(await verdicts()).toEqual([true, null, null]);
     expect(await hasSenderBacklog(t.db, accountId)).toBe(false);
   });
 

@@ -94,7 +94,8 @@ export async function judgeRows(
           ? {
               oneReceived: evidence.stamp.receivedCount === 1,
               authMention: evidence.stamp.authSender !== null,
-              sameAsFrom: evidence.stamp.authSender !== null && evidence.stamp.authSender === evidence.stamp.fromEmail,
+              sameAsFrom:
+                evidence.stamp.authSender !== null && evidence.stamp.authSender === evidence.stamp.fromEmail,
             }
           : null,
       belowTop: topBelow(evidence.stamp),

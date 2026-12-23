@@ -81,7 +81,8 @@ describe('Infomaniak, as measured in production on 2026-12-23 (names and positio
     'Authentication-Results: mx.infomaniak.com; dkim=pass header.d=sender.com',
     'Authentication-Results: mx.infomaniak.com; dmarc=pass header.from=sender.com',
   ];
-  const mx = 'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mx-01.mail.infomaniak.ch with ESMTPS id 4';
+  const mx =
+    'Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by mx-01.mail.infomaniak.ch with ESMTPS id 4';
   const lower = 'Authentication-Results: mx.infomaniak.com; spf=pass smtp.mailfrom=sender.com';
   const real = block(mda, ...group, mx, lower);
 
@@ -102,9 +103,13 @@ describe('Infomaniak, as measured in production on 2026-12-23 (names and positio
     expect(judge(failing, 'ceo@bank.com', trusted)).toMatchObject({ verified: false, failed: true });
   });
 
-  it('attack: Infomaniak wrote nothing and the sender wrote the header: the Received under it is not Infomaniak\'s', () => {
+  it("attack: Infomaniak wrote nothing and the sender wrote the header: the Received under it is not Infomaniak's", () => {
     const forged = 'Authentication-Results: mx.infomaniak.com; dmarc=pass header.from=bank.com';
-    const b = block(mda, forged, 'Received: from evil.test (evil.test [203.0.113.9]) by relay.example.com with ESMTP id 3');
+    const b = block(
+      mda,
+      forged,
+      'Received: from evil.test (evil.test [203.0.113.9]) by relay.example.com with ESMTP id 3',
+    );
     expect(judge(b, 'ceo@bank.com', trusted)).toMatchObject({ verified: false, reason: 'no_receipt' });
     // The same header with no Received line under it at all.
     expect(judge(block(mda, forged), 'ceo@bank.com', trusted)).toMatchObject({
@@ -114,18 +119,18 @@ describe('Infomaniak, as measured in production on 2026-12-23 (names and positio
   });
 
   it('attack: one header of the group not named like the operator, or a Received above of another host', () => {
-    const odd = block(mda, group[0] as string, 'Authentication-Results: mx.other.test; dmarc=pass header.from=sender.com', mx);
-    expect(judge(odd, 'anna@sender.com', trusted)).toMatchObject({ verified: false, reason: 'other_server' });
-    const two = block(
-      'Received: from evil.test by relay.other.test with ESMTP id 3',
+    const odd = block(
       mda,
-      ...group,
+      group[0] as string,
+      'Authentication-Results: mx.other.test; dmarc=pass header.from=sender.com',
       mx,
     );
+    expect(judge(odd, 'anna@sender.com', trusted)).toMatchObject({ verified: false, reason: 'other_server' });
+    const two = block('Received: from evil.test by relay.other.test with ESMTP id 3', mda, ...group, mx);
     expect(judge(two, 'anna@sender.com', trusted).verified).toBe(false);
   });
 
-  it('attack: a header above the Received line, or none under it, is not the operator\'s place', () => {
+  it("attack: a header above the Received line, or none under it, is not the operator's place", () => {
     expect(judge(block(...group, mda, mx), 'anna@sender.com', trusted).verified).toBe(false);
     expect(judge(block(mda, mx, ...group), 'anna@sender.com', trusted).verified).toBe(false);
   });
@@ -152,24 +157,33 @@ describe('Infomaniak, as measured in production on 2026-12-23 (names and positio
 describe('a server that names itself by the recipient domain (as observed)', () => {
   // Observed: Received "by mailhost.example" (most), "by firme.example", "by studio.example", ...; the header
   // named "sg.firme.example" at the top. The results inside are assumed.
-  const ar = 'Authentication-Results: sg.firme.example; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
-  const by = (host: string) => `Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by ${host} (Postfix) with ESMTPS id 4`;
+  const ar =
+    'Authentication-Results: sg.firme.example; dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com';
+  const by = (host: string) =>
+    `Received: from relay.sender.com (relay.sender.com [192.0.2.1]) by ${host} (Postfix) with ESMTPS id 4`;
   const known = ['firme.example', 'studio.example'];
 
   it('a Received by a host the server was seen to use is the server', () => {
     const b = block(ar, by('firme.example'));
-    expect(judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false, hosts: known })).toMatchObject({
+    expect(
+      judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false, hosts: known }),
+    ).toMatchObject({
       verified: true,
     });
-    expect(judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false })).toMatchObject({
-      verified: false,
-      reason: 'no_receipt',
-    });
+    expect(judgeSender(stampOf(b, 'anna@sender.com'), { trusted: 'mailhost.example', junk: false })).toMatchObject(
+      {
+        verified: false,
+        reason: 'no_receipt',
+      },
+    );
   });
 
   it('attack: a host the server never used is not it, and a header under the Received line is still not read', () => {
-    const t = (b: string) => judgeSender(stampOf(b, 'ceo@bank.ch'), { trusted: 'mailhost.example', junk: false, hosts: known });
-    expect(t(block(ar.replace('sg.firme.example', 'mailhost.example'), by('evil.test')))).toMatchObject({ reason: 'no_receipt' });
+    const t = (b: string) =>
+      judgeSender(stampOf(b, 'ceo@bank.ch'), { trusted: 'mailhost.example', junk: false, hosts: known });
+    expect(t(block(ar.replace('sg.firme.example', 'mailhost.example'), by('evil.test')))).toMatchObject({
+      reason: 'no_receipt',
+    });
     expect(t(block(by('firme.example'), ar.replace('sender.com', 'bank.ch')))).toMatchObject({ reason: 'not_top' });
   });
 });
@@ -185,13 +199,25 @@ describe('a mail with no header, sent by a user of the server (Postfix: smtpd_sa
 
   it('one Received line by the server, the mention naming exactly the From address: verified', () => {
     expect(j(block(line(mine)))).toMatchObject({ verified: true, reason: 'authenticated' });
-    expect(j(block(line('(using TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits)) (No client certificate requested) ' + mine)))).toMatchObject({ verified: true });
+    expect(
+      j(
+        block(
+          line(
+            '(using TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits)) (No client certificate requested) ' +
+              mine,
+          ),
+        ),
+      ),
+    ).toMatchObject({ verified: true });
     expect(j(block(line(mine)), 'Anna@Example.ch').verified).toBe(true);
   });
 
   it('attack: ESMTPSA alone, or the mention of somebody else, is not enough', () => {
     expect(j(block(line(''))).verified).toBe(false);
-    expect(j(block(line('(Authenticated sender: boss@example.ch)')), 'anna@example.ch')).toMatchObject({ verified: false, reason: 'no_header' });
+    expect(j(block(line('(Authenticated sender: boss@example.ch)')), 'anna@example.ch')).toMatchObject({
+      verified: false,
+      reason: 'no_header',
+    });
     expect(j(block(line(mine)), 'boss@example.ch').verified).toBe(false);
     // An alias of the login is another address.
     expect(j(block(line(mine)), 'anna.l@example.ch').verified).toBe(false);
@@ -199,29 +225,61 @@ describe('a mail with no header, sent by a user of the server (Postfix: smtpd_sa
 
   it('attack: text the client chose (HELO, reverse name) imitating the mention', () => {
     // The client comment is closed early and a mention follows; Postfix\' own " [ip]" ends up inside it.
-    expect(j(block('Received: from x (a) (Authenticated sender: boss@bank.ch [192.0.2.9]) by mail.example.ch (Postfix) with ESMTPSA id 4'), 'boss@bank.ch').verified).toBe(false);
+    expect(
+      j(
+        block(
+          'Received: from x (a) (Authenticated sender: boss@bank.ch [192.0.2.9]) by mail.example.ch (Postfix) with ESMTPSA id 4',
+        ),
+        'boss@bank.ch',
+      ).verified,
+    ).toBe(false);
     // The mention nested in another comment.
-    expect(j(block('Received: from x (unknown [192.0.2.9] (Authenticated sender: boss@bank.ch)) by mail.example.ch (Postfix) with ESMTPSA id 4'), 'boss@bank.ch').verified).toBe(false);
-    expect(j(block('Received: from x (unknown [192.0.2.9]) (note (Authenticated sender: boss@bank.ch)) by mail.example.ch (Postfix) with ESMTPSA id 4'), 'boss@bank.ch').verified).toBe(false);
+    expect(
+      j(
+        block(
+          'Received: from x (unknown [192.0.2.9] (Authenticated sender: boss@bank.ch)) by mail.example.ch (Postfix) with ESMTPSA id 4',
+        ),
+        'boss@bank.ch',
+      ).verified,
+    ).toBe(false);
+    expect(
+      j(
+        block(
+          'Received: from x (unknown [192.0.2.9]) (note (Authenticated sender: boss@bank.ch)) by mail.example.ch (Postfix) with ESMTPSA id 4',
+        ),
+        'boss@bank.ch',
+      ).verified,
+    ).toBe(false);
     // A HELO name that holds a parenthesis, and two mentions.
-    expect(j(block('Received: from x(Authenticated (unknown [192.0.2.9]) by mail.example.ch (Postfix) with ESMTPSA id 4'), 'boss@bank.ch').verified).toBe(false);
-    expect(j(block(line('(Authenticated sender: boss@bank.ch) (Authenticated sender: anna@example.ch)')), 'anna@example.ch').verified).toBe(false);
+    expect(
+      j(
+        block(
+          'Received: from x(Authenticated (unknown [192.0.2.9]) by mail.example.ch (Postfix) with ESMTPSA id 4',
+        ),
+        'boss@bank.ch',
+      ).verified,
+    ).toBe(false);
+    expect(
+      j(
+        block(line('(Authenticated sender: boss@bank.ch) (Authenticated sender: anna@example.ch)')),
+        'anna@example.ch',
+      ).verified,
+    ).toBe(false);
     // An unbalanced comment.
     expect(j(block(line('(Authenticated sender: anna@example.ch')), 'anna@example.ch').verified).toBe(false);
   });
 
   it('attack: more than one Received line, a Received by another host, or no ESMTPSA', () => {
-    expect(j(block(line(mine), 'Received: from relay.example.com by mx.other.test with ESMTP id 1')).verified).toBe(false);
+    expect(
+      j(block(line(mine), 'Received: from relay.example.com by mx.other.test with ESMTP id 1')).verified,
+    ).toBe(false);
     expect(j(block('Received: from a by relay.other.test with ESMTP id 1', line(mine))).verified).toBe(false);
     expect(j(block(line(mine, 'by mx.other.test (Postfix) with ESMTPSA id 4'))).verified).toBe(false);
     expect(j(block(line(mine, 'by mail.example.ch (Postfix) with ESMTP id 4'))).verified).toBe(false);
   });
 
   it('a header of the server wins: the mention is for mail without one', () => {
-    const b = block(
-      'Authentication-Results: mail.example.ch; dmarc=fail header.from=example.ch',
-      line(mine),
-    );
+    const b = block('Authentication-Results: mail.example.ch; dmarc=fail header.from=example.ch', line(mine));
     expect(j(b)).toMatchObject({ verified: false, failed: true });
   });
 });

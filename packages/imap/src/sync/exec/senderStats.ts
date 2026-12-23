@@ -111,7 +111,8 @@ class SenderStats {
         if (seen.noHeader.authMention) c.noHeader.authMention++;
         if (seen.noHeader.sameAsFrom) c.noHeader.sameAsFrom++;
       }
-      if (seen.belowTop !== undefined && seen.belowTop !== null) bump(c.belowTop, nameOf(seen.belowTop, '(none)'));
+      if (seen.belowTop !== undefined && seen.belowTop !== null)
+        bump(c.belowTop, nameOf(seen.belowTop, '(none)'));
       if (seen.headers?.length === 0) bump(c.position, 'none');
       for (const h of seen.headers ?? []) {
         bump(c.position, `${h.position}:${h.ours === null ? 'unknown' : h.ours ? 'ours' : 'other'}`);

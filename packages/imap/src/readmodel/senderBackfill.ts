@@ -6,6 +6,7 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { isProviderRefusal } from '../body/prefetch.ts';
+import { loadFolderRoles } from '../sync/exec/folderList.ts';
 import { rowFromHeaders } from '../sync/exec/rows.ts';
 import {
   ensureRule,
@@ -16,7 +17,6 @@ import {
   VOTE_WINDOW,
 } from '../sync/exec/senderServer.ts';
 import { senderStats } from '../sync/exec/senderStats.ts';
-import { loadFolderRoles } from '../sync/exec/folderList.ts';
 import { judgeRows } from '../sync/exec/senderVerdict.ts';
 import {
   SNIPPET_BATCH_SIZE,

@@ -145,7 +145,15 @@ function prop(part: string, ptype: string, name: string): string | null {
 
 function entryOf(value: string, above: string[]): ArEntry {
   const parts = lexAuthResults(value);
-  const entry: ArEntry = { id: null, unreadable: parts === null, dmarc: [], dkim: [], spf: null, above, belowBy: null };
+  const entry: ArEntry = {
+    id: null,
+    unreadable: parts === null,
+    dmarc: [],
+    dkim: [],
+    spf: null,
+    above,
+    belowBy: null,
+  };
   if (!parts) {
     // Still named, so that it counts as the server's own and the verdict says "unreadable" rather than "other server".
     entry.id = /^\s*([a-z0-9][a-z0-9.-]*)\s*(?:;|\s\d+\s*;)/i.exec(value)?.[1]?.toLowerCase() ?? null;
@@ -399,11 +407,13 @@ export function judgeSender(
     const group = stamp.entries.filter((e) => e.above.length === place);
     if (place !== 1) return no('not_top');
     // More headers than the list holds, and all of them in the group: the end of the group is not seen.
-    if (group.length === stamp.entries.length && stamp.arCount > stamp.entries.length) return no('other_server');
+    if (group.length === stamp.entries.length && stamp.arCount > stamp.entries.length)
+      return no('other_server');
     if (group.some((e) => e.unreadable)) return no('unreadable');
     // Every header of the group is the operator's, under one Received of the operator and above another of its own.
     if (group.some((e) => e.id === null || !sameServer(e.id, trusted))) return no('other_server');
-    if (group.some((e) => e.above.some((h) => h === '' || !sameServer(h, trusted)))) return no('other_server');
+    if (group.some((e) => e.above.some((h) => h === '' || !sameServer(h, trusted))))
+      return no('other_server');
     if (group.some((e) => !e.belowBy || !sameServer(e.belowBy, trusted))) return no('no_receipt');
     seen = { dmarc: group.flatMap((e) => e.dmarc), dkim: group.flatMap((e) => e.dkim) };
   } else {
@@ -413,7 +423,8 @@ export function judgeSender(
     if (top.some((e) => e.unreadable)) return no('unreadable');
     seen = { dmarc: top.flatMap((e) => e.dmarc), dkim: top.flatMap((e) => e.dkim) };
   }
-  const failed = seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
+  const failed =
+    seen.dmarc.some((d) => FAILURES.has(d.result)) || seen.dkim.some((d) => FAILURES.has(d.result));
   const from = stamp.fromDomain ? stamp.fromDomain.toLowerCase() : null;
   if (!from || !registrableDomain(from)) return no('not_aligned', failed);
   if (new Set(seen.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);

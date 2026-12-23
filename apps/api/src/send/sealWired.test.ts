@@ -45,6 +45,48 @@ const seals = async () =>
     recipients: string[];
     user_id: string;
   }[];
+const messageIdOf = (mail: unknown) => String((mail as { messageId?: string }).messageId ?? '').replace(/^<|>$/g, '');
+
+beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PgAccountStore } from '../accounts/pgStore.ts';
+import { createTestDb, type TestDb } from '../testing/db.ts';
+import {
+  createTestApp,
+  createTestDeps,
+  loginCookie,
+  TEST_ENCRYPTION_KEY,
+  type TestDeps,
+} from '../testing.ts';
+import { engineMailbox } from './engineMailbox.ts';
+import { PgSendStore } from './pgStore.ts';
+import { scheduledMailer } from './scheduled.ts';
+import { createSendServices, type SendServices } from './sending.ts';
+import { accountsOf, sendStore } from './store.ts';
+
+const XRW = { 'X-Requested-With': 'Plimail' };
+const RCPT = 'rcpt@example.test';
+
+let t: TestDb;
+let deps: TestDeps;
+let app: ReturnType<typeof createTestApp>['app'];
+let send: SendServices;
+let sender: ScheduledSender;
+let cookie = '';
+let accountId = '';
+let userId = '';
+
+const call = (method: string, path: string, body?: unknown) =>
+  app.request(path, {
+    method,
+    headers: { cookie, ...XRW, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+const seals = async () =>
+  (await t.pool.query('SELECT message_id, recipients, user_id FROM sent_seals ORDER BY created_at')).rows as {
+    message_id: string;
+    recipients: string[];
+    user_id: string;
+  }[];
 const messageIdOf = (mail: unknown) =>
   /^Message-ID:\s*<?([^>\r\n]+)>?/im.exec(Buffer.from((mail as { raw: Buffer }).raw).toString('latin1'))?.[1];
 
@@ -121,7 +163,6 @@ describe('the seal on the real send paths', () => {
     expect(res.status).toBe(200);
     expect(deps.smtp.sent).toHaveLength(1);
     const [seal] = await seals();
-    expect(seals).toBeDefined();
     expect(seal?.message_id).toBe(messageIdOf(deps.smtp.sent[0]?.mail));
     expect(seal?.user_id).toBe(userId);
     expect(seal?.recipients).toEqual([addressHash(RCPT)]);
@@ -144,7 +185,13 @@ describe('the seal on the real send paths', () => {
     expect((await seals()).map((s) => s.message_id)).toEqual([messageIdOf(deps.smtp.sent[0]?.mail)]);
 
     const other = (await (
-      await call('POST', '/api/mail/send', { accountId, to: [RCPT], subject: 'undone', body: 'b', undoSeconds: 10 })
+      await call('POST', '/api/mail/send', {
+        accountId,
+        to: [RCPT],
+        subject: 'undone',
+        body: 'b',
+        undoSeconds: 10,
+      })
     ).json()) as { pendingId: string };
     expect(await (await call('POST', `/api/mail/send/${other.pendingId}/cancel`)).json()).toEqual({
       cancelled: true,
@@ -165,7 +212,9 @@ describe('the seal on the real send paths', () => {
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
     expect(await seals()).toEqual([]);
-    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id = $1", [id]);
+    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id = $1", [
+      id,
+    ]);
     await sender.tick();
     await sender.idle();
     expect(deps.smtp.sent).toHaveLength(1);

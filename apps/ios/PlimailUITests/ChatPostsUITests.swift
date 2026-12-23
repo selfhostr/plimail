@@ -132,11 +132,22 @@ final class ChatPostsUITests: XCTestCase {
         openPost(app, "Disque à 91 %")
         XCTAssertTrue(app.staticTexts["postHeading"].exists || app.descendants(matching: .any)["postHeading"].exists)
         sleep(3)
-        XCTAssertFalse(app.buttons["postMenu"].exists, "nothing is offered for another's webhook")
+        assertNoDelete(app, "another's webhook")
         back(app)
         openPost(app, "Budget du lac")
         sleep(2)
-        XCTAssertFalse(app.buttons["postMenu"].exists, "nor for another's post")
+        assertNoDelete(app, "another's post")
+    }
+
+    /// Every member edits any post of the channel, so the menu is there; it offers no delete.
+    @MainActor
+    private func assertNoDelete(_ app: XCUIApplication, _ whose: String) {
+        XCTAssertTrue(app.buttons["postEdit"].waitForExistence(timeout: 10), "a member edits \(whose)")
+        tapWhenReady(app.buttons["postMenu"])
+        XCTAssertTrue(app.buttons["postMenuEdit"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["postDelete"].exists, "no delete for \(whose)")
+        tapWhenReady(app.buttons["postMenuEdit"])
+        tapWhenReady(app.buttons["postEditCancel"])
     }
 
     /// An ordinary channel keeps its thread of messages.

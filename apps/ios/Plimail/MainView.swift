@@ -59,6 +59,7 @@ struct MainView: View {
         .task(id: store.revision) { await refreshBadges() }
         // The app icon adds the chat's unread count (the tab's) to the mail's.
         .task {
+            guard store.sample == nil else { return }
             let chat = store.chat
             PushCenter.shared.chatUnread = { chat.knownUnread }
             await PushCenter.shared.refreshBadge()

@@ -62,10 +62,10 @@ private struct DecorationModifier: ViewModifier {
         let found = store.image(userId: userId, address: address, size: size)
         let shown = found != nil ? loaded : nil
         content
-            .scaleEffect(shown != nil ? ChatDecorations.photoShare : 1)
+            .scaleEffect(shown != nil ? CGFloat(ChatDecorations.photoShare) : CGFloat(1))
             .overlay {
                 if let found, let shown {
-                    frame(shown, side: ChatDecorations.side(avatarSize: size, id: found.id))
+                    ring(shown, side: CGFloat(ChatDecorations.side(avatarSize: Double(size), id: found.id)))
                 }
             }
             .task(id: found?.path) { await load(found?.path) }
@@ -73,7 +73,7 @@ private struct DecorationModifier: ViewModifier {
     }
 
     @ViewBuilder
-    private func frame(_ image: UIImage, side: CGFloat) -> some View {
+    private func ring(_ image: UIImage, side: CGFloat) -> some View {
         Group {
             if image.images != nil, !reduceMotion {
                 AnimatedImageView(image: image, contentMode: .fit)

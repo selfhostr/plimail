@@ -31,19 +31,25 @@ private struct ChatEmojiText: View {
     private var reactionTotal: Int { message.reactions.reduce(0) { $0 + $1.count } }
 
     var body: some View {
+        // Plain values, read before the builders below: the closures hold no view state.
+        let start: Double = arriving ? 0.4 : 1.25
+        let tilt: Double = arriving ? 0 : -8
+        let attack: TimeInterval = arriving ? 0.01 : 0.12
+        let settle: TimeInterval = arriving ? 0.45 : 0.35
         Text(message.shownText)
             .plimailFont(points)
             .keyframeAnimator(initialValue: EmojiPop(), trigger: pulse) { content, pop in
-                content.scaleEffect(pop.scale).rotationEffect(.degrees(pop.angle))
+                content
+                    .scaleEffect(CGFloat(pop.scale))
+                    .rotationEffect(Angle.degrees(pop.angle))
             } keyframes: { _ in
-                let first = arriving
-                KeyframeTrack(\.scale) {
-                    CubicKeyframe(first ? 0.4 : 1.25, duration: first ? 0.01 : 0.12)
-                    SpringKeyframe(1.0, duration: first ? 0.45 : 0.35, spring: .bouncy)
+                KeyframeTrack(\EmojiPop.scale) {
+                    CubicKeyframe(start, duration: attack)
+                    SpringKeyframe(1.0, duration: settle, spring: Spring.bouncy)
                 }
-                KeyframeTrack(\.angle) {
-                    CubicKeyframe(first ? 0 : -8, duration: 0.12)
-                    SpringKeyframe(0, duration: 0.35, spring: .bouncy)
+                KeyframeTrack(\EmojiPop.angle) {
+                    CubicKeyframe(tilt, duration: 0.12)
+                    SpringKeyframe(0.0, duration: 0.35, spring: Spring.bouncy)
                 }
             }
             .contentShape(Rectangle())
@@ -61,7 +67,7 @@ private struct ChatEmojiText: View {
     }
 }
 
-private struct EmojiPop {
-    var scale = 1.0
-    var angle = 0.0
+private struct EmojiPop: Sendable {
+    var scale: Double = 1
+    var angle: Double = 0
 }

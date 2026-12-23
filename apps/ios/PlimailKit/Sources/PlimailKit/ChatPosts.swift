@@ -293,6 +293,18 @@ public enum ChatPostList {
     /// What to keep on leaving: nothing when the newest post was on the screen, else the post at the top.
     public static func position(top: String?, newestVisible: Bool) -> String? { newestVisible ? nil : top }
 
+    /// Whether the end of the list is on the screen, or so near (`slack` points, about one row) that a new post may bring
+    /// the list down to it. `visibleBottom` is the lower edge of the screen in the list's own coordinates.
+    public static func isAtNewest(contentHeight: Double, visibleBottom: Double, slack: Double = 90) -> Bool {
+        contentHeight - visibleBottom <= slack
+    }
+
+    /// The post at the end of the list is one the user has just published (not an older one that a reply moved there).
+    public static func isJustPublished(_ newest: ChatPostSummary?, by me: String?) -> Bool {
+        guard let newest, let me, newest.webhookId == nil, newest.authorId == me else { return false }
+        return newest.replyCount == 0
+    }
+
     private static func order(_ a: ChatPostSummary, _ b: ChatPostSummary) -> Bool {
         a.lastActivityAt != b.lastActivityAt ? a.lastActivityAt > b.lastActivityAt : a.id > b.id
     }

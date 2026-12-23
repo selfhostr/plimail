@@ -712,8 +712,7 @@ final class ChatStore {
         if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
         guard conversation.unread > 0 || ChatThread.isAfter(last, conversation.lastReadSeq) else { return }
-        conversations[index].unread = 0
-        conversations[index].mentioned = false
+        conversations[index].countRead()
         conversations[index].lastReadSeq = last
         guard let client, !isSample else { return }
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
@@ -858,8 +857,7 @@ final class ChatStore {
             if !ChatThread.isAfter(seq, conversations[index].lastReadSeq) { return }
             conversations[index].lastReadSeq = seq
             if let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq, !ChatThread.isAfter(last, seq) {
-                conversations[index].unread = 0
-                conversations[index].mentioned = false
+                conversations[index].countRead()
             }
         case .conversationsChanged:
             Task { await refresh() }
@@ -905,7 +903,7 @@ final class ChatStore {
         if isNew { conversation.lastMessage = ChatLastMessage(message) }
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
-        if isNew && !mine && openId != id && !conversation.isBotChannel { conversation.unread += 1 }
+        if isNew && !mine && openId != id { conversation.countArrival() }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
         if openId == id { markRead(id) }

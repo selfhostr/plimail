@@ -51,6 +51,11 @@ import Testing
         #expect(AppBadge.value(mail: 3, chat: nil, current: 2) == 3)
     }
 
+    @Test func aMailReadWhileTheChatIsUnknownLowersTheIconByOne() {
+        // The icon says 5 (3 mails, 2 chat); one mail is read from its notification: 2 mails, 2 chat.
+        #expect(AppBadge.value(mail: 2, chat: nil, current: 5, markedRead: 1) == 4)
+    }
+
     @Test func withoutAnyMailCountTheIconStaysUnlessSomethingWasRead() {
         #expect(AppBadge.value(mail: nil, chat: 4) == nil)
         #expect(AppBadge.value(mail: nil, chat: nil) == nil)

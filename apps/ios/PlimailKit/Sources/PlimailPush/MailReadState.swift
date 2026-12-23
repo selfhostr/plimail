@@ -53,8 +53,10 @@ public enum AppBadge {
             guard markedRead > 0 else { return nil }
             return max(current - markedRead, 0)
         }
-        // Chat unreadable and never known: what the icon holds beyond the mail.
-        let chatPart = chat.map { max($0, 0) } ?? lastChat ?? max(current - (lastMail ?? mailPart), 0)
+        // Chat unreadable and never known: what the icon holds beyond the mail it was set with (the mail just read
+        // here was still in it).
+        let mailBefore = lastMail ?? mailPart + max(markedRead, 0)
+        let chatPart = chat.map { max($0, 0) } ?? lastChat ?? max(current - mailBefore, 0)
         return mailPart + chatPart
     }
 }

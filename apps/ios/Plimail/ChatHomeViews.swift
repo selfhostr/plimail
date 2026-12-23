@@ -143,7 +143,8 @@ struct ChatPersonRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("person-\(member.username)")
+        // Not `person-…`: « Nouveau message » shows the same people over this list.
+        .accessibilityIdentifier("chatPerson-\(member.username)")
     }
 }
 

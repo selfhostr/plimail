@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 
 extension PlimailClient {
     /// Who wears which decoration (`chat.decorationDirectory`). A server without decorations answers 404

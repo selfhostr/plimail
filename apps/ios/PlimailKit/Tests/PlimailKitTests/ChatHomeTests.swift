@@ -104,6 +104,29 @@ import Testing
         #expect(!hidden.applying(hidden: false).isHidden)
     }
 
+    @Test func aMessageInAQuietConversationMovesTheDotNotTheCount() {
+        var muted = team("a", notifications: .off)
+        muted.countArrival()
+        #expect(muted.unread == 0 && muted.hasNewWhileQuiet && muted.badgeCount == 0)
+        muted.countRead()
+        #expect(!muted.hasNewWhileQuiet)
+        var hidden = team("b", hidden: true)
+        hidden.countArrival()
+        #expect(hidden.isHidden && hidden.unread == 0 && hidden.hasNewWhileQuiet)
+        var phone = team("c", unread: 1, notifications: .computer)
+        phone.countArrival()
+        #expect(phone.unread == 2 && phone.badgeCount == 2)
+        var bot = team("d", bots: true)
+        bot.countArrival()
+        #expect(bot.unread == 0)
+    }
+
+    @Test func aHiddenDirectMessageComesBackWithItsNextMessage() {
+        var dm = direct("d", with: person("u1", "Ana"), hidden: true)
+        dm.countArrival()
+        #expect(!dm.isHidden && dm.badgeCount == 1)
+    }
+
     // MARK: The badge
 
     @Test func theBadgeLeavesOutWhatIsMutedOrHidden() {

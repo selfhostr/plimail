@@ -37,6 +37,24 @@ extension ChatConversation {
         return isBotChannel && !mentioned ? 0 : unread
     }
 
+    /// A new message of somebody else in it while it is not open: one more to read, or, muted or hidden, only the dot. A
+    /// hidden direct message is shown again by its next message, as the server does; a hidden group stays hidden.
+    public mutating func countArrival() {
+        if isHidden, kind == .direct { hidden = false }
+        if isMuted || isHidden {
+            hasNew = true
+        } else if !isBotChannel {
+            unread += 1
+        }
+    }
+
+    /// Everything in it was read.
+    public mutating func countRead() {
+        unread = 0
+        mentioned = false
+        if hasNew == true { hasNew = false }
+    }
+
     /// The same conversation with a choice applied at once, before the server answers: a conversation turned quiet counts
     /// nothing and says that it holds something new, as the server will.
     public func applying(notifications: ChatNotifications? = nil, hidden: Bool? = nil) -> ChatConversation {

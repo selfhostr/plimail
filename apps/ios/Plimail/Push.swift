@@ -322,7 +322,10 @@ final class PushCenter {
     func refreshBadge(client: PlimailClient? = nil, markedRead: Int = 0) async {
         guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return }
         let mail = await client.unreadInboxTotal()
-        let chat = chatUnread()
+        // The chat tab follows the server only while the app is on screen. For "Marquer comme lu" on a notification its
+        // number is old (or there is none), and would undo what the pushes put on the icon: the server is asked.
+        var chat = chatUnread()
+        if UIApplication.shared.applicationState == .background, let me = try? await client.chatMe() { chat = me.unreadTotal }
         // After the awaits: signed out meanwhile, the icon was cleared and stays so.
         guard self.client != nil || AppModel.savedClient() != nil else { return }
         guard

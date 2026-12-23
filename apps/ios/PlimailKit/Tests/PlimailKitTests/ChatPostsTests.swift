@@ -145,6 +145,24 @@ import Testing
         #expect(ChatPostList.position(top: "b", newestVisible: true) == nil)
     }
 
+    @Test func theEndOfTheListIsMeasuredWithARowOfSlack() {
+        #expect(ChatPostList.isAtNewest(contentHeight: 2000, visibleBottom: 2000))
+        #expect(ChatPostList.isAtNewest(contentHeight: 2000, visibleBottom: 1920))
+        #expect(!ChatPostList.isAtNewest(contentHeight: 2000, visibleBottom: 1500))
+        // A list shorter than the screen, and the room under the composer.
+        #expect(ChatPostList.isAtNewest(contentHeight: 100, visibleBottom: 700))
+    }
+
+    @Test func onlyTheUsersFreshPostBringsTheListDown() {
+        var mine = post("a", 30)
+        mine.authorId = "me"
+        #expect(ChatPostList.isJustPublished(mine, by: "me"))
+        #expect(!ChatPostList.isJustPublished(mine, by: "other") && !ChatPostList.isJustPublished(mine, by: nil))
+        mine.replyCount = 1
+        #expect(!ChatPostList.isJustPublished(mine, by: "me"), "a reply moved it: the list stays")
+        #expect(!ChatPostList.isJustPublished(nil, by: "me"))
+    }
+
     @Test func daysGroupInOrder() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

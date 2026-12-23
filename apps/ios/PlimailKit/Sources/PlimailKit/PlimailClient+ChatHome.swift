@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 
 // The calls behind the home list: mute and hide (specs/api/chat.md#chatsetconversationsettings, chat-rooms.md) and the
 // user's own order (`chatOrder` of `GET /api/auth/preferences`, read only).

@@ -448,8 +448,9 @@ struct ChatThreadView: View {
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
+    /// The posts list: the row at the top of the screen, and whether its end (the newest post) is on the screen.
     @State private var postsTop: String?
-    @State private var newestInView = true
+    @State private var atNewest = true
     private var detail: ChatPostDetail? { postId.flatMap { chat.postDetails[$0] } }
 
     /// Under a direct message's name: what the person shows.
@@ -541,19 +542,21 @@ struct ChatThreadView: View {
     /// and coming back takes up where the user was; a round arrow goes to the newest.
     private var postsContent: some View {
         let list = chat.postLists[conversationId] ?? []
-        let newest = list.first?.id
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if chat.postsHasMore[conversationId] == true {
                         Button {
-                            Task { await loadOlderPosts() }
+                            Task { await loadOlderPosts(proxy) }
                         } label: {
                             Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
+                        .disabled(loadingOlder)
                         .accessibilityIdentifier("postsOlderButton")
-                        .onAppear { Task { await loadOlderPosts() } }
+                        // Only once the user has scrolled up: the first layout of the list may build this row too, and a
+                        // page read then would move them away from the newest post.
+                        .onAppear { if !atNewest { Task { await loadOlderPosts(proxy) } } }
                     }
                     ForEach(ChatPostList.chronological(list)) { day in
                         PostDayHeader(date: day.date)
@@ -570,27 +573,33 @@ struct ChatThreadView: View {
                                 RowDivider()
                             }
                             .id(post.id)
-                            .onAppear { if post.id == newest { newestInView = true } }
-                            .onDisappear { if post.id == newest { newestInView = false } }
                         }
                     }
                 }
                 .scrollTargetLayout()
+                // How far the end of the list is under the screen. Measured rather than told by the last row appearing: rows
+                // also "disappear" when a post is opened over the list, and the newest row changes with every reply.
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard let seen = geometry.bounds(of: .scrollView) else { return true }
+                    return ChatPostList.isAtNewest(contentHeight: geometry.size.height, visibleBottom: seen.maxY)
+                } action: { atNewest = $0 }
             }
             .defaultScrollAnchor(.bottom)
             .scrollPosition(id: $postsTop, anchor: .top)
+            .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 if let back = ChatPostList.comeBack(to: chat.postsPosition[conversationId], in: list) { postsTop = back }
             }
             .onDisappear {
-                chat.postsPosition[conversationId] = ChatPostList.position(top: postsTop, newestVisible: newestInView)
+                chat.postsPosition[conversationId] = ChatPostList.position(top: postsTop, newestVisible: atNewest)
             }
-            // A post that arrives while the newest is in view brings the list down to it.
-            .onChange(of: newest) { _, id in
-                if newestInView, let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+            // A post that arrives while the newest is in view, or the user's own, brings the list down to it.
+            .onChange(of: list.first?.id) { before, id in
+                guard before != nil, let id, atNewest || ChatPostList.isJustPublished(list.first, by: chat.userId) else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !newestInView, let newest {
+                if !atNewest, let newest = list.first?.id {
                     Button {
                         withAnimation { proxy.scrollTo(newest, anchor: .bottom) }
                     } label: {
@@ -612,11 +621,15 @@ struct ChatThreadView: View {
         }
     }
 
-    /// The next page of older posts, the oldest post that was on the screen staying where it is.
-    private func loadOlderPosts() async {
-        let keep = chat.postLists[conversationId]?.last?.id
+    /// The next page of older posts. The scroll view keeps the row at the top where it is; when that row was the button
+    /// itself or the oldest post, the older ones would take its place, so the oldest post is put back at the top.
+    private func loadOlderPosts(_ proxy: ScrollViewProxy) async {
+        guard !loadingOlder else { return }
+        loadingOlder = true
+        let oldest = chat.postLists[conversationId]?.last?.id
         await chat.loadMorePosts(conversationId)
-        if let keep { postsTop = keep }
+        loadingOlder = false
+        if let oldest, postsTop == nil || postsTop == oldest { proxy.scrollTo(oldest, anchor: .top) }
     }
 
     /// One post: its heading, its body (without the heading line), then its replies, oldest first.

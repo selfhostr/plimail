@@ -155,4 +155,17 @@ class AccountSignInScreenTest {
     fun `a copied code is marked as a secret`() {
         assertTrue(secretClip("ABCD1234").description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
     }
+
+    @Test
+    fun `the code leaves the clipboard, but not what was copied since`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val system = context.getSystemService(android.content.ClipboardManager::class.java)
+        val clipboard = SignInClipboard(context)
+        system.setPrimaryClip(secretClip("ABCD1234"))
+        clipboard.forgetCode()
+        assertTrue(!system.hasPrimaryClip())
+        system.setPrimaryClip(android.content.ClipData.newPlainText("", "autre chose"))
+        clipboard.forgetCode()
+        assertEquals("autre chose", system.primaryClip!!.getItemAt(0).text)
+    }
 }

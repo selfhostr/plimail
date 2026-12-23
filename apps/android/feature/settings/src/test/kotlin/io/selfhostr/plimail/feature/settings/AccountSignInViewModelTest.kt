@@ -212,7 +212,82 @@ class AccountSignInViewModelTest {
         vm.type("lea@outlook.com").step<SignInStep.OnWeb>()
     }
 
+    @ParameterizedTest
+    @CsvSource("google", "none")
+    fun `a way this app does not know is not an older server, whoever hosts the address`(oauth: String) = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"passkey","microsoftAccount":null""", oauth = oauth.takeIf { it != "none" }))
+        screen().type("lea@exemple.ch").step<SignInStep.OnWeb>()
+    }
+
+    // Another session of Plimail
+
+    @Test
+    fun `signing out drops what is typed and what waits, and sends nothing with the next user's token`() = runTest {
+        outlookServer(200 to PENDING)
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        val waiting = screen()
+        waiting.front(false)
+        waiting.type("lea@outlook.com").step<SignInStep.Code>()
+        val typing = screen().type("lea@exemple.ch")
+        typing.step<SignInStep.Password>()
+        typing.edit { it.copy(password = "secret de lea") }
+        val sent = routes.requests.size
+
+        sessions.signedIn(StoredSession(serverUrl, "plmd_u", "d2", "max"))
+        for (vm in listOf(waiting, typing)) {
+            assertEquals(SignInFailure.SessionEnded, vm.step<SignInStep.Failed>().why)
+            assertEquals("", vm.state.value.email)
+            vm.submit()
+            vm.front(true)
+        }
+        assertFalse(appLock.secureNow())
+        store.clear()
+        delay(60_000)
+        withContext(Dispatchers.Default) { delay(200) }
+        assertEquals(sent, routes.requests.size)
+    }
+
+    @Test
+    fun `a renewed token is the same session`() = runTest {
+        outlookServer(200 to PENDING)
+        val vm = screen()
+        vm.front(false)
+        vm.type("lea@outlook.com").step<SignInStep.Code>()
+        assertTrue(sessions.tokenRefreshed(sessions.session!!, "plmd_v", null, 1L))
+        delay(1_000)
+        assertTrue(vm.state.value.step is SignInStep.Code)
+    }
+
+    @Test
+    fun `what the system kept for another user is not taken up`() = runTest {
+        val kept = SavedStateHandle(mapOf("owner" to "d0@$serverUrl", "email" to "max@outlook.com", "flow" to "f0", "flowEnd" to 900_000L))
+        val vm = screen(handle = kept)
+        assertEquals(AccountSignInUiState(), vm.state.value)
+        delay(10_000)
+        assertTrue(routes.requests.isEmpty())
+    }
+
     // A password
+
+    @ParameterizedTest
+    @CsvSource(
+        """'{"ok":false,"code":"a_new_one","error":"Refus"}'""",
+        """'{"ok":false,"error":"Refus"}'""",
+    )
+    fun `a refusal with a code this app does not know adds nothing`(imap: String) = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":$imap,"smtp":null}""")
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(password = "secret") }
+        assertFalse(vm.state.value.toString().contains("secret"))
+        assertFalse(vm.step<SignInStep.Password>().form.toString().contains("secret"))
+        vm.submit()
+        val refused = vm.step<SignInStep.Password> { it.error != null }
+        assertEquals(SettingsError.SignInRefused, refused.error)
+        assertEquals("Refus", refused.detail)
+        assertTrue(routes.calls("POST /api/accounts").isEmpty())
+    }
 
     @Test
     fun `Gmail takes an app password, typed with its spaces, tested then added`() = runTest {
@@ -468,7 +543,7 @@ class AccountSignInViewModelTest {
         first.front(false)
         first.type("lea@outlook.com").step<SignInStep.Code>()
         val saved = handle.keys().associateWith { handle.get<Any?>(it) }
-        assertEquals(setOf("email", "flow", "flowEnd"), saved.keys)
+        assertEquals(setOf("owner", "email", "flow", "flowEnd"), saved.keys)
         assertFalse(saved.toString().contains(USER_CODE))
 
         val second = screen(handle = SavedStateHandle(saved))

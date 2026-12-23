@@ -14,7 +14,8 @@ android {
 // ---- Client generation: everything about it is here. ----------------------------------------------------
 // openapi-generator 7.28 (`kotlin`, `jvm-retrofit2`, kotlinx.serialization, coroutines) with
 // `generateOneOfAnyOfWrappers`, the combination checked on the contract side by
-// `packages/contract/scripts/kotlin-client.sh`: a union is a sealed type with a working decoder.
+// `packages/contract/scripts/kotlin-client.sh`: a union is a sealed type; its decoder is ours
+// (`openapi-templates/anyof_class.mustache`).
 
 /**
  * The tags of the contract whose operations get a generated API (`<Tag>Api`): the V1 groups a phone uses
@@ -52,7 +53,8 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
     inputs.file(preparedSpec)
     generatorName.set("kotlin")
     library.set("jvm-retrofit2")
-    // One partial overridden: `Patch<T>` for the properties `PrepareOpenApiSpec` marks `x-plimail-patch`.
+    // Two partials overridden: `Patch<T>` for the properties `PrepareOpenApiSpec` marks `x-plimail-patch`, and the
+    // decoder of a union, which takes the branch the answer is (`x-plimail-union`, `Union.kt`).
     templateDir.set(layout.projectDirectory.dir("openapi-templates").asFile.absolutePath)
     inputs.dir(layout.projectDirectory.dir("openapi-templates"))
     inputSpec.set(preparedSpec.get().asFile.absolutePath)

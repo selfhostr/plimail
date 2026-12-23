@@ -1,7 +1,5 @@
 package io.selfhostr.plimail.feature.settings
 
-import android.content.ClipData
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +11,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -76,6 +76,10 @@ fun AccountSignInRoute(onDone: () -> Unit, viewModel: AccountSignInViewModel = h
         viewModel.front(true)
         onStopOrDispose { viewModel.front(false) }
     }
+    // Once the code is of no use, and once the window has the focus: back from the browser it comes after the start.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val waiting = state.step is SignInStep.Code
+    LaunchedEffect(focused, waiting) { if (focused && !waiting) viewModel.forgetCopiedCode() }
     AccountSignInScreen(
         state,
         object : AccountSignInActions {
@@ -305,12 +309,6 @@ private fun CodeStep(email: String, step: SignInStep.Code, actions: AccountSignI
         Busy(stringResource(R.string.settings_signin_waiting))
     }
     if (code == null) SecondaryButton(stringResource(R.string.settings_signin_new_code), onClick = actions::restart)
-}
-
-/** The system does not show this clip in its preview (Android 13 and later). */
-internal fun secretClip(text: String): ClipData = ClipData.newPlainText("", text).apply {
-    // ClipDescription.EXTRA_IS_SENSITIVE, by its value: the constant itself is of API 33.
-    description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
 }
 
 @Composable

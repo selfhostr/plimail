@@ -1,0 +1,111 @@
+{{!
+  Plimail: a union (anyOf) as a sealed interface, like the stock template, but decoded as the branch the answer is
+  (decodeUnion, with the shapes PrepareOpenApiSpec writes as x-plimail-union) instead of the first one that takes it.
+  Based on openapi-generator 7.28 kotlin-client/anyof_class.mustache (Apache-2.0, OpenAPI Tools), kotlinx only.
+}}import io.selfhostr.plimail.core.network.UnionShape
+import io.selfhostr.plimail.core.network.decodeUnion
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonUnquotedLiteral
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+
+/**
+ * {{{description}}}
+ *
+ */
+@Serializable(with = {{classname}}Serializer::class)
+{{#isDeprecated}}
+@Deprecated(message = "This schema is deprecated.")
+{{/isDeprecated}}
+sealed interface {{classname}} {
+{{#composedSchemas}}
+{{#anyOf}}
+{{^vendorExtensions.x-duplicated-data-type}}
+    @JvmInline
+    value class {{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(val value: {{{dataType}}}) : {{classname}}
+
+{{/vendorExtensions.x-duplicated-data-type}}
+{{/anyOf}}
+{{/composedSchemas}}
+}
+
+object {{classname}}Serializer : KSerializer<{{classname}}> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("{{classname}}")
+
+    /** What tells the branches apart, in their order; empty when none is an object. */
+    private val shapes: List<List<UnionShape>> = {{#vendorExtensions.x-plimail-union}}{{{vendorExtensions.x-plimail-union}}}{{/vendorExtensions.x-plimail-union}}{{^vendorExtensions.x-plimail-union}}emptyList(){{/vendorExtensions.x-plimail-union}}
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: {{classname}}) {
+        val jsonEncoder = encoder as? JsonEncoder ?: throw SerializationException("{{classname}} can only be serialized with Json")
+        when (value) {
+            {{#composedSchemas}}
+            {{#anyOf}}
+            {{^vendorExtensions.x-duplicated-data-type}}
+            {{#isArray}}
+            is {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}} -> jsonEncoder.encodeJsonElement(jsonEncoder.json.encodeToJsonElement(value.value))
+            {{/isArray}}
+            {{^isArray}}
+            {{#isPrimitiveType}}
+            is {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}} -> jsonEncoder.encodeJsonElement(JsonPrimitive(value.value))
+            {{/isPrimitiveType}}
+            {{^isPrimitiveType}}
+            {{#isNumber}}
+            is {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}} -> jsonEncoder.encodeJsonElement(JsonUnquotedLiteral(value.value.toPlainString()))
+            {{/isNumber}}
+            {{^isNumber}}
+            is {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}} -> jsonEncoder.encodeSerializableValue({{{dataType}}}.serializer(), value.value)
+            {{/isNumber}}
+            {{/isPrimitiveType}}
+            {{/isArray}}
+            {{/vendorExtensions.x-duplicated-data-type}}
+            {{/anyOf}}
+            {{/composedSchemas}}
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): {{classname}} {
+        val jsonDecoder = decoder as? JsonDecoder ?: throw SerializationException("{{classname}} can only be deserialized with Json")
+        val json = jsonDecoder.json
+        val element = jsonDecoder.decodeJsonElement()
+        // Null: this branch is not that kind of JSON.
+        return decodeUnion("{{classname}}", element, shapes, listOf(
+            {{#composedSchemas}}
+            {{#anyOf}}
+            {{#vendorExtensions.x-duplicated-data-type}}
+            { null },
+            {{/vendorExtensions.x-duplicated-data-type}}
+            {{^vendorExtensions.x-duplicated-data-type}}
+            {{#isArray}}
+            { if (element is JsonArray) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            {{/isArray}}
+            {{^isArray}}
+            {{#isPrimitiveType}}
+            { if (element is JsonPrimitive && {{^isString}}!{{/isString}}element.isString) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            {{/isPrimitiveType}}
+            {{^isPrimitiveType}}
+            {{#isNumber}}
+            { if (element is JsonPrimitive && !element.isString) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(element.content.toBigDecimal()) else null },
+            {{/isNumber}}
+            {{^isNumber}}
+            { if (element !is JsonPrimitive) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            {{/isNumber}}
+            {{/isPrimitiveType}}
+            {{/isArray}}
+            {{/vendorExtensions.x-duplicated-data-type}}
+            {{/anyOf}}
+            {{/composedSchemas}}
+        ))
+    }
+}

@@ -94,7 +94,7 @@ describe('external people', () => {
     await user.click(document.querySelector('[data-create]') as HTMLElement);
     expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Nouveau message']);
     await user.click(screen.getByRole('menuitem', { name: 'Nouveau message' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Nouveau message' });
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau message direct' });
     expect(within(dialog).getByRole('option', { name: /Collègue/ })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/externe/i);
   });

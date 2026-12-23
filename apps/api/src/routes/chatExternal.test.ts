@@ -362,7 +362,10 @@ const matrix = (c: Crowd): Record<string, Line> => {
     // Theirs to see: the server went as far as reading the picture, which it refuses.
     'chat.previewImage': {
       mine: [
-        { path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`), status: 502 },
+        {
+          path: conv(c.direct, `/messages/${c.directMessage}/previews/${c.directPreview}/image`),
+          status: 502,
+        },
       ],
       hidden: previews('/image', [c.secretMessage, c.directMessage]),
     },
@@ -549,9 +552,13 @@ describe('the matrix of an external person', () => {
     expect((await w.ok(c.x, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
     expect(await w.ok(c.x, 'GET', '/api/chat/bots')).toEqual({ bots: [], channelId: null });
     const { presence } = await w.ok(c.x, 'GET', '/api/chat/presence');
-    expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.stranger, c.x].sort());
+    expect(presence.map((p: Row) => p.userId).sort()).toEqual(
+      [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
+    );
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
-    expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.stranger, c.x].sort());
+    expect(profiles.map((p: Row) => p.userId).sort()).toEqual(
+      [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
+    );
   });
 
   it('sees every member and writes to each of them, and does not find out about another external person', async () => {

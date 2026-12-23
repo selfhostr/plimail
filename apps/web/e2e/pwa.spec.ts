@@ -211,7 +211,7 @@ test.describe('PWA', () => {
         start.call(this, when);
       };
     });
-    await page.locator('h1, h2').first().click();
+    await page.mouse.click(700, 5);
     await deliver(chat);
     await expect.poll(() => page.evaluate(() => (window as unknown as { __tones: number }).__tones)).toBe(2);
     expect(await shown()).toEqual([]);
@@ -234,7 +234,10 @@ test.describe('PWA', () => {
     const settings = await context.newPage();
     await stubApi(settings, seen);
     await settings.goto('/settings/notifications');
-    await settings.getByRole('switch', { name: 'Masquer le contenu des notifications' }).check();
+    // The choice is written for the worker first, then shown.
+    const hide = settings.getByRole('switch', { name: 'Masquer le contenu des notifications' });
+    await hide.click();
+    await expect(hide).toBeChecked();
     await settings.waitForTimeout(300);
     await settings.close();
     await deliver(push('m2'));

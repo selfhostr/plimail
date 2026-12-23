@@ -5,9 +5,13 @@
 export const HEADING_MAX = 80;
 export const PREVIEW_MAX = 140;
 
+/** More than a title and a preview ever show; keeps the patterns below fast on a hostile line. */
+const LINE_MAX = 1000;
+
 /** One line of Markdown as plain text: marks, heading and list signs, quote marks and link targets go. */
 export function plainLine(line: string): string {
   return line
+    .slice(0, LINE_MAX)
     .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,9}[.)]\s+)+/, '')
     .replace(/^\s*(?:[-*_]\s*){3,}$/, '')
     .replace(/^\s*(?:```|~~~).*$/, '')

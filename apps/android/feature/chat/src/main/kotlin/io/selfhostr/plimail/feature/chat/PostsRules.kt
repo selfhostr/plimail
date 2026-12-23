@@ -130,7 +130,7 @@ internal fun appendPosts(current: List<ChatPostSummary>, more: List<ChatPostSumm
 }
 
 /** What the composer of a new post says is missing when « Publier » is pressed. */
-enum class PublishProblem { TitleRequired, BodyRequired, TitleTooLong }
+enum class PublishProblem { TitleRequired, BodyRequired, TitleTooLong, BodyTooLong }
 
 internal const val POST_TITLE_MAX = 200
 
@@ -167,3 +167,12 @@ internal fun ChatDeleteRights.promptForRow(
     mineWebhooks: Set<String>,
 ): ChatDeletePrompt? =
     prompt(post.asMessage(conversation?.id.orEmpty()), conversation, botChannelId, userId, isAdmin, mineWebhooks, post.replyCount)
+
+/** What stops the save of an edited post, or null: the title (when it can be edited) and the text, with the web's limits. */
+internal fun editProblem(title: String, titleEditable: Boolean, text: String, hasFilesOrCard: Boolean): PublishProblem? = when {
+    titleEditable && title.isBlank() -> PublishProblem.TitleRequired
+    titleEditable && title.trim().length > POST_TITLE_MAX -> PublishProblem.TitleTooLong
+    text.trim().length > ChatThreadViewModel.TEXT_MAX -> PublishProblem.BodyTooLong
+    text.isBlank() && !hasFilesOrCard -> PublishProblem.BodyRequired
+    else -> null
+}

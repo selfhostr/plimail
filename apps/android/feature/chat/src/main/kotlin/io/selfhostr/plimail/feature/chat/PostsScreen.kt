@@ -65,6 +65,7 @@ internal val PublishProblem.message: Int
         PublishProblem.TitleRequired -> R.string.chat_post_title_required
         PublishProblem.BodyRequired -> R.string.chat_post_body_required
         PublishProblem.TitleTooLong -> R.string.chat_post_title_long
+        PublishProblem.BodyTooLong -> R.string.chat_post_body_long
     }
 
 /** The webhook's state in words (never the colour alone). */
@@ -252,7 +253,7 @@ internal fun PostHeader(state: ChatThreadUiState, actions: ChatThreadActions, on
             Column {
                 Text(post.authorName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (post.editedAt != null && !post.deleted) "$when_ · ${stringResource(R.string.chat_edited)}" else when_,
+                    if (post.editedAt != null && !post.deleted) "$when_ · ${editedLabel(post)}" else when_,
                     style = TextStyle(fontSize = 12.sp),
                     color = colors.ink2,
                 )

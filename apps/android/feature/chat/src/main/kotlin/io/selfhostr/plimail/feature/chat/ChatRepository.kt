@@ -95,8 +95,13 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     /** The members of one conversation, with what each shows (photo, status, job title). */
     suspend fun conversationMembers(id: String): List<ChatMember> = api.conversationMembers(id).bodyOrThrow().members
 
-    suspend fun edit(conversationId: String, messageId: String, text: String): ChatMessage =
-        api.editMessage(conversationId, messageId, EditBody(text)).bodyOrThrow().message
+    /**
+     * Saves a message's new text (and a post's new [title], left out when unchanged). [expected] is the `editedAt` the
+     * editor opened (null: never edited): the server refuses with `chat_edit_conflict` when it changed since. Left
+     * out (the [check] flag off) there is no check.
+     */
+    suspend fun edit(conversationId: String, messageId: String, text: String, title: String? = null, check: Boolean = false, expected: String? = null): ChatMessage =
+        api.editMessage(conversationId, messageId, editBody(text, title, check, expected)).bodyOrThrow().message
 
     /** The ids of the webhooks of the team the user made. */
     suspend fun myWebhooks(conversationId: String): Set<String> =
@@ -104,6 +109,9 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     /** Whether the user is an organisation admin (from `chat.me`, read once). */
     suspend fun isAdmin(): Boolean = (seat ?: me()).isAdmin
+
+    /** An external user (`createChannels: false`): they edit only their own posts. */
+    suspend fun isExternal(): Boolean = !(seat ?: me()).createChannels
 
     suspend fun delete(conversationId: String, messageId: String): ChatMessage =
         api.deleteMessage(conversationId, messageId).bodyOrThrow().message

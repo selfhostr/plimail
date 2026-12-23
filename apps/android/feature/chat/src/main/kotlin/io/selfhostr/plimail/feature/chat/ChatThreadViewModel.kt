@@ -56,6 +56,20 @@ data class SummaryProgress(val loading: Boolean = false, val error: ChatError? =
 /** A file downloaded to the cache, for the app that opens it. */
 data class DownloadedFile(val file: File, val mime: String, val name: String)
 
+/** The editor of an open post: the two fields (the title only when the server gives it back), and what happened on save. */
+data class PostEdit(
+    val title: String,
+    val text: String,
+    val titleEditable: Boolean,
+    /** The `editedAt` the editor opened (null: never edited), sent so that a change in between is caught. */
+    val openedEditedAt: String?,
+    val saving: Boolean = false,
+    val problem: PublishProblem? = null,
+    val error: ChatError? = null,
+    /** The post as it is now, when someone changed it since the editor opened: the user chooses. */
+    val newer: ChatMessage? = null,
+)
+
 private enum class BotEvent { Bots, Edited }
 
 /** No socket: for a screen built without one. */
@@ -126,6 +140,10 @@ data class ChatThreadUiState(
     val conversation: ChatConversation? = null,
     /** The user is an organisation admin (`chat.me`). */
     val isAdmin: Boolean = false,
+    /** An external user (`createChannels: false` in `chat.me`): edits only their own. */
+    val external: Boolean = false,
+    /** The editor of the open post, while it is open: its fields, its problems, a newer version. */
+    val postEdit: PostEdit? = null,
     /** The ids of the webhooks the user made, read only where a webhook's message can be on screen and the user is no manager. */
     val mineWebhooks: Set<String> = emptySet(),
     /** This is the posts list of a posts channel (the thread's other face): [postList], the composer writes a post. */
@@ -184,6 +202,20 @@ data class ChatThreadUiState(
         }
     val tooLong: Boolean get() = draft.trim().length > TEXT_MAX
 
+    /** In a posts channel, whichever face of it. */
+    val inPostsChannel: Boolean get() = postsList || postId != null || conversation?.posts == true
+
+    /** Whether the user may edit [message] by the contract's rule (a post: every member; a reply: its author and the admins). */
+    fun canEdit(message: ChatMessage): Boolean =
+        !message.deleted && myId.isNotEmpty() && ChatEditRights.mayEdit(message.authorId, message.webhook, message.parentId, myId, isAdmin, external, inPostsChannel)
+
+    /** The text of a message edited in the composer (a message or a reply, never the open post: it has its own editor). */
+    fun canEditInComposer(message: ChatMessage): Boolean = canEdit(message) && message.id != postId
+
+    /** Whether the user may edit the post of a row of the list. */
+    fun canEditRow(row: ChatPostSummary): Boolean =
+        !row.deleted && myId.isNotEmpty() && ChatEditRights.mayEdit(row.authorId, row.webhookId != null, null, myId, isAdmin, external, true)
+
     /** Whether the user may edit or delete [message]: their own, not a webhook's, not already deleted. */
     fun canChange(message: ChatMessage): Boolean =
         !message.deleted && !message.webhook && message.authorId != null && message.authorId == myId && message.id != postId
@@ -232,6 +264,7 @@ internal class ChatThreadViewModel @Inject constructor(
     private val id: String = checkNotNull(handle["id"])
     private val kind: String = handle["kind"] ?: ""
     private val postId: String? = handle["postId"]
+    private var openEditor: Boolean = handle["edit"] ?: false
     private val postsList: Boolean = postId == null && handle.get<Boolean>("posts") == true
     internal val conversationId: String get() = id
 
@@ -248,6 +281,10 @@ internal class ChatThreadViewModel @Inject constructor(
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
+
+    /** The `editedAt` the composer's edit opened, sent so that a change in between is caught; and whether the user chose to overwrite. */
+    private var editExpected: String? = null
+    private var editOverwrite = false
     private val recorder = VoiceRecorder(captureFactory, viewModelScope)
 
     init {
@@ -356,6 +393,11 @@ internal class ChatThreadViewModel @Inject constructor(
                     _state.update { s -> s.copy(photos = directory.photos, presence = directory.presence, people = directory.people) }
                 }
                 readDeleteRights(myId)
+                // « Modifier » on a row of the list opens the post with its editor, once.
+                if (openEditor && postId != null) {
+                    openEditor = false
+                    startPostEdit()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -416,7 +458,8 @@ internal class ChatThreadViewModel @Inject constructor(
         if (_state.value.conversation == null) {
             val c = runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id }
             val admin = runCatching { repository.isAdmin() }.getOrDefault(false)
-            if (c != null) _state.update { it.copy(conversation = c, isAdmin = admin) }
+            val external = runCatching { repository.isExternal() }.getOrDefault(false)
+            if (c != null) _state.update { it.copy(conversation = c, isAdmin = admin, external = external) }
         }
         val s = _state.value
         if (!webhooksRead && ChatDeleteRights.needsWebhooks(s.conversation, s.botChannelId, myId, s.isAdmin, s.messages)) {
@@ -568,8 +611,10 @@ internal class ChatThreadViewModel @Inject constructor(
     fun startEdit(messageId: String) {
         val s = _state.value
         val message = s.messages.firstOrNull { it.id == messageId } ?: return
-        if (!s.canChange(message) || s.editing == messageId) return
+        if (!s.canEditInComposer(message) || s.editing == messageId) return
         if (s.editing == null) draftBeforeEdit = s.draft
+        editExpected = message.editedAt
+        editOverwrite = false
         _state.update { it.copy(editing = messageId, draft = message.text, notice = null) }
     }
 
@@ -584,7 +629,7 @@ internal class ChatThreadViewModel @Inject constructor(
         _state.update { it.copy(sending = true, notice = null) }
         viewModelScope.launch {
             try {
-                val saved = repository.edit(id, messageId, text)
+                val saved = repository.edit(id, messageId, text, check = !editOverwrite, expected = editExpected)
                 _state.update {
                     it.copy(messages = mergeMessages(it.messages, listOf(saved)), editing = null, draft = draftBeforeEdit, sending = false)
                 }
@@ -597,12 +642,91 @@ internal class ChatThreadViewModel @Inject constructor(
                     // Deleted meanwhile: nothing left to edit, the composer goes back to its draft.
                     if (error == ChatError.MessageDeleted || error == ChatError.NotAuthor || error == ChatError.Gone) {
                         it.copy(editing = null, draft = draftBeforeEdit, sending = false, notice = error)
+                    } else if (error == ChatError.EditConflict) {
+                        // Changed meanwhile: the typed text stays in the composer, the thread shows the new version
+                        // (read again below), and the next save replaces it, as the notice says.
+                        editOverwrite = true
+                        it.copy(sending = false, notice = error)
                     } else {
                         it.copy(sending = false, notice = error)
                     }
                 }
             }
         }
+    }
+
+    // --- The open post's editor ---
+
+    /** Opens the editor of the open post (title and text), when the contract's rule lets the user. */
+    fun startPostEdit() {
+        val s = _state.value
+        val post = s.post ?: return
+        if (s.postEdit != null || !s.canEdit(post)) return
+        // The title is offered only when the server gives it back (an older one ignores or refuses it).
+        _state.update {
+            it.copy(postEdit = PostEdit(title = post.title.orEmpty(), text = post.text, titleEditable = post.title != null, openedEditedAt = post.editedAt), notice = null)
+        }
+    }
+
+    fun onPostEditTitle(value: String) = _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(title = value, problem = null)) } ?: s }
+
+    fun onPostEditText(value: String) = _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(text = value, problem = null)) } ?: s }
+
+    fun cancelPostEdit() = _state.update { it.copy(postEdit = null) }
+
+    /** Saves the open post. Nothing typed is lost on a failure: the editor stays with its text and says why. */
+    fun savePostEdit() {
+        val s = _state.value
+        val edit = s.postEdit ?: return
+        val post = s.post ?: return
+        if (edit.saving) return
+        val problem = editProblem(edit.title, edit.titleEditable, edit.text, post.attachments.isNotEmpty() || post.card != null)
+        if (problem != null) {
+            _state.update { it.copy(postEdit = edit.copy(problem = problem)) }
+            return
+        }
+        val title = edit.title.trim().takeIf { edit.titleEditable && it != post.title }
+        val text = edit.text.trim()
+        if (title == null && text == post.text.trim()) {
+            _state.update { it.copy(postEdit = null) }
+            return
+        }
+        _state.update { it.copy(postEdit = edit.copy(saving = true, problem = null, error = null, newer = null)) }
+        viewModelScope.launch {
+            try {
+                val saved = repository.edit(id, post.id, text, title = title, check = true, expected = edit.openedEditedAt)
+                _state.update { it.copy(messages = mergeMessages(it.messages, listOf(saved)), postEdit = null) }
+                // The heading, the body start and the list follow the change.
+                sync()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val error = e.toChatError(ChatError.Edit)
+                if (error == ChatError.EditConflict) {
+                    val newer = runCatching { repository.post(id, post.id).post }.getOrNull()
+                    _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(saving = false, error = error, newer = newer)) } ?: s }
+                } else if (error == ChatError.MessageDeleted || error == ChatError.Gone) {
+                    _state.update { it.copy(postEdit = null, notice = error) }
+                    sync()
+                } else {
+                    _state.update { s -> s.postEdit?.let { s.copy(postEdit = it.copy(saving = false, error = error)) } ?: s }
+                }
+            }
+        }
+    }
+
+    /** After a conflict: leaves what was typed and shows the post as it is now. */
+    fun useNewerPost() {
+        val newer = _state.value.postEdit?.newer ?: return
+        _state.update { it.copy(postEdit = PostEdit(newer.title.orEmpty(), newer.text, newer.title != null, newer.editedAt), messages = mergeMessages(it.messages, listOf(newer))) }
+    }
+
+    /** After a conflict: keeps what was typed and saves it over the newer version. */
+    fun overwriteNewerPost() {
+        val edit = _state.value.postEdit ?: return
+        val newer = edit.newer ?: return
+        _state.update { it.copy(postEdit = edit.copy(openedEditedAt = newer.editedAt, newer = null, error = null)) }
+        savePostEdit()
     }
 
     /**

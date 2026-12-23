@@ -213,4 +213,94 @@ class PostsViewModelTest {
         val s = vm.state.until { it.postList.isNotEmpty() && it.mineWebhooks.isNotEmpty() }
         assertEquals(ChatDeletePrompt.Post, s.deletePromptFor(s.postList.single()))
     }
+
+    private fun titled(id: String, author: String, name: String, text: String, title: String?, editedAt: String? = null) =
+        message(id, 3, author, name, text, editedAt = editedAt).replace("\"webhook\":false", "\"webhook\":false" + (title?.let { ",\"title\":\"$it\"" } ?: ""))
+
+    private suspend fun openPost(post: String): ChatThreadViewModel {
+        common()
+        routes.on("GET $base/posts/p1", 200, """{"post":$post,"replies":[],"heading":"Mon titre","bodyStart":0}""")
+        val vm = vm(postId = "p1")
+        vm.sync()
+        vm.state.until { !it.loading && it.conversation != null }
+        return vm
+    }
+
+    @Test
+    fun `any member edits someone else's post, the title and the text go with the opened editedAt`() = runTest {
+        val vm = openPost(titled("p1", LEA, "Léa", "Texte", "Mon titre", editedAt = "2026-12-23T09:00:00.000Z"))
+        assertTrue(vm.state.value.canEdit(vm.state.value.post!!))
+        vm.startPostEdit()
+        assertTrue(vm.state.value.postEdit!!.titleEditable)
+        routes.on("PATCH $base/messages/p1", 200, """{"message":${titled("p1", LEA, "Léa", "Nouveau", "Autre titre", editedAt = "2026-12-23T10:00:00.000Z")}}""")
+        vm.onPostEditTitle("Autre titre")
+        vm.onPostEditText("Nouveau")
+        vm.savePostEdit()
+        vm.state.until { it.postEdit == null }
+        val body = routes.calls("PATCH $base/messages/p1").single().body.readUtf8()
+        assertTrue(body.contains(""""title":"Autre titre""""), body)
+        assertTrue(body.contains(""""text":"Nouveau""""), body)
+        assertTrue(body.contains(""""expectedEditedAt":"2026-12-23T09:00:00.000Z""""), body)
+    }
+
+    @Test
+    fun `a post never edited is sent with a null expectedEditedAt, and an unchanged title is left out`() = runTest {
+        val vm = openPost(titled("p1", ME, "Noé", "Texte", "Mon titre"))
+        vm.startPostEdit()
+        routes.on("PATCH $base/messages/p1", 200, """{"message":${titled("p1", ME, "Noé", "Autre", "Mon titre", editedAt = "2026-12-23T10:00:00.000Z")}}""")
+        vm.onPostEditText("Autre")
+        vm.savePostEdit()
+        vm.state.until { it.postEdit == null }
+        val body = routes.calls("PATCH $base/messages/p1").single().body.readUtf8()
+        assertTrue(body.contains(""""expectedEditedAt":null"""), body)
+        assertFalse(body.contains(""""title""""), body)
+    }
+
+    @Test
+    fun `the title is offered only when the server gives it back`() = runTest {
+        val vm = openPost(titled("p1", ME, "Noé", "Texte", null))
+        vm.startPostEdit()
+        assertFalse(vm.state.value.postEdit!!.titleEditable)
+    }
+
+    @Test
+    fun `a conflict keeps what was typed and offers the new version or saving over it`() = runTest {
+        val vm = openPost(titled("p1", LEA, "Léa", "Texte", "Mon titre"))
+        vm.startPostEdit()
+        routes.on("PATCH $base/messages/p1", 409, """{"code":"chat_edit_conflict","message":"changed"}""")
+        routes.reset("GET $base/posts/p1")
+        routes.on("GET $base/posts/p1", 200, """{"post":${titled("p1", LEA, "Léa", "Version d'Omar", "Mon titre", editedAt = "2026-12-23T11:00:00.000Z")},"replies":[],"heading":"Mon titre","bodyStart":0}""")
+        vm.onPostEditText("Mon texte")
+        vm.savePostEdit()
+        val conflict = vm.state.until { it.postEdit?.newer != null }.postEdit!!
+        assertEquals(ChatError.EditConflict, conflict.error)
+        assertEquals("Mon texte", conflict.text)
+        // Saving over it: the new editedAt is the one expected.
+        routes.reset("PATCH $base/messages/p1")
+        routes.on("PATCH $base/messages/p1", 200, """{"message":${titled("p1", LEA, "Léa", "Mon texte", "Mon titre", editedAt = "2026-12-23T12:00:00.000Z")}}""")
+        vm.overwriteNewerPost()
+        vm.state.until { it.postEdit == null }
+        val body = routes.calls("PATCH $base/messages/p1").single().body.readUtf8()
+        assertTrue(body.contains(""""expectedEditedAt":"2026-12-23T11:00:00.000Z""""), body)
+    }
+
+    @Test
+    fun `an external user edits only their own post, and a member does not edit a reply`() = runTest {
+        val vm = openPost(titled("p1", LEA, "Léa", "Texte", "Mon titre"))
+        val s = vm.state.value
+        assertFalse(s.copy(external = true).canEdit(s.post!!))
+        assertTrue(s.copy(external = true).canEdit(s.post!!.copy(authorId = s.myId)))
+        assertFalse(s.canEdit(s.post!!.copy(parentId = "p0")))
+        assertTrue(s.copy(isAdmin = true).canEdit(s.post!!.copy(parentId = "p0")))
+    }
+
+    @Test
+    fun `a problem keeps the editor open with its text, nothing is sent`() = runTest {
+        val vm = openPost(titled("p1", ME, "Noé", "Texte", "Mon titre"))
+        vm.startPostEdit()
+        vm.onPostEditTitle("  ")
+        vm.savePostEdit()
+        assertEquals(PublishProblem.TitleRequired, vm.state.value.postEdit!!.problem)
+        assertTrue(routes.calls("PATCH $base/messages/p1").isEmpty())
+    }
 }

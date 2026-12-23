@@ -61,7 +61,7 @@ internal interface ChatApi {
 
     /** The author only, never a webhook's message (`403 chat_not_author`, `chat_message_webhook`); a deleted one is `409 chat_message_deleted`. */
     @PATCH("api/chat/conversations/{id}/messages/{messageId}")
-    suspend fun editMessage(@Path("id") id: String, @Path("messageId") messageId: String, @Body body: EditBody): Response<MessageResponse>
+    suspend fun editMessage(@Path("id") id: String, @Path("messageId") messageId: String, @Body body: kotlinx.serialization.json.JsonObject): Response<MessageResponse>
 
     /** A posts channel's posts, newest activity first; `before` is the `lastActivityAt` of the last one of the previous page. `400 chat_not_posts` elsewhere. */
     @GET("api/chat/conversations/{id}/posts")

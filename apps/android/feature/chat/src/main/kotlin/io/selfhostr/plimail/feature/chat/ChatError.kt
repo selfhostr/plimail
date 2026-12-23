@@ -36,6 +36,9 @@ enum class ChatError(@StringRes val message: Int) {
     /** `chat_message_empty`: a message with no file needs a text. */
     MessageEmpty(R.string.chat_error_message_empty),
     Edit(R.string.chat_error_edit),
+
+    /** `chat_edit_conflict`: it was changed since the editor opened it; the typed text is kept. */
+    EditConflict(R.string.chat_error_edit_conflict),
     Delete(R.string.chat_error_delete),
     Create(R.string.chat_error_create),
     React(R.string.chat_error_react),
@@ -71,6 +74,7 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_admin_required" -> ChatError.NotAdmin
         payload?.code == "chat_team_manager_required" -> ChatError.NotManager
         payload?.code == "chat_not_author" || payload?.code == "chat_message_webhook" -> ChatError.NotAuthor
+        payload?.code == "chat_edit_conflict" -> ChatError.EditConflict
         payload?.code == "chat_message_deleted" -> ChatError.MessageDeleted
         payload?.code == "chat_message_empty" -> ChatError.MessageEmpty
         // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.

@@ -139,6 +139,14 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun goToBotChannel() {}
     fun onPostTitle(value: String) {}
     fun openPost(postId: String) {}
+    fun editPost(postId: String) {}
+    fun startPostEdit() {}
+    fun cancelPostEdit() {}
+    fun savePostEdit() {}
+    fun onPostEditTitle(value: String) {}
+    fun onPostEditText(value: String) {}
+    fun useNewerPost() {}
+    fun overwriteNewerPost() {}
     fun deletePost(postId: String) {}
 }
 
@@ -148,6 +156,7 @@ internal fun ChatThreadRoute(
     onGroupInfo: (name: String) -> Unit,
     onOpenBotChannel: (BotChannelTarget) -> Unit = {},
     onOpenPost: (postId: String) -> Unit = {},
+    onEditPost: (postId: String) -> Unit = {},
     onSwitchToPosts: () -> Unit = {},
     viewModel: ChatThreadViewModel = hiltViewModel(),
 ) {
@@ -216,6 +225,14 @@ internal fun ChatThreadRoute(
                 override fun goToBotChannel() = viewModel.goToBotChannel()
                 override fun onPostTitle(value: String) = viewModel.onPostTitle(value)
                 override fun openPost(postId: String) = onOpenPost(postId)
+                override fun editPost(postId: String) = onEditPost(postId)
+                override fun startPostEdit() = viewModel.startPostEdit()
+                override fun cancelPostEdit() = viewModel.cancelPostEdit()
+                override fun savePostEdit() = viewModel.savePostEdit()
+                override fun onPostEditTitle(value: String) = viewModel.onPostEditTitle(value)
+                override fun onPostEditText(value: String) = viewModel.onPostEditText(value)
+                override fun useNewerPost() = viewModel.useNewerPost()
+                override fun overwriteNewerPost() = viewModel.overwriteNewerPost()
                 override fun deletePost(postId: String) = viewModel.deletePost(postId)
                 override fun startRecording() = viewModel.startRecording()
                 override fun stopRecording() = viewModel.stopRecording()
@@ -313,7 +330,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                 message = message,
                 onPick = { emoji -> reacting = null; actions.toggleReaction(id, emoji) },
                 onMore = { reacting = null; picking = id },
-                onEdit = if (state.canChange(message)) ({ reacting = null; actions.startEdit(id) }) else null,
+                onEdit = if (state.canEditInComposer(message)) ({ reacting = null; actions.startEdit(id) }) else null,
                 onDelete = if (state.deletePrompt(message) != null) ({ reacting = null; deleting = id }) else null,
                 onDismiss = { reacting = null },
             )
@@ -336,17 +353,18 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
+    state.postEdit?.let { PostEditDialog(it, actions) }
     rowMenu?.let { rowId ->
         val row = state.postList.firstOrNull { it.id == rowId }
         if (row == null) {
             rowMenu = null
         } else {
-            // One action today; the title and text edit of a post comes into this menu.
             ThemedMenu(
                 expanded = true,
                 onDismiss = { rowMenu = null },
                 sections = listOf(
                     listOfNotNull(
+                        if (state.canEditRow(row)) MenuAction(stringResource(R.string.chat_edit), Symbols.Edit) { rowMenu = null; actions.editPost(rowId) } else null,
                         state.deletePromptFor(row)?.let { MenuAction(stringResource(R.string.chat_delete_post), Symbols.Delete) { rowMenu = null; deletingRow = rowId } },
                     ),
                 ).filter { it.isNotEmpty() },
@@ -414,6 +432,13 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
             }
             val post = state.post
             if (state.postId != null) {
+                if (post != null && state.canEdit(post)) {
+                    val edit = stringResource(R.string.chat_post_edit)
+                    Box(
+                        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::startPostEdit).semantics { contentDescription = edit }.testTag("postEditButton"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Symbols.Edit, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                }
                 if (post != null && state.deletePrompt(post) != null) {
                     val more = stringResource(R.string.chat_post_menu)
                     Box {
@@ -421,7 +446,6 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
                             Modifier.size(Size.touch).clickable(role = Role.Button) { setMenu(true) }.semantics { contentDescription = more }.testTag("postMenuButton"),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
-                        // One action today; the title and text edit of a post comes into this menu.
                         ThemedMenu(
                             expanded = menuOpen,
                             onDismiss = { setMenu(false) },
@@ -585,9 +609,9 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                         } else if (text.isNotEmpty() && state.postId != null) {
                             // The replies of a post are Markdown, as the post is; an ordinary thread is plain text.
                             MarkdownView(text, ink, linkInk = if (item.mine) ink else colors.info)
-                            if (message.editedAt != null) Text(stringResource(R.string.chat_edited), style = TextStyle(fontSize = 11.sp), color = ink.copy(alpha = 0.7f))
+                            if (message.editedAt != null) Text(editedLabel(message), style = TextStyle(fontSize = 11.sp), color = ink.copy(alpha = 0.7f))
                         } else if (text.isNotEmpty()) {
-                            Text(editedText(text, message.editedAt != null, ink, stringResource(R.string.chat_edited)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
+                            Text(editedText(text, message.editedAt != null, ink, editedLabel(message)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
                         }
                         message.card?.let { CardBody(it, ink) }
                     }
@@ -763,6 +787,11 @@ internal fun editedText(text: String, edited: Boolean, ink: androidx.compose.ui.
     withStyle(SpanStyle(color = ink)) { append(text) }
     if (edited) withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontSize = 12.sp)) { append(" ($label)") }
 }
+
+/** « modifié », or « modifié par <name> » when somebody else than the author made the last change. */
+@Composable
+internal fun editedLabel(message: ChatMessage): String =
+    message.editedBy?.let { stringResource(R.string.chat_edited_by, it.name) } ?: stringResource(R.string.chat_edited)
 
 /** Who put an emoji: « Claire, Julien et 3 autres », the server sending the first ten. */
 @Composable

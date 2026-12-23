@@ -120,6 +120,8 @@ data class ChatMessage(
     val parentId: String? = null,
     /** The title a post was written with (a posts channel); null for a reply, a message and an older server. */
     val title: String? = null,
+    /** The last editor when it was not the author: « modifié par <name> »; null otherwise and on an older server. */
+    val editedBy: ChatEditor? = null,
 ) {
     val deleted: Boolean get() = deletedAt != null
 
@@ -261,8 +263,6 @@ internal data class ConversationResponse(val conversation: ChatConversation)
 @Serializable
 data class MessagesPage(val messages: List<ChatMessage>, val hasMore: Boolean = false)
 
-@Serializable
-internal data class EditBody(val text: String)
 
 @Serializable
 internal data class UpdateTeamBody(val name: String? = null, val memberIds: List<String>? = null)

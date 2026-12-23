@@ -27,7 +27,7 @@ data class ChatThreadDestination(val id: String, val name: String, val kind: Str
 
 /** One post of a posts channel with its replies (its [postId]); the channel's posts are [ChatThreadDestination] with `posts`. */
 @Serializable
-data class ChatPostDestination(val id: String, val name: String, val postId: String)
+data class ChatPostDestination(val id: String, val name: String, val postId: String, val edit: Boolean = false)
 
 /** A group's page (its members, and for its creator or an admin the controls): [name] shows until the server answers. */
 @Serializable
@@ -76,6 +76,10 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onOpenPost = { postId ->
                     val here = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()
                     if (here != null) navController.navigate(ChatPostDestination(here.id, here.name, postId))
+                },
+                onEditPost = { postId ->
+                    val here = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()
+                    if (here != null) navController.navigate(ChatPostDestination(here.id, here.name, postId, edit = true))
                 },
                 // A conversation opened from a notification that is a posts channel: its posts take the thread's place.
                 onSwitchToPosts = {

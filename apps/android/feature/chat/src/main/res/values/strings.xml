@@ -88,7 +88,7 @@
     <string name="chat_error_manager">Seuls le créateur du groupe et les administrateurs de l’organisation peuvent le modifier.</string>
     <string name="chat_error_team_edit">Le groupe n’a pas pu être modifié.</string>
     <string name="chat_error_team_delete">Le groupe n’a pas pu être supprimé.</string>
-    <string name="chat_error_not_author">Vous ne pouvez modifier que vos propres messages.</string>
+    <string name="chat_error_not_author">Vous ne pouvez pas modifier ce message.</string>
     <string name="chat_error_message_deleted">Ce message a été supprimé.</string>
     <string name="chat_error_message_empty">Un message sans fichier ne peut pas être vide.</string>
     <string name="chat_error_edit">Le message n’a pas pu être modifié.</string>
@@ -108,6 +108,16 @@
     <string name="chat_edit_cancel">Annuler la modification</string>
     <string name="chat_edit_save">Enregistrer la modification</string>
     <string name="chat_edited">modifié</string>
+    <string name="chat_edited_by">modifié par %1$s</string>
+    <string name="chat_post_edit">Modifier le post</string>
+    <string name="chat_post_title_label">Titre</string>
+    <string name="chat_post_text_label">Contenu</string>
+    <string name="chat_post_body_long">Le contenu est trop long (4 000 caractères au plus).</string>
+    <string name="chat_edit_save_short">Enregistrer</string>
+    <string name="chat_post_edit_conflict">Ce post a été modifié par quelqu’un d’autre pendant que vous le changiez. Votre texte est gardé : voyez la nouvelle version, ou enregistrez le vôtre par-dessus.</string>
+    <string name="chat_post_edit_newer">Voir la nouvelle version</string>
+    <string name="chat_post_edit_overwrite">Enregistrer par-dessus</string>
+    <string name="chat_error_edit_conflict">Ce message a été modifié entre-temps. Votre texte est gardé : enregistrer remplace la nouvelle version.</string>
     <string name="chat_bot">Bot</string>
     <string name="chat_bots_misplaced">Les commandes se tapent dans #%1$s</string>
     <string name="chat_bots_misplaced_detail">Les bots ne lisent que ce salon : ici, personne ne répondra.</string>

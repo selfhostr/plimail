@@ -1,6 +1,8 @@
 // Who may know of whom in the team chat (specs/api/chat.md#external-people, migration 0092_chat_externals). An
 // organisation has its members (`chat_org_members`), who all see each other and the external people, and external
-// people (`chat_org_people.external`), who see only the people they share a conversation or a voice room with.
+// people (`chat_org_people.external`), who see the members too, to write to them, but another external person only when
+// they share a conversation or a voice room: two customers do not find out about each other. Knowing someone opens
+// none of their teams, rooms or messages.
 //
 // Two rules keep them apart:
 // - an external person has no row in `chat_org_members`: a query over the members, or a route that asks `orgOf`,
@@ -61,25 +63,43 @@ const together = (a: RawBuilder<unknown>, b: RawBuilder<unknown>) => sql`(${a} =
   OR EXISTS (SELECT 1 FROM chat_room_members ra JOIN chat_room_members rb ON rb.room_id = ra.room_id
     WHERE ra.user_id = ${a} AND rb.user_id = ${b}))`;
 
+/** `who` (an SQL uuid) is a member of the org, not one of its external people. */
+const isMember = (orgId: string, who: RawBuilder<unknown>) => sql`EXISTS (SELECT 1 FROM chat_org_members km
+  WHERE km.org_id = ${orgId}::uuid AND km.user_id = ${who})`;
+
+/** SQL condition: `who` (a column holding a person of the viewer's org) is the viewer or shares something with them. */
+const metBy = (viewer: Viewer, who: string) => together(sql`${viewer.userId}::uuid`, sql.ref(who));
+
 /** SQL condition: the viewer may know that `who` (a column holding a person of their org) exists. */
 export const knownTo = (viewer: Viewer, who: string) =>
-  viewer.external ? together(sql`${viewer.userId}::uuid`, sql.ref(who)) : sql`TRUE`;
+  viewer.external ? sql`(${isMember(viewer.orgId, sql.ref(who))} OR ${metBy(viewer, who)})` : sql`TRUE`;
 
-/** The ids among `userIds` of people of the viewer's org that the viewer may know of. */
-export async function knownIds(
+async function peopleAmong(
   db: Database,
   viewer: Viewer,
   userIds: readonly string[],
+  condition: RawBuilder<unknown>,
 ): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const { rows } = await sql<{ user_id: string }>`
     SELECT p.user_id FROM chat_org_people p
     WHERE p.org_id = ${viewer.orgId}::uuid AND p.user_id = ANY(${[...userIds]}::uuid[])
-      AND ${knownTo(viewer, 'p.user_id')}`.execute(db);
+      AND ${condition}`.execute(db);
   return new Set(rows.map((r) => r.user_id));
 }
 
-/** Who may be told of each of these people of the org: every member, and the external people who know them. */
+/** The ids among `userIds` of people of the viewer's org that the viewer may know of. */
+export const knownIds = (db: Database, viewer: Viewer, userIds: readonly string[]) =>
+  peopleAmong(db, viewer, userIds, knownTo(viewer, 'p.user_id'));
+
+/** The ids among `userIds` of people of the viewer's org they share a conversation or a voice room with. */
+export const metIds = (db: Database, viewer: Viewer, userIds: readonly string[]) =>
+  peopleAmong(db, viewer, userIds, metBy(viewer, 'p.user_id'));
+
+/**
+ * Who may be told of each of these people of the org (`knownTo`, the other way round): every member, and the external
+ * people, all of them about a member, those who share something with them about an external person.
+ */
 export async function audiencesOf(
   db: Database,
   orgId: string,
@@ -91,7 +111,8 @@ export async function audiencesOf(
   const out = new Map(ids.map((id) => [id, [...members]]));
   const { rows } = await sql<{ who: string; user_id: string }>`
     SELECT w.who, p.user_id FROM chat_org_people p CROSS JOIN unnest(${ids}::uuid[]) AS w(who)
-    WHERE p.org_id = ${orgId}::uuid AND p.external AND ${together(sql`p.user_id`, sql`w.who`)}`.execute(db);
+    WHERE p.org_id = ${orgId}::uuid AND p.external
+      AND (${isMember(orgId, sql`w.who`)} OR ${together(sql`p.user_id`, sql`w.who`)})`.execute(db);
   for (const r of rows) out.get(r.who)?.push(r.user_id);
   return out;
 }

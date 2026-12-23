@@ -604,7 +604,8 @@ const housekeeping = [
   // verified, not verified or left unknown, and why. Counted since the last line.
   setInterval(
     () => {
-      for (const { accountId, counts } of senderStats.take()) log.info({ accountId, ...counts }, 'sender check, last day');
+      for (const { accountId, counts } of senderStats.take())
+        log.info({ accountId, ...counts }, 'sender check, last day');
     },
     24 * 60 * 60 * 1000,
   ),

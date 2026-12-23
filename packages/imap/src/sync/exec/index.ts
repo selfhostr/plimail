@@ -25,6 +25,7 @@ export {
   LOCAL_WINS_SECONDS,
   UNFETCHABLE_ATTEMPT_THRESHOLD,
   UNFETCHABLE_RETRY_AFTER_DAYS,
+  upsertMessages,
   upsertMessagesIn,
 } from './store.ts';
 export type {

@@ -80,6 +80,7 @@ import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
 import { createInboxReader, type InboxReader, STALENESS_PROBE_TIMEOUT_MS } from '../conn/staleness.ts';
 import type { ConnEvent, ConnState, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { COUNT_REFRESH_EVENTS, type WsEvent, ws } from '../events/index.ts';
+import { backfillSenders, hasSenderBacklog } from '../readmodel/senderBackfill.ts';
 import { ReadOnlyError, readOnlyClient, readOnlyWithClient } from '../readonly.ts';
 import {
   applyRulesToNewMessages,
@@ -106,7 +107,6 @@ import {
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
 import { IncompleteSyncs } from './incompleteSyncs.ts';
-import { backfillSenders, hasSenderBacklog } from '../readmodel/senderBackfill.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';

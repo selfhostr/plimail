@@ -71,6 +71,8 @@ const ACTING_HOSTS = new Set(['login', 'auth', 'sso', 'signin', 'accounts']);
 const TRACKING = /^(?:utm_\w+|fbclid|gclid|dclid|msclkid|igsh|igshid|mc_[ce]id|si|ref_src|ref_url)$/i;
 /** `/commit/<sha>` and the like name a public revision, not a secret. */
 const REVISION = new Set(['commit', 'commits', 'blob', 'tree', 'raw', 'compare', 'blame']);
+/** Sites whose pages everyone shares have long mixed ids in their path: public ones. */
+const PUBLIC_ID_HOSTS = new Set(['open.spotify.com']);
 /** A segment of more words than this is the title of an article (`how-to-reset-your-home-router`), not an action. */
 const ACTION_WORDS_MAX = 4;
 
@@ -112,7 +114,8 @@ export function looksSecret(url: URL): boolean {
     const words = wordsOf(segment);
     if (words.length <= ACTION_WORDS_MAX && acts(words)) return true;
     if (words.join('').includes('motdepasse')) return true;
-    if (opaque(segment) && !REVISION.has(segments[i - 1] ?? '')) return true;
+    const publicId = PUBLIC_ID_HOSTS.has(url.hostname) || REVISION.has(segments[i - 1] ?? '');
+    if (opaque(segment) && !publicId) return true;
   }
   for (const [name, value] of url.searchParams) {
     if (TRACKING.test(name)) continue;

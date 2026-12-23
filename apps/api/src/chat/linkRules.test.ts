@@ -22,6 +22,7 @@ describe('looksSecret', () => {
     'https://example.com/mot-de-passe',
     'https://example.com/compte/mot-de-passe-oublie-client-web',
     'https://example.com/confirm-your-email-address',
+    'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?token=1',
     'https://example.com/r%C3%A9initialiser',
     'https://example.com/?access_token=1',
     'https://example.com/x?code=123456',
@@ -44,6 +45,7 @@ describe('looksSecret', () => {
     'https://www.linkedin.com/posts/ann_activity-7123456789012345678-AbCd',
     'https://example.com/a?utm_source=x&fbclid=IwAR0aaaaaaaaaaaa1111111111bbbbbbbb',
     'https://example.com/search?q=velo&page=2',
+    'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=0a1b2c3d4e5f6a7b',
   ])('reads %s', (url) => expect(looksSecret(new URL(url))).toBe(false));
 });
 

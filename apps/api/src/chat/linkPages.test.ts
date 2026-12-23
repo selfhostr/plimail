@@ -90,11 +90,12 @@ describe('what is read of a page', () => {
   it('gives nothing for a page that only says its own name, has no title or is not HTML', async () => {
     const n = net();
     n.replies.set('https://site.example/name', html('<title>Site</title>'));
+    n.replies.set('https://site.example/slogan', html('<title>Site - Make Your Day</title>'));
     n.replies.set('https://site.example/none', html('<p>rien</p>'));
     n.replies.set('https://site.example/pdf', html(PAGE, { 'content-type': 'application/pdf' }));
     n.replies.set('https://site.example/untyped', { status: 200, body: new TextEncoder().encode(PAGE) });
     n.replies.set('https://site.example/404', { ...html(PAGE), status: 404 });
-    for (const p of ['name', 'none', 'pdf', 'untyped', '404', 'unknown'])
+    for (const p of ['name', 'slogan', 'none', 'pdf', 'untyped', '404', 'unknown'])
       expect(await read(n, `https://site.example/${p}`), p).toBeNull();
   });
 });

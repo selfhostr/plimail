@@ -388,8 +388,8 @@ picture. Server: `apps/api/src/chat/linkPreviews.ts` (queue, cache), `linkPages.
 
 **When.** After a message is answered (a person's, a bot's, a webhook's) or its text edited, the server reads its links
 in the background. If a page gives a card, every member gets the ordinary `chat` event `edit` with the whole message:
-`editedAt` does not change, no push is sent, `unread` and `lastMessage` do not move. A page that fails, is slow or has
-no title gives nothing: no event, no error, only no card. An edit drops at once the previews of the links that are gone.
+`editedAt` does not change, no push is sent, `unread` and `lastMessage` do not move. A page that fails, is slow, has
+no title or only says its site's name gives nothing: no event, no error, only no card. An edit drops at once the previews of the links that are gone.
 A message edited or deleted while its page was read gets nothing of the old text.
 
 **Which links.** At most 3 per message, the first that may be read, each once. Not one in code (between backticks), not
@@ -405,7 +405,8 @@ and again before every redirect:
   saml, otp, jwt, join, accept, approve or callback; the same words, or key, code, sig, signature, hash, session, sid,
   ticket, pwd, pass, nonce, access, email or mail, as a query parameter's name; a host starting with `login.`,
   `auth.`, `sso.`, `signin.` or `accounts.`; anywhere in the path or in a query value, a UUID, 32 hexadecimal digits or
-  a run of 16 letters and digits mixed (a revision after `/commit/`, `/blob/`, `/tree/` and the like is fine). The
+  a run of 16 letters and digits mixed (a revision after `/commit/`, `/blob/`, `/tree/` and the like is fine, and so are
+  `open.spotify.com`'s public ids). The
   title of an article (more than 4 words) is not concerned. The rule is a guess by the look of the address: it misses a
   secret that is a short or ordinary word, and refuses some harmless pages (a shared document's address, for one), which
   then have no card.

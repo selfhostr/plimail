@@ -243,9 +243,10 @@ function foundIn(html: string, url: string): Found | null {
     'twitter:image',
     'twitter:image:src',
   );
-  // A page that only says the name of its site (a page drawn by a script) says nothing worth a card.
-  const bare = title.toLowerCase();
-  const nameOnly = [siteName, host, host.split('.')[0] ?? ''].some((n) => n.toLowerCase() === bare);
+  // A page that only says the name of its site, slogan or not (a page drawn by a script), says nothing worth a card.
+  const nameOnly = [siteName, host.split('.')[0] ?? ''].some((n) =>
+    title.toLowerCase().startsWith(n.toLowerCase()),
+  );
   if (nameOnly && !description && !picture) return null;
   return {
     siteName,

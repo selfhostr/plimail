@@ -9,9 +9,9 @@ import {
   type BodyRow,
   bytesMatchPreviewType,
   contentDisposition,
+  downloadType,
   PREVIEW_CSP,
   PREVIEW_HEAD_BYTES,
-  servedAttachmentType,
   withTimeout,
 } from './body.ts';
 import type { MailOps } from './engine.ts';
@@ -113,7 +113,7 @@ const NOT_PREVIEWABLE = 'Not previewable';
 export async function serveAttachment(req: AttachmentRequest): Promise<Response | Failure> {
   const etag = `"${req.key.slice(0, 40)}"`;
   const headers: Record<string, string> = {
-    'Content-Type': req.preview ? req.type : servedAttachmentType(req.type),
+    'Content-Type': req.preview ? req.type : downloadType(req.type, req.header('accept')),
     'Content-Disposition': contentDisposition(req.filename, req.preview ? 'inline' : 'attachment'),
     'Accept-Ranges': 'bytes',
     ETag: etag,

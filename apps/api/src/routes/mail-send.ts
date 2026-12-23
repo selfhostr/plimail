@@ -22,7 +22,7 @@ import {
 } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
-import { attachmentSafetyHeaders, imageProxyPath, servedAttachmentType } from '../mail/body.ts';
+import { attachmentSafetyHeaders, downloadType, imageProxyPath } from '../mail/body.ts';
 import { imageSigner } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
@@ -749,7 +749,7 @@ export function registerMailSendRoutes(api: Api): void {
     );
     if ('bytes' in a) {
       return c.body(new Uint8Array(a.bytes), 200, {
-        'Content-Type': servedAttachmentType(a.contentType),
+        'Content-Type': downloadType(a.contentType, c.req.header('accept')),
         'Content-Disposition': attachmentDisposition(a.filename),
         ...attachmentSafetyHeaders,
         'Cache-Control': 'no-store',

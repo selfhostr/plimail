@@ -249,10 +249,12 @@ function Conversation({
   const manager = isAdmin || (conversation.createdBy ?? null) === selfId;
   // A webhook's message is deleted by a manager of its team or by the person who made that webhook: the webhooks
   // are read only where one shows (a posts channel, or a loaded webhook message), and not for a manager.
+  const hasWebhooks = useChatMe().data?.features.createChannels !== false;
   const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
   const showsHooks =
     conversation.kind === 'team' &&
     !inBotChannel &&
+    hasWebhooks &&
     !manager &&
     (!!conversation.posts || messages.some((m) => m.webhook));
   const hooks = useWebhooks(id, showsHooks).data?.webhooks;
@@ -304,7 +306,7 @@ function Conversation({
                 onPress={() => setHelpOpen(true)}
               />
             )}
-            {conversation.kind === 'team' && (
+            {conversation.kind === 'team' && hasWebhooks && (
               <IconButton
                 icon={<IconSettings />}
                 aria-label={tc.teamSettings}

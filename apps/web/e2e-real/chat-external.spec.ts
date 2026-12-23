@@ -89,11 +89,14 @@ test('a member becomes external, is written to, sees nothing else, then is put i
     expect(put.ok()).toBe(true);
   }
   const team = async (name: string, memberIds: string[]) =>
-    (await (await stack.http.post('/api/chat/teams', { data: { name, memberIds } })).json()).team.id as string;
+    (await (await stack.http.post('/api/chat/teams', { data: { name, memberIds } })).json()).team
+      .id as string;
   const general = await team('general', [rootId, lea, marc, sophie]);
   await team('direction', [rootId, marc]);
   await team('chantier', [rootId, lea]);
-  await stack.http.post(`/api/chat/conversations/${general}/messages`, { data: { text: 'Bonjour tout le monde' } });
+  await stack.http.post(`/api/chat/conversations/${general}/messages`, {
+    data: { text: 'Bonjour tout le monde' },
+  });
 
   // Sophie is a member with the chat open when it happens.
   const s = await browserOf(browser, 'sophie');
@@ -130,7 +133,9 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   await option.click();
   await expect(l.page.getByRole('heading', { level: 1, name: 'sophie' })).toBeVisible();
   await say(l.page, 'Bonjour Sophie, voici le devis.');
-  await expect(l.page.getByRole('banner').or(l.page.locator('header')).getByText('Externe').first()).toBeVisible();
+  await expect(
+    l.page.getByRole('banner').or(l.page.locator('header')).getByText('Externe').first(),
+  ).toBeVisible();
   await expect(nav(l.page).getByText('Externe')).toBeVisible();
 
   // It reaches her without a reload; she answers, and may only write to Léa.
@@ -161,16 +166,23 @@ test('a member becomes external, is written to, sees nothing else, then is put i
 
   // The administrator puts her in one team: it comes to her by itself, and only that one.
   await root.goto('/chat');
-  await nav(root).getByRole('link', { name: /chantier/ }).click();
+  await nav(root)
+    .getByRole('link', { name: /chantier/ })
+    .click();
   await root.getByRole('heading', { level: 1, name: 'chantier' }).waitFor();
-  await root.getByRole('button', { name: /Réglages de l’équipe|Réglages du salon|Paramètres/ }).first().click();
+  await root
+    .getByRole('button', { name: /Réglages de l’équipe|Réglages du salon|Paramètres/ })
+    .first()
+    .click();
   await root.getByRole('button', { name: 'Modifier l’équipe' }).click();
   await root.getByRole('combobox', { name: 'Membres de l’équipe' }).fill('sophie');
   await expect(root.getByRole('option', { name: /sophie/ })).toContainText('Externe');
   await shot(root, '09-admin-ajoute-au-salon');
   await root.getByRole('option', { name: /sophie/ }).click();
   await root.getByRole('button', { name: 'Enregistrer' }).click();
-  await nav(s.page).getByRole('link', { name: /chantier/ }).click();
+  await nav(s.page)
+    .getByRole('link', { name: /chantier/ })
+    .click();
   await expect(s.page.getByRole('heading', { level: 1, name: 'chantier' })).toBeVisible();
   await say(s.page, 'Me voilà.');
   await expect(nav(s.page).getByRole('link', { name: /direction|general/ })).toHaveCount(0);
@@ -178,7 +190,9 @@ test('a member becomes external, is written to, sees nothing else, then is put i
   const all = s.told.join('\n');
   expect(all).not.toMatch(/external|direction|general|marc/i);
   expect(all).not.toContain(marc);
-  await nav(l.page).getByRole('link', { name: /chantier/ }).click();
+  await nav(l.page)
+    .getByRole('link', { name: /chantier/ })
+    .click();
   await expect(l.page.getByRole('article').getByText('Me voilà.')).toBeVisible();
   await shot(l.page, '11-lea-voit-sophie-dans-le-salon');
 

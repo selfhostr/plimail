@@ -89,4 +89,23 @@ describe('external people', () => {
     expect(document.querySelector('[data-create]')).toBeNull();
     expect(document.body.textContent).not.toMatch(/externe/i);
   });
+
+  it('have no settings to open in a team an administrator put them in', async () => {
+    const team = { ...direct({}, 'Chantier'), kind: 'team', peer: null };
+    get('chat.members', { members: [person(fx.me.id, 'Moi')] });
+    get('chat.conversations', { conversations: [team] });
+    get('chat.bots', { bots: [], channelId: null });
+    for (const [createChannels, there] of [
+      [true, 1],
+      [false, 0],
+    ] as const) {
+      get('chat.me', me('member', { createChannels }));
+      const { unmount } = await renderApp('/chat');
+      await screen.findByRole('heading', { level: 1, name: /Chantier/ });
+      await waitFor(() =>
+        expect(screen.queryAllByRole('button', { name: 'Réglages de l’équipe' })).toHaveLength(there),
+      );
+      unmount();
+    }
+  });
 });

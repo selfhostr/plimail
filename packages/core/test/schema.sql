@@ -48,8 +48,7 @@ CREATE TABLE public.account_aliases (
     reply_to character varying(255),
     signature text,
     created_at timestamp with time zone DEFAULT now(),
-    signature_id uuid,
-    trusted_authserv_id text
+    signature_id uuid
 );
 
 
@@ -366,7 +365,8 @@ CREATE TABLE public.email_accounts (
     oauth_tenant_id character varying(255),
     sync_error_code character varying(64),
     notifications_muted boolean DEFAULT false NOT NULL,
-    signature_id uuid
+    signature_id uuid,
+    trusted_authserv_id text
 );
 
 

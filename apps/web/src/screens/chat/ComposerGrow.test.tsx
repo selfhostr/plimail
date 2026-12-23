@@ -11,6 +11,8 @@ const LINE = 24;
 
 const original = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'scrollHeight');
 beforeEach(() => {
+  // Drafts live as long as the page: each test starts from an empty one.
+  carryDraft(GENERAL, '');
   Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
     configurable: true,
     get(this: HTMLTextAreaElement) {
@@ -59,7 +61,7 @@ describe('the composer field grows', () => {
     await user.click(within(grid).getAllByRole('button')[0] as HTMLElement);
     expect(el.value.length).toBeGreaterThan('a\nb'.length);
     expect(el.value).toMatch(/^a\nb\S+$/);
-    expect(height(el)).toBe(el.value.split('\n').length * LINE + 8);
+    expect(height(el)).toBe(2 * LINE + 8);
   });
 
   it('with a draft restored when the conversation opens', async () => {

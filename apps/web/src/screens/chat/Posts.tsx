@@ -491,7 +491,7 @@ function PostView(props: {
         )}
       </div>
       </div>
-      {scroll.far && <ToLatest label={tc.toLastPost} count={scroll.newer} onPress={() => scroll.toEnd(true)} />}
+      {scroll.far && <ToLatest label={tc.toLastMessage} count={scroll.newer} onPress={() => scroll.toEnd(true)} />}
       </div>
       {post && !post.deletedAt && (
         <Composer

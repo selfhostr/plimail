@@ -121,6 +121,8 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
   {
     name: 'phone',
     open: async (page) => {
+      // The demo's phone would scan and approve by itself.
+      await page.addInitScript(() => localStorage.setItem('plimail.mock.qr', 'manual'));
       await page.goto('/login');
       await page.getByRole('button', { name: 'Connexion par téléphone' }).click();
       await expect(page.getByRole('img', { name: 'Code QR de connexion' })).toBeVisible();

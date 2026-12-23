@@ -1,6 +1,7 @@
 // The round avatar of the chat: the member's chat photo or their initials, and the dot of what they show.
 import { cx } from '@plimail/ui';
 import { useState } from 'react';
+import { avatarStyle } from '../../avatarStyle.ts';
 import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
 import { initials, type Status } from './model.ts';
@@ -22,7 +23,7 @@ export function Presence({ status }: { status: Status }) {
 }
 
 /**
- * A round avatar: the member's chat photo when they have one, else the initials. With `userId` it carries the
+ * A round avatar: the member's chat photo when they have one, else the initials on the colour the server gave them. With `userId` it carries the
  * member's status; photo and status come from the member list (`chat.members`), `online` standing in for a
  * member who is not in it.
  */
@@ -56,6 +57,7 @@ export function Avatar({
     <span
       className={cx(s.avatar, small && s.avatarSmall, fill && s.avatarFill)}
       aria-hidden={status === null}
+      style={showPhoto ? undefined : avatarStyle(member?.avatarColor)}
     >
       {showPhoto ? (
         <img src={photo} alt="" className={s.avatarImg} onError={() => setFailed(photo)} />

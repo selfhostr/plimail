@@ -185,6 +185,15 @@ export const IconScreen = ({ size = 18 }: { size?: number }) => (
   </Svg>
 );
 
+/** A camera; crossed out when it is off. */
+export const IconCamera = ({ off = false, size = 18 }: { off?: boolean; size?: number }) => (
+  <Svg size={size}>
+    <rect x="3" y="6" width="12" height="12" rx="2" />
+    <path d="M15 11l6-3.5v9L15 13" />
+    {off && <path d="M4 3l16 18" />}
+  </Svg>
+);
+
 /** Hang up: a handset turned down. */
 export const IconHangup = () => (
   <Svg>

@@ -48,25 +48,76 @@
 
 .allDay {
   display: grid;
+  flex-shrink: 0;
+  max-height: 40vh;
   padding: var(--space-2) 0;
+  overflow-y: auto;
   border-bottom: 1px solid var(--c-line-strong);
+  scrollbar-width: thin;
+}
+
+.allDay[data-empty] {
+  height: var(--space-4);
+  box-sizing: border-box;
+  padding: 0;
 }
 
 .allDayLabel {
-  align-self: center;
+  align-self: start;
   padding: 0 var(--space-6) 0 0;
+  border: 0;
+  background: transparent;
   color: var(--c-ink-2);
-  font-size: var(--fs-md);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+  line-height: 22px;
   white-space: nowrap;
   text-align: right;
 }
 
+/* Two rows, whatever the week holds: the hours under them stay where they are from a week to the next. */
 .allDayArea {
   display: grid;
   grid-column: 2 / -1;
-  grid-auto-rows: 26px;
-  gap: var(--space-2) 0;
+  grid-template-rows: repeat(2, 22px);
+  grid-auto-rows: 22px;
+  gap: var(--space-1) 0;
   min-width: 0;
+}
+
+/* « + n » sits on the end of the second row of its day. */
+.allDayMore {
+  z-index: 1;
+  align-self: center;
+  justify-self: end;
+  height: 18px;
+  margin-right: var(--space-8);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  font: var(--fw-semibold) var(--fs-xs) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+
+/* A day a few pixels wide: the count alone fits. */
+@container agenda (max-width: 760px) {
+  .allDayMore {
+    margin-right: 0;
+    padding: 0 var(--space-1);
+  }
+}
+
+.allDayMore:hover {
+  background: var(--c-line-strong);
+}
+
+.allDayMore:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
 }
 
 /* The solid card of an event: its calendar's colour, darkened until white text reads on it (--card, set with
@@ -130,6 +181,29 @@
   border-bottom-right-radius: 0;
 }
 
+/* Cut at the edge of the days on show: an arrow says that it goes on. */
+.allDayEvent[data-cut-start]::before,
+.allDayEvent[data-cut-end]::after {
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  content: "";
+  opacity: 0.8;
+}
+
+.allDayEvent[data-cut-start]::before {
+  left: 4px;
+  transform: translateY(-50%) rotate(-135deg);
+}
+
+.allDayEvent[data-cut-end]::after {
+  right: 5px;
+  transform: translateY(-50%) rotate(45deg);
+}
+
 .allDayEvent:focus-visible,
 .event:focus-visible,
 .chip:focus-visible {
@@ -169,7 +243,8 @@
   cursor: pointer;
 }
 
-.stripLabel::after {
+.stripLabel::after,
+button.allDayLabel::after {
   width: 5px;
   height: 5px;
   flex-shrink: 0;
@@ -180,15 +255,26 @@
 }
 
 .strip[data-strip="after"] .stripLabel[aria-expanded="true"]::after,
-.strip[data-strip="before"] .stripLabel[aria-expanded="false"]::after {
+.strip[data-strip="before"] .stripLabel[aria-expanded="false"]::after,
+button.allDayLabel[aria-expanded="true"]::after {
   transform: rotate(-135deg) translate(-1px, -1px);
 }
 
-.stripLabel:hover {
+button.allDayLabel {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.stripLabel:hover,
+button.allDayLabel:hover {
   color: var(--c-ink);
 }
 
-.stripLabel:focus-visible {
+.stripLabel:focus-visible,
+button.allDayLabel:focus-visible {
   outline: 2px solid var(--c-ink);
   outline-offset: -2px;
 }

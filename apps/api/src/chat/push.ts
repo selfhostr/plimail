@@ -2,8 +2,8 @@
 // conversation goes to the installs of its members that declared the feature `chat`, through the relay and with
 // the same encryption as new mail (fanOutToDevices: RFC 8291, X-Wing when the install has a key), and by Web Push
 // to their browser subscriptions (push.md#in-a-browser).
-// For each member, in order: never the author; not while they can see it (an activity on a visible page,
-// specs/ws.md#activity: an open socket alone holds nothing back); not in do-not-disturb
+// For each member, in order: never the author; not while they look at that conversation (specs/ws.md#activity);
+// their browsers, not their phones, stay silent while they use another page of Plimail; not in do-not-disturb
 // (chat presence, through `isDoNotDisturb`); during quiet hours only a mention; at most one per conversation every
 // COALESCE_MS. Runs after the send's answer and never throws: a push error is a log line. Each decision is an info
 // line `chat push` with ids and the outcome only.
@@ -28,7 +28,7 @@ export const CHAT_PUSH_FEATURE = 'chat';
  * app needs none: it gets the silent push it already knows from mail, and looks at its notifications again.
  */
 export const CHAT_READ_FEATURE = 'chat_read';
-export const CHAT_PUSH_COALESCE_MS = 10_000;
+export const CHAT_PUSH_COALESCE_MS = 2_000;
 export const CHAT_PUSH_TTL_SECONDS = 3600;
 const NAME_BYTES = 120;
 const EXCERPT_BYTES = 400;
@@ -59,7 +59,8 @@ export type ChatPushDeps = {
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /**
    * Whether the user can see a new message of the conversation now (the hub's `chatAttention`, from the
-   * `activity` of their sockets): `active`, `foreground`, or null when nothing holds the push back.
+   * `activity` of their sockets): `foreground` with the conversation on screen, which holds every push back;
+   * `active` on another page, which holds back only the browsers (the page itself notifies); or null.
    */
   attention: (userId: string, conversationId: string) => 'active' | 'foreground' | null;
   /** The user's notification rules (quiet hours), read fresh at each push. */
@@ -193,7 +194,7 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     // Before anything else: a quiet conversation pushes nobody it does not mention, whatever their rules say.
     if (message.quiet && !message.mentions.includes(userId)) return { outcome: 'silent' };
     const seen = deps.attention(userId, message.conversationId);
-    if (seen) return { outcome: seen };
+    if (seen === 'foreground') return { outcome: seen };
     if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return { outcome: 'dnd' };
     const mentioned = message.mentions.includes(userId);
     if (!mentioned) {
@@ -215,14 +216,14 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     };
     const [apps, web] = await Promise.all([
       toApps(message, userId).catch(failed('apps')),
-      toBrowsers(message, userId).catch(failed('web')),
+      seen ? 0 : toBrowsers(message, userId).catch(failed('web')),
     ]);
     if (apps > 0) {
       shown.delete(key); // reinsert last, so the cap evicts the oldest
       shown.set(key, { messageId: message.messageId, seq: message.seq });
       if (shown.size > COALESCE_CAP) shown.delete(shown.keys().next().value as string);
     }
-    return { outcome: apps + web > 0 ? 'sent' : 'none', apps, web };
+    return { outcome: apps + web > 0 ? 'sent' : (seen ?? 'none'), apps, web };
   }
 
   /** Only the installs that declared `chat`: an install without the feature never gets a chat push. */

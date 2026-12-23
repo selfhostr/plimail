@@ -18,11 +18,23 @@ export class VoiceGate {
   private sure = 0;
   private hold = 0;
   private gain = 0;
+  /** Frames left in which the last sign of a voice counts. */
+  private sign = 0;
 
-  /** Takes a clean frame, gives the one of `LOOKAHEAD_FRAMES` before (null at the start). */
-  push(frame: Float32Array, voice: number): Float32Array | null {
+  /** The voice goes out. */
+  get open(): boolean {
+    return this.hold > 0;
+  }
+
+  /**
+   * Takes a clean frame, gives the one of `LOOKAHEAD_FRAMES` before (null at the start). `isVoice` tells a voice from a
+   * breath (voiceCheck.ts); asked only to open: once open, no sound inside a word is judged again.
+   */
+  push(frame: Float32Array, voice: number, isVoice: () => boolean = () => true): Float32Array | null {
     this.sure = voice >= VOICE ? this.sure + 1 : 0;
-    if (this.sure >= START_FRAMES) this.hold = HOLD_FRAMES + LOOKAHEAD_FRAMES;
+    if (this.sure > 0 && !this.open && isVoice()) this.sign = START_FRAMES;
+    else if (this.sign > 0) this.sign--;
+    if (this.sure >= START_FRAMES && (this.open || this.sign > 0)) this.hold = HOLD_FRAMES + LOOKAHEAD_FRAMES;
     else if (this.hold > 0) this.hold--;
     this.waiting.push(frame);
     if (this.waiting.length <= LOOKAHEAD_FRAMES) return null;

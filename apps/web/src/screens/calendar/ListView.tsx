@@ -1,15 +1,17 @@
 import type { CSSProperties } from 'react';
-import type { Calendar, Occurrence } from '../../app/api.ts';
+import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
-import { dayCount, listBlocks, weekGroups } from './agendaViews.ts';
+import { useActions } from './actions.ts';
+import { listBlocks, weekGroups } from './agendaViews.ts';
 import { cardVars } from './color.ts';
 import { DayBars } from './DayBars.tsx';
+import { EventName } from './EventName.tsx';
 import { EventPopover } from './EventPopover.tsx';
 import { exceptionKey, movedFrom } from './exceptions.ts';
 import s from './ListView.module.css';
-import { allDaySpan } from './layout.ts';
+import { allDaySpan, occurrencesByDay } from './layout.ts';
 import type { SeriesExceptionT } from './localRoutes.ts';
-import { eventsOn } from './MonthGrid.tsx';
+import { partsOf, type Shown } from './merge.ts';
 import { tc, trc } from './moreStrings.ts';
 import { useRecurrenceSupport, useSeriesExceptions } from './recurrenceQueries.ts';
 import { NOW_LINE } from './TimeGrid.tsx';
@@ -35,7 +37,6 @@ type Props = {
   now: Date;
   zone: string;
   events: Occurrence[];
-  calendars: Calendar[];
   /** A day of the bars that the list does not show (it is behind the anchor): the list moves there. */
   onGo: (day: Date) => void;
 };
@@ -45,12 +46,19 @@ type Cancelled = SeriesExceptionT & { eventId: string; day: Date };
 const dayId = (day: Date) => `agenda-day-${isoDay(day)}`;
 
 /** The next events week by week: a band with the load of the seven days, then the days, the free ones dashed. */
-export function ListView({ days, anchor, firstDay, now, zone, events, calendars, onGo }: Props) {
-  const byCalendar = new Map(calendars.map((c) => [c.id, c]));
+export function ListView({ days, anchor, firstDay, now, zone, events, onGo }: Props) {
+  const { calendarOf } = useActions();
   const today = wall(now, zone).day;
   // The exceptions of the series on show: the server lists the cancelled ones, which have no occurrence left.
   const support = useRecurrenceSupport();
-  const seriesIds = [...new Set(events.filter((e) => e.isRecurring).map((e) => e.eventId))];
+  const seriesIds = [
+    ...new Set(
+      events
+        .flatMap(partsOf)
+        .filter((e) => e.isRecurring)
+        .map((e) => e.eventId),
+    ),
+  ];
   const exceptions = useSeriesExceptions(seriesIds, support.exceptions);
   const byKey = new Map<string, SeriesExceptionT>();
   const cancelled: Cancelled[] = [];
@@ -62,15 +70,16 @@ export function ListView({ days, anchor, firstDay, now, zone, events, calendars,
       if (day) cancelled.push({ ...e, eventId, day });
     }
   }
+  const byDay = occurrencesByDay(events, days, zone);
   const dayOf = (day: Date) => ({
     day,
-    items: eventsOn(events, day, zone),
+    items: byDay.get(day.getTime()) ?? [],
     gone: cancelled.filter((c) => sameDay(c.day, day)),
   });
   const weeks = weekGroups(days, firstDay)
     .map((week) => ({
       week,
-      counts: week.map((d) => dayCount(events, d, zone)),
+      counts: week.map((d) => byDay.get(d.getTime())?.length ?? 0),
       blocks: listBlocks(week, anchor, (day) => {
         const g = dayOf(day);
         return g.items.length > 0 || g.gone.length > 0 ? g : null;
@@ -83,7 +92,7 @@ export function ListView({ days, anchor, firstDay, now, zone, events, calendars,
   const anything = lastBusy >= 0;
 
   /** What makes an occurrence an exception: the server's word, else the slot its id says it left. */
-  const noteOf = (e: Occurrence): string | null => {
+  const exceptionNote = (e: Occurrence): string | null => {
     const said = byKey.get(exceptionKey(e.eventId, e.recurrenceId));
     const from = said?.kind === 'moved' || !said ? movedFrom(e) : null;
     const slot = said && said.kind !== 'cancelled' ? new Date(said.start) : from;
@@ -93,6 +102,12 @@ export function ListView({ days, anchor, firstDay, now, zone, events, calendars,
       ? dayLong(wall(slot, 'UTC').day)
       : `${dayLong(wall(slot, zone).day)}, ${timeLabel(slot, zone)}`;
     return trc.list.moved(prior);
+  };
+
+  /** Of a group, only what holds for all its events. */
+  const noteOf = (o: Shown): string | null => {
+    const notes = partsOf(o).map(exceptionNote);
+    return notes.every((note) => note === notes[0]) ? (notes[0] ?? null) : null;
   };
 
   const pick = (day: Date) => {
@@ -171,9 +186,8 @@ export function ListView({ days, anchor, firstDay, now, zone, events, calendars,
                             )}
                             <EventPopover
                               segment={{ occurrence: e }}
-                              calendar={byCalendar.get(e.calendarId)}
                               className={s.card}
-                              style={cardVars(e, byCalendar.get(e.calendarId)) as CSSProperties}
+                              style={cardVars(e, calendarOf(e.calendarId)) as CSSProperties}
                               flags={{
                                 card: true,
                                 ...(over ? { past: true as const } : {}),
@@ -182,7 +196,7 @@ export function ListView({ days, anchor, firstDay, now, zone, events, calendars,
                             >
                               <span className={s.cardMain}>
                                 <span className={s.name}>
-                                  {e.summary || t.agenda.untitled}
+                                  <EventName occurrence={e} day={block.day} />
                                   {note && <span className={s.exception}>{note}</span>}
                                 </span>
                                 {place && <span className={s.place}>{place}</span>}

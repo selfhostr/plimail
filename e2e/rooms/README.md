@@ -31,3 +31,7 @@ prints the measured bit rates and deletes the containers. `pnpm lab:up` never st
    (`PLIMAIL_ADMIN_USER`, `PLIMAIL_ADMIN_PASSWORD`); each run makes its own organisation and users.
 
 `ROOMS_INSECURE_ORIGINS` makes Chromium treat a plain-http Plimail as a secure context, which the microphone needs.
+
+`e2e/rooms/run-stack.sh noise.spec.ts` and `ring.spec.ts` play a recording as the microphone (PCM WAV, given with
+`ROOMS_NOISE_WAV` or `ROOMS_RING_WAV`): the first compares what the others receive with the noise reduction on and off,
+the second the ring of who speaks with the sound.

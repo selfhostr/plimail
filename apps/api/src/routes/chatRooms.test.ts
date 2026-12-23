@@ -322,7 +322,7 @@ describe('cross-org', () => {
 });
 
 describe('join token', () => {
-  it('is a 60 second HS256 token for one LiveKit room, with no admin grant and no camera', async () => {
+  it('is a 60 second HS256 token for one LiveKit room, with no admin grant', async () => {
     const w = await world();
     const o = await w.org('token');
     const r = await w.make(o.m1, { name: 'Talk', access: 'org' });
@@ -347,7 +347,7 @@ describe('join token', () => {
       canSubscribe: true,
       canPublish: true,
       canPublishData: false,
-      canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
+      canPublishSources: ['microphone', 'camera', 'screen_share', 'screen_share_audio'],
     });
     expect(video.roomAdmin).toBeUndefined();
     // the call to LiveKit that came with it carried an admin token of its own, never the member's
@@ -408,6 +408,7 @@ describe('webhook', () => {
       name: 'Em Two',
       muted: true,
       sharingScreen: false,
+      camera: false,
     });
     await s.w.hook('track_published', s.name, {
       participant: s.person,
@@ -418,7 +419,13 @@ describe('webhook', () => {
       track: { sid: 'TR_s', type: 'VIDEO', source: 'SCREEN_SHARE', muted: false },
     });
     p = (await s.w.list(s.o.m1))[0]?.participants[0];
-    expect(p).toMatchObject({ muted: false, sharingScreen: true });
+    expect(p).toMatchObject({ muted: false, sharingScreen: true, camera: false });
+    const cam = { sid: 'TR_c', type: 'VIDEO', source: 'CAMERA' };
+    const camera = async () => (await s.w.list(s.o.m1))[0]?.participants[0]?.camera;
+    await s.w.hook('track_published', s.name, { participant: s.person, track: { ...cam, muted: false } });
+    expect(await camera()).toBe(true);
+    await s.w.hook('track_unpublished', s.name, { participant: s.person, track: cam });
+    expect(await camera()).toBe(false);
     await s.w.hook('track_unpublished', s.name, {
       participant: s.person,
       track: { sid: 'TR_s', source: 'SCREEN_SHARE' },

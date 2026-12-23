@@ -1,9 +1,10 @@
 .item {
+  /* The mail column sets --nav-row, --nav-pad-l, --nav-pad-r and --nav-gap (Shell.module.css); the other columns keep the defaults. */
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  height: var(--size-nav-item);
-  padding: 0 var(--space-6);
+  gap: var(--nav-gap, var(--space-4));
+  height: var(--nav-row, var(--size-nav-item));
+  padding: 0 var(--nav-pad-r, var(--space-6)) 0 var(--nav-pad-l, var(--space-6));
   border-radius: var(--radius-item);
   color: var(--c-ink-2);
   font-size: var(--fs-md);

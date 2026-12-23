@@ -169,6 +169,7 @@ describe('coming back to a list left far from its end', () => {
     });
     expect(screen.getByRole('button', { name: 'Revenir au dernier post' })).toBeTruthy();
   });
+});
 
 describe('a view at the end', () => {
   it('stays there when the field below grows (the bar of a reply) or a picture loads', async () => {

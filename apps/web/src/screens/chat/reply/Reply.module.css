@@ -15,7 +15,9 @@
   border-radius: var(--radius-chip);
   background: transparent;
   color: var(--c-ink-2);
-  font: var(--fs-sm) / 20px var(--font-ui);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: 20px;
   text-align: left;
 }
 

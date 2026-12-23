@@ -21,6 +21,8 @@ const GLYPHS: Record<string, string[]> = {
   'emoji/BigEmoji.module.css': ['48px', '32px'],
   // The copies of an emoji that fly off a reaction are a fraction of the chip's own size.
   'reactions/burst.module.css': ['0.7em'],
+  // The initial in the 16 px photo beside what a message answers.
+  'screens/chat/reply/Reply.module.css': ['9px'],
   // The initials on the tiles of a voice room, sized to the avatar (88, 64 and 36 px).
   'rooms/Rooms.module.css': ['36px', '26px', '15px'],
   // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.

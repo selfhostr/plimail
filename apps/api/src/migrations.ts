@@ -28,6 +28,9 @@ export { MigrationLockTimeoutError } from './migrationLocks.ts';
 
 export type Migration = { name: string; statements: string[] };
 
+/** Size of the avatar palette (packages/tokens/src/avatarColors.ts keeps the colours; a test keeps both equal). */
+export const AVATAR_COLOR_COUNT = 12;
+
 // apps/api and @plimail/core share one numbering (0006 and 0015 are core's): the name gives the order.
 const APP_MIGRATIONS: Migration[] = [
   {
@@ -1314,6 +1317,52 @@ const APP_MIGRATIONS: Migration[] = [
         bot_id      UUID REFERENCES chat_bots(id) ON DELETE SET NULL
       )`,
       'CREATE INDEX IF NOT EXISTS chat_bot_messages_bot_idx ON chat_bot_messages (bot_id) WHERE bot_id IS NOT NULL',
+    ],
+  },
+  {
+    // specs/api/auth.md#avatar-colour: the colour of a user's round avatar, a palette index (0 to
+    // AVATAR_COLOR_COUNT - 1; the palette itself is packages/tokens/src/avatarColors.ts), chosen by the server
+    // and never changed by anyone. One nullable column; the old backend never names it, so it keeps working on
+    // the migrated database after a rollback.
+    // The column is filled by a BEFORE INSERT trigger, not by the code that creates users: every way to create
+    // one (setup, admin, invite, a restore, the old backend after a rollback) goes through the table, and a
+    // trigger is the only place they all pass. It gives the least used index, the lowest first, under an
+    // advisory lock held to the end of the transaction (two sign-ups at once would read the same counts).
+    // Existing users are spread over the palette in creation order. The first statement is a DO block so that
+    // a start on a migrated database does not take ACCESS EXCLUSIVE on `users` again.
+    name: '0089_user_avatar_color',
+    statements: [
+      `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'avatar_color') THEN
+          ALTER TABLE users ADD COLUMN avatar_color SMALLINT CHECK (avatar_color >= 0);
+        END IF;
+      END $$`,
+      `CREATE OR REPLACE FUNCTION public.plimail_user_avatar_color() RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          IF NEW.avatar_color IS NULL THEN
+            PERFORM pg_advisory_xact_lock(7361204921);
+            SELECT p.i INTO NEW.avatar_color
+            FROM generate_series(0, ${AVATAR_COLOR_COUNT - 1}) AS p(i)
+            LEFT JOIN (SELECT avatar_color AS c, count(*) AS n FROM users WHERE avatar_color IS NOT NULL GROUP BY 1) u
+              ON u.c = p.i
+            ORDER BY coalesce(u.n, 0), p.i
+            LIMIT 1;
+          END IF;
+          RETURN NEW;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_user_avatar_color
+        BEFORE INSERT ON users
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_user_avatar_color()`,
+      `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM users WHERE avatar_color IS NULL) THEN
+          PERFORM pg_advisory_xact_lock(7361204921);
+          UPDATE users u SET avatar_color = o.rn % ${AVATAR_COLOR_COUNT}
+          FROM (SELECT id, row_number() OVER (ORDER BY created_at NULLS FIRST, id) - 1 AS rn
+            FROM users WHERE avatar_color IS NULL) o
+          WHERE u.id = o.id;
+        END IF;
+      END $$`,
     ],
   },
 ];

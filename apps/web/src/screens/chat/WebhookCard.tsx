@@ -20,10 +20,7 @@ export function WebhookCard({
   hideTitle?: boolean;
 }) {
   return (
-    <div
-      className={cx(s.card, card.status && s[`card_${card.status}`])}
-      data-status={card.status ?? undefined}
-    >
+    <div className={s.card} data-status={card.status ?? undefined}>
       {((card.title && !hideTitle) || card.status) && (
         <div className={s.cardHead}>
           {card.status && (

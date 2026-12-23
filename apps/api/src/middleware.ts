@@ -95,8 +95,8 @@ export function securityHeaders(
       ['X-Content-Type-Options', 'nosniff'],
       ['X-Frame-Options', 'DENY'],
       ['Referrer-Policy', 'same-origin'],
-      // The microphone for the voice notes and the voice rooms, the screen for a room's screen share; no camera.
-      ['Permissions-Policy', 'camera=(), microphone=(self), display-capture=(self), geolocation=()'],
+      // The microphone for the voice notes and the voice rooms, the camera and the screen for the rooms.
+      ['Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self), geolocation=()'],
       ['Content-Security-Policy', contentSecurityPolicy(secure, socket, media)],
     ];
     // Only behind a proxy that says HTTPS: over plain HTTP it would lock a LAN install out.

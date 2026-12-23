@@ -44404,6 +44404,9 @@
           "sharingScreen": {
             "type": "boolean"
           },
+          "camera": {
+            "type": "boolean"
+          },
           "status": {
             "type": [
               "object",
@@ -44433,7 +44436,8 @@
           "name",
           "joinedAt",
           "muted",
-          "sharingScreen"
+          "sharingScreen",
+          "camera"
         ]
       },
       "ChatSendBody": {

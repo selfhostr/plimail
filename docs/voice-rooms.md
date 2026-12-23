@@ -167,8 +167,8 @@ host. This is not tested in the lab: the lab proves the UDP and the TCP paths on
 - A room holds 50 people at most, and a screen is received by every listener at the quality the sender gives: very large
   rooms with several screens are not the target of this setup.
 - Every person receives each other microphone, so downstream bandwidth grows with the square of the speakers; see below.
-- Browsers need the page in a secure context (HTTPS) to open the microphone and the screen. The Plimail header
-  `Permissions-Policy` already allows both for its own origin.
+- Browsers need the page in a secure context (HTTPS) to open the microphone, the camera and the screen. The Plimail header
+  `Permissions-Policy` already allows them for its own origin.
 
 ## Noise reduction and echo
 
@@ -176,6 +176,15 @@ In the browser, each person's microphone goes through RNNoise and a voice gate b
 nothing goes to a third party. While nobody speaks, nothing is sent: keys, clicks, rustling. While someone speaks, those
 noises are taken down under the voice. It is on by default; the switch is in the room, under "Devices" (turn it off to
 play music or an instrument, which the gate takes for noise).
+
+RNNoise takes some breaths for a voice. So the gate opens only if the sound also has one sign of a voice: RNNoise left it
+as it is (it takes 8 to 25 dB off a breath), it has a pitch, or it is mostly over 4 kHz ("s", a whisper). Nothing is
+judged again once the gate is open, so no sound inside a word is cut. What still goes through: breath right after a word
+(the gate stays open 0.3 s) or under a voice, taken down but not away, and a sigh or a cough with a voice in it.
+
+The ring of who speaks comes from the sound: for oneself the gate (lit means "the others hear me"), for the others the
+level of what this browser plays, before the volume chosen for them. Where the browser cannot measure it, LiveKit's own
+list of speakers is used, which is later.
 
 - It adds about 60 ms of delay and 5 to 10 % of one CPU core, and a file of about 3 MB, fetched once when a room is
   joined.
@@ -198,6 +207,9 @@ https://docs.livekit.io/transport/self-hosting/benchmark/ : use them for large s
   encoding included. Each other person receives it: with N people, the server sends at most N x (N - 1) streams.
   10 people all speaking at once: 90 streams, about 7 Mbit/s out. The usual case (one or two speak, the others are
   silent and send nothing) is a small fraction of that.
+- One camera (720p, up to 30 images a second) sends up to about 2 Mbit/s, in several sizes; each viewer receives the
+  size its tile needs, and nothing while the tile is out of sight. A dozen cameras in one room is a real load: count
+  1 to 2 Mbit/s of uplink of the server per camera and per viewer who shows it large (an estimate, not a measure).
 - One 1080p screen: the lab measured only 90 to 250 kbit/s, but its screen is a still desktop, so that is the floor.
   For moving content, livekit-client's own 1080p presets are about 3 Mbit/s at 15 fps and 5 Mbit/s at 30 fps (an
   estimate from its source, not measured here), and the server sends a copy to each viewer. 1 sharer and 9 viewers:

@@ -4,6 +4,8 @@ const KEY = 'plimail.rooms.prefs';
 
 export type RoomPrefs = {
   micId: string | null;
+  /** Which camera, never whether it is on: it is off at every join. */
+  camId: string | null;
   outId: string | null;
   /** The noise reduction of the microphone: on until the person turns it off. */
   denoise: boolean;
@@ -19,12 +21,13 @@ export function loadPrefs(): RoomPrefs {
       if (typeof v === 'number' && v >= 0 && v <= 1) volumes[k] = v;
     return {
       micId: typeof raw?.micId === 'string' ? raw.micId : null,
+      camId: typeof raw?.camId === 'string' ? raw.camId : null,
       outId: typeof raw?.outId === 'string' ? raw.outId : null,
       denoise: raw?.denoise !== false,
       volumes,
     };
   } catch {
-    return { micId: null, outId: null, denoise: true, volumes: {} };
+    return { micId: null, camId: null, outId: null, denoise: true, volumes: {} };
   }
 }
 

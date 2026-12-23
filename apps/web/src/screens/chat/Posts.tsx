@@ -7,7 +7,7 @@ import {
   type ChatMessage,
   type ChatPostSummary,
 } from '@plimail/contract';
-import { Button, cx, IconButton } from '@plimail/ui';
+import { Button, cx, IconButton, IconChevronLeft, IconTrash } from '@plimail/ui';
 import { type FormEvent, useState } from 'react';
 import { formatDate } from '../../i18n/core.ts';
 import { AuthorName } from './AuthorCard.tsx';
@@ -342,9 +342,18 @@ function PostView(props: {
   return (
     <div className={s.postsPane}>
       <div className={s.postsBar}>
-        <button type="button" className={s.linkButton} onClick={props.onBack}>
-          ‹ {tc.posts.back}
-        </button>
+        <IconButton
+          icon={<IconChevronLeft size="md" />}
+          aria-label={tc.posts.back}
+          onPress={props.onBack}
+        />
+        {post && mayDelete(post) && (
+          <IconButton
+            icon={<IconTrash size="md" />}
+            aria-label={tb.postDelete.deletePost}
+            onPress={() => setDeleting(post)}
+          />
+        )}
       </div>
       <div className={s.postsScroll}>
         {view.isPending && <p className={s.note}>{tc.loading}</p>}
@@ -365,11 +374,6 @@ function PostView(props: {
               onDelete={setDeleting}
               bodyStart={view.data?.bodyStart ?? 0}
             />
-            {mayDelete(post) && (
-              <div className={s.actions}>
-                <Button onPress={() => setDeleting(post)}>{tb.postDelete.deletePost}</Button>
-              </div>
-            )}
           </article>
         )}
         {post && (

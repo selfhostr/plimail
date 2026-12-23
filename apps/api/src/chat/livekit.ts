@@ -66,8 +66,8 @@ export const SESSION_ATTRIBUTE = 's';
 /** The participant attribute of a bot: a keyed hash of the token it holds now (renewing the token changes it). */
 export const BOT_ATTRIBUTE = 'b';
 
-/** The sources a member may publish: the microphone, the screen and its sound. Never the camera. */
-export const PUBLISH_SOURCES = ['microphone', 'screen_share', 'screen_share_audio'] as const;
+/** The sources a member may publish: the microphone, the camera, the screen and its sound. */
+export const PUBLISH_SOURCES = ['microphone', 'camera', 'screen_share', 'screen_share_audio'] as const;
 
 /** The name of the LiveKit room of one room of the chat. */
 export const livekitRoomName = (orgId: string, roomId: string): string =>
@@ -82,7 +82,7 @@ export function parseLivekitRoomName(name: string): { orgId: string; roomId: str
   return m ? { orgId: m[1] as string, roomId: m[2] as string } : null;
 }
 
-/** The token a browser connects with: one LiveKit room, this identity, no admin grant, no camera. */
+/** The token a browser connects with: one LiveKit room, this identity, no admin grant. */
 export function joinToken(
   cfg: LiveKitConfig,
   who: { identity: string; name: string; sessionRef?: string; botRef?: string; bot?: boolean },
@@ -176,10 +176,12 @@ export type LiveKitParticipant = {
 
 const MICROPHONE = new Set(['MICROPHONE', '2']);
 const SCREEN = new Set(['SCREEN_SHARE', '3']);
+const CAMERA = new Set(['CAMERA', '1']);
 /** Protobuf JSON writes an enum as its name, some servers as its number: both are read. */
 export const isMicrophone = (source: string): boolean => MICROPHONE.has(source);
 /** The picture of a shared screen (its sound alone is not sharing). */
 export const isScreen = (source: string): boolean => SCREEN.has(source);
+export const isCamera = (source: string): boolean => CAMERA.has(source);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 const pick = (o: Record<string, unknown>, ...keys: string[]): unknown => {

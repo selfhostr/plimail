@@ -97,7 +97,6 @@ export function Composer(props: {
   // Like the mail composer, the correction is offered only where the assistant is set up.
   const aiOn = !!ai && isAvailable(ai) && isConfigured(ai);
   const listId = useId();
-  const hintId = useId();
   const cmdListId = useId();
 
   const setText = (value: string) => {
@@ -500,7 +499,6 @@ export function Composer(props: {
             value={text}
             aria-label={tc.composer(props.name)}
             placeholder={tc.composer(props.name)}
-            aria-describedby={hintId}
             aria-autocomplete="list"
             aria-controls={open ? listId : cmdOpen ? cmdListId : undefined}
             aria-activedescendant={
@@ -574,9 +572,6 @@ export function Composer(props: {
                 </button>
               </>
             )}
-            <span id={hintId} className={s.enterHint}>
-              {tc.enterToSend}
-            </span>
             <button
               type="button"
               className={s.sendButton}

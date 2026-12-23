@@ -1,7 +1,7 @@
 import type { Occurrence } from '../../app/api.ts';
 import { allDaySpan } from './layout.ts';
 import { tc } from './moreStrings.ts';
-import { addDays, dayLong, timeLabel, timeRange, wall } from './zone.ts';
+import { addDays, dayLong, rangeShort, timeLabel, timeRange, wall } from './zone.ts';
 
 /** "mardi 1 décembre 2026, 10:00 – 11:00", or the days an all-day event covers. */
 export function whenText(o: Occurrence, zone: string): string {
@@ -15,6 +15,13 @@ export function whenText(o: Occurrence, zone: string): string {
   const to = wall(end, zone).day;
   if (from.getTime() === to.getTime()) return `${dayLong(from)}, ${timeRange(start, end, zone)}`;
   return `${dayLong(from)}, ${timeLabel(start, zone)} – ${dayLong(to)}, ${timeLabel(end, zone)}`;
+}
+
+/** The same in a few words, for a menu: "23 – 27 déc.", or the hours. */
+export function shortWhen(o: Occurrence, zone: string): string {
+  if (!o.allDay) return timeRange(new Date(o.start), new Date(o.end), zone);
+  const { first, last } = allDaySpan(o);
+  return rangeShort(first, last);
 }
 
 /** An all-day `YYYY-MM-DD` range with an exclusive end, in words. */

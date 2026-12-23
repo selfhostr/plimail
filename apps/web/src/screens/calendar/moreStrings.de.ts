@@ -20,6 +20,12 @@ export const tc: Shape<typeof fc> = {
   after: (time: string) => `Nach ${time}`,
   edgeUnfold: 'Ganzen Tag auf dieser Seite anzeigen',
   edgeFold: 'Einklappen',
+  same: {
+    count: (n: number) => `${n} Termine mit demselben Namen`,
+    calendars: (names: string) => `Kalender: ${names}`,
+    choose: (title: string) => `Welcher Termin ${title}?`,
+  },
+  allDayUnfold: 'Alle ganztägigen Termine anzeigen',
   wholeDay: 'ganztägig',
   toAnswer: 'Antwort ausstehend',
   dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'frei' : n === 1 ? '1 Termin' : `${n} Termine`}`,

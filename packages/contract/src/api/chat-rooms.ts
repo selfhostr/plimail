@@ -34,6 +34,8 @@ export const ChatRoomParticipant = z.object({
   /** No open microphone. */
   muted: z.boolean(),
   sharingScreen: z.boolean(),
+  /** The camera is on. */
+  camera: z.boolean(),
   /** What a bot says it does (specs/api/chat-bots.md#voice); null or absent: nothing. Since v2.5. */
   status: z.object({ text: z.string(), url: z.string().nullable() }).nullable().optional(),
 });

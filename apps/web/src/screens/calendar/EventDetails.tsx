@@ -1,9 +1,12 @@
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Button as AriaButton, Heading } from 'react-aria-components';
-import type { Calendar, Occurrence } from '../../app/api.ts';
+import type { Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { type Answer, useActions } from './actions.ts';
 import s from './EventPopover.module.css';
 import { Pin } from './icons.tsx';
+import { isMerged, partsOf, type Shown } from './merge.ts';
+import { tc } from './moreStrings.ts';
 import { whenText } from './whenText.ts';
 
 const ANSWERS: { answer: Answer; label: string }[] = [
@@ -12,39 +15,123 @@ const ANSWERS: { answer: Answer; label: string }[] = [
   { answer: 'DECLINED', label: t.agenda.decline },
 ];
 
-/** What the popover of an event shows: its details, the answer to an invitation, and edit and delete. */
+/**
+ * What the popover of an event shows: its details, the answer to an invitation, and edit and delete. One that
+ * stands for several lists them, each with its own details and actions.
+ */
 export function EventDetails({
   occurrence: o,
-  calendar,
   close,
+  asked,
 }: {
-  occurrence: Occurrence;
-  calendar: Calendar | undefined;
+  occurrence: Shown;
   close: () => void;
+  /** The event of a group to bring into view (a search asked for it). */
+  asked?: string | null | undefined;
 }) {
-  const { zone, edit, remove, reply, replying } = useActions();
-  const title = o.summary || t.agenda.untitled;
-  const people = o.attendees.map((a) => a.name ?? a.email).filter(Boolean);
-  // An invitation from someone else, in a calendar that can be written to.
-  const invited = o.organizer !== null && !o.organizerIsMe && !o.readOnly;
+  const { zone } = useActions();
+  const parts = partsOf(o);
+  const end = (
+    <>
+      <span className={s.grow} />
+      <AriaButton className={s.close} onPress={close}>
+        {t.agenda.close}
+      </AriaButton>
+    </>
+  );
   return (
     <>
       <Heading slot="title" className={s.title}>
-        {title}
+        {o.summary || t.agenda.untitled}
       </Heading>
+      <p className={s.when}>{isMerged(o) ? tc.same.count(parts.length) : whenText(o, zone)}</p>
+      {isMerged(o) ? (
+        <>
+          <ul className={s.parts}>
+            {parts.map((part) => (
+              <Part key={part.id} occurrence={part} close={close} asked={part.id === asked} />
+            ))}
+          </ul>
+          <div className={s.actions}>{end}</div>
+        </>
+      ) : (
+        <>
+          {o.location && <Place>{o.location}</Place>}
+          <CalendarRow occurrence={o} />
+          <Rest occurrence={o} close={close} end={end} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** One event of a group: the calendar it is in says which it is. */
+function Part({
+  occurrence: o,
+  close,
+  asked,
+}: {
+  occurrence: Occurrence;
+  close: () => void;
+  asked: boolean;
+}) {
+  const { zone, calendarOf } = useActions();
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (asked) item.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [asked]);
+  const calendar = calendarOf(o.calendarId);
+  return (
+    <li ref={item} className={s.part}>
+      <CalendarRow occurrence={o} />
       <p className={s.when}>{whenText(o, zone)}</p>
-      {o.location && (
-        <p className={s.row}>
-          <Pin />
-          <span>{o.location}</span>
-        </p>
-      )}
-      {calendar && (
-        <p className={s.row}>
-          <span aria-hidden="true" className={s.dot} style={{ background: calendar.color }} />
-          <span>{calendar.displayName ?? calendar.name}</span>
-        </p>
-      )}
+      {o.location && <Place>{o.location}</Place>}
+      <Rest occurrence={o} close={close} which={calendar?.displayName ?? calendar?.name} />
+    </li>
+  );
+}
+
+function Place({ children }: { children: string }) {
+  return (
+    <p className={s.row}>
+      <Pin />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+function CalendarRow({ occurrence: o }: { occurrence: Occurrence }) {
+  const calendar = useActions().calendarOf(o.calendarId);
+  if (!calendar) return null;
+  return (
+    <p className={s.row} data-calendar>
+      <span aria-hidden="true" className={s.dot} style={{ background: calendar.color }} />
+      <span>{calendar.displayName ?? calendar.name}</span>
+    </p>
+  );
+}
+
+/** The people, the notes, the answer to an invitation, then edit and delete, on this one event. */
+function Rest({
+  occurrence: o,
+  close,
+  which,
+  end,
+}: {
+  occurrence: Occurrence;
+  close: () => void;
+  /** In a group, the calendar's name: it tells its buttons from the other events'. */
+  which?: string | undefined;
+  /** What follows the actions on their line. */
+  end?: ReactNode;
+}) {
+  const { edit, remove, reply, replying } = useActions();
+  const people = o.attendees.map((a) => a.name ?? a.email).filter(Boolean);
+  // An invitation from someone else, in a calendar that can be written to.
+  const invited = o.organizer !== null && !o.organizerIsMe && !o.readOnly;
+  const label = (action: string) => (which ? `${action}, ${which}` : undefined);
+  return (
+    <>
       {o.organizer && (o.organizer.name ?? o.organizer.email) && (
         <p className={s.meta}>
           {t.agenda.organizer} : {o.organizer.name ?? o.organizer.email}
@@ -78,34 +165,35 @@ export function EventDetails({
         </fieldset>
       )}
       {o.readOnly && <p className={s.meta}>{t.agenda.readOnly}</p>}
-      <div className={s.actions}>
-        {!o.readOnly && (
-          <>
-            <AriaButton
-              className={s.close}
-              onPress={() => {
-                close();
-                edit(o);
-              }}
-            >
-              {t.agenda.edit}
-            </AriaButton>
-            <AriaButton
-              className={s.danger}
-              onPress={() => {
-                close();
-                remove(o);
-              }}
-            >
-              {t.agenda.delete}
-            </AriaButton>
-          </>
-        )}
-        <span className={s.grow} />
-        <AriaButton className={s.close} onPress={close}>
-          {t.agenda.close}
-        </AriaButton>
-      </div>
+      {(!o.readOnly || end) && (
+        <div className={s.actions}>
+          {!o.readOnly && (
+            <>
+              <AriaButton
+                className={s.close}
+                aria-label={label(t.agenda.edit)}
+                onPress={() => {
+                  close();
+                  edit(o);
+                }}
+              >
+                {t.agenda.edit}
+              </AriaButton>
+              <AriaButton
+                className={s.danger}
+                aria-label={label(t.agenda.delete)}
+                onPress={() => {
+                  close();
+                  remove(o);
+                }}
+              >
+                {t.agenda.delete}
+              </AriaButton>
+            </>
+          )}
+          {end}
+        </div>
+      )}
     </>
   );
 }

@@ -19,6 +19,7 @@ import {
   type ChatVoiceTranscript,
 } from '@plimail/contract';
 import {
+  keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -430,6 +431,8 @@ export function useGifSearch(q: string, enabled: boolean) {
     queryFn: ({ signal }) =>
       api.call(route('chat.gifSearch'), { query: { ...(q ? { q } : {}), limit: '24' } }, { signal }),
     enabled,
+    // The GIFs shown stay until the next ones are there.
+    placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
     retry: false,
   });

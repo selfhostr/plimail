@@ -1,16 +1,58 @@
+import { useState } from 'react';
 import { Header, Menu, MenuItem, MenuSection, Separator } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { type Answer, useActions } from './actions.ts';
 import d from './CalendarManage.module.css';
 import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
+import { Dots } from './EventName.tsx';
+import { partsOf, type Shown } from './merge.ts';
 import { tc } from './moreStrings.ts';
+import { shortWhen } from './whenText.ts';
 
 const ANSWERS: { answer: Answer; label: string }[] = [
   { answer: 'ACCEPTED', label: t.agenda.accept },
   { answer: 'TENTATIVE', label: t.agenda.maybe },
   { answer: 'DECLINED', label: t.agenda.decline },
 ];
+
+/** The right-click of what stands for several events: which one is meant, then the menu of that one. */
+export function SameEventMenu({
+  occurrence: o,
+  point,
+  onClose,
+}: {
+  occurrence: Shown;
+  point: MenuPoint;
+  onClose: () => void;
+}) {
+  const { zone, calendarOf } = useActions();
+  const [chosen, setChosen] = useState<Occurrence | null>(null);
+  const label = tc.same.choose(o.summary || t.agenda.untitled);
+  if (chosen) return <EventMenu occurrence={chosen} point={point} onClose={onClose} />;
+  return (
+    <PointPopover point={point} onClose={onClose} label={label}>
+      <Menu
+        className={d.menu}
+        aria-label={label}
+        autoFocus="first"
+        onAction={(key) => setChosen(partsOf(o).find((part) => part.id === key) ?? null)}
+      >
+        {partsOf(o).map((part) => {
+          const calendar = calendarOf(part.calendarId);
+          const name = calendar?.displayName ?? calendar?.name ?? '';
+          const when = shortWhen(part, zone);
+          return (
+            <MenuItem key={part.id} id={part.id} className={d.item} textValue={`${name}, ${when}`}>
+              <Dots of={[part]} />
+              {name}, {when}
+            </MenuItem>
+          );
+        })}
+      </Menu>
+    </PointPopover>
+  );
+}
 
 /** The right-click menu of an event: edit, duplicate, delete, another calendar, and the answer to an invitation. */
 export function EventMenu({

@@ -128,7 +128,10 @@ export class Person {
   }
 
   async connected(page: Page = this.page) {
-    await expect(page.getByRole('status').filter({ hasText: 'Connected' })).toBeVisible({ timeout: 25_000 });
+    // A steady call says "Connected" to screen readers only (the controls show it): attached, not visible.
+    await expect(page.getByRole('status').filter({ hasText: 'Connected' }).first()).toBeAttached({
+      timeout: 25_000,
+    });
   }
 
   stats() {
@@ -159,7 +162,13 @@ export async function roomView(who: APIRequestContext, roomId: string) {
   const res = await who.get('/api/chat/rooms');
   const rooms = (await res.json()).rooms as {
     id: string;
-    participants: { identity: string; muted: boolean; sharingScreen: boolean; name: string }[];
+    participants: {
+      identity: string;
+      muted: boolean;
+      sharingScreen: boolean;
+      camera: boolean;
+      name: string;
+    }[];
   }[];
   return rooms.find((r) => r.id === roomId)?.participants ?? [];
 }

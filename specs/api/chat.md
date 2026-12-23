@@ -294,7 +294,7 @@ that is not a posts channel both are `400 { "code": "chat_not_posts" }` and noth
 (`400 chat_not_posts` otherwise), the newest activity first (the newest reply, else the post). `before` is the
 `lastActivityAt` of the last post of the previous page. 200 `{ "posts": ChatPostSummary[], "hasMore": boolean }`,
 a summary being `{ id, title | null, authorId, authorName, createdAt, lastActivityAt, replyCount (replies not
-deleted), excerpt, deleted, webhookId }`. A deleted post with no live reply is not listed (and does not count for `before` and
+deleted), fileCount (the files of the post and of its replies, together), excerpt, deleted, webhookId }`. A deleted post with no live reply is not listed (and does not count for `before` and
 `hasMore`); one with live replies is, with `deleted: true`. A client offers the delete tool on a row to the post's
 author (`authorId` is the caller), to a manager (the team's `createdBy` or an organisation admin, as for
 [chat.deleteTeam](#chatdeleteteam); the web reads `chat.me` `role` and the conversation's `createdBy`) and, for a
@@ -313,19 +313,33 @@ is where `post.text` goes on when the heading is its first line (the client leav
 
 ## chat.editMessage
 
-`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string, "title"?: string }` (the text up to
-4000 characters once trimmed, surrounding blank lines go; `title`, 1 to 200 characters, renames a post of a posts
-channel and is `400 { "code": "chat_not_posts" }` on any other message, a reply included; left out, the title stays,
-and changing only the title sets `editedAt` too). The rights are the same for a post as for a message: only its
-author. Only the message's author, and only a message they wrote (a webhook's
-message is never editable: `403 { "code": "chat_message_webhook" }`; someone else's: `403 { "code":
-"chat_not_author" }`). A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed only
-when the message carries files, else `400 { "code": "chat_message_empty" }`. Files, reactions, `seq` and
-`createdAt` do not change; the mentions are found again in the new text (a new mention marks the conversation
-`mentioned` for that member while unread; no push is sent for an edit). The same text changes nothing (no
-`editedAt`, no event). 200 `{ "message": ChatMessage }` with `editedAt` set; every member gets a `chat` event
-`edit`. The previous text is not kept. A message of another conversation, or a conversation the caller is not a
-member of, is `404 chat_not_found`. Allowed in a direct message whose other member left.
+`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string, "title"?: string,
+"expectedEditedAt"?: string | null }`. The text is up to 4000 characters once trimmed, surrounding blank lines go.
+`title`, 1 to 200 characters, renames a post of a posts channel and is `400 { "code": "chat_not_posts" }` on any other
+message, a reply included; left out, the title stays, and changing only the title sets `editedAt` too.
+
+Who may (one rule, `mayEditChatMessage` of the contract, which the web app also uses to show its pencil):
+- the author of a message, anywhere (an external person included);
+- in a posts channel, every member of the organisation who is in the channel, for any post, a webhook's or a bot's
+  included; an external person only for their own;
+- the replies of a post: their author, and the administrators of the organisation who are in the channel;
+- an ordinary channel or a direct message: the author only, an administrator too.
+Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
+never changed: its title (a real title overrides the card's in the list) and its text are. A webhook's message with
+a card may have an empty text. A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed
+only when the message carries files or a card, else `400 { "code": "chat_message_empty" }`.
+
+`expectedEditedAt` is the `editedAt` the editor opened (`null`: never edited). When the message was changed since, the
+answer is `409 { "code": "chat_edit_conflict" }` and nothing is written; left out (older apps) there is no check.
+
+Files, reactions, `seq`, `createdAt` and the author do not change. When the editor is the author the mentions are
+found again in the new text (a new mention marks the conversation `mentioned` for that member while unread; no push is
+sent for an edit); when somebody else edits, the mentions stay as they were and nobody is told again. The message then
+has `editedBy: { id, name }` (the last editor, when not the author; `null` once the author edits again). The same
+text and title change nothing (no `editedAt`, no event). 200 `{ "message": ChatMessage }` with `editedAt` set; every
+member gets a `chat` event `edit`. The previous text is not kept. A message of another conversation, or a
+conversation the caller is not a member of, is `404 chat_not_found`. Allowed in a direct message whose other member
+left. Storage: `chat_message_edits.edited_by` (0098, optional).
 
 ## chat.deleteMessage
 

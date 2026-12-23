@@ -407,6 +407,9 @@ export function registerChatRoutes(api: Api): void {
     if (err.code === 'chat_not_post') {
       return c.json({ error: 'Only a post has a title', code: 'chat_not_posts' }, 400);
     }
+    if (err.code === 'chat_edit_conflict') {
+      return c.json({ error: 'The message was changed since you opened it', code: err.code }, 409);
+    }
     if (err.code === 'chat_message_deleted') {
       return c.json({ error: 'This message was deleted', code: err.code }, 409);
     }
@@ -433,9 +436,11 @@ export function registerChatRoutes(api: Api): void {
         params.id,
         params.messageId,
         userId,
+        { orgAdmin: found.seat.role === 'admin', external: found.seat.external },
         body.text,
         findMentions(body.text, people),
         body.title,
+        body.expectedEditedAt,
       );
     } catch (err) {
       if (err instanceof MessageChangeError) return changeRefused(c, err);

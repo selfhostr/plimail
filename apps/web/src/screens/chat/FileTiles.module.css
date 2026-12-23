@@ -1,0 +1,149 @@
+/* The files of a message: a tile with the first page of the file (a PDF, a Word, a text) and its name and size under
+   it, side by side and wrapping; the room of the picture is kept from the start so that the thread does not jump. */
+
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 176px;
+}
+
+.open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius-block);
+}
+
+/* A page is taller than wide: 176 x 224 whatever has loaded. */
+.page {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 176px;
+  height: 224px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  background: var(--c-surface);
+  overflow: hidden;
+}
+
+.open:hover .page {
+  border-color: var(--c-line-strong);
+}
+
+.page img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.lines > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.idle {
+  align-items: center;
+  color: var(--c-ink-3);
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.size {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+/* « Télécharger » stays: over the corner of the page, on hover and on focus (always on a touch screen). */
+.get {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  box-shadow: var(--shadow-lift);
+  opacity: 0;
+}
+
+.tile:hover .get,
+.get:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .get {
+    opacity: 1;
+  }
+}
+
+.get:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* A file the viewer opens but that has no page to show: the card, its name opens the viewer. */
+.cardOpen {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

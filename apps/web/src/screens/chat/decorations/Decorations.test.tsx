@@ -96,23 +96,25 @@ describe('the picker', () => {
       expect(c.hasAttribute('aria-disabled')).toBe(false);
       expect(c.querySelector('img[src^="/api/chat/decorations/images/"]')).toBeTruthy();
     }
-    expect(cells.at(-1)?.textContent).toMatch(/Mythique/);
+    expect(cells.at(-1)?.getAttribute('aria-label') ?? cells.at(-1)?.textContent).toMatch(/Mythique/);
     expect(screen.getByRole('button', { name: 'Aucune' })).toBeTruthy();
   });
 
   it('wears one at once, Mythique too, and takes it off with « none »', async () => {
     const { user } = await openPicker();
     const cell = (name: string) =>
-      within(screen.getByRole('radiogroup', { name: 'Décoration' }))
-        .getAllByRole('radio')
-        .find((c) => c.textContent?.startsWith(name)) as HTMLElement;
+      within(screen.getByRole('radiogroup', { name: 'Décoration' })).getByRole('radio', {
+        name: new RegExp(`^${name}`),
+      });
+    const wearers = async () =>
+      ((await (await fetch('/api/chat/members')).json()).members as { decoration: string | null }[]).filter(
+        (m) => m.decoration === 'mythique',
+      ).length;
+    const before = await wearers();
     await user.click(cell('Mythique'));
     await waitFor(() => expect(cell('Mythique').getAttribute('aria-checked')).toBe('true'));
-    // The server says what the others see: the member list carries it.
-    const members = await (await fetch('/api/chat/members')).json();
-    expect(
-      members.members.filter((m: { decoration: string | null }) => m.decoration === 'mythique'),
-    ).toHaveLength(1);
+    // The server says what the others see: the member list carries it, one wearer more than before.
+    expect(await wearers()).toBe(before + 1);
     await user.click(cell('Or'));
     await waitFor(() => expect(cell('Or').getAttribute('aria-checked')).toBe('true'));
     expect(cell('Mythique').getAttribute('aria-checked')).toBe('false');

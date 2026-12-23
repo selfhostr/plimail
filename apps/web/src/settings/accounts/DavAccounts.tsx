@@ -161,8 +161,8 @@ function DavGroup({
                     <Status tone="bad">{a.mail.syncError}</Status>
                   ) : (
                     <Status tone={when ? 'ok' : 'muted'} text={!own}>
-{when ? a.dav.syncedAt(when) : a.dav.never}
-</Status>
+                      {when ? a.dav.syncedAt(when) : a.dav.never}
+                    </Status>
                   )}
                   <RowMenu
                     label={a.mail.more(acc.name)}

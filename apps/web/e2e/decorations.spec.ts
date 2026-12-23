@@ -81,6 +81,11 @@ async function expectDecorationsClear(page: Page, min = 1) {
         const parent = node.parentElement;
         if (!text || !parent || mine.contains(parent) || getComputedStyle(parent).visibility === 'hidden') continue;
         if (parent.closest('[aria-hidden="true"], .sr-only, script, style')) continue;
+        // Text hidden for the eye (clipped to a pixel): not a text to cover.
+        let hiddenText = false;
+        for (let el: HTMLElement | null = parent; el && el !== document.body; el = el.parentElement)
+          if (el.offsetWidth <= 2 || el.offsetHeight <= 2) hiddenText = true;
+        if (hiddenText) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         for (const r of range.getClientRects())
@@ -117,8 +122,8 @@ for (const light of [false, true]) {
     const img = page.locator('[data-decoration="inferno"]').first();
     await expect(img).toBeVisible();
     expect(await img.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
-    await expectDecorationsClear(page, 2);
     await shot(page, `discussion-${theme}`);
+    await expectDecorationsClear(page, 2);
 
     await page.getByRole('button', { name: 'Profil de Théo Rossier' }).first().click();
     const card = page.getByRole('dialog', { name: 'Théo Rossier' });
@@ -152,8 +157,8 @@ for (const light of [false, true]) {
     await expect(grid).toBeHidden();
     // Worn at once: the rail and the conversation carry it.
     await expect(page.locator('[data-decoration="diamant"]').first()).toBeVisible();
-    await expectDecorationsClear(page, 2);
     await shot(page, `rail-${theme}`);
+    await expectDecorationsClear(page, 2);
   });
 
   test(`the mails: the list and the reading wear the frame of a sender with an address (${theme})`, async ({
@@ -163,16 +168,16 @@ for (const light of [false, true]) {
     await page.goto('/mail');
     const row = page.locator('[data-row] [data-decoration]').first();
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expectDecorationsClear(page, 2);
     await shot(page, `mails-${theme}`);
+    await expectDecorationsClear(page, 2);
     await page
       .locator('[data-row]')
       .filter({ has: page.locator('[data-decoration]') })
       .first()
       .click();
     await page.waitForLoadState('networkidle');
-    await expectDecorationsClear(page, 2);
     await shot(page, `reading-${theme}`);
+    await expectDecorationsClear(page, 2);
   });
 
   test(`the call tiles keep the speaking ring above the frame (${theme})`, async ({ page }) => {
@@ -183,8 +188,8 @@ for (const light of [false, true]) {
     await expect(tiles.getByText('Théo Rossier')).toBeVisible();
     await page.evaluate(`window.__mockRooms.patch('00000000-0000-4000-8000-000000000901', { speaking: true })`);
     await expect(tiles.locator('[data-decoration="inferno"]')).toBeVisible();
-    await expectDecorationsClear(page, 2);
     await shot(page, `call-${theme}`);
+    await expectDecorationsClear(page, 2);
   });
 
   test(`the voice room in the list keeps its people apart (${theme})`, async ({ page }) => {
@@ -192,7 +197,7 @@ for (const light of [false, true]) {
     await page.goto(`/chat?room=${ATELIER}`);
     await page.getByRole('button', { name: 'Rejoindre' }).click();
     await expect(page.getByRole('list', { name: 'Participants' }).getByText('Théo Rossier')).toBeVisible();
-    await expectDecorationsClear(page, 1);
     await shot(page, `room-${theme}`);
+    await expectDecorationsClear(page, 1);
   });
 }

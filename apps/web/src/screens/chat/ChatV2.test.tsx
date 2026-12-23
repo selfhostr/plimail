@@ -49,7 +49,8 @@ describe('files', () => {
     await user.click(send);
     const card = await screen.findByRole('link', { name: 'Télécharger devis.pdf' });
     expect(card.getAttribute('href')).toMatch(/\/attachments\//);
-    expect(card.textContent).toContain('devis.pdf');
+    // The name is on the tile or the card, whichever the file gets.
+    expect(screen.getAllByText('devis.pdf').length).toBeGreaterThan(0);
     // The composer is empty again.
     expect(screen.queryByText('devis.pdf', { selector: '[class*=pendingName]' })).toBeNull();
   });
@@ -95,8 +96,10 @@ describe('files', () => {
   it('shows the pictures and files of a message already in the history', async () => {
     await openGeneral();
     expect(await screen.findByRole('button', { name: 'Agrandir atelier.png' })).toBeTruthy();
-    const card = screen.getByRole('link', { name: 'Télécharger plan-atelier.pdf' });
-    expect(card.textContent).toMatch(/1,4 Mo/);
+    // A tile with a page, or the card when none can be drawn (jsdom draws none): the name, the size and the download either way.
+    const get = screen.getByRole('link', { name: 'Télécharger plan-atelier.pdf' });
+    expect(get.getAttribute('download')).toBe('plan-atelier.pdf');
+    expect(screen.getByText(/1,4 Mo/)).toBeTruthy();
   });
 });
 

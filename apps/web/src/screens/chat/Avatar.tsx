@@ -1,6 +1,6 @@
 // The round avatar of the chat: the member's chat photo or their initials, and the dot of what they show.
 import { cx } from '@plimail/ui';
-import { type CSSProperties, useState } from 'react';
+import { useState } from 'react';
 import { avatarStyle } from '../../avatarStyle.ts';
 import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
@@ -80,9 +80,15 @@ export function Avatar({
   if (decoration && (!small || bleed !== undefined)) {
     return (
       <span
-        className={cx(s.avatar, decorationRoot, d.decorated, small && s.avatarSmall, fill && s.avatarFill)}
+        className={cx(
+          s.avatar,
+          decorationRoot,
+          d.decorated,
+          bleed !== undefined && d.bleed,
+          small && s.avatarSmall,
+          fill && s.avatarFill,
+        )}
         aria-hidden={status === null}
-        style={{ background: 'none', ...(bleed === undefined ? {} : ({ '--r': bleed } as CSSProperties)) }}
       >
         <span className={d.disc} style={showPhoto ? undefined : avatarStyle(member?.avatarColor)}>
           {content}

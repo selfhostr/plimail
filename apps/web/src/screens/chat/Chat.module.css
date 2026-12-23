@@ -2401,30 +2401,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The 40 px photo of an author, or the robot of a webhook */
-.postPhoto {
-  display: inline-flex;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  font-size: var(--fs-lg);
-}
-
-.postPhoto .avatar {
-  font-size: var(--fs-lg);
-}
-
-.postBot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-round);
-  background: var(--c-line-strong);
-  color: var(--c-ink-2);
-}
-
 .postFull {
   padding-bottom: var(--space-8);
   border-bottom: 1px solid var(--c-line);
@@ -2469,8 +2445,15 @@
   font-size: var(--fs-lg);
 }
 
+.postByline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
 .postDate {
-  display: block;
+  display: inline;
   color: var(--c-ink-3);
   font-size: var(--fs-xs);
 }
@@ -2483,7 +2466,7 @@
 }
 
 .postText1 {
-  margin-top: var(--space-6);
+  margin-top: var(--space-4);
 }
 
 .postText1 .markdown,
@@ -2500,6 +2483,10 @@
 
 .reply {
   margin: 0;
+}
+
+.reply + .reply {
+  margin-top: var(--space-4);
 }
 
 /* A reply reads as a message: its tools show over its corner on hover or focus, as for a message. */
@@ -2671,7 +2658,7 @@
 
 .postItem .postRow {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-6);
   margin-left: calc(-1 * var(--space-4));
@@ -2710,11 +2697,18 @@
 /* The replies and the hour in two columns of fixed width, so they line up from one row to the next. */
 .postSide {
   display: grid;
-  grid-template-columns: 3.25rem 3.25rem;
+  grid-template-columns: 5.5rem 3.25rem;
   align-items: center;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+
+.postCounts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
 }
 
 .postReplies {

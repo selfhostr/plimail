@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 beforeEach(async () => {
-  await t.pool.query('TRUNCATE auth_events');
+  await t.pool.query('TRUNCATE auth_events CASCADE');
   const deps = createTestDeps();
   deps.db = t.db;
   const cookies: Record<string, string> = {};
@@ -80,9 +80,9 @@ describe('admin.exportAuthEvents', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes).split('\r\n')).toEqual([
       'created_at_utc;event_type;username;actor_username;ip;success;user_id;detail',
-      '2026-12-03 08:00:00;"admin_user_create";"zoé; ""la"" petite";"noe";"192.0.2.10";"true";""',
-      '2026-12-02 08:00:00;"login_failed";"\'=cmd|calc";"";"192.0.2.10";"false";""',
-      '2026-12-01 08:00:00;"login";"claire";"";"192.0.2.10";"true";""',
+      '2026-12-03 08:00:00;"admin_user_create";"zoé; ""la"" petite";"noe";"192.0.2.10";"true";"";""',
+      '2026-12-02 08:00:00;"login_failed";"\'=cmd|calc";"";"192.0.2.10";"false";"";""',
+      '2026-12-01 08:00:00;"login";"claire";"";"192.0.2.10";"true";"";""',
       '',
     ]);
   });

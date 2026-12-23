@@ -126,7 +126,9 @@ describe('address verification on its own', () => {
     expect(t.engine.messages(id, 'INBOX').map((m) => m.uid)).toEqual(others);
     expect(t.removed()).toHaveLength(1);
     // The open pages hear of it at once.
-    expect(t.frames.at(-1)).toEqual({ type: 'account_connected', accountId: id });
+    expect(t.frames.at(-1)).toEqual({ type: 'accounts_changed', kind: 'mail' });
+    // Never the event that says an error is over: a real one would leave the screen.
+    expect(t.frames.filter((f) => f.type === 'account_connected')).toEqual([]);
   });
 
   it('sends nothing without a system email, and the account is added all the same', async () => {

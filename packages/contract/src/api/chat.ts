@@ -226,6 +226,11 @@ export const ChatMessage = z.object({
   /** When its author last changed the text; null: never. Since v2.1 (always set; optional for older servers). */
   editedAt: IsoInstant.nullable().optional(),
   /**
+   * Who last changed the text or the title when it was not the author (see `mayEditChatMessage`); null: the author did,
+   * or nobody. Optional: an older client ignores it and an older server omits it.
+   */
+  editedBy: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+  /**
    * When its author deleted it; null: not deleted. A deleted message keeps its place (`id`, `seq`, author,
    * `createdAt`) and loses the rest: `text` empty, no files, reactions, mentions nor GIFs. Since v2.1.
    */
@@ -260,6 +265,8 @@ export const ChatPostSummary = z.object({
   /** The newest reply's date, else the post's own. */
   lastActivityAt: IsoInstant,
   replyCount: z.number().int().nonnegative(),
+  /** The files of the post and of its replies, together (a paperclip in the list). Optional for older servers; always set here. */
+  fileCount: z.number().int().nonnegative().optional(),
   /** The start of the body as plain text, a few words. */
   excerpt: z.string(),
   deleted: z.boolean(),
@@ -403,6 +410,11 @@ export type ChatSendBody = z.infer<typeof ChatSendBody>;
  * renames a post of a posts channel (400 `chat_not_posts` on any other message); left out, the title stays.
  */
 export const ChatEditBody = z.object({
+  /**
+   * The `editedAt` of the message as the editor opened it (null: never edited). When the message was changed since,
+   * the answer is `409 chat_edit_conflict` and nothing is written. Left out: no check (older apps).
+   */
+  expectedEditedAt: IsoInstant.nullable().optional(),
   title: z.string().trim().min(1).max(CHAT_POST_TITLE_MAX).optional(),
   text: z
     .string()

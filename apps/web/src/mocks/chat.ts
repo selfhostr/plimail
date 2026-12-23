@@ -6,6 +6,7 @@
 // no GIF provider key: `features.gifs` is false. Files, reactions, GIF search, search, presence and chat photos
 // are kept in memory too (pictures are small SVGs served in place of PNGs).
 import { route } from '@plimail/client';
+import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
@@ -29,6 +30,7 @@ import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
 import * as fx from './fixtures.ts';
+import { pdfBytes } from './previewFiles.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
 const ORG = { id: fx.id(7000), name: 'Atelier Martin' };
@@ -345,8 +347,9 @@ function seed() {
       'application/pdf',
       1_433_600,
       false,
-      new Uint8Array([37, 80]),
+      pdfBytes(['Plan de l’atelier', 'Page deux']),
     ),
+    file(general, photoMsg, theo, 'devis-favre.pdf', 'application/pdf', 96_256, false, pdfBytes(['Devis Favre'])),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
     gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],
@@ -802,7 +805,9 @@ const adminIds = () => [...db().roles].filter(([, role]) => role === 'admin').ma
 
 const managerRequired = () =>
   fail(403, 'Team creator or organisation admin required', { code: 'chat_team_manager_required' });
-const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
+const mayManage = (c: Conv) =>
+  (db().roles.get(fx.me.id) ?? 'member') !== 'external' &&
+  ((db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id);
 
 /** Tests: the role of the caller in the organisation (admin by default). */
 /** The signed-in user has a chat photo (tests of where the photo shows). */
@@ -942,7 +947,7 @@ export function setHookMine(mine: boolean) {
   if (h) h.mine = mine;
 }
 
-export function setMyChatRole(role: ChatRole) {
+export function setMyChatRole(role: ChatAdminRole) {
   db().roles.set(fx.me.id, role);
 }
 
@@ -967,6 +972,7 @@ export const chatHandlers = [
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
             decorations: decorationsFeature(),
+            createChannels: !roleOf(fx.me.id).external,
           },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
@@ -1093,20 +1099,30 @@ export const chatHandlers = [
     const c = mine(params.id);
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
     if (!c || !m) return notFound();
-    if (m.webhook) return fail(403, 'Not editable', { code: 'chat_message_webhook' });
-    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    const role = db().roles.get(fx.me.id) ?? 'member';
+    const viewer = { userId: fx.me.id, orgAdmin: role === 'admin', external: role === 'external' };
+    if (!mayEditChatMessage(m, viewer, !!c.posts)) {
+      return m.webhook
+        ? fail(403, 'Not editable', { code: 'chat_message_webhook' })
+        : fail(403, 'Not the author', { code: 'chat_not_author' });
+    }
     if (m.deletedAt) return fail(409, 'Deleted', { code: 'chat_message_deleted' });
-    const sent = await body<{ text: string; title?: string }>(request);
+    const sent = await body<{ text: string; title?: string; expectedEditedAt?: string | null }>(request);
+    if (sent.expectedEditedAt !== undefined && (m.editedAt ?? null) !== sent.expectedEditedAt)
+      return fail(409, 'Changed meanwhile', { code: 'chat_edit_conflict' });
     const text = sent.text.replace(/^\s*\n/, '').trimEnd();
     if (sent.title !== undefined && (!c.posts || m.parentId))
       return fail(400, 'Only a post has a title', { code: 'chat_not_posts' });
-    if (text === '' && m.attachments.length === 0)
+    if (text === '' && m.attachments.length === 0 && !m.card)
       return fail(400, 'Message is empty', { code: 'chat_message_empty' });
     const renamed = sent.title !== undefined && sent.title !== m.title;
     if (text !== m.text || renamed) {
       if (renamed) m.title = sent.title;
       m.text = text;
       m.editedAt = new Date().toISOString();
+      m.editedBy = editedByOther(m, fx.me.id)
+        ? { id: fx.me.id, name: fx.me.displayName ?? fx.me.username }
+        : null;
       m.gifs = [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((g) => ({
         url: g[0],
         src: `/api/chat/gifs/media?u=${encodeURIComponent(g[0])}`,
@@ -1221,6 +1237,7 @@ export const chatHandlers = [
           createdAt: p.createdAt,
           lastActivityAt: last,
           replyCount: replies.filter((r) => !r.deletedAt).length,
+          fileCount: [p, ...replies].reduce((n, m) => n + m.attachments.length, 0),
           excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
           deleted: !!p.deletedAt,
           webhookId: p.webhookId ?? null,

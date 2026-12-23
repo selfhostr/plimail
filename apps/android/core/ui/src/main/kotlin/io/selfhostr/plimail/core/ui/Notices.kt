@@ -182,6 +182,7 @@ object Notices {
         val builder = NotificationCompat.Builder(context, kind.channelId)
             .setSmallIcon(icon)
             .setContentTitle(context.getString(kind.label))
+            .setSubText(context.getString(kind.label))
             .setCategory(kind.category)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setGroup(group)

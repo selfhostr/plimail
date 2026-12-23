@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -1067,13 +1068,13 @@ class CallManagerTest {
     fun `an off while the SDK lost its publication still closes the capture`() = runTest(StandardTestDispatcher()) {
         val r = joined()
         cameraOn(r)
+        r.engine.drop()
+        runCurrent()
+        // The SDK cleared its publications during the reconnection; the capture still runs.
         r.engine.publicationLost = true
         r.engine.snapshotLocal()
         runCurrent()
-        r.engine.drop()
-        runCurrent()
-        r.engine.back()
-        runCurrent()
+        assertTrue(r.manager.state.value.camera)
         assertNull(r.manager.toggleCamera(true))
         runCurrent()
         assertFalse(r.manager.state.value.camera)

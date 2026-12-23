@@ -26,6 +26,7 @@ import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
 import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
+import { useAutoGrow } from './useAutoGrow.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
 import { canRecord } from './voice.ts';
 
@@ -128,16 +129,13 @@ export function Composer(props: {
     field.current?.focus();
   }, []);
 
-  // The field grows with its text, up to a third of the screen (CSS max-height), then scrolls.
+  // The field grows with its text, up to 40 % of the window (CSS max-height), then scrolls.
+  useAutoGrow(field, text);
   useLayoutEffect(() => {
     const el = field.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-    if (nextCaret.current !== null) {
-      el.setSelectionRange(nextCaret.current, nextCaret.current);
-      nextCaret.current = null;
-    }
+    if (!el || nextCaret.current === null) return;
+    el.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = null;
   });
 
   // A message to answer: its quote goes first and the caret to the end of the field.

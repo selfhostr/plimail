@@ -46,6 +46,7 @@ import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer, type ComposerBots } from './Composer.tsx';
+import { useAutoGrow } from './useAutoGrow.ts';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
@@ -202,6 +203,21 @@ function Conversation({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages]);
+
+  // A composer that grows (or shrinks) resizes the list: one that was at the bottom stays there.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: observes the list of the open conversation
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let height = el.clientHeight;
+    const watch = new ResizeObserver(() => {
+      if (el.clientHeight === height) return;
+      height = el.clientHeight;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [id]);
 
   const loadNewer = () => {
     if (history.hasPreviousPage && !history.isFetchingPreviousPage) void history.fetchPreviousPage();
@@ -746,13 +762,7 @@ function MessageEditor({
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes, reads the DOM only
-  useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  useAutoGrow(field, text);
 
   const save = () => {
     if (edit.isPending) return;

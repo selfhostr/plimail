@@ -119,21 +119,22 @@ public struct ChatHomeList: Equatable, Sendable {
 public struct ChatPeopleEntry: Equatable, Sendable, Identifiable {
     public var member: ChatMember
     public var conversation: ChatConversation?
-    public var id: String { member.id }
+    /// The conversation's id when there is one: a direct message without a known member still has a place.
+    public var id: String { conversation?.id ?? member.id }
 
     public init(member: ChatMember, conversation: ChatConversation? = nil) {
         self.member = member
         self.conversation = conversation
     }
 
-    /// Every member but the user: first those with a direct message that is not hidden, in the order the conversations
-    /// come (the most recent first), then the others (a hidden direct message included, it is shown again by the next
-    /// message) by name. A conversation whose peer is not among `members` (they left) is not listed. An external user is
-    /// given every member by `chat.members`: nothing is filtered here.
+    /// Every visible direct message, first, in the order the conversations come (the most recent first): the member is the
+    /// one `members` knows, else the conversation's own `peer`, else a person made of its name, so that a conversation
+    /// never disappears (members not loaded yet, offline, the person left, no peer). Then the other members but the user,
+    /// by name (a hidden direct message included: it is shown again by the next message). An external user is given every
+    /// member by `chat.members`: nothing is filtered here.
     public static func entries(members: [ChatMember], conversations: [ChatConversation], me: String?) -> [ChatPeopleEntry] {
-        let others = members.filter { $0.id != me }
         var byId: [String: ChatMember] = [:]
-        for member in others where byId[member.id] == nil { byId[member.id] = member }
+        for member in members where byId[member.id] == nil { byId[member.id] = member }
         var directs: [String: ChatConversation] = [:]
         for conversation in conversations where conversation.kind == .direct {
             if let peer = conversation.peer?.id, directs[peer] == nil { directs[peer] = conversation }
@@ -141,11 +142,16 @@ public struct ChatPeopleEntry: Equatable, Sendable, Identifiable {
         var seen = Set<String>()
         var first: [ChatPeopleEntry] = []
         for conversation in conversations where conversation.kind == .direct && !conversation.isHidden {
-            guard let peer = conversation.peer?.id, let member = byId[peer], seen.insert(peer).inserted else { continue }
-            // The member's own data (status, photo) is fresher than the peer copy a conversation came with.
+            let member: ChatMember
+            if let peer = conversation.peer {
+                seen.insert(peer.id)
+                member = byId[peer.id] ?? peer
+            } else {
+                member = ChatMember(id: "direct-" + conversation.id, username: conversation.name, displayName: conversation.name)
+            }
             first.append(ChatPeopleEntry(member: member, conversation: conversation))
         }
-        let rest = others.filter { seen.insert($0.id).inserted }
+        let rest = members.filter { $0.id != me && seen.insert($0.id).inserted }
             .sorted {
                 let order = $0.name.localizedStandardCompare($1.name)
                 return order == .orderedSame ? $0.username < $1.username : order == .orderedAscending

@@ -172,10 +172,31 @@ import Testing
         #expect(entries.last?.conversation?.isHidden == true)
     }
 
-    @Test func aConversationWithSomeoneWhoLeftIsNotListedAsAPerson() {
+    @Test func aConversationWithSomeoneWhoLeftStaysListedFromItsPeer() {
         let gone = person("u9", "Gone"), ana = person("u1", "Ana")
         let entries = ChatPeopleEntry.entries(members: [ana], conversations: [direct("d", with: gone)], me: "me")
-        #expect(entries.map(\.member.id) == ["u1"])
+        #expect(entries.map(\.member.id) == ["u9", "u1"])
+        #expect(entries.first?.conversation?.id == "d")
+    }
+
+    @Test func withNoMembersLoadedEveryDirectMessageIsStillThere() {
+        let ana = person("u1", "Ana"), bob = person("u2", "Bob")
+        let nobody = ChatConversation(id: "d3", kind: .direct, name: "Claire")
+        let conversations = [direct("d1", with: ana, unread: 2), direct("d2", with: bob, unread: 1), nobody]
+        let entries = ChatPeopleEntry.entries(members: [], conversations: conversations, me: "me")
+        #expect(entries.map { $0.conversation?.id } == ["d1", "d2", "d3"])
+        #expect(entries.last?.member.name == "Claire")
+        #expect(Set(entries.map(\.id)).count == 3)
+    }
+
+    @Test func everyConversationThatCountsInTheBadgeIsReachable() {
+        let ana = person("u1", "Ana"), gone = person("u9", "Gone")
+        let conversations = [direct("d1", with: ana, unread: 3), direct("d2", with: gone, unread: 4)]
+        for members in [[ChatMember](), [ana]] {
+            let reachable = Set(
+                ChatPeopleEntry.entries(members: members, conversations: conversations, me: "me").compactMap { $0.conversation?.id })
+            for c in conversations where c.badgeCount > 0 { #expect(reachable.contains(c.id)) }
+        }
     }
 
     @Test func namesAreComparedWithoutCaseOrAccentsAndTiesFallToTheUsername() {

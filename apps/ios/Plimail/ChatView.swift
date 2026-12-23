@@ -212,9 +212,9 @@ struct ChatView: View {
                 ForEach(home.rooms) { room in
                     RoomRow(
                         room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
-                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room }
+                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room },
+                        extraSections: ChatHomeMenu.roomSections(room, store: store)
                     )
-                    .themedContextMenu { ChatHomeMenu.roomSections(room, store: store) }
                     .listRowStyle()
                 }
             }

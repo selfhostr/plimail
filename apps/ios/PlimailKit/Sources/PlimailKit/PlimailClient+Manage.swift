@@ -81,20 +81,6 @@ public struct AccountForm: Sendable, Hashable {
     public init() {}
 }
 
-/// The IMAP and SMTP settings the server guesses from an address (`POST /api/accounts/autodiscover`).
-public struct DiscoveredServers: Sendable, Hashable {
-    public var imapHost: String
-    public var imapPort: Int
-    public var imapSecurity: String
-    public var smtpHost: String
-    public var smtpPort: Int
-    public var smtpSecurity: String
-    public var username: String
-    public var smtpUsername: String?
-    /// `google` or `microsoft` when the provider asks for OAuth, which the phone does not do.
-    public var oauth: String?
-}
-
 /// A line of an account the form edits, from `GET /api/accounts`.
 public struct AccountDetails: Sendable, Hashable {
     public var id: String
@@ -110,7 +96,7 @@ public struct AccountDetails: Sendable, Hashable {
     public var authUser: String?
     public var smtpAuthUser: String?
     public var skipTLSVerify: Bool
-    /// `google` or `microsoft`: connected by OAuth, edited on the computer.
+    /// `google` or `microsoft`: connected by OAuth; its servers are edited on the computer.
     public var oauthProvider: String?
 
     public var form: AccountForm {
@@ -325,26 +311,11 @@ extension PlimailClient {
         }
     }
 
+    /// The servers of an address and how it signs in (`DiscoveredServers.route`).
     public func discoverServers(email: String) async throws -> DiscoveredServers {
         struct Body: Encodable { var email: String }
-        struct Side: Decodable {
-            var host: String
-            var port: Int
-            var tls: String
-        }
-        struct Reply: Decodable {
-            var imap: Side
-            var smtp: Side
-            var username: String
-            var smtpUsername: String?
-            var oauth: String?
-        }
-        let data = try await manageCall("POST", ["accounts", "autodiscover"], body: Body(email: email))
-        let r = try JSONDecoder().decode(Reply.self, from: data)
-        return DiscoveredServers(
-            imapHost: r.imap.host, imapPort: r.imap.port, imapSecurity: r.imap.tls, smtpHost: r.smtp.host,
-            smtpPort: r.smtp.port, smtpSecurity: r.smtp.tls, username: r.username, smtpUsername: r.smtpUsername,
-            oauth: r.oauth)
+        return try DiscoveredServers.decode(
+            try await manageCall("POST", ["accounts", "autodiscover"], body: Body(email: email)))
     }
 
     /// Tries the IMAP and SMTP login; `accountId` to test a saved account with the password it holds.

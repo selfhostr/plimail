@@ -407,10 +407,10 @@ struct RecoveryCodesView: View {
 }
 
 @MainActor enum Clipboard {
-    /// Secrets stay on this phone (no Universal Clipboard) and leave the pasteboard after two minutes.
-    static func copy(_ text: String) {
+    /// Secrets stay on this phone (no Universal Clipboard) and leave the pasteboard after two minutes, or `seconds`.
+    static func copy(_ text: String, for seconds: TimeInterval = 120) {
         UIPasteboard.general.setItems(
             [[UIPasteboard.typeAutomatic: text]],
-            options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120)])
+            options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: seconds)])
     }
 }

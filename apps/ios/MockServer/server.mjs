@@ -428,6 +428,35 @@ let fileStatus = 0;
 let placesOn = false;
 let verifiedMode = 'keep';
 let decorationFetches = [];
+// How an address signs in (specs/api/oauth.md, "One way in"), set by `GET /__mock/signin?...`: `server=old` leaves `signIn`
+// out; `google=on` has a Google app (`redirect`); `outcome` is what the next checks of a code answer (`pending`, `done`,
+// `offline` for a 502, or an error code); `imap=off` keeps Outlook.com refusing IMAP; `life` is the life of the next codes in
+// seconds; `microsoft=broken` makes the second account a Microsoft one that has to sign in again. `calls` is what was asked.
+let signIn;
+const freshSignIn = () => ({ old: false, google: false, outcome: 'pending', imapOff: false, life: 900, flow: null, calls: [], codes: 0 });
+const discover = (email) => {
+  const domain = email.split('@')[1]?.toLowerCase() ?? '';
+  if (!domain || domain === 'nulle-part.example') return null;
+  const google = domain === 'gmail.com';
+  const personal = ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'].includes(domain);
+  const work = domain === 'bureau.example';
+  const oauth = google ? 'google' : personal || work ? 'microsoft' : null;
+  const host = google ? 'gmail.com' : personal || work ? 'office365.com' : domain;
+  const how = google ? (signIn.google ? 'redirect' : 'password') : personal ? 'code' : work ? 'unavailable' : 'password';
+  return {
+    source: oauth ? 'ispdb' : 'autoconfig', domain, imap: { host: `imap.${host}`, port: 993, tls: 'SSL' },
+    smtp: { host: `smtp.${host}`, port: 587, tls: 'STARTTLS' }, username: email, smtpUsername: null, oauth,
+    provider: oauth ?? 'imap', oauthAvailable: how === 'redirect', caldavUrl: null,
+    ...(signIn.old ? {} : { signIn: how, microsoftAccount: personal ? 'personal' : work ? 'work' : null }),
+  };
+};
+const addedAccount = (email, extra = {}) => {
+  const row = { ...accounts[0], id: `ac000000-0000-4000-8000-${String(accounts.length).padStart(12, '0')}`, name: email, email_address: email,
+    sender_name: null, auth_user: email, sort_order: accounts.length, ...extra };
+  accounts.push(row);
+  folders[row.id] = [];
+  return row;
+};
 const MINIMAL_PDF = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
     '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n' +
@@ -501,7 +530,7 @@ const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId
 
 function load() {
   loadChat();
-  placesOn = false; verifiedMode = 'keep'; decorationFetches = [];
+  placesOn = false; verifiedMode = 'keep'; decorationFetches = []; signIn = freshSignIn();
   user = fixture('user');
   accounts = fixture('accounts');
   folders = fixture('folders');
@@ -982,6 +1011,18 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('places')) placesOn = url.searchParams.get('places') === 'on';
     return send(res, 200, { ok: true, placesOn, accounts: accounts.map((a) => ({ id: a.id, notifications: a.notifications ?? null, muted: !!a.notifications_muted })) });
   }
+  if (route === 'GET /__mock/signin') {
+    const q = url.searchParams;
+    if (q.get('server')) signIn.old = q.get('server') === 'old';
+    if (q.get('google')) signIn.google = q.get('google') === 'on';
+    if (q.get('outcome')) signIn.outcome = q.get('outcome');
+    if (q.get('imap')) signIn.imapOff = q.get('imap') === 'off';
+    if (q.get('life')) signIn.life = Number(q.get('life'));
+    if (q.get('microsoft') === 'broken') Object.assign(accounts[1], { oauth_provider: 'microsoft', email_address: 'contact@outlook.com',
+      sync_error: 'AUTHENTICATE failed', sync_error_code: 'oauth_reauth',
+      sync_status: { last_success_at: null, last_error_at: new Date().toISOString(), last_error_reason: 'oauth_sign_in', last_error_message: null } });
+    return send(res, 200, { calls: signIn.calls, accounts: accounts.map((a) => a.email_address) });
+  }
   if (route === 'GET /__mock/mail') {
     if (url.searchParams.get('verified')) verifiedMode = url.searchParams.get('verified');
     const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
@@ -1156,6 +1197,48 @@ const mockServer = createServer(async (req, res) => {
   }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
   if (route === 'GET /api/accounts') return send(res, 200, placesOn ? accounts.map((a) => ({ ...a, notifications: a.notifications ?? (a.notifications_muted ? 'none' : 'all') })) : accounts);
+  if (route === 'POST /api/accounts/autodiscover') {
+    const found = discover((await readJson(req)).email ?? '');
+    return found ? send(res, 200, found) : send(res, 400, { error: 'A valid email address is required' });
+  }
+  if (route === 'POST /api/accounts') {
+    const input = await readJson(req);
+    // The password itself is not kept, only its length.
+    signIn.calls.push(`add ${input.email_address} ${input.imap_host} ${(input.auth_pass ?? '').length}`);
+    return send(res, 201, addedAccount(input.email_address, { name: input.name, imap_host: input.imap_host, smtp_host: input.smtp_host }));
+  }
+  if (route === 'POST /api/oauth/microsoft/device') {
+    const { accountId = null } = await readJson(req);
+    signIn.calls.push(accountId ? `start ${accountId}` : 'start');
+    if (accountId && accounts.find((a) => a.id === accountId)?.oauth_provider !== 'microsoft') return send(res, 404, { error: 'Account not found', code: 'account_not_found' });
+    signIn.codes += 1;
+    signIn.flow = { id: `flow-${signIn.codes}`, accountId, until: Date.now() + signIn.life * 1000 };
+    return send(res, 200, { id: signIn.flow.id, userCode: `ABCD-123${signIn.codes}`, verificationUri: 'https://www.microsoft.com/link', expiresIn: signIn.life, interval: 2 });
+  }
+  const codeRoute = /^(POST|DELETE) \/api\/oauth\/microsoft\/device\/([^/]+?)(\/check)?$/.exec(route);
+  if (codeRoute && (codeRoute[1] === 'POST') === !!codeRoute[3]) {
+    const flow = signIn.flow;
+    signIn.calls.push(codeRoute[3] ? 'check' : 'cancel');
+    if (!flow || flow.id !== codeRoute[2]) return send(res, 404, { error: 'This code is no longer in use' });
+    if (!codeRoute[3]) {
+      signIn.flow = null;
+      return send(res, 200, { ok: true });
+    }
+    if (signIn.outcome === 'offline') return send(res, 502, { error: 'Bad gateway' });
+    if (Date.now() >= flow.until) return send(res, 200, { status: 'failed', error: 'expired' });
+    if (signIn.outcome === 'pending') return send(res, 200, { status: 'pending', retryAfter: 2 });
+    if (signIn.outcome !== 'done')
+      return send(res, 200, { status: 'failed', error: signIn.outcome, ...(signIn.outcome === 'wrong_account' ? { signedInAs: 'autre@outlook.com', expected: 'contact@outlook.com' } : {}) });
+    const repaired = accounts.find((a) => a.id === flow.accountId);
+    if (repaired) Object.assign(repaired, { sync_error: null, sync_error_code: null, sync_status: { last_success_at: new Date().toISOString(), last_error_at: null, last_error_reason: null, last_error_message: null } });
+    const row = repaired ?? addedAccount('alex@outlook.com', { oauth_provider: 'microsoft' });
+    return send(res, 200, { status: 'done', accountId: row.id, email: row.email_address, created: !repaired });
+  }
+  const reconnect = /^POST \/api\/accounts\/([^/]+)\/reconnect$/.exec(route);
+  if (reconnect) {
+    signIn.calls.push(`reconnect ${reconnect[1]}`);
+    return send(res, 200, { ok: true, ...(signIn.imapOff ? { connection: 'failed', code: 'ms_imap_disabled_personal', error: 'IMAP is disabled' } : { connection: 'connected' }) });
+  }
   const accountUpdate = /^PUT \/api\/accounts\/([^/]+)$/.exec(route);
   if (accountUpdate) {
     const account = accounts.find((a) => a.id === accountUpdate[1]);

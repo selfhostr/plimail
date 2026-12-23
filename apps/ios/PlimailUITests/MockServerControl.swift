@@ -89,6 +89,14 @@ enum MockServerControl {
     /// server); without this call they do not (an older one).
     static func setNotificationPlaces(_ on: Bool) -> Bool { call("accounts?places=\(on ? "on" : "off")") }
 
+    /// How accounts sign in: `server=old`, `google=on`, `outcome=pending|done|offline|<error code>`, `imap=on|off`, `life=<seconds>`,
+    /// `microsoft=broken` (see `signIn` in server.mjs), several joined with `&`.
+    static func setSignIn(_ query: String) -> Bool { call("signin?\(query)") }
+
+    /// What the sign-in routes received, oldest first: `start`, `start <account>`, `check`, `cancel`, `reconnect <account>`,
+    /// `add <address> <IMAP host> <length of the password>`.
+    static func signInCalls() -> [String] { get("signin")?["calls"] as? [String] ?? [] }
+
     /// What the mock holds for each account: `notifications` (nil on an older server) and whether it is muted.
     static func accountChoices() -> [String: String?] {
         let rows = get("accounts")?["accounts"] as? [[String: Any]] ?? []

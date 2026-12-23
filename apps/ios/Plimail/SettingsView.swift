@@ -32,6 +32,12 @@ struct SettingsView: View {
                             SettingsRow(symbol: "envelope", title: account.email, value: nil, alert: account.hasError)
                         }
                     }
+                    NavigationLink {
+                        AccountSignInFlow(account: nil) { await reloadAccounts() }
+                    } label: {
+                        SettingsRow(symbol: "plus", title: String(localized: "Ajouter un compte"), value: nil)
+                    }
+                    .accessibilityIdentifier("addAccountRow")
                 }
                 group(String(localized: "Courrier")) {
                     NavigationLink { SignaturesView() } label: {

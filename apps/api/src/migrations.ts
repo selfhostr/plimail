@@ -1569,36 +1569,6 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // specs/api/mail-sender-verified.md: whether the sender of a mail is who the From says. `messages.sender_verified`
-    // is NULL until looked at (and for a message nothing could be read from), true or false after. `trusted_authserv_id`
-    // is the name of the account's receiving server, learnt from the top Received line. `sent_seals` are the mails this
-    // instance sent (a fingerprint of the headers, the hashed recipients), kept 30 days; `sent_seal_claims` makes a seal
-    // serve one message per receiving account. All nullable or new: an older image ignores them.
-    name: '0102_sender_verified',
-    statements: [
-      'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN',
-      'ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS trusted_authserv_id TEXT',
-      `CREATE TABLE IF NOT EXISTS sent_seals (
-        message_id TEXT NOT NULL,
-        digest TEXT NOT NULL,
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        recipients TEXT[] NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        PRIMARY KEY (message_id, digest)
-      )`,
-      'CREATE INDEX IF NOT EXISTS sent_seals_created_idx ON sent_seals (created_at)',
-      `CREATE TABLE IF NOT EXISTS sent_seal_claims (
-        message_id TEXT NOT NULL,
-        digest TEXT NOT NULL,
-        account_id UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
-        verified BOOLEAN NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        PRIMARY KEY (message_id, digest, account_id),
-        FOREIGN KEY (message_id, digest) REFERENCES sent_seals (message_id, digest) ON DELETE CASCADE
-      )`,
-    ],
-  },
-  {
     // specs/api/chat.md#replies: the message a message of an ordinary conversation answers (`reply_to`, of the same
     // conversation: the code checks it). One row per reply; the reply of a post is `chat_post_meta.parent_id`, another
     // thing. What is shown of the original is read from it, never copied here. The row goes with either message.
@@ -1677,6 +1647,36 @@ const APP_MIGRATIONS: Migration[] = [
         AFTER TRUNCATE ON account_notification_places
         FOR EACH STATEMENT EXECUTE FUNCTION public.plimail_sync_truncated()`,
       'ALTER TABLE chat_conversation_settings ADD COLUMN IF NOT EXISTS everywhere BOOLEAN NOT NULL DEFAULT FALSE',
+    ],
+  },
+  {
+    // specs/api/mail-sender-verified.md: whether the sender of a mail is who the From says. `messages.sender_verified`
+    // is NULL until looked at (and for a message nothing could be read from), true or false after. `trusted_authserv_id`
+    // is the name of the account's receiving server, learnt from the top Received line. `sent_seals` are the mails this
+    // instance sent (a fingerprint of the headers, the hashed recipients), kept 30 days; `sent_seal_claims` makes a seal
+    // serve one message per receiving account. All nullable or new: an older image ignores them.
+    name: '0102_sender_verified',
+    statements: [
+      'ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_verified BOOLEAN',
+      'ALTER TABLE email_accounts ADD COLUMN IF NOT EXISTS trusted_authserv_id TEXT',
+      `CREATE TABLE IF NOT EXISTS sent_seals (
+        message_id TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        recipients TEXT[] NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (message_id, digest)
+      )`,
+      'CREATE INDEX IF NOT EXISTS sent_seals_created_idx ON sent_seals (created_at)',
+      `CREATE TABLE IF NOT EXISTS sent_seal_claims (
+        message_id TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        account_id UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        verified BOOLEAN NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (message_id, digest, account_id),
+        FOREIGN KEY (message_id, digest) REFERENCES sent_seals (message_id, digest) ON DELETE CASCADE
+      )`,
     ],
   },
 ];

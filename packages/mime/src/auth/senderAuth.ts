@@ -12,9 +12,10 @@ import { registrableDomain } from './registrableDomain.ts';
 export type ArEntry = {
   /** The authserv-id: the first word. Null when the header starts with a result (Microsoft 365 writes it so). */
   id: string | null;
-  dmarc: string | null;
-  /** `header.from` of the DMARC result, when it gave one. */
-  dmarcFrom: string | null;
+  /** The header could not be read with certainty (an open quote or comment, a stray backslash): it counts for nothing. */
+  unreadable: boolean;
+  /** Every DMARC result of the header, with its `header.from` when it gave one: two that differ cancel each other. */
+  dmarc: { result: string; from: string | null }[];
   dkim: { result: string; domain: string | null }[];
   spf: string | null;
   /** The `by` host of every Received line above this header, top first; '' for a `by` that is no host name. */
@@ -59,25 +60,6 @@ export function orderedHeaders(block: Uint8Array | string): Line[] {
   return out;
 }
 
-/** The text without its RFC 5322 comments (nested ones too). */
-function withoutComments(value: string): string {
-  let depth = 0;
-  let out = '';
-  let quoted = false;
-  for (let i = 0; i < value.length; i++) {
-    const c = value[i] as string;
-    if (c === '"' && depth === 0) quoted = !quoted;
-    if (!quoted && c === '\\' && depth > 0) {
-      i++;
-      continue;
-    }
-    if (!quoted && c === '(') depth++;
-    else if (!quoted && c === ')' && depth > 0) depth--;
-    else if (depth === 0) out += c;
-  }
-  return out;
-}
-
 const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
 function hostOf(value: string): string {
@@ -87,35 +69,85 @@ function hostOf(value: string): string {
 
 /** `by <host>` of a Received header ('' when it names none, like Google's `by 2002:a17:...`). */
 function receivedByOf(value: string): string {
-  const m = /\bby\s+([^\s;()]+)/i.exec(withoutComments(value));
+  const m = /\bby\s+([^\s;()]+)/i.exec(value.replace(/\([^)]*\)/g, ' '));
   return m?.[1] ? hostOf(m[1]) : '';
 }
 
-const unquote = (v: string) => v.replace(/^"|"$/g, '').toLowerCase();
+/** What a quoted string may keep: the sender chooses text that the server copies, quoted, into its header. */
+const SAFE_QUOTED = /^[A-Za-z0-9.@_+-]*$/;
+/** Stands where a comment was: not white space, so that text around a comment can never become a separate word. */
+const COMMENT = '\u0001';
+
+/**
+ * Splits the value of an Authentication-Results header on the semicolons that are neither in a quoted string nor in
+ * a comment (RFC 5322 comments nest, `\` quotes in both). A quoted string with anything but plain characters in it
+ * is emptied (`""`): what a sender typed in his MAIL FROM or in a DKIM identity can never be read as a result. Null
+ * when the text cannot be read with certainty: an open quote or comment, a `)` with no `(`, a backslash outside.
+ */
+export function lexAuthResults(value: string): string[] | null {
+  const segments: string[] = [];
+  let current = '';
+  let depth = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i] as string;
+    if (depth > 0) {
+      if (c === '\\') i++;
+      else if (c === '(') depth++;
+      else if (c === ')' && --depth === 0) current += COMMENT;
+    } else if (c === '(') depth = 1;
+    else if (c === ')' || c === '\\') return null;
+    else if (c === '"') {
+      let body = '';
+      let closed = false;
+      for (i++; i < value.length; i++) {
+        const d = value[i] as string;
+        if (d === '\\') body += value[++i] ?? '';
+        else if (d === '"') {
+          closed = true;
+          break;
+        } else body += d;
+      }
+      if (!closed) return null;
+      current += SAFE_QUOTED.test(body) ? `"${body}"` : '""';
+    } else if (c === ';') {
+      segments.push(current);
+      current = '';
+    } else current += c;
+  }
+  if (depth > 0) return null;
+  segments.push(current);
+  return segments;
+}
+
+const unquote = (v: string) => v.replace(/"/g, '').toLowerCase();
+/** A property value: a run of plain characters and quoted strings. */
+const VALUE = '((?:"[^"]*"|[^\\s"])+)';
+
+/** The one value of `ptype.name=` in a result: null when it is not there, `?` (never a domain) when it is there twice. */
+function prop(part: string, ptype: string, name: string): string | null {
+  const all = [...part.matchAll(new RegExp(`(?:^|\\s)${ptype}\\.${name}\\s*=\\s*${VALUE}`, 'gi'))];
+  if (all.length > 1) return '?';
+  return all[0]?.[1] ? unquote(all[0][1]) : null;
+}
 
 function entryOf(value: string, above: string[]): ArEntry {
-  const parts = withoutComments(value)
-    .split(';')
-    .map((p) => p.trim());
-  const first = parts[0] ?? '';
+  const parts = lexAuthResults(value);
+  const entry: ArEntry = { id: null, unreadable: parts === null, dmarc: [], dkim: [], spf: null, above };
+  if (!parts) return entry;
+  const first = (parts[0] ?? '').replaceAll(COMMENT, ' ').trim();
   // "mx.example.net 1" or "mx.example.net": the authserv-id and an optional version. A first part with "=" is a result.
-  const id = first === '' || first.includes('=') ? null : (first.split(/\s+/)[0]?.toLowerCase() ?? null);
-  const entry: ArEntry = { id, dmarc: null, dmarcFrom: null, dkim: [], spf: null, above };
-  for (const part of id === null ? parts : parts.slice(1)) {
-    const head = /^([a-z0-9-]+)(?:\/\d+)?\s*=\s*([a-z]+)/i.exec(part);
+  entry.id = first === '' || first.includes('=') ? null : (first.split(/\s+/)[0]?.toLowerCase() ?? null);
+  for (const part of entry.id === null ? parts : parts.slice(1)) {
+    const head = new RegExp(`^\\s*([a-z0-9-]+)(?:/\\d+)?\\s*=\\s*([a-z]+)(?=\\s|$|${COMMENT})`, 'i').exec(part);
     if (!head?.[1] || !head[2]) continue;
     const method = head[1].toLowerCase();
     const result = head[2].toLowerCase();
-    const prop = (ptype: string, name: string) => {
-      const m = new RegExp(`(?:^|\\s)${ptype}\\.${name}\\s*=\\s*("[^"]*"|\\S+)`, 'i').exec(part);
-      return m?.[1] ? unquote(m[1]) : null;
-    };
-    if (method === 'dmarc' && entry.dmarc === null) {
-      entry.dmarc = result;
-      entry.dmarcFrom = prop('header', 'from');
+    if (method === 'dmarc') {
+      if (entry.dmarc.length < 4) entry.dmarc.push({ result, from: prop(part, 'header', 'from') });
     } else if (method === 'dkim') {
-      const domain = prop('header', 'd') ?? prop('header', 'i')?.replace(/^.*@/, '') ?? null;
-      if (entry.dkim.length < 8) entry.dkim.push({ result, domain });
+      const identity = prop(part, 'header', 'i');
+      const domain = prop(part, 'header', 'd') ?? (identity ? identity.slice(identity.lastIndexOf('@') + 1) : null);
+      if (entry.dkim.length < 8) entry.dkim.push({ result, domain: domain || null });
     } else if (method === 'spf' && entry.spf === null) entry.spf = result;
   }
   return entry;
@@ -157,7 +189,8 @@ export type SenderReason =
   | 'no_header'
   | 'other_server'
   | 'no_pass'
-  | 'not_aligned';
+  | 'not_aligned'
+  | 'unreadable';
 
 export type SenderVerdict = {
   /** True: the server vouches for the From domain. False: it does not. Null: nothing can be said yet. */
@@ -188,7 +221,8 @@ export function sameServer(a: string, b: string): boolean {
  *   one of them: two mean one came with the mail.
  * - Everything above it in the block was written by that server: a Received line of another host above it means the
  *   header was already there when the server took the mail in.
- * - Verified: `dmarc=pass`, or `dkim=pass` for a domain of the From domain's organisation.
+ * - Verified: `dmarc=pass` (every DMARC result of the header, and none to the contrary), or `dkim=pass` for a domain
+ *   of the From domain's organisation (`aligned`). A header that cannot be read with certainty counts for nothing.
  */
 export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; junk: boolean }): SenderVerdict {
   const no = (reason: SenderReason, failed = false): SenderVerdict => ({ verified: false, reason, failed });
@@ -200,19 +234,28 @@ export function judgeSender(stamp: AuthStamp, ctx: { trusted: string | null; jun
   const ours = stamp.entries.filter((e) => (e.id === null ? withoutId : sameServer(e.id, trusted)));
   const [entry] = ours;
   if (ours.length !== 1 || !entry || stamp.arCount > stamp.entries.length) return no('other_server');
+  if (entry.unreadable) return no('unreadable');
   if (entry.above.some((host) => host !== '' && !sameServer(host, trusted))) return no('other_server');
   const failed =
-    (entry.dmarc !== null && FAILURES.has(entry.dmarc)) || entry.dkim.some((d) => FAILURES.has(d.result));
-  const from = stamp.fromDomain ? registrableDomain(stamp.fromDomain) : null;
-  if (!from) return no('not_aligned', failed);
-  const aligned = (domain: string | null) => domain !== null && registrableDomain(domain) === from;
-  if (entry.dmarc === 'pass') {
-    if (entry.dmarcFrom !== null && !aligned(entry.dmarcFrom)) return no('not_aligned', failed);
-    return { verified: true, reason: 'ok', failed: false };
+    entry.dmarc.some((d) => FAILURES.has(d.result)) || entry.dkim.some((d) => FAILURES.has(d.result));
+  const from = stamp.fromDomain ? stamp.fromDomain.toLowerCase() : null;
+  if (!from || !registrableDomain(from)) return no('not_aligned', failed);
+  if (new Set(entry.dmarc.map((d) => d.result)).size > 1) return no('unreadable', failed);
+  if (entry.dmarc.length > 0 && entry.dmarc.every((d) => d.result === 'pass')) {
+    if (entry.dmarc.every((d) => d.from === null || aligned(d.from, from)))
+      return { verified: true, reason: 'ok', failed: false };
+    return no('not_aligned', failed);
   }
   const passes = entry.dkim.filter((d) => d.result === 'pass');
-  if (passes.some((d) => aligned(d.domain))) return { verified: true, reason: 'ok', failed: false };
+  if (passes.some((d) => d.domain !== null && aligned(d.domain, from)))
+    return { verified: true, reason: 'ok', failed: false };
   return no(passes.length > 0 ? 'not_aligned' : 'no_pass', failed);
+}
+
+/** Relaxed alignment (RFC 7489): both names belong to one organisation, and neither is a public suffix. */
+export function aligned(a: string, b: string): boolean {
+  const x = registrableDomain(a.replace(/\.$/, '').toLowerCase());
+  return x !== null && x === registrableDomain(b.replace(/\.$/, '').toLowerCase());
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');

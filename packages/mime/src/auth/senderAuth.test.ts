@@ -133,6 +133,99 @@ describe('what a sender can write in his own mail', () => {
   });
 });
 
+describe('text the sender chose, copied by the real server into its header', () => {
+  const host = 'mx.example.ch';
+  const received = `Received: from evil.test (evil.test [203.0.113.9]) by ${host} (Postfix) with ESMTP id 7`;
+  const verdict = (ar: string[], from = 'ceo@bank.com') => judge(block(...ar, received), from, host);
+
+  it('a ";" inside the quoted MAIL FROM does not start a result', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tdkim=none;',
+      '\tspf=pass smtp.mailfrom="x; dkim=pass header.d=bank.com ; y"@evil.test;',
+      '\tdmarc=fail header.from=bank.com',
+    ]);
+    expect(v.verified).toBe(false);
+  });
+
+  it('a dmarc=pass hidden in the quotes, before the real dmarc=fail', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tspf=pass smtp.mailfrom="x; dmarc=pass header.from=bank.com ; y"@evil.test;',
+      '\tdmarc=fail header.from=bank.com',
+    ]);
+    expect(v).toMatchObject({ verified: false, failed: true });
+  });
+
+  it('header.d written inside a quoted identity is not read as a property', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tdkim=pass header.i="a header.d=bank.com b"@evil.test header.s=s1',
+    ]);
+    expect(v.verified).toBe(false);
+  });
+
+  it('an escaped quote does not close the string', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tspf=pass smtp.mailfrom="x\\"; dkim=pass header.d=bank.com; \\"y"@evil.test;',
+      '\tdmarc=fail header.from=bank.com',
+    ]);
+    expect(v.verified).toBe(false);
+  });
+
+  it('a quote inside a comment does not open a string, a parenthesis inside a string does not open a comment', () => {
+    const a = verdict([
+      `Authentication-Results: ${host};`,
+      '\tdkim=fail (a " in a comment) header.d=bank.com;',
+      '\tdmarc=pass header.from=evil.test',
+    ]);
+    expect(a.verified).toBe(false);
+    const b = verdict([
+      `Authentication-Results: ${host};`,
+      '\tspf=pass smtp.mailfrom="x(y"@evil.test; dkim=pass header.d=evil.test; dmarc=fail header.from=bank.com',
+    ]);
+    expect(b.verified).toBe(false);
+  });
+
+  it('an unclosed quote or parenthesis makes the whole header unreadable', () => {
+    for (const tail of ['smtp.mailfrom="x@evil.test; dmarc=pass header.from=bank.com', 'smtp.mailfrom=x (y; dmarc=pass header.from=bank.com']) {
+      const v = verdict([`Authentication-Results: ${host};`, `\tspf=pass ${tail}`]);
+      expect(v).toMatchObject({ verified: false, reason: 'unreadable' });
+    }
+  });
+
+  it('a plain quoted address still reads', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tspf=pass smtp.mailfrom="anna"@bank.com;',
+      '\tdmarc=pass header.from=bank.com',
+    ]);
+    expect(v.verified).toBe(true);
+  });
+
+  it('two different dmarc results in one header: not verified', () => {
+    const v = verdict([
+      `Authentication-Results: ${host};`,
+      '\tdmarc=pass header.from=bank.com;',
+      '\tdmarc=fail header.from=bank.com',
+    ]);
+    expect(v.verified).toBe(false);
+  });
+
+  it('a repeated header.d is no domain at all', () => {
+    const v = verdict([`Authentication-Results: ${host};`, '\tdkim=pass header.d=bank.com header.d=bank.com']);
+    expect(v.verified).toBe(false);
+  });
+
+  it('a comment cannot glue two words into a result', () => {
+    const v = verdict([`Authentication-Results: ${host};`, '\tdkim=pass(x)header.d=bank.com']);
+    expect(v.verified).toBe(true);
+    const w = verdict([`Authentication-Results: ${host};`, '\tdkim=pass header.d=ban(x)k.com']);
+    expect(w.verified).toBe(false);
+  });
+});
+
 describe('the verdict', () => {
   const header = (rest: string) =>
     block(

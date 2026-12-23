@@ -1,6 +1,7 @@
 // What a member chose for one conversation (specs/api/chat.md#mute-and-hide, migrations 0095_chat_mute and
-// 0101_notification_places): the devices it notifies them on (else their default, the preference `chatNotifications`), and whether their list shows it; and the voice rooms they took off their list. Every function
-// writes the caller's own row only: the routes check first that they are in the conversation or see the room.
+// 0101_notification_places): where it notifies them, else their default (the preference `chatNotifications`), and
+// whether their list shows it; and the voice rooms they took off their list. Every function writes the caller's own
+// row only: the routes check first that they are in the conversation or see the room.
 import type { ChatConversationSettings, ChatNotifications } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';

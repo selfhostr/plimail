@@ -128,7 +128,10 @@ export class Person {
   }
 
   async connected(page: Page = this.page) {
-    await expect(page.getByRole('status').filter({ hasText: 'Connected' })).toBeVisible({ timeout: 25_000 });
+    // A steady call says "Connected" to screen readers only (the controls show it): attached, not visible.
+    await expect(page.getByRole('status').filter({ hasText: 'Connected' }).first()).toBeAttached({
+      timeout: 25_000,
+    });
   }
 
   stats() {

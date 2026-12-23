@@ -22234,6 +22234,17 @@
                       "items": {
                         "$ref": "#/components/schemas/ChatMessage"
                       }
+                    },
+                    "heading": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "bodyStart": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -23872,7 +23883,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
                 }
               }
             }
@@ -44069,6 +44091,27 @@
               "string",
               "null"
             ]
+          },
+          "heading": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ok",
+              "warn",
+              "bad",
+              null
+            ]
           }
         },
         "required": [
@@ -44779,6 +44822,10 @@
             "items": {
               "$ref": "#/components/schemas/ChatCardField"
             }
+          },
+          "replyTo": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "required": [

@@ -6,7 +6,6 @@
 // no GIF provider key: `features.gifs` is false. Files, reactions, GIF search, search, presence and chat photos
 // are kept in memory too (pictures are small SVGs served in place of PNGs).
 import { route } from '@plimail/client';
-import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
@@ -26,6 +25,7 @@ import type {
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
+import { editedByOther, mayEditChatMessage } from '@plimail/contract';
 import { HttpResponse } from 'msw';
 import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import { addresses, decorationOf, decorationsFeature, resetDecorations } from './chatDecorations.ts';
@@ -349,7 +349,16 @@ function seed() {
       false,
       pdfBytes(['Plan de l’atelier', 'Page deux']),
     ),
-    file(general, photoMsg, theo, 'devis-favre.pdf', 'application/pdf', 96_256, false, pdfBytes(['Devis Favre'])),
+    file(
+      general,
+      photoMsg,
+      theo,
+      'devis-favre.pdf',
+      'application/pdf',
+      96_256,
+      false,
+      pdfBytes(['Devis Favre']),
+    ),
   ];
   const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
     gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],
@@ -726,6 +735,13 @@ if (typeof window !== 'undefined') {
       broadcast?.(
         JSON.stringify({ type: 'chat', kind: 'message', conversationId, message: render(message) }),
       );
+    },
+    /** Someone else types in a conversation, or a reply to the post `parentId`: the `chat_typing` event. */
+    typing(conversationId: string, username = 'theo', parentId: string | null = null) {
+      const p = db().people.find((x) => x.username === username);
+      if (!p) return;
+      const name = p.displayName ?? p.username;
+      broadcast?.(JSON.stringify({ type: 'chat_typing', conversationId, parentId, userId: p.id, name }));
     },
     /** Someone else changed what they show: the `presence` event. */
     presence(username: string, status: ChatPresenceStatus, source: ChatPresence['source'] = 'manual') {

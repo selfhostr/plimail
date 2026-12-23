@@ -25,6 +25,11 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   yesterday: 'Gestern',
   you: 'Sie',
   composer: (name: string) => `Nachricht an ${name}`,
+  typing: {
+    one: (name: string) => `${name} schreibt gerade`,
+    two: (a: string, b: string) => `${a} und ${b} schreiben gerade`,
+    many: 'Mehrere Personen schreiben gerade',
+  },
   composerHint: 'Eingabe zum Senden, Umschalt+Eingabe für eine neue Zeile',
   send: 'Senden',
   sendFailed: 'Die Nachricht konnte nicht gesendet werden.',
@@ -59,7 +64,8 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     content: 'Inhalt',
     editPost: 'Beitrag bearbeiten',
     editReply: 'Antwort bearbeiten',
-    conflict: 'Jemand hat diesen Beitrag inzwischen geändert. Ihr Text bleibt erhalten: Speichern ersetzt die andere Fassung.',
+    conflict:
+      'Jemand hat diesen Beitrag inzwischen geändert. Ihr Text bleibt erhalten: Speichern ersetzt die andere Fassung.',
     list: 'Beiträge',
   },
   teamNameRequired: 'Geben Sie dem Team einen Namen.',

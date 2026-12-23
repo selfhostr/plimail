@@ -34,6 +34,7 @@ import { usePersonMenu } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
 import { RoomsNav } from './RoomsNav.tsx';
 import { tc } from './strings.ts';
+import { TypingName } from './Typing.tsx';
 
 const ConversationMenu = lazy(() => import('./ConversationMenu.tsx'));
 
@@ -241,7 +242,9 @@ export function ChatNav() {
                 countLabel={tc.unread}
                 className={cx(n.row, c.unread > 0 && n.unread)}
               >
-                {muted(c, <MarkedName name={c.name} of={c.peer} />)}
+                <TypingName conversationId={c.id}>
+                  {muted(c, <MarkedName name={c.name} of={c.peer} />)}
+                </TypingName>
               </NavItem>
               {c.peer && (
                 <MoreButton

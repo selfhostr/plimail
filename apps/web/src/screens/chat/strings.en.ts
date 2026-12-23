@@ -25,6 +25,11 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
   yesterday: 'Yesterday',
   you: 'you',
   composer: (name: string) => `Message ${name}`,
+  typing: {
+    one: (name: string) => `${name} is typing`,
+    two: (a: string, b: string) => `${a} and ${b} are typing`,
+    many: 'Several people are typing',
+  },
   composerHint: 'Enter to send, Shift+Enter for a new line',
   send: 'Send',
   sendFailed: 'The message could not be sent.',

@@ -149,14 +149,16 @@ export function useScrollView(opts: {
   // What grows after it is drawn (a picture, the card of a link) or a composer that resizes the view.
   const watch = useCallback(
     (list: HTMLElement | null) => {
-      const el = scroller.current;
-      if (!list || !el || typeof ResizeObserver === 'undefined') return;
+      // A child's ref is set before its parent's: the scroller may not be known yet.
+      const root = scroller.current ?? list?.closest<HTMLElement>('[data-scroll]') ?? list?.parentElement ?? null;
+      if (!list || !root || typeof ResizeObserver === 'undefined') return;
       const observer = new ResizeObserver(() => {
+        const el = scroller.current ?? root;
         if (stuck.current && !opts.startAtTop) el.scrollTop = el.scrollHeight;
         else if (anchor.current && anchor.current.id !== null && !pending.current) place(anchor.current);
       });
       observer.observe(list);
-      observer.observe(el);
+      observer.observe(root);
       return () => observer.disconnect();
     },
     [scroller, place, opts.startAtTop],

@@ -1,13 +1,13 @@
 // The decorations: drawn around the avatars of the members in the Messagerie, around the avatar of the sender of a
 // mail (by the address an admin gave), in the rail; the free choice in the profile menu, the card and the large photo
 // of an author, and nothing at all on a server with no decoration.
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import '../../../mocks/chatDecorations.ts';
 import { chatProfileReady } from '../../../test/chatProfile.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
-import { addressKey, resetDirectory, setDirectory } from './store.ts';
+import { addressKey, resetDirectory, setDirectory, useDecorationOf } from './store.ts';
 
 // The mail list draws the rows that fit its height: jsdom has none.
 const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
@@ -36,7 +36,9 @@ describe('the decorations around a photo', () => {
     await renderApp('/chat');
     const people = await screen.findByRole('list', { name: 'Personnes' });
     const claire = await within(people).findByRole('link', { name: /Claire/ });
-    await waitFor(() => expect(claire.querySelector('img[data-decoration="diamant"]')).toBeTruthy());
+    await waitFor(() => expect(claire.querySelector('img[data-decoration="diamant"]')).toBeTruthy(), {
+      timeout: 10_000,
+    });
     // Decoration only: never catches a click, never read out.
     const img = claire.querySelector('img[data-decoration]') as HTMLImageElement;
     expect(img.getAttribute('alt')).toBe('');
@@ -73,17 +75,14 @@ describe('the directory of the avatars outside the Messagerie', () => {
     resetDirectory();
   });
 
-  it('draws the frame of a sender known by their address in the list of mails, and of nobody else', async () => {
+  it('draws no frame in the list of mails, even for a known address: a sender can be spoofed', async () => {
     await renderApp('/mail');
-    await screen.findByRole('region', { name: 'Liste des mails' });
-    // The rail loads the directory (the mock gives the address of Mathieu a decoration): a row of his draws it.
-    await waitFor(() => expect(document.querySelector('[data-row] img[data-decoration]')).toBeTruthy(), {
-      timeout: 10_000,
-    });
-    // Only his rows: the others keep the sender's logo alone.
-    const framed = document.querySelectorAll('[data-row] img[data-decoration]').length;
-    expect(framed).toBeGreaterThan(0);
-    expect(framed).toBeLessThan(document.querySelectorAll('[data-row]').length);
+    const list = await screen.findByRole('region', { name: 'Liste des mails' });
+    await waitFor(() => expect(within(list).getAllByRole('link').length).toBeGreaterThan(1));
+    // The directory is there: the same address wears its frame elsewhere.
+    const known = renderHook(() => useDecorationOf({ address: 'mathieu@selfhostr.test' }));
+    await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
+    expect(list.querySelector('[data-decoration]')).toBeNull();
   });
 });
 

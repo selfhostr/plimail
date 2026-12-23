@@ -2,6 +2,8 @@
 // mockups and the selfhostr guidelines (§3.1) disagree, the mockups win; the shared names come from §3.1.
 // `tokens.css` is generated from this file (`pnpm --filter @plimail/tokens gen`) and a test keeps them equal.
 
+import { avatarColors } from './avatarColors.ts';
+
 export const color = {
   /** Page ground. */
   canvas: '#07080a',
@@ -268,7 +270,10 @@ export function darkEntries(): [string, string][] {
  * `light` or `system`; `system` follows `prefers-color-scheme` here in CSS, so it needs no script.
  */
 export function renderCss(): string {
-  const dark = cssEntries().map(([name, value]) => `  ${name}: ${value};`);
+  // The avatar colours are the same in both themes: white initials on them, whatever the page.
+  const dark = [...cssEntries(), ...avatarColors.map((c, i): [string, string] => [`--a${i}`, c])].map(
+    ([name, value]) => `  ${name}: ${value};`,
+  );
   const light = lightEntries().map(([name, value]) => `    ${name}: ${value};`);
   const lightBlock = (selector: string, indent: string) =>
     [

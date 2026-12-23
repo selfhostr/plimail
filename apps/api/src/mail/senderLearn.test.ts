@@ -221,8 +221,8 @@ describe('the server name an account is judged against', () => {
     const seed = async (n: number) => {
       for (let i = 1; i <= n; i++)
         await q(
-          `INSERT INTO messages (account_id, uid, folder, message_id, subject, date) VALUES ($1, $2, 'INBOX', $3, 's', now() - make_interval(mins => $2))`,
-          [accountId, i, `<b${i}@sender.com>`],
+          `INSERT INTO messages (account_id, uid, folder, message_id, subject, date) VALUES ($1, $2, 'INBOX', $3, 's', now() - make_interval(mins => $4::int))`,
+          [accountId, i, `<b${i}@sender.com>`, i],
         );
     };
 

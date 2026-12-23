@@ -1,11 +1,12 @@
 import { createContext, useContext } from 'react';
-import type { Occurrence } from '../../app/api.ts';
+import type { Calendar, Occurrence } from '../../app/api.ts';
 
 export type Answer = 'ACCEPTED' | 'TENTATIVE' | 'DECLINED';
 
 /** What the screen offers to the events and grids it shows. */
 export type Actions = {
   zone: string;
+  calendarOf: (id: string) => Calendar | undefined;
   edit: (o: Occurrence) => void;
   remove: (o: Occurrence) => void;
   reply: (o: Occurrence, answer: Answer) => void;

@@ -75,8 +75,8 @@ describe('the composer field grows', () => {
     const seen: { fire: () => void }[] = [];
     const Real = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
-      constructor(private cb: () => void) {
-        seen.push({ fire: () => this.cb() });
+      constructor(cb: () => void) {
+        seen.push({ fire: cb });
       }
       observe() {}
       unobserve() {}

@@ -118,7 +118,7 @@ export const part3: Pick<
       signup: 'Registrazioni',
       email: 'Email di sistema',
       backup: 'Backup',
-      ai: 'Assistente IA',
+      services: 'Servizi e chiavi',
       health: 'Stato',
       audit: 'Registro attività',
       chat: 'Organizzazioni',

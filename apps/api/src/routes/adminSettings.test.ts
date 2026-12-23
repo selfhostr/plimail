@@ -14,6 +14,7 @@ import {
   type QueryResult,
 } from 'kysely';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { registerAccountRoutes } from './accounts.ts';
 import { registerAdminBackupRoutes } from './adminBackup.ts';
@@ -187,6 +188,38 @@ describe('admin.createInvite', () => {
       'Mail server error. Check your SMTP account settings.',
     );
     expect(inviteEmailError('Message too big')).toBe('Failed to send invite email.');
+  });
+});
+
+describe('admin.createInvite: how long the link works', () => {
+  it('for the days asked, seven when none or an unknown number is', async () => {
+    const t = await createTestDb();
+    try {
+      const deps = createTestDeps({ appUrl: 'https://mail.example.com' });
+      deps.db = t.db;
+      const { rows } = await t.pool.query(
+        "INSERT INTO users (username, password_hash, is_admin) VALUES ('root', 'x', true) RETURNING id",
+      );
+      deps.users.add(rows[0].id, true);
+      const { app } = createTestApp(deps);
+      const cookie = await loginCookie(deps, { userId: rows[0].id, username: 'root', isAdmin: true });
+      const daysFor = async (expiresInDays?: number) => {
+        await t.pool.query('DELETE FROM invites');
+        const res = await app.request('/api/admin/invites', {
+          method: 'POST',
+          headers: { ...XRW, cookie },
+          body: JSON.stringify({ email: 'nina@example.org', expiresInDays }),
+        });
+        expect(res.status).toBe(200);
+        const made = await t.pool.query('SELECT expires_at FROM invites');
+        return Math.round((made.rows[0].expires_at.getTime() - deps.auth.now()) / 86_400_000);
+      };
+      expect([await daysFor(), await daysFor(1), await daysFor(30), await daysFor(12)]).toEqual([
+        7, 1, 30, 7,
+      ]);
+    } finally {
+      await t.close();
+    }
   });
 });
 

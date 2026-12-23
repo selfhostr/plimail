@@ -1,5 +1,5 @@
 // The instance's AI account, end to end on the mock server: an admin gives it a key and imposes its model in
-// Réglages › Administration › Assistant IA, a user then finds it in Réglages › Assistant IA without a field to
+// Réglages › Administration › Services et clés, a user then finds it in Réglages › Assistant IA without a field to
 // change its model, and loses the choice of an account of their own when the admin turns personal accounts off.
 // The state lives in the page, so the journey moves through the settings window without reloading.
 import { mkdirSync } from 'node:fs';
@@ -27,17 +27,18 @@ for (const theme of ['dark', 'light'] as const) {
   }) => {
     mkdirSync(outDir, { recursive: true });
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
-    await page.goto('/settings/admin/ai');
-    const dialog = page.getByRole('dialog', { name: 'Assistant IA' });
-    await expect(dialog.getByText('Incomplet : clé manquante')).toBeVisible();
+    await page.goto('/settings/admin/services');
+    const dialog = page.getByRole('dialog', { name: 'Services et clés' });
+    await expect(dialog.getByText('Clé manquante')).toBeVisible();
 
-    await dialog.getByLabel('Clé API').fill('sk-instance-e2e');
-    await dialog.getByRole('button', { name: 'Enregistrer la clé' }).click();
-    await expect(dialog.getByText('Prêt : les utilisateurs peuvent s’en servir')).toBeVisible();
-    const model = dialog.getByRole('textbox', { name: 'Modèle imposé' });
+    await dialog.getByLabel('Clé API', { exact: true }).fill('sk-instance-e2e');
+    await dialog.getByRole('button', { name: 'Enregistrer la clé' }).first().click();
+    await expect(dialog.getByText('En vigueur : mistral-small-latest')).toBeVisible();
+    const model = dialog
+      .getByRole('region', { name: 'Assistant IA' })
+      .getByRole('textbox', { name: 'Modèle' });
     await model.fill('mistral-large-latest');
     await model.blur();
-    await expect(dialog.getByText("Valeurs par défaut lues dans l'environnement du serveur")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(outDir, `admin-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
@@ -56,10 +57,10 @@ for (const theme of ['dark', 'light'] as const) {
     // Personal accounts turned off: the instance's account is the only one.
     await nav(page)
       .getByRole('group', { name: 'Administration' })
-      .getByRole('link', { name: 'Assistant IA' })
+      .getByRole('link', { name: 'Services et clés' })
       .click();
-    await dialog.getByRole('switch', { name: 'Autoriser les comptes personnels' }).click();
-    await expect(dialog.getByRole('switch', { name: 'Autoriser les comptes personnels' })).not.toBeChecked();
+    await dialog.getByRole('switch', { name: 'Comptes personnels' }).click();
+    await expect(dialog.getByRole('switch', { name: 'Comptes personnels' })).not.toBeChecked();
     await nav(page).getByRole('link', { name: 'Assistant IA' }).first().click();
     await expect(mine.getByText(/vous ne pouvez pas brancher le vôtre/)).toBeVisible();
     await expect(mine.getByRole('combobox', { name: 'Fournisseur' })).toHaveCount(0);

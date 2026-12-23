@@ -310,6 +310,32 @@ describe('voice notes: transcription', () => {
     expect(moved).toMatchObject({ hasKey: false });
   });
 
+  it('a note the chosen model does not read keeps its text: another model of OpenRouter answers, once', async () => {
+    const w = await world({ env: {} });
+    const a = await w.org('Refused');
+    await w.ok(w.root, 'PUT', '/api/admin/chat/transcription', {
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'cohere/transcribe-2-nano',
+      apiKey: 'sk-stt-secret-0123456789',
+    });
+    fake.handler = (req, res) => {
+      if (req.body.includes('openai/whisper-large-v3-turbo')) json(res, { text: 'Bonjour à tous' });
+      else res.writeHead(400).end('{"error":{"message":"unsupported file extension: webm"}}');
+    };
+    const message = await w.sendVoice(a.m1, a.team);
+    expect(await w.settled(message.attachments[0]?.id as string)).toMatchObject({
+      status: 'done',
+      transcript: 'Bonjour à tous',
+    });
+    expect(sttRequests()).toHaveLength(2);
+    // Both refuse: failed after the second, not a third time.
+    fake.requests.length = 0;
+    fake.handler = (_req, res) => void res.writeHead(415).end();
+    const other = await w.sendVoice(a.m1, a.team);
+    expect(await w.settled(other.attachments[0]?.id as string)).toMatchObject({ status: 'failed' });
+    expect(sttRequests()).toHaveLength(2);
+  });
+
   it('refuses an address that is not https on a public host', async () => {
     const w = await world({ env: {} });
     for (const baseUrl of ['http://stt.example.test/v1', 'https://127.0.0.1/v1', 'not a url']) {

@@ -1,8 +1,8 @@
 import { ApiError } from '@plimail/client';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { formatDate } from '../i18n/core.ts';
+import { Toggle } from '../settings/Controls.tsx';
 import {
-  Check,
   ConfirmDialog,
   ErrorText,
   Field,
@@ -21,6 +21,7 @@ import { k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
 import { executeRestore, planRestore, type RestorePlan, type RestoreResult } from './backupApi.ts';
 import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
+import { Setting, TextInput } from './Setting.tsx';
 import { ad, bytes, dayTime } from './strings.ts';
 
 const b = ad.backup;
@@ -53,23 +54,29 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
   if (kind === 'totpSetup') return <Note>{b.totpSetup}</Note>;
   if (kind === 'oidc') return <Note>{b.oidc}</Note>;
   return (
-    <form className={s.form} onSubmit={submit} aria-label={b.confirmTitle}>
-      {until && <Status tone="ok">{b.confirmedUntil(clock(until))}</Status>}
-      <Field
+    <form className={s.rows} onSubmit={submit} aria-label={b.confirmTitle}>
+      <Setting
         label={totp ? b.totp : b.password}
-        type={totp ? 'text' : 'password'}
-        value={secret}
-        onChange={setSecret}
-        autoComplete={totp ? 'one-time-code' : 'current-password'}
-        inputMode={totp ? 'numeric' : undefined}
-        hint={totp ? b.totpHint : undefined}
-      />
-      <div className={s.actions}>
-        <PrimaryButton type="submit" isDisabled={confirm.isPending || !secret.trim()}>
-          {confirm.isPending ? k.pending : b.confirm}
-        </PrimaryButton>
-      </div>
-      {confirm.error && <ErrorText>{backupError(confirm.error)}</ErrorText>}
+        info={totp ? b.totpHint : undefined}
+        hint={until ? b.confirmedUntil(clock(until)) : undefined}
+        error={confirm.error ? backupError(confirm.error) : null}
+      >
+        {(aria) => (
+          <span className={s.keyForm}>
+            <TextInput
+              {...aria}
+              type={totp ? 'text' : 'password'}
+              value={secret}
+              onChange={setSecret}
+              autoComplete={totp ? 'one-time-code' : 'current-password'}
+              inputMode={totp ? 'numeric' : undefined}
+            />
+            <PrimaryButton type="submit" isDisabled={confirm.isPending || !secret.trim()}>
+              {confirm.isPending ? k.pending : b.confirm}
+            </PrimaryButton>
+          </span>
+        )}
+      </Setting>
     </form>
   );
 }
@@ -112,26 +119,33 @@ function Export() {
   const ready = prepare.data;
   return (
     <>
-      <form className={s.form} onSubmit={submit} noValidate aria-label={b.exportTitle}>
-        <Check label={b.secrets} checked={secrets} onChange={setSecrets} />
-        {!secrets && <Note>{b.secretsHint}</Note>}
-        <Field
-          label={b.passphrase}
-          type="password"
-          value={pass}
-          onChange={setPass}
-          error={passError}
-          hint={b.passphraseHint}
-          autoComplete="new-password"
-        />
-        <Field
-          label={b.passphraseAgain}
-          type="password"
-          value={again}
-          onChange={setAgain}
-          error={againError}
-          autoComplete="new-password"
-        />
+      <form className={s.rows} onSubmit={submit} noValidate aria-label={b.exportTitle}>
+        <Setting label={b.secrets} hint={secrets ? undefined : b.secretsHint}>
+          {(aria) => <Toggle {...aria} checked={secrets} onChange={setSecrets} />}
+        </Setting>
+        <Setting label={b.passphrase} info={b.passphraseHint} error={passError}>
+          {(aria) => (
+            <TextInput
+              {...aria}
+              type="password"
+              value={pass}
+              onChange={setPass}
+              placeholder={b.passphraseMin}
+              autoComplete="new-password"
+            />
+          )}
+        </Setting>
+        <Setting label={b.passphraseAgain} error={againError}>
+          {(aria) => (
+            <TextInput
+              {...aria}
+              type="password"
+              value={again}
+              onChange={setAgain}
+              autoComplete="new-password"
+            />
+          )}
+        </Setting>
         <div className={s.actions}>
           <PrimaryButton type="submit" isDisabled={prepare.isPending}>
             {prepare.isPending ? k.pending : b.prepare}
@@ -140,7 +154,7 @@ function Export() {
         {prepare.error && <ErrorText>{backupError(prepare.error)}</ErrorText>}
       </form>
       {ready && (
-        <div className={s.form} role="status">
+        <div className={s.rows} role="status">
           <Row
             label={b.ready}
             hint={`${b.readyHint(bytes(ready.size), 60)} ${ready.includesSecrets ? b.withSecrets : b.withoutSecrets}.`}
@@ -180,8 +194,6 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
 }
 
 function Restore() {
-  const input = useRef<HTMLInputElement>(null);
-  const fileId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [pass, setPass] = useState('');
   const [analysing, setAnalysing] = useState(false);
@@ -239,34 +251,36 @@ function Restore() {
   const others = plan?.existing.users ?? 0;
   return (
     <>
-      <form className={s.form} onSubmit={analyse} aria-label={b.restoreTitle}>
-        <div className={s.fileLabel}>
-          <label htmlFor={fileId}>{b.file}</label>
-          <input
-            id={fileId}
-            ref={input}
-            type="file"
-            accept=".gz,.tgz,application/gzip,application/x-gzip"
-            aria-describedby={`${fileId}-hint`}
-            onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
-              reset();
-            }}
-          />
-          <span id={`${fileId}-hint`} className={kit.hint}>
-            {b.fileHint}
-          </span>
-        </div>
-        <Field
-          label={b.restorePassphrase}
-          type="password"
-          value={pass}
-          onChange={(v) => {
-            setPass(v);
-            reset();
-          }}
-          autoComplete="off"
-        />
+      <form className={s.rows} onSubmit={analyse} aria-label={b.restoreTitle}>
+        <Setting label={b.file} info={b.fileHint}>
+          {(aria) => (
+            <input
+              {...aria}
+              type="file"
+              className={s.file}
+              accept=".gz,.tgz,application/gzip,application/x-gzip"
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null);
+                reset();
+              }}
+            />
+          )}
+        </Setting>
+        <Setting label={b.passphrase}>
+          {(aria) => (
+            <TextInput
+              {...aria}
+              aria-label={b.restorePassphrase}
+              type="password"
+              value={pass}
+              onChange={(v) => {
+                setPass(v);
+                reset();
+              }}
+              autoComplete="off"
+            />
+          )}
+        </Setting>
         <div className={s.actions}>
           <PrimaryButton type="submit" isDisabled={!file || analysing}>
             {analysing ? b.analysing : b.analyse}
@@ -276,12 +290,12 @@ function Restore() {
       </form>
 
       {plan && (
-        <div className={s.form}>
+        <div className={s.rows}>
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
           <Row
             label={b.createdAt}
-            hint={`${dayTime(plan.createdAt)} — ${plan.app.name} ${plan.app.version}`}
+            hint={`${dayTime(plan.createdAt)} (${plan.app.name} ${plan.app.version})`}
           />
           <Row label={b.includesSecrets}>
             <Status tone={plan.includesSecrets ? 'ok' : 'warn'}>
@@ -308,7 +322,7 @@ function Restore() {
         {result ? (result.alreadyRestored ? b.doneNothing : b.done(result.rows)) : ''}
       </p>
       {result && (
-        <div className={s.form}>
+        <div className={s.rows}>
           {result.signedOut && <Note>{b.doneSignedOut}</Note>}
           <div className={s.actions}>
             <PrimaryButton onPress={() => window.location.assign('/')}>

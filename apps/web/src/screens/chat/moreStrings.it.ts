@@ -29,7 +29,6 @@ export const tb: Shape<typeof fr> = {
   manageTitle: 'Bot dell’organizzazione',
   newBot: 'Nuovo bot',
   name: 'Nome',
-  namePlaceholder: 'djsnake',
   prefixField: 'Prefisso dei comandi',
   prefixHint: 'Uno o due caratteri tra ! ? . $ % & + ~ ; , = -',
   create: 'Crea il bot',

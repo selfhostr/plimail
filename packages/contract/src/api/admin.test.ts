@@ -93,6 +93,7 @@ const examples: Record<string, [number, unknown]> = {
       total: 1,
     },
   ],
+  'admin.exportAuthEvents': [429, { error: 'Too many downloads. Try again later.' }],
   'admin.listInvites': [
     200,
     {

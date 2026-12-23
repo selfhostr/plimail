@@ -31,6 +31,7 @@ import {
   useCreateUser,
   useUserAction,
 } from './queries.ts';
+import { TextInput } from './Setting.tsx';
 import { ad, day } from './strings.ts';
 
 type Confirmable = Exclude<UserAction['kind'], 'password' | 'remove' | 'enable'>;
@@ -119,7 +120,9 @@ function UserRow({
         }
         hint={hint}
       >
-        <Status tone={disabled ? 'muted' : 'ok'}>{disabled ? u.disabled : u.active}</Status>
+        <Status tone={disabled ? 'muted' : 'ok'} text={disabled}>
+          {disabled ? u.disabled : u.active}
+        </Status>
         <RowMenu label={u.actions(user.username)} actions={actions} />
       </Row>
     </li>
@@ -375,16 +378,15 @@ export function UsersSection({ onForbidden }: { onForbidden: () => void }) {
     <>
       <div className={s.toolbar}>
         <div className={s.search}>
-          <Field
-            label={u.search}
+          <TextInput
             type="search"
+            aria-label={u.search}
             value={search}
             onChange={setSearch}
-            placeholder={u.searchPlaceholder}
+            placeholder={u.search}
             autoComplete="off"
           />
         </div>
-        <span className={s.spacer} />
         <TextButton onPress={() => setInviting(true)}>{u.invite}</TextButton>
         <PrimaryButton onPress={() => setCreating(true)}>{u.create}</PrimaryButton>
       </div>

@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-router';
 import { type ReactNode, Suspense } from 'react';
 import { RouterProvider as AriaRouterProvider } from 'react-aria-components';
-import { firstAdminSection, isAdminSectionId } from '../admin/sections.ts';
+import { adminSection, firstAdminSection } from '../admin/sections.ts';
 import { FirstRun } from '../onboarding/FirstRun.tsx';
 import { ErrorView } from '../pages/ErrorView.tsx';
 import { NotFound } from '../pages/NotFound.tsx';
@@ -330,8 +330,7 @@ const settingsWindow = createRoute({
     const pathname = useRouterState({ select: (state) => state.location.pathname });
     if (pathname.replace(/\/$/, '') === '/settings/security/journal')
       return <SettingsPage section="security" sub="journal" />;
-    if (params.page !== undefined)
-      return isAdminSectionId(params.page) ? <SettingsPage section="system" admin={params.page} /> : null;
+    if (params.page !== undefined) return <SettingsPage section="system" admin={adminSection(params.page)} />;
     const found = params.section ? resolveSection(params.section) : null;
     return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
   },
@@ -384,9 +383,8 @@ const settingsAdmin = createRoute({
   getParentRoute: () => settingsWindow,
   path: '/settings/admin/$page',
   beforeLoad: ({ params }) => {
-    if (!isAdminSectionId(params.page)) {
-      throw redirect({ to: '/settings/admin/$page', params: { page: firstAdminSection } });
-    }
+    const page = adminSection(params.page);
+    if (page !== params.page) throw redirect({ to: '/settings/admin/$page', params: { page } });
   },
   loader: () => load(SettingsPage, AdminPage),
   wrapInSuspense: true,
@@ -402,12 +400,11 @@ const admin = createRoute({
   },
 });
 
-const adminSection = createRoute({
+const adminPage = createRoute({
   getParentRoute: () => root,
   path: '/admin/$section',
   beforeLoad: ({ params }) => {
-    const page = isAdminSectionId(params.section) ? params.section : firstAdminSection;
-    throw redirect({ to: '/settings/admin/$page', params: { page } });
+    throw redirect({ to: '/settings/admin/$page', params: { page: adminSection(params.section) } });
   },
 });
 
@@ -445,7 +442,7 @@ export const routeTree = top.addChildren([
     help,
     about,
     admin,
-    adminSection,
+    adminPage,
     status,
     notFound,
   ]),

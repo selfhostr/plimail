@@ -5,7 +5,7 @@
 import type { ChatAttachment, ChatMessage, ChatVoiceTranscript, WsServerEvent } from '@plimail/contract';
 import { AI_OFF } from '../ai/config.ts';
 import { loadInstance } from '../ai/instance.ts';
-import { countWords, transcribe } from '../ai/transcribe.ts';
+import { countWords, transcribeNote } from '../ai/transcribe.ts';
 import { loadTranscription, type Resolved, resolveTranscription } from '../ai/transcription.ts';
 import type { AppDeps } from '../env.ts';
 import { conversationMemberIds } from './store.ts';
@@ -59,12 +59,24 @@ async function runJob(
     const resolved = await transcriptionNow(deps);
     const audio = await audioOf(deps.db, orgId, note.attachmentId);
     if (!services || !resolved || !audio) throw new Error('no service or no audio');
-    const out = await transcribe(
+    const out = await transcribeNote(
       services.http,
       resolved.target,
-      { data: audio.data, contentType: audio.contentType, filename: audio.filename },
+      resolved.fallback,
+      { data: audio.data, contentType: audio.contentType },
       run.signal,
     );
+    if (out.left) {
+      deps.log.warn(
+        {
+          model: resolved.target.model,
+          fallback: out.model,
+          contentType: audio.contentType,
+          reason: out.left,
+        },
+        'the transcription model gave no text for a voice note; another one answered',
+      );
+    }
     const t = await setVoiceDone(
       deps.db,
       orgId,

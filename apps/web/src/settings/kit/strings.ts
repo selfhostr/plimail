@@ -23,6 +23,10 @@ export const k = defineStrings('settings.kit.strings.k', {
   loadError: 'Impossible de charger cette section. Réessayez dans un instant.',
   saveError: "Impossible d'enregistrer. Réessayez dans un instant.",
   unavailable: 'Pas encore disponible sur ce serveur.',
+  /** The groups of the administration's pages in the navigation. */
+  adminGroups: { people: 'Personnes', services: 'Services', maintenance: 'Maintenance' },
+  /** What « Services et clés » holds, so that the search of the settings finds it by those names. */
+  servicesWords: 'Assistant IA, modèle, OpenRouter, transcription, GIF Giphy, clé API',
 });
 
 export const kAgo = defineStrings('settings.kit.strings.kAgo', {

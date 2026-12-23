@@ -182,13 +182,30 @@ Source: `backend/src/routes/admin.js:309-447`
 
 ## admin.getAuthEvents
 
-`GET /api/admin/auth-events?limit=&offset=`. `limit` default 100, at most 500; `offset` default 0.
+`GET /api/admin/auth-events?limit=&offset=&kind=&from=&to=`. `limit` default 100, at most 500; `offset` default 0.
+`kind`: `all` (default), `failed`, `admin` (types that start with `admin_`) or `signin` (the others). `from`
+(included) and `to` (excluded): ISO date-times. `400` for a value that is none of these.
 
-`200 { "events": AuthEvent[], "total": number }`, newest first. `AuthEvent` is the raw row:
+`200 { "events": AuthEvent[], "total": number }`, newest first; `total` counts what the filter keeps. `AuthEvent` is the raw row:
 `{ id: number | string, event_type, username: string | null, user_id: uuid | null, actor_username: string | null, ip: string | null, success: boolean, created_at: ISO string }`.
 `id` is a `BIGSERIAL`; node-postgres returns it as a **string**, which the frontend only uses as a key.
 
 Source: `backend/src/routes/admin.js:295-307`
+
+## admin.exportAuthEvents
+
+`GET /api/admin/auth-events/export?format=csv|json&separator=comma|semicolon&kind=&from=&to=`. The same events as a
+file (`Content-Disposition: attachment`, `plimail-audit-<date>.<format>`), newest first, written while they are read:
+at most 50 000, the most recent ones.
+
+- `csv` (default): UTF-8 with a byte order mark, `created_at_utc` (`YYYY-MM-DD hh:mm:ss`), `event_type`, `username`,
+  `actor_username`, `ip`, `success`, `user_id`. Cells are quoted, and one a spreadsheet would run as a formula
+  (`=`, `+`, `-`, `@`, tab) starts with an apostrophe. `separator`: Excel splits on the semicolon in most European
+  settings; default comma.
+- `json`: an array of `AuthEvent`.
+
+The log holds no user agent, so the file has none. The download itself is logged first, as `admin_audit_export`.
+`429` past 20 downloads in 10 minutes per admin.
 
 ## admin.listInvites
 
@@ -209,10 +226,11 @@ Source: `backend/src/routes/admin.js:451-467`, `frontend/src/components/AdminPan
 
 ## admin.createInvite
 
-`POST /api/admin/invites`. Body: `{ email: string }`.
+`POST /api/admin/invites`. Body: `{ email: string, expiresInDays?: 1 | 3 | 7 | 30 }` (7 by default, and for any other
+value).
 
 - Missing or not like `a@b.c` after trim: `400 "Valid email address required"`.
-- Inserts the invite (email trimmed, lower case; random 32-byte hex token; expires in 7 days;
+- Inserts the invite (email trimmed, lower case; random 32-byte hex token; expires after those days;
   `created_by` = admin) **before** checking `APP_URL`: without `APP_URL` the row is kept and the answer
   is `500 "APP_URL is not configured, set it in .env before sending invites."` (the old text joins the
   two parts with a long dash). The new backend checks `APP_URL` first and does not insert; it keeps the

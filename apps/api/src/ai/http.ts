@@ -8,10 +8,12 @@
 import { guardedFetch, type Outbound, OutboundError } from '../mail/outbound.ts';
 
 export type AiHttpRequest = {
+  /** `GET` for a provider's public list of models (ai/models.ts); everything else is a `POST`. */
+  method?: 'GET' | 'POST';
   url: string;
   headers: Record<string, string>;
-  /** A JSON text, or the bytes of a multipart form (speech-to-text). */
-  body: string | Uint8Array;
+  /** A JSON text, or the bytes of a multipart form (speech-to-text); none on a `GET`. */
+  body?: string | Uint8Array;
   /** The operator's own address: no outbound guard. */
   trusted: boolean;
   /** The client went away. */
@@ -68,7 +70,7 @@ export function createAiHttp(opts: AiHttpOptions): AiHttp {
     if (!req.trusted) {
       try {
         const res = await guardedFetch(opts.outbound, req.url, {
-          method: 'POST',
+          method: req.method ?? 'POST',
           headers: req.headers,
           body: req.body,
           // The answer of a non-streamed completion only starts when the model is done.
@@ -94,9 +96,9 @@ export function createAiHttp(opts: AiHttpOptions): AiHttp {
     let res: Response;
     try {
       res = await doFetch(req.url, {
-        method: 'POST',
+        method: req.method ?? 'POST',
         headers: req.headers,
-        body: req.body as string | Uint8Array<ArrayBuffer>,
+        body: req.body as string | Uint8Array<ArrayBuffer> | undefined,
         redirect: 'manual',
         signal: deadline,
       });

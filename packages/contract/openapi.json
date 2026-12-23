@@ -50803,6 +50803,23 @@
               "items": {}
             }
           },
+          "chatOrder": {
+            "type": "object",
+            "properties": {
+              "teams": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rooms": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "listSort": {
             "type": "object",
             "propertyNames": {

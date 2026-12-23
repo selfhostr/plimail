@@ -92,7 +92,13 @@ describe('chat: visibility', () => {
       org: null,
       role: null,
       userId: lone,
-      features: { gifs: false, voiceTranscription: false, rooms: false, maxAttachmentBytes: 26_214_400 },
+      features: {
+        gifs: false,
+        voiceTranscription: false,
+        rooms: false,
+        maxAttachmentBytes: 26_214_400,
+        decorations: null,
+      },
       unreadTotal: 0,
       calendarDnd: true,
     });

@@ -4,6 +4,32 @@ import type { adx as fr } from './extra.ts';
 export const adx: Shape<typeof fr> = {
   notConnected: 'Nicht verbunden',
   bots: 'Ein Bot ist ein Programm Ihrer Organisation. Er liest und schreibt im Bot-Kanal und kann in einem Sprachraum Ton abspielen.',
+
+  orgs: {
+    orgs: 'Organisationen',
+    newOrg: 'Neue Organisation',
+    orgName: 'Name der Organisation',
+    noOrgs: 'Keine Organisation. Erstellen Sie eine und fügen Sie Benutzer hinzu: Sie sehen dann den Chat.',
+    memberCount: (n: number) => `${n} Mitglied${n === 1 ? '' : 'er'}`,
+    rename: 'Umbenennen',
+    delete: 'Organisation löschen',
+    deleteConfirm: (name: string) =>
+      `« ${name} » löschen? Alle Teams, Nachrichten und Webhooks werden gelöscht.`,
+    members: 'Mitglieder',
+    noMembers: 'Keine Mitglieder.',
+    addMember: 'Benutzer hinzufügen',
+    pickUser: 'Benutzer',
+    role: 'Rolle',
+    roles: { admin: 'Administrator', member: 'Mitglied' },
+    remove: 'Entfernen',
+    removeLabel: (name: string) => `${name} entfernen`,
+    roleLabel: (name: string) => `Rolle von ${name}`,
+    otherOrg: 'Dieser Benutzer gehört schon zu einer anderen Organisation.',
+    nameRequired: 'Geben Sie der Organisation einen Namen.',
+    failed: 'Die Aktion ist fehlgeschlagen.',
+    add: 'Hinzufügen',
+  },
+
   setting: {
     state: 'Status',
     active: 'Aktiv',
@@ -61,7 +87,8 @@ export const adx: Shape<typeof fr> = {
     serviceInfo:
       'Das Konto des Assistenten genügt, wenn es auch transkribiert, wie OpenRouter, Mistral oder OpenAI. Ein anderer Dienst hat eine eigene Adresse und einen eigenen Schlüssel; die Rückkehr zum Konto des Assistenten löscht beide.',
     address: 'Adresse',
-    addressInfo: 'Eine öffentliche https-Adresse mit dem OpenAI-Protokoll, zum Beispiel https://api.openai.com/v1.',
+    addressInfo:
+      'Eine öffentliche https-Adresse mit dem OpenAI-Protokoll, zum Beispiel https://api.openai.com/v1.',
     modelInfo:
       'Notizen kommen als m4a (iPhone, Safari) oder webm (Chrome, Firefox) an. Bei OpenRouter geht eine Notiz, die das Modell nicht lesen kann, an ein anderes Modell.',
     keyInfo: 'Verschlüsselt auf dem Server, nur an diese Adresse gesendet, nie wieder angezeigt.',

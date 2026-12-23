@@ -330,8 +330,7 @@ const settingsWindow = createRoute({
     const pathname = useRouterState({ select: (state) => state.location.pathname });
     if (pathname.replace(/\/$/, '') === '/settings/security/journal')
       return <SettingsPage section="security" sub="journal" />;
-    if (params.page !== undefined)
-      return <SettingsPage section="system" admin={adminSection(params.page)} />;
+    if (params.page !== undefined) return <SettingsPage section="system" admin={adminSection(params.page)} />;
     const found = params.section ? resolveSection(params.section) : null;
     return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
   },

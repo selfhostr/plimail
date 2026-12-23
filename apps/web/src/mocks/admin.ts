@@ -534,7 +534,8 @@ export const adminHandlers: RequestHandler[] = [
   mockRoute(route('admin.exportAuthEvents'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     adminMock.exports.push(Object.fromEntries(q));
-    if (adminMock.exportStatus !== 200) return fail(adminMock.exportStatus, 'Too many downloads. Try again later.');
+    if (adminMock.exportStatus !== 200)
+      return fail(adminMock.exportStatus, 'Too many downloads. Try again later.');
     const format = q.get('format') ?? 'csv';
     return new HttpResponse(format === 'csv' ? '\uFEFFcreated_at_utc;event_type\r\n' : '[]', {
       headers: {
@@ -548,7 +549,8 @@ export const adminHandlers: RequestHandler[] = [
     const [kind, from, to] = [q.get('kind'), q.get('from'), q.get('to')];
     const events = adminMock.events.filter((e) => {
       const admin = e.event_type.startsWith('admin_');
-      if (kind === 'failed' ? e.success : kind === 'admin' ? !admin : kind === 'signin' && admin) return false;
+      if (kind === 'failed' ? e.success : kind === 'admin' ? !admin : kind === 'signin' && admin)
+        return false;
       return (!from || e.created_at >= from) && (!to || e.created_at < to);
     });
     const offset = Number(q.get('offset') ?? 0);

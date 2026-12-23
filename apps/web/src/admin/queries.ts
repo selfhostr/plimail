@@ -1,7 +1,13 @@
 // The administration's reads and writes. Query keys start with the route id, like the rest of the app.
 import { ApiError, route } from '@plimail/client';
 import { type AiInstancePatch, type AuthEventFilter, ai } from '@plimail/contract';
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from '../app/api.ts';
 import { k } from '../settings/kit/strings.ts';
 import {

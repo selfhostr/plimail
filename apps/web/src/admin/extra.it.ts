@@ -4,6 +4,32 @@ import type { adx as fr } from './extra.ts';
 export const adx: Shape<typeof fr> = {
   notConnected: 'Non connesso',
   bots: 'Un bot è un programma della vostra organizzazione. Legge e scrive nel canale dei bot e può riprodurre audio in una stanza vocale.',
+
+  orgs: {
+    orgs: 'Organizzazioni',
+    newOrg: 'Nuova organizzazione',
+    orgName: 'Nome dell’organizzazione',
+    noOrgs: 'Nessuna organizzazione. Creane una e aggiungi utenti: vedranno la Chat.',
+    memberCount: (n: number) => `${n} membr${n === 1 ? 'o' : 'i'}`,
+    rename: 'Rinomina',
+    delete: 'Elimina organizzazione',
+    deleteConfirm: (name: string) =>
+      `Eliminare « ${name} »? Tutti i suoi team, messaggi e webhook saranno eliminati.`,
+    members: 'Membri',
+    noMembers: 'Nessun membro.',
+    addMember: 'Aggiungi un utente',
+    pickUser: 'Utente',
+    role: 'Ruolo',
+    roles: { admin: 'Amministratore', member: 'Membro' },
+    remove: 'Rimuovi',
+    removeLabel: (name: string) => `Rimuovi ${name}`,
+    roleLabel: (name: string) => `Ruolo di ${name}`,
+    otherOrg: 'Questo utente fa già parte di un’altra organizzazione.',
+    nameRequired: 'Dai un nome all’organizzazione.',
+    failed: 'Azione non riuscita.',
+    add: 'Aggiungi',
+  },
+
   setting: {
     state: 'Stato',
     active: 'Attivo',
@@ -60,7 +86,8 @@ export const adx: Shape<typeof fr> = {
     serviceInfo:
       "L'account dell'assistente basta se sa anche trascrivere, come OpenRouter, Mistral o OpenAI. Un altro servizio ha il proprio indirizzo e la propria chiave; tornare all'account dell'assistente li cancella.",
     address: 'Indirizzo',
-    addressInfo: 'Un indirizzo https pubblico con il protocollo OpenAI, per esempio https://api.openai.com/v1.',
+    addressInfo:
+      'Un indirizzo https pubblico con il protocollo OpenAI, per esempio https://api.openai.com/v1.',
     modelInfo:
       'Le note arrivano in m4a (iPhone, Safari) o in webm (Chrome, Firefox). Su OpenRouter, una nota che il modello non legge passa a un altro modello.',
     keyInfo: 'Cifrata sul server, inviata solo a questo indirizzo, mai più mostrata.',

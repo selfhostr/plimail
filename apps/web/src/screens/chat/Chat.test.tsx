@@ -84,4 +84,3 @@ describe('the chat page', () => {
     expect(screen.queryByText('Webhooks entrants')).toBeNull();
   });
 });
-

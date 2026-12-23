@@ -36,7 +36,10 @@ export const isOpenRouter = (address: string | null) => !!address?.includes('//o
 /** What the providers answer in the tests: null for a success. */
 export const testMock = { assistant: null as AiTestResult['reason'], calls: 0 };
 
-export const aiModelHandlers = (instance: () => AiInstanceSettingsData, transcription: () => string | null) => [
+export const aiModelHandlers = (
+  instance: () => AiInstanceSettingsData,
+  transcription: () => string | null,
+) => [
   mockRoute(ai.listModels, ({ request }) => {
     const kind = new URL(request.url).searchParams.get('kind');
     if (kind === 'transcription') return { models: isOpenRouter(transcription()) ? transcriptionModels : [] };

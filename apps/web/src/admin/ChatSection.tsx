@@ -3,8 +3,8 @@
 // member; the members of an organisation see Discussions and each other, nobody else does.
 import { ApiError, route } from '@plimail/client';
 import type { ChatAdminOrg, ChatRole } from '@plimail/contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { IconChevronRight } from '@plimail/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../app/api.ts';
@@ -25,6 +25,7 @@ import {
 import { k } from '../settings/kit/strings.ts';
 import page from '../settings/SettingsPage.module.css';
 import s from './Admin.module.css';
+import { adx } from './extra.ts';
 import { isForbidden, useAdminUsers } from './queries.ts';
 
 /** This page's own address: an organisation is its hash. */
@@ -58,7 +59,7 @@ function useRefresh() {
 }
 
 function OrgDialog({ org, onClose }: { org?: ChatAdminOrg; onClose: () => void }) {
-  const g = tc.admin;
+  const g = adx.orgs;
   const refresh = useRefresh();
   const [name, setName] = useState(org?.name ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +98,7 @@ function AddMemberDialog({
   taken: ReadonlySet<string>;
   onClose: () => void;
 }) {
-  const g = tc.admin;
+  const g = adx.orgs;
   const refresh = useRefresh();
   const users = useAdminUsers('');
   const all = users.data?.pages.flatMap((p) => p.users) ?? [];
@@ -158,7 +159,7 @@ function AddMemberDialog({
 
 /** An organisation's own page: who is in it, with which role, and what can be done with it. */
 function OrgPage({ org }: { org: ChatAdminOrg }) {
-  const g = tc.admin;
+  const g = adx.orgs;
   const navigate = useNavigate();
   const members = useOrgMembers(org.id);
   const refresh = useRefresh();
@@ -234,7 +235,11 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
                       options={(['member', 'admin'] as const).map((r) => ({ value: r, label: g.roles[r] }))}
                       onChange={(role) => setRole.mutate({ userId: m.userId, role })}
                     />
-                    <TextButton danger aria-label={g.removeLabel(name)} onPress={() => remove.mutate(m.userId)}>
+                    <TextButton
+                      danger
+                      aria-label={g.removeLabel(name)}
+                      onPress={() => remove.mutate(m.userId)}
+                    >
                       {g.remove}
                     </TextButton>
                   </Row>
@@ -267,17 +272,13 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
 }
 
 function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: string | null }) {
-  const g = tc.admin;
+  const g = adx.orgs;
   const [creating, setCreating] = useState(false);
   const last = useRef<HTMLAnchorElement>(null);
   // Back from an organisation: on its line again.
   useEffect(() => last.current?.focus(), []);
   return (
-    <Group
-      title={g.orgs}
-      action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>}
-      wide
-    >
+    <Group title={g.orgs} action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>} wide>
       {orgs.length === 0 ? (
         <Empty>{g.noOrgs}</Empty>
       ) : (

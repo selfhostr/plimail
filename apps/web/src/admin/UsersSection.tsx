@@ -119,7 +119,9 @@ function UserRow({
         }
         hint={hint}
       >
-        <Status tone={disabled ? 'muted' : 'ok'} text={disabled}>{disabled ? u.disabled : u.active}</Status>
+        <Status tone={disabled ? 'muted' : 'ok'} text={disabled}>
+          {disabled ? u.disabled : u.active}
+        </Status>
         <RowMenu label={u.actions(user.username)} actions={actions} />
       </Row>
     </li>

@@ -93,17 +93,13 @@ function SmtpForm({ config }: { config: Config | null }) {
           </div>
         )}
         <Setting label={e.host} error={hostError}>
-          {(aria) => (
-            <TextInput {...aria} required value={host} onChange={setHost} autoComplete="off" />
-          )}
+          {(aria) => <TextInput {...aria} required value={host} onChange={setHost} autoComplete="off" />}
         </Setting>
         <Setting label={e.port} info={e.portHint} error={portError}>
           {(aria) => <TextInput {...aria} required value={port} onChange={setPort} inputMode="numeric" />}
         </Setting>
         <Setting label={e.user} error={userError}>
-          {(aria) => (
-            <TextInput {...aria} required value={user} onChange={setUser} autoComplete="off" />
-          )}
+          {(aria) => <TextInput {...aria} required value={user} onChange={setUser} autoComplete="off" />}
         </Setting>
         <Setting
           label={e.pass}
@@ -187,11 +183,7 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
   }, [mail.error, onForbidden]);
   return (
     <Grid>
-      <Group
-        title={e.title}
-        info={e.info}
-        wide
-      >
+      <Group title={e.title} info={e.info} wide>
         {mail.isPending ? (
           <Loading />
         ) : mail.isError ? (

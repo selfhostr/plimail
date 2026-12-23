@@ -46,7 +46,9 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
     <Icon d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 4 5" />
   ),
   signup: <Icon d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5M5 8v6M2 11h6" />,
-  services: <Icon d="M15 14a5 5 0 1 0-4.6-3L3 18.4V21h3.5v-2.5H9V16h2.4l1.7-2.4a5 5 0 0 0 1.9.4zM16.5 8v.01" />,
+  services: (
+    <Icon d="M15 14a5 5 0 1 0-4.6-3L3 18.4V21h3.5v-2.5H9V16h2.4l1.7-2.4a5 5 0 0 0 1.9.4zM16.5 8v.01" />
+  ),
   chat: (
     <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
   ),
@@ -83,7 +85,9 @@ export function SettingsNav({
   // The page in force stays in sight, in a low window as in the strip of a phone.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page is what moves it
   useEffect(() => {
-    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }, [section, admin, isAdmin]);
   const shown = useMemo(() => filterNav(query), [query]);
   const chatRole = useChatMe().data?.role;

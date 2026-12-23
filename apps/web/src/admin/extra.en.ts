@@ -4,6 +4,32 @@ import type { adx as fr } from './extra.ts';
 export const adx: Shape<typeof fr> = {
   notConnected: 'Not connected',
   bots: 'A bot is a program run by your organisation. It reads and writes in the bot channel, and may play sound in a voice room.',
+
+  orgs: {
+    orgs: 'Organisations',
+    newOrg: 'New organisation',
+    orgName: 'Organisation name',
+    noOrgs: 'No organisation. Create one, then add users to it: they will see Chat.',
+    memberCount: (n: number) => `${n} member${n === 1 ? '' : 's'}`,
+    rename: 'Rename',
+    delete: 'Delete organisation',
+    deleteConfirm: (name: string) =>
+      `Delete « ${name} »? All its teams, messages and webhooks will be deleted.`,
+    members: 'Members',
+    noMembers: 'No member.',
+    addMember: 'Add a user',
+    pickUser: 'User',
+    role: 'Role',
+    roles: { admin: 'Administrator', member: 'Member' },
+    remove: 'Remove',
+    removeLabel: (name: string) => `Remove ${name}`,
+    roleLabel: (name: string) => `Role of ${name}`,
+    otherOrg: 'This user is already in another organisation.',
+    nameRequired: 'Give the organisation a name.',
+    failed: 'The action failed.',
+    add: 'Add',
+  },
+
   setting: {
     state: 'Status',
     active: 'Active',
@@ -60,7 +86,8 @@ export const adx: Shape<typeof fr> = {
     serviceInfo:
       'The assistant’s account is enough if it transcribes too, as OpenRouter, Mistral and OpenAI do. Another service has its own address and key; going back to the assistant’s account erases them.',
     address: 'Address',
-    addressInfo: 'A public https address that speaks the OpenAI protocol, https://api.openai.com/v1 for example.',
+    addressInfo:
+      'A public https address that speaks the OpenAI protocol, https://api.openai.com/v1 for example.',
     modelInfo:
       'Notes arrive as m4a (iPhone, Safari) or webm (Chrome, Firefox). On OpenRouter, a note the model cannot read goes to another model.',
     keyInfo: 'Encrypted on the server, sent to this address only, never shown again.',

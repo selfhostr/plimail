@@ -60,7 +60,9 @@ describe('admin: the assistant', () => {
   it('starts from the environment, and says what the account lacks', async () => {
     const { assistant } = await open();
     expect(assistant.getByText("Valeurs par défaut lues dans l'environnement du serveur")).toBeTruthy();
-    expect((assistant.getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement).value).toBe('mistral');
+    expect((assistant.getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement).value).toBe(
+      'mistral',
+    );
     expect(assistant.getByText('Clé manquante')).toBeTruthy();
     expect(assistant.queryByRole('button', { name: 'Tester' })).toBeNull();
     expect((assistant.getByRole('textbox', { name: 'Modèle' }) as HTMLInputElement).value).toBe(
@@ -108,7 +110,9 @@ describe('admin: the assistant', () => {
   it('says there were too many tests', async () => {
     onOpenRouter();
     server.use(
-      http.post(`*${ai.testInstance.path}`, () => HttpResponse.json({ error: 'Too many tests' }, { status: 429 })),
+      http.post(`*${ai.testInstance.path}`, () =>
+        HttpResponse.json({ error: 'Too many tests' }, { status: 429 }),
+      ),
     );
     const { assistant, user } = await open();
     await user.click(assistant.getByRole('button', { name: 'Tester' }));
@@ -130,9 +134,9 @@ describe('admin: the transcription', () => {
   it("runs on the assistant's account with only a model to choose, the one in force written in the field", async () => {
     onOpenRouter();
     const { notes } = await open();
-    expect((notes.getByRole('combobox', { name: 'Service' }) as HTMLSelectElement).selectedOptions[0]?.text).toBe(
-      'Même compte que l’assistant',
-    );
+    expect(
+      (notes.getByRole('combobox', { name: 'Service' }) as HTMLSelectElement).selectedOptions[0]?.text,
+    ).toBe('Même compte que l’assistant');
     const model = (await notes.findByRole('combobox', { name: 'Modèle' })) as HTMLInputElement;
     expect(model.value).toBe('mistralai/voxtral-mini-transcribe-3-1');
     expect(notes.getByText('En vigueur : mistralai/voxtral-mini-transcribe-3-1')).toBeTruthy();
@@ -148,7 +152,9 @@ describe('admin: the transcription', () => {
     expect(within(list).getAllByRole('option')).toHaveLength(5);
     const turbo = within(list).getByRole('option', { name: /whisper-large-v3-turbo/ });
     expect(turbo.textContent).toContain('0,012 $ par heure');
-    expect(within(list).getByRole('option', { name: /gpt-4o-mini/ }).textContent).toContain('Prix non précisé');
+    expect(within(list).getByRole('option', { name: /gpt-4o-mini/ }).textContent).toContain(
+      'Prix non précisé',
+    );
     await user.click(turbo);
     await waitFor(() => expect(transcriptionPuts).toEqual([{ model: 'openai/whisper-large-v3-turbo' }]));
     expect(await screen.findByText('En vigueur : openai/whisper-large-v3-turbo')).toBeTruthy();
@@ -157,9 +163,7 @@ describe('admin: the transcription', () => {
 
   it('still takes a name typed by hand when the list cannot be read', async () => {
     onOpenRouter();
-    server.use(
-      http.get(`*${ai.listModels.path}`, () => HttpResponse.json({ error: 'x' }, { status: 502 })),
-    );
+    server.use(http.get(`*${ai.listModels.path}`, () => HttpResponse.json({ error: 'x' }, { status: 502 })));
     const { notes, user } = await open();
     const model = await notes.findByRole('textbox', { name: 'Modèle' });
     await user.clear(model);

@@ -123,7 +123,7 @@ describe('admin: access', () => {
         .map((g) => [g.getAttribute('aria-label'), within(g).getAllByRole('link').length]),
     ).toEqual([
       ['Personnes', 3],
-      ['Services', 2],
+      ['Services', 3],
       ['Maintenance', 3],
     ]);
     await user.click(within(group).getByRole('link', { name: 'Santé' }));
@@ -142,7 +142,12 @@ describe('admin: access', () => {
     await screen.findByRole('heading', { level: 1, name: 'Utilisateurs' });
     await user.type(screen.getByRole('searchbox', { name: 'Rechercher un réglage' }), 'giphy');
     const group = adminGroup();
-    expect(group && within(group).getAllByRole('link').map((a) => a.textContent)).toEqual(['Services et clés']);
+    expect(
+      group &&
+        within(group)
+          .getAllByRole('link')
+          .map((a) => a.textContent),
+    ).toEqual(['Services et clés']);
   });
 
   it('no longer has a link out of Réglages in Système', async () => {

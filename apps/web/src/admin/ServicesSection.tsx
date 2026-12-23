@@ -295,7 +295,7 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
       )}
       {data.baseUrl && (
         <KeySetting
-          key={data.baseUrl}
+          key={`${data.baseUrl}-key`}
           label={x.key}
           info={v.keyInfo}
           hasKey={data.hasKey}
@@ -304,7 +304,7 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
       )}
       {(!own || data.baseUrl) && (
         <ModelSetting
-          key={data.baseUrl ?? 'shared'}
+          key={`${data.baseUrl}-model`}
           label={x.model}
           info={v.modelInfo}
           value={model}

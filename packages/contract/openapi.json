@@ -54942,6 +54942,12 @@
               "links"
             ]
           },
+          "senderVerified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "senderEmail": {
             "type": [
               "string",
@@ -55103,6 +55109,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "labels": {
             "type": "array",
@@ -55288,6 +55300,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "labels": {
             "type": "array",
@@ -58898,6 +58916,12 @@
               "type": "string"
             }
           },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -60254,6 +60278,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "labels": {
             "type": "array",
@@ -62551,6 +62581,12 @@
               "type": "string"
             }
           },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -63392,6 +63428,12 @@
               "type": "string"
             }
           },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -63410,6 +63452,12 @@
           "reply_from_email": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "reply_sender_verified": {
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -63620,6 +63668,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "labels": {
             "type": "array",

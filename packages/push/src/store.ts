@@ -19,6 +19,13 @@ const NOTIFICATION_FOLDERS = sql<
   'notification_folders',
 );
 
+/** Where the account notifies while it is not muted (`account_notification_places`, no row = everywhere). */
+const NOTIFICATION_PLACES = sql<
+  'all' | 'computer' | 'phone'
+>`COALESCE((SELECT places FROM account_notification_places p WHERE p.account_id = email_accounts.id), 'all')`.as(
+  'notification_places',
+);
+
 /**
  * Browser subscriptions kept per user: each new mail fans out to every one, and a browser that subscribes
  * again after clearing its data adds a row without removing the old. Past it the oldest is dropped.
@@ -87,8 +94,8 @@ export class PushStore {
   async accountState(accountId: string): Promise<AccountAlertState | null> {
     const row = await this.db
       .selectFrom('email_accounts')
-      .select(['user_id', 'notifications_muted', 'notification_places', 'enabled'])
-      .select(NOTIFICATION_FOLDERS)
+      .select(['user_id', 'notifications_muted', 'enabled'])
+      .select([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
       .where('id', '=', accountId)
       .executeTakeFirst();
     if (!row) return null;
@@ -97,7 +104,7 @@ export class PushStore {
       muted: row.notifications_muted,
       enabled: row.enabled !== false,
       folders: row.notification_folders,
-      places: row.notification_places as 'all' | 'computer' | 'phone',
+      places: row.notification_places,
     };
   }
 

@@ -44,7 +44,6 @@ const ACCOUNT_COLUMNS = [
   'enabled',
   'include_in_unified_inbox',
   'notifications_muted',
-  'notification_places',
   'last_sync',
   'sync_error',
   'sync_error_code',
@@ -77,6 +76,13 @@ const NOTIFICATION_FOLDERS = sql<
   'notification_folders',
 );
 
+/** Where the account notifies while it is not muted (`account_notification_places`, no row = everywhere). */
+const NOTIFICATION_PLACES = sql<
+  AccountRow['notification_places']
+>`COALESCE((SELECT places FROM account_notification_places p WHERE p.account_id = email_accounts.id), 'all')`.as(
+  'notification_places',
+);
+
 type NotificationFoldersDb = { account_notification_folders: { account_id: string; folders: string[] } };
 
 const toAccount = (row: Record<string, unknown>): AccountRow => row as unknown as AccountRow;
@@ -91,7 +97,7 @@ export class PgAccountStore implements AccountStore {
     const rows = await this.db
       .selectFrom('email_accounts')
       .select(ACCOUNT_COLUMNS)
-      .select(NOTIFICATION_FOLDERS)
+      .select([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
       .where('user_id', '=', userId)
       .orderBy('sort_order')
       .orderBy('created_at')
@@ -113,7 +119,7 @@ export class PgAccountStore implements AccountStore {
     const row = await this.db
       .selectFrom('email_accounts')
       .select(ACCOUNT_COLUMNS)
-      .select(NOTIFICATION_FOLDERS)
+      .select([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
       .where('id', '=', id)
       .where('user_id', '=', userId)
       .executeTakeFirst();
@@ -145,7 +151,7 @@ export class PgAccountStore implements AccountStore {
           sort_order: sql<number>`(SELECT COALESCE(MAX(sort_order), -1) + 1 FROM email_accounts WHERE user_id = ${userId})`,
         })
         .returning(ACCOUNT_COLUMNS)
-        .returning(NOTIFICATION_FOLDERS)
+        .returning([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
         .executeTakeFirstOrThrow();
       // In the same transaction: a JMAP account never exists without its session.
       if (opts.jmap) {
@@ -166,7 +172,18 @@ export class PgAccountStore implements AccountStore {
   }
 
   async update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null> {
-    const { folder_mappings, notification_folders, ...rest } = patch;
+    const { folder_mappings, notification_folders, notification_places, ...rest } = patch;
+    if (notification_places !== undefined) {
+      if (!(await this.find(userId, id))) return null;
+      if (notification_places === 'all')
+        await sql`DELETE FROM account_notification_places WHERE account_id = ${id}::uuid`.execute(this.db);
+      else
+        await sql`INSERT INTO account_notification_places (account_id, places)
+          VALUES (${id}::uuid, ${notification_places})
+          ON CONFLICT (account_id) DO UPDATE SET places = EXCLUDED.places`.execute(this.db);
+      if (Object.keys(rest).length === 0 && folder_mappings === undefined && notification_folders === undefined)
+        return this.find(userId, id);
+    }
     if (notification_folders !== undefined) {
       if (!(await this.find(userId, id))) return null;
       await this.db
@@ -187,7 +204,7 @@ export class PgAccountStore implements AccountStore {
       .where('id', '=', id)
       .where('user_id', '=', userId)
       .returning(ACCOUNT_COLUMNS)
-      .returning(NOTIFICATION_FOLDERS)
+      .returning([NOTIFICATION_FOLDERS, NOTIFICATION_PLACES])
       .executeTakeFirst();
     return row ? toAccount(row) : null;
   }

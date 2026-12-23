@@ -122,13 +122,15 @@ function offGrid(css: string): string[] {
 }
 
 describe('the type scale', () => {
-  it('has five sizes, one step apart, and no in-between base', () => {
+  it('has five sizes, one step apart, then two named ones for the chat (messages 15, people 16)', () => {
     expect(Object.entries(fontSize)).toEqual([
       ['xs', '11px'],
       ['sm', '12px'],
       ['md', '13px'],
       ['lg', '14px'],
       ['xl', '18px'],
+      ['message', '15px'],
+      ['person', '16px'],
     ]);
   });
 

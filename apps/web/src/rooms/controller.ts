@@ -393,7 +393,8 @@ export async function toggleMute() {
  */
 async function announceDeafened(roomId: string, deafened: boolean, tries = 4): Promise<void> {
   for (let i = 0; i < tries; i++) {
-    if (get().roomId !== roomId || get().deafened !== deafened) return;
+    // The state is set just after the first ask starts: only a later try checks that the wish did not move on.
+    if (get().roomId !== roomId || (i > 0 && get().deafened !== deafened)) return;
     try {
       await api.call(route('chat.roomPresence'), { params: { id: roomId }, body: { deafened } });
       return;

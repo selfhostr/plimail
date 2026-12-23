@@ -57,7 +57,7 @@ export function DecorationPicker({
                 className={d.cell}
                 onClick={() => choose(id)}
               >
-                <span className={d.stage}>
+                <span className={d.stage} aria-hidden="true">
                   <span className={d.photo}>
                     {photo ? (
                       <img src={photo} alt="" className={s.avatarImg} draggable={false} />

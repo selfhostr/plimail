@@ -36,7 +36,7 @@ for (const light of [false, true]) {
     await start(page, light, 'cosmos');
     await page.goto('/chat');
     const people = page.getByRole('list', { name: 'Personnes' });
-    await expect(people.getByRole('link', { name: /Théo/ })).toBeVisible();
+    await expect(people.getByRole('link', { name: /Claire/ })).toBeVisible();
     await expect(page.locator('img[data-decoration]').first()).toBeVisible();
     // The frame is in the first 128 px file in the lists; no photo is ever blocked by it.
     const img = page.locator('[data-decoration="foudre"]').first();

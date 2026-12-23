@@ -8,7 +8,8 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { useAccounts, useCalendars } from '../../app/api.ts';
 import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
 import { browserZone } from '../calendar/zone.ts';
-import type { Recipient } from '../compose/draft.ts';
+import type { Attachment, Recipient } from '../compose/draft.ts';
+import { base64Of, readDataUrl, safeFilename } from '../compose/files.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { useMessage } from '../mail/queries.ts';
@@ -23,6 +24,7 @@ import {
   saveConversationId,
 } from './conversation.ts';
 import { closeDock, type DockCompose, type DockEvent, type DockMail, useAssistantDock } from './dock.ts';
+import { filesToSend } from './files.tsx';
 import { IconCheck, IconChecklist, IconReply, IconSummary, IconTranslate } from './icons.tsx';
 import { dockBox, sameBox } from './place.ts';
 import { useAiSettings } from './queries.ts';
@@ -71,13 +73,38 @@ const memory = {
 
 const start = (text: string) => ({ html: textToParagraphs(text), text });
 
+/** The files as Écrire carries them. One that cannot be read any more is left out, and missing from the window. */
+async function attachmentsOf(files: readonly File[]): Promise<{ attachments?: Attachment[] }> {
+  const read = await Promise.allSettled(
+    files.map(async (f) => ({
+      id: crypto.randomUUID(),
+      filename: safeFilename(f.name),
+      contentType: f.type || 'application/octet-stream',
+      size: f.size,
+      content: base64Of(await readDataUrl(f, () => {})),
+    })),
+  );
+  const attachments = read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  return attachments.length ? { attachments } : {};
+}
+
+/** Opens Écrire, with the files once they are read. */
+function openWith(files: readonly File[], open: (extra: { attachments?: Attachment[] }) => void): void {
+  if (!files.length) open({});
+  else void attachmentsOf(files).then(open);
+}
+
 /** "Nouveau mail avec ce texte", to the guests when the answer was about an event. */
 const newMail = (extra: { to?: Recipient[]; subject?: string } = {}): AnswerAction => ({
   id: 'new',
   label: d.newMail,
   icon: <IconCompose />,
   done: d.newMailDone,
-  run: (text) => openCompose({ mode: 'new', prefill: { ...start(text), ...extra } }),
+  mail: true,
+  run: (text, files) =>
+    openWith(files, (joined) =>
+      openCompose({ mode: 'new', prefill: { ...start(text), ...extra, ...joined } }),
+    ),
 });
 
 /** Questions whose answer is read, not sent to anybody. */
@@ -101,6 +128,7 @@ function ReadChat({ autoFocus, onClose }: Common) {
       replyTo: null,
       message: q.mail ? { messageId: q.mail.id } : null,
       ...(q.event ? { event: { eventId: q.event.eventId, recurrenceId: q.event.recurrenceId } } : {}),
+      ...(q.files ? { files: q.files.map((f) => f.id) } : {}),
       calendar: true,
       timeZone: zone,
     }),
@@ -113,7 +141,8 @@ function ReadChat({ autoFocus, onClose }: Common) {
     placed.current = true;
   }, [openEvent]);
   const about = { ...(mail ? { mail } : {}), ...(event ? { event } : {}) };
-  const ask = (content: string, kind?: string) => chat.send({ content, ...about, ...(kind ? { kind } : {}) });
+  const ask = (content: string, kind?: string) =>
+    chat.send({ content, ...about, ...filesToSend(), ...(kind ? { kind } : {}) });
 
   const mine = new Set((accounts.data ?? []).map((x) => x.email_address?.toLowerCase()));
   const guestsOf = (e: ChatMessage['event']) =>
@@ -184,8 +213,15 @@ function ReadChat({ autoFocus, onClose }: Common) {
         label,
         icon: <IconReply />,
         done: d.replied,
-        run: (text) =>
-          openCompose({ mode: 'reply', messageId: on.id, ...(withText ? { prefill: start(text) } : {}) }),
+        mail: withText,
+        run: (text, files) =>
+          openWith(files, (joined) =>
+            openCompose({
+              mode: 'reply',
+              messageId: on.id,
+              ...(withText ? { prefill: { ...start(text), ...joined } } : {}),
+            }),
+          ),
       });
       if (q.kind === 'translate') return [reply(d.answer, false)];
       if (q.kind === 'summarize') {
@@ -249,16 +285,25 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
   // The draft is read when a message goes, not when the column opened: it is what the user has written since.
   const chat = useChat((q) => {
     const now = compose.chatContext();
-    return q.answered ? now : { ...now, replyTo: null };
+    return {
+      ...now,
+      ...(q.answered ? {} : { replyTo: null }),
+      ...(q.files ? { files: q.files.map((f) => f.id) } : {}),
+    };
   }, memory);
   const subject = () => compose.subject().trim() || d.noSubject;
   const ask = (content: string) =>
     chat.send({
       content,
       draft: subject(),
+      ...filesToSend(),
       ...(answeredId ? { answered: true } : {}),
       ...(answered ? { mail: answered } : {}),
     });
+  const put = (write: (text: string) => void) => (text: string, files: File[]) => {
+    write(text);
+    if (files.length) compose.attach(files);
+  };
   const box = useDockedBox(compose);
   const panel = (
     <ChatPanel
@@ -290,8 +335,14 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
       ]}
       onAsk={ask}
       actions={() => [
-        { id: 'replace', label: ta.chat.replace, done: ta.chat.replaced, run: compose.replace },
-        { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, run: compose.insert },
+        {
+          id: 'replace',
+          label: ta.chat.replace,
+          done: ta.chat.replaced,
+          mail: true,
+          run: put(compose.replace),
+        },
+        { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, mail: true, run: put(compose.insert) },
       ]}
       autoFocus={autoFocus}
       onClose={onClose}

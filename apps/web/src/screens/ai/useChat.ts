@@ -6,7 +6,7 @@ import { type AiEventItem, type AiFoundMessage, type AiResult, ai } from '@plima
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
-import { type ChatContext, type ChatMessage, streamChat } from './chat.ts';
+import { type ChatContext, type ChatMessage, keptText, streamChat } from './chat.ts';
 import { proposedText } from './proposed.ts';
 import { AiRunError, runAi } from './run.ts';
 
@@ -38,29 +38,39 @@ const eventRow = ({ id: _i, guests: _g, ...event }: AiEventItem & { id?: unknown
 /** What the server keeps of a message: its text, what it was about, and what was found and read for it. */
 const stored = (m: ChatMessage) => ({
   role: m.role,
-  content: m.content,
+  content: keptText(m),
   ...(m.searches?.length ? { searches: m.searches } : {}),
   // The citations of the Assistant are kept as `found`; their `ref` tells them from a list of search mode.
   // On a question of the user, `found` is the mail that went with it.
   ...(m.found || m.cited || m.mail ? { found: m.found ?? m.cited ?? (m.mail ? [mailRow(m.mail)] : []) } : {}),
   ...(m.event ? { event: eventRow(m.event) } : {}),
+  ...(m.files?.length ? { files: m.files } : {}),
   ...(m.events?.length ? { events: m.events } : {}),
   ...(m.reads?.length ? { reads: m.reads } : {}),
+  ...(m.model ? { model: m.model } : {}),
 });
 
 /** Without its empty answer: what a conversation cut short keeps. */
 const settled = (list: ChatMessage[]) => {
   const last = list.at(-1);
-  return last?.role === 'assistant' && !last.content && !last.found ? list.slice(0, -1) : list;
+  return last?.role === 'assistant' && !last.content && !last.found && !last.proposed
+    ? list.slice(0, -1)
+    : list;
 };
 
 /** The answer of an action: its text, and what it proposes to create. */
-const actionAnswer = (r: AiResult): Partial<ChatMessage> =>
-  r.action === 'tasks'
+const actionAnswer = (r: AiResult): Partial<ChatMessage> => ({
+  ...(r.action === 'tasks'
     ? { content: proposedText({ tasks: r.tasks ?? [] }), tasks: r.tasks ?? [] }
     : r.action === 'event'
-      ? { content: proposedText({ event: r.event ?? null }), proposed: r.event ?? null }
-      : { content: r.text };
+      ? {
+          content: proposedText({ event: r.event ?? null }),
+          proposed: r.event ?? null,
+          ...(r.overlaps ? { overlaps: r.overlaps } : {}),
+        }
+      : { content: r.text }),
+  ...(r.model ? { model: r.model } : {}),
+});
 
 export function useChat(context: (question: ChatMessage) => ChatContext, memory?: ChatMemory) {
   const [state, setState] = useState<ChatState>(() => ({
@@ -162,10 +172,10 @@ export function useChat(context: (question: ChatMessage) => ChatContext, memory?
               onRead: (read) => show({ ...partial, reads: [...(partial.reads ?? []), read] }),
             },
           );
-          done = { ...partial, content: answer.text };
+          const { text, found, ...rest } = answer;
+          done = { ...partial, ...rest, content: text };
           // The same event: a list in search mode, the messages its text cites in the Assistant.
-          if (answer.found) done[context.search ? 'found' : 'cited'] = answer.found;
-          if (answer.events) done.events = answer.events;
+          if (found) done[context.search ? 'found' : 'cited'] = found;
         }
         if (ctrl.current !== c) return;
         messages.current = [...history, done];

@@ -2,7 +2,7 @@
 // what can be done with what is open; then questions in bubbles, answers straight on the panel. An answer goes
 // anywhere only on one of its buttons. Text is rendered as text, never as markup.
 
-import type { AiFoundMessage } from '@plimail/contract';
+import { AI_FILES_MAX, type AiFoundMessage } from '@plimail/contract';
 import {
   IconButton,
   IconCalendar,
@@ -11,11 +11,13 @@ import {
   IconPlus,
   Button as UiButton,
 } from '@plimail/ui';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
 import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
 import { dayMonth, parseIsoDay, wall } from '../calendar/zone.ts';
+import { IconPaperclip } from '../compose/icons.tsx';
+import { attachmentUrl } from '../mail/attachmentFiles.ts';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
 import { IconAssistant } from './AssistantIcon.tsx';
@@ -30,6 +32,7 @@ import {
 } from './about.tsx';
 import type { ChatMessage } from './chat.ts';
 import { type Cited, citationPieces, plainCitations } from './citations.ts';
+import { addFiles, clearFiles, FileChips, fileOf, pastedFiles, removeFile, useGivenFiles } from './files.tsx';
 import { History } from './History.tsx';
 import { IconCheck, IconCopy, IconHistory, IconSend, IconStop } from './icons.tsx';
 import { EventProposal, TasksProposal } from './Proposals.tsx';
@@ -51,7 +54,10 @@ export type AnswerAction = {
   icon?: ReactNode;
   /** Said once it is done. */
   done?: string;
-  run: (text: string) => void;
+  /** `files`: those of the question the user chose to join to the mail. */
+  run: (text: string, files: File[]) => void;
+  /** The answer becomes a mail, which the files of the question may join. */
+  mail?: boolean;
 };
 
 /** One of the buttons of the empty conversation: it asks, or starts the question for the user to finish. */
@@ -119,8 +125,18 @@ export function ChatPanel({
   }, [state.messages]);
 
   const toField = () => input.current?.focus();
+  const files = useGivenFiles();
+  const picker = useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const [tooMany, setTooMany] = useState(false);
+  const give = (list: File[]) => {
+    if (list.length) setTooMany(!addFiles(list));
+    toField();
+  };
+  // What is shown goes: a file still being read holds the question back.
+  const reading = files.some((x) => !x.read && !x.failed);
   const submit = () => {
-    if (state.running || !text.trim()) return;
+    if (state.running || reading || !text.trim()) return;
     setApplied(null);
     onAsk(text);
     setText('');
@@ -143,6 +159,21 @@ export function ChatPanel({
       aria-label={ta.dock.title}
       aria-busy={state.running}
       data-react-aria-top-layer={onTop || undefined}
+      data-dropping={dropping || undefined}
+      onDragOver={(e) => {
+        if (blocked || history || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!dropping) return;
+        e.preventDefault();
+        setDropping(false);
+        give([...e.dataTransfer.files]);
+      }}
       onKeyDown={(e) => {
         // Nothing typed here reaches the message's own shortcuts (Ctrl+Entrée sends it, Échap closes it).
         if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -181,6 +212,8 @@ export function ChatPanel({
               onPress={() => {
                 setApplied(null);
                 setHistory(false);
+                clearFiles();
+                setTooMany(false);
                 reset();
                 toField();
               }}
@@ -255,13 +288,7 @@ export function ChatPanel({
                       settled={m.outcome}
                       onSettled={(outcome) => chat.settle(i, outcome)}
                     />
-                  ) : m.proposed !== undefined ? (
-                    <EventProposal
-                      event={m.proposed}
-                      settled={m.outcome !== undefined}
-                      onSettled={() => chat.settle(i, { created: 1, failed: 0 })}
-                    />
-                  ) : m.content ? (
+                  ) : m.content && !(question?.run && m.proposed !== undefined) ? (
                     <p className={s.answerText}>
                       <CitedText content={m.content} cited={m.cited} events={m.events} />
                     </p>
@@ -270,15 +297,25 @@ export function ChatPanel({
                       {waiting(m)}
                     </p>
                   ) : null}
+                  {m.proposed !== undefined ? (
+                    <EventProposal
+                      event={m.proposed}
+                      overlaps={m.overlaps ?? []}
+                      settled={m.outcome !== undefined}
+                      onSettled={() => chat.settle(i, { created: 1, failed: 0 })}
+                    />
+                  ) : null}
                   {m.found ? <FoundList found={m.found} /> : null}
                   {m.content && !writing && !m.found && !m.tasks && m.proposed === undefined ? (
                     <AnswerButtons
                       text={plainCitations(m.content)}
                       actions={question ? actions(question) : []}
+                      files={question?.files ?? []}
                       done={applied?.index === i ? applied.how : null}
                       onDone={(how) => setApplied({ index: i, how })}
                     />
                   ) : null}
+                  {m.model && !writing ? <p className={s.model}>{ta.about.model(m.model)}</p> : null}
                 </div>
               );
             })}
@@ -296,7 +333,39 @@ export function ChatPanel({
           {/* Not a form: Entrée here asks the assistant, it must never send the message. */}
           <div className={s.chatForm}>
             {context(toField)}
+            <FileChips
+              files={files}
+              onRemove={(key) => {
+                removeFile(key, state.messages);
+                setTooMany(false);
+                toField();
+              }}
+            />
+            {tooMany ? (
+              <p role="alert" className={s.chatHint}>
+                {ta.files.tooMany(AI_FILES_MAX)}
+              </p>
+            ) : null}
+            {dropping ? <p className={s.drop}>{ta.files.drop}</p> : null}
             <div className={s.chatField}>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => {
+                  give([...(e.currentTarget.files ?? [])]);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <IconButton
+                className={s.chatAttach}
+                aria-label={ta.files.add}
+                icon={<IconPaperclip />}
+                onPress={() => picker.current?.click()}
+              />
               <textarea
                 ref={input}
                 className={s.chatInput}
@@ -306,6 +375,12 @@ export function ChatPanel({
                 maxLength={4000}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = pastedFiles(e.clipboardData);
+                  if (!pasted.length) return;
+                  e.preventDefault();
+                  give(pasted);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -321,7 +396,7 @@ export function ChatPanel({
                   aria-label={c.send}
                   icon={<IconSend />}
                   onPress={submit}
-                  isDisabled={!text.trim()}
+                  isDisabled={reading || !text.trim()}
                 />
               )}
             </div>
@@ -335,6 +410,9 @@ export function ChatPanel({
 /** What is said until the first word: where the assistant is looking, once it looks. */
 function waiting(m: ChatMessage): string {
   const read = m.reads?.at(-1);
+  if (read?.attachment) return ta.about.readingFile;
+  if (read?.inbox) return ta.about.readingInbox;
+  if (read?.contact !== undefined) return ta.about.searchingContacts;
   if (read && !read.message) return ta.about.searchingCalendar;
   return m.searches?.length ? ta.search.searching : c.thinking;
 }
@@ -343,18 +421,35 @@ function waiting(m: ChatMessage): string {
 function AnswerButtons({
   text,
   actions,
+  files,
   done,
   onDone,
 }: {
   text: string;
+  files: NonNullable<ChatMessage['files']>;
   actions: readonly AnswerAction[];
   done: string | null;
   onDone: (how: string) => void;
 }) {
+  // A file the mail was written from joins it only when asked. One of another day is no longer at hand.
+  const [joined, setJoined] = useState<readonly string[]>([]);
+  const offered = actions.some((a) => a.mail) ? files.filter((f) => fileOf(f.id)) : [];
   const copied = done === 'copied';
   const said = copied ? c.copied : actions.find((a) => a.id === done)?.done;
   return (
     <>
+      {offered.map((f) => (
+        <label key={f.id} className={s.check}>
+          <input
+            type="checkbox"
+            checked={joined.includes(f.id)}
+            onChange={(e) =>
+              setJoined((j) => (e.target.checked ? [...j, f.id] : j.filter((id) => id !== f.id)))
+            }
+          />
+          <span className={s.lineText}>{ta.files.attach(f.name)}</span>
+        </label>
+      ))}
       <div className={s.turnActions}>
         {actions.map((a, i) => (
           <UiButton
@@ -362,7 +457,10 @@ function AnswerButtons({
             variant={i === 0 ? 'primary' : 'secondary'}
             icon={a.icon}
             onPress={() => {
-              a.run(text);
+              a.run(
+                text,
+                joined.flatMap((id) => fileOf(id) ?? []),
+              );
               onDone(a.id);
             }}
           >
@@ -421,12 +519,24 @@ export function CitedText({ content, ...cited }: { content: string } & Cited) {
         </Link>
       );
     }
+    const { cite } = p;
     return (
-      <Link key={i} className={s.cite} href={mailHref(p.cite)}>
-        <span className={s.citeFrom}>{senderOf(p.cite)}</span>
-        <span className={s.citeSubject}>{subjectOf(p.cite)}</span>
-        <span className={s.citeDate}>{shortDate(p.cite.date)}</span>
-      </Link>
+      <Fragment key={i}>
+        <Link className={s.cite} href={mailHref(cite)}>
+          <span className={s.citeFrom}>{senderOf(cite)}</span>
+          <span className={s.citeSubject}>{subjectOf(cite)}</span>
+          <span className={s.citeDate}>{shortDate(cite.date)}</span>
+        </Link>
+        {cite.files?.map((f) => (
+          <Fragment key={f.part}>
+            {' '}
+            <Link className={s.cite} href={attachmentUrl(cite.id, f.part)} target="_blank">
+              <IconPaperclip size="sm" />
+              <span className={s.citeSubject}>{f.name}</span>
+            </Link>
+          </Fragment>
+        ))}
+      </Fragment>
     );
     // biome-ignore-end lint/suspicious/noArrayIndexKey: as above.
   });

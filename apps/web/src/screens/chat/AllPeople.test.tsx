@@ -59,7 +59,12 @@ const meBody = (more: object = {}) => ({
 const names = (list: HTMLElement) =>
   within(list)
     .getAllByRole('listitem')
-    .map((li) => li.textContent?.replace(/\d+ message.*$/, '').trim());
+    .map((li) => {
+      const row = li.cloneNode(true) as HTMLElement;
+      // The initials of the photo are not the name.
+      for (const face of row.querySelectorAll('[class*="face"]')) face.remove();
+      return row.textContent?.replace(/\d+ message.*$/, '').trim();
+    });
 
 const zoe = person(uuid(1), 'Zoé Bard');
 const adam = person(uuid(2), 'Adam Zeller');
@@ -83,7 +88,15 @@ describe('the people column', () => {
   it('a click on someone with no conversation opens one, at once, with its message field', async () => {
     const user = userEvent.setup();
     get('chat.members', { members: [you, adam] });
-    get('chat.conversations', { conversations: [] });
+    const conversations: object[] = [];
+    get('chat.conversations', { conversations });
+    server.use(
+      http.post(`*${route('chat.openDirect').path}`, () => {
+        const conversation = direct(adam, 'Adam Zeller', { lastMessage: null, lastMessageAt: null });
+        conversations.push(conversation);
+        return HttpResponse.json({ conversation });
+      }),
+    );
     get('chat.bots', { bots: [], channelId: null });
     get('chat.me', meBody());
     await renderApp('/chat');

@@ -56,7 +56,8 @@ export function ChatNav() {
   const search = useSearch({ strict: false }) as { c?: string };
   const navigate = useNavigate();
   const me = useChatMe().data;
-  const conversations = useConversations(!!me?.org).data?.conversations ?? [];
+  const listed = useConversations(!!me?.org);
+  const conversations = listed.data?.conversations ?? [];
   const members = useMembers(!!me?.org).data?.members ?? [];
   const openDirect = useOpenDirect();
   const { openPerson, personMenu } = usePersonMenu();
@@ -109,7 +110,8 @@ export function ChatNav() {
       (x) => x.id !== me.userId && !withDirect.has(x.id) && (!typed || match(nameOf(x)) || match(x.username)),
     )
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  const people = typed || everyone ? others : others.slice(0, PEOPLE_FIRST);
+  // Not before the conversations: until they are known, someone already written to, or hidden, would show here.
+  const people = listed.isPending ? [] : typed || everyone ? others : others.slice(0, PEOPLE_FIRST);
 
   // The bots share one conversation (specs/api/chat-bots.md#the-bot-channel): each is a way into it. What waits in it
   // is said once, on the first; its count is only of the messages that mention the reader.
@@ -275,12 +277,12 @@ export function ChatNav() {
             </li>
           ))}
         </ul>
-        {!typed && !everyone && others.length > PEOPLE_FIRST && (
+        {!typed && !everyone && people.length < others.length && !listed.isPending && (
           <button type="button" className={n.seeAll} onClick={() => setEveryone(true)}>
             {tc.seeEveryone(others.length)}
           </button>
         )}
-        {botRows.length + directs.length + people.length === 0 && (
+        {!listed.isPending && botRows.length + directs.length + people.length === 0 && (
           <p className={s.navEmpty}>{typed ? tc.noMatch : tc.noDirects}</p>
         )}
         <HiddenNav conversations={conversations} rooms={rooms} match={match} />

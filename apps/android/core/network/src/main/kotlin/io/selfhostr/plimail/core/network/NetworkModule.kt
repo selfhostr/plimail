@@ -36,6 +36,9 @@ object NetworkModule {
     /** The largest JSON answer read without the user asking for it: two at a time must fit in the memory of a small phone. */
     private const val MAX_BACKGROUND_ANSWER = 10L * 1024 * 1024
 
+    /** Thousands of events: an event that repeats every minute gives more, which would end the process as it is read. */
+    private const val MAX_CALENDAR_ANSWER = 8L * 1024 * 1024
+
     @Provides
     @Singleton
     fun okHttp(current: CurrentServer, user: UserRequests): OkHttpClient =
@@ -82,7 +85,8 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun calendarApi(retrofit: Retrofit): CalendarApi = retrofit.create(CalendarApi::class.java)
+    fun calendarApi(client: OkHttpClient): CalendarApi =
+        PlimailHttp.retrofit(client.newBuilder().addInterceptor(AnswerLimitInterceptor(MAX_CALENDAR_ANSWER)).build()).create(CalendarApi::class.java)
 
     @Provides
     @Singleton

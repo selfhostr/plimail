@@ -165,7 +165,7 @@ class ComposeViewModel @Inject constructor(
                     link?.let { StartingDraft(to = it.to.asRecipients(), cc = it.cc.asRecipients(), subject = it.subject) } ?: StartingDraft()
                 }
                 val resumed = if (id != null && (mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll)) resumeOf(id, identities) else null
-                if (resumed != null) return@launch resume(resumed, identities)
+                if (resumed != null) return@launch resume(resumed, identities, start.replyElsewhere)
                 val from = identities.firstOrNull { it.key == start.fromKey } ?: identities.firstOrNull()
                 _state.update {
                     it.copy(
@@ -179,6 +179,7 @@ class ComposeViewModel @Inject constructor(
                         subject = start.subject,
                         body = initialText?.let { text -> TextFieldValue(text, TextRange(text.length)) } ?: it.body,
                         quote = start.quote,
+                        replyElsewhere = start.replyElsewhere,
                         attachments = start.forwarded.map { f -> ComposeAttachment.Forwarded("f${keys.incrementAndGet()}", f) },
                         error = if (identities.isEmpty()) ComposeError.NoAccount else null,
                     )
@@ -245,7 +246,7 @@ class ComposeViewModel @Inject constructor(
     }
 
     /** Opens the saved reply draft as it was; its files are uploaded again (the next save replaces the old copy). */
-    private fun resume(d: ResumedDraft, identities: List<Identity>) {
+    private fun resume(d: ResumedDraft, identities: List<Identity>, replyElsewhere: List<String>) {
         val from = identities.firstOrNull { it.key == d.fromKey } ?: identities.firstOrNull()
         _state.update {
             it.copy(
@@ -265,6 +266,7 @@ class ComposeViewModel @Inject constructor(
                 highPriority = d.highPriority,
                 readReceipt = d.readReceipt,
                 draft = d.ref,
+                replyElsewhere = replyElsewhere,
                 error = if (identities.isEmpty()) ComposeError.NoAccount else null,
             )
         }

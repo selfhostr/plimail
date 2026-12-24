@@ -31,7 +31,14 @@ enum class ComposeMode(val arg: String) {
 /** One address of To, Cc or Bcc. [name] only when known (a suggestion, the original message). */
 data class Recipient(val email: String, val name: String? = null) {
     val valid: Boolean get() = isValidEmail(email)
-    val label: String get() = name?.takeIf { it.isNotBlank() } ?: email
+
+    /** The name, unless it could be taken for an address: then the address the message really goes to. */
+    val label: String get() = name?.takeIf { n -> n.isNotBlank() && n.none { it in AT_SIGNS } } ?: email
+
+    private companion object {
+        /** `@` and the characters drawn like it. */
+        const val AT_SIGNS = "@\uFF20\uFE6B"
+    }
 }
 
 enum class RecipientField { To, Cc, Bcc }
@@ -76,6 +83,8 @@ data class StartingDraft(
     val forwarded: List<ForwardedFile> = emptyList(),
     /** The identity the original was addressed to, when it is one of the user's. */
     val fromKey: String? = null,
+    /** The addresses the sender asks to answer to (`Reply-To`) other than their own. */
+    val replyElsewhere: List<String> = emptyList(),
 )
 
 /** 25 MB over uploads and forwarded parts (spec mail-send, "25 MB total"). */
@@ -241,7 +250,11 @@ fun startingDraft(
         val inTo = to.map { it.email.lowercase() }.toSet()
         cc = addRecipients(emptyList(), m.ccAddresses.orEmpty().filter(::notOwn).filter { it.email.lowercase() !in inTo }.map(::toRecipient))
     }
-    return StartingDraft(to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone), fromKey = fromKey)
+    val elsewhere = m.replyTo.orEmpty().filter(::notOwn).map { it.email.trim() }.filterNot { it.isEmpty() || it.equals(m.fromEmail?.trim(), ignoreCase = true) }
+    return StartingDraft(
+        to = to, cc = cc, subject = prefixSubject("Re", m.subject), quote = quoteOf(m, body, forward = false, zone), fromKey = fromKey,
+        replyElsewhere = elsewhere.distinctBy { it.lowercase() },
+    )
 }
 
 /** The identity the original was addressed to (an alias first), else the account it arrived in. */

@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.agenda
 
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.core.ui.keepFairly
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -35,6 +36,29 @@ fun List<Occurrence>.allDayOn(day: LocalDate, zone: ZoneId): List<Occurrence> {
     return filter { o ->
         o.covers(day, zone) && (o.allDay || (!Instant.parse(o.start).isAfter(dayStart) && !Instant.parse(o.end).isBefore(dayEnd)))
     }.sortedWith(compareBy({ it.start }, { it.summary }))
+}
+
+/** The most events of one day, and of all the days loaded, that the views draw: more is unreadable, and stops the phone. */
+internal const val MaxDayEvents = 200
+internal const val MaxEvents = 3_000
+
+/**
+ * The events the views can draw: all of them, but for a calendar with an event every minute. Then the first ones of every
+ * event on each day, so the ordinary ones stay.
+ */
+fun List<Occurrence>.drawable(range: DayRange, zone: ZoneId): List<Occurrence> {
+    if (size <= MaxDayEvents) return this
+    val perDay = HashMap<LocalDate, Int>()
+    val placed = map { o ->
+        val first = maxOf(o.startDate(zone), range.start)
+        o to DayRange(first, minOf(o.endDate(zone), range.end).coerceAtLeast(first))
+    }
+    return placed.keepFairly(MaxEvents, series = { (o, days) -> o.eventId to days.start }) { (_, days) ->
+        val covered = generateSequence(days.start) { it.plusDays(1) }.takeWhile { !it.isAfter(days.end) }.toList()
+        val fits = covered.all { (perDay[it] ?: 0) < MaxDayEvents }
+        if (fits) covered.forEach { perDay[it] = (perDay[it] ?: 0) + 1 }
+        fits
+    }.map { it.first }
 }
 
 /**

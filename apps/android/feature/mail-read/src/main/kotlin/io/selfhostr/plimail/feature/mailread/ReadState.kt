@@ -51,6 +51,10 @@ data class ReaderMessage(
     val inJunk: Boolean
         get() = folder.lowercase().let { it == "junk" || it == "spam" || it.endsWith(".junk") || it.endsWith("/junk") }
 
+    /** Where an answer goes when it is not to the sender: the addresses of Reply-To other than From, never their names. */
+    val replyElsewhere: List<String>
+        get() = replyTo.map { it.email.trim() }.filter { it.isNotEmpty() && !it.equals(fromEmail?.trim(), ignoreCase = true) }.distinctBy { it.lowercase() }
+
     /** The account's own address is among the recipients ("À moi"). */
     val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
     val senderLabel: String get() = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()

@@ -124,7 +124,12 @@ data class ComposeUiState(
     val aiReady: Boolean = false,
     /** The assistant's sheet, while it is open. */
     val ai: AiDraftState? = null,
+    /** The `Reply-To` addresses of the original other than its sender's. */
+    val replyElsewhere: List<String> = emptyList(),
 ) {
+    /** Those the message still goes to: said under « À », whatever name they came with. */
+    val replyTo: List<String> get() = replyElsewhere.filter { e -> (to + cc + bcc).any { it.email.equals(e, ignoreCase = true) } }
+
     fun recipients(field: RecipientField): List<Recipient> = when (field) {
         RecipientField.To -> to
         RecipientField.Cc -> cc

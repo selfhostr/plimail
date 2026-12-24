@@ -24,9 +24,15 @@ internal class ChatRoomPhotos @Inject constructor(
     private val lock = Mutex()
     private var paths: Map<String, String> = emptyMap()
     private var readAt = 0L
+    private var turn = 0
 
     private suspend fun paths(): Map<String, String> = lock.withLock {
         val now = System.currentTimeMillis()
+        if (turn != repository.turn) {
+            turn = repository.turn
+            paths = emptyMap()
+            readAt = 0L
+        }
         if (readAt == 0L || now - readAt > REFRESH_MS) {
             try {
                 paths = repository.members().mapNotNull { m -> m.photoUrl?.let { m.id.lowercase() to it } }.toMap()

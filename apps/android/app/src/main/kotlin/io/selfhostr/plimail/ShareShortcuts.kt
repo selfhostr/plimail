@@ -20,7 +20,6 @@ import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
-import io.selfhostr.plimail.core.auth.shareOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,22 +49,11 @@ internal object ShareShortcuts {
     /** As in share_targets.xml. */
     const val CATEGORY = "io.selfhostr.plimail.category.SHARE_TARGET"
 
-    /** Follows the session, the lock, the preview setting and the list of conversations. Called once by the application. */
+    /** Follows the session, the lock, the preview setting and the list of conversations ([ForgetPerson] empties it). Called once by the application. */
     fun follow(context: Context, sessions: SessionRepository, lock: AppLock, push: PushRegistrar, recents: RecentChats, scope: CoroutineScope) {
         val app = context.applicationContext
         // Before the plan below, on the same thread: a name taken away must not come back.
         renew(app)
-        scope.launch {
-            var owner: String? = null
-            sessions.state.collect { state ->
-                val next = (state as? AuthState.SignedIn)?.session?.shareOwner
-                if (state is AuthState.SignedOut || (owner != null && next != null && next != owner)) {
-                    recents.clear()
-                    apply(app, ShortcutPlan.Remove)
-                }
-                owner = next ?: owner
-            }
-        }
         scope.launch {
             combine(sessions.state, lock.settings, push.previewChoice, recents.chats) { auth, settings, preview, chats ->
                 shortcutPlan(auth, settings.hasPin, preview, chats)

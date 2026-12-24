@@ -29,6 +29,10 @@ class AgendaOpenRequests @Inject constructor() {
         _pending.value = event
     }
 
+    fun forget() {
+        _pending.value = null
+    }
+
     fun consume(event: EventToOpen) {
         _pending.compareAndSet(event, null)
     }

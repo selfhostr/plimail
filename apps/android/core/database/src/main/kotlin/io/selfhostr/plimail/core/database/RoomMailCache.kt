@@ -689,6 +689,8 @@ class RoomMailCache internal constructor(
             files.clear()
             try {
                 db.clearAllTables()
+                // The journal beside the file still holds the pages written before: emptied too.
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
             } catch (e: Exception) {
                 // It cannot be opened (a migration that found the disk full) or written: the file itself goes.
                 Log.w(TAG, "the mail database could not be emptied, it is deleted", e)

@@ -45,14 +45,16 @@ internal class ChatSeat(
  */
 @Singleton
 internal class ChatRepository @Inject constructor(private val api: ChatApi, private val recents: RecentChats = RecentChats()) {
-    @Volatile
-    private var seat: ChatSeat? = null
+    /** The caller's place, forgotten with the account ([RecentChats.clear]). */
+    private val seat: ChatSeat? get() = recents.known.seat
+
+    /** Changes when the account does. */
+    val turn: Int get() = recents.turn
 
     suspend fun me(): ChatSeat {
         val asked = recents.turn
         val me = api.me().bodyOrThrow()
         return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels && me.features.createChannels).also {
-            seat = it
             recents.read(asked, seat = it)
         }
     }

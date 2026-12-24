@@ -104,6 +104,9 @@ object ShareWork {
     /** The copy of [id] ended after its screen was gone: the user is called back to choose where it goes. */
     fun ready(context: Context, id: String) = ShareNotices.ready(context, id)
 
+    /** Whether a notification is one of the shares'. */
+    fun isNotice(tag: String?, id: Int): Boolean = ShareNotices.isOne(tag, id)
+
     /** The share screen opens on [id]. */
     fun shown(context: Context, id: String) = ShareNotices.cancel(context, id)
 
@@ -243,6 +246,8 @@ internal object ShareNotices {
     private const val FOREGROUND_ID = 0x5A0000
 
     private fun tag(id: String) = "share:$id"
+
+    fun isOne(tag: String?, id: Int): Boolean = tag?.startsWith("share:") == true || (tag == null && id in FOREGROUND_ID..FOREGROUND_ID + 0xFFFF)
 
     fun foreground(context: Context, id: String): ForegroundInfo {
         val notification = build(context, CHANNEL, android.R.drawable.stat_sys_upload, R.string.share_notice_sending) { setOngoing(true).setProgress(0, 0, true) }

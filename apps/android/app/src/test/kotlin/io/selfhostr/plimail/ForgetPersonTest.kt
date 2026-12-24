@@ -1,0 +1,198 @@
+package io.selfhostr.plimail
+
+import android.app.AlarmManager
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.ShortcutManager
+import androidx.test.core.app.ApplicationProvider
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
+import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
+import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.database.RoomMailCache
+import io.selfhostr.plimail.core.designsystem.DecorationSource
+import io.selfhostr.plimail.core.push.FcmTokens
+import io.selfhostr.plimail.core.push.InMemoryPushStore
+import io.selfhostr.plimail.core.push.PushAppInfo
+import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.core.push.PushRelayClient
+import io.selfhostr.plimail.core.push.PushState
+import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.agenda.AgendaClock
+import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
+import io.selfhostr.plimail.feature.agenda.AlarmReminderScheduler
+import io.selfhostr.plimail.feature.agenda.EventToOpen
+import io.selfhostr.plimail.feature.agenda.SharedPreferencesAgendaViewStore
+import io.selfhostr.plimail.feature.chat.RecentChat
+import io.selfhostr.plimail.feature.chat.RecentChats
+import io.selfhostr.plimail.feature.compose.PrefsRecipientCache
+import io.selfhostr.plimail.feature.compose.Recipient
+import io.selfhostr.plimail.feature.maillist.PrefsRecentSearches
+import io.selfhostr.plimail.feature.maillist.data.FaviconCache
+import io.selfhostr.plimail.feature.maillist.data.MailRepository
+import io.selfhostr.plimail.core.ui.SecretClipboard
+import io.selfhostr.plimail.feature.widgets.AgendaSnapshot
+import io.selfhostr.plimail.feature.widgets.AgendaWidgetStore
+import io.selfhostr.plimail.feature.widgets.WidgetEvent
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.lang.reflect.Proxy
+import java.time.Clock
+import java.time.ZonedDateTime
+
+/** Everything the app keeps about someone outside the database, filled in as they use it, then looked for after they left. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ForgetPersonTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+    private val mock = MockServer(token = "plmd_t")
+    private val sessions = SessionRepository(InMemorySessionStore(), mock.current)
+    private val pushStore = InMemoryPushStore(PushState.fresh())
+    private val storage = RoomMailCache.open(context)
+    private val reminders = AlarmReminderScheduler(context, mock.api<CalendarApi>(), AgendaClock { ZonedDateTime.now() })
+    private val agenda = SharedPreferencesAgendaViewStore(context)
+    private val requests = AgendaOpenRequests()
+    private val recipients = PrefsRecipientCache(context)
+    private val searches = PrefsRecentSearches(context)
+    private val undo = UndoCenter()
+    private var picturesReset = 0
+    private val decorations = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DecorationSource::class.java)) { _, method, _ ->
+        if (method.name == "reset") picturesReset++
+        null
+    } as DecorationSource
+    private val fcm = object : FcmTokens {
+        override val available = false
+        override suspend fun token() = throw IllegalStateException()
+        override suspend fun delete() = Unit
+    }
+    private val forget = ForgetPerson(
+        context,
+        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()),
+        MailRepository(mock.api(), mock.api(), mock.api(), storage, TestNetwork(), ConversationGrouping(InMemoryConversationGroupingPrefs(), mock.api(), mock.api())),
+        PushRegistrar(mock.api(), mock.api(), PushRelayClient(), pushStore, fcm, mock.current, PushAppInfo("0", "fr-CH")),
+        reminders, agenda, requests, recipients, searches, RecentChats(), decorations, FaviconCache(mock.api()), undo, SecretClipboard(context),
+    )
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+
+    @After
+    fun close() {
+        storage.close()
+        mock.close()
+    }
+
+    private fun notify(tag: String?, id: Int) =
+        notifications.notify(tag, id, Notification.Builder(context, "c").setSmallIcon(android.R.drawable.ic_menu_agenda).setContentTitle(MARK).build())
+
+    private suspend fun use() {
+        notifications.createNotificationChannel(NotificationChannel("c", "c", NotificationManager.IMPORTANCE_LOW))
+        val soon = ZonedDateTime.now().plusHours(1).toInstant()
+        mock.enqueueJson(200, """{"reminders":[{"key":"$MARK","eventId":"e","calendarId":"c","recurrenceId":null,"summary":"$MARK","location":null,"allDay":false,"start":"$soon","end":"$soon","at":"$soon"}]}""")
+        assertTrue(reminders.sync())
+        agenda.later = mapOf(MARK to 1L)
+        requests.open(EventToOpen(MARK, null, "2026-12-07"))
+        recipients.remember(listOf(Recipient("$MARK@exemple.ch", MARK)))
+        searches.save(listOf(MARK))
+        AgendaWidgetStore(context).save(AgendaSnapshot(1, listOf(WidgetEvent("e", MARK, start = 1, end = 2, allDay = false)), null))
+        storage.putValue("k", null, MARK)
+        listOf("attachments/m1/2/$MARK.pdf", "attachments/chat/k/$MARK.pdf", "voice/$MARK.m4a", "later/$MARK").forEach {
+            File(context.cacheDir, it).apply { parentFile!!.mkdirs() }.writeText(MARK)
+        }
+        ShareShortcuts.apply(context, ShortcutPlan.Publish(listOf(RecentChat("c1", MARK))))
+        undo.hold(ToastText(0), listOf(MARK)) {}
+        notify("reminder:$MARK", 1)
+        notify(null, 7)
+        notify("share:share-held", 5)
+    }
+
+    /** The files of the app that hold the mark, in their name or in their bytes. */
+    private fun traces(): List<String> = File(context.applicationInfo.dataDir).walk()
+        .filter { it.isFile && (MARK in it.path || MARK in it.readBytes().toString(Charsets.ISO_8859_1)) }.map { it.path }.toList()
+
+    @Test
+    fun `nothing of the person is left`() = runBlocking {
+        use()
+        assertTrue(traces().size >= 8)
+        forget.forget()
+        assertEquals(emptyList<String>(), traces())
+        assertEquals(0, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
+        assertEquals(listOf("share:share-held"), notifications.activeNotifications.map { it.tag })
+        assertEquals(0, context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.size)
+        assertEquals(emptyList<Recipient>(), recipients.matches(MARK, 8))
+        assertNull(requests.pending.value)
+        assertNull(undo.toast.value)
+        assertNull(pushStore.state)
+        assertEquals(1, picturesReset)
+        assertEquals(0, context.cacheDir.list()!!.size)
+        // What each file of preferences may still hold, by key: a new one must be thought about.
+        val left = File(context.applicationInfo.dataDir, "shared_prefs").list().orEmpty().map { it.removeSuffix(".xml") }
+            .associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.keys }.filterValues { it.isNotEmpty() }
+        assertEquals(mapOf("agenda" to setOf("later"), "agenda_widgets" to setOf("tick"), "mail_search" to setOf("recentSearches")), left)
+        assertEquals("", context.getSharedPreferences("mail_search", Context.MODE_PRIVATE).getString("recentSearches", null))
+        assertEquals(emptyMap<String, Long>(), agenda.later)
+    }
+
+    @Test
+    fun `a sign-out, a refused session and another account all forget, a new token does not`() = runBlocking {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val server = mock.server.url("/").toString()
+        fun gone() {
+            val end = System.currentTimeMillis() + 10_000
+            while (picturesReset == 0 && System.currentTimeMillis() < end) Thread.sleep(10)
+            assertEquals(emptyList<String>(), searches.load())
+            picturesReset = 0
+            searches.save(listOf(MARK))
+        }
+        sessions.signedIn(StoredSession(server, "t1", "d", "first"))
+        forget.follow(sessions.state, scope)
+        searches.save(listOf(MARK))
+        assertTrue(sessions.tokenRefreshed(sessions.session!!, "t2", null, 1))
+        assertEquals(listOf(MARK), searches.load())
+        sessions.signedIn(StoredSession(server, "t3", "d", "second"))
+        gone()
+        sessions.signOut()
+        gone()
+        sessions.signedIn(StoredSession(server, "t4", "d", "second"))
+        assertEquals(listOf(MARK), searches.load())
+        // Refused by the server, no screen there.
+        mock.current.onInvalidToken?.invoke("t4")
+        gone()
+        assertFalse(sessions.session != null)
+    }
+
+    @Test
+    fun `the sign-in code leaves the clipboard, another text stays`() = runBlocking {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Plimail sign-in code", "ABCD"))
+        forget.forget()
+        assertFalse(clipboard.hasPrimaryClip())
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("x", "mine"))
+        forget.forget()
+        assertTrue(clipboard.hasPrimaryClip())
+    }
+
+    private companion object {
+        const val MARK = "Secret-de-Marie"
+    }
+}

@@ -29,7 +29,7 @@ export const a = defineStrings('screens.auth.strings.a', {
     expiredDraft:
       "Votre session a expiré. Le texte que le serveur n'avait pas reçu est gardé dans ce navigateur : reconnectez-vous pour le retrouver. Il est effacé dans 7 jours, ou si quelqu'un d'autre se connecte ici.",
     expiredLost:
-      "Votre session a expiré. Le texte que vous écriviez est perdu : le serveur ne l'avait pas reçu et il ne pouvait pas être gardé dans ce navigateur. Reconnectez-vous.",
+      "Votre session a expiré. Un texte ou un fichier que le serveur n'avait pas reçu est perdu : il ne pouvait pas être gardé dans ce navigateur. Reconnectez-vous.",
     lockedOut: 'Trop de codes PIN faux : la session a été fermée. Reconnectez-vous.',
     lockedOutDraft:
       "Trop de codes PIN faux : la session a été fermée, et le texte que le serveur n'avait pas reçu a été effacé. Reconnectez-vous.",

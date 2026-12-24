@@ -106,7 +106,7 @@ export const dataHandlers: RequestHandler[] = [
       total: 4,
       created: 2,
       skipped: 1,
-      failed: [{ summary: 'Dentiste', reason: 'DTSTART manquant' }],
+      failed: [{ summary: 'Dentiste', reason: 'Unreadable start (DTSTART)' }],
       items: [],
     };
   }),

@@ -205,7 +205,16 @@ describe('sign-in page', () => {
 
 describe('a session that expires or locks while the app is open', () => {
   it('a 401 from any call goes to sign-in with a notice, then back to the same page', async () => {
-    server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
+    server.use(
+      mock(
+        'accounts.list',
+        () => {
+          resetMockSession('signedOut');
+          return { error: 'Not authenticated' };
+        },
+        401,
+      ),
+    );
     const page = `/mail/${fx.accounts[0]?.id}/INBOX`;
     const { router } = await renderApp(page);
     await heading('Connexion');

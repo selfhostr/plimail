@@ -136,7 +136,7 @@ test('the stored user is A and the session is B: nothing of A is shown, B is ans
 test('an expired session leads to the sign-in page once, however many early calls come back 401', async () => {
   localStorage.setItem('plimail-offline-user', 'u1');
   setOnline(true);
-  vi.stubGlobal('fetch', async () => json(401, { error: 'unauthorized' }));
+  vi.stubGlobal('fetch', async () => json(401, { error: 'Not authenticated' }));
   const navigate = vi.fn(async () => undefined);
   const router = { state: { location: { pathname: '/mail', href: '/mail' } }, navigate };
   const qc = new QueryClient();

@@ -30,7 +30,7 @@ export const a: Shape<typeof fr> = {
     expiredDraft:
       'Your session has expired. The text the server had not received is kept in this browser: sign in again to get it back. It is deleted after 7 days, or if someone else signs in here.',
     expiredLost:
-      'Your session has expired. The text you were writing is lost: the server had not received it and it could not be kept in this browser. Sign in again.',
+      'Your session has expired. A text or a file the server had not received is lost: it could not be kept in this browser. Sign in again.',
     lockedOut: 'Too many wrong PIN codes: the session was closed. Sign in again.',
     lockedOutDraft:
       'Too many wrong PIN codes: the session was closed, and the text the server had not received was deleted. Sign in again.',

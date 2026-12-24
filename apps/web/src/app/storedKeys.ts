@@ -23,34 +23,47 @@ const DEVICE = new Set([
   'plimail.push.failures',
   // A sign-out the server has not heard of (app/unfinished.ts): nobody's any more, and sent until it has.
   'plimail-signout-unfinished',
-  // How the last one left, for the other tabs (app/leave.ts).
+  // How the last one left, for the other tabs (`noteHow`).
   'plimail-left',
 ]);
-/** By user id, a date only: asked again at each sign-in, it would be a nuisance (status/RecoveryReminder.tsx). */
-const REMINDER = 'plimail.recoveryReminder.';
+/**
+ * By user id, without content, and kept because losing them would show again what was already dealt with: when the
+ * recovery address was put off (status/RecoveryReminder.tsx), which reminders were closed (calendar/dueReminders.ts).
+ */
+const DONE = ['plimail.recoveryReminder.', 'plimail.reminders.'];
 /** The switches of the mock build. */
 const MOCK = 'plimail.mock.';
 
 const COMPOSE = 'plimail.compose.';
 const CHAT_DRAFTS = 'plimail.chat.drafts.';
+/** Without content: a tab not being looked at holds something the server does not have (app/unsaved.ts). */
+const UNSENT = 'plimail.unsent.';
 export const RECIPIENTS = 'plimail.recipients.';
 export const SEARCHES = 'plimail.searches.';
 /** The keys that name their user, right after the prefix and up to the next dot. */
-const OWNED = [COMPOSE, CHAT_DRAFTS, RECIPIENTS, SEARCHES, 'plimail.notices.'];
+const OWNED = [COMPOSE, CHAT_DRAFTS, UNSENT, RECIPIENTS, SEARCHES, 'plimail.notices.'];
 /** The same lists as they were before they were kept per user: nobody's, never read again. */
-const OLD = ['plimail.compose.recents', 'plimail.search.recent'];
+const OLD = ['plimail.compose.recents', 'plimail.search.recent', 'plimail.reminders.v1'];
 /** The devices are the browser's, the volume given to each person is not (rooms/prefs.ts). */
 const ROOMS = 'plimail.rooms.prefs';
 
 /** How long a message the server never took waits here for its author, once nobody is signed in. */
 export const DRAFT_DAYS = 7;
 
-export const chatDraftsKey = (user: string) => CHAT_DRAFTS + user;
+/** One per tab: two of them never write over each other. */
+export const chatDraftsKey = (user: string, tab: string) => `${CHAT_DRAFTS}${user}.${tab}`;
+export const chatDraftsKeys = (user: string) => keys().filter((k) => k.startsWith(`${CHAT_DRAFTS}${user}.`));
+export const unsentKey = (user: string, tab: string) => `${UNSENT}${user}.${tab}`;
 
 function keys(): string[] {
   try {
     return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter(
-      (k) => k !== '' && k !== LAST_USER && !DEVICE.has(k) && !k.startsWith(MOCK) && !k.startsWith(REMINDER),
+      (k) =>
+        k !== '' &&
+        k !== LAST_USER &&
+        !DEVICE.has(k) &&
+        !k.startsWith(MOCK) &&
+        (OLD.includes(k) || !DONE.some((p) => k.startsWith(p))),
     );
   } catch {
     return [];
@@ -93,6 +106,40 @@ function unsavedDraft(key: string): Draft | null {
 /** The texts of `user` in this browser that the server does not have. */
 export function unsavedKeys(user: string): string[] {
   return keys().filter((k) => ownerOf(k) === user && unsavedDraft(k));
+}
+
+/** What of `user` would be lost with this browser: those texts, and what the other tabs hold and cannot write down. */
+export function atRiskKeys(user: string): string[] {
+  return [...unsavedKeys(user), ...keys().filter((k) => k.startsWith(`${UNSENT}${user}.`))];
+}
+
+/** How the last user of this browser left: may what the server does not have be kept for them? */
+export type How = 'keep' | 'drop';
+const HOW = 'plimail-left';
+
+/** Nothing written: kept. Losing a text needs a reason, a missing word is not one. */
+export function howLeft(): How {
+  try {
+    return localStorage.getItem(HOW) === 'drop' ? 'drop' : 'keep';
+  } catch {
+    return 'keep';
+  }
+}
+
+/** Written before the user is forgotten. A `drop` stands until the next sign-in (`clearHow`), whoever comes after. */
+export function noteHow(how: How): void {
+  if (howLeft() === 'drop') return;
+  try {
+    localStorage.setItem(HOW, how);
+  } catch {
+    // storage blocked: the other tabs hear of nothing anyway
+  }
+}
+
+export function clearHow(): void {
+  try {
+    localStorage.removeItem(HOW);
+  } catch {}
 }
 
 /** `user` leaves this browser. `stays`: the one it remembers now, when that is someone else. */

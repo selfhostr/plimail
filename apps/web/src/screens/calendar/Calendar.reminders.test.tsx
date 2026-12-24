@@ -313,7 +313,7 @@ describe('reminders coming due', () => {
     await u.click(within(region).getByRole('button', { name: 'Reporter' }));
     await u.click(await screen.findByRole('menuitem', { name: '15 minutes' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Rappels' })).toBeNull());
-    expect(localStorage.getItem('plimail.reminders.v1')).toContain('snoozed');
+    expect(localStorage.getItem(`plimail.reminders.${fx.me.id}`)).toContain('snoozed');
   });
 
   it('does not show a closed reminder again after a reload', async () => {

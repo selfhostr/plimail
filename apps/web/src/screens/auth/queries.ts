@@ -1,4 +1,4 @@
-import { route, SessionExpiredError } from '@plimail/client';
+import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
@@ -14,11 +14,11 @@ import {
   shownUser,
   sweepAtTheEnd,
 } from '../../app/leave.ts';
-import { unsavedKeys } from '../../app/storedKeys.ts';
+import { noteHow } from '../../app/storedKeys.ts';
 import { TRY_MS, unfinishedLock, unfinishedSignOut } from '../../app/unfinished.ts';
 import { lastUser } from '../../offline/offline.ts';
 import { rememberTheme, toTheme } from '../../theme.ts';
-import { type Notice, safeRedirect } from './session.ts';
+import { type Notice, safeRedirect, sessionIsOver } from './session.ts';
 
 export function useRegistrationStatus() {
   return useQuery({
@@ -71,7 +71,7 @@ export function useFinishSignIn() {
             () => null,
           )
         : null;
-    if (me && remembered && me !== remembered) await forgetUser(remembered);
+    if (me && remembered && me !== remembered) await forgetUser(remembered, 'drop');
     await Promise.race([prefs, new Promise((resolve) => setTimeout(resolve, THEME_WAIT_MS))]);
     const next = safeRedirect(redirect);
     if (shown && shown !== me) page.open(next);
@@ -85,7 +85,7 @@ export function useDeadSession() {
     const user = lastUser();
     if (!user || isLeaving()) return;
     api.call(route('auth.me'), {}).catch((err: unknown) => {
-      if (err instanceof SessionExpiredError && lastUser() === user) void forgetUser(user, unsavedKeys(user));
+      if (sessionIsOver(err) && lastUser() === user) void forgetUser(user, 'keep');
     });
   }, []);
 }
@@ -103,6 +103,8 @@ export function useSignOut() {
     const user = queryClient.getQueryData<{ user: Me }>(['auth.me'])?.user.id ?? lastUser();
     if (!(await allSaved(user)) && !(await askLeave())) return;
     setSigningOut(true);
+    // Before the server closes the other tabs' connections: they leave the same way.
+    noteHow('drop');
     let endSessionUrl: string | null = null;
     // The browser's push of this user stops with the sign-in (loaded here only: not part of the first screen).
     const pushEndpoint = await import('../../settings/notifications/leavePush.ts')
@@ -119,7 +121,7 @@ export function useSignOut() {
     } catch (err) {
       // 401: the session was already gone. Anything else leaves it open on the server: the browser shows nothing but
       // that, and ends it as soon as the server answers (app/SignOutGuard.tsx).
-      if (!(err instanceof SessionExpiredError)) {
+      if (!sessionIsOver(err)) {
         unfinishedSignOut.set(JSON.stringify({ notice, pushEndpoint }));
       }
     } finally {
@@ -130,8 +132,8 @@ export function useSignOut() {
       // user, the browser forgets them now, and the guard loads it again at the end.
       unfinishedLock.clear();
       queryClient.clear();
-      await forgetUser(user);
-      sweepAtTheEnd(user);
+      await forgetUser(user, 'drop');
+      sweepAtTheEnd(user, 'drop');
       return;
     }
     await leave(router, queryClient, {

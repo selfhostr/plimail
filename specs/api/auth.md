@@ -736,6 +736,8 @@ Body (optional): `{ pushEndpoint?: string }`.
 - With a session user and `pushEndpoint`: delete that push subscription of the user.
 - Destroy the session, close the sockets of this session, clear cookies `connect.sid` and `mf_td`
   (same `Path`, `SameSite`, `Secure`), stop the user's mail connections.
+- `Clear-Site-Data: "cache"`: the browser drops the photos, attachments and pictures it had cached. Never
+  `"storage"`: the web app empties it itself, and keeps the choices about the device.
 
 New: sent with a [device token](#device-tokens), it revokes that token and closes its sockets instead; no
 cookie is cleared (none is involved).

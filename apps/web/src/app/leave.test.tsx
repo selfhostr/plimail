@@ -11,12 +11,15 @@ import * as fx from '../mocks/fixtures.ts';
 import { mock } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { type KV, memoryStore, setOfflineStore } from '../offline/store.ts';
+import { drafts as chat, holdFiles, takeKept } from '../screens/chat/drafts.ts';
 import { LOCAL_MS } from '../screens/compose/ComposePane.tsx';
+import { emptyDraft } from '../screens/compose/draft.ts';
 import { useCompose } from '../screens/compose/store.ts';
 import { findFromPicker } from '../test/fromPicker.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { page, resetPage } from './leave.ts';
-import { registerUnsaved } from './unsaved.ts';
+import { chatDraftsKey, unsentKey } from './storedKeys.ts';
+import { registerUnsaved, TAB } from './unsaved.ts';
 
 const USER = 'plimail-offline-user';
 const SAVE = `*${route('mailSend.saveDraft').path}`;
@@ -49,7 +52,7 @@ beforeEach(async () => {
 });
 
 /** Things a user leaves here by using the app, and two choices about the device. */
-async function useIt(user = fx.me.id) {
+async function leaveTraces(user = fx.me.id) {
   await waitFor(() => expect(localStorage.getItem(USER)).toBe(user));
   await kv.put('queries', 'k', {
     userId: user,
@@ -102,13 +105,17 @@ const signIn = async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
 };
 const refuseDrafts = () => server.use(http.post(SAVE, () => HttpResponse.json({}, { status: 500 })));
-const dead = () => server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
+/** The session is over: every call says so, `auth.me` too. */
+const dead = () => {
+  resetMockSession('signedOut');
+  server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
+};
 const drafts = () => Object.keys(localStorage).filter((k) => k.startsWith(`plimail.compose.${fx.me.id}.`));
 
 describe('nothing stays', () => {
   it('after a sign-out, and the page is loaded again', async () => {
     const { router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await signOut();
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toEqual({ notice: 'signedOut' });
@@ -117,7 +124,7 @@ describe('nothing stays', () => {
 
   it('after a 401 from any call: a session revoked elsewhere, or expired', async () => {
     const { router, queryClient } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     dead();
     await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
     await waitFor(() => expect(loads).toEqual(['reload']));
@@ -127,7 +134,7 @@ describe('nothing stays', () => {
 
   it('after five wrong PINs', async () => {
     const { router, queryClient } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     resetMockSession('locked');
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
@@ -139,7 +146,7 @@ describe('nothing stays', () => {
 
   it('after the sign-in page finds the session of the remembered user dead', async () => {
     localStorage.setItem(USER, fx.me.id);
-    await useIt();
+    await leaveTraces();
     resetMockSession('signedOut');
     await renderApp('/login');
     await expectNothingLeft();
@@ -147,7 +154,7 @@ describe('nothing stays', () => {
 
   it('of the one before, when someone else signs in over them in the same page', async () => {
     const { router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await act(() => router.navigate({ to: '/login' }));
     const other = fx.id(2);
     server.use(mock('auth.me', () => ({ user: { ...fx.me, id: other } })));
@@ -159,9 +166,37 @@ describe('nothing stays', () => {
     for (const store of ['queries', 'renders', 'queue'] as const) expect(await kv.keys(store)).toEqual([]);
   });
 
+  it('nor the notifications on the screen, nor the count on the icon', async () => {
+    const close = vi.fn();
+    const clearAppBadge = vi.fn(async () => undefined);
+    const own = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: {
+        getRegistration: async () => ({ getNotifications: async () => [{ close }, { close }] }),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      configurable: true,
+    });
+    Object.defineProperty(navigator, 'clearAppBadge', { value: clearAppBadge, configurable: true });
+    try {
+      await renderApp('/mail');
+      await leaveTraces();
+      clearAppBadge.mockClear();
+      await signOut();
+      await waitFor(() => expect(loads).toEqual(['reload']));
+      expect(close).toHaveBeenCalledTimes(2);
+      expect(clearAppBadge).toHaveBeenCalled();
+    } finally {
+      if (own) Object.defineProperty(navigator, 'serviceWorker', own);
+      else delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+      delete (navigator as { clearAppBadge?: unknown }).clearAppBadge;
+    }
+  });
+
   it('nor is anything written again while the next page loads', async () => {
     const { queryClient } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     page.reload = () => {
       // What still runs until the page is gone.
       localStorage.setItem(`plimail.searches.${fx.me.id}`, '["encore"]');
@@ -184,7 +219,8 @@ describe('the other tabs', () => {
 
   it('start again when the user leaves in one of them', async () => {
     await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
+    localStorage.setItem('plimail-left', 'drop');
     localStorage.removeItem(USER);
     event(null);
     await waitFor(() => expect(loads).toEqual(['/mail']));
@@ -193,7 +229,7 @@ describe('the other tabs', () => {
 
   it('forget only the one who left when someone else is already signed in', async () => {
     await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     const other = fx.id(2);
     localStorage.setItem(USER, other);
     localStorage.setItem(`plimail.searches.${other}`, '["à moi"]');
@@ -209,9 +245,51 @@ describe('the other tabs', () => {
     expect(await kv.keys('renders')).toEqual([]);
   });
 
+  it('keep what they hold when the session died, whatever the last sign-out left behind', async () => {
+    localStorage.setItem('plimail-left', 'drop'); // yesterday's
+    const off = registerUnsaved({
+      atRisk: () => true,
+      keep: (user) => {
+        localStorage.setItem(chatDraftsKey(user, 'b'), JSON.stringify({ at: Date.now(), left: true }));
+        return true;
+      },
+    });
+    await renderApp('/mail');
+    await leaveTraces();
+    expect(localStorage.getItem('plimail-left')).toBeNull();
+    localStorage.removeItem(USER);
+    event(null);
+    await waitFor(() => expect(loads).toEqual(['/login?notice=expiredDraft']));
+    off();
+    await expectNothingLeft([chatDraftsKey(fx.me.id, 'b')]);
+  });
+
+  it('write their texts while this one is leaving: its last sweep keeps them', async () => {
+    const late = chatDraftsKey(fx.me.id, 'b');
+    const { queryClient } = await renderApp('/mail');
+    await leaveTraces();
+    page.reload = () => {
+      localStorage.setItem(late, JSON.stringify({ at: Date.now(), left: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      loads.push('reload');
+    };
+    dead();
+    await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    await expectNothingLeft([late]);
+  });
+
+  it('hear of a sign-out late, when the same person is already back: nothing changes', async () => {
+    await renderApp('/mail');
+    await leaveTraces();
+    event(null); // what it says is past: the user is remembered again
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(loads).toEqual([]);
+  });
+
   it('stay as they are for any other change', async () => {
     await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     event(fx.me.id);
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'plimail.theme', newValue: 'dark' }));
@@ -223,7 +301,7 @@ describe('the other tabs', () => {
 describe('a server or a network that fails erases nothing', () => {
   it('on any call', async () => {
     const { queryClient, router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     const before = personal();
     for (const answer of [HttpResponse.error(), HttpResponse.json({}, { status: 502 })]) {
       server.use(http.all('*/api/*', () => answer.clone() as never));
@@ -235,9 +313,28 @@ describe('a server or a network that fails erases nothing', () => {
     expect(await kv.keys('renders')).toEqual(['m:dark']);
   });
 
+  it('nor a 401 that is not the server’s word on the session', async () => {
+    const { queryClient, router } = await renderApp('/mail');
+    await leaveTraces();
+    const before = personal();
+    const portal = () =>
+      new HttpResponse('<html>Wi-Fi</html>', { status: 401, headers: { 'content-type': 'text/html' } });
+    // A portal in front of everything, then one call refused while `auth.me` still answers.
+    server.use(http.all('*/api/*', portal));
+    await act(() => queryClient.invalidateQueries());
+    server.resetHandlers();
+    server.use(mock('accounts.list', () => ({ error: 'Not authenticated' }), 401));
+    await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(loads).toEqual([]);
+    expect(router.state.location.pathname).toBe('/mail');
+    expect(personal()).toEqual(before);
+    expect(await kv.keys('renders')).toEqual(['m:dark']);
+  });
+
   it('but a sign-out was asked for: the user is forgotten at once, and the page stays to finish it', async () => {
     const { router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     server.use(http.post(`*${route('auth.logout').path}`, () => HttpResponse.error()));
     await signOut();
     await screen.findByRole('heading', { level: 1, name: 'Déconnexion en attente' });
@@ -259,7 +356,7 @@ describe('a server or a network that fails erases nothing', () => {
 describe('a message being written', () => {
   it('is saved on the server before a sign-out', async () => {
     await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await writeDraft('Devis');
     await signOut();
     await waitFor(() => expect(loads).toEqual(['reload']));
@@ -271,7 +368,7 @@ describe('a message being written', () => {
   it('that the server refuses is asked about: staying keeps it, going on loses it', async () => {
     refuseDrafts();
     const { router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await writeDraft('Devis');
     await signOut();
     const first = await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
@@ -289,7 +386,7 @@ describe('a message being written', () => {
   it('when the session dies is kept for its author, and that is said', async () => {
     refuseDrafts();
     const first = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await writeDraft('Devis');
     dead();
     await act(() => first.queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
@@ -303,6 +400,7 @@ describe('a message being written', () => {
     first.unmount();
     useCompose.setState({ sessions: [], toast: null });
     server.resetHandlers();
+    resetMockSession();
     await renderApp('/mail');
     await findFromPicker(document.body);
     const pane = screen.getByRole('region', { name: 'Nouveau message' });
@@ -311,11 +409,11 @@ describe('a message being written', () => {
 
   it('in the chat is asked about too, and kept when the session dies', async () => {
     (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
-    const key = `plimail.chat.drafts.${fx.me.id}`;
+    const key = chatDraftsKey(fx.me.id, TAB);
     const chat = `/chat?c=${fx.id(7102)}`;
     const box = () => screen.findByRole('textbox', { name: /Écrire à/ });
     const { queryClient, unmount } = await renderApp(chat);
-    await useIt();
+    await leaveTraces();
     await userEvent.type(await box(), 'Je passe à 14 h');
     await signOut();
     const dialog = await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
@@ -331,8 +429,9 @@ describe('a message being written', () => {
     // Taken back once, by the same user.
     unmount();
     server.resetHandlers();
+    resetMockSession();
     await renderApp(chat);
-    expect(((await box()) as HTMLTextAreaElement).value).toBe('Je passe à 14 h');
+    await waitFor(async () => expect(((await box()) as HTMLTextAreaElement).value).toBe('Je passe à 14 h'));
     expect(localStorage.getItem(key)).toBeNull();
     // The module outlives the test, not a page load.
     await userEvent.clear(await box());
@@ -341,12 +440,78 @@ describe('a message being written', () => {
   it('that can be neither saved nor kept (to be encrypted) is said to be lost', async () => {
     const off = registerUnsaved({ atRisk: () => true, keep: () => false });
     const { queryClient, router } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     dead();
     await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
     await waitFor(() => expect(loads).toEqual(['reload']));
     off();
     expect(router.state.location.search).toEqual({ notice: 'expiredLost', redirect: '/mail' });
+    await expectNothingLeft();
+  });
+
+  it('is still there to be asked when it is auth.me that says the session is over', async () => {
+    const { queryClient, router } = await renderApp('/mail');
+    await leaveTraces();
+    const base = { ...emptyDraft('account:'), text: 'x', html: '<p>x</p>' };
+    act(() => useCompose.getState().reopen({ ...base, subject: 'Envoi annulé' }));
+    await findFromPicker(document.body);
+    resetMockSession('signedOut');
+    await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    expect(router.state.location.search).toMatchObject({ notice: 'expiredDraft' });
+    expect(drafts()).toHaveLength(1);
+    expect(localStorage.getItem(drafts()[0] ?? '')).toContain('Envoi annulé');
+  });
+
+  it('to be encrypted is said to be lost then, and never written in the clear', async () => {
+    const { queryClient, router } = await renderApp('/mail');
+    await leaveTraces();
+    const base = { ...emptyDraft('account:'), text: 'x', html: '<p>x</p>' };
+    act(() => useCompose.getState().reopen({ ...base, subject: 'Secret', encrypt: true }));
+    await findFromPicker(document.body);
+    resetMockSession('signedOut');
+    await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    expect(router.state.location.search).toMatchObject({ notice: 'expiredLost' });
+    expect(JSON.stringify(Object.entries(localStorage))).not.toContain('Secret');
+  });
+
+  it('held by a tab too slow to answer is asked about all the same', async () => {
+    await renderApp('/mail');
+    await leaveTraces();
+    localStorage.setItem(unsentKey(fx.me.id, 'slow'), JSON.stringify({ at: Date.now() }));
+    await signOut();
+    await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
+    expect(loads).toEqual([]);
+  });
+
+  it('in the chat is written down while the user looks elsewhere, and only then', async () => {
+    await renderApp('/mail');
+    await waitFor(() => expect(localStorage.getItem(USER)).toBe(fx.me.id));
+    takeKept(fx.me.id);
+    chat.set('c', 'À suivre');
+    const key = chatDraftsKey(fx.me.id, TAB);
+    act(() => void window.dispatchEvent(new Event('blur')));
+    expect(localStorage.getItem(key)).toContain('À suivre');
+    expect(localStorage.getItem(unsentKey(fx.me.id, TAB))).not.toBeNull();
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(unsentKey(fx.me.id, TAB))).toBeNull();
+    chat.clear();
+  });
+
+  it('with files not sent in the chat is asked about, and said to be lost when the session dies', async () => {
+    const off = holdFiles(() => 1);
+    const { queryClient, router } = await renderApp('/mail');
+    await leaveTraces();
+    await signOut();
+    const dialog = await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    dead();
+    await act(() => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    off();
+    expect(router.state.location.search).toMatchObject({ notice: 'expiredLost' });
     await expectNothingLeft();
   });
 
@@ -356,7 +521,7 @@ describe('a message being written', () => {
       if (data.ask) tab.postMessage({ user: data.user, risk: true });
     });
     await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await signOut();
     await screen.findByRole('alertdialog', { name: "Un message n'est pas enregistré" });
     tab.close();
@@ -376,7 +541,7 @@ describe('a message being written', () => {
   it('is not left to whoever typed five wrong PINs, and that is said', async () => {
     refuseDrafts();
     const { router, queryClient } = await renderApp('/mail');
-    await useIt();
+    await leaveTraces();
     await writeDraft('Devis');
     resetMockSession('locked');
     await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));

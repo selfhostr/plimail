@@ -4,6 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOfflineMode } from '../offline/offline.ts';
+import { sessionIsOver } from '../screens/auth/session.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { showChosenTheme } from '../theme.ts';
 import { type Me, useMe } from './api.ts';
@@ -13,6 +14,7 @@ import { LockScreen } from './lazy.ts';
 import { leave, leftElsewhere, noteShown, shownUser, watchOtherTabs } from './leave.ts';
 import { useLiveUpdates } from './live.ts';
 import { unfinishedLock, useMark, useRetry } from './unfinished.ts';
+import { watchAway } from './unsaved.ts';
 
 /** Locks the session after the idle time of Réglages > Sécurité; mounted only while unlocked and a PIN exists. */
 function AutoLock() {
@@ -38,8 +40,9 @@ function useUnfinishedLock(): boolean {
       } catch (err) {
         if (err instanceof SessionExpiredError) {
           if (!current()) return;
-          await queryClient.resetQueries({ queryKey: ['auth.me'] });
-          unfinishedLock.clear();
+          // Over: the gate leaves, which clears the mark. The app stays mounted until then, with what it holds.
+          await queryClient.refetchQueries({ queryKey: ['auth.me'] });
+          if (queryClient.getQueryState(['auth.me'])?.status === 'success') unfinishedLock.clear();
           return;
         }
         if (!(err instanceof LockedError)) throw err;
@@ -129,7 +132,8 @@ export function Gate({ children }: { children: ReactNode }) {
     () => (userId ? watchOtherTabs(router, queryClient, userId) : undefined),
     [router, queryClient, userId],
   );
-  const expired = me.error instanceof SessionExpiredError;
+  useEffect(() => (userId ? watchAway(userId) : undefined), [userId]);
+  const expired = sessionIsOver(me.error);
   // A dead session leaves nothing behind in the browser. Opening the app signed out is not an expiry: no notice.
   useEffect(() => {
     if (!expired) return;
@@ -140,7 +144,8 @@ export function Gate({ children }: { children: ReactNode }) {
     });
   }, [expired, router, queryClient]);
 
-  const blank = expired || me.isPending;
+  // Expired, an app that was open stays mounted, hidden, until `leave` has taken what it was writing.
+  const blank = me.isPending || (expired && !opened);
   // Any other failure of `auth.me` (offline, server error) leaves the app to show its own errors.
   const showApp = ready || opened || (me.isError && !locked);
   // The page's memory belongs to the first user it shows: for anyone else it is loaded again, before the paint.
@@ -163,7 +168,7 @@ export function Gate({ children }: { children: ReactNode }) {
       {locked ? <Lock user={me.data?.user} /> : null}
       {showApp ? (
         // Keyed by user: another user signing in mounts the app afresh, with no state of the previous one.
-        <div className={s.app} hidden={locked} key={userId}>
+        <div className={s.app} hidden={locked || expired} key={userId}>
           {children}
         </div>
       ) : null}

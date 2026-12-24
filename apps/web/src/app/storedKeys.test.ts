@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { forgetKeys, forgetOthers, forgetSignedOut, unsavedKeys } from './storedKeys.ts';
+import {
+  atRiskKeys,
+  clearHow,
+  forgetKeys,
+  forgetOthers,
+  forgetSignedOut,
+  howLeft,
+  noteHow,
+  unsavedKeys,
+  unsentKey,
+} from './storedKeys.ts';
 
 const DEVICE = ['plimail.theme', 'plimail.language', 'plimail.mail.listWidth', 'plimail.compose.size'];
 const draft = (at: number, saved?: true) =>
@@ -13,7 +23,7 @@ function fill() {
   localStorage.setItem('plimail.notices.a', '{}');
   localStorage.setItem('plimail.compose.a.1', draft(1));
   localStorage.setItem('plimail.compose.a.2', draft(1, true));
-  localStorage.setItem('plimail.chat.drafts.a', JSON.stringify({ at: 1 }));
+  localStorage.setItem('plimail.chat.drafts.a.t1', JSON.stringify({ at: 1 }));
   localStorage.setItem('plimail.reminders.v1', '{}');
   localStorage.setItem('plimail.folders.collapsed', '["acc:Banque"]');
   localStorage.setItem('emoji-mart.frequently', '{}');
@@ -31,10 +41,10 @@ describe('what stays in localStorage', () => {
 
   it('the texts asked to be kept stay with them', () => {
     fill();
-    expect(unsavedKeys('a').sort()).toEqual(['plimail.chat.drafts.a', 'plimail.compose.a.1']);
+    expect(unsavedKeys('a').sort()).toEqual(['plimail.chat.drafts.a.t1', 'plimail.compose.a.1']);
     forgetKeys('a', null, unsavedKeys('a'));
     expect(left()).toEqual(
-      [...DEVICE, 'plimail-offline-user', 'plimail.chat.drafts.a', 'plimail.compose.a.1'].sort(),
+      [...DEVICE, 'plimail-offline-user', 'plimail.chat.drafts.a.t1', 'plimail.compose.a.1'].sort(),
     );
   });
 
@@ -45,7 +55,7 @@ describe('what stays in localStorage', () => {
     forgetKeys('a', 'b');
     expect(left().filter((k) => k.includes('.a.') || k.endsWith('.a'))).toEqual([]);
     expect(left()).toEqual(expect.arrayContaining(['plimail.compose.b.1', 'plimail.recipients.b']));
-    expect(left()).toContain('plimail.reminders.v1');
+    expect(left()).toContain('plimail.folders.collapsed');
   });
 
   it('when someone signs in: nothing of the others, theirs untouched', () => {
@@ -59,6 +69,34 @@ describe('what stays in localStorage', () => {
     forgetOthers('a', false);
     expect(left()).toContain('plimail.folders.collapsed');
     expect(left()).not.toContain('plimail.compose.recents');
+  });
+
+  it('the reminders already closed and the address put off stay with their user, without content', () => {
+    localStorage.setItem('plimail.reminders.a', '{}');
+    localStorage.setItem('plimail.recoveryReminder.a', '1');
+    localStorage.setItem('plimail.reminders.v1', '{}');
+    forgetKeys('a', null);
+    forgetOthers('b', true);
+    forgetSignedOut();
+    expect(left()).toEqual(['plimail.recoveryReminder.a', 'plimail.reminders.a']);
+  });
+
+  it('a tab that holds something it cannot write down is at risk, and leaves nothing of it', () => {
+    localStorage.setItem(unsentKey('a', 't2'), JSON.stringify({ at: Date.now() }));
+    expect(atRiskKeys('a')).toEqual(['plimail.unsent.a.t2']);
+    expect(unsavedKeys('a')).toEqual([]);
+    forgetKeys('a', null, unsavedKeys('a'));
+    expect(left()).toEqual([]);
+  });
+
+  it('nothing said of how the last one left means their texts are kept; a sign-out has the last word', () => {
+    expect(howLeft()).toBe('keep');
+    noteHow('keep');
+    noteHow('drop');
+    noteHow('keep');
+    expect(howLeft()).toBe('drop');
+    clearHow();
+    expect(howLeft()).toBe('keep');
   });
 
   it('with nobody signed in, a text waits for its author seven days', () => {

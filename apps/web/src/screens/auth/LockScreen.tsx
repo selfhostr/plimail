@@ -90,15 +90,20 @@ export function LockScreen({ user }: { user: Me | undefined }) {
       // The fifth wrong PIN ends the session; a 401 that is not about the PIN means it was already gone.
       if (err instanceof SessionExpiredError && (body?.signedOut === true || !/pin/i.test(err.message))) {
         const wrongPins = body?.signedOut === true;
+        if (!wrongPins) {
+          // The gate asks who is there, and leaves if nobody is.
+          await queryClient.invalidateQueries({ queryKey: ['auth.me'] });
+          return;
+        }
         await leave(router, queryClient, {
           redirect: router.state.location.href,
-          notice: wrongPins ? 'lockedOut' : 'expired',
+          notice: 'lockedOut',
           // Whoever typed five wrong PINs may not be the author of what is open behind.
-          unsaved: wrongPins ? 'drop' : 'keep',
+          unsaved: 'drop',
         });
         return;
       }
-      if (err instanceof ApiError && err.status === 401) {
+      if (err instanceof SessionExpiredError) {
         setFailure(null);
         // The PIN may have been changed on another device: the length shown is read again.
         void queryClient.invalidateQueries({ queryKey: ['auth.me'] });

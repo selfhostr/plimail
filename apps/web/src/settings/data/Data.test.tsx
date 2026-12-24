@@ -231,7 +231,7 @@ describe('settings data: import ics and vcf', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Importer : Agenda (.ics)' }));
     expect(await screen.findByText('2 importés, 1 ignoré, 1 en erreur')).toBeTruthy();
-    expect(screen.getByText('Dentiste : DTSTART manquant')).toBeTruthy();
+    expect(screen.getByText('Dentiste : Sa date de début est illisible.')).toBeTruthy();
     expect(dataMock.davImports[0]?.kind).toBe('ics');
   });
 

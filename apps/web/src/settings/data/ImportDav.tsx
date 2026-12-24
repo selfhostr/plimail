@@ -1,6 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useCalendars } from '../../app/api.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
+import { plain } from '../../app/plain/strings.ts';
 import { MAX_ICS_BYTES, useImportIcs } from '../../screens/calendar/icsQueries.ts';
 import { useImportContacts } from '../../screens/contacts/queries.ts';
 import { useAddressBooks } from '../kit/addressBooks.ts';
@@ -122,7 +124,10 @@ export function ImportIcs() {
           imported: r.created,
           skipped: r.skipped,
           failed: r.failed.length,
-          why: r.failed.map((f) => (f.summary ? `${f.summary} : ${f.reason}` : f.reason)),
+          why: r.failed.map((f) => {
+            const why = plainMessage(f.reason) ?? plain.eventUnknown;
+            return f.summary ? `${f.summary} : ${why}` : why;
+          }),
         };
       }}
     />

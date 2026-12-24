@@ -30,7 +30,7 @@ export const a: Shape<typeof fr> = {
     expiredDraft:
       'Die Sitzung ist abgelaufen. Der Text, den der Server noch nicht hatte, bleibt in diesem Browser: erneut anmelden, um ihn wiederzufinden. Er wird nach 7 Tagen gelöscht, oder wenn sich hier jemand anderes anmeldet.',
     expiredLost:
-      'Die Sitzung ist abgelaufen. Der zuletzt geschriebene Text ist verloren: Der Server hatte ihn nicht erhalten und er konnte in diesem Browser nicht aufbewahrt werden. Bitte erneut anmelden.',
+      'Die Sitzung ist abgelaufen. Ein Text oder eine Datei, die der Server nicht erhalten hatte, ist verloren: In diesem Browser konnte das nicht aufbewahrt werden. Bitte erneut anmelden.',
     lockedOut: 'Zu viele falsche PIN-Codes: Die Sitzung wurde beendet. Bitte erneut anmelden.',
     lockedOutDraft:
       'Zu viele falsche PIN-Codes: Die Sitzung wurde beendet und der Text, den der Server noch nicht hatte, gelöscht. Bitte erneut anmelden.',

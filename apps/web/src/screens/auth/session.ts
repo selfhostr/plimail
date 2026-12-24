@@ -21,6 +21,14 @@ export function isSignInRoute(route: Pick<RouteContract, 'id' | 'path'>): boolea
   return route.path.startsWith('/api/auth/') || route.id.startsWith('passkeys.login');
 }
 
+/**
+ * What `auth.me` threw says that the session has ended: the server's own words, nothing else. Only this may erase
+ * what the browser keeps; any other failure is one.
+ */
+export function sessionIsOver(err: unknown): boolean {
+  return err instanceof SessionExpiredError && err.message === 'Not authenticated';
+}
+
 /** Called with the error of every API call: a dead or locked session reaches the listeners. */
 export function reportCallError(route: Pick<RouteContract, 'id' | 'path'>, err: unknown): void {
   let event: AuthEvent | null = null;

@@ -30,7 +30,7 @@ export const a: Shape<typeof fr> = {
     expiredDraft:
       'La sessione è scaduta. Il testo che il server non aveva ricevuto resta in questo browser: accedi di nuovo per ritrovarlo. Viene eliminato dopo 7 giorni, o se qualcun altro accede da qui.',
     expiredLost:
-      'La sessione è scaduta. Il testo che stavi scrivendo è perso: il server non lo aveva ricevuto e non poteva essere conservato in questo browser. Accedi di nuovo.',
+      'La sessione è scaduta. Un testo o un file che il server non aveva ricevuto è andato perso: non è stato possibile conservarlo in questo browser. Accedi di nuovo.',
     lockedOut: 'Troppi codici PIN errati: la sessione è stata chiusa. Accedi di nuovo.',
     lockedOutDraft:
       'Troppi codici PIN errati: la sessione è stata chiusa e il testo che il server non aveva ricevuto è stato eliminato. Accedi di nuovo.',

@@ -94,3 +94,37 @@ test('from the lock screen, a text that would be lost is asked about over the lo
   const left = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
   expect(left).not.toContain('Candidature');
 });
+
+test('a session that dies under two tabs: what each was writing in the chat is there at the next sign-in', async ({
+  page,
+  context,
+}) => {
+  const [general, other] = ['7102', '7101'].map((n) => `00000000-0000-4000-8000-00000000${n}`);
+  const field = (p: Page) => p.getByRole('textbox', { name: /Écrire à/ });
+  const second = await context.newPage();
+  for (const [p, id, text] of [
+    [page, general, 'Depuis le premier onglet'],
+    [second, other, 'Depuis le second onglet'],
+  ] as const) {
+    await p.goto(`/chat?c=${id}`);
+    await field(p).fill(text, { timeout: 30_000 });
+  }
+  await page.evaluate(() => localStorage.setItem('plimail.mock.dead', '1'));
+  // Both hear of it at the same moment, as when the server closes their connections: each writes its text while the
+  // other one is already sweeping.
+  const wake = (p: Page) =>
+    p.evaluate(() => (window as unknown as { __mockControl: { ask: () => void } }).__mockControl.ask());
+  await Promise.all([wake(page), wake(second)]);
+  for (const p of [page, second])
+    await expect(p.getByRole('heading', { level: 1, name: 'Connexion' })).toBeVisible({ timeout: 30_000 });
+  for (const p of [page, second]) await expect(p.getByText(/est gardé dans ce navigateur/)).toBeVisible();
+  await page.waitForTimeout(500);
+  const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+  expect(kept).toContain('Depuis le premier onglet');
+  expect(kept).toContain('Depuis le second onglet');
+
+  await page.evaluate(() => localStorage.removeItem('plimail.mock.dead'));
+  await page.goto(`/chat?c=${other}`);
+  await expect(field(page)).toHaveValue('Depuis le second onglet', { timeout: 30_000 });
+  await page.goto('/mail');
+});

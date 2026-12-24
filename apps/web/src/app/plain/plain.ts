@@ -38,6 +38,15 @@ const KNOWN: readonly [RegExp, Reader][] = [
   [/^JMAP: the server offers no mail account/i, () => plain.jmapNoMail],
   [/^JMAP: the mail server found for this address/i, () => plain.jmapAddress],
   [/^JMAP: authentication failed/i, () => plain.login],
+  // Why an event of an .ics file was not imported.
+  [/^Event too large/, () => plain.eventTooLarge],
+  [/^Unreadable start/, () => plain.eventNoStart],
+  [/^Unreadable event/, () => plain.eventUnreadable],
+  [/^Recurrence rule too costly/, () => plain.eventRule],
+  [/^Refused by the CalDAV server/, () => plain.calendarRefused],
+  [/^The CalDAV server could not be reached/, () => plain.calendarSilent],
+  [/^Calendar writes are turned off/, () => plain.calendarReadOnly],
+  [/^Not attempted: the server refused/, () => plain.eventNotTried],
 ];
 
 /** What a server said, in the app's words; null when it is not one of the messages known. */

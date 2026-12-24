@@ -1,10 +1,10 @@
 // A sign-out that did not reach the server: the session is still open there, and its cookie, which the page cannot
 // remove, still in this browser. Until the server has ended it nothing else shows, sign-in page included.
-import { route, SessionExpiredError } from '@plimail/client';
+import { route } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
-import { NOTICES, type Notice } from '../screens/auth/session.ts';
+import { NOTICES, type Notice, sessionIsOver } from '../screens/auth/session.ts';
 import { api } from './api.ts';
 import { SignOutWaiting } from './lazy.ts';
 import { leave } from './leave.ts';
@@ -48,7 +48,7 @@ export function SignOutGuard({ children }: { children: ReactNode }) {
       ));
     } catch (err) {
       // 401: there is no session left to end.
-      if (!(err instanceof SessionExpiredError)) throw err;
+      if (!sessionIsOver(err)) throw err;
     }
     unfinishedSignOut.clear();
     if (endSessionUrl && /^https:\/\//.test(endSessionUrl)) window.location.assign(endSessionUrl);

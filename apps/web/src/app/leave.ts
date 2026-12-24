@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react';
 import { forgetOffline, lastUser } from '../offline/offline.ts';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
 import type { Notice } from '../screens/auth/session.ts';
-import { forgetKeys, LAST_USER, unsavedKeys } from './storedKeys.ts';
+import { atRiskKeys, forgetKeys, type How, howLeft, LAST_USER, noteHow, unsavedKeys } from './storedKeys.ts';
 import { unfinishedLock } from './unfinished.ts';
 import { keepUnsaved, saveUnsaved, somethingUnsaved } from './unsaved.ts';
 
@@ -48,71 +48,93 @@ export function resetPage() {
   answer(false);
 }
 
-function sweep(user: string | null, kept: readonly string[]) {
+/**
+ * Empties what is `user`'s. What is kept is read each time, never carried from one sweep to the next: another tab may
+ * have written its own text in between.
+ */
+function sweep(user: string | null, how: How) {
   const now = lastUser();
-  forgetKeys(user, user !== null && now !== user ? now : null, kept);
+  const someoneElse = user !== null && now !== null && now !== user;
+  const keeps = how === 'keep' && howLeft() === 'keep' && user !== null && !someoneElse;
+  forgetKeys(user, someoneElse ? now : null, keeps ? unsavedKeys(user) : []);
 }
 
-/** Forgets `user` in this browser, but the texts under `kept`. Someone else remembered since is left alone. */
-export async function forgetUser(user: string | null, kept: readonly string[] = []): Promise<void> {
+/** The cards the system still shows, and the count on the app's icon. */
+async function clearScreen() {
+  const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+  await nav.clearAppBadge?.();
+  const reg = await nav.serviceWorker?.getRegistration?.('/');
+  for (const n of (await reg?.getNotifications()) ?? []) n.close();
+}
+
+const SCREEN_MS = 1_000;
+
+/** Forgets `user` in this browser. Someone else remembered since is left alone. */
+export async function forgetUser(user: string | null, how: How): Promise<void> {
   forgetUnlockedKeys();
-  // The keys before the remembered user, which is what the other tabs watch: they find them settled.
-  sweep(user, kept);
-  await forgetOffline(user);
+  // The keys before the remembered user, which is what the other tabs watch.
+  sweep(user, how);
+  const now = lastUser();
+  if (user === null || now === null || now === user)
+    await Promise.race([
+      clearScreen().catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, SCREEN_MS)),
+    ]);
+  await forgetOffline(user, undefined, how);
 }
 
 /** Until the page is gone its timers may still write: the last word is ours. */
-export function sweepAtTheEnd(user: string | null, kept: readonly string[] = []) {
+export function sweepAtTheEnd(user: string | null, how: How) {
   if (lastSweep) window.removeEventListener('pagehide', lastSweep);
-  lastSweep = () => sweep(user, kept);
+  lastSweep = () => {
+    // Signed in again meanwhile, in another tab: it is all theirs.
+    if (user === null || lastUser() !== user) sweep(user, how);
+  };
   window.addEventListener('pagehide', lastSweep);
 }
 
 type Nav = { navigate(options: object): Promise<unknown> };
 type Cache = { clear(): void };
 
-/** How the last user of this browser left, for its other tabs: whether what they hold may be kept. */
-const HOW = 'plimail-left';
-
 export type Leaving = {
   notice?: Notice | undefined;
   /** The page to come back to. */
   redirect?: string | undefined;
   /** What the server does not have: kept here for its author, or dropped. */
-  unsaved: 'keep' | 'drop';
+  unsaved: How;
   /** Another site ends the sign-in there too. */
   next?: string | undefined;
 };
 
-/** Several calls can report the same dead session: only the first one acts. */
+/**
+ * Several calls can report the same dead session: only the first one acts. To be called while the app is still
+ * mounted: what it is writing is asked here.
+ */
 export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<void> {
   if (leaving || (signingOut && how.unsaved === 'keep')) return;
   leaving = true;
   const user = shown ?? lastUser();
-  const unsaved = somethingUnsaved() || (user !== null && unsavedKeys(user).length > 0);
-  const allKept = how.unsaved !== 'keep' || user === null || keepUnsaved(user);
-  const kept = how.unsaved === 'keep' && user ? unsavedKeys(user) : [];
+  // Another tab ended this session by a sign-out or by wrong PINs: it has the last word on what stays.
+  const unsaved = howLeft() === 'drop' ? 'drop' : how.unsaved;
+  const atRisk = somethingUnsaved() || (user !== null && atRiskKeys(user).length > 0);
+  const allKept = unsaved === 'drop' || user === null || keepUnsaved(user);
   let { notice } = how;
-  if (notice === 'lockedOut' && unsaved) notice = 'lockedOutDraft';
+  if (notice === 'lockedOut' && atRisk) notice = 'lockedOutDraft';
   if (!allKept) notice = 'expiredLost';
-  else if (kept.length > 0) notice = 'expiredDraft';
+  else if (unsaved === 'keep' && user && unsavedKeys(user).length > 0) notice = 'expiredDraft';
   const search = { ...(how.redirect ? { redirect: how.redirect } : {}), ...(notice ? { notice } : {}) };
-  try {
-    localStorage.setItem(HOW, how.unsaved);
-  } catch {
-    // storage blocked: the other tabs hear of nothing anyway
-  }
+  if (user === null || lastUser() === null || lastUser() === user) noteHow(unsaved);
   try {
     // Leave first, then forget: the page behind must not ask again and get a storm of 401.
     await router.navigate({ to: '/login', search, replace: true });
     unfinishedLock.clear();
     cache.clear();
-    await forgetUser(user, kept);
+    await forgetUser(user, unsaved);
   } finally {
     // Nothing was drawn: this page holds nothing of anyone.
     if (shown === null && !how.next) leaving = false;
     else {
-      sweepAtTheEnd(user, kept);
+      sweepAtTheEnd(user, unsaved);
       document.body.style.display = 'none';
       if (how.next) page.open(how.next);
       else page.reload();
@@ -124,23 +146,19 @@ export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<vo
 export async function leftElsewhere(router: Nav, cache: Cache, user: string): Promise<void> {
   if (leaving) return;
   leaving = true;
-  let how: string | null = null;
-  try {
-    how = localStorage.getItem(HOW);
-  } catch {
-    // storage blocked
-  }
-  if (how === 'keep' && lastUser() === null) keepUnsaved(user);
-  const kept = unsavedKeys(user);
+  const how: How = lastUser() === null ? howLeft() : 'drop';
+  const allKept = how === 'drop' || keepUnsaved(user);
+  // Whoever is there now has their own mail to see; nobody, and this tab says what became of its texts.
+  const notice = !allKept ? 'expiredLost' : unsavedKeys(user).length > 0 ? 'expiredDraft' : 'expired';
   try {
     // Everything drawn goes first, with what it still wanted to write.
     await router.navigate({ to: '/login', replace: true });
     cache.clear();
-    await forgetUser(user, kept);
+    await forgetUser(user, how);
   } finally {
-    sweepAtTheEnd(user, kept);
+    sweepAtTheEnd(user, how);
     document.body.style.display = 'none';
-    page.open('/mail');
+    page.open(how === 'keep' && lastUser() === null ? `/login?notice=${notice}` : '/mail');
   }
 }
 
@@ -153,7 +171,8 @@ let heardRisk = false;
 /** Follows the remembered user from a tab that shows `user`, and answers a tab that wants to sign them out. */
 export function watchOtherTabs(router: Nav, cache: Cache, user: string): () => void {
   const changed = (e: StorageEvent) => {
-    if (e.key === LAST_USER && e.newValue !== user) void leftElsewhere(router, cache, user);
+    // What is there now, not what the event says: it can come late, after the same person signed in again.
+    if (e.key === LAST_USER && lastUser() !== user) void leftElsewhere(router, cache, user);
   };
   // Brought back by the Back button as it was, without a load: it missed what happened meanwhile.
   const back = (e: PageTransitionEvent) => {
@@ -178,7 +197,10 @@ export function watchOtherTabs(router: Nav, cache: Cache, user: string): () => v
   };
 }
 
-/** How long the other tabs have to answer once, and to save what they hold. */
+/**
+ * How long the other tabs have to answer once, and to save what they hold. One that is too slow to answer has written
+ * down what it holds, or that it holds something, when it left the front (app/unsaved.ts): `atRiskKeys`.
+ */
 const ANSWER_MS = 200;
 const OTHER_TABS_MS = 3_000;
 
@@ -191,7 +213,7 @@ export async function allSaved(user: string | null): Promise<boolean> {
     heardRisk = false;
     channel?.postMessage({ user, ask: true } satisfies TabMessage);
     await new Promise((resolve) => setTimeout(resolve, ANSWER_MS));
-    if (!heardRisk && unsavedKeys(user).length === 0) return true;
+    if (!heardRisk && atRiskKeys(user).length === 0) return true;
     if (Date.now() > until) return false;
   }
 }

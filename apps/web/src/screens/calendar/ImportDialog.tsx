@@ -2,6 +2,8 @@ import { ApiError } from '@plimail/client';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useCalendars } from '../../app/api.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
+import { plain } from '../../app/plain/strings.ts';
 import d from './CalendarManage.module.css';
 import { writeError } from './errors.ts';
 import { looksLikeIcs, MAX_ICS_BYTES, readText, useImportIcs } from './icsQueries.ts';
@@ -159,7 +161,7 @@ export function ImportDialog({
                       {result.failed.map((f) => (
                         <li key={`${f.summary}-${f.reason}`} className={d.personName}>
                           <span>{f.summary}</span>
-                          <span className={d.muted}>{f.reason}</span>
+                          <span className={d.muted}>{plainMessage(f.reason) ?? plain.eventUnknown}</span>
                         </li>
                       ))}
                     </ul>

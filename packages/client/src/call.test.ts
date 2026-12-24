@@ -99,6 +99,20 @@ describe('call', () => {
     expect((e2 as ApiError).status).toBe(423);
   });
 
+  it('does not take the 401 of a proxy or a portal for the end of the session', async () => {
+    for (const answer of [
+      () => respond(401, '<html>Sign in to the network</html>', 'text/html'),
+      () => respond(401, ''),
+      () => respond(401, { status: 'KO' }),
+    ]) {
+      const c = createClient({ fetch: fakeFetch(answer) });
+      const err = (await c.call(route('accounts.list')).catch((e: unknown) => e)) as ApiError;
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).not.toBeInstanceOf(SessionExpiredError);
+      expect(err.status).toBe(401);
+    }
+  });
+
   it('maps other errors to ApiError with the error body and its code', async () => {
     const c = createClient({
       fetch: fakeFetch(() => respond(409, { error: 'Signature moved', code: 'signature_moved' })),

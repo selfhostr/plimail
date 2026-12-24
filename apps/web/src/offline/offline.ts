@@ -4,7 +4,7 @@ import { ApiError, route } from '@plimail/client';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../app/api.ts';
-import { forgetOthers, LAST_USER } from '../app/storedKeys.ts';
+import { clearHow, forgetOthers, type How, LAST_USER, noteHow } from '../app/storedKeys.ts';
 import { hydrate, newestCopy, startPersistence } from './persist.ts';
 import { createFlagQueue, type FlagQueue, type QueuedFlag } from './queue.ts';
 import { type KV, offlineStore, wipeOffline } from './store.ts';
@@ -66,7 +66,11 @@ const WIPE_MS = 3_000;
  * Forgets the stored copy and the queue of `user`: the session is dead, or someone else signed in. When the browser
  * already remembers someone else (another tab signed them in), their copy stays.
  */
-export async function forgetOffline(user: string | null = lastUser(), kv: KV = offlineStore()) {
+export async function forgetOffline(
+  user: string | null = lastUser(),
+  kv: KV = offlineStore(),
+  how: How = 'keep',
+) {
   const now = lastUser();
   const stays = user !== null && now !== user ? now : null;
   if (running && running.user !== stays) {
@@ -84,6 +88,7 @@ export async function forgetOffline(user: string | null = lastUser(), kv: KV = o
   await Promise.race([wipe, new Promise((resolve) => setTimeout(resolve, WIPE_MS))]);
   // Last: the other tabs watch it (app/leave.ts), and a page closed half way starts again at its next load.
   if (stays) return;
+  noteHow(how);
   try {
     localStorage.removeItem(LAST_USER);
   } catch {}
@@ -128,11 +133,13 @@ export function useOfflineMode(qc: QueryClient, userId: string | undefined, kv: 
     void (async () => {
       const previous = lastUser();
       const changed = previous !== null && previous !== userId;
-      if (changed) await forgetOffline(previous, kv);
+      if (changed) await forgetOffline(previous, kv, 'drop');
       forgetOthers(userId, changed);
       try {
         localStorage.setItem(LAST_USER, userId);
       } catch {}
+      // Someone is in: how the last one left is over.
+      clearHow();
       await flagQueue(kv)
         .load(userId)
         .catch(() => undefined);

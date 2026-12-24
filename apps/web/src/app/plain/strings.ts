@@ -30,4 +30,13 @@ export const plain = defineStrings('app.plain.strings.plain', {
   jmapAddress: 'L’adresse du serveur JMAP est à saisir.',
   addressNotAllowed: 'L’adresse doit être en https et sur un hôte public.',
   tooManyAccounts: 'Vous avez atteint le nombre maximum de comptes.',
+  eventTooLarge: 'Événement trop volumineux.',
+  eventNoStart: 'Sa date de début est illisible.',
+  eventUnreadable: 'Événement illisible.',
+  eventRule: 'Sa règle de répétition est trop complexe.',
+  calendarRefused: 'Le serveur de l’agenda l’a refusé.',
+  calendarSilent: 'Le serveur de l’agenda ne répond pas.',
+  calendarReadOnly: 'Ce serveur n’autorise pas l’écriture dans les agendas.',
+  eventNotTried: 'Pas essayé : le serveur avait refusé les précédents.',
+  eventUnknown: 'Raison inconnue.',
 });

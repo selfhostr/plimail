@@ -1,8 +1,8 @@
 # Team chat decorations API
 
-The decoration a user wears around their avatar, drawn by the clients all over the app, and the table that tells which
-mail address is which member, so that a mail shows its sender's decoration. Server only here; the web and the apps draw
-them. New in the rewrite, no old route. Contract: `packages/contract/src/api/chat-decorations.ts`. Server:
+The decoration a user wears around their avatar, drawn by the clients in the Messagerie only (its lists, conversations,
+cards, calls and the choice itself): never in a mail, a contact, the settings or another page (since 2026-12-24). Server
+only here; the web and the apps draw them. New in the rewrite, no old route. Contract: `packages/contract/src/api/chat-decorations.ts`. Server:
 `apps/api/src/routes/chatDecorations.ts`, `apps/api/src/chat/decorations.ts`, `decorationFiles.ts` and
 `memberAddress.ts`. Storage: `chat_decorations` and `chat_member_addresses` (migration `0091_chat_decorations`, new
 tables).
@@ -44,11 +44,10 @@ of `apps/api/src/accounts/addressVerification.ts` (lower case, ASCII domain). On
 organisation (compared in that form): another member with the same address is `409 chat_email_taken`, a text that is
 no address `400 chat_email_invalid`. The address goes with the membership.
 
-It serves **only** to draw: when it appears as the sender or a recipient of a mail, the members of the same organisation
-see that person's decoration. It proves nothing about who sent the mail and opens no access. A sender can be spoofed,
-so a client draws the decoration of the sender of a mail only when the server says the sender is verified
-(`sender_verified` is true, [mail-sender-verified.md](mail-sender-verified.md)): never for junk, never for a mail whose
-authentication failed or is not known. A recipient's decoration is not drawn in a mail at all.
+No client draws a decoration beside a mail any more, and the administration no longer asks for the address: the field stays
+in the API for the apps already installed. It proves nothing about who sent a mail and opens no access. An older app draws
+the decoration of the sender of a mail only when the server says the sender is verified (`sender_verified` is true,
+[mail-sender-verified.md](mail-sender-verified.md)).
 
 ## Visibility and security
 

@@ -966,7 +966,8 @@ Behaviour:
   code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
 - `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
   mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. It is `gone`
-  when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer. Without it
+  when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer, and when
+  the mail is not one of the user's (another user's id answers as an unknown one). Without it
   (older apps) the answer is to the known meeting, never to such a mail.
 - Source `calendar`: same as `calendar.replyEvent` (the calendar copy is answered, REPLY mailed in mail mode),
   for the occurrence if `recurrenceId` is given.

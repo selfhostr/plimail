@@ -4,6 +4,7 @@ import { adminRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
 import { deleteUserAccount } from '../auth/accountDeletion.ts';
 import { logAdminChange as logChange } from '../auth/adminAudit.ts';
+import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } from '../auth/eventsFile.ts';
 import { tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
@@ -99,7 +100,7 @@ export function registerAdminUserRoutes(api: Api): void {
   const target = (id: string) =>
     deps.db
       .selectFrom('users')
-      .select(['username', 'recovery_email'])
+      .select(['username', 'recovery_email', 'password_hash'])
       .where('id', '=', id)
       .executeTakeFirst();
 
@@ -162,6 +163,11 @@ export function registerAdminUserRoutes(api: Api): void {
         return c.json({ error: 'Nothing to change' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      // Who administers, and where someone's reset links go: a session alone does not decide it.
+      if (isAdmin !== undefined || email !== undefined) {
+        const unconfirmed = unconfirmedAdmin(c);
+        if (unconfirmed) return unconfirmed;
+      }
       let change: RecoveryEmailChange | undefined;
       try {
         await deps.db.transaction().execute(async (trx) => {
@@ -217,6 +223,8 @@ export function registerAdminUserRoutes(api: Api): void {
       }
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       await deps.db.transaction().execute(async (trx) => {
         await trx
           .updateTable('users')
@@ -246,6 +254,11 @@ export function registerAdminUserRoutes(api: Api): void {
       if (problem) return c.json({ error: problem }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      // Anyone's, one's own included: the new password would then confirm its holder everywhere else.
+      // Except one's own first password: after a restore without secrets nobody has one, nothing could confirm them,
+      // and this route is their only way to keep the instance.
+      const unconfirmed = self && !before.password_hash ? null : unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const hash = await hashPassword(body.password as string);
       // pgpKeys: V1.1, accepted and ignored (specs/api/auth.md, open question 4).
       const changed = await deps.db.transaction().execute(async (trx) => {
@@ -291,6 +304,11 @@ export function registerAdminUserRoutes(api: Api): void {
       if (problem) return c.json({ error: problem }, 400);
       const normalized = normalizeUsername(username);
       if ('error' in normalized) return c.json({ error: normalized.error }, 400);
+      // A second administrator could confirm anything with the password given here.
+      if (isAdmin === true) {
+        const unconfirmed = unconfirmedAdmin(c);
+        if (unconfirmed) return unconfirmed;
+      }
       const hash = await hashPassword(password);
       try {
         const created = await deps.db

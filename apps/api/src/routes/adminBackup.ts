@@ -8,11 +8,13 @@ import {
   ADMIN_CONFIRMATION_MS,
   type AdminConfirmation,
   adminConfirmedUntil,
+  confirmIdentity,
 } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
+import { newMeans } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { markReauthenticated } from '../auth/sessionEpoch.ts';
 import { readSettings } from '../auth/settings.ts';
@@ -40,6 +42,8 @@ export const BACKUP_CONFIRMATION_MS = ADMIN_CONFIRMATION_MS;
 /** How long the download link of a prepared backup works (once). */
 export const BACKUP_TOKEN_MS = 60 * 1000;
 
+const MEANS_TOO_NEW =
+  'This was changed less than an hour ago and cannot confirm your identity yet. Use an older passkey, or wait.';
 const NEEDS_CONFIRMATION = {
   error: 'Confirm it is you before a backup or a restore.',
   code: 'reauth_required',
@@ -76,7 +80,17 @@ export function registerAdminBackupRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst() as Promise<ReauthUser | undefined>;
 
-  const reauthFor = async (user: ReauthUser): Promise<ReauthKind> => {
+  /** What confirms this user. `newUntil`: it was set less than an hour ago and confirms nothing until then. */
+  const reauthFor = async (user: ReauthUser): Promise<{ reauth: ReauthKind; newUntil: number | null }> => {
+    const reauth = await kindFor(user);
+    if (reauth !== 'totp' && reauth !== 'password') return { reauth, newUntil: null };
+    const recent = await newMeans(deps.db, user.id, now());
+    // Until a new authenticator counts, the older password does, as it did before.
+    if (reauth === 'totp' && recent.totp && !recent.password) return { reauth: 'password', newUntil: null };
+    return { reauth, newUntil: recent[reauth] };
+  };
+
+  const kindFor = async (user: ReauthUser): Promise<ReauthKind> => {
     const s = await readSettings(deps.db, ['internal_auth_disabled', 'mfa_enforcement']);
     if (!user.password_hash || s.internal_auth_disabled === 'true') return 'oidc';
     if (user.totp_enabled) return 'totp';
@@ -93,8 +107,10 @@ export function registerAdminBackupRoutes(api: Api): void {
       const user = await reauthUser(c.get('userId'));
       if (!user) return c.json({ error: 'Not authenticated' }, 401);
       const until = confirmedUntil(c);
+      const { reauth, newUntil } = await reauthFor(user);
       return c.json({
-        reauth: await reauthFor(user),
+        reauth,
+        ...(newUntil && { newUntil: new Date(newUntil).toISOString() }),
         confirmedUntil: until ? new Date(until).toISOString() : null,
       });
     },
@@ -106,7 +122,8 @@ export function registerAdminBackupRoutes(api: Api): void {
     async (c, { body }) => {
       const user = await reauthUser(c.get('userId'));
       if (!user) return c.json({ error: 'Not authenticated' }, 401);
-      const reauth = await reauthFor(user);
+      const { reauth, newUntil } = await reauthFor(user);
+      if (newUntil) return c.json({ error: MEANS_TOO_NEW, code: 'means_too_new', reauth }, 400);
       if (reauth === 'totp') {
         const limit = deps.auth.limiter.consume(
           `backup-totp:${user.id}`,
@@ -156,8 +173,7 @@ export function registerAdminBackupRoutes(api: Api): void {
       } else {
         return c.json({ error: 'Sign in with a password to back up or restore this server.', reauth }, 400);
       }
-      const until = now() + BACKUP_CONFIRMATION_MS;
-      c.get('session').data.backupConfirmation = { userId: user.id, until } satisfies AdminConfirmation;
+      const until = confirmIdentity(c, now());
       deps.log.info({ admin: user.username }, 'admin confirmed their identity');
       return c.json({ confirmedUntil: new Date(until).toISOString() });
     },

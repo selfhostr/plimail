@@ -384,7 +384,13 @@ describe('the tokens end with the sessions', () => {
     const root = await user('root', { is_admin: true });
     const ann = await user('ann');
     const bob = await user('bob');
-    const admin = await loginCookie(deps, { userId: root, username: 'root', isAdmin: true, sessionEpoch: 0 });
+    const admin = await loginCookie(deps, {
+      userId: root,
+      username: 'root',
+      isAdmin: true,
+      sessionEpoch: 0,
+      backupConfirmation: { userId: root, until: Date.now() + 60_000 },
+    });
     const rootToken = await tokenOf(root);
     const a1 = await tokenOf(ann);
     const b1 = await tokenOf(bob);

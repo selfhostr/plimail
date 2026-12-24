@@ -5,6 +5,7 @@ import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import { sameHost, validateHost } from '../accounts/hosts.ts';
+import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
@@ -295,6 +296,9 @@ export function registerAdminSettingsRoutes(api: Api): void {
       if (!body.host || !body.user || !host || !user) {
         return c.json({ error: 'SMTP host and username are required' }, 400);
       }
+      // This server reads the reset links and sign-in codes of everyone.
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const policy = await deps.mailAccounts.policy.get();
       const hostError = await validateHost(host, deps.mailAccounts.resolveHost, {
         allowPrivate: policy.allowPrivateHosts,

@@ -1,6 +1,6 @@
 // A discreet bar, once, for someone with no recovery address: reset links, sign-in codes and security notices
 // have nowhere to go. It never blocks anything; « Plus tard » hides it for 30 days on this browser, and it is
-// not shown while a link is waiting to be opened or on the security page itself.
+// not shown when the server has no system email to send them with, while a link is waiting to be opened or on the security page itself.
 import { Button } from '@plimail/ui';
 import { Link, useLocation } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -27,6 +27,7 @@ export function RecoveryReminder() {
   const recovery = useRecoveryEmail(!!me);
   const [hidden, setHidden] = useState(false);
   if (!me || hidden || onSecurity || !recovery.data) return null;
+  if (!recovery.data.canSend) return null;
   if (recovery.data.email !== null || recovery.data.pendingEmail !== null || snoozed(me.id)) return null;
   const t = reminder;
   return (

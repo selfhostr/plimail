@@ -279,7 +279,7 @@ describe('registration and sign-in', () => {
       inviteToken: 'tok',
     });
     expect(r.body.user.isAdmin).toBe(false);
-    expect((await anon.get('/api/auth/profile/recovery-email')).body).toEqual({
+    expect((await anon.get('/api/auth/profile/recovery-email')).body).toMatchObject({
       email: 'bob@example.com',
       pendingEmail: null,
     });

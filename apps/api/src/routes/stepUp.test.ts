@@ -277,7 +277,12 @@ it('locking a browser also ends the confirmation of the other sessions it holds'
   const other = randomUUID();
   await deps.sessions.create(
     other,
-    { userId: id, sessionEpoch: 0, reauthAt: clock, backupConfirmation: { userId: id, until: clock + 60_000 } },
+    {
+      userId: id,
+      sessionEpoch: 0,
+      reauthAt: clock,
+      backupConfirmation: { userId: id, until: clock + 60_000 },
+    },
     new Date(clock + 60 * 60_000),
   );
   const cookie = await loginCookie(deps, { userId: id, isAdmin: true, sessionEpoch: 0 }, randomUUID());

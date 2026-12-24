@@ -1022,7 +1022,9 @@ export function registerAuthRoutes(api: Api): void {
       .executeTakeFirst();
     const pendingEmail = await pendingRecoveryEmail(deps.db, c.get('userId'), new Date(deps.auth.now()));
     // `email` stays the active address, the one reset links and sign-in codes go to.
-    return c.json({ email: row?.recovery_email || null, pendingEmail });
+    // Without a system email nothing goes to it: no use asking for one.
+    const canSend = (await deps.auth.mailer.configured?.()) ?? true;
+    return c.json({ email: row?.recovery_email || null, pendingEmail, canSend });
   });
 
   api.route(loose(R['auth.updateRecoveryEmail']), async (c, { body }) => {

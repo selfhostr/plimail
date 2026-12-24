@@ -804,7 +804,12 @@ export const authRoutes = defineRoutes([
     auth: 'session',
     responses: {
       // `email` is the active address; `pendingEmail` (new, the frontend ignores it) waits for its link.
-      200: z.object({ email: z.string().nullable(), pendingEmail: z.string().nullable().optional() }),
+      200: z.object({
+        email: z.string().nullable(),
+        pendingEmail: z.string().nullable().optional(),
+        /** False: this server has no system email, so nothing would ever go to that address. */
+        canSend: z.boolean().optional(),
+      }),
       401: ErrorBody,
     },
     spec: `${SPEC}#authgetrecoveryemail`,

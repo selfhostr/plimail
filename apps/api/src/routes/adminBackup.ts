@@ -4,11 +4,7 @@
 // across processes. Nothing here logs or stores a passphrase or a secret.
 import { randomBytes } from 'node:crypto';
 import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
-import {
-  ADMIN_CONFIRMATION_MS,
-  adminConfirmedUntil,
-  confirmIdentity,
-} from '../auth/adminConfirmation.ts';
+import { ADMIN_CONFIRMATION_MS, adminConfirmedUntil, confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, reauthAttempt, tooMany } from '../auth/http.ts';
 import { SECOND_FACTOR_LIMIT } from '../auth/limits.ts';

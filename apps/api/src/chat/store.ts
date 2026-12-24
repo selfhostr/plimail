@@ -579,9 +579,18 @@ export async function deleteTeam(db: Database, orgId: string, teamId: string): P
 
 // ── Direct messages ────────────────────────────────────────────────────────────────────────────────────
 
+const directKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join(':');
+
+/** Whether these two already have a direct message, still opened by both or not. */
+export async function directExists(db: Database, orgId: string, a: string, b: string): Promise<boolean> {
+  const { rows } = await sql`SELECT 1 FROM chat_conversations
+    WHERE org_id = ${orgId}::uuid AND kind = 'direct' AND direct_key = ${directKey(a, b)}`.execute(db);
+  return rows.length > 0;
+}
+
 /** The direct message of two org members, created the first time; both are (again) its members. */
 export async function openDirect(db: Database, orgId: string, a: string, b: string): Promise<string> {
-  const key = [a.toLowerCase(), b.toLowerCase()].sort().join(':');
+  const key = directKey(a, b);
   return db.transaction().execute(async (trx) => {
     await sql`INSERT INTO chat_conversations (org_id, kind, direct_key, created_by)
       VALUES (${orgId}::uuid, 'direct', ${key}, ${a}::uuid)
@@ -1744,8 +1753,15 @@ export async function directIsOpen(db: Database, orgId: string, conversationId: 
 export class OtherOrgError extends Error {}
 
 export async function adminListOrgs(db: Database): Promise<ChatAdminOrg[]> {
-  const { rows } = await sql<{ id: string; name: string; created_at: Date; member_count: number }>`
+  const { rows } = await sql<{
+    id: string;
+    name: string;
+    created_at: Date;
+    member_count: number;
+    file_bytes: string;
+  }>`
     SELECT o.id, o.name, o.created_at,
+      (SELECT coalesce(sum(a.size), 0)::text FROM chat_attachments a WHERE a.org_id = o.id) AS file_bytes,
       (SELECT count(*)::int FROM chat_org_people p WHERE p.org_id = o.id) AS member_count
     FROM chat_orgs o ORDER BY lower(o.name), o.id`.execute(db);
   return rows.map((r) => ({
@@ -1753,6 +1769,7 @@ export async function adminListOrgs(db: Database): Promise<ChatAdminOrg[]> {
     name: r.name,
     createdAt: iso(r.created_at) as string,
     memberCount: r.member_count,
+    fileBytes: Number(r.file_bytes),
   }));
 }
 

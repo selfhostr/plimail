@@ -3,10 +3,12 @@
 // bounded by the caller's org and conversation, which the route has already checked the caller is a member of.
 // The type is read from the first bytes: a PNG, JPEG, GIF or WebP is stored as that type with its size and may be
 // shown inline; anything else keeps the declared type and is only ever served as a download.
-import type { ChatAttachment } from '@plimail/contract';
+import { CHAT_FILES_LIMIT_GB_DEFAULT, CHAT_FILES_LIMIT_GB_MAX, type ChatAttachment } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { readSetting } from '../auth/settings.ts';
 import { imageSize, sniffImage } from '../send/images.ts';
+import { FILE_SLICE_BYTES, type FileSource } from './fileTransfer.ts';
 import { insertVoice, sniffAudio, type VoiceMeta, voicesOf } from './voice.ts';
 
 /** An unsent file older than this is gone (invisible at once, deleted by the next upload's sweep). */
@@ -75,7 +77,37 @@ export function describeFile(
 /** A file sent as a voice note whose bytes are not a supported audio container (415 chat_voice_type). */
 export class VoiceTypeError extends Error {}
 
-/** Stores an unsent file; `full` when the user already keeps too much unsent. */
+/** Row of `system_settings`: gigabytes of files each organisation may keep in the chat; absent, the default. */
+export const FILES_LIMIT_SETTING = 'chat_files_limit_gb';
+const GB = 1024 ** 3;
+
+/** The gigabytes an organisation may keep in the chat, sent files and unsent ones. */
+export async function filesLimitGb(db: Database): Promise<number> {
+  const set = Number(await readSetting(db, FILES_LIMIT_SETTING));
+  return Number.isInteger(set) && set >= 1 && set <= CHAT_FILES_LIMIT_GB_MAX
+    ? set
+    : CHAT_FILES_LIMIT_GB_DEFAULT;
+}
+
+export async function setFilesLimitGb(db: Database, gb: number): Promise<void> {
+  await sql`INSERT INTO system_settings (key, value, updated_at)
+    VALUES (${FILES_LIMIT_SETTING}, ${String(gb)}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`.execute(db);
+}
+
+/**
+ * Whether the organisation has room for that many more bytes. Not under a lock of its own: files stored at the same
+ * moment may pass it by their size, and the uploads at once are few (chat/fileTransfer.ts).
+ */
+async function hasRoom(db: Database, orgId: string, bytes: number): Promise<boolean> {
+  const { rows } = await sql<{ bytes: string }>`
+    SELECT COALESCE(SUM(size), 0)::text AS bytes FROM chat_attachments WHERE org_id = ${orgId}::uuid`.execute(
+    db,
+  );
+  return Number(rows[0]?.bytes ?? 0) + bytes <= (await filesLimitGb(db)) * GB;
+}
+
+/** Stores an unsent file; `full` when the user already keeps too much unsent, `org_full` when their organisation does. */
 export async function storeFile(
   db: Database,
   orgId: string,
@@ -84,9 +116,10 @@ export async function storeFile(
   file: { filename: string; declaredType: string; data: Buffer; voice?: VoiceMeta },
   maxBytes: number,
   now: Date,
-): Promise<ChatAttachment | 'full'> {
+): Promise<ChatAttachment | 'full' | 'org_full'> {
   await sql`DELETE FROM chat_attachments WHERE message_id IS NULL
     AND created_at < ${new Date(now.getTime() - PENDING_TTL_MS)}`.execute(db);
+  if (!(await hasRoom(db, orgId, file.data.length))) return 'org_full';
   let kind = describeFile(file.data, file.declaredType);
   if (file.voice) {
     // A voice note is stored and served under the type its first bytes show, never the declared one.
@@ -129,22 +162,38 @@ export async function deletePendingFile(
   return Number(res.numAffectedRows ?? 0) > 0;
 }
 
-/** A file with its bytes, as the caller may read it: sent in this conversation, or unsent and theirs. */
-export async function readFile(
+/**
+ * A file as the caller may read it (sent in this conversation, or unsent and theirs), with its first
+ * FILE_SLICE_BYTES; `next` reads the ones after, null once the file is gone.
+ */
+export async function openFile(
   db: Database,
   orgId: string,
   conversationId: string,
   userId: string,
   id: string,
   now: Date,
-): Promise<(ChatAttachment & { data: Buffer }) | null> {
-  const { rows } = await sql<FileRow & { data: Buffer }>`
-    SELECT ${COLUMNS}, data FROM chat_attachments
+): Promise<(ChatAttachment & FileSource) | null> {
+  const { rows } = await sql<FileRow & { head: Uint8Array }>`
+    SELECT ${COLUMNS}, substring(data FROM 1 FOR ${FILE_SLICE_BYTES}::int) AS head FROM chat_attachments
     WHERE id = ${id}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
       AND (message_id IS NOT NULL OR (uploaded_by = ${userId}::uuid
         AND created_at > ${new Date(now.getTime() - PENDING_TTL_MS)}))`.execute(db);
   const r = rows[0];
-  return r ? { ...view(r), data: Buffer.from(r.data) } : null;
+  if (!r) return null;
+  return {
+    ...view(r),
+    head: r.head,
+    next: async (offset) => {
+      const { rows: more } = await sql<{ slice: Uint8Array }>`
+        SELECT substring(data FROM ${offset + 1}::int FOR ${FILE_SLICE_BYTES}::int) AS slice
+        FROM chat_attachments
+        WHERE id = ${id}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid`.execute(
+        db,
+      );
+      return more[0]?.slice ?? null;
+    },
+  };
 }
 
 /**

@@ -486,13 +486,37 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
   run or apply (HTML, XML, SVG, JavaScript, CSS, ...) is served as `application/octet-stream`.
 - Files are stored in Postgres (`chat_attachments`), like the compose uploads (`mail_attachment_uploads`).
 
+- An organisation keeps at most a number of gigabytes of files, sent and unsent ones together: 20, or what the
+  instance admin sets with [chatAdmin.setFiles](#chatadminsetfiles). Past it a new file is refused; the ones already
+  there stay, whatever the new number.
+- At most 3 uploads and 8 downloads at once per person; the next ones wait for their turn, and past 30 (uploads) or 500
+  (downloads) waiting ones the answer is 429. A download is read from the database in slices of 1 MiB, each once the
+  one before has left; a client that takes nothing for 60 s is cut off.
+
+## Limits
+
+Per person, on all their devices together; past one of them `429 { "error": "Too many requests", "code":
+"rate_limited" }` with `Retry-After`. An external person has the second number.
+
+| What                                                                                        | Limit                    |
+| ------------------------------------------------------------------------------------------- | ------------------------ |
+| [chat.send](#chatsend)                                                                      | 120 (60) a minute        |
+| edits, deletions and removed previews of messages, [chat.updateTeam](#chatupdateteam)       | 120 (60) a minute        |
+| reactions put or taken off                                                                  | 240 (120) a minute       |
+| [chat.openDirect](#chatopendirect); of which direct messages that did not exist             | 120 (60) a minute; 100 (30) an hour |
+| [chat.createTeam](#chatcreateteam)                                                          | 60 an hour               |
+| [chat.getAttachment](#chatgetattachment)                                                    | 1200 (600) a minute      |
+
+The bots ([chat-bots.md](chat-bots.md)) and the incoming webhooks ([below](#chatwebhookingress)) have their own.
+
 ## chat.uploadAttachment
 
 `POST /api/chat/conversations/:id/attachments`. The raw file is the body, its type in `Content-Type`, its name in
 `X-Filename` (`encodeURIComponent`, at most 200 characters decoded, no `/`, `\` or control character: `400 {
 "error": "Invalid attachment filename" }`). An empty body is `415 { "error": "The file is empty" }`; a larger
 one than the limit `413 { "error": "File too large", "code": "chat_attachment_too_large", "maxBytes" }` (the body
-is not read past the limit). In a direct message whose other member left, `409 chat_direct_closed`.
+is not read past the limit). An organisation without room left is `413 { "error", "code": "chat_files_full",
+"maxBytes" }`. In a direct message whose other member left, `409 chat_direct_closed`.
 
 201 `{ "attachment": ChatAttachment }`.
 
@@ -827,6 +851,17 @@ previews](#link-previews) (on by default).
 
 `PUT /api/admin/chat/link-previews`. Body `{ "enabled": boolean }`. Kept in `system_settings` (`chat_link_previews`), in
 force at once. 200: the same shape.
+
+## chatAdmin.getFiles
+
+`GET /api/admin/chat/files`. 200 `{ "limitGb": number }`: the gigabytes (2^30 bytes) of files each organisation may
+keep in the chat ([Files](#files)), 20 until an admin sets it. What each one keeps now is `fileBytes` in
+[chatAdmin.listOrgs](#chatadminlistorgs).
+
+## chatAdmin.setFiles
+
+`PUT /api/admin/chat/files`. Body `{ "limitGb": number }`, a whole number from 1 to 100000. Kept in `system_settings`
+(`chat_files_limit_gb`), in force at the next upload; nothing already stored is removed. 200 as chatAdmin.getFiles.
 
 ## Typing
 

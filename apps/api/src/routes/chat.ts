@@ -22,6 +22,7 @@ import { isBotChannel } from '../chat/bots.ts';
 import { decorationsFeature } from '../chat/decorationFiles.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
+import { type ChatAction, consumeChat } from '../chat/limits.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import { reactionsForEach } from '../chat/reactions.ts';
@@ -37,6 +38,7 @@ import {
   createWebhook,
   deleteMessage,
   deleteTeam,
+  directExists,
   directIsOpen,
   ExternalRefusedError,
   editMessage,
@@ -282,6 +284,14 @@ export function registerChatRoutes(api: Api): void {
 
   const seatOf = (c: Ctx): Promise<OrgSeat | null> => placeOf(db, c.get('userId'));
 
+  /** The 429 to send when the caller did too much of this in a while (chat/limits.ts), else null. */
+  const tooOften = (c: Ctx, seat: OrgSeat, action: ChatAction) => {
+    const rate = consumeChat(deps.auth.limiter, seat, action);
+    return rate.limited
+      ? tooMany(c, rate.resetMs, { error: 'Too many requests', code: 'rate_limited' })
+      : null;
+  };
+
   /** The caller's org and one of their conversations, or null (then the route answers 404). */
   async function inConversation(c: Ctx, id: string) {
     const seat = await seatOf(c);
@@ -343,6 +353,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(createTeamRoute, async (c, { body }) => {
     const seat = await seatOf(c);
     if (!seat || seat.external) return notFound(c);
+    const slow = tooOften(c, seat, 'teams');
+    if (slow) return slow;
     const ids = body.memberIds.map((i) => i.toLowerCase());
     if (!(await allKnown(seat, ids))) return notFound(c);
     try {
@@ -373,6 +385,8 @@ export function registerChatRoutes(api: Api): void {
     const before = await teamFor(db, seat, params.id);
     if (!before) return notFound(c);
     if (!mayManage(seat, before)) return managerRequired(c);
+    const slow = tooOften(c, seat, 'edits');
+    if (slow) return slow;
     // The bot channel is never a posts channel.
     if (body.posts === true && (await isBotChannel(db, seat.orgId, before.id))) {
       return c.json({ error: 'The bot channel cannot hold posts', code: 'chat_bot_channel_posts' }, 400);
@@ -421,6 +435,10 @@ export function registerChatRoutes(api: Api): void {
       return c.json({ error: 'Cannot open a conversation with yourself' }, 400);
     }
     if (!(await allKnown(seat, [other]))) return notFound(c);
+    const slow =
+      tooOften(c, seat, 'opened') ??
+      ((await directExists(db, seat.orgId, userId, other)) ? null : tooOften(c, seat, 'directs'));
+    if (slow) return slow;
     const id = await openDirect(db, seat.orgId, userId, other);
     const [conversation] = await peersWithStatus(await listConversations(db, seat, online, id));
     if (!conversation) return notFound(c);
@@ -467,6 +485,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(byId['chat.editMessage'], async (c, { params, body }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'edits');
+    if (slow) return slow;
     const { orgId } = found.seat;
     const userId = c.get('userId');
     const people = await conversationUsernames(db, orgId, params.id);
@@ -511,6 +531,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(byId['chat.deleteMessage'], async (c, { params }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'edits');
+    if (slow) return slow;
     const { orgId } = found.seat;
     const userId = c.get('userId');
     let result: { changed: boolean; deletedIds: string[] } | null;
@@ -536,6 +558,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(byId['chat.removePreview'], async (c, { params }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'edits');
+    if (slow) return slow;
     const { orgId } = found.seat;
     const userId = c.get('userId');
     let result: { changed: boolean } | null;
@@ -554,6 +578,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(send, async (c, { params, body }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
+    const slow = tooOften(c, found.seat, 'messages');
+    if (slow) return slow;
     const { orgId } = found.seat;
     if (found.conversation.kind === 'direct' && !(await directIsOpen(db, orgId, params.id))) {
       return c.json(

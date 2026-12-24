@@ -4,7 +4,8 @@
 import { CHAT_SEARCH_PAGE_MAX, CHAT_VOICE_MAX_BYTES, chatRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
-import { deletePendingFile, readFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
+import { deletePendingFile, openFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
+import { downloadSlots, fileBody, readUpload, uploadSlots } from '../chat/fileTransfer.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import {
   fetchGif,
@@ -17,6 +18,7 @@ import {
   searchGiphy,
   UserLimiter,
 } from '../chat/gifs.ts';
+import { consumeChat } from '../chat/limits.ts';
 import { previewImageUrl } from '../chat/linkPreviewStore.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import {
@@ -69,6 +71,8 @@ export function registerChatV2Routes(api: Api): void {
   const limiter = deps.auth.limiter;
   const outbound = () => deps.chatOutbound ?? systemOutbound();
   const gifFetches = new UserLimiter(GIF_MEDIA_AT_ONCE);
+  const downloads = downloadSlots();
+  const uploads = uploadSlots();
 
   async function inConversation(c: Ctx, id: string) {
     const seat = await placeOf(db, c.get('userId'));
@@ -106,10 +110,8 @@ export function registerChatV2Routes(api: Api): void {
         return c.json({ error: 'Invalid voice note', code: 'chat_voice_invalid' }, 400);
       }
       const limit = voice ? Math.min(max, CHAT_VOICE_MAX_BYTES) : max;
-      const data = Buffer.from(await c.req.arrayBuffer());
-      if (!data.length) return c.json({ error: 'The file is empty' }, 415);
-      if (data.length > limit) {
-        return c.json(
+      const tooLarge = () =>
+        c.json(
           {
             error: 'File too large',
             code: voice ? 'chat_voice_too_large' : 'chat_attachment_too_large',
@@ -117,9 +119,15 @@ export function registerChatV2Routes(api: Api): void {
           },
           413,
         );
-      }
+      if (Number(c.req.header('content-length')) > limit) return tooLarge();
+      // The body stays with its sender until there is a place to hold it.
+      const release = await uploads.acquire(userId, c.req.raw.signal);
+      if (!release) return rateLimited(c, 5_000, 'Too many uploads at once. Try again in a moment.');
       let stored: Awaited<ReturnType<typeof storeFile>>;
       try {
+        const data = await readUpload(c.req.raw, limit);
+        if (!data.length) return c.json({ error: 'The file is empty' }, 415);
+        if (data.length > limit) return tooLarge();
         stored = await storeFile(
           db,
           found.seat.orgId,
@@ -134,6 +142,18 @@ export function registerChatV2Routes(api: Api): void {
           return c.json({ error: 'Not a supported audio file', code: 'chat_voice_type' }, 415);
         }
         throw err;
+      } finally {
+        release();
+      }
+      if (stored === 'org_full') {
+        return c.json(
+          {
+            error: 'The organisation has no room left for files in the chat',
+            code: 'chat_files_full',
+            maxBytes: max,
+          },
+          413,
+        );
       }
       if (stored === 'full') {
         return c.json(
@@ -162,21 +182,28 @@ export function registerChatV2Routes(api: Api): void {
   api.route(byId['chat.getAttachment'], async (c, { params }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
-    const file = await readFile(
-      db,
-      found.seat.orgId,
-      params.id,
-      c.get('userId'),
-      params.attachmentId,
-      new Date(),
-    );
-    if (!file) return notFound(c);
+    const userId = c.get('userId');
+    const rate = consumeChat(limiter, found.seat, 'downloads');
+    if (rate.limited) return rateLimited(c, rate.resetMs);
+    const release = await downloads.acquire(userId, c.req.raw.signal);
+    if (!release) return rateLimited(c, 5_000);
+    let file: Awaited<ReturnType<typeof openFile>>;
+    try {
+      file = await openFile(db, found.seat.orgId, params.id, userId, params.attachmentId, new Date());
+    } catch (err) {
+      release();
+      throw err;
+    }
+    if (!file) {
+      release();
+      return notFound(c);
+    }
     // Only a sniffed raster image is shown in the page; anything else is a download, and a type a browser would
     // run or apply is served as opaque bytes.
-    return c.body(new Uint8Array(file.data), 200, {
+    return c.body(fileBody(c, file, release), 200, {
       ...SAFE_HEADERS,
       'Content-Type': downloadType(file.contentType, c.req.header('accept')),
-      'Content-Length': String(file.data.length),
+      'Content-Length': String(file.size),
       'Content-Disposition': contentDisposition(file.filename, file.inline ? 'inline' : 'attachment'),
     });
   });
@@ -205,6 +232,8 @@ export function registerChatV2Routes(api: Api): void {
     const found = await reactionTarget(c, params.id, params.messageId);
     if (!found) return notFound(c);
     if (found.deleted) return deletedMessage(c);
+    const rate = consumeChat(limiter, found.seat, 'reactions');
+    if (rate.limited) return rateLimited(c, rate.resetMs);
     const userId = c.get('userId');
     let changed: boolean;
     try {
@@ -225,6 +254,8 @@ export function registerChatV2Routes(api: Api): void {
   api.route(byId['chat.removeReaction'], async (c, { params }) => {
     const found = await reactionTarget(c, params.id, params.messageId);
     if (!found) return notFound(c);
+    const rate = consumeChat(limiter, found.seat, 'reactions');
+    if (rate.limited) return rateLimited(c, rate.resetMs);
     const userId = c.get('userId');
     if (await removeReaction(db, found.seat.orgId, params.messageId, userId, params.emoji)) {
       await tellReactions(found.seat.orgId, params.id, params.messageId);

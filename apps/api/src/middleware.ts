@@ -224,7 +224,9 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
     }
     if (CHAT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
-      return chatUpload(c, next);
+      // Without a declared length the route reads it itself, once it is the person's turn and never past the limit
+      // (chat/fileTransfer.ts `readUpload`): `bodyLimit` would first hold it whole.
+      return c.req.raw.headers.has('content-length') ? chatUpload(c, next) : next();
     }
     if (ATTACHMENT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);

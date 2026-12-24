@@ -1,6 +1,7 @@
 // chatAdmin.* (specs/api/chat.md#instance-admin): the instance admin makes the chat organisations by hand and
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
+import { filesLimitGb, setFilesLimitGb } from '../chat/files.ts';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviewsOn, setLinkPreviews } from '../chat/linkPreviewStore.ts';
 import { AddressTakenError, InvalidAddressError } from '../chat/memberAddress.ts';
@@ -41,6 +42,8 @@ export function registerChatAdminRoutes(api: Api): void {
     deleteGifKey,
     getLinkPreviews,
     putLinkPreviews,
+    getFiles,
+    putFiles,
   ] = chatAdminRoutes;
   const admin = { guard: 'admin' as const };
   const notFound = { error: 'Not found' };
@@ -198,6 +201,18 @@ export function registerChatAdminRoutes(api: Api): void {
       await setLinkPreviews(db, body.enabled);
       deps.log.info({ by: c.get('userId'), enabled: body.enabled }, 'chat link previews switched');
       return c.json({ enabled: body.enabled }, 200);
+    },
+    admin,
+  );
+
+  api.route(getFiles, async (c) => c.json({ limitGb: await filesLimitGb(db) }, 200), admin);
+
+  api.route(
+    putFiles,
+    async (c, { body }) => {
+      await setFilesLimitGb(db, body.limitGb);
+      deps.log.info({ by: c.get('userId'), limitGb: body.limitGb }, 'chat file space per organisation set');
+      return c.json({ limitGb: body.limitGb }, 200);
     },
     admin,
   );

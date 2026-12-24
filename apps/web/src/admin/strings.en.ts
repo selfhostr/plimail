@@ -257,7 +257,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        'Without secrets: mail accounts will ask for their password, 2FA will be turned off and SSO sign-in cut.',
+        'Without secrets: mail accounts will ask for their password, 2FA will be turned off and SSO sign-in cut. Right after the restore, you will have five minutes to set your password, then those of the others, in Users.',
       undecryptable_secrets: 'Some values cannot be decrypted with this instance’s key: they were left out.',
       passkeys_excluded: 'Passkeys are never backed up: everyone will have to register new ones.',
       signed_out: 'You will be signed out after the restore.',

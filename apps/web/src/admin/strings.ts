@@ -261,7 +261,7 @@ export const ad = defineStrings('admin.strings.ad', {
     } as Record<string, string>,
     warnings: {
       no_secrets:
-        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée.',
+        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée. Juste après la restauration, vous aurez cinq minutes pour définir votre mot de passe, puis ceux des autres, dans Utilisateurs.',
       undecryptable_secrets:
         'Des valeurs ne se déchiffrent pas avec la clé de cette instance : elles ont été laissées de côté.',
       passkeys_excluded:

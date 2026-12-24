@@ -474,7 +474,8 @@ Two calls, the same file each time:
    backup is named: `goes_back` or `goes_back_no_secrets` (always, unless `alreadyRestored`), `admins_back`
    (administrators in the backup, not today), `users_back` (accounts deleted since; not on a server with one user),
    `passwords_back`, `two_factor_off`, `recovery_back` (a password, two-factor or recovery address that differs),
-   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
+   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets` (it also says
+   that five minutes are left after the restore to set the passwords), `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
    connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
    keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back

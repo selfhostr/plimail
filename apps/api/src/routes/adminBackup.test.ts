@@ -620,8 +620,25 @@ describe('admin backup round trip', () => {
     const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
     expect(plan.includesSecrets).toBe(false);
     expect(plan.staysSignedIn).toBe(true);
+    // A slow restore: the confirmation it began with is nearly over when it ends.
+    const late = Date.now() + 4 * 60_000;
+    B.deps.auth.now = () => late;
     const run = await restore(br, file, `planHash=${plan.planHash}`);
     expect(run.status).toBe(200);
+    // Nobody has a password any more, so nothing could confirm the administrator: five minutes begin anew, to set
+    // theirs, then the others'.
+    await run.text();
+    const { confirmedUntil } = await jsonOf(await br.call('GET', '/api/admin/backup/reauth'));
+    expect(Date.parse(confirmedUntil)).toBe(late + 5 * 60_000);
+    const people = (await b.pool.query('SELECT id, username FROM users')).rows as {
+      id: string;
+      username: string;
+    }[];
+    for (const { id } of people.sort((x) => (x.username === 'rox' ? -1 : 1)))
+      expect(
+        (await br.json('POST', `/api/admin/users/${id}/password`, { password: 'a-new-password-1' })).status,
+      ).toBe(200);
+    await b.pool.query('UPDATE users SET password_hash = NULL');
     const acc = (await b.pool.query('SELECT auth_pass, sync_error_code FROM email_accounts')).rows[0];
     expect(acc).toEqual({ auth_pass: null, sync_error_code: 'auth_failed' });
     const alice = (

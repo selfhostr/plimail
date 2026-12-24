@@ -260,7 +260,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto.",
+        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. Subito dopo il ripristino avrà cinque minuti per impostare la sua password, poi quelle degli altri, in Utenti.",
       undecryptable_secrets:
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',

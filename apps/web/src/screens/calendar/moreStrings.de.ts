@@ -93,6 +93,9 @@ export const tc: Shape<typeof fc> = {
     name: 'Kalendername',
     url: 'Kalenderadresse (.ics)',
     account: 'Konto',
+    noAccount:
+      'Noch kein Kalenderkonto: Ein Kalender wird in einem Konto angelegt. Fügen Sie eines hinzu und kommen Sie dann zurück.',
+    noAccountGo: 'Kalenderkonto hinzufügen',
     create: 'Erstellen',
     subscribeAction: 'Abonnieren',
     save: 'Speichern',

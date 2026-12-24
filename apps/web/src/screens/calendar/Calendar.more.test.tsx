@@ -301,6 +301,19 @@ describe('calendar management', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ name: 'Projets', accountId: fx.calendars[0]?.accountId });
   });
+
+  it('says why a calendar cannot be created without a calendar account, and leads to the accounts', async () => {
+    server.use(http.get(at('calendar.listCalendars'), () => HttpResponse.json([])));
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    const { router } = await renderApp(week);
+    await user.click(await screen.findByRole('button', { name: 'Nouvel agenda' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouvel agenda' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouvel agenda' });
+    expect(within(dialog).getByRole('status').textContent).toContain('Aucun compte d’agenda');
+    expect((within(dialog).getByRole('button', { name: 'Créer' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter un compte d’agenda' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/accounts'));
+  });
 });
 
 describe('list view, shortcuts, time zones', () => {

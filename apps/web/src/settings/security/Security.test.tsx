@@ -218,9 +218,24 @@ describe('security: password', () => {
     expect(within(keys).getByText('Portable')).toBeTruthy();
     expect(within(keys).getByText('Clé USB')).toBeTruthy();
     expect(security.passkeys).toHaveLength(2);
+    expect(within(keys).queryByRole('button', { name: 'Annuler' })).toBeNull();
     await user.click(within(keys).getByRole('button', { name: 'Retirer toutes les clés' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
     expect(security.passkeys).toEqual([]);
+  });
+
+  it('names the way to keep the passkeys for what it does', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Changer' }));
+    const d = await dialog('Changer le mot de passe');
+    await user.type(within(d).getByLabelText('Mot de passe actuel'), PASSWORD);
+    await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'un-nouveau-mdp');
+    await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
+    const keys = await screen.findByRole('alertdialog', { name: "Retirer aussi vos clés d'accès ?" });
+    await user.click(within(keys).getByRole('button', { name: 'Garder mes clés' }));
+    await waitFor(() => expect(nestedDialog()).toBeNull());
+    expect(security.passkeys).toHaveLength(2);
   });
 
   it('asks nothing about passkeys after a password change when there is none', async () => {

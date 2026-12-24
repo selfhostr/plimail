@@ -92,6 +92,9 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     name: "Nom de l'agenda",
     url: 'Adresse du calendrier (.ics)',
     account: 'Compte',
+    noAccount:
+      'Aucun compte d’agenda pour le moment : un agenda se crée dans un compte. Ajoutez-en un, puis revenez ici.',
+    noAccountGo: 'Ajouter un compte d’agenda',
     create: 'Créer',
     subscribeAction: "S'abonner",
     save: 'Enregistrer',

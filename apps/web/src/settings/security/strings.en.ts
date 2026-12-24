@@ -19,6 +19,7 @@ export const sec: Shape<typeof fr> = {
     passkeysBody:
       'Password changed. These passkeys still open your account, without the password. Keep them if you recognise them all; otherwise, remove them.',
     passkeysRemove: 'Remove all passkeys',
+    passkeysKeep: 'Keep my passkeys',
     passkeysError: "Couldn't remove all the passkeys. Try again, or remove them one by one in the list.",
     errors: {
       wrong_password: 'The current password is wrong.',

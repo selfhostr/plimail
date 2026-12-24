@@ -19,6 +19,7 @@ export const sec: Shape<typeof fr> = {
     passkeysBody:
       'Password modificata. Queste passkey aprono ancora il tuo account, senza la password. Tienile se le riconosci tutte; altrimenti rimuovile.',
     passkeysRemove: 'Rimuovi tutte le passkey',
+    passkeysKeep: 'Tieni le passkey',
     passkeysError:
       "Impossibile rimuovere tutte le passkey. Riprova, oppure rimuovile una per una nell'elenco.",
     errors: {

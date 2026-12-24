@@ -49,6 +49,7 @@ function PasskeysDialog({
       title={p.passkeysTitle}
       body={p.passkeysBody}
       confirmLabel={p.passkeysRemove}
+      cancelLabel={p.passkeysKeep}
       pending={remove.isPending}
       error={remove.isError ? p.passkeysError : null}
       onConfirm={() => remove.mutate()}

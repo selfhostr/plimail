@@ -1,4 +1,5 @@
 import { ApiError, buildPath } from '@plimail/client';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
   Button as AriaButton,
@@ -286,6 +287,9 @@ function FormDialog(props: {
   onSubmit: (v: Values) => void;
 }) {
   const { kind, calendar } = props;
+  const navigate = useNavigate();
+  // A calendar is created in an account: with none, the button below stays grey, and this says why and leads there.
+  const noAccount = kind === 'create' && props.accounts.length === 0;
   const [v, setV] = useState<Values>({
     name: calendar ? (calendar.displayName ?? calendar.name) : '',
     url: '',
@@ -366,6 +370,20 @@ function FormDialog(props: {
                 value={v.color}
                 onChange={(color) => setV({ ...v, color })}
               />
+            )}
+            {noAccount && (
+              <p role="status" className={d.note}>
+                {tc.manage.noAccount}{' '}
+                <AriaButton
+                  className={d.link}
+                  onPress={() => {
+                    props.onCancel();
+                    void navigate({ to: '/settings/$section', params: { section: 'accounts' } });
+                  }}
+                >
+                  {tc.manage.noAccountGo}
+                </AriaButton>
+              </p>
             )}
             {props.error && (
               <p role="alert" className={d.error}>

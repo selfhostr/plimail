@@ -17,6 +17,7 @@ export const sec = defineStrings('settings.security.strings.sec', {
     passkeysBody:
       "Mot de passe changé. Ces clés d'accès ouvrent toujours votre compte, sans le mot de passe. Gardez-les si vous les reconnaissez toutes ; sinon, retirez-les.",
     passkeysRemove: 'Retirer toutes les clés',
+    passkeysKeep: 'Garder mes clés',
     passkeysError:
       "Impossible de retirer toutes les clés d'accès. Réessayez, ou retirez-les une par une dans la liste.",
     errors: {

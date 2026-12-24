@@ -92,6 +92,9 @@ export const tc: Shape<typeof fc> = {
     name: 'Calendar name',
     url: 'Calendar address (.ics)',
     account: 'Account',
+    noAccount:
+      'There is no calendar account yet: a calendar is created in an account. Add one, then come back.',
+    noAccountGo: 'Add a calendar account',
     create: 'Create',
     subscribeAction: 'Subscribe',
     save: 'Save',

@@ -254,6 +254,33 @@ describe('calendar.getMessageInvitation', () => {
     expect(puts()[1]).toContain('20990305');
   });
 
+  it('a second organizer with the same UID: the answer never goes to the first', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const theirs = {
+      ...meeting,
+      organizer: 'carl@other.example',
+      start: '20990304T140000Z',
+      end: '20990304T150000Z',
+    };
+    const second = await mailed(kit, account, 'REQUEST', theirs);
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ date: new Date(Date.now() + 60_000) })
+      .where('id', '=', second)
+      .execute();
+    expect((await card(second)).invitation).toMatchObject({
+      organizer: { email: 'carl@other.example' },
+      start: '2099-03-04T14:00:00.000Z',
+    });
+    const body = { uid: 'm1', status: 'ACCEPTED', messageId: second };
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', body);
+    expect(res.status).toBe(404);
+    expect(kit.deps.calendar.sent).toEqual([]);
+  });
+
   it("answers nothing for a mail that is not the user's, as for one that does not exist", async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

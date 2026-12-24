@@ -196,13 +196,21 @@ describe('iMIP sender checks', () => {
     const withdraw = { ical: cancel(7), method: 'CANCEL' };
     for (const where of [{ special_use: '\\Junk' }, { special_use: null, junk: true }]) {
       for (const what of [change, withdraw]) {
-        const list = invitations({ mail: [mailRow(), forged({ ...what, ...where })], myEmails: ME, nowMs: NOW });
+        const list = invitations({
+          mail: [mailRow(), forged({ ...what, ...where })],
+          myEmails: ME,
+          nowMs: NOW,
+        });
         expect(list).toMatchObject([{ sequence: 0, messageIds: [mailRow().message_id] }]);
       }
       // Arrived first, it does not decide who organizes the meeting either.
       const early = { date: '2026-11-01T09:00:00Z', from_email: SPOOF, ...where };
       const own = REQUEST.replaceAll('carla@partner.example.com', SPOOF);
-      const list = invitations({ mail: [forged({ ...early, ical: own }), mailRow()], myEmails: ME, nowMs: NOW });
+      const list = invitations({
+        mail: [forged({ ...early, ical: own }), mailRow()],
+        myEmails: ME,
+        nowMs: NOW,
+      });
       expect(list).toMatchObject([{ organizer: { email: 'carla@partner.example.com' } }]);
       expect(invitations({ mail: [forged(where)], myEmails: ME, nowMs: NOW })).toEqual([]);
     }
@@ -246,6 +254,50 @@ describe('iMIP sender checks', () => {
       messageId: 'a3',
       start: '2026-12-04T09:00:00.000Z',
     });
+  });
+
+  it('an answer goes to the organizer of the mail it is given from, for the time it says, or nowhere', () => {
+    const carl = 'carl@other.example';
+    const byCarl = (seq: number, day: string) =>
+      revision(REQUEST, seq)
+        .replaceAll('carla@partner.example.com', carl)
+        .replaceAll('20261203T1', `${day}T1`);
+    const second = (seq: number, over: Partial<MailInviteRow> = {}) =>
+      mailRow({
+        message_id: 'c4',
+        from_email: carl,
+        date: '2026-11-12T09:00:00Z',
+        ical: byCarl(seq, '20261204'),
+        ...over,
+      });
+    const older = mailRow({ message_id: 'o1', date: '2026-11-01T09:00:00Z' });
+    const revised = mailRow({
+      message_id: 'o2',
+      ical: revision(REQUEST, 2).replaceAll('20261203T1', '20261205T1'),
+    });
+    const cases = [
+      { mail: [mailRow(), second(0)] },
+      { mail: [mailRow(), second(5)] },
+      { mail: [mailRow(), second(5, { junk: true })] },
+      { mail: [mailRow(), second(5)], calendar: [copy] },
+      { mail: [older, revised, second(1)] },
+      { mail: [older, revised], calendar: [copy] },
+      { mail: [older, { ...revised, special_use: '\\Trash' }], calendar: [copy] },
+    ];
+    for (const [n, sources] of cases.entries()) {
+      const all = { calendar: [], ...sources, myEmails: ME, nowMs: NOW };
+      for (const row of sources.mail) {
+        const answered = invitationOf(all, UID, null, row.message_id);
+        const [said] = itipObjects(row.ical).events;
+        if (answered) expect(answered.organizer.email, `${n} ${row.message_id}`).toBe(said?.organizer?.email);
+        // A later revision by the same organizer may stand for an earlier one, never the other way round.
+        if (answered) expect(answered.sequence).toBeGreaterThanOrEqual(said?.sequence ?? 0);
+      }
+    }
+    // The organizer's own mails do open the meeting.
+    const own = { mail: [older, revised], calendar: [], myEmails: ME, nowMs: NOW };
+    expect(invitationOf(own, UID, null, 'o1')).toMatchObject({ sequence: 2 });
+    expect(invitationOf(own, UID, null, 'o2')).toMatchObject({ sequence: 2 });
   });
 
   it('an unverified update is answered only from its own card, and never after or instead of the real one', () => {

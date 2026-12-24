@@ -281,8 +281,8 @@ export class MailInvites {
     ]).finally(() => clearTimeout(timer));
   }
 
-  /** The user's read invitation objects that may still matter: not deleted, recent, not over. */
-  async invitationMail(userId: string): Promise<MailInviteRow[]> {
+  /** The user's read invitation objects that may still matter: not deleted, recent (`named` at any age), not over. */
+  async invitationMail(userId: string, named: string | null = null): Promise<MailInviteRow[]> {
     const rows = await this.#deps.db
       .selectFrom('mail_invites as i')
       .innerJoin('messages as m', 'm.id', 'i.message_id')
@@ -313,7 +313,9 @@ export class MailInvites {
       .where('m.is_deleted', '=', false)
       .where('i.ical', '<>', '')
       .where('i.uid', 'is not', null)
-      .where(sql<boolean>`m.date > now() - make_interval(days => ${INVITE_LOOKBACK_DAYS})`)
+      .where(
+        sql<boolean>`(m.date > now() - make_interval(days => ${INVITE_LOOKBACK_DAYS}) OR m.id = ${named}::uuid)`,
+      )
       .where((eb) => eb.or([eb('i.range_end', 'is', null), eb('i.range_end', '>', sql<Date>`now()`)]))
       .execute();
     return rows.map((r) => ({ ...r, ical: r.ical ?? '' }));

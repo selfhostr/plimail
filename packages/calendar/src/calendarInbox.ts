@@ -87,7 +87,8 @@ const roleOfFolder = (row: { special_use?: string | null }): string =>
 const inJunk = (row: Pick<MailInviteRow, 'special_use' | 'junk'>): boolean =>
   row.junk === true || roleOfFolder(row) === 'junk' || roleOfFolder(row) === 'spam';
 /** The bin: the user saw that mail, so it still counts as a revision, and is not shown. */
-const hiddenFolder = (row: { special_use?: string | null }): number => (roleOfFolder(row) === 'trash' ? 1 : 0);
+const hiddenFolder = (row: { special_use?: string | null }): number =>
+  roleOfFolder(row) === 'trash' ? 1 : 0;
 
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
@@ -246,7 +247,8 @@ export function invitations({
     const cancelled = Boolean(latest && (latest.method === 'CANCEL' || latest.ev.cancelled));
     if (latest && cancelled && (!copy || latest.ev.sequence >= copy.ev.sequence)) continue;
     // The newest request the user can see. A newer revision in the bin is not shown at all.
-    const request = latest && !cancelled && !hiddenFolder(latest.row) ? latest : null;
+    const shownOne = latest && (!hiddenFolder(latest.row) || latest.row.message_id === chosen);
+    const request = shownOne && !cancelled ? latest : null;
     const fromMail = Boolean(request && (!copy || request.ev.sequence > copy.ev.sequence));
     const source: MailEntry | CopyEntry | null = fromMail ? request : copy;
     if (!source) continue;
@@ -308,10 +310,13 @@ export function invitations({
 }
 
 /**
- * The invitation an answer is about. `messageId` names the mail whose card the user answers from: one that revises a
- * known meeting without anything vouching for its sender is in no list, and is taken only when named, by the
- * person who read that it is not verified. Undefined when that mail opens nothing any more, or is not in `sources`: the
- * answer is to what the person read, never to another version.
+ * The invitation a mail's card shows and an answer given from it is about: one function for both, so that the answer
+ * always goes to the organizer, and for the time, that the person read. `messageId` names the mail:
+ * - the meeting the list knows, when this mail is one of its requests, or an earlier one of the same organizer;
+ * - else what this mail says, although nothing vouches for its sender or it is in Junk: the person read that;
+ * - undefined when that is not open: its UID is another organizer's meeting, the meeting was cancelled or revised since,
+ *   or the mail is not in `sources`.
+ * Without `messageId` (older apps), the meeting the list knows.
  */
 export function invitationOf(
   sources: InvitationSources,
@@ -319,19 +324,26 @@ export function invitationOf(
   recurrenceId: string | null,
   messageId?: string | null,
 ): Invitation | undefined {
-  const about = (i: Invitation) => i.uid === uid && (i.recurrenceId || null) === (recurrenceId || null);
+  const about = (i: { uid: string | null; recurrenceId: string | null }) =>
+    i.uid === uid && (i.recurrenceId || null) === (recurrenceId || null);
   const known = invitations(sources).find(about);
   if (!messageId || known?.messageIds.includes(messageId)) return known;
   const row = sources.mail?.find((m) => m.message_id === messageId);
-  const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find((e) => e.uid === uid);
+  const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find(about);
   if (!row || !ev) return undefined;
-  if (fromOrganizer(row, ev)) return known;
+  if (known && sameOrganizer(known, ev) && known.sequence >= ev.sequence && fromOrganizer(row, ev))
+    return known;
   const asked = invitations({ ...sources, chosen: messageId }).find(about);
-  if (asked?.source === 'mail') return asked.messageId === messageId ? asked : undefined;
+  if (!asked || !sameOrganizer(asked, ev)) return undefined;
+  if (asked.source === 'mail') {
+    if (asked.messageId !== messageId) return undefined;
+    // Nothing vouches for it: the organizer's own requests are not copies of it.
+    return fromOrganizer(row, ev) ? asked : { ...asked, messageIds: [messageId] };
+  }
   // Already taken into the calendar from this mail: the copy there is the meeting the card shows, if it says the same.
   const shown = occurrence(row.ical, recurrenceId, sources.nowMs ?? Date.now());
   const taken =
-    asked?.messageIds.includes(messageId) &&
+    asked.messageIds.includes(messageId) &&
     asked.sequence === ev.sequence &&
     asked.start === shown?.start &&
     asked.end === shown.end;

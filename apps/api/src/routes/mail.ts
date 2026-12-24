@@ -1,7 +1,9 @@
 // Mail routes: reading (contract mailReadRoutes, specs/api/mail-read.md) and actions (contract
 // mailActionsRoutes, specs/api/mail-actions.md). Sending is another module. The image proxy and the
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
+
 import { MailCategory, mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
+import { QueryStoppedError } from '@plimail/core';
 import { isConnectionRefusal } from '@plimail/imap';
 import { boundHeaderBlock, loadInlineImages, sniffImageType } from '@plimail/mime';
 import { smtpDisabled } from '@plimail/smtp';
@@ -942,6 +944,10 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     return fail(c, 429, 'Too many search requests. Try again shortly.');
   };
 
+  /** For a reader who is gone, or whose window searches something else now: read by nobody. */
+  const stopped = (c: Context<AppEnv>) =>
+    c.json({ error: 'A newer search took its place', code: 'search_replaced' as const }, 409);
+
   api.route(readRoute('search.messages'), async (c, { query }) => {
     const over = limited(c);
     if (over) return over;
@@ -950,6 +956,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     if (!trimmed) return c.json({ messages: [] });
     if (trimmed.length > 500) return fail(c, 400, 'Search query too long');
     const page = pageOf(query.limit, query.offset, 200);
+    const search = ctx.runtime.windowSearches.begin(c.get('userId'), query.window, c.req.raw.signal);
     try {
       const rows = await searchMessages(db, {
         userId: c.get('userId'),
@@ -959,9 +966,12 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
         ...page,
         timeoutMs: ctx.runtime.searchTimeoutMs,
         semantic: api.deps.semantic,
+        signal: search.signal,
       });
       return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
     } catch (err) {
+      // Neither a failure nor worth a line: this is what the user asked for by typing on.
+      if (err instanceof QueryStoppedError) return stopped(c);
       // By name too: the engine's search (packages/imap) throws its own class of the same name.
       if (err instanceof SearchTimeoutError || (err as Error | null)?.name === 'SearchTimeoutError') {
         ctx.log.warn('search timed out');
@@ -969,6 +979,8 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       }
       ctx.log.error({ err }, 'search failed');
       return fail(c, 500, 'Search failed');
+    } finally {
+      search.end();
     }
   });
 
@@ -979,8 +991,9 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     if (q.length < 2) return c.json({ contacts: [] });
     if (q.length > 100) return fail(c, 400, 'Query too long');
     try {
-      return c.json({ contacts: await suggestContacts(db, c.get('userId'), q) });
+      return c.json({ contacts: await suggestContacts(db, c.get('userId'), q, c.req.raw.signal) });
     } catch (err) {
+      if (err instanceof QueryStoppedError) return stopped(c);
       ctx.log.error({ err }, 'contact search failed');
       return fail(c, 500, 'Failed to fetch contacts');
     }

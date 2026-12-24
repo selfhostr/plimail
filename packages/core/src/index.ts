@@ -31,3 +31,4 @@ export { isBlockedAddress, isMetadataAddress } from './net/blockedRanges.ts';
 export { plainTextAllowed } from './net/mailTls.ts';
 export { type NetKind, NetMeter, type NetSummary, netMeter } from './netMeter.ts';
 export { redactHref, scrubEmails, scrubLogText } from './redact.ts';
+export { QueryStoppedError, stoppable, throwIfStopped } from './stoppable.ts';

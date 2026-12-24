@@ -1,6 +1,15 @@
 import { applyCoreMigrations, buildConcurrentIndexes, createDb } from '@plimail/core';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type MessageSearchOptions, SearchTimeoutError, searchMessageIds } from './messages.ts';
+import {
+  findPage,
+  type MessageSearchOptions,
+  planSearch,
+  SEARCH_ORDER,
+  SearchTimeoutError,
+  type SearchWords,
+  searchMessageIds,
+} from './messages.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -264,5 +273,60 @@ describe.skipIf(!url)('message search (postgres)', () => {
       `SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_messages_search_order'::regclass`,
     );
     expect(rows[0].indisvalid).toBe(true);
+  });
+
+  it('a page found the short way is the page of the whole search, for rare and common words, on every page', async () => {
+    const mine = await pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address)
+       SELECT id, 'B', 'b@example.org' FROM users WHERE username LIKE 'search-other-%' LIMIT 1 RETURNING id, user_id`,
+    );
+    const { id: account, user_id: owner } = mine.rows[0];
+    // 'common' in most, 'every7' in one of seven, 'old' only in the oldest, 'rare' in three; dates tie and miss
+    await pool.query(
+      `INSERT INTO messages (account_id, uid, folder, subject, body_text, date, is_read, is_starred, has_attachments, is_deleted)
+       SELECT $1, g, CASE WHEN g % 5 = 0 THEN 'Archive' ELSE 'INBOX' END, 'mail ' || g,
+         concat_ws(' ', CASE WHEN g % 10 <> 0 THEN 'common' END, CASE WHEN g % 7 = 0 THEN 'every7' END,
+           CASE WHEN g > 550 THEN 'oldword' END, CASE WHEN g IN (3, 300, 599) THEN 'rareword' END),
+         CASE WHEN g % 97 = 0 THEN NULL ELSE '2026-01-01'::timestamptz - (g / 3) * interval '1 hour' END,
+         g % 2 = 0, false, false, g % 50 = 0
+       FROM generate_series(1, 600) g`,
+      [account],
+    );
+    await pool.query('ANALYZE messages');
+    const sizes = { min: 40, perHit: 2, max: 200 };
+    let short = 0;
+    for (const q of [
+      'common',
+      'every7',
+      'oldword',
+      'rareword',
+      'common every7',
+      'common -every7',
+      'common is:unread',
+      'co',
+      'common in:archive',
+      'nothinghasthis',
+      '"common every7"',
+    ]) {
+      const plan = await planSearch(db, { userId: owner, accountId: account, q });
+      if (plan.kind !== 'ready' || !plan.words) throw new Error(q);
+      for (const [limit, offset] of [
+        [10, 0],
+        [10, 10],
+        [50, 0],
+        [50, 100],
+        [200, 400],
+      ] as const) {
+        const { rows } = await sql<{ id: string }>`SELECT m.id FROM messages m WHERE ${plan.where}
+          ORDER BY ${SEARCH_ORDER} LIMIT ${limit} OFFSET ${offset}`.execute(db);
+        const found = await db
+          .transaction()
+          .execute((trx) => findPage(trx, plan.words as SearchWords, limit, offset, 20, sizes));
+        if (found === null) continue;
+        short++;
+        expect(found, `${q} ${limit}/${offset}`).toEqual(rows.map((r) => r.id));
+      }
+    }
+    expect(short).toBeGreaterThan(30);
   });
 });

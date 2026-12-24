@@ -5,6 +5,7 @@ import { FairSlots } from './budget.ts';
 import type { Config } from './config.ts';
 import type { DB } from './db.types.ts';
 import type { Logger } from './logger.ts';
+import { type CancelBackend, setCanceller } from './stoppable.ts';
 
 export type { DB } from './db.types.ts';
 export type Database = Kysely<DB>;
@@ -109,5 +110,36 @@ export function shareConnections(
 export function createDb(config: PoolConfig, log: Logger): { db: Database; pool: pg.Pool } {
   const pool = createPool(config, log);
   const shared = shareConnections(pool, poolOptions(config).max ?? 10);
-  return { db: new Kysely<DB>({ dialect: new PostgresDialect({ pool: shared }) }), pool };
+  const canceller = createCanceller(config, log);
+  const ends = { ...shared, end: () => Promise.all([shared.end(), canceller.end()]).then(() => {}) };
+  const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: ends }) });
+  setCanceller(db, canceller.cancel);
+  return { db, pool };
+}
+
+/**
+ * The connection that cancels queries (stoppable.ts): one of its own, opened when needed and closed after 10 quiet
+ * seconds, because the pool may be full of the very queries to cancel. When it fails the query meets its timeout.
+ */
+function createCanceller(config: PoolConfig, log: Logger): { cancel: CancelBackend; end(): Promise<void> } {
+  const pool = new pg.Pool({
+    connectionString: config.databaseUrl,
+    max: 1,
+    connectionTimeoutMillis: 2_000,
+    query_timeout: 2_000,
+    idleTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
+  });
+  pool.on('error', (err) => log.warn({ err }, 'postgres: the connection that cancels queries was lost'));
+  return {
+    cancel: async (pid) => {
+      try {
+        await pool.query('SELECT pg_cancel_backend($1)', [pid]);
+      } catch (err) {
+        log.warn({ err }, 'postgres: a query was not cancelled, its timeout will end it');
+        throw err;
+      }
+    },
+    end: () => pool.end(),
+  };
 }

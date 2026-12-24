@@ -1,12 +1,14 @@
 // Message search and recipient autocomplete (specs/api/mail-read.md#searchmessages, #searchcontacts).
-import type { Database } from '@plimail/core';
+import { type Database, stoppable, throwIfStopped } from '@plimail/core';
 import {
   escapeSearchLike,
+  findPage,
   parseSearchQuery,
   planSearch,
   SEARCH_ORDER,
   SEARCH_TIMEOUT_MS,
   SearchTimeoutError,
+  type SearchWords,
 } from '@plimail/imap';
 import { type RawBuilder, sql } from 'kysely';
 import { hasKeyword } from '../labels/sql.ts';
@@ -30,6 +32,8 @@ export type SearchOptions = {
   attachment?: string;
   /** Default SEARCH_TIMEOUT_MS of @plimail/imap. */
   timeoutMs?: number;
+  /** Aborted when nobody waits for the answer any more: QueryStoppedError, the query cancelled in PostgreSQL. */
+  signal?: AbortSignal;
   /** Search by meaning (specs/search-semantic.md): its hits join the full-text ones. Absent: full-text only. */
   semantic?: SemanticService;
 };
@@ -113,16 +117,23 @@ export async function searchMessages(
         .map((t) => t.value)
         .join(' ')
     : '';
-  if (!text) return plan.kind === 'empty' ? [] : await page(db, plan.where, o.limit, o.offset, timeout);
+  if (!text) return plan.kind === 'empty' ? [] : await page(db, plan, o.limit, o.offset, timeout, o.signal);
 
   // Both legs read up to the end of the requested page; the fused list is cut at the page.
   const need = Math.min(o.offset + o.limit, LEG_MAX);
-  const lexical = plan.kind === 'empty' ? [] : await page(db, plan.where, need, 0, timeout);
+  const lexical = plan.kind === 'empty' ? [] : await page(db, plan, need, 0, timeout, o.signal);
+  throwIfStopped(o.signal);
   const scope = (await planOf(db, o, true)).plan;
   let meaning: string[] | null = null;
   if (scope.kind === 'ready') {
     try {
-      meaning = await o.semantic!.rank({ where: scope.where, text, limit: need, timeoutMs: timeout });
+      meaning = await o.semantic!.rank({
+        where: scope.where,
+        text,
+        limit: need,
+        timeoutMs: timeout,
+        signal: o.signal,
+      });
     } catch (err) {
       if ((err as { code?: string }).code === '57014') throw new SearchTimeoutError();
       throw err;
@@ -133,7 +144,7 @@ export async function searchMessages(
   const fused = fuseRanks([lexical.map((r) => String(r.id)), meaning]).slice(o.offset, o.offset + o.limit);
   const missing = fused.filter((id) => !rows.has(id));
   if (missing.length > 0) {
-    const more = await byIds(db, missing, timeout);
+    const more = await byIds(db, missing, timeout, o.signal);
     for (const r of more) rows.set(String(r.id), r);
   }
   return fused.map((id) => rows.get(id)).filter((r): r is Record<string, unknown> => r !== undefined);
@@ -141,20 +152,22 @@ export async function searchMessages(
 
 async function page(
   db: Database,
-  where: RawBuilder<unknown>,
+  plan: { where: RawBuilder<unknown>; words?: SearchWords },
   limit: number,
   offset: number,
   timeout: number,
+  signal: AbortSignal | undefined,
 ): Promise<Record<string, unknown>[]> {
   try {
-    return await db.transaction().execute(async (trx) => {
-      await sql`SELECT set_config('statement_timeout', ${String(timeout)}, true)`.execute(trx);
+    return await stoppable(db, { signal, timeoutMs: timeout }, async (trx) => {
+      const ids = plan.words ? await findPage(trx, plan.words, limit, offset) : null;
+      const where = ids ? sql`m.id = ANY(${ids}::uuid[])` : plan.where;
       const { rows } = await sql<Record<string, unknown>>`
         SELECT ${ROW_COLUMNS}, m.thread_id
         FROM messages m JOIN email_accounts a ON a.id = m.account_id
         WHERE ${where}
         ORDER BY ${SEARCH_ORDER}
-        LIMIT ${limit} OFFSET ${offset}`.execute(trx);
+        LIMIT ${limit} OFFSET ${ids ? 0 : offset}`.execute(trx);
       return rows;
     });
   } catch (err) {
@@ -164,8 +177,8 @@ async function page(
 }
 
 /** The rows of messages the by-meaning leg found beyond the full-text ones (already in the user's scope). */
-async function byIds(db: Database, ids: string[], timeout: number): Promise<Record<string, unknown>[]> {
-  return page(db, sql`m.id = ANY(${ids}::uuid[])`, ids.length, 0, timeout);
+async function byIds(db: Database, ids: string[], timeout: number, signal: AbortSignal | undefined) {
+  return page(db, { where: sql`m.id = ANY(${ids}::uuid[])` }, ids.length, 0, timeout, signal);
 }
 
 /** Suggestions come while the user types: later than this they are of no use, and the contacts alone will do. */
@@ -174,7 +187,7 @@ const SUGGEST_TIMEOUT_MS = 3_000;
 const MACHINE_SENDER = /(^|[._+-])(no-?reply|donotreply|mailer-daemon|notifications?|bounces?[^@]*)@/i;
 
 /** Up to 10 recipients for the composer: the user's contacts, then auto-collected ones, then senders. */
-export async function suggestContacts(db: Database, userId: string, q: string) {
+export async function suggestContacts(db: Database, userId: string, q: string, signal?: AbortSignal) {
   const accounts = await enabledAccounts(db, userId);
   if (accounts.length === 0) return [];
   const ids = accounts.map((a) => a.id);
@@ -206,10 +219,7 @@ export async function suggestContacts(db: Database, userId: string, q: string) {
     ORDER BY grp, sends DESC, seen DESC NULLS LAST, email
     LIMIT 40`;
   const within = (withSenders: boolean) =>
-    db.transaction().execute(async (trx) => {
-      await sql`SELECT set_config('statement_timeout', ${String(SUGGEST_TIMEOUT_MS)}, true)`.execute(trx);
-      return suggest(withSenders).execute(trx);
-    });
+    stoppable(db, { signal, timeoutMs: SUGGEST_TIMEOUT_MS }, (trx) => suggest(withSenders).execute(trx));
   const { rows } = await within(true).catch((err) => {
     if ((err as { code?: string }).code !== '57014') throw err;
     return within(false);
@@ -243,5 +253,38 @@ export class SearchLimiter {
     if (b.count >= 60) return Math.ceil((b.resetAt - t) / 1000);
     b.count++;
     return null;
+  }
+}
+
+/**
+ * The searches under way that a newer one may replace: a window that searches again no longer waits for its previous
+ * search. A window names itself (`window` of the request, a random id of the tab and of the place it searches from);
+ * another tab, another place of the same page or a phone has another name, or none, and is left alone.
+ */
+export class WindowSearches {
+  private readonly running = new Map<string, AbortController>();
+
+  /** Stops the search this window was running. `signal` aborts when this one is replaced or its request is gone. */
+  begin(userId: string, window: string | undefined, gone: AbortSignal): { signal: AbortSignal; end(): void } {
+    const mine = new AbortController();
+    const leave = () => mine.abort();
+    if (gone.aborted) leave();
+    else gone.addEventListener('abort', leave, { once: true });
+    const key = window ? `${userId} ${window}` : null;
+    if (key) {
+      this.running.get(key)?.abort();
+      this.running.set(key, mine);
+    }
+    return {
+      signal: mine.signal,
+      end: () => {
+        gone.removeEventListener('abort', leave);
+        if (key && this.running.get(key) === mine) this.running.delete(key);
+      },
+    };
+  }
+
+  get size(): number {
+    return this.running.size;
   }
 }

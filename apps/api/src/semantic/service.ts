@@ -1,7 +1,7 @@
 // Search by meaning (specs/search-semantic.md): the background indexer that turns each message into a vector
 // stored on the instance (message_embeddings, migration 0082), and the vector leg of the hybrid search.
 // Nothing here leaves the instance: the model is a set of files, the vectors a table.
-import type { Database, Logger } from '@plimail/core';
+import { type Database, type Logger, stoppable } from '@plimail/core';
 import { SEARCH_ORDER } from '@plimail/imap';
 import { withoutInlineMarker } from '@plimail/mime';
 import { type RawBuilder, sql } from 'kysely';
@@ -166,6 +166,7 @@ export class SemanticService {
     text: string;
     limit: number;
     timeoutMs: number;
+    signal?: AbortSignal;
   }): Promise<string[] | null> {
     const { cfg, db } = this.deps;
     if (!this.enabled || !o.text.trim()) return null;
@@ -182,8 +183,7 @@ export class SemanticService {
     } finally {
       this.searching--;
     }
-    const rows = await db.transaction().execute(async (trx) => {
-      await sql`SELECT set_config('statement_timeout', ${String(o.timeoutMs)}, true)`.execute(trx);
+    const rows = await stoppable(db, o, async (trx) => {
       const { rows } = await sql<{ id: string; vec: Uint8Array }>`
         SELECT e.message_id AS id, e.vec FROM message_embeddings e JOIN messages m ON m.id = e.message_id
         WHERE e.model = ${cfg.model} AND ${o.where}

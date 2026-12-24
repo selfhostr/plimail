@@ -37249,6 +37249,16 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "schema": {
+              "description": "A random id of the window and of the place it searches from. A newer search with the same one ends this one.",
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "A random id of the window and of the place it searches from. A newer search with the same one ends this one."
           }
         ],
         "responses": {
@@ -37278,6 +37288,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchReplacedBody"
                 }
               }
             }
@@ -37377,6 +37397,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchReplacedBody"
                 }
               }
             }
@@ -61989,6 +62019,22 @@
           "organizerIsMe",
           "myStatus",
           "upcoming"
+        ]
+      },
+      "SearchReplacedBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "const": "search_replaced"
+          }
+        },
+        "required": [
+          "error",
+          "code"
         ]
       },
       "SearchResponse": {

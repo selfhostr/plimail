@@ -1025,7 +1025,7 @@ Source: `backend/src/routes/mail.js:1036-1063`.
 
 ## search.messages
 
-`GET /api/search?q=<query>&accountId=<uuid>&folder=<path>&limit=<n>&offset=<n>`
+`GET /api/search?q=<query>&accountId=<uuid>&folder=<path>&limit=<n>&offset=<n>&window=<id>`
 
 Message search with operators.
 
@@ -1057,6 +1057,13 @@ Message search with operators.
   `packages/imap/src/search`), on the folded text of the core search functions migration,
   backed by the trigram index `idx_messages_search_trgm`, built in the background at startup. Until
   it is built, search is correct but slower. A body never fetched is not searched.
+  A word at most 2,000 mails have is answered from those mails; a more common one by reading the scope from its newest
+  mail until the page is full (`findPage`), so it does not read every mail that has the word.
+- **A search nobody waits for stops.** When the client closes the request, the query is cancelled in PostgreSQL
+  (`pg_cancel_backend`), whatever leg it was in. `window` is a random id of the window and of the place it searches from
+  (at most 80 characters): a newer search of the same user with the same `window` stops the one before, answered
+  `409 { "error": "A newer search took its place", "code": "search_replaced" }`. Another tab or a phone has another id, or
+  none, and is left alone. Neither is logged. `search.contacts` stops with its request too.
 - **No condition.** When neither an operator nor a word gives a condition (for example `q=in:inbox`):
   `200 { "messages": [], "query": "<q>" }`.
 - **Scope.** Deleted rows excluded. Without a folder scope (no `in:` and no `folder`), messages in trash

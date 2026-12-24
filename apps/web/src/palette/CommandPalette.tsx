@@ -31,7 +31,7 @@ import { api, useAccounts } from '../app/api.ts';
 import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
-import { searchErrorText } from '../search/queries.ts';
+import { searchErrorText, searchWindow } from '../search/queries.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
@@ -104,7 +104,11 @@ function Body() {
   const hits = useQuery({
     queryKey: ['search.messages', { palette: typed }],
     queryFn: ({ signal }) =>
-      api.call(route('search.messages'), { query: { q: typed, limit: String(HITS) } }, { signal }),
+      api.call(
+        route('search.messages'),
+        { query: { q: typed, limit: String(HITS), window: searchWindow('palette') } },
+        { signal },
+      ),
     enabled: typed.length >= 2 && typed === q,
     retry: false,
   });

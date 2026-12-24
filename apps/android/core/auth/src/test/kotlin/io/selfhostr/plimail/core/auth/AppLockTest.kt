@@ -7,6 +7,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.QueueDispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -184,31 +187,42 @@ class AppLockTest {
 
     @Test
     fun `set, change and remove the PIN, removing it turns the auto-lock off`() = runTest {
+        // The version of the new PIN is asked beside: not one of the answers queued here.
+        mock.server.dispatcher = object : QueueDispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.path == ME) MockResponse().setResponseCode(503) else super.dispatch(request)
+        }
         val lock = lock()
         assertThrows<PinException> { lock.setPin("12a4", null) }.also { assertEquals(PinError.Format, it.error) }
 
         mock.enqueueJson(200, """{"ok":true}""")
         lock.setPin("123456", null)
         assertEquals(LockSettings(hasPin = true, pinLength = 6), lock.settings.value)
-        assertEquals("""{"pin":"123456"}""", mock.server.takeRequest().body.readUtf8())
+        assertEquals("""{"pin":"123456"}""", takeRequest().body.readUtf8())
 
         mock.enqueueJson(200, """{"ok":true}""")
         lock.setAutoLock(5)
-        val patch = mock.server.takeRequest()
+        val patch = takeRequest()
         assertEquals("PATCH", patch.method)
         assertEquals("""{"autoLockMinutes":"5"}""", patch.body.readUtf8())
         assertTrue(lock.settings.value.enabled)
 
         mock.enqueueJson(403, """{"error":"Current PIN is incorrect"}""")
         assertEquals(PinError.CurrentWrong, assertThrows<PinException> { lock.setPin("9999", "1111") }.error)
-        mock.server.takeRequest()
+        takeRequest()
 
         lock.setBiometric(true)
         mock.enqueueJson(200, """{"ok":true}""")
         mock.enqueueJson(200, """{"ok":true}""")
         lock.removePin("123456")
-        assertEquals("""{"currentPin":"123456"}""", mock.server.takeRequest().body.readUtf8())
-        assertEquals("""{"autoLockMinutes":"0"}""", mock.server.takeRequest().body.readUtf8())
+        assertEquals("""{"currentPin":"123456"}""", takeRequest().body.readUtf8())
+        assertEquals("""{"autoLockMinutes":"0"}""", takeRequest().body.readUtf8())
         assertEquals(LockSettings(), lock.settings.value)
+    }
+
+    private fun takeRequest(): RecordedRequest = generateSequence { mock.server.takeRequest() }.first { it.path != ME }
+
+    private companion object {
+        const val ME = "/api/auth/me"
     }
 }

@@ -6,8 +6,9 @@ import android.view.WindowManager
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
-import io.selfhostr.plimail.core.auth.StoredSession
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetConfigureActivity
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,13 +32,17 @@ class WidgetSettingsLockTest {
     private fun open() = Robolectric.buildActivity(AgendaWidgetConfigureActivity::class.java, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 7))
         .create().start().resume().visible().get()
 
+    /** Set from outside: a session, which a real lock needs, is sealed by the Keystore, absent here. */
+    @Suppress("UNCHECKED_CAST")
+    private fun locked() {
+        val state = AppLock::class.java.getDeclaredField("_locked").apply { isAccessible = true }.get(app.appLock) as MutableStateFlow<Boolean>
+        state.value = true
+        assertTrue(app.appLock.locked.value)
+    }
+
     @Test
     fun `locked, they close and say why`() {
-        // Left locked: it still is when anything of the app comes to the front.
-        app.getSharedPreferences("plimail.lock", 0).edit().putBoolean("locked", true).commit()
-        app.sessions.signedIn(StoredSession("https://plimail.example.test", "plmd_x", "d1", "ada"))
-        app.appLock.onForeground()
-        assertTrue(app.appLock.locked.value)
+        locked()
         val settings = open()
         assertTrue(settings.isFinishing)
         assertTrue(settings.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)

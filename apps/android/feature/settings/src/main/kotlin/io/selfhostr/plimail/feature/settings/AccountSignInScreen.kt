@@ -3,19 +3,25 @@ package io.selfhostr.plimail.feature.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +33,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +64,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.secretClip
 import kotlinx.coroutines.launch
 
@@ -65,7 +76,11 @@ interface AccountSignInActions {
     fun close() {}
     fun editEmail(email: String) {}
     fun next() {}
-    fun changeAddress() {}
+    fun choose(provider: Provider) {}
+
+    /** One step back, or out of the screen. */
+    fun back() {}
+    fun useMicrosoft365() {}
     fun load() {}
     fun edit(change: (AccountForm) -> AccountForm) {}
     fun toggleServers() {}
@@ -109,7 +124,11 @@ fun AccountSignInRoute(onDone: () -> Unit, viewModel: AccountSignInViewModel = h
             override fun close() = onDone()
             override fun editEmail(email: String) = viewModel.editEmail(email)
             override fun next() = viewModel.next()
-            override fun changeAddress() = viewModel.changeAddress()
+            override fun choose(provider: Provider) = viewModel.choose(provider)
+            override fun back() {
+                if (!viewModel.back()) onDone()
+            }
+            override fun useMicrosoft365() = viewModel.useMicrosoft365()
             override fun load() = viewModel.load()
             override fun edit(change: (AccountForm) -> AccountForm) = viewModel.edit(change)
             override fun toggleServers() = viewModel.toggleServers()
@@ -124,16 +143,19 @@ fun AccountSignInRoute(onDone: () -> Unit, viewModel: AccountSignInViewModel = h
 /** Adds an account, or signs one in again: one step at a time, each a sentence or two and one main button. */
 @Composable
 fun AccountSignInScreen(state: AccountSignInUiState, actions: AccountSignInActions) {
-    SettingsSubScreen(
-        stringResource(if (state.repair) R.string.settings_account_sign_in_again else R.string.settings_account_add),
-        onBack = actions::close,
-    ) {
+    // Closing is the system's own Back.
+    BackHandler(enabled = state.backTo != null, onBack = actions::back)
+    SettingsSubScreen(stringResource(state.title), onBack = actions::back) {
         when (val step = state.step) {
+            is SignInStep.Choice -> ChoiceStep(step, actions)
             is SignInStep.Address -> AddressStep(state.email, step, actions)
             is SignInStep.Loading -> LoadingOrError(step.error == null, step.error, actions::load)
             is SignInStep.Password -> PasswordStep(state, step, actions)
             SignInStep.Preparing -> Busy(stringResource(R.string.settings_signin_preparing))
-            is SignInStep.Code -> CodeStep(state.email, step, actions)
+            is SignInStep.Code -> {
+                CodeStep(state, step, actions)
+                WorkAccount(state, actions)
+            }
             SignInStep.Connecting -> Busy(stringResource(R.string.settings_signin_connecting))
             is SignInStep.ImapOff -> ImapOffStep(step, actions)
             is SignInStep.NotOpened -> {
@@ -144,15 +166,83 @@ fun AccountSignInScreen(state: AccountSignInUiState, actions: AccountSignInActio
             }
             is SignInStep.Unavailable -> {
                 Say(if (step.work) stringResource(R.string.settings_signin_work_off, state.email) else stringResource(R.string.settings_signin_personal_off))
-                OtherAddress(state.repair, actions)
+                AnotherWay(state.repair, actions)
             }
             is SignInStep.OnWeb -> OnWebStep(state, step, actions)
-            is SignInStep.Failed -> FailedStep(step, actions)
+            is SignInStep.Failed -> {
+                FailedStep(step, actions)
+                WorkAccount(state, actions)
+            }
             is SignInStep.Done -> {
                 Say(stringResource(if (step.repaired) R.string.settings_signin_done_again else R.string.settings_signin_done_new, step.email))
                 PrimaryButton(stringResource(R.string.settings_signin_done), onClick = actions::close, modifier = Modifier.testTag("signInDone"))
             }
         }
+    }
+}
+
+private val AccountSignInUiState.title: Int
+    get() = when {
+        repair -> R.string.settings_account_sign_in_again
+        step is SignInStep.Password && step.google -> R.string.settings_signin_title_google
+        step is SignInStep.OnWeb && step.provider == Provider.Google -> R.string.settings_signin_title_google
+        step is SignInStep.OnWeb && step.provider == Provider.Microsoft -> R.string.settings_signin_title_microsoft
+        step is SignInStep.Preparing || step is SignInStep.Code || step is SignInStep.Connecting || step is SignInStep.ImapOff ||
+            step is SignInStep.NotOpened || step is SignInStep.Unavailable -> R.string.settings_signin_title_microsoft
+        step is SignInStep.Failed && step.why != SignInFailure.SessionEnded -> R.string.settings_signin_title_microsoft
+        else -> R.string.settings_signin_title
+    }
+
+/** Who hosts the mailbox: a whole row to press for each, in the web's order. */
+@Composable
+private fun ChoiceStep(step: SignInStep.Choice, actions: AccountSignInActions) {
+    SettingsGroup {
+        ProviderRow(stringResource(R.string.settings_signin_google), stringResource(R.string.settings_signin_google_known), step.busy, { actions.choose(Provider.Google) }) {
+            Image(painterResource(R.drawable.settings_logo_google), contentDescription = null, modifier = Modifier.size(LOGO))
+        }
+        GroupDivider()
+        ProviderRow(stringResource(R.string.settings_signin_microsoft), stringResource(R.string.settings_signin_microsoft_known), false, { actions.choose(Provider.Microsoft) }) {
+            Image(painterResource(R.drawable.settings_logo_microsoft), contentDescription = null, modifier = Modifier.size(LOGO))
+        }
+        GroupDivider()
+        ProviderRow(stringResource(R.string.settings_signin_other), stringResource(R.string.settings_signin_other_known), false, { actions.choose(Provider.Other) }) {
+            Icon(Symbols.Mail, contentDescription = null, modifier = Modifier.size(LOGO), tint = PlimailTheme.colors.ink)
+        }
+    }
+}
+
+private val LOGO = 28.dp
+
+/** [known]: what the provider is better known as. A screen reader says the name alone. */
+@Composable
+private fun ProviderRow(name: String, known: String, busy: Boolean, onClick: () -> Unit, logo: @Composable () -> Unit) {
+    val colors = PlimailTheme.colors
+    Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = name }) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = Space.s8, vertical = Space.s6).clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            logo()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium), color = colors.ink)
+                Text(known, style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Icon(SettingsIcons.Chevron, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.ink2)
+        }
+    }
+}
+
+/** A work account does not take the code: Microsoft's page when the server has its own app, else who sets it up. */
+@Composable
+private fun WorkAccount(state: AccountSignInUiState, actions: AccountSignInActions) {
+    if (!state.asksWork || state.microsoft365 == null) return
+    HorizontalDivider(color = PlimailTheme.colors.line)
+    val line = if (state.microsoft365) R.string.settings_signin_work_ask else R.string.settings_signin_work_line
+    Text(stringResource(line), modifier = Modifier.testTag("signInWork"), style = TextStyle(fontSize = FontSize.md, lineHeight = FontSize.md * 1.45f), color = PlimailTheme.colors.ink2)
+    if (state.microsoft365) {
+        SecondaryButton(stringResource(R.string.settings_signin_work_go), onClick = actions::useMicrosoft365, modifier = Modifier.testTag("signInWorkGo"))
     }
 }
 
@@ -177,11 +267,11 @@ private fun Busy(text: String) {
     }
 }
 
-/** Another address for a new account; a repaired one has only its own. */
+/** Another way for a new account; a repaired one has only its own. */
 @Composable
-private fun OtherAddress(repair: Boolean, actions: AccountSignInActions) {
+private fun AnotherWay(repair: Boolean, actions: AccountSignInActions) {
     if (repair) SecondaryButton(stringResource(R.string.settings_signin_close), onClick = actions::close)
-    else SecondaryButton(stringResource(R.string.settings_signin_change_address), onClick = actions::changeAddress)
+    else SecondaryButton(stringResource(R.string.settings_back), onClick = actions::back, modifier = Modifier.testTag("signInBack"))
 }
 
 @Composable
@@ -195,7 +285,6 @@ private fun AddressStep(email: String, step: SignInStep.Address, actions: Accoun
         keyboardActions = KeyboardActions(onNext = { actions.next() }),
         fieldModifier = Modifier.testTag("signInEmail"),
     )
-    Text(stringResource(R.string.settings_signin_address_hint), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.ink2)
     PrimaryButton(
         stringResource(R.string.settings_signin_next),
         onClick = actions::next,
@@ -208,7 +297,17 @@ private fun AddressStep(email: String, step: SignInStep.Address, actions: Accoun
 @Composable
 private fun PasswordStep(state: AccountSignInUiState, step: SignInStep.Password, actions: AccountSignInActions) {
     val f = step.form
-    Text(state.email, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold), color = PlimailTheme.colors.ink)
+    if (step.google && !state.repair) {
+        PlimailTextField(
+            f.email,
+            { v -> actions.edit { it.copy(email = v) } },
+            stringResource(R.string.settings_account_email),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+            fieldModifier = Modifier.testTag("signInEmail"),
+        )
+    } else {
+        Text(state.email, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold), color = PlimailTheme.colors.ink)
+    }
     if (step.google) {
         Say(stringResource(R.string.settings_signin_google_intro))
         Column {
@@ -240,7 +339,7 @@ private fun PasswordStep(state: AccountSignInUiState, step: SignInStep.Password,
                 Text(stringResource(if (step.showServers) R.string.settings_signin_servers_hide else R.string.settings_signin_servers_show))
             }
         }
-        OtherAddress(state.repair, actions)
+        AnotherWay(state.repair, actions)
     }
 }
 
@@ -285,7 +384,7 @@ private fun Link(label: String, url: String) {
 }
 
 @Composable
-private fun CodeStep(email: String, step: SignInStep.Code, actions: AccountSignInActions) {
+private fun CodeStep(state: AccountSignInUiState, step: SignInStep.Code, actions: AccountSignInActions) {
     val colors = PlimailTheme.colors
     val links = LocalUriHandler.current
     val clipboard = LocalClipboard.current
@@ -296,7 +395,8 @@ private fun CodeStep(email: String, step: SignInStep.Code, actions: AccountSignI
         Say(stringResource(R.string.settings_signin_code_gone))
     } else {
         var copied by remember(code) { mutableStateOf(false) }
-        Say(stringResource(R.string.settings_signin_how, email))
+        // The address to sign in with, when one was typed; else Microsoft says which it is.
+        Say(if (state.repair || state.byAddress) stringResource(R.string.settings_signin_how, state.email) else stringResource(R.string.settings_signin_how_new))
         // Letter by letter for a screen reader: it is no word.
         val spoken = stringResource(R.string.settings_signin_code_label, code.toList().joinToString(" "))
         Text(
@@ -347,12 +447,17 @@ private fun ImapOffStep(step: SignInStep.ImapOff, actions: AccountSignInActions)
 private fun OnWebStep(state: AccountSignInUiState, step: SignInStep.OnWeb, actions: AccountSignInActions) {
     val links = LocalUriHandler.current
     var noBrowser by remember { mutableStateOf(false) }
-    Say(stringResource(R.string.settings_signin_on_web, state.email))
+    val who = when (step.provider) {
+        Provider.Google -> stringResource(R.string.settings_signin_your_google)
+        Provider.Microsoft -> stringResource(R.string.settings_signin_your_microsoft)
+        else -> state.email
+    }
+    Say(stringResource(R.string.settings_signin_on_web, who))
     if (step.url != null) {
         PrimaryButton(stringResource(R.string.settings_signin_open_web), onClick = { noBrowser = !links.open(step.url) }, modifier = Modifier.testTag("signInWeb"))
         if (noBrowser) Text(stringResource(R.string.settings_signin_no_browser_web), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.warningInk)
     }
-    OtherAddress(state.repair, actions)
+    AnotherWay(state.repair, actions)
 }
 
 @Composable

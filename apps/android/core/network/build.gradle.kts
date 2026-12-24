@@ -107,7 +107,6 @@ dependencies {
     api(libs.kotlinx.serialization.json)
     implementation(libs.retrofit.scalars)
     implementation(libs.retrofit.kotlinx.serialization)
-    implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(project(":core:testing"))
 }

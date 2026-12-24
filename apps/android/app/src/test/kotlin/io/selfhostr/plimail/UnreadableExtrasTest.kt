@@ -1,7 +1,6 @@
 package io.selfhostr.plimail
 
 import android.app.Application
-import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.net.Uri
 import android.os.BadParcelableException
@@ -49,7 +48,7 @@ class UnreadableExtrasTest {
 
     @Test
     fun `reading such an extra throws`() {
-        assertThrows(BadParcelableException::class.java) { Intent().unreadable("x").extras!!.getInt("x") }
+        assertThrows(BadParcelableException::class.java) { Intent().unreadable("x").getStringArrayExtra("x") }
     }
 
     @Test
@@ -61,7 +60,10 @@ class UnreadableExtrasTest {
 
     @Test
     fun `the settings of a widget with one close`() {
-        val settings = Intent().unreadable(AppWidgetManager.EXTRA_APPWIDGET_ID)
+        // Until Android 12 reading any extra unpacks them all, and throws: played here, this Android unpacks one by one.
+        val settings = object : Intent() {
+            override fun getExtras(): Bundle = throw BadParcelableException("not a class of this app")
+        }
         assertTrue(Robolectric.buildActivity(AgendaWidgetConfigureActivity::class.java, settings).create().get().isFinishing)
     }
 }

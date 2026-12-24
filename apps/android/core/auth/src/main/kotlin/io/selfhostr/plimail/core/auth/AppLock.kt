@@ -58,7 +58,7 @@ data class LockSettings(
 sealed interface UnlockResult {
     data object Unlocked : UnlockResult
 
-    /** Refused by the server: [triesLeft] more before the sign-out, by its count or the phone's, the lower. */
+    /** Refused by the server: [triesLeft] more at least before the sign-out, by its count or the phone's, the lower. */
     data class WrongPin(val triesLeft: Int) : UnlockResult
 
     /** Refused by the phone, our server not answering: [triesLeft] more before it signs out and erases. */
@@ -130,6 +130,74 @@ class AppLock @Inject constructor(
 
     /** The lock came back: the server refused, late, the PIN the phone had accepted (changed on the web). */
     val refusedLate: StateFlow<Boolean> = _refusedLate.asStateFlow()
+
+    /**
+     * Which `lockPinVersion` goes with the verifier. An answer of `auth.me` counts only when it was asked after the last
+     * PIN the server accepted ([accepts]): asked before, it may tell of another PIN than the verifier's.
+     */
+    private inner class Versions {
+        private var accepts = 0
+
+        /** The last PIN accepted whose verifier is in place, and the one whose version is known. */
+        private var kept = 0
+        private var learned = 0
+        private var last: String? = null
+        private var sure = true
+
+        @Synchronized
+        fun now(): Int = accepts
+
+        /** The server accepted a PIN; [changed]: a new one, the version seen before is not its own. */
+        @Synchronized
+        fun accepted(changed: Boolean): Int {
+            if (changed) last = null
+            return ++accepts
+        }
+
+        /** For a new verifier, until the answer asked after it: what was seen before, wrong at worst (it then goes). */
+        @Synchronized
+        fun lastSeen(): String? = last
+
+        /** The verifier of [accept] is written, or could not be ([ok] false). True: its version is still to be asked. */
+        @Synchronized
+        fun kept(accept: Int, device: String, ok: Boolean): Boolean {
+            if (accept != accepts) return false
+            kept = accept
+            sure = ok
+            if (!ok) learned = accept
+            if (learned != accept) return true
+            last?.let { if (ok) pins.bind(device, it) else pins.match(device, it, sure = false) }
+            return false
+        }
+
+        /** `auth.me`, asked when [now] was [asked], says [version]; null: no answer, or an older server. */
+        @Synchronized
+        fun seen(asked: Int, device: String, version: String?, since: Int) {
+            if (asked != accepts || moved(device, since)) return
+            if (version == null) {
+                // Not learned by a much later answer: that one is compared.
+                if (kept == accepts) learned = accepts
+                return
+            }
+            last = version
+            val first = learned != accepts
+            learned = accepts
+            // The verifier is being made: [kept] does the rest.
+            if (kept != accepts) return
+            if (first) pins.bind(device, version) else pins.match(device, version, sure)
+        }
+
+        @Synchronized
+        fun reset() {
+            accepts++
+            kept = accepts
+            learned = accepts
+            last = null
+            sure = true
+        }
+    }
+
+    private val versions = Versions()
 
     /** False until the first [onForeground] of this process. */
     private var started = false
@@ -234,11 +302,14 @@ class AppLock @Inject constructor(
     suspend fun sync() {
         val device = sessions.session?.deviceId ?: return
         val since = pins.generation
+        val asked = versions.now()
         val me = runCatching { api.authMe().bodyOrThrow().user }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         // Not our server (the login page of a Wi-Fi), or no network: the last values stay.
         if (me == null) return
         // Asked before the PIN was set here, or for a session that ended: it would undo the lock, or give it to another.
         if (moved(device, since)) return
+        // Another version: the PIN changed elsewhere, the old one must not open the phone without the server.
+        if (me.hasLockPin && me.lockPinVersion != null) withContext(Dispatchers.Default) { versions.seen(asked, device, me.lockPinVersion, since) }
         val minutes = runCatching { api.authGetPreferences().bodyOrThrow().autoLockMinutes }
             .onFailure { if (it is CancellationException) throw it }
         if (moved(device, since)) return
@@ -247,7 +318,7 @@ class AppLock @Inject constructor(
         prefs.hasPin = me.hasLockPin
         if (known != null) {
             prefs.pinLength = known
-            // Another length: the PIN changed elsewhere, the old one must not open the phone without the server.
+            // Another length says the same, from a server that does not give the version.
             withContext(Dispatchers.Default) { pins.forgetUnlessLength(device, known) }
         }
         // A PIN removed elsewhere: nothing could open the lock any more.
@@ -356,7 +427,8 @@ class AppLock @Inject constructor(
                 // The last one erases: the server, if it is only slow, may still say the PIN is right.
                 val last = lastWord(call)
                 if (last != Answer.None && last != Answer.Undecided) return decided(last, device, pin, n, since)
-                if (moved(device, since)) return overtaken()
+                // Or a strong biometric opened meanwhile, and cleared the count: it is the owner.
+                if (moved(device, since) || !pins.spent(device)) return overtaken()
                 signedOut()
                 return UnlockResult.SignedOut
             }
@@ -384,7 +456,7 @@ class AppLock @Inject constructor(
             prefs.pinLength = pin.length
             setLocked(false)
             publish()
-            keepVerifier(device, pin, since)
+            keepVerifier(device, pin, since, versions.accepted(changed = false))
             UnlockResult.Unlocked
         }
         Answer.NoPin -> {
@@ -397,14 +469,11 @@ class AppLock @Inject constructor(
             publish()
             UnlockResult.Unlocked
         }
-        is Answer.Wrong -> if (n >= PinVault.MAX_TRIES) {
-            // The fifth since the last right one, some of them without the server, whose own count is then lower.
-            signedOut()
-            UnlockResult.SignedOut
-        } else {
+        is Answer.Wrong -> {
+            // The server alone signs out for a try it refused; past the phone's fifth, a wrong one without it erases.
             pins.settled(device)
             scope.launch { pins.forgetIfOpens(device, pin) }
-            UnlockResult.WrongPin(minOf(PinVault.MAX_TRIES - n, answer.triesLeft?.coerceAtLeast(1) ?: PinVault.MAX_TRIES))
+            UnlockResult.WrongPin(minOf(PinVault.MAX_TRIES - n, answer.triesLeft ?: PinVault.MAX_TRIES).coerceAtLeast(1))
         }
         Answer.SignedOut -> {
             signedOut()
@@ -416,8 +485,20 @@ class AppLock @Inject constructor(
         }
     }
 
-    private fun keepVerifier(device: String, pin: String, since: Int = pins.generation) {
-        scope.launch { pins.keep(device, pin, since) }
+    private fun keepVerifier(device: String, pin: String, since: Int, accept: Int) {
+        scope.launch {
+            val ok = pins.keep(device, pin, since, versions::lastSeen)
+            if (!versions.kept(accept, device, ok)) return@launch
+            // At once, so that a change made elsewhere has no time to come between the PIN and its version.
+            val me = try {
+                withTimeoutOrNull(LATE_MS) { api.authMe().bodyOrThrow().user }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            versions.seen(accept, device, me?.lockPinVersion, since)
+        }
     }
 
     /** The answer that came after the phone had decided: the same, nothing to see; another, the server's wins. */
@@ -476,6 +557,8 @@ class AppLock @Inject constructor(
     fun unlockWithBiometric(cipher: Cipher?): Boolean {
         if (!prefs.biometric || !prefs.hasPin || !_locked.value) return false
         if (!prefs.biometricWeak && !biometricKeys.verify(cipher)) return false
+        // The owner, by a key only an enrolled finger or face opens. The weak kind proves less: the count stays.
+        if (!prefs.biometricWeak) sessions.session?.deviceId?.let(pins::accepted)
         setLocked(false)
         return true
     }
@@ -522,6 +605,7 @@ class AppLock @Inject constructor(
     /** At sign-out: the next user starts with no lock settings of this one. */
     fun reset() {
         pins.clear()
+        versions.reset()
         biometricKeys.delete()
         prefs.clear()
         leaving = false
@@ -538,7 +622,7 @@ class AppLock @Inject constructor(
         val old = device?.let(pins::setAside)
         val since = pins.generation
         call(onUnchanged = { e ->
-            if (old != null) {
+            if (old?.sealed != null) {
                 // « Wrong current PIN », said of the one this phone knows: it changed elsewhere, or by this very call sent twice.
                 val gone = current != null && (e as? ApiException)?.status == 403 && withContext(Dispatchers.Default) { pins.opens(device, old, current) }
                 if (!gone) pins.putBack(device, old, since)
@@ -549,7 +633,7 @@ class AppLock @Inject constructor(
         // The old PIN opens nothing from now on, even if the new one's verifier cannot be made.
         pins.clear()
         if (device == null || sessions.session?.deviceId != device) return
-        keepVerifier(device, pin)
+        keepVerifier(device, pin, pins.generation, versions.accepted(changed = true))
         prefs.hasPin = true
         prefs.pinLength = pin.length
         publish()

@@ -71,7 +71,7 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `Reset ${name}'s 2FA?`,
-      body: 'Their two-factor authentication and API tokens are deleted. They can sign in with their password alone, then turn 2FA on again.',
+      body: 'Their two-factor authentication and API tokens are deleted, and all their devices are signed out. They can sign in with their password alone, then turn 2FA on again.',
       action: 'Reset',
     }),
     logout: (name: string) => ({
@@ -364,6 +364,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Password set',
       admin_settings_update: 'Instance settings updated',
       admin_ai_update: 'Instance AI assistant updated',
+      admin_system_email_update: 'System email changed',
+      admin_system_email_delete: 'System email removed',
+      admin_microsoft_update: 'Microsoft app changed',
+      admin_microsoft_delete: 'Microsoft app removed',
       admin_invite_create: 'Invitation created',
       admin_invite_delete: 'Invitation revoked',
       admin_audit_export: 'Audit log downloaded',

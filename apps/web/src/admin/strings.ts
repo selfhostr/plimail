@@ -72,7 +72,7 @@ export const ad = defineStrings('admin.strings.ad', {
     }),
     totp: (name: string) => ({
       title: `Réinitialiser la 2FA de ${name} ?`,
-      body: "Sa double authentification et ses jetons d'API sont supprimés. Il pourra se connecter avec son seul mot de passe puis réactiver la 2FA.",
+      body: "Sa double authentification et ses jetons d'API sont supprimés, et tous ses appareils sont déconnectés. Il pourra se connecter avec son seul mot de passe puis réactiver la 2FA.",
       action: 'Réinitialiser',
     }),
     logout: (name: string) => ({
@@ -372,6 +372,10 @@ export const ad = defineStrings('admin.strings.ad', {
       admin_password_set: 'Mot de passe défini',
       admin_settings_update: 'Réglages de l’instance modifiés',
       admin_ai_update: 'Assistant IA de l’instance modifié',
+      admin_system_email_update: 'Mail système modifié',
+      admin_system_email_delete: 'Mail système supprimé',
+      admin_microsoft_update: 'Application Microsoft modifiée',
+      admin_microsoft_delete: 'Application Microsoft retirée',
       admin_invite_create: 'Invitation créée',
       admin_invite_delete: 'Invitation révoquée',
       admin_audit_export: 'Journal d’audit téléchargé',

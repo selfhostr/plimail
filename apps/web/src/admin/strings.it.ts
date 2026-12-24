@@ -71,7 +71,7 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `Reimpostare la 2FA di ${name}?`,
-      body: "L'autenticazione a due fattori e i token API vengono eliminati. Potrà accedere con la sola password, poi riattivare la 2FA.",
+      body: "L'autenticazione a due fattori e i token API vengono eliminati e tutti i dispositivi vengono disconnessi. Potrà accedere con la sola password, poi riattivare la 2FA.",
       action: 'Reimposta',
     }),
     logout: (name: string) => ({
@@ -370,6 +370,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Password impostata',
       admin_settings_update: "Impostazioni dell'istanza aggiornate",
       admin_ai_update: "Assistente IA dell'istanza modificato",
+      admin_system_email_update: 'E-mail di sistema modificata',
+      admin_system_email_delete: 'E-mail di sistema rimossa',
+      admin_microsoft_update: 'App Microsoft modificata',
+      admin_microsoft_delete: 'App Microsoft rimossa',
       admin_invite_create: 'Invito creato',
       admin_invite_delete: 'Invito revocato',
       admin_audit_export: 'Registro attività scaricato',

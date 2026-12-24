@@ -18,6 +18,27 @@ enum class SettingsError(@StringRes val message: Int) {
     Locked(R.string.settings_error_locked),
     TooMany(R.string.settings_error_too_many),
     AlreadyThere(R.string.settings_error_already_there),
+
+    // What a connection test says of a refused side, by code, in the web's words (`codes` of its account strings).
+    ProbeAuthFailed(R.string.settings_probe_auth_failed),
+    ProbeConnection(R.string.settings_probe_connection),
+    ProbeImapOffPersonal(R.string.settings_probe_ms_imap_disabled_personal),
+    ProbeImapOffWork(R.string.settings_probe_ms_imap_disabled_work),
+    ProbeReauth(R.string.settings_probe_oauth_reauth),
+    ProbeAppConfig(R.string.settings_probe_oauth_app_config),
+    ;
+
+    companion object {
+        /** The sentence of a failed probe's [code]; a code this app does not know reads as `connection`, as the contract says. */
+        fun forProbe(code: String?): SettingsError = when (code) {
+            "auth_failed" -> ProbeAuthFailed
+            "ms_imap_disabled_personal" -> ProbeImapOffPersonal
+            "ms_imap_disabled_work" -> ProbeImapOffWork
+            "oauth_reauth" -> ProbeReauth
+            "oauth_app_config" -> ProbeAppConfig
+            else -> ProbeConnection
+        }
+    }
 }
 
 internal fun Throwable.toSettingsError(fallback: SettingsError): SettingsError = when {

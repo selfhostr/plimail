@@ -240,6 +240,10 @@ class AccountSignInViewModel @Inject constructor(
     private var wait: DeviceSignInWait? = null
     private var inFront = true
 
+    /** False once the screen is closed or the model is gone: a secret is shown to nobody then. True until told otherwise. */
+    private var screenOpen = true
+    private var gone = false
+
     /** `accounts.create` got no answer: the account may be there. */
     private var addLost = false
 
@@ -284,9 +288,30 @@ class AccountSignInViewModel @Inject constructor(
     }
 
     private fun show(step: SignInStep) {
-        // Out of screenshots and of the recents, as the whole app is with a PIN.
-        appLock.setSecret(this, step is SignInStep.Code || step is SignInStep.Password)
         _state.update { it.copy(step = step) }
+        hideSecret()
+    }
+
+    /**
+     * Out of screenshots and of the recents, as the whole app is with a PIN: while a code or a password step is on a
+     * screen that is open. Going to the background does not close the screen, so the flag stays; closing it, or a late
+     * answer after the model is gone, never leaves it set.
+     */
+    private fun hideSecret() {
+        val step = _state.value.step
+        appLock.setSecret(this, !gone && screenOpen && (step is SignInStep.Code || step is SignInStep.Password))
+    }
+
+    /** The screen is on (again): the secret steps hide the window. */
+    fun screenOpened() {
+        screenOpen = true
+        hideSecret()
+    }
+
+    /** The screen was closed for good (not a rotation): the window may be shown again. */
+    fun screenClosed() {
+        screenOpen = false
+        hideSecret()
     }
 
     private fun setEmail(email: String) {
@@ -428,7 +453,7 @@ class AccountSignInViewModel @Inject constructor(
         run {
             val test = attempt(SettingsError.Test) { accounts.accountsTest(form.toTestBody(accountId)).bodyOrThrow().toResult() }
             val refused = test.getOrNull()?.takeIf { !it.ok }
-            if (refused != null) return@run show(step.copy(error = SettingsError.SignInRefused, detail = refused.message))
+            if (refused != null) return@run show(step.copy(error = refused.error ?: SettingsError.SignInRefused, detail = null))
             val failure = test.exceptionOrNull() ?: if (accountId == null) add(form) else {
                 attempt(SettingsError.Save) { accounts.accountsUpdate(accountId, form.toUpdateBody()).bodyOrThrow() }.exceptionOrNull()
             }
@@ -663,6 +688,7 @@ class AccountSignInViewModel @Inject constructor(
         if (addLost || step is SignInStep.Connecting || (step as? SignInStep.Password)?.busy == true) changed.tell()
         cancelFlow()
         forgetCopiedCode()
+        gone = true
         appLock.setSecret(this, false)
     }
 

@@ -64,7 +64,7 @@ class ManageSettingsTest {
     // Accounts
 
     @Test
-    fun `a failed test shows the server's sentence`() = runTest {
+    fun `a failed test says the code in French, not the server's text`() = runTest {
         routes.on("GET /api/accounts", 200, "[${acct("a")}]")
         routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":false,"code":"auth_failed","error":"Mot de passe refusé"},"smtp":null}""")
         val vm = account("a")
@@ -72,7 +72,7 @@ class ManageSettingsTest {
         vm.test()
         val r = vm.state.until { it.result != null }.result!!
         assertFalse(r.ok)
-        assertEquals("Mot de passe refusé", r.message)
+        assertEquals(SettingsError.ProbeAuthFailed, r.error)
         assertEquals("a", body(routes.calls("POST /api/accounts/test").single())["accountId"]!!.jsonPrimitive.content)
     }
 

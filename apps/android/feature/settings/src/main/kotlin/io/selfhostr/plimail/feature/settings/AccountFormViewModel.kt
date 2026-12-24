@@ -109,8 +109,8 @@ internal fun AccountForm.toTestBody(accountId: String?): TestAccountBody {
     )
 }
 
-/** What "Tester la connexion" answered: [ok], or the server's sentence when a side failed. */
-data class ConnectionResult(val ok: Boolean, val message: String? = null)
+/** What "Tester la connexion" answered: [ok], or the app's French sentence for the code of the side that failed. */
+data class ConnectionResult(val ok: Boolean, val error: SettingsError? = null)
 
 internal fun TestAccountResult.toResult(): ConnectionResult {
     val probes = when (this) {
@@ -118,7 +118,7 @@ internal fun TestAccountResult.toResult(): ConnectionResult {
         is TestAccountResult.JmapTestResultValue -> listOf(value.jmap)
     }
     val failures = probes.mapNotNull { (it as? ConnectionProbe.ConnectionProbeFailedValue)?.value }
-    return if (failures.isEmpty()) ConnectionResult(true) else ConnectionResult(false, failures.first().error.ifBlank { null })
+    return if (failures.isEmpty()) ConnectionResult(true) else ConnectionResult(false, SettingsError.forProbe(failures.first().code.toString()))
 }
 
 /** The connection errors that signing in again can cure. */

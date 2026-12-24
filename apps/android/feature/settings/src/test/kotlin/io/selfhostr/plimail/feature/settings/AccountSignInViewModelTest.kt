@@ -284,9 +284,42 @@ class AccountSignInViewModelTest {
         assertFalse(vm.step<SignInStep.Password>().form.toString().contains("secret"))
         vm.submit()
         val refused = vm.step<SignInStep.Password> { it.error != null }
-        assertEquals(SettingsError.SignInRefused, refused.error)
-        assertEquals("Refus", refused.detail)
+        // A code this app does not know reads as `connection`; the server's English is never shown.
+        assertEquals(SettingsError.ProbeConnection, refused.error)
+        assertNull(refused.detail)
         assertTrue(routes.calls("POST /api/accounts").isEmpty())
+    }
+
+    @Test
+    fun `the window stays hidden through Home and goes when the secret screen is closed`() = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        assertTrue(appLock.secureNow())
+        // Home and back: the screen is still open, the flag stays.
+        vm.front(false)
+        assertTrue(appLock.secureNow())
+        vm.front(true)
+        assertTrue(appLock.secureNow())
+        // The screen is closed while the model lives on: nothing secret shows any more.
+        vm.screenClosed()
+        assertFalse(appLock.secureNow())
+        // Shown again (another entry into the screen): hidden again.
+        vm.screenOpened()
+        assertTrue(appLock.secureNow())
+    }
+
+    @Test
+    fun `an answer after the model is gone never sets the flag again`() = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        assertTrue(appLock.secureNow())
+        store.clear()
+        assertFalse(appLock.secureNow())
+        vm.screenOpened()
+        vm.editEmail("autre@exemple.ch")
+        assertFalse(appLock.secureNow())
     }
 
     @Test
@@ -313,6 +346,28 @@ class AccountSignInViewModelTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "auth_failed,ProbeAuthFailed",
+        "connection,ProbeConnection",
+        "ms_imap_disabled_personal,ProbeImapOffPersonal",
+        "ms_imap_disabled_work,ProbeImapOffWork",
+        "oauth_reauth,ProbeReauth",
+        "oauth_app_config,ProbeAppConfig",
+    )
+    fun `every known code of a refused test is said in French, never in the server's English`(code: String, expected: String) = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":false,"code":"$code","error":"Invalid credentials"},"smtp":null}""")
+        val vm = screen().type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(password = "x") }
+        vm.submit()
+        val refused = vm.step<SignInStep.Password> { it.error != null }
+        assertEquals(SettingsError.valueOf(expected), refused.error)
+        assertNull(refused.detail)
+        assertEquals(refused.error, SettingsError.forProbe(code))
+    }
+
     @Test
     fun `a password the server refuses adds nothing and can be typed again`() = runTest {
         routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
@@ -324,8 +379,8 @@ class AccountSignInViewModelTest {
         vm.edit { it.copy(password = "faux mot de passe") }
         vm.submit()
         val refused = vm.step<SignInStep.Password> { it.error != null }
-        assertEquals(SettingsError.SignInRefused, refused.error)
-        assertEquals("Mot de passe refusé", refused.detail)
+        assertEquals(SettingsError.ProbeAuthFailed, refused.error)
+        assertNull(refused.detail)
         assertFalse(refused.busy)
         assertTrue(routes.calls("POST /api/accounts").isEmpty())
         // Not Google: the spaces are part of it.

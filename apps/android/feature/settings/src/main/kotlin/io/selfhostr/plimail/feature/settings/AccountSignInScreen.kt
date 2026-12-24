@@ -1,5 +1,9 @@
 package io.selfhostr.plimail.feature.settings
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +15,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,9 +74,25 @@ interface AccountSignInActions {
     fun retryConnection() {}
 }
 
+private fun Context.isChangingConfigurations(): Boolean {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c.isChangingConfigurations
+        c = c.baseContext
+    }
+    return false
+}
+
 @Composable
 fun AccountSignInRoute(onDone: () -> Unit, viewModel: AccountSignInViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // The window is hidden from screenshots while a secret step shows here, and shown again once this is closed. A
+    // rotation is not a closing: the flag stays (in doubt it stays).
+    val context = LocalContext.current
+    DisposableEffect(viewModel) {
+        viewModel.screenOpened()
+        onDispose { if (!context.isChangingConfigurations()) viewModel.screenClosed() }
+    }
     // The server is asked only while this shows, and at once on the way back from the browser.
     LifecycleStartEffect(viewModel) {
         viewModel.front(true)

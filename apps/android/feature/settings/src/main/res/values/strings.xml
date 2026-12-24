@@ -98,6 +98,12 @@
     <string name="settings_account_test">Tester la connexion</string>
     <string name="settings_account_test_ok">La connexion fonctionne.</string>
     <string name="settings_account_test_failed">La connexion a échoué. Vérifiez les serveurs et le mot de passe.</string>
+    <string name="settings_probe_auth_failed">Identifiants refusés. Vérifiez le nom d’utilisateur et le mot de passe.</string>
+    <string name="settings_probe_connection">Impossible de joindre le serveur. Vérifiez l’hôte, le port et le chiffrement.</string>
+    <string name="settings_probe_ms_imap_disabled_personal">Outlook.com bloque l’accès à cette boîte. Dans ses paramètres : Courrier, Transfert et IMAP, puis activez « Laisser les appareils et applications utiliser IMAP ».</string>
+    <string name="settings_probe_ms_imap_disabled_work">L’IMAP est désactivé pour ce compte professionnel. Demandez à votre administrateur de l’activer.</string>
+    <string name="settings_probe_oauth_reauth">La connexion a expiré. Reconnectez-vous avec le fournisseur.</string>
+    <string name="settings_probe_oauth_app_config">L’application de connexion du serveur est mal configurée. Prévenez son administrateur.</string>
     <string name="settings_account_oauth_locked">Ce compte est connecté par Google ou Microsoft : ses serveurs se modifient avec Plimail sur le web.</string>
     <string name="settings_account_delete">Supprimer le compte</string>
     <string name="settings_account_delete_title">Supprimer ce compte ?</string>

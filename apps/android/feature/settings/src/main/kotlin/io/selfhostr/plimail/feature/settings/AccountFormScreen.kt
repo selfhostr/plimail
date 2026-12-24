@@ -124,7 +124,7 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
             Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                 SecondaryButton(stringResource(R.string.settings_account_test), onClick = vm::test, enabled = !busy && f.valid())
                 state.result?.let { r ->
-                    val text = if (r.ok) stringResource(R.string.settings_account_test_ok) else r.message ?: stringResource(R.string.settings_account_test_failed)
+                    val text = if (r.ok) stringResource(R.string.settings_account_test_ok) else stringResource((r.error ?: SettingsError.SignInRefused).message)
                     Text(text, style = TextStyle(fontSize = FontSize.md), color = if (r.ok) colors.ink2 else colors.warningInk)
                 }
             }

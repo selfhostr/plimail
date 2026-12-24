@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import io.selfhostr.plimail.core.push.CalendarReminderPayload
 import io.selfhostr.plimail.core.push.ChatMessagePayload
@@ -74,5 +76,16 @@ class OwnEntryDoorTest {
         val open = context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single().intent!!
         assertTrue(OwnEntry.isOwn(open))
         assertEquals("c1", open.getStringExtra(EXTRA_OPEN_CHAT_ID))
+    }
+
+    @Test
+    fun `a shortcut of an earlier version is made again, and opens its conversation`() {
+        val before = Intent(Intent.ACTION_VIEW).setClass(context, MainActivity::class.java).putExtra(EXTRA_OPEN_CHAT_ID, "c1")
+        ShortcutManagerCompat.pushDynamicShortcut(context, ShortcutInfoCompat.Builder(context, "c1").setShortLabel("Ada").setIntent(before).build())
+        ShareShortcuts.renew(context)
+        val now = context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single()
+        assertEquals("Ada", now.shortLabel)
+        assertTrue(OwnEntry.isOwn(now.intent))
+        assertEquals("c1", now.intent!!.getStringExtra(EXTRA_OPEN_CHAT_ID))
     }
 }

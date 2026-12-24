@@ -53,6 +53,8 @@ internal object ShareShortcuts {
     /** Follows the session, the lock, the preview setting and the list of conversations. Called once by the application. */
     fun follow(context: Context, sessions: SessionRepository, lock: AppLock, push: PushRegistrar, recents: RecentChats, scope: CoroutineScope) {
         val app = context.applicationContext
+        // Before the plan below, on the same thread: a name taken away must not come back.
+        renew(app)
         scope.launch {
             var owner: String? = null
             sessions.state.collect { state ->
@@ -68,6 +70,18 @@ internal object ShareShortcuts {
             combine(sessions.state, lock.settings, push.previewChoice, recents.chats) { auth, settings, preview, chats ->
                 shortcutPlan(auth, settings.hasPin, preview, chats)
             }.distinctUntilChanged().collect { apply(app, it) }
+        }
+    }
+
+    /**
+     * The shortcuts an earlier version made name MainActivity, which no longer reads what to open: made again, at the
+     * first start after the update (ReminderReceiver is called then), so that a tap opens the conversation as before.
+     */
+    fun renew(context: Context) {
+        runCatching {
+            val old = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED or ShortcutManagerCompat.FLAG_MATCH_DYNAMIC)
+                .filter { it.isEnabled && !OwnEntry.isOwn(it.intent) }
+            if (old.isNotEmpty()) ShortcutManagerCompat.updateShortcuts(context, old.map { shortcut(context, RecentChat(it.id, it.shortLabel.toString()), it.rank) })
         }
     }
 
@@ -88,13 +102,6 @@ internal object ShareShortcuts {
                     val shortcuts = plan.chats.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)).mapIndexed { i, chat -> shortcut(context, chat, i) }
                     ShortcutManagerCompat.enableShortcuts(context, shortcuts)
                     ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
-                    // Pinned on the home screen, no longer among the last ones: made again, so that one of an earlier
-                    // version of the app opens its conversation by the app's own entry too.
-                    val others = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
-                        .filter { it.isEnabled && it.id !in shortcuts.map { s -> s.id } }
-                    if (others.isNotEmpty()) {
-                        ShortcutManagerCompat.updateShortcuts(context, others.map { shortcut(context, RecentChat(it.id, it.shortLabel.toString()), 0) })
-                    }
                 }
             }
         }

@@ -312,26 +312,32 @@ class InboxViewModel @Inject constructor(
     fun opened(id: String) = repo.markReadLocally(id)
 
     /**
-     * Back on the list (from the reader, which may have archived, deleted or moved the mail): the first page
-     * is read again, quietly. The first showing is the initial load's job.
+     * Back on the list (from the reader, which may have archived, deleted or moved the mail, or the app brought
+     * back to the front): the first page and the accounts are read again, quietly. The first showing is the initial load's job.
      */
     fun resumed() {
         if (!shownOnce) {
             shownOnce = true
             return
         }
+        // Two ways back (a screen left and this one again, the app brought to the front) can meet: one read only.
+        if (resuming?.isActive == true) return
         val mailbox = repo.current.value
-        viewModelScope.launch { load { repo.loadFirst(mailbox) } }
-        // An account may have been added or removed in Réglages, or on the web: the filters follow. The mailbox of an
-        // account that is gone gives way to every inbox.
-        viewModelScope.launch {
-            quietly {
-                repo.refreshAccounts()
-                val shown = (repo.current.value as? Mailbox.Folder)?.accountId
-                if (shown != null && repo.accounts.value?.none { it.id == shown } == true) repo.select(Mailbox.Unified)
+        resuming = viewModelScope.launch {
+            launch { load { repo.loadFirst(mailbox) } }
+            // An account may have been added or removed in Réglages, or on the web: the filters follow. The mailbox of an
+            // account that is gone gives way to every inbox.
+            launch {
+                quietly {
+                    repo.refreshAccounts()
+                    val shown = (repo.current.value as? Mailbox.Folder)?.accountId
+                    if (shown != null && repo.accounts.value?.none { it.id == shown } == true) repo.select(Mailbox.Unified)
+                }
             }
         }
     }
+
+    private var resuming: Job? = null
 
     private var shownOnce = false
 

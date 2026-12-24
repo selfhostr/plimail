@@ -575,14 +575,34 @@ class InboxViewModelTest {
         val vm = vm()
         vm.resumed() // the first showing
         vm.state.await { it.rows.size == 2 && it.accounts.size == 1 }
+        kotlinx.coroutines.delay(300) // the read of the first showing is over: a new return is a new read
         vm.resumed()
         vm.state.await { it.accounts.size == 2 }
         vm.showAccount(ACCOUNT_B)
         vm.state.await { it.selectedAccount == ACCOUNT_B }
+        kotlinx.coroutines.delay(300)
         vm.resumed()
         val s = vm.state.await { it.accounts.size == 1 && it.selectedAccount == null }
         assertEquals(InboxTitle.Unified, s.title)
         assertEquals(Mailbox.Unified, repo.current.value)
+    }
+
+    @Test
+    fun `two ways back to the list at once make one read of the list and of the accounts`() = runBlocking<Unit> {
+        routes.on("GET /api/accounts", 200, "[${account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")}]")
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        vm.resumed() // the first showing
+        vm.state.await { it.rows.size == 2 && it.accounts.size == 1 }
+        val lists = routes.count("GET /api/mail/messages")
+        val accounts = routes.count("GET /api/accounts")
+        // The screen is shown again and the app comes to the front in the same breath.
+        vm.resumed()
+        vm.resumed()
+        vm.state.await { it.rows.size == 2 }
+        kotlinx.coroutines.delay(500)
+        assertEquals(lists + 1, routes.count("GET /api/mail/messages"))
+        assertEquals(accounts + 1, routes.count("GET /api/accounts"))
     }
 
     @Test

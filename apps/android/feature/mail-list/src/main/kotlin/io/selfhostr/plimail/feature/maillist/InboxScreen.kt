@@ -49,6 +49,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
@@ -108,7 +117,11 @@ fun InboxRoute(
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.resumed() }
+    // Each time the screen is in front: back from another screen, or the app brought back with its icon.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.resumed()
+        onPauseOrDispose {}
+    }
     val actions = object : InboxActions {
         override fun openMailboxes() = onOpenMailboxes()
         override fun showAll() = viewModel.showAll()
@@ -377,37 +390,71 @@ private fun MessageList(state: InboxUiState, actions: InboxActions) {
     LaunchedEffect(nearEnd, state.rows.size, state.endReached) {
         if (nearEnd && !state.endReached) actions.loadMore()
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().reportsScroll(listState),
-        // Room for « Nouveau message » over the last row.
-        contentPadding = PaddingValues(bottom = 88.dp),
-    ) {
-        if (state.loading) {
-            item(key = "loading") { Spinner() }
-            return@LazyColumn
+    // New mails above the first row: at the top, the list stays at the top and shows them; read lower, nothing moves and
+    // a pill says how many there are. Per mailbox: another one is not an arrival.
+    val arrivals = remember(state.title, state.selectedAccount) { Arrivals() }
+    var unseen by remember(state.title, state.selectedAccount) { mutableIntStateOf(0) }
+    val ids = if (state.loading) null else state.rows.map { it.id }
+    SideEffect {
+        // Before the new layout: the list still tells where it was.
+        val arrived = ids?.let(arrivals::observe) ?: 0
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        when (arrivalAction(arrived, atTop)) {
+            ArrivalAction.ScrollToTop -> listState.requestScrollToItem(0)
+            ArrivalAction.Announce -> unseen += arrived
+            ArrivalAction.None -> Unit
         }
-        if (state.rows.isEmpty() && state.endReached) {
-            item(key = "empty") {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                    if (state.stale && !state.offline) {
-                        EmptyState(stringResource(R.string.mail_load_failed), Symbols.Warning, retry = actions::refresh)
-                    } else {
-                        EmptyState(stringResource(R.string.mail_empty), Symbols.Inbox)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+            .collect { if (it) unseen = 0 }
+    }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().reportsScroll(listState),
+            // Room for « Nouveau message » over the last row.
+            contentPadding = PaddingValues(bottom = 88.dp),
+        ) {
+            if (state.loading) {
+                item(key = "loading") { Spinner() }
+                return@LazyColumn
+            }
+            if (state.rows.isEmpty() && state.endReached) {
+                item(key = "empty") {
+                    Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                        if (state.stale && !state.offline) {
+                            EmptyState(stringResource(R.string.mail_load_failed), Symbols.Warning, retry = actions::refresh)
+                        } else {
+                            EmptyState(stringResource(R.string.mail_empty), Symbols.Inbox)
+                        }
+                    }
+                }
+                return@LazyColumn
+            }
+            itemsIndexed(state.rows, key = { _, row -> row.id }, contentType = { _, _ -> "row" }) { index, row ->
+                ListRow(row, index, state, actions)
+            }
+            if (!state.endReached) {
+                item(key = "more") {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.ink2)
                     }
                 }
             }
-            return@LazyColumn
         }
-        itemsIndexed(state.rows, key = { _, row -> row.id }, contentType = { _, _ -> "row" }) { index, row ->
-            ListRow(row, index, state, actions)
-        }
-        if (!state.endReached) {
-            item(key = "more") {
-                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.ink2)
-                }
-            }
+        if (unseen > 0) {
+            val text = pluralStringResource(R.plurals.mail_new_above, unseen, unseen)
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 8.dp).heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(colors.primary)
+                    .clickable(role = Role.Button) { scope.launch { listState.animateScrollToItem(0) } }
+                    .padding(horizontal = 18.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("newMail"),
+                contentAlignment = Alignment.Center,
+            ) { Text(text, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary) }
         }
     }
 }

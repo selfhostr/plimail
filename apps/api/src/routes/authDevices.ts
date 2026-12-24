@@ -45,6 +45,7 @@ import {
   replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
+import { securityNotice } from '../auth/securityNotice.ts';
 import { sessionEpochSql } from '../auth/sessionEpoch.ts';
 import { passwordLoginDisabled, readSettings } from '../auth/settings.ts';
 import {
@@ -515,6 +516,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
       ip,
       success: true,
     });
+    securityNotice(c, done.user.id, 'totp_enabled');
     return deviceSignedIn(c, done.user, done.created, { recoveryCodes: done.recoveryCodes });
   });
 

@@ -679,6 +679,7 @@ export function registerAuthRoutes(api: Api): void {
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
+    securityNotice(c, pending.userId, 'totp_enabled');
     return c.json({ ...answer, recoveryCodes });
   });
 

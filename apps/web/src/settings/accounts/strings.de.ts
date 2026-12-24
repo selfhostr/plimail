@@ -154,6 +154,10 @@ export const a: Shape<typeof fr> = {
     oauth_app_config:
       'Die Anmelde-Anwendung des Servers ist falsch konfiguriert. Informieren Sie seinen Administrator.',
     auth_failed: 'Zugangsdaten abgelehnt. Prüfen Sie Benutzername und Passwort.',
+    no_encryption:
+      'Dieser Server kann nicht verschlüsseln: Das Passwort wurde nicht gesendet. Versuchen Sie seinen SSL-Port (993 zum Empfangen, 465 zum Senden). Hat er keinen, muss zuerst ein Plimail-Administrator Server ohne Verschlüsselung akzeptieren (Administration, Automatische E-Mails); aktivieren Sie danach «Serverzertifikat nicht prüfen».',
+    insecure_off:
+      'Ein Plimail-Administrator muss zuerst Server ohne Verschlüsselung oder ohne gültiges Zertifikat akzeptieren (Administration, Automatische E-Mails).',
     connection: 'Der Server ist nicht erreichbar. Prüfen Sie Host, Port und Verschlüsselung.',
   },
   form: {

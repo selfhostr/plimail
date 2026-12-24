@@ -76,7 +76,7 @@ An icon is kept when the answer is `200`, the declared type does not mention SVG
 512 KiB, its first bytes are PNG, ICO, JPEG, GIF or WebP, and **its smaller side, read from the image header,
 is at least 64 px** (`apps/api/src/mail/imageSize.ts`: PNG IHDR, GIF screen, JPEG SOF, WebP VP8/VP8L/VP8X,
 ICO largest directory entry; an ICO served as PNG is measured as that PNG). An icon below 64 px, one whose
-header announces a side over 4096 px (a tiny file can claim 60000 x 60000), or whose header gives no
+header announces a side over 2048 px (a tiny file can claim 60000 x 60000, and a phone would decode it), or whose header gives no
 size, is refused whatever its `sizes` said: a blurry 16 px favicon is worse than the
 sender's initial, which the clients show on a `404`. The declared type is otherwise ignored (many
 servers send `favicon.ico` as `application/octet-stream`; an HTML "soft 404" is refused by the sniff). An ICO

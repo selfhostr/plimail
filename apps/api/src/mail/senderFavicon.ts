@@ -125,6 +125,11 @@ function attributes(tag: string): Map<string, string> {
 
 /** Smallest side, in px, of an icon kept: below it the icon looks blurry and clients show the initial. */
 export const FAVICON_MIN_SIDE = 64;
+/**
+ * No real icon is larger. A few kilobytes can declare a canvas of 30 000 by 30 000: a phone that decodes it runs out of
+ * memory, or cannot draw it, in the mail list.
+ */
+export const FAVICON_MAX_SIDE = 2_048;
 /** Declared sizes up to this are preferred largest first; bigger ones come after, smallest first. */
 const PREFERRED_MAX_SIDE = 256;
 /** What an Apple touch icon with no `sizes` is taken to be (Apple's default size). */
@@ -267,7 +272,7 @@ export function faviconSide(icon: FaviconImage): number {
 
 /**
  * The bytes as served: an ICO becomes the PNG of its best entry when it can be read, else stays as is.
- * Null when not a raster image, too big, or smaller than FAVICON_MIN_SIDE (or of no readable size): a
+ * Null when not a raster image, too big (in bytes, or over FAVICON_MAX_SIDE), or smaller than FAVICON_MIN_SIDE (or of no readable size): a
  * blurry 16 px icon is worse than the initial the clients show instead.
  */
 function servedIcon(bytes: Uint8Array): FaviconImage | null {
@@ -279,7 +284,12 @@ function servedIcon(bytes: Uint8Array): FaviconImage | null {
     const png = icoAsPng(bytes, FAVICON_MAX_BYTES);
     if (png) icon = { kind: 'image', bytes: png, type: 'image/png' };
   }
-  return icon && faviconSide(icon) >= FAVICON_MIN_SIDE ? icon : null;
+  const size = icon && imageSize(icon.bytes, icon.type);
+  if (!icon || !size) return null;
+  const { width, height } = size;
+  return Math.min(width, height) >= FAVICON_MIN_SIDE && Math.max(width, height) <= FAVICON_MAX_SIDE
+    ? icon
+    : null;
 }
 
 async function fetchIcon(visit: Visit, url: string): Promise<FaviconResult | Failure | null> {

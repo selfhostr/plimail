@@ -279,7 +279,7 @@ describe('registration and sign-in', () => {
       inviteToken: 'tok',
     });
     expect(r.body.user.isAdmin).toBe(false);
-    expect((await anon.get('/api/auth/profile/recovery-email')).body).toEqual({
+    expect((await anon.get('/api/auth/profile/recovery-email')).body).toMatchObject({
       email: 'bob@example.com',
       pendingEmail: null,
     });
@@ -977,6 +977,7 @@ describe('admin settings, invites and system email', () => {
   it('saves settings key by key, keeping those before a refused one', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');
+    expect((await b.post('/api/admin/backup/confirm', { password: 'password-123' })).status).toBe(200);
     const refused = await b.req('PATCH', '/api/admin/settings', {
       registration_open: true,
       auth_max_attempts: '20',
@@ -1000,6 +1001,7 @@ describe('admin settings, invites and system email', () => {
   it('applies a new sign-in budget at once', async () => {
     const { app } = build();
     const { b } = await register(app, 'alice');
+    expect((await b.post('/api/admin/backup/confirm', { password: 'password-123' })).status).toBe(200);
     await b.req('PATCH', '/api/admin/settings', { auth_max_attempts: 2, auth_window_minutes: 1 });
     const stranger = new Browser(app);
     const attempt = () =>

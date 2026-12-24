@@ -377,6 +377,10 @@ export const part3: Pick<
       title: 'Porta chiusa',
       hint: 'Il server c’è ma rifiuta questa porta. Le porte abituali: 993 con SSL, 143 con STARTTLS. Con Proton Bridge è 1143 con STARTTLS e Bridge deve essere in esecuzione.',
     },
+    no_encryption: {
+      title: 'Server senza cifratura',
+      hint: 'Questo server non sa cifrare: la password non è stata inviata. Prova la sua porta SSL (993 per ricevere, 465 per inviare). Se non ne ha, un amministratore di Plimail deve prima accettare i server senza cifratura (Amministrazione, Email automatiche); poi seleziona «Non verificare il certificato del server».',
+    },
     tls_mismatch: {
       title: 'Porta e crittografia non corrispondono',
       hint: 'Il server non ha capito la connessione sicura. La porta 993 va con SSL, la porta 143 con STARTTLS: cambia una delle due nelle impostazioni del server.',

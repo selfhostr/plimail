@@ -38,7 +38,7 @@ import {
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
-import { logTotpEnabled } from '../auth/newMeans.ts';
+import { logMeansSet } from '../auth/newMeans.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -665,7 +665,7 @@ export function registerAuthRoutes(api: Api): void {
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
       await forgetTrustedDevices(trx, pending.userId);
-      await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
+      await logMeansSet(trx, 'totp_enabled', { id: pending.userId, username: row.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
       return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
@@ -679,6 +679,7 @@ export function registerAuthRoutes(api: Api): void {
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
     budget.release();
     deps.auth.limiter.reset(`totp:${pending.userId}`);
+    securityNotice(c, pending.userId, 'totp_enabled');
     return c.json({ ...answer, recoveryCodes });
   });
 
@@ -797,6 +798,9 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
     }
     // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    // Nor does a request of before the lock, saved after it, make the PIN a sign-in or a confirmation.
+    delete c.get('session').data.reauthAt;
+    delete c.get('session').data.backupConfirmation;
     c.get('session').unlock();
     return c.json({ ok: true as const });
   });
@@ -1018,7 +1022,9 @@ export function registerAuthRoutes(api: Api): void {
       .executeTakeFirst();
     const pendingEmail = await pendingRecoveryEmail(deps.db, c.get('userId'), new Date(deps.auth.now()));
     // `email` stays the active address, the one reset links and sign-in codes go to.
-    return c.json({ email: row?.recovery_email || null, pendingEmail });
+    // Without a system email nothing goes to it: no use asking for one.
+    const canSend = (await deps.auth.mailer.configured?.()) ?? true;
+    return c.json({ email: row?.recovery_email || null, pendingEmail, canSend });
   });
 
   api.route(loose(R['auth.updateRecoveryEmail']), async (c, { body }) => {
@@ -1220,6 +1226,7 @@ export function registerAuthRoutes(api: Api): void {
       // it dead in between (a sign-out sent meanwhile would fail with 401 and leave it valid once moved).
       const deviceId = c.get('session').deviceId;
       if (deviceId) await moveDeviceEpoch(trx, deviceId, epoch);
+      await logMeansSet(trx, 'password_changed', { id: userId, username: user.username, ip });
       return { epoch };
     });
     if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
@@ -1230,12 +1237,6 @@ export function registerAuthRoutes(api: Api): void {
     const keep = session.id ?? undefined;
     await deps.sessions.destroyUser(userId, keep);
     deps.hub.closeUser(userId, keep);
-    void logAuthEvent(deps.db, deps.log, 'password_changed', {
-      userId,
-      username: user.username,
-      ip,
-      success: true,
-    });
     securityNotice(c, userId, 'password_changed');
     return c.json({ ok: true as const });
   });
@@ -1295,6 +1296,7 @@ export function registerAuthRoutes(api: Api): void {
         const passkeys = await removePasskeys(trx, id);
         await dropPendingRecoveryEmail(trx, id);
         await bumpSessionEpoch(trx, id);
+        await logMeansSet(trx, 'password_reset', { id, username: user?.username ?? null, ip });
         return {
           id,
           username: user?.username ?? null,
@@ -1306,12 +1308,6 @@ export function registerAuthRoutes(api: Api): void {
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
       await deps.sessions.destroyUser(reset.id);
       deps.hub.closeUser(reset.id);
-      void logAuthEvent(deps.db, deps.log, 'password_reset', {
-        userId: reset.id,
-        username: reset.username,
-        ip,
-        success: true,
-      });
       reviewNotice(c, reset.id);
       for (let i = 0; i < reset.unlinked; i++) {
         void logAuthEvent(deps.db, deps.log, 'identity_unlinked', {

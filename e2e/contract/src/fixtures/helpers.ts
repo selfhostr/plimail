@@ -62,6 +62,17 @@ export type InvitedUser = { id: string | number; username: string; password: str
 export const INVITED_PASSWORD = 'invited-user-password';
 
 /**
+ * A second session of the admin, which has just confirmed who it is (`admin.backupReauth`): what the sensitive writes
+ * ask for. The main one stays unconfirmed, for the refusals. The old backend asks for nothing there.
+ */
+export const confirmedAdmin = async (ctx: Ctx) => {
+  const client = (ctx.store.get('confirmedAdmin') as Ctx['http'] | undefined) ?? (await ctx.signIn());
+  ctx.store.set('confirmedAdmin', client);
+  await client.post('/api/admin/backup/confirm', { password: ctx.admin.password });
+  return client;
+};
+
+/**
  * A non-admin user, registered once per `key` through an invite, with its signed-in client. Fresh
  * users keep per-user limits of the backend (e.g. 5 two-factor attempts per 15 minutes) from
  * carrying over between runs.

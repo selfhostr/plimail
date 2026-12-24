@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { api, useAccounts } from '../../app/api.ts';
 import { ConfirmDialog, ErrorText, Field, FormDialog, Group, Note, Row, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { statusOf } from './errors.ts';
 import { PasskeyConfirm } from './PasskeyConfirm.tsx';
 import { recoveryEmailKey, useRecoveryEmail } from './recoveryEmail.ts';
 import { looksLikeAddress, recoveryError } from './recoveryErrors.ts';
@@ -21,6 +22,9 @@ function update(email: string | null, password: string) {
     body: password === '' ? { email } : { email, currentPassword: password },
   });
 }
+
+/** A confirmation by passkey that has run out: the password is asked again. */
+const lapsed = (err: unknown) => statusOf(err) === 403;
 
 /** Every address of the person's own mailboxes in this Plimail, lower case. */
 function useOwnAddresses(): Set<string> {
@@ -59,6 +63,9 @@ function AddressDialog({
   const send = useMutation({
     mutationFn: () => update(typed, password),
     onSuccess: () => onSent(typed),
+    onError: (err) => {
+      if (lapsed(err)) setConfirmed(false);
+    },
   });
   return (
     <FormDialog
@@ -110,7 +117,13 @@ function RemoveDialog({
 }) {
   const [password, setPassword] = useState('');
   const [confirmed, setConfirmed] = useState(false);
-  const remove = useMutation({ mutationFn: () => update(null, password), onSuccess: onDone });
+  const remove = useMutation({
+    mutationFn: () => update(null, password),
+    onSuccess: onDone,
+    onError: (err) => {
+      if (lapsed(err)) setConfirmed(false);
+    },
+  });
   return (
     <ConfirmDialog
       open

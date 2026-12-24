@@ -84,6 +84,7 @@ Source: `backend/src/routes/admin.js:100-189`
 `DELETE /api/admin/users/:id`.
 
 - Self: `400 "Cannot delete your own account"`. Missing: `404 "User not found"`.
+- It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`.
 - Stop the user's mail connections first (they look up the user's accounts), then delete the user:
   the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
 - New: the user's sessions are also ended (the store's `destroyUser`, beyond the cascade) and their sockets
@@ -179,6 +180,10 @@ so a refused key after an accepted one leaves the earlier ones saved.
 | `mfa_enforcement`                                                      | `off`, `required`, unless null                                                                                                            | `"mfa_enforcement must be \"off\" or \"required\""`                                                                                                                                                                                                              |
 | `mfa_device_trust`                                                     | `never`, `7d`, `30d`, `permanent`, unless null                                                                                            | `"mfa_device_trust must be \"never\", \"7d\", \"30d\", or \"permanent\""`                                                                                                                                                                                        |
 | `custom_css`                                                           | string up to 50000 characters, NUL removed                                                                                                | not a string: `"custom_css must be a string"`; longer: `"custom_css must not exceed 50,000 characters"`                                                                                                                                                          |
+
+Every key but `backup_include_mail` and `custom_css` decides who gets in or how the servers are reached: a request that
+holds one of them (not null) needs the administrator's [confirmation](#adminbackupconfirm), checked before the first key
+is saved, else `403 reauth_required`.
 
 Booleans are stored as `'true'` / `'false'`, numbers as their decimal string. Side effects: new rate
 limit values apply at once (no restart); turning `internal_auth_disabled` on or `mfa_enforcement` to
@@ -290,7 +295,7 @@ Source: `backend/src/routes/admin.js:609-621`
 - It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`
   (this server carries the reset links and sign-in codes of everyone).
 - `pass` empty or equal to the placeholder `"••••••••"` keeps the stored password; otherwise it is
-  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). The stored one is only kept while `host`, `port`, `tls` and
+  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). Without `tls`, the stored one stays. The stored password is only kept while `host`, `port`, `tls` and
   `user` stay the same: else `400 { error, code: "password_required" }`, nothing written.
 - Event `admin_system_email_update`, `detail` the server and user (`old:587 → new:587, user`).
 - Stored JSON: `port` parsed, default 587; `tls` default `STARTTLS`; `fromName` default `Plimail`;
@@ -306,7 +311,8 @@ Source: `backend/src/routes/admin.js:623-665`
 
 - Unset: `400 "No system email configured"`. Unreadable JSON: `500 "Corrupted system email config"`.
 - No password: `400 "No password stored, save the configuration first"` (the old text used a long dash).
-- Connection or authentication failure: `400` with the SMTP error message.
+- Connection or authentication failure: `400` with the SMTP error message. The same check runs once at start, in the
+  background: only a server that offers no STARTTLS, and so gets nothing (below), is logged.
 - Sending switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)):
   `503 { error, code: "smtp_disabled" }` before any other check; no connection is opened.
 
@@ -318,7 +324,7 @@ Source: `backend/src/routes/admin.js:667-698`
 
 ## admin.deleteSystemEmail
 
-`DELETE /api/admin/system-email`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
+`DELETE /api/admin/system-email`. It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:700-703`
 
@@ -351,13 +357,17 @@ Source: `backend/src/routes/admin.js:912-919`
 `GET /api/admin/backup/reauth`, admin. A backup holds every account's credentials and a restore replaces the
 whole instance, so an unlocked admin browser is not enough for either: the admin confirms who they are
 first, and the confirmation lasts **5 minutes, in this session only** (`session.data.backupConfirmation =
-{ userId, until }`). Locking the screen ends it.
+{ userId, until, gen }`). Locking the screen ends it, also one that was still being checked then: `gen` is the session's
+`lockGen`, which every unlock moves.
 
 The same confirmation is asked, with `403 { "error": "Confirm your identity first", "code": "reauth_required" }`, by
 every administrator route that would otherwise lead around it: [admin.setUserPassword](#adminsetuserpassword),
 [admin.disableUserTotp](#admindisableusertotp), [admin.createUser](#admincreateuser) for an administrator,
 [admin.updateUser](#adminupdateuser) for `isAdmin` and `recoveryEmail`, [admin.saveSystemEmail](#adminsavesystememail)
-and the writes of [the accounts of a person](#admin-user-accounts). With a device token, whose session is never
+and the writes of [the accounts of a person](#admin-user-accounts). It is asked too by what cannot be taken back or
+lowers the guard for everyone: [admin.deleteUser](#admindeleteuser), [admin.revokeUserSessions](#adminrevokeusersessions),
+[admin.deleteSystemEmail](#admindeletesystememail) and the sign-in and connection keys of
+[admin.updateSettings](#adminupdatesettings). With a device token, whose session is never
 stored: `403 { "error": "Only in a browser", "code": "browser_only" }`.
 
 It is given by [admin.backupConfirm](#adminbackupconfirm), or by a passkey
@@ -367,8 +377,9 @@ A means set less than **one hour** ago confirms nothing (it may be the work of w
 changed, reset or set by an administrator, an authenticator turned on, a passkey added. An older one still does: the
 password while the authenticator is new, or an older passkey. `reauth` already names the one that counts; when none
 does, `newUntil` (ISO time) says until when, and confirm answers `400 { error, reauth, code: "means_too_new" }`. The
-age is read from the session epoch (which every new password moves, and an administrator ending the sessions too), from
-the event `totp_enabled` and from the passkey. A first sign-up is not a change.
+age is that of the event written in the transaction that sets the means (`password_changed`, `password_reset`,
+`admin_password_set`, `totp_enabled`), or of the passkey. Ending someone's sessions or resetting their two-factor sets
+no password, and makes nobody wait. A first sign-up is not a change.
 
 `200 { "reauth": "password" | "totp" | "totpSetup" | "oidc", "confirmedUntil": string | null, "newUntil"?: string }`:
 
@@ -465,7 +476,8 @@ Two calls, the same file each time:
    backup is named: `goes_back` or `goes_back_no_secrets` (always, unless `alreadyRestored`), `admins_back`
    (administrators in the backup, not today), `users_back` (accounts deleted since; not on a server with one user),
    `passwords_back`, `two_factor_off`, `recovery_back` (a password, two-factor or recovery address that differs),
-   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
+   `forwards_back` (`user: address` of the mail rules that forward again). Other codes: `no_secrets` (it also says
+   that five minutes are left after the restore to set the passwords), `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
    connection setting, the custom CSS, the system email or the assistant's account, or brings single sign-on providers or instance
    keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
@@ -673,7 +685,8 @@ deleted in the same transaction as the epoch move, and so are the user's API tok
 epoch), their passkeys, reset links, emailed codes and the recovery address still waiting for its link. A mail tells
 the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
-your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
+your own sessions.` for the admin's own id; **404** `User not found`. It needs the administrator's
+[confirmation](#adminbackupconfirm): else **403** `reauth_required`. Logged as `admin_sessions_revoke`.
 
 ## admin.verifyAllAddresses
 

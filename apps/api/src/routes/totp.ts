@@ -3,7 +3,7 @@ import { authRoutes } from '@plimail/contract';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, forgetTrustedDevices, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
-import { logTotpEnabled } from '../auth/newMeans.ts';
+import { logMeansSet } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
   deleteRecoveryCodes,
@@ -133,7 +133,7 @@ export function registerTotpRoutes(api: Api): void {
         .execute();
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, userId, step);
-      await logTotpEnabled(trx, { id: userId, username: user.username, ip: clientIp(c) });
+      await logMeansSet(trx, 'totp_enabled', { id: userId, username: user.username, ip: clientIp(c) });
       await forgetTrustedDevices(trx, userId);
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.

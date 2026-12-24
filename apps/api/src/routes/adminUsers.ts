@@ -7,7 +7,8 @@ import { deleteUserAccount, stillAdmin } from '../auth/accountDeletion.ts';
 import { logAdminChange as logChange } from '../auth/adminAudit.ts';
 import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } from '../auth/eventsFile.ts';
-import { tooMany } from '../auth/http.ts';
+import { clientIp, tooMany } from '../auth/http.ts';
+import { logMeansSet } from '../auth/newMeans.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
 import { dropPendingRecoveryEmail } from '../auth/recoveryEmail.ts';
@@ -240,6 +241,8 @@ export function registerAdminUserRoutes(api: Api): void {
       if (id === c.get('userId')) return c.json({ error: 'Cannot delete your own account' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const done = await deleteUserAccount(deps, id, { by: c.get('userId') });
       if (done.outcome === 'not_admin') return c.json(NOT_ADMIN, 403);
       if (done.outcome !== 'deleted') return c.json({ error: 'User not found' }, 404);
@@ -318,6 +321,17 @@ export function registerAdminUserRoutes(api: Api): void {
         await dropPendingRecoveryEmail(trx, id);
         // One's own password is an ordinary change: the passkeys stay, as in auth.changePassword.
         const passkeys = self ? 0 : await removePasskeys(trx, id);
+        const actor = await trx
+          .selectFrom('users')
+          .select('username')
+          .where('id', '=', c.get('userId'))
+          .executeTakeFirst();
+        await logMeansSet(trx, 'admin_password_set', {
+          id,
+          username: before.username,
+          ip: clientIp(c),
+          actor: actor?.username ?? null,
+        });
         return { gone: gone.length, passkeys, epoch: await bumpSessionEpoch(trx, id) };
       });
       // The admin's own session, when they target themselves, moves to the new epoch and stays.
@@ -327,7 +341,6 @@ export function registerAdminUserRoutes(api: Api): void {
       await deps.sessions.destroyUser(id, keep);
       deps.hub.closeUser(id, keep);
       reviewNotice(c, id);
-      await logAdminChange(c, 'admin_password_set', { id, username: before.username });
       if (!self) {
         notifyAccessEnded(c, {
           id,
@@ -429,6 +442,8 @@ export function registerAdminUserRoutes(api: Api): void {
       }
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
       // The trusted devices go too: otherwise a stolen browser would sign in again without the second factor.
       // So do the API tokens (specs/api/api-tokens.md): they do not follow the epoch, they are checked by hash.

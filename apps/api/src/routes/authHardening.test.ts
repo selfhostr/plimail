@@ -311,7 +311,7 @@ describe('recovery email change by link', () => {
 
     // Nothing changed yet: reset links and sign-in codes still go to the old address.
     expect(await activeAddress('alice')).toBe('old@example.com');
-    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toMatchObject({
       email: 'old@example.com',
       pendingEmail: 'new@example.com',
     });
@@ -336,7 +336,7 @@ describe('recovery email change by link', () => {
     expect(done.status).toBe(200);
     expect(done.html).toContain('Recovery email confirmed');
     expect(await activeAddress('alice')).toBe('new@example.com');
-    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toMatchObject({
       email: 'new@example.com',
       pendingEmail: null,
     });
@@ -521,7 +521,7 @@ describe('recovery email change by link', () => {
       currentPassword: PASSWORD,
     });
     expect(r.status).toBe(500);
-    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
+    expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toMatchObject({
       email: 'old@example.com',
       pendingEmail: null,
     });

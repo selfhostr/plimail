@@ -17,7 +17,9 @@ export async function lockBundle(c: Ctx): Promise<void> {
     if (id === current) continue;
     const stored = await sessions.get(id);
     if (!stored?.data.userId || stored.data.locked === true) continue;
-    await sessions.update(id, { ...stored.data, locked: true }, stored.expiresAt);
+    // As auth.lock does for its own: whoever unlocks has typed the PIN, neither signed in nor confirmed who they are.
+    const { reauthAt: _, backupConfirmation: __, ...data } = stored.data;
+    await sessions.update(id, { ...data, locked: true }, stored.expiresAt);
     hub.closeSession(id, 'Locked');
   }
 }

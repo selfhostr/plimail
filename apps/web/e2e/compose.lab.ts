@@ -24,6 +24,11 @@ async function signIn(request: APIRequestContext) {
 }
 
 async function ensureAccount(request: APIRequestContext) {
+  const confirmed = await request.post('/api/admin/backup/confirm', {
+    data: { password: USER.password },
+    headers,
+  });
+  expect(confirmed.status(), await confirmed.text()).toBe(200);
   const settings = await request.patch('/api/admin/settings', {
     data: { allow_private_hosts: true, allow_insecure_tls: true, allow_nonstandard_ports: true },
     headers,

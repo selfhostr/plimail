@@ -95,14 +95,26 @@ export function registrationMode(settings: Record<string, string>): {
   return { mode: settings.registration_open === 'true' ? 'open' : 'invite', closedSupported: false };
 }
 
-export function useSetRegistrationMode() {
+export function useSetRegistrationMode(guard: Guard) {
   const qc = useQueryClient();
   return useMutation({
     // `registration_open` too, so a server that does not know modes yet still opens and closes.
     mutationFn: (mode: RegistrationMode) =>
-      api.call(updateSettingsRoute, {
-        body: { registration_mode: mode, registration_open: mode === 'open' },
-      }),
+      guard(() =>
+        api.call(updateSettingsRoute, {
+          body: { registration_mode: mode, registration_open: mode === 'open' },
+        }),
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSettings'] }),
+  });
+}
+
+/** `allow_insecure_tls`: whether a mail server that cannot encrypt may be used at all. */
+export function useAllowPlainServers(guard: Guard) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) =>
+      guard(() => api.call(route('admin.updateSettings'), { body: { allow_insecure_tls: on } })),
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSettings'] }),
   });
 }
@@ -263,10 +275,10 @@ export function useTestSystemEmail() {
   return useMutation({ mutationFn: () => api.call(route('admin.testSystemEmail'), {}) });
 }
 
-export function useDeleteSystemEmail() {
+export function useDeleteSystemEmail(guard: Guard) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.call(route('admin.deleteSystemEmail'), {}),
+    mutationFn: () => guard(() => api.call(route('admin.deleteSystemEmail'), {})),
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
   });
 }

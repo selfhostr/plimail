@@ -134,6 +134,8 @@ export async function startStack(workerIndex: number): Promise<Stack> {
     if (!registered.ok()) {
       throw new Error(`register of the first user: ${registered.status()} ${await registered.text()}`);
     }
+    const confirmed = await http.post('/api/admin/backup/confirm', { data: { password: admin.password } });
+    if (!confirmed.ok()) throw new Error(`confirm: ${confirmed.status()} ${await confirmed.text()}`);
     const settings = await http.patch('/api/admin/settings', {
       data: {
         allow_private_hosts: true,

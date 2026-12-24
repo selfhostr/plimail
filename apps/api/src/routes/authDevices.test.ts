@@ -662,7 +662,11 @@ describe('Authorization: Bearer', () => {
     const admin = await user('root', { is_admin: true });
     const ann = await user('ann');
     const token = await signIn();
-    const cookie = await loginCookie(deps, { userId: admin, isAdmin: true });
+    const cookie = await loginCookie(deps, {
+      userId: admin,
+      isAdmin: true,
+      backupConfirmation: { userId: admin, until: Date.now() + 60_000 },
+    });
     const r = await call('POST', `/api/admin/users/${ann}/sessions/revoke`, { cookie, headers: XRW });
     expect(r.status).toBe(200);
     expect((await call('GET', '/api/auth/me', { token })).status).toBe(401);

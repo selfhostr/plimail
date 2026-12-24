@@ -198,6 +198,7 @@ export const securityHandlers: RequestHandler[] = [
   mockRoute(route('auth.getRecoveryEmail'), () => ({
     email: security.recoveryEmail,
     pendingEmail: security.pendingEmail,
+    canSend: !security.mailOff,
   })),
   // As apps/api/src/routes/auth.ts: removal and the active address again apply at once (and drop a pending
   // change); any other address needs the password or a confirmation, then a link that the person opens.

@@ -4,7 +4,13 @@ import { createSmtpTransport } from '@plimail/smtp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb } from '../testing/db.ts';
 import { emptyDb } from '../testing.ts';
-import { SettingsMailer, SMTP_DISABLED_MESSAGE, SystemEmailNotConfigured } from './mailer.ts';
+import {
+  refusedPlainText,
+  SettingsMailer,
+  SMTP_DISABLED_MESSAGE,
+  SystemEmailNotConfigured,
+  warnPlainTextRelay,
+} from './mailer.ts';
 
 const log = createLogger({ logLevel: 'silent' });
 const KEY = '00'.repeat(32);
@@ -290,7 +296,7 @@ describe('SettingsMailer: a server that does not offer STARTTLS', () => {
 
   it('never gets the password in clear', async () => {
     const { error, signedIn } = await heard();
-    expect(error).toMatch(/TLS/);
+    expect(refusedPlainText(new Error(String(error)))).toBe(true);
     expect(signedIn).toBe(false);
   });
 
@@ -300,4 +306,20 @@ describe('SettingsMailer: a server that does not offer STARTTLS', () => {
     expect((await heard({ ...lax, allow_insecure_tls: 'false' }, '192.168.1.5')).signedIn).toBe(false);
     expect((await heard(lax)).signedIn).toBe(false);
   });
+});
+
+it('at start, only a system email whose server offers no encryption is warned about', async () => {
+  const said = async (error: string | null, configured = true) => {
+    const warn = vi.fn();
+    const verify = vi.fn(async () => {
+      if (error) throw new Error(error);
+    });
+    await warnPlainTextRelay({ send: async () => {}, configured: async () => configured, verify }, { warn });
+    return { lines: warn.mock.calls.length, tried: verify.mock.calls.length };
+  };
+  const refusal = 'Error upgrading connection with STARTTLS: 502 not here';
+  expect(await said(refusal)).toEqual({ lines: 1, tried: 1 });
+  expect(await said('Invalid login: 535')).toEqual({ lines: 0, tried: 1 });
+  expect(await said(null)).toEqual({ lines: 0, tried: 1 });
+  expect(await said(refusal, false)).toEqual({ lines: 0, tried: 0 });
 });

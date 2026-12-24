@@ -34,7 +34,12 @@ async function ensureAccount(http: HttpClient, env: ContractEnv): Promise<string
   // The lab is on private addresses and non-standard ports, without TLS. The run makes a few wrong
   // sign-in and password attempts on purpose: the widest budget the backend allows (100 a minute)
   // keeps back-to-back runs from hitting its per-address limit.
-  const settings = await http.patch('/api/admin/settings', {
+  // These ask for a fresh confirmation (specs/api/admin.md#adminbackupreauth): in a session of its own, since the
+  // main one stays unconfirmed for the refusals. The old backend asks for nothing.
+  const confirmed = new HttpClient(env.baseUrl);
+  await signIn(confirmed, env);
+  await confirmed.post('/api/admin/backup/confirm', { password: env.adminPassword });
+  const settings = await confirmed.patch('/api/admin/settings', {
     allow_private_hosts: true,
     allow_insecure_tls: true,
     allow_nonstandard_ports: true,

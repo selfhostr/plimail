@@ -335,7 +335,7 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/users/:id',
     auth: 'session',
     params: IdParams,
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: Forbidden, 404: ErrorBody },
     spec: `${SPEC}#admindeleteuser`,
   },
   {
@@ -384,7 +384,7 @@ export const adminRoutes = defineRoutes([
       200: z.object({ ok: z.literal(true), revoked: z.number().int() }),
       400: ErrorBody,
       401: ErrorBody,
-      403: ErrorBody,
+      403: Forbidden,
       404: ErrorBody,
     },
     spec: `${SPEC}#adminrevokeusersessions`,
@@ -427,7 +427,7 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/settings',
     auth: 'session',
     body: SettingsPatch,
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: Forbidden },
     spec: `${SPEC}#adminupdatesettings`,
   },
   {
@@ -564,7 +564,7 @@ export const adminRoutes = defineRoutes([
     method: 'DELETE',
     path: '/api/admin/system-email',
     auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody, 403: ErrorBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: Forbidden },
     spec: `${SPEC}#admindeletesystememail`,
   },
   {

@@ -35,8 +35,8 @@ export function AiFields() {
     );
   }
 
-  // The instance's provider, model and keys belong to its administrators: the others only switch the assistant
-  // on or off for themselves and pick the translation language.
+  // The instance's provider, model and keys belong to its administrators: the others see where their text goes, switch
+  // the assistant on or off for themselves and pick the translation language.
   const showProvider = !(data.instance && me.data?.user.isAdmin !== true);
   const personal = data.source === 'personal';
   const provider = personal ? (data.providers.find((p) => p.id === data.provider) ?? null) : null;
@@ -55,6 +55,15 @@ export function AiFields() {
           )}
         </Row>
 
+        {!showProvider && data.instance && (
+          <Row label={st.provider}>
+            {() => (
+              <span>
+                {data.instance?.local ? `${data.instance.label}, ${st.providerLocal}` : data.instance?.label}
+              </span>
+            )}
+          </Row>
+        )}
         {showProvider && (
           <>
             <Row label={st.provider} hint={personal && data.hasKey ? st.providerKeyWarning : undefined}>

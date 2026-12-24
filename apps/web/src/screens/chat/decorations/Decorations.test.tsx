@@ -137,13 +137,15 @@ describe('the picker', () => {
     act(() => mock.wear(holder.id, 'or'));
     await waitFor(() => expect(cell('Or').getAttribute('aria-disabled')).toBe('true'));
     expect(cell('Inferno').hasAttribute('aria-disabled')).toBe(false);
-    // Another takes Cosmos a second before the click: refused, the previous one stays, the message names them.
+    // Another takes Cosmos an instant before the click: refused, the previous one stays, the message names them.
     await user.click(cell('Argent'));
     await waitFor(() => expect(cell('Argent').getAttribute('aria-checked')).toBe('true'));
-    // The list read again after that change has come: later, it would show Cosmos taken before the click.
     await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
-    act(() => mock.take(holder.id, 'cosmos'));
-    await user.click(cell('Cosmos'));
+    // In one go: with any time between the two, the list is read again and Cosmos is greyed before the click.
+    act(() => {
+      mock.take(holder.id, 'cosmos');
+      cell('Cosmos').click();
+    });
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/vient de le prendre\.$/);
     expect(cell('Argent').getAttribute('aria-checked')).toBe('true');

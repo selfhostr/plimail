@@ -48,7 +48,9 @@ describe.skipIf(!url)('stoppable (postgres)', () => {
     // one connection: what follows a stopped query always runs where it ran
     const { db } = open(1);
     const seen = { stopped: 0, finished: 0 };
-    for (let i = 0; i < 1_500; i++) {
+    // At least so many, and on until both ends were seen often enough: on a busy machine few queries end in time.
+    const enough = () => seen.stopped > 200 && seen.finished > 50;
+    for (let i = 0; i < 1_500 || (!enough() && i < 20_000); i++) {
       const stop = new AbortController();
       const run = stoppable(db, { signal: stop.signal, timeoutMs: 5_000 }, (trx) =>
         sql`SELECT pg_sleep(0.001)`.execute(trx),
@@ -61,7 +63,7 @@ describe.skipIf(!url)('stoppable (postgres)', () => {
       );
       // in line for the connection already
       const innocent = sql<{ i: number }>`SELECT ${i}::int AS i, pg_sleep(0.0005)`.execute(db);
-      const at = Math.random() * 3;
+      const at = Math.random() * (i % 4 === 0 ? 30 : 3);
       if (at < 1) setImmediate(() => stop.abort());
       else setTimeout(() => stop.abort(), at);
       await run;

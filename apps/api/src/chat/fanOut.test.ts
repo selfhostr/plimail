@@ -272,6 +272,27 @@ describe('the push of a message', () => {
     for (const id of w.ids) expect(totals.get(id) ?? 0).toBe(await unreadTotal(t.db, w.org, id));
   });
 
+  it('keeps a calendar that cannot be read to its owner: the others in a meeting stay quiet', async () => {
+    const w = await world(6);
+    const [, broken, meeting, free] = w.ids as [string, string, string, string];
+    for (const id of w.ids) await browser(id);
+    for (const id of [broken, meeting]) await inMeeting(id);
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (a.result.rows.some((r) => 'ical' in r && r.user_id === broken)) throw new Error('unreadable');
+        return a.result;
+      },
+    }) as Database;
+    const got = await pusher(db, 'together').push.notify(message(w), w.ids);
+    expect(got.get(meeting)).toBe('dnd');
+    expect(got.get(free)).toBe('sent');
+    // As when each was read alone: a state that cannot be read is not do-not-disturb.
+    expect(got.get(broken)).toBe('sent');
+    const alone = await pusher(db, 'alone').push.notify(message(w), w.ids);
+    for (const id of w.ids) expect([id, got.get(id)]).toEqual([id, alone.get(id)]);
+  });
+
   it.each([false, true])(
     'costs the same for five members and for twenty (browsers: %s)',
     async (browsers) => {

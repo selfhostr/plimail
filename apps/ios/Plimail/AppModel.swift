@@ -166,11 +166,30 @@ final class AppModel {
             if !unconfirmed, locked, lockSettings?.hasPin != true { locked = false }
             return
         }
-        // Asked alongside the user: the mail opens a round trip sooner.
-        async let lock = try? client.lockSettings()
-        do {
-            let user = try await client.currentUser()
-            if let settings = await lock { lockSettings = settings }
+        // Asked alongside the user: the mail opens a round trip sooner. Both go on if the launch does not wait for them.
+        let lock = Task<LockSettings?, any Error> { try? await client.lockSettings() }
+        let userRequest = Task { try await client.currentUser() }
+        let kept = MailCache.session(root: MailCache.root).flatMap { $0.serverURL == client.serverURL ? $0 : nil }
+        // With a kept session the mail opens within the bound (specs/mobile-offline.md), on a Wi-Fi that answers nothing as
+        // on no network at all; the server confirms later.
+        let answer: Result<User, any Error>? =
+            kept == nil ? await userRequest.result : await Bounded.answer(of: userRequest, within: Self.launchWait)
+        // The lock settings come with the user, or the launch opens on the kept ones: never on none, which would open an
+        // account with a PIN unlocked.
+        var settings: LockSettings?
+        var settled = answer
+        if case .success? = answer {
+            if kept == nil {
+                settings = (try? await lock.value) ?? nil
+            } else if case .success(let found)? = await Bounded.answer(of: lock, within: .seconds(1)) {
+                settings = found
+            } else {
+                settled = nil
+            }
+        }
+        switch settled {
+        case .success(let user)?:
+            if let settings { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
             let away = departure()?.away() ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
@@ -180,15 +199,15 @@ final class AppModel {
             await refreshIfDue()
             refreshWidgets()
             Task { await PushCenter.shared.enable(client: client) }
-        } catch PlimailError.unauthorized {
+        case .failure(PlimailError.unauthorized)?:
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()
             ShareInbox.shared.signedOut(forget: false)
             lockSettings = nil
             screen = .server
-        } catch {
+        case .failure?, nil:
             // No network, or no answer: the mail this phone kept, behind the lock the account had last.
-            guard let kept = MailCache.session(root: MailCache.root), kept.serverURL == client.serverURL else {
+            guard let kept else {
                 screen = .server
                 return
             }
@@ -197,6 +216,43 @@ final class AppModel {
             locked = kept.lock.locks(after: away)
             unconfirmed = true
             screen = .mail(kept.user)
+            if settled == nil {
+                Self.serverUnanswered = true
+                // Still waiting: the server's answer, when it comes, confirms the session or ends it.
+                Task { await finishLaunch(client, request: userRequest, lock: lock) }
+            }
+        }
+    }
+
+    /// How long a launch waits for the server before it opens on the kept session: 2 seconds, whatever the network does (the rule says 3, the screens that follow take the rest).
+    static let launchWait: Duration = .seconds(2)
+
+    /// The launch gave up waiting for the server: the screens that hold a kept copy do not wait for it either, until it
+    /// answers.
+    static private(set) var serverUnanswered = false
+
+    /// The server answered after the launch had opened on the kept session.
+    private func finishLaunch(
+        _ client: PlimailClient, request: Task<User, any Error>, lock: Task<LockSettings?, any Error>
+    ) async {
+        let result = await request.result
+        guard client === self.client, unconfirmed, case .mail = screen else { return }
+        switch result {
+        case .success:
+            unconfirmed = false
+            Self.serverUnanswered = false
+            if let settings = (try? await lock.value) ?? nil, case .mail = screen {
+                lockSettings = settings
+                rememberSession()
+            }
+            await refreshIfDue()
+            refreshWidgets()
+            Task { await PushCenter.shared.enable(client: client) }
+        case .failure(PlimailError.unauthorized):
+            sessionEnded()
+        case .failure:
+            // Still out of reach: the next reconnection or return tries again.
+            break
         }
     }
 
@@ -206,6 +262,7 @@ final class AppModel {
         do {
             _ = try await client.currentUser()
             unconfirmed = false
+            Self.serverUnanswered = false
             await loadLock()
             await refreshIfDue()
             refreshWidgets()

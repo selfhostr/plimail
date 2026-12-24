@@ -197,10 +197,25 @@ final class MailStore {
         for id in Set(ids) where folders[id] == nil { _ = try? await mailboxes(accountId: id) }
     }
 
-    /// The account's mailboxes from the server, else (offline) those this phone kept.
+    /// The account's mailboxes from the server, else those this phone kept (offline, or when the server does not answer
+    /// within a few seconds: the server's answer then replaces them).
     func mailboxes(accountId: String) async throws -> [Mailbox] {
+        let client = self.client
+        let request = Task { try await client.mailboxes(accountId: accountId) }
         do {
-            let boxes = try await client.mailboxes(accountId: accountId)
+            let kept = await cache?.mailboxes(accountId: accountId)
+            let boxes: [Mailbox]
+            if let kept {
+                let limit: Duration = AppModel.serverUnanswered ? .milliseconds(100) : AppModel.launchWait
+                guard let answer = await Bounded.answer(of: request, within: limit) else {
+                    if folders[accountId] == nil { folders[accountId] = kept }
+                    Task { await self.finishMailboxes(request, accountId: accountId) }
+                    return kept
+                }
+                boxes = try answer.get()
+            } else {
+                boxes = try await request.value
+            }
             remember { await $0.save(mailboxes: boxes, accountId: accountId) }
             if folders[accountId] != boxes { folders[accountId] = boxes }
             return boxes
@@ -211,6 +226,13 @@ final class MailStore {
             }
             throw error
         }
+    }
+
+    /// The server answered after the screen went on with the kept folders.
+    private func finishMailboxes(_ request: Task<[Mailbox], any Error>, accountId: String) async {
+        guard let boxes = try? await request.value else { return }
+        remember { await $0.save(mailboxes: boxes, accountId: accountId) }
+        if folders[accountId] != boxes { folders[accountId] = boxes }
     }
 
     // MARK: Offline

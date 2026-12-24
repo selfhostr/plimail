@@ -37,7 +37,7 @@ async function mailed(
   method: string,
   o: Parameters<typeof ics>[0],
   from: string | null = method === 'REPLY' ? (o.attendees?.[0]?.email ?? null) : (o.organizer ?? null),
-  verdict: { sender_verified?: boolean; sender_email?: string } = {},
+  verdict: { sender_verified?: boolean; sender_failed?: boolean; sender_email?: string } = {},
 ) {
   const msg = await k.pg.db
     .insertInto('messages')
@@ -183,7 +183,7 @@ describe('calendar.getMessageInvitation', () => {
     expect(invitations).toMatchObject([{ sequence: 0, start: '2099-03-01T09:00:00.000Z', verified: true }]);
   });
 
-  it('flags a mail whose sender only names themselves for the organizer, or whose From is not vouched for', async () => {
+  it('flags a mail whose sender only names themselves for the organizer, or whose From failed the check', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);
     const eve = 'mallory@evil.example';
@@ -196,6 +196,12 @@ describe('calendar.getMessageInvitation', () => {
     });
     const forged = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm3' }, 'boss@example.org', {
       sender_verified: false,
+      sender_failed: true,
+    });
+    // Between two people of one organisation many servers write no verdict at all.
+    const silent = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm5' }, 'boss@example.org', {
+      sender_verified: false,
+      sender_failed: false,
     });
     const real = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm4' }, 'boss@example.org', {
       sender_verified: true,
@@ -206,6 +212,7 @@ describe('calendar.getMessageInvitation', () => {
     expect(await verified(sender)).toBe(false);
     expect(await verified(forged)).toBe(false);
     expect(await verified(real)).toBe(true);
+    expect(await verified(silent)).toBe(true);
   });
 
   it('writes an unverified change over the event only when it is answered from its own card', async () => {

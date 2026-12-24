@@ -163,8 +163,10 @@ describe('iMIP sender checks', () => {
     const carla = 'Carla@Partner.example.com';
     expect(fromOrganizer({ from_email: carla }, ev)).toBe(true);
     expect(fromOrganizer({ from_email: carla, sender_verified: true }, ev)).toBe(true);
-    // The server that received the mail does not vouch for the From.
-    expect(fromOrganizer({ from_email: carla, sender_verified: false }, ev)).toBe(false);
+    // The server that received the mail reports a failure, or says nothing (or did before it was kept).
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: true }, ev)).toBe(false);
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: false }, ev)).toBe(true);
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: null }, ev)).toBe(true);
     expect(fromOrganizer({ from_email: SPOOF, sender_email: carla } as never, ev)).toBe(false);
     expect(fromOrganizer({ from_email: SPOOF, sender_verified: true }, ev)).toBe(false);
     expect(fromOrganizer({}, ev)).toBe(false);
@@ -184,7 +186,7 @@ describe('iMIP sender checks', () => {
       expect(list[0]?.messageIds).toEqual([mailRow().message_id]);
     }
     // Nor does a mail that forges the From, as the receiving server says.
-    const forged = mailRow({ message_id: 'f1', ical: cancel(7), method: 'CANCEL', sender_verified: false });
+    const forged = mailRow({ message_id: 'f1', ical: cancel(7), method: 'CANCEL', sender_failed: true });
     expect(invitations({ mail: [mailRow(), forged], myEmails: ME, nowMs: NOW })).toHaveLength(1);
   });
 
@@ -204,11 +206,11 @@ describe('iMIP sender checks', () => {
   });
 
   it('among mails nothing vouches for, the first stays and the next is taken only when named', () => {
-    const first = mailRow({ sender_verified: false });
-    const again = mailRow({ message_id: 'a2', sender_verified: false, date: '2026-11-10T10:00:00Z' });
+    const first = mailRow({ sender_failed: true });
+    const again = mailRow({ message_id: 'a2', sender_failed: true, date: '2026-11-10T10:00:00Z' });
     const update = mailRow({
       message_id: 'a3',
-      sender_verified: false,
+      sender_failed: true,
       date: '2026-11-12T09:00:00Z',
       ical: revision(REQUEST, 1).replaceAll('20261203T1', '20261204T1'),
     });
@@ -341,7 +343,7 @@ describe('iMIP sender checks', () => {
       status: 'ACCEPTED',
     });
     expect(replyingAttendee({ from_email: SPOOF }, ev)).toBeNull();
-    expect(replyingAttendee({ from_email: 'theo@example.org', sender_verified: false }, ev)).toBeNull();
+    expect(replyingAttendee({ from_email: 'theo@example.org', sender_failed: true }, ev)).toBeNull();
     const [forSomeone] = itipObjects(
       reply.replace('PARTSTAT=ACCEPTED', 'PARTSTAT=ACCEPTED;SENT-BY="mailto:delegate@example.org"'),
     ).events;

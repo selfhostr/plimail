@@ -5,6 +5,7 @@
 //
 // Ported from the old backend's services/calendarInbox.js.
 
+import { senderState } from '@plimail/core';
 import { type ItipEvent, itipObjects, nextOccurrence, type Occurrence } from './icalEvents.ts';
 
 /** A `mail_invites` row joined to its message, account and folder (see mailInvites.ts). */
@@ -20,6 +21,7 @@ export type MailInviteRow = {
   /** The message's From, matched against ORGANIZER, and what the receiving server says of it. */
   from_email?: string | null;
   sender_verified?: boolean | null;
+  sender_failed?: boolean | null;
 };
 
 /** A `calendar_events` row with its calendar's `read_only`. */
@@ -88,19 +90,23 @@ const hiddenFolder = (row: { special_use?: string | null }): number =>
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
 
-/** Who mailed a message: its From, and `messages.sender_verified` (specs/api/mail-sender-verified.md). */
-export type MailSender = { from_email?: string | null; sender_verified?: boolean | null };
+/** Who mailed a message: its From, and what the receiving server says of it (`senderState`). */
+export type MailSender = Pick<MailInviteRow, 'from_email' | 'sender_verified' | 'sender_failed'>;
 
 /**
- * Whether the mail is from `address`: its From is that address, and the server that received it does not refuse to
- * vouch for it (null: nothing could be said, the From alone counts). A Sender header or a SENT-BY is written by
+ * Whether the mail is from `address`: its From is that address, and the server that received it reports no failure (one
+ * that says nothing leaves the From alone to count, as between two people of one Microsoft 365 organisation). A Sender header or a SENT-BY is written by
  * whoever sends the mail and says nothing of the address it speaks for.
  */
 export function mailedBy(row: MailSender, address: string | null | undefined): boolean {
   const from = String(row.from_email || '')
     .trim()
     .toLowerCase();
-  return from !== '' && from === address?.toLowerCase() && row.sender_verified !== false;
+  return (
+    from !== '' &&
+    from === address?.toLowerCase() &&
+    senderState(row.sender_verified, row.sender_failed) !== 'failed'
+  );
 }
 
 /** Whether a mailed REQUEST or CANCEL comes from the meeting's ORGANIZER (RFC 6047 3, RFC 5546 3.2). */

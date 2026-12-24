@@ -159,7 +159,15 @@ export class InvitationService {
     const message = await db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select(['m.id', 'm.account_id', 'm.from_email', 'm.sender_verified', 'a.email_address', 'a.name'])
+      .select([
+        'm.id',
+        'm.account_id',
+        'm.from_email',
+        'm.sender_verified',
+        'm.sender_failed',
+        'a.email_address',
+        'a.name',
+      ])
       .where('m.id', '=', messageId)
       .where('a.user_id', '=', userId)
       .where('m.is_deleted', '=', false)

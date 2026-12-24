@@ -198,6 +198,18 @@ describe('Connector.open', () => {
     expect(f.created[0]?.options.tls?.rejectUnauthorized).toBe(false);
   });
 
+  it('never connects to a cloud metadata address, private hosts allowed or not', async () => {
+    const f = fakeFactory();
+    const c = new Connector({
+      factory: f.factory,
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true },
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await expect(c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/not a mail server address/);
+    expect(f.created).toHaveLength(0);
+  });
+
   it('retries once over IPv4 when IPv6 times out', async () => {
     const dual: Lookup = async () => [
       { address: '2606:2800:220:1::1', family: 6 },

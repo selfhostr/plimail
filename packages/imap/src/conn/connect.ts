@@ -1,7 +1,7 @@
 // The one way to open an IMAP connection (SPEC.md rules 3-11).
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { isBlockedAddress, type Logger, netMeter, plainTextAllowed } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, type Logger, netMeter, plainTextAllowed } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
 import {
@@ -146,6 +146,9 @@ export class Connector {
     if (addresses.length === 0) throw new Error(`IMAP host ${host} did not resolve`);
     if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);
+    }
+    if (addresses.some((a) => isMetadataAddress(a.address))) {
+      throw new Error(`IMAP host ${host} is not a mail server address`);
     }
     return addresses;
   }

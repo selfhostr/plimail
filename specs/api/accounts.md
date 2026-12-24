@@ -238,12 +238,10 @@ and opens again the IMAP sessions the setting may have allowed (`accounts/policy
   (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
   IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
   `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
-- Even when `allow_private_hosts` (or the env switch) allows private hosts, a host is refused when it is, or
-  resolves to, loopback, link-local (169.254.169.254 included), the unspecified address, multicast, broadcast
-  or a cloud metadata address (fd00:ec2::254, 168.63.129.16, ...), in any spelling
-  (`apps/api/src/privateTargets.ts`): `Host is a loopback, link-local or reserved address`. The same holds for
-  the connection test, the SMTP send and ManageSieve. Loopback is let through only by
-  `PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS` outside production (lab and test stacks).
+- Even when `allow_private_hosts` (or the env switch) allows private hosts, a cloud provider's metadata address
+  (169.254.169.254, fd00:ec2::254, 168.63.129.16 and the others of core's `isMetadataAddress`, in any spelling) is
+  never connected to: IMAP, SMTP, ManageSieve, JMAP, CalDAV, CardDAV and the autodiscovery. Loopback stays
+  allowed then: Proton Bridge and a mail server on the same machine are reached there.
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
 - `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
   `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable

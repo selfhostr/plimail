@@ -7,7 +7,7 @@
 import { lookup, resolveSrv as systemResolveSrv } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { AccountErrorCode } from '@plimail/contract';
-import { isBlockedAddress, plainTextAllowed } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, plainTextAllowed } from '@plimail/core';
 import { type ImapProbeClient, type ImapProbeOptions, probeImapLogin } from '@plimail/imap';
 import {
   discoverSession,
@@ -130,6 +130,7 @@ async function checkedAddresses(
   if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
     return `${label}: Host resolves to a private or reserved IP address`;
   }
+  if (addresses.some(isMetadataAddress)) return `${label}: Host is not a mail server address`;
   return addresses;
 }
 

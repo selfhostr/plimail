@@ -4,7 +4,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
+import { type Database, decrypt, isBlockedAddress, isMetadataAddress, type Logger } from '@plimail/core';
 import { sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -475,6 +475,7 @@ export function smtpConnector(
     if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
+    if (addresses.some(isMetadataAddress)) throw refused('This SMTP server address is not allowed');
     const options = build(addresses);
     const failover: FailoverOptions = {
       addresses,

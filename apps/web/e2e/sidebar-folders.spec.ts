@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'sidebar-folders');
@@ -178,10 +179,10 @@ test('a level steps in by 28 px, icon and name together, 10 px from icon to name
 
 test('Réglages: the account colours leave the column, the list keeps them', async ({ page }) => {
   await page.clock.setFixedTime(NOW);
-  await page.goto('/settings/general');
-  const dialog = page.getByRole('dialog', { name: 'Général' });
+  await page.goto('/settings/mail');
+  const dialog = settingsPage(page, 'Courrier');
   const toggle = dialog.getByRole('switch', {
-    name: 'Afficher la couleur des comptes dans la barre latérale',
+    name: 'Couleur des comptes dans la colonne de gauche',
   });
   await expect(toggle).toBeChecked();
   await toggle.click();

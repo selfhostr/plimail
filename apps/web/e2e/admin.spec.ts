@@ -1,10 +1,11 @@
-// The administration at 1440×900 in both themes, on the mock server: its pages in the settings window, a
+// The administration at 1440×900 in both themes, on the mock server: its pages in the settings, a
 // screenshot of each and of the dialogs that matter (delete with the typed name, the invite link), and axe with
 // no violation. There is no mockup for it: it reuses the language of Reglages.dc.html through the settings kit.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'admin');
@@ -100,12 +101,12 @@ for (const theme of themes) {
   test(`${theme} admin: a group of Réglages, and the old address leads to it`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
-    await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
+    await expect(settingsPage(page, 'Utilisateurs')).toBeVisible();
     await expect(adminNav(page).getByRole('link')).toHaveCount(9);
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);
-    await expect(page.getByRole('dialog', { name: 'Journal d’activité' })).toBeVisible();
+    await expect(settingsPage(page, 'Journal d’activité')).toBeVisible();
   });
 
   test(`${theme} admin: a user who is not an admin sees no group and no page`, async ({ page }) => {
@@ -143,14 +144,22 @@ for (const [width, name] of [
     for (const [section, title] of sections) {
       await open(page, section, title, 'dark');
       const { over, ends } = await page.evaluate(() => {
-        const scroll = document.querySelector('[data-settings-window] [class*="scroll"]') as HTMLElement;
-        const rights = [...scroll.querySelectorAll('[class*="ctl"]')].map((el) =>
-          Math.round(el.getBoundingClientRect().right),
-        );
-        return { over: scroll.scrollWidth - scroll.clientWidth, ends: new Set(rights).size };
+        const scroll = document.querySelector('[data-settings-page] [class*="scroll"]') as HTMLElement;
+        // A field goes under its label and starts where it does; a switch stays at the end of its row.
+        const lines = (selector: string, side: 'left' | 'right') =>
+          new Set(
+            [...scroll.querySelectorAll(selector)].map((el) => Math.round(el.getBoundingClientRect()[side])),
+          ).size;
+        return {
+          over: scroll.scrollWidth - scroll.clientWidth,
+          ends: Math.max(
+            lines('[class*="ctl"] :is(input:not([role]), select)', 'left'),
+            lines('[role="switch"]', 'right'),
+          ),
+        };
       });
       expect(over, `${section}: wider than its window`).toBeLessThanOrEqual(0);
-      expect(ends, `${section}: controls ending on several lines`).toBeLessThanOrEqual(1);
+      expect(ends, `${section}: controls on several lines`).toBeLessThanOrEqual(1);
     }
   });
 }

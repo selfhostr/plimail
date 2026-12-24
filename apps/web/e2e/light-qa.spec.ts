@@ -35,12 +35,12 @@ const settings = [
   ['general', 'Général'],
   ['accounts', 'Comptes'],
   ['signatures', 'Signatures'],
-  ['rules', 'Règles et filtres'],
+  ['rules', 'Tri et réponse automatiques'],
   ['notifications', 'Notifications'],
   ['calendar', 'Agenda'],
   ['contacts', 'Contacts'],
-  ['security', 'Sécurité'],
-  ['advanced', 'Avancé'],
+  ['security', 'Sécurité et données'],
+  ['advanced', 'En cas de problème'],
 ] as const;
 
 const screens: Screen[] = [

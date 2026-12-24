@@ -5,6 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const NOW = new Date('2026-12-17T10:00:00+01:00');
 const SUPPORT = '00000000-0000-4000-8000-000000007101';
@@ -164,7 +165,7 @@ for (const light of [false, true]) {
   test(`the organisations in the administration (${light ? 'light' : 'dark'})`, async ({ page }) => {
     await start(page, { light });
     await page.goto('/settings/admin/chat');
-    const dialog = page.getByRole('dialog', { name: 'Organisations' });
+    const dialog = settingsPage(page, 'Organisations');
     await dialog.getByRole('link', { name: /Atelier Martin/ }).click();
     await expect(dialog.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
     await expect(dialog.getByText('Théo Rossier')).toBeVisible();

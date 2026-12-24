@@ -51,6 +51,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(setup.getByRole('img', { name: /Code QR/ })).toBeVisible();
     await shot('3-activer');
     await setup.getByLabel('Code à 6 chiffres').fill('123456');
+    await setup.getByLabel('Mot de passe').fill('motdepasse');
     await setup.getByRole('button', { name: 'Activer', exact: true }).click();
     const codes = page.getByRole('dialog', { name: 'Vos codes de secours' });
     await expect(codes.getByRole('listitem')).toHaveCount(10);

@@ -30,9 +30,9 @@ async function openIn(page: Page, path: string, theme: 'dark' | 'light') {
   }, path);
 }
 
-/** Both key groups are behind « Avancé ». */
+/** Both key groups are behind the row of « Avancé ». */
 async function unfoldKeys(page: Page) {
-  await page.getByRole('button', { name: 'Avancé' }).click();
+  await page.getByRole('button', { name: 'Ouvrir : Chiffrement des mails (PGP)' }).click();
 }
 
 const shot = (page: Page, name: string, theme: string) =>

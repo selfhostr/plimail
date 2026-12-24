@@ -33,7 +33,7 @@ async function violations(page: Page) {
 for (const theme of themes) {
   test(`${theme} security: sessions and security log`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
-    await open(page, 'security', 'Sécurité', theme);
+    await open(page, 'security', 'Sécurité et données', theme);
     // The page: the devices, then the log on a page of its own.
     await expect(page.getByRole('list', { name: 'Navigateurs connectés' })).toBeVisible();
     expect(await violations(page)).toEqual([]);
@@ -63,7 +63,10 @@ for (const theme of themes) {
   test(`${theme} autoreply: the out-of-office reply`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'mail', 'Courrier', theme);
-    await page.getByRole('heading', { name: 'Réponse automatique' }).first().scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Modifier : Réponse automatique' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Réponse automatique' }).getByRole('textbox', { name: 'Message' }),
+    ).toBeVisible();
     await page.screenshot({ path: join(outDir, `autoreply-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

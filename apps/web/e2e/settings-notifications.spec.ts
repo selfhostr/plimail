@@ -13,7 +13,7 @@ async function violations(page: Page) {
   return page.evaluate(async () => {
     const axe = (window as unknown as { axe: { run: (c: string) => Promise<{ violations: unknown[] }> } })
       .axe;
-    return (await axe.run('[data-settings-window]')).violations;
+    return (await axe.run('[data-settings-page]')).violations;
   });
 }
 

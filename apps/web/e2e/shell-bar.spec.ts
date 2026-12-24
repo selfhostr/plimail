@@ -214,11 +214,10 @@ test('the « À venir » tile is on, and Réglages > Agenda turns it off', async
   await page.goto('/mail');
   await expect(page.getByRole('region', { name: 'À venir' })).toBeVisible();
   await page.goto('/settings/calendar');
-  const toggle = page.getByRole('switch', { name: 'Afficher « À venir » dans le Courrier' });
-  await expect(toggle).toBeChecked();
-  await expect(page.getByRole('combobox', { name: 'Agendas dans « À venir »' })).toBeVisible();
-  await toggle.click({ force: true });
-  await expect(toggle).not.toBeChecked();
+  const choice = page.getByRole('combobox', { name: '« À venir » dans le Courrier' });
+  await expect(choice.locator('option:checked')).toHaveText('Tous les agendas');
+  await choice.selectOption({ label: 'Masqué' });
+  await expect(choice.locator('option:checked')).toHaveText('Masqué');
   await page.keyboard.press('Escape');
   await page
     .getByRole('navigation', { name: 'Applications' })

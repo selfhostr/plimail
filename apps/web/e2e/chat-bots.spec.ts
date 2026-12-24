@@ -5,6 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const NOW = new Date('2026-12-17T10:00:00+01:00');
 const BOTS = '00000000-0000-4000-8000-000000007110';
@@ -101,7 +102,7 @@ for (const light of [false, true]) {
 
     await page.getByRole('button', { name: 'Aide des commandes' }).click();
     await page.getByRole('button', { name: 'Gérer les bots' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Bots' });
+    const dialog = settingsPage(page, 'Bots');
     await dialog.getByRole('button', { name: 'Nouveau bot' }).click();
     const form = page.getByRole('dialog', { name: 'Nouveau bot' });
     await form.getByLabel('Nom').fill('metro');

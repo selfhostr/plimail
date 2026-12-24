@@ -133,9 +133,8 @@ test.describe('PWA', () => {
     const seen = { subscribe: [] as unknown[], cached: [] };
     await stubApi(page, seen);
     await stubPermission(page);
-    // Notifications are a part of Réglages > Courrier now.
     await page.goto('/settings/notifications');
-    await expect(page.getByRole('heading', { name: 'Courrier', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Notifications', level: 1 })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __asked: number }).__asked)).toBe(0);
 
     await page.getByRole('button', { name: 'Activer' }).click();
@@ -179,7 +178,6 @@ test.describe('PWA', () => {
     const seen = { subscribe: [], cached: [] };
     await context.grantPermissions(['notifications']);
     await stubApi(page, seen);
-    // Notifications are a part of Réglages > Courrier now.
     await page.goto('/settings/notifications');
     await page.evaluate(() => navigator.serviceWorker.ready);
 
@@ -320,7 +318,6 @@ test.describe('PWA', () => {
   test('axe finds no violation in the notification settings', async ({ page }) => {
     const seen = { subscribe: [], cached: [] };
     await stubApi(page, seen);
-    // Notifications are a part of Réglages > Courrier now.
     await page.goto('/settings/notifications');
     await expect(page.getByRole('switch', { name: 'Masquer l’expéditeur et l’objet' })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/notifications.png` });

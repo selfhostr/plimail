@@ -1,11 +1,12 @@
 // The instance's AI account, end to end on the mock server: an admin gives it a key and imposes its model in
 // Réglages › Administration › Services et clés, a user then finds it in Réglages › Assistant IA without a field to
 // change its model, and loses the choice of an account of their own when the admin turns personal accounts off.
-// The state lives in the page, so the journey moves through the settings window without reloading.
+// The state lives in the page, so the journey moves through the settings without reloading.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'ai-instance');
@@ -28,7 +29,7 @@ for (const theme of ['dark', 'light'] as const) {
     mkdirSync(outDir, { recursive: true });
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
     await page.goto('/settings/admin/services');
-    const dialog = page.getByRole('dialog', { name: 'Services et clés' });
+    const dialog = settingsPage(page, 'Services et clés');
     await expect(dialog.getByText('Clé manquante')).toBeVisible();
 
     await dialog.getByLabel('Clé API', { exact: true }).fill('sk-instance-e2e');
@@ -46,9 +47,9 @@ for (const theme of ['dark', 'light'] as const) {
 
     // The user's side: the instance's account, its model imposed.
     await nav(page).getByRole('link', { name: 'Assistant IA' }).first().click();
-    const mine = page.getByRole('dialog', { name: 'Assistant IA' });
-    const provider = mine.getByRole('combobox', { name: 'Fournisseur' });
-    await provider.selectOption({ label: "Compte de l'instance, Mistral AI" });
+    const mine = settingsPage(page, 'Assistant IA');
+    const provider = mine.getByRole('combobox', { name: 'Service' });
+    await provider.selectOption({ label: 'Celui du serveur, Mistral AI' });
     await expect(mine.getByText('mistral-large-latest')).toBeVisible();
     await expect(mine.getByRole('textbox', { name: 'Modèle' })).toHaveCount(0);
     await page.screenshot({ path: join(outDir, `user-instance-${theme}.png`) });
@@ -59,11 +60,13 @@ for (const theme of ['dark', 'light'] as const) {
       .getByRole('group', { name: 'Administration' })
       .getByRole('link', { name: 'Services et clés' })
       .click();
-    await dialog.getByRole('switch', { name: 'Comptes personnels' }).click();
-    await expect(dialog.getByRole('switch', { name: 'Comptes personnels' })).not.toBeChecked();
+    await dialog.getByRole('switch', { name: 'Autoriser chacun à utiliser son propre compte' }).click();
+    await expect(
+      dialog.getByRole('switch', { name: 'Autoriser chacun à utiliser son propre compte' }),
+    ).not.toBeChecked();
     await nav(page).getByRole('link', { name: 'Assistant IA' }).first().click();
-    await expect(mine.getByText(/vous ne pouvez pas brancher le vôtre/)).toBeVisible();
-    await expect(mine.getByRole('combobox', { name: 'Fournisseur' })).toHaveCount(0);
+    await expect(mine.getByText('Celui du serveur, Mistral AI')).toBeVisible();
+    await expect(mine.getByRole('combobox', { name: 'Service' })).toHaveCount(0);
     await page.screenshot({ path: join(outDir, `user-instance-only-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

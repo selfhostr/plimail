@@ -90,7 +90,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
         }
     }
     val renderBody: BodyRenderer = { id, body -> MessageBodyView(id, body, viewModel.bodyResources, onLink = viewModel::onLink) }
-    ReadScreen(state, actions, renderBody, viewModel.favicons)
+    ReadScreen(state, actions, renderBody, viewModel.favicons, invitationCard = { id -> InvitationCard(id) })
     pdf?.let { event -> PdfPreviewDialog(event.file, onSave = { save(event) }, onDismiss = { pdf = null }) }
     noApp?.let { event ->
         NoAppDialog(event.file.name, onSave = { noApp = null; save(event) }, onDismiss = { noApp = null })

@@ -179,6 +179,44 @@ class ReadViewModelTest {
     }
 
     @Test
+    fun `the sender warning is on when the server says true`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson(extra = ""","senderWarning":true"""))
+        val vm = vm()
+        vm.ready()
+        until { (vm.state.value.bodies[MESSAGE] as? BodyState.Ready)?.body?.senderWarning == true }
+    }
+
+    @Test
+    fun `no sender warning when the server says false or nothing`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        assertFalse((vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.senderWarning)
+        assertFalse(ReaderBody("x", null, null, false, emptyList(), imagesHidden = false).senderWarning)
+    }
+
+    @Test
+    fun `an encrypted message is marked so the screen says it instead of showing the armor`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson(pgp = "\"encrypted\"", attachments = "[]"))
+        val vm = vm()
+        vm.ready()
+        assertTrue((vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.encrypted)
+    }
+
+    @Test
+    fun `images asked for and still hidden mean the setting says never`() = runTest {
+        basics()
+        val vm = vm()
+        vm.ready()
+        assertFalse((vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.imagesRefused)
+        vm.showImages(MESSAGE)
+        until { (vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.remoteImagesRequested }
+        assertTrue((vm.state.value.bodies[MESSAGE] as BodyState.Ready).body.imagesRefused)
+    }
+
+    @Test
     fun `a thread lists the other messages, and picking one shows it and loads its body`() = runTest {
         basics()
         routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE, read = false)}]}""")

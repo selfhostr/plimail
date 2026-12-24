@@ -69,6 +69,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.network.isEncryptedSnippet
 import io.selfhostr.plimail.core.designsystem.LabelChips
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
@@ -138,7 +139,14 @@ val PlainBodyRenderer: BodyRenderer = { _, body ->
  * the images banner and the body; the action bar at the bottom (archive, delete, move, reply, more).
  */
 @Composable
-fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer = PlainBodyRenderer, favicons: FaviconSource? = null) {
+fun ReadScreen(
+    state: ReadUiState,
+    actions: ReadActions,
+    renderBody: BodyRenderer = PlainBodyRenderer,
+    favicons: FaviconSource? = null,
+    /** The card of the invitation the mail carries (by message id), above its body; none by default. */
+    invitationCard: @Composable (String) -> Unit = {},
+) {
     val colors = PlimailTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var assistantOpen by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +190,13 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Participants(shown)
+                    // Said in one plain line, not as an alarm: nothing more than the server could not confirm it.
+                    if ((state.bodies[shown.id] as? BodyState.Ready)?.body?.senderWarning == true) {
+                        Text(
+                            stringResource(R.string.read_sender_unconfirmed),
+                            style = TextStyle(fontSize = FontSize.md, lineHeight = 18.sp), color = colors.ink2,
+                        )
+                    }
                     Text(
                         shown.subject?.takeIf { it.isNotBlank() } ?: message.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.read_no_subject),
                         modifier = Modifier.semantics { heading() },
@@ -190,6 +205,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
                     )
                     if (state.thread.size > 1) ThreadStrip(state.thread, shown.id, actions::select)
                     LabelChips(state.messageLabels)
+                    invitationCard(shown.id)
                     MessageContent(shown, state, actions, renderBody)
                 }
             }
@@ -399,6 +415,14 @@ private fun MessageContent(message: ReaderMessage, state: ReadUiState, actions: 
             )
         }
         is BodyState.Ready -> {
+            if (body.body.encrypted) {
+                // The phone holds no key: the armor is never shown, a draft is not opened for editing.
+                Text(
+                    stringResource(if (message.isDraft) R.string.read_draft_encrypted else R.string.read_encrypted),
+                    color = colors.ink2, style = TextStyle(fontSize = FontSize.base),
+                )
+                return
+            }
             if (body.body.attachments.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     body.body.attachments.forEach { attachment ->
@@ -411,7 +435,7 @@ private fun MessageContent(message: ReaderMessage, state: ReadUiState, actions: 
                     }
                 }
             }
-            if (body.body.imagesHidden) ImagesBanner(blockedBySettings = body.body.remoteImagesRequested, onShow = { actions.showImages(message.id) })
+            if (body.body.imagesHidden) ImagesBanner(blockedBySettings = body.body.imagesRefused, onShow = { actions.showImages(message.id) })
             if (body.body.html.isNullOrBlank() && body.body.text.isNullOrBlank()) {
                 Text(stringResource(R.string.read_empty_body), color = colors.ink2, style = TextStyle(fontSize = FontSize.base))
             } else {
@@ -555,7 +579,12 @@ private fun ThreadStrip(messages: List<ReaderMessage>, selected: String, onSelec
                         )
                         message.date?.let { Text(listDate(it), style = TextStyle(fontSize = FontSize.sm), color = colors.ink2, maxLines = 1) }
                     }
-                    val snippet = if (message.isDraft) stringResource(R.string.read_draft) else message.snippet.orEmpty()
+                    val snippet = when {
+                        message.isDraft && message.snippet.isEncryptedSnippet() -> stringResource(R.string.read_encrypted)
+                        message.isDraft -> stringResource(R.string.read_draft)
+                        message.snippet.isEncryptedSnippet() -> stringResource(R.string.read_encrypted)
+                        else -> message.snippet.orEmpty()
+                    }
                     if (snippet.isNotEmpty()) {
                         Text(
                             snippet, style = TextStyle(fontSize = FontSize.md),

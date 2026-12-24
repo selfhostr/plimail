@@ -357,6 +357,7 @@ export const part2: Pick<
     },
     noVerdict: '—',
     passText: (domain: string) => `This message really comes from ${domain}.`,
+    unconfirmed: 'The server couldn’t confirm that this mail really comes from this address.',
     failText: (domain: string) =>
       `The sender could not be authenticated: this message may not come from ${domain}.`,
     relayedText: (domain: string) =>

@@ -271,6 +271,27 @@ describe('mail.renderBody', () => {
     }
   });
 
+  it('has the reader told of a failure of the sender only, and not for a mailing list', async () => {
+    const w = await world();
+    const warns = async (verified: boolean | null, failed: boolean | null, bulk: boolean | null) => {
+      const id = await w.message({ html: '<p>Hi</p>' }, true, w.address);
+      await q('UPDATE messages SET sender_verified = $2, sender_failed = $3, is_bulk = $4 WHERE id = $1', [
+        id,
+        verified,
+        failed,
+        bulk,
+      ]);
+      return (await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).senderWarning;
+    };
+    expect(await warns(false, true, false)).toBe(true);
+    expect(await warns(false, true, null)).toBe(true);
+    expect(await warns(false, true, true)).toBe(false);
+    expect(await warns(false, false, false)).toBe(false);
+    expect(await warns(false, null, false)).toBe(false);
+    expect(await warns(null, null, null)).toBe(false);
+    expect(await warns(true, false, false)).toBe(false);
+  });
+
   it('believes no sender in the Junk folder', async () => {
     const w = await world({ imageWhitelist: { domains: ['known.example'] } });
     await w.contact({ display_name: 'Ann', primary_email: 'ann@known.example' });

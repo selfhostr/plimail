@@ -55512,6 +55512,9 @@
               "null"
             ]
           },
+          "senderWarning": {
+            "type": "boolean"
+          },
           "senderEmail": {
             "type": [
               "string",

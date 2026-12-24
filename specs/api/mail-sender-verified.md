@@ -32,6 +32,13 @@ One function reads the two, `senderState(verified, failed)` of `packages/contrac
 | `failed` | not verified, `sender_failed` true | the only one that refuses something or shows a warning |
 | `unknown` | anything else, null included | no badge, no warning, no refusal that was not there before |
 
+`mail.getBody` also gives `senderWarning`: true when the state is `failed` and the mail has no header of a mailing list
+or of bulk mail (`List-Id`, `List-Post`, `List-Unsubscribe`, `Precedence: list` or `bulk`). A list changes the mails it
+passes on, and their signature fails for that alone. A client then shows one plain line under the sender, « Le serveur
+n'a pas pu confirmer que ce mail vient bien de cette adresse. », without the look of an alarm, the user's own address
+included. For anything else, absent included, it shows nothing. The images of a known sender wait for a click whenever
+the state is `failed`, list or not ([mail-read.md](mail-read.md#mailgetbody)); the server does that by itself.
+
 ## From the header of the receiving server
 
 Only an `Authentication-Results` header (RFC 8601) written by the server that received the mail counts.

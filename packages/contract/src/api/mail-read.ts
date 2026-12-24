@@ -405,6 +405,8 @@ export const MessageBody = z.object({
   senderVerified: z.boolean().nullable().optional(),
   /** As `sender_failed` of the rows. Absent or null: unknown. */
   senderFailed: z.boolean().nullable().optional(),
+  /** True: a client says in one plain line that the server could not confirm the sender. Anything else: nothing. */
+  senderWarning: z.boolean().optional(),
   senderEmail: z.string().nullable(),
   senderName: z.string().nullable(),
   forwardedFromEmail: z.string().nullable(),

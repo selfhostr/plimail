@@ -33,11 +33,55 @@ export function openLink(link: LinkInfo) {
   window.open(link.href, '_blank', 'noopener,noreferrer');
 }
 
+/** Longer than any text a link shows; a mail of one endless link is not read whole. */
+const TEXT_MAX = 2000;
+
+/** `el` is drawn at all: neither it nor what holds it, up to the link, is taken away or see-through. */
+function drawn(el: Element, top: Element): boolean {
+  for (let e: Element | null = el; e; e = e === top ? null : e.parentElement) {
+    const style = getComputedStyle(e);
+    if (style.display === 'none' || Number.parseFloat(style.opacity) < 0.05) return false;
+  }
+  return true;
+}
+
+/** The text straight in `el` can be read: it has a size and a colour. */
+function legible(el: Element): boolean {
+  const style = getComputedStyle(el);
+  return !(
+    style.visibility === 'hidden' ||
+    Number.parseFloat(style.fontSize) < 2 ||
+    /^(?:transparent$|rgba\(.*,\s*0\)$|.*\/\s*0\)$)/.test(style.color)
+  );
+}
+
+/** Starts a line, or ends one. */
+function breaks(el: Element): boolean {
+  if (el.nodeName === 'BR') return true;
+  const style = getComputedStyle(el);
+  return !/^(?:inline|contents)/.test(style.display) && !/left|right/.test(style.cssFloat);
+}
+
+/** The text of a link as a person reads it: what is hidden in it left out, a space where a line ends. */
+export function readableText(a: Element): string {
+  let out = '';
+  // This page's own document walks the frame's nodes: a name in the body cannot stand in for the method.
+  const walker = document.createTreeWalker(a, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  while (walker.nextNode() && out.length < TEXT_MAX) {
+    const node = walker.currentNode;
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    if (!el || !drawn(el, a)) continue;
+    if (el === node) out += breaks(el) ? ' ' : '';
+    else if (legible(el)) out += node.nodeValue ?? '';
+  }
+  return out.slice(0, TEXT_MAX).trim();
+}
+
 /** The link under an event, read from its href and its text (or its image's alt) only. */
 function linkAt(target: EventTarget | null): { a: HTMLAnchorElement; info: LinkInfo | null } | null {
   const a = (target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
   if (!a) return null;
-  const text = a.textContent?.trim() || a.querySelector('img[alt]')?.getAttribute('alt') || '';
+  const text = readableText(a) || a.querySelector('img[alt]')?.getAttribute('alt') || '';
   return { a, info: analyzeLink(a.href, text) };
 }
 
@@ -46,7 +90,7 @@ function linkAt(target: EventTarget | null): { a: HTMLAnchorElement; info: LinkI
 const WARNING_ICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c27a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
 )}`;
-export const LINK_MARK_CSS = `a[data-plimail-link="suspect"]::after{content:""!important;display:inline-block!important;width:.95em;height:.95em;margin-left:.2em;vertical-align:-.12em;background:url("${WARNING_ICON}") no-repeat center/contain!important}`;
+export const LINK_MARK_CSS = `a[data-plimail-link="suspect"]::after{all:initial!important;content:""!important;display:inline-block!important;width:14px!important;height:14px!important;margin-left:3px!important;vertical-align:-2px!important;background:url("${WARNING_ICON}") no-repeat center/contain!important}`;
 
 /** Images and tables never outgrow the pane (a narrow window scrolls nothing sideways); small images stay small. */
 export const FIT_CSS = `img{max-width:100%!important;height:auto!important}table{max-width:100%!important}`;
@@ -55,7 +99,7 @@ export const FIT_CSS = `img{max-width:100%!important;height:auto!important}table
  * Every link of the body says where it really goes in its tooltip (its title, whatever the mail wrote there),
  * and one whose text or domain can fool someone is marked with a warning sign. Done from this side on the
  * frame's document, through the prototypes: a name in the body (`<img name="querySelectorAll">`) cannot
- * stand in for them. Nothing is added to the frame but attributes and one stylesheet.
+ * stand in for them. Nothing is added to the frame but attributes and two stylesheets.
  */
 export function markLinks(doc: Document) {
   const all = Document.prototype.querySelectorAll.call(doc, 'a[href]');
@@ -75,12 +119,17 @@ export function markLinks(doc: Document) {
   const root =
     Document.prototype.querySelector.call(doc, 'head') ??
     Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')?.get?.call(doc);
-  // Once per document, last in it: a stylesheet of the mail's own cannot stand in for this one.
+  // Once per document. The sign of a suspect link comes first in it, in a layer no other sheet can name: the
+  // `!important` of the first layer wins over every other one, so no rule of the mail hides it. The fit comes last.
   if (!root || styled.has(doc)) return;
   styled.add(doc);
-  const style = Document.prototype.createElement.call(doc, 'style');
-  style.textContent = FIT_CSS + LINK_MARK_CSS;
-  Node.prototype.appendChild.call(root, style);
+  const sheet = (css: string, before: Node | null) => {
+    const style = Document.prototype.createElement.call(doc, 'style');
+    style.textContent = css;
+    Node.prototype.insertBefore.call(root, style, before);
+  };
+  sheet(`@layer{${LINK_MARK_CSS}}`, root.firstChild);
+  sheet(FIT_CSS, null);
 }
 
 const styled = new WeakSet<Document>();

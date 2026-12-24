@@ -70,16 +70,38 @@ const SHOWN_URL =
   /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^\s/@:]+(?::[^\s/@]*)?@)?((?:[\p{L}\p{N}-]+\.)+(?:[\p{L}]{2,}|xn--[a-z0-9-]+))\.?(?::\d+)?(?:[/?#]\S*)?$/iu;
 const SHOWN_ADDRESS = /^(?:mailto:)?[^\s@]+@((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})$/iu;
 
-/** The domain the text of a link shows, in ASCII, or null when the text is words ("Cliquez ici"). */
+/** What draws nothing: format and joining characters, variation selectors, fillers, the blank Braille cell. */
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/gu;
+/** An address written as one, scheme or `www.` first. */
+const WRITTEN_URL = /^(?:https?:\/\/|www\.)/i;
+
+const bare = (word: string) => word.replace(/^[<([{"'«]+|[>)\]}"'».,;:!]+$/g, '');
+
+function domainIn(word: string): string | null {
+  const m = SHOWN_ADDRESS.exec(word) ?? SHOWN_URL.exec(word);
+  return m?.[1] ? toAscii(m[1]) : null;
+}
+
+/**
+ * The domain the text of a link shows, in ASCII, or null when the text is words ("Cliquez ici"). Among other words
+ * only an address written as one counts (`https://…`, `www.…`): a shop that writes its name `shop.ch` in a sentence
+ * shows no address. A note in brackets or a sign beside a domain is not other words.
+ */
 export function shownDomain(text: string): string | null {
-  const s = text
-    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
-    .trim()
-    .replace(/^[<([{"'«]+|[>)\]}"'».,;:!]+$/g, '');
-  if (!s || /\s/.test(s)) return null;
-  const m = SHOWN_ADDRESS.exec(s) ?? SHOWN_URL.exec(s);
-  const domain = m?.[1];
-  return domain ? toAscii(domain) : null;
+  // As the browser reads a host: full-width letters, one-dot leaders and the like are the plain ones.
+  const seen = text.replace(INVISIBLE, '').normalize('NFKC').trim();
+  const whole = bare(seen);
+  if (whole && !/\s/.test(whole)) return domainIn(whole);
+  const words = seen.split(/\s+/).map(bare);
+  for (const word of words) {
+    const domain = WRITTEN_URL.test(word) ? domainIn(word) : null;
+    if (domain) return domain;
+  }
+  const alone = seen
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w));
+  return alone.length === 1 ? domainIn(bare(alone[0] ?? '')) : null;
 }
 
 // Second-level labels under which a country code registers names (`example.co.uk`, `example.com.au`).

@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentSession } from '../compose/store.ts';
-import { BodyFrame, FIT_CSS, SANDBOX } from './BodyFrame.tsx';
+import { BodyFrame, FIT_CSS, LINK_MARK_CSS, readableText, SANDBOX } from './BodyFrame.tsx';
 
 let seen: KeyboardEvent[] = [];
 const record = (e: KeyboardEvent) => seen.push(e);
@@ -49,6 +49,8 @@ describe('body frame', () => {
       .map((st) => st.textContent)
       .join('');
     expect(css).toContain(FIT_CSS);
+    // First in the page and in a layer with no name: no rule of the mail hides the sign.
+    expect(doc.querySelector('style')?.textContent).toBe(`@layer{${LINK_MARK_CSS}}`);
     expect(FIT_CSS).toContain('img{max-width:100%!important;height:auto!important}');
     expect(FIT_CSS).toContain('table{max-width:100%!important}');
     expect(FIT_CSS).not.toMatch(/(^|[{;])width:/);
@@ -178,5 +180,31 @@ describe('body frame', () => {
     fireEvent.load(frame);
     expect(queryByText('loading-skeleton')).toBeNull();
     expect(getByRole('alert').textContent).toContain('pas pu être chargé');
+  });
+});
+
+describe('the text of a link', () => {
+  const link = (html: string) => {
+    const a = document.createElement('a');
+    a.innerHTML = html;
+    document.body.append(a);
+    const text = readableText(a);
+    a.remove();
+    return text;
+  };
+
+  it('is what a person reads: nothing that is hidden in it, a space where a line ends', () => {
+    expect(link('www.paypal.com')).toBe('www.paypal.com');
+    for (const hidden of [
+      'display:none',
+      'font-size:0',
+      'opacity:0',
+      'visibility:hidden',
+      'color:transparent',
+    ])
+      expect(link(`www.paypal.com<span style="${hidden}"> or a word</span>`), hidden).toBe('www.paypal.com');
+    expect(link('pay<b style="display:none"><i>x </i><br></b>pal.com')).toBe('paypal.com');
+    expect(link('www.paypal.com<br>Se connecter')).toBe('www.paypal.com Se connecter');
+    expect(link('<span style="color:#000">noir</span> et <b>gras</b>')).toBe('noir et gras');
   });
 });

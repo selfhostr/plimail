@@ -56,7 +56,23 @@ describe('the domain a link shows', () => {
   });
 
   it('is not fooled by invisible or direction characters', () => {
-    expect(shownDomain('pay\u200bpal.com')).toBe('paypal.com');
+    for (const c of ['\u200b', '\u00ad', '\u034f', '\ufe0f', '\u2800', '\u061c', '\u{e0061}'])
+      expect(shownDomain(`pay${c}pal.com${c}`), c.codePointAt(0)?.toString(16)).toBe('paypal.com');
+    expect(shownDomain('www\u2024paypal\u2024com')).toBe('www.paypal.com');
+    expect(shownDomain('ｐａｙｐａｌ．ｃｏｍ')).toBe('paypal.com');
+  });
+
+  it('finds an address among other words, and a domain with a note beside it', () => {
+    expect(shownDomain('https://www.paypal.com/login (secure)')).toBe('www.paypal.com');
+    expect(shownDomain('Ouvrir www.paypal.com maintenant')).toBe('www.paypal.com');
+    expect(shownDomain('paypal.com (secure)')).toBe('paypal.com');
+    expect(shownDomain('→ paypal.com')).toBe('paypal.com');
+  });
+
+  it('takes a name that is written like a domain in a sentence for words', () => {
+    expect(shownDomain('Voir l’offre sur shop.ch')).toBeNull();
+    expect(shownDomain('Télécharger rapport.pdf maintenant')).toBeNull();
+    expect(shownDomain('Bonjour.Voici la suite')).toBeNull();
   });
 });
 

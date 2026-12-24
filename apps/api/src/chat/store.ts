@@ -529,16 +529,28 @@ async function setTeamMembers(
   return ids;
 }
 
+/** The creator who changes the team was taken out of it. */
+export class NotInTeamError extends Error {}
+
 export async function updateTeam(
   db: Database,
   orgId: string,
   teamId: string,
   change: { name?: string; memberIds?: readonly string[]; posts?: boolean },
   externals = false,
+  /** Must be in the team when the change is made (its creator); null for an organisation admin. */
+  by: string | null = null,
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       await holdOrg(trx, orgId);
+      // Asked again with the members held: a change that takes `by` out at this moment is waited for, and wins.
+      if (by !== null) {
+        const { rows } = await sql<{ user_id: string }>`SELECT user_id FROM chat_conversation_members
+          WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
+          ORDER BY user_id FOR UPDATE`.execute(trx);
+        if (!rows.some((r) => r.user_id === by)) throw new NotInTeamError();
+      }
       if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
       if (change.name !== undefined) {
         await sql`UPDATE chat_conversations SET name = ${change.name}

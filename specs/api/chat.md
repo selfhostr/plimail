@@ -12,8 +12,8 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   (v1). All members of an organisation see each other. There are no invitations and no links between
   organisations; someone from outside is an [external person](#external-people).
 - **Team.** A named group (`support`, `général`, ...) of members of the organisation. Any member may create
-  one and pick its members; its creator and the organisation admins may rename it, change its members or delete
-  it. One group conversation per team; a team is that conversation.
+  one and pick its members; the organisation admins, and its creator while they are in it, may rename it, change its
+  members or delete it. A creator who was taken out manages it again once someone puts them back. One group conversation per team; a team is that conversation.
 - **Direct message.** A one-to-one conversation between two members of the same organisation, opened by either
   of them ([chat.openDirect](#chatopendirect)). Opening it again returns the same conversation.
 - **Message.** Plain text (up to 4000 characters once trimmed of surrounding blank lines; at least one
@@ -94,7 +94,7 @@ member of the organisation », it is not them, except as said here.
   chat_not_found` as one that does not exist, whatever its organisation. A user id of another organisation
   (team members, direct message) is `404 chat_not_found` too.
 - Creating a team is open to every member. Renaming a team, changing its members or deleting it needs to be its
-  creator or to have the `admin` role in the organisation: `403 { "error": "Team creator or organisation admin
+  creator, and in it (out of it, they cannot put themselves back), or to have the `admin` role in the organisation: `403 { "error": "Team creator or organisation admin
   required", "code": "chat_team_manager_required" }` otherwise. Listing every team ([chat.teams](#chatteams))
   needs the `admin` role: `403 { "error": "Organisation admin required", "code": "chat_admin_required" }`. The instance admin routes (`/api/admin/chat/*`) need `is_admin`.
 - Personal API tokens reach no chat route (none is in the allowlist, specs/api/api-tokens.md), except
@@ -219,7 +219,7 @@ this name already exists", "code": "chat_team_exists" }`. The caller and the
 
 ## chat.updateTeam
 
-`PATCH /api/chat/teams/:id`. The team's creator or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
+`PATCH /api/chat/teams/:id`. The team's creator, while in it, or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
 history, already read. A list that takes an [organisation admin](#organisation-admins) out is `409 chat_admin_stays`.
 
@@ -227,7 +227,7 @@ history, already read. A list that takes an [organisation admin](#organisation-a
 
 ## chat.deleteTeam
 
-`DELETE /api/chat/teams/:id`. The team's creator or an organisation admin. Deletes the team, its messages and webhooks. 200
+`DELETE /api/chat/teams/:id`. The team's creator, while in it, or an organisation admin. Deletes the team, its messages and webhooks. 200
 `{ "ok": true }`; its members get a `conversations` event.
 
 ## chat.openDirect

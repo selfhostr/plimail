@@ -358,6 +358,43 @@ describe('voice notes: transcription', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it('is done by nobody once an administrator turned it off, and by the same service when it is back', async () => {
+    const w = await world();
+    const a = await w.org('TurnedOff');
+    whisper('un');
+    const seen = async (who: string) => (await w.ok(who, 'GET', '/api/ai/settings')).voiceNotes;
+    // The address of the environment is the operator's own: said, not named.
+    expect(await seen(a.m1)).toEqual({ label: '', local: true });
+    const own = { baseUrl: 'https://stt.example.test/v1', model: 'whisper-9', apiKey: 'sk-stt-0123456789' };
+    await w.ok(w.root, 'PUT', '/api/admin/chat/transcription', own);
+    expect(await seen(a.m1)).toEqual({ label: 'stt.example.test', local: false });
+
+    const off = await w.ok(w.root, 'PUT', '/api/admin/chat/transcription', { off: true });
+    expect(off).toMatchObject({ off: true, ready: false, via: null, baseUrl: own.baseUrl, hasKey: true });
+    const message = await w.sendVoice(a.m1, a.team);
+    expect(message.attachments[0]?.voice).toMatchObject({ transcript: { status: 'unavailable' } });
+    expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.voiceTranscription).toBe(false);
+    expect(await seen(a.m1)).toBeUndefined();
+    expect(fake.requests).toHaveLength(0);
+
+    const on = await w.ok(w.root, 'PUT', '/api/admin/chat/transcription', { off: false });
+    expect(on).toMatchObject({ off: false, ready: true, via: 'own', model: 'whisper-9' });
+    expect(await seen(a.m1)).toEqual({ label: 'stt.example.test', local: false });
+  });
+
+  it('names the account of the server when it transcribes, and nobody to people outside the chat', async () => {
+    const w = await world({ env: {} });
+    const a = await w.org('Named');
+    await w.ok(w.root, 'PUT', '/api/ai/instance', { provider: 'mistral', apiKey: 'sk-instance-0123456789' });
+    expect((await w.ok(a.m1, 'GET', '/api/ai/settings')).voiceNotes).toEqual({
+      label: 'Mistral AI',
+      local: false,
+    });
+    expect((await w.ok(await user('alone'), 'GET', '/api/ai/settings')).voiceNotes).toBeUndefined();
+    await q('UPDATE users SET ai_enabled = false WHERE id = $1', [a.m1]);
+    expect((await w.ok(a.m1, 'GET', '/api/ai/settings')).voiceNotes).toBeUndefined();
+  });
+
   it('with no AI services at all (an app built without them) it is unavailable too', async () => {
     const w = await world({ env: null });
     const a = await w.org('NoAi');

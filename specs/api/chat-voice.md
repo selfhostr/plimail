@@ -77,7 +77,8 @@ address) unless the address comes from the environment.
 
 An OpenAI-compatible speech-to-text endpoint: `POST {baseUrl}/audio/transcriptions`, which OpenAI, Mistral
 (Voxtral) and self-hosted Whisper servers (speaches / faster-whisper-server, whisper.cpp server) answer. It is
-resolved in this order, on every job (a change needs no restart):
+resolved in this order, on every job (a change needs no restart), unless an admin turned the transcription off (`off`):
+nothing serves then, and what was saved is kept for when it is back.
 
 1. The admin's own service ([chatAdmin.updateTranscription](#chatadminupdatetranscription)): a `baseUrl` (https,
    public host), a `model` and optionally a key, stored in the database (the key encrypted and bound to the
@@ -113,14 +114,14 @@ notes still work: they are sent and played, and the web shows a discreet « Tran
 
 `GET /api/admin/chat/transcription`. Instance admin. 200 `ChatTranscriptionSettings`: `{ baseUrl: string | null,
 model: string | null, hasKey: boolean, defaultModel: string, via: "own" | "environment" | "instance" | null,
-shared: "environment" | "instance" | null, ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
+shared: "environment" | "instance" | null, off: boolean, ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
 force comes from (null: none, `ready` false); `defaultModel` is the model used when `model` is null; `shared` is what
 serves, or would, without an address of the admin's.
 
 ## chatAdmin.updateTranscription
 
 `PUT /api/admin/chat/transcription`. Instance admin. Body `{ baseUrl?: string | null, model?: string | null,
-apiKey?: string | null }`; a missing field is kept, null or an empty string clears it. `baseUrl` must be an https
+apiKey?: string | null, off?: boolean }`; a missing field is kept, null or an empty string clears it. `baseUrl` must be an https
 URL on a public host (`400 { "code": "invalid_base_url" }`). Changing the address drops the stored key unless a
 new one is sent (a key is never sent to another address than the one it was given for). 200
 `ChatTranscriptionSettings`. Never returns the key.

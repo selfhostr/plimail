@@ -9,13 +9,14 @@ import { body, fail, mockRoute } from './settings/route.ts';
 
 const [, getRoute, updateRoute, testRoute] = chatVoiceRoutes;
 
-type State = { baseUrl: string | null; model: string | null; hasKey: boolean };
-let state: State = { baseUrl: null, model: null, hasKey: false };
+type State = { baseUrl: string | null; model: string | null; hasKey: boolean; off: boolean };
+const initial: State = { baseUrl: null, model: null, hasKey: false, off: false };
+let state: State = { ...initial };
 /** The bodies of the updates, in order. */
 export const transcriptionPuts: Record<string, unknown>[] = [];
 
 export function resetTranscriptionMock() {
-  state = { baseUrl: null, model: null, hasKey: false };
+  state = { ...initial };
   transcriptionPuts.length = 0;
 }
 
@@ -25,9 +26,9 @@ function view(): ChatTranscriptionSettings {
   return {
     ...state,
     defaultModel: isOpenRouter(address()) ? 'mistralai/voxtral-mini-transcribe-3-1' : 'whisper-1',
-    via: state.baseUrl ? 'own' : 'instance',
+    via: state.off ? null : state.baseUrl ? 'own' : 'instance',
     shared: 'instance',
-    ready: true,
+    ready: !state.off,
   };
 }
 
@@ -51,7 +52,12 @@ export const chatTranscriptionHandlers = [
   }),
   mockRoute(getRoute, () => view()),
   mockRoute(updateRoute, async ({ request }) => {
-    const b = await body<{ baseUrl?: string | null; model?: string | null; apiKey?: string | null }>(request);
+    const b = await body<{
+      baseUrl?: string | null;
+      model?: string | null;
+      apiKey?: string | null;
+      off?: boolean;
+    }>(request);
     transcriptionPuts.push(b);
     if (b.baseUrl && !/^https:\/\/[^/]*\.[^/]+/.test(b.baseUrl)) {
       return fail(400, 'The address must be an https URL on a public host', { code: 'invalid_base_url' });
@@ -60,6 +66,7 @@ export const chatTranscriptionHandlers = [
       if ((b.baseUrl || null) !== state.baseUrl) state.hasKey = false;
       state.baseUrl = b.baseUrl || null;
     }
+    if (b.off !== undefined) state.off = b.off;
     if (b.model !== undefined) state.model = b.model || null;
     if (b.apiKey !== undefined) state.hasKey = !!b.apiKey;
     return view();

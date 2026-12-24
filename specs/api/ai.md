@@ -15,7 +15,8 @@ Contract: `packages/contract/src/api/ai.ts`. Server: `apps/api/src/routes/ai.ts`
 an admin sets for everyone (provider, address, key and an imposed model), and the providers a user may connect
 an account of their own to, when the admin allows it. With neither, the assistant does not exist on the
 instance. Each user then turns it on. Until both are true, `ai.run` and `ai.chat` answer `403 ai_disabled`
-and nothing is sent anywhere. Réglages › Assistant IA names the provider the text goes to, to everyone.
+and nothing is sent anywhere. Réglages › Assistant IA names the provider the text goes to, to everyone,
+and the service that transcribes their voice notes.
 
 ## Relation to the old backend
 
@@ -214,6 +215,10 @@ The [instance's account](#instance-account) needs no migration either:
   ignored).
 - `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
   never returned.**
+- `voiceNotes`: who transcribes the voice notes this user sends in the chat
+  ([chat-voice.md](chat-voice.md#the-transcription-service)), `{ "label", "local" }`: the provider of the instance's
+  account or the host of the service. A service of the operator's own network has `local` true and no name. Absent when
+  nobody does: no service, turned off, no chat for this user, AI turned off for them.
 - `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
   `en`.
 

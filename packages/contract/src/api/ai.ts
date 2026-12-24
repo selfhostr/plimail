@@ -88,6 +88,11 @@ export const AiSettings = z.object({
    * `instance` null too, the assistant is not available.
    */
   providers: z.array(AiProvider),
+  /**
+   * Who transcribes the voice notes this user sends in the chat, whatever `source` and `enabled` say; absent when
+   * nobody does. `label` is empty for a service of the operator's own network.
+   */
+  voiceNotes: z.object({ label: z.string(), local: z.boolean() }).optional(),
 });
 export type AiSettingsData = z.output<typeof AiSettings>;
 

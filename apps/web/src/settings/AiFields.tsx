@@ -16,6 +16,13 @@ import { Empty, ErrorText, Group } from './kit/Kit.tsx';
 
 const st = ta.settings;
 
+/** Where a text or a voice goes: a provider, or this server, whose service may have no name of its own. */
+function nameOf(p: { label: string; local: boolean } | null | undefined): string {
+  if (!p?.local) return p?.label ?? '';
+  if (p.label) return `${p.label}, ${st.providerLocal}`;
+  return st.providerLocal.charAt(0).toLocaleUpperCase() + st.providerLocal.slice(1);
+}
+
 export function AiFields() {
   const query = useAiSettings();
   const update = useUpdateAiSettings();
@@ -27,10 +34,15 @@ export function AiFields() {
     return <ErrorText>{st.loadError}</ErrorText>;
   }
   const data = query.data;
+  // The notes of the chat are transcribed with the assistant on or off: who does it is said all the same.
+  const voice = data.voiceNotes && (
+    <Row label={st.voiceNotes}>{() => <span>{nameOf(data.voiceNotes)}</span>}</Row>
+  );
   if (!isAvailable(data)) {
     return (
       <Group title={t.sections.ai} bare>
         <Empty>{st.adminOff}</Empty>
+        {voice}
       </Group>
     );
   }
@@ -56,13 +68,7 @@ export function AiFields() {
         </Row>
 
         {!showProvider && data.instance && (
-          <Row label={st.provider}>
-            {() => (
-              <span>
-                {data.instance?.local ? `${data.instance.label}, ${st.providerLocal}` : data.instance?.label}
-              </span>
-            )}
-          </Row>
+          <Row label={st.provider}>{() => <span>{nameOf(data.instance)}</span>}</Row>
         )}
         {showProvider && (
           <>
@@ -125,6 +131,8 @@ export function AiFields() {
             ) : null}
           </>
         )}
+
+        {voice}
 
         <Row label={st.translateTo}>
           {(aria) => (

@@ -83,6 +83,7 @@ import {
   loadTranscription,
   resolveTranscription,
   saveTranscription,
+  transcriberOf,
   transcriptionKeyTarget,
 } from '../ai/transcription.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -92,6 +93,7 @@ import { calendarRuntime } from '../calendar/runtime.ts';
 import { shownOccurrence } from '../calendar/shown.ts';
 import { conversationMemberIds, conversationOf, placeOf } from '../chat/store.ts';
 import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
+import { transcriptionNow } from '../chat/voiceJobs.ts';
 import type { AppEnv } from '../env.ts';
 import { attachmentsOf, BODY_FETCH_TIMEOUT_MS, bodyRow, withTimeout } from '../mail/body.ts';
 import { MailOps } from '../mail/engine.ts';
@@ -137,7 +139,12 @@ function translateTo(state: UserAiState): string {
 }
 
 /** `hasKey` is whether a key this user can use is stored (see ai/key.ts), not whether the column is set. */
-function view(policy: Policy, state: UserAiState, hasKey: boolean): AiSettingsData {
+function view(
+  policy: Policy,
+  state: UserAiState,
+  hasKey: boolean,
+  voiceNotes: AiSettingsData['voiceNotes'],
+): AiSettingsData {
   const s = state.settings;
   const i = policy.instance;
   return {
@@ -152,6 +159,7 @@ function view(policy: Policy, state: UserAiState, hasKey: boolean): AiSettingsDa
     hasKey,
     translateTo: translateTo(state),
     providers: policy.offer.map(wire),
+    ...(voiceNotes ? { voiceNotes } : {}),
   };
 }
 
@@ -209,12 +217,22 @@ export function registerAiRoutes(api: Api): void {
     };
   }
 
+  /** Who transcribes the notes this person sends: nobody when they are in no chat, or when AI is off for them. */
+  async function voiceNotesOf(userId: string, state: UserAiState): Promise<AiSettingsData['voiceNotes']> {
+    if (!state.allowed || !deps.ai || !(await placeOf(deps.db, userId))) return undefined;
+    const resolved = await transcriptionNow(deps);
+    if (!resolved) return undefined;
+    const eff = effectiveInstance(config(), await loadInstance(deps.db, deps.log));
+    return transcriberOf(resolved, instanceProvider(config(), eff) ?? null);
+  }
+
   api.route(ai.getSettings, async (c) => {
     c.header('Cache-Control', 'no-store');
     const userId = c.get('userId');
     const state = await loadAiState(deps.db, userId);
     const policy = await policyOf(config(), state);
-    return c.json(view(policy, state, keyOf(userId, state.settings) !== null), 200);
+    const voiceNotes = await voiceNotesOf(userId, state);
+    return c.json(view(policy, state, keyOf(userId, state.settings) !== null, voiceNotes), 200);
   });
 
   api.route(
@@ -285,7 +303,11 @@ export function registerAiRoutes(api: Api): void {
         next.enabled = body.enabled;
       }
       await saveAiSettings(deps.db, userId, next);
-      return c.json(view(policy, { ...state, settings: next }, keyOf(userId, next) !== null), 200);
+      const voiceNotes = await voiceNotesOf(userId, state);
+      return c.json(
+        view(policy, { ...state, settings: next }, keyOf(userId, next) !== null, voiceNotes),
+        200,
+      );
     },
     { onInvalid: invalidRequest },
   );
@@ -424,6 +446,7 @@ export function registerAiRoutes(api: Api): void {
       defaultModel: defaultModelFor(cfg, inst, own.stored),
       via: resolved?.via ?? null,
       shared: shared?.via === 'own' ? null : (shared?.via ?? null),
+      off: own.stored.off === true,
       ready: resolved !== null && deps.ai !== undefined,
     };
   }
@@ -444,6 +467,7 @@ export function registerAiRoutes(api: Api): void {
     async (c, { body }) => {
       const own = await loadTranscription(deps.db, deps.log);
       const next = { ...own.stored };
+      if (body.off !== undefined) next.off = body.off;
       if (body.model !== undefined) next.model = body.model?.trim() || null;
       if (body.baseUrl !== undefined) {
         if (!body.baseUrl?.trim()) next.baseUrl = null;

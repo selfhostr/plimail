@@ -227,6 +227,7 @@ export const ta: Shape<typeof fr> = {
     enableHint: 'Ciò che legge per risponderti viene inviato al fornitore scelto.',
     provider: 'Provider',
     providerLocal: 'su questo server',
+    voiceNotes: 'Trascrizione delle note vocali',
     model: 'Modello',
     baseUrl: 'Indirizzo del server',
     providerKeyWarning: 'Cambiandolo si elimina la chiave salvata.',

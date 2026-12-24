@@ -48601,6 +48601,21 @@
             "items": {
               "$ref": "#/components/schemas/AiProvider"
             }
+          },
+          "voiceNotes": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "local": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "local"
+            ]
           }
         },
         "required": [
@@ -52408,6 +52423,9 @@
             ],
             "maxLength": 200
           },
+          "off": {
+            "type": "boolean"
+          },
           "apiKey": {
             "type": [
               "string",
@@ -52460,6 +52478,9 @@
               "instance",
               null
             ]
+          },
+          "off": {
+            "type": "boolean"
           },
           "ready": {
             "type": "boolean"

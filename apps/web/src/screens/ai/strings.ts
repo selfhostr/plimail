@@ -232,6 +232,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     enableHint: 'Ce qu’il lit pour vous répondre est envoyé au fournisseur choisi.',
     provider: 'Fournisseur',
     providerLocal: 'sur ce serveur',
+    voiceNotes: 'Transcription des notes vocales',
     model: 'Modèle',
     baseUrl: 'Adresse du serveur',
     providerKeyWarning: 'En changer efface la clé enregistrée.',

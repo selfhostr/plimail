@@ -212,6 +212,34 @@ describe('admin: the transcription', () => {
     await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
   });
 
+  it('turns it off and on again, and keeps the service that was set', async () => {
+    onOpenRouter();
+    const { notes, user } = await open();
+    const service = () => notes.getByRole('combobox', { name: 'Service' }) as HTMLSelectElement;
+    await user.selectOptions(service(), 'Désactivée');
+    // Nothing else to say nor to set.
+    await waitFor(() => expect(notes.queryByRole('combobox', { name: 'Modèle' })).toBeNull());
+    expect(service().selectedOptions[0]?.text).toBe('Désactivée');
+    expect(notes.queryByRole('button', { name: 'Tester' })).toBeNull();
+    expect(notes.queryByText(/En vigueur/)).toBeNull();
+
+    await user.selectOptions(service(), 'Un autre service');
+    await user.type(notes.getByLabelText('Adresse'), 'https://stt.example.org/v1');
+    await user.tab();
+    expect(await notes.findByLabelText('Clé API')).toBeTruthy();
+    await user.selectOptions(service(), 'Désactivée');
+    await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
+    await user.selectOptions(service(), 'Un autre service');
+    const address = (await notes.findByLabelText('Adresse')) as HTMLInputElement;
+    expect(address.value).toBe('https://stt.example.org/v1');
+    expect(transcriptionPuts).toEqual([
+      { off: true },
+      { baseUrl: 'https://stt.example.org/v1', model: null, off: false },
+      { off: true },
+      { off: false },
+    ]);
+  });
+
   it('refuses an address that is not https, in its own words', async () => {
     const { notes, user } = await open();
     await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Un autre service');

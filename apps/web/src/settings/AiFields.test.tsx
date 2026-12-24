@@ -51,6 +51,21 @@ describe('Réglages › Assistant IA', () => {
     expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
   });
 
+  it.each([
+    [{ label: 'stt.example.org', local: false }, 'stt.example.org'],
+    [{ label: '', local: true }, 'Sur ce serveur'],
+  ])('says who transcribes the voice notes: %o', async (voiceNotes, said) => {
+    resetAiMock({ voiceNotes }, 0);
+    const { main } = await open();
+    expect(within(main).getByText('Transcription des notes vocales')).toBeTruthy();
+    expect(within(main).getByText(said)).toBeTruthy();
+  });
+
+  it('says nothing of voice notes when nobody transcribes them', async () => {
+    const { main } = await open();
+    expect(within(main).queryByText('Transcription des notes vocales')).toBeNull();
+  });
+
   it('asks for the address of a provider that has one, and for no key it does not need', async () => {
     const { main, user } = await open();
     await user.selectOptions(within(main).getByRole('combobox', { name: 'Fournisseur' }), 'ollama');

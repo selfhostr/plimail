@@ -221,6 +221,7 @@ export const ta: Shape<typeof fr> = {
     enableHint: 'What it reads to answer you is sent to the chosen provider.',
     provider: 'Provider',
     providerLocal: 'on this server',
+    voiceNotes: 'Voice note transcription',
     model: 'Model',
     baseUrl: 'Server address',
     providerKeyWarning: 'Changing it deletes the saved key.',

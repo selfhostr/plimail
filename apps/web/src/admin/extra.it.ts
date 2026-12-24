@@ -92,6 +92,7 @@ export const adx: Shape<typeof fr> = {
     shared: "Stesso account dell'assistente",
     environment: 'Quello della configurazione del server',
     other: 'Un altro servizio',
+    disabled: 'Disattivata',
     address: 'Indirizzo',
     none: "L'account dell'assistente non trascrive. Scegli un altro servizio.",
     incomplete: 'Chiave mancante',

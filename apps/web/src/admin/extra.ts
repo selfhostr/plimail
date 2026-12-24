@@ -93,6 +93,7 @@ export const adx = defineStrings('admin.extra.adx', {
     shared: 'Même compte que l’assistant',
     environment: 'Celui de la configuration du serveur',
     other: 'Un autre service',
+    disabled: 'Désactivée',
     address: 'Adresse',
     none: 'Le compte de l’assistant ne transcrit pas. Choisissez un autre service.',
     incomplete: 'Clé manquante',

@@ -251,7 +251,8 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
   );
   if (state.isPending) return <Loading />;
   if (!data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
-  const own = asking || data.baseUrl !== null;
+  const off = data.off === true && !asking;
+  const own = !off && (asking || data.baseUrl !== null);
   const model = data.model ?? data.defaultModel;
   const save = (body: Parameters<typeof update.mutate>[0]) => {
     test.reset();
@@ -260,13 +261,15 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
   const badUrl = update.error instanceof ApiError && update.error.code === 'invalid_base_url';
   return (
     <>
-      <StateRow
-        tone={data.ready ? 'ok' : data.baseUrl ? 'warn' : 'muted'}
-        word={data.ready ? x.active : data.baseUrl ? x.incomplete : x.off}
-        detail={data.ready ? x.inForce(model) : data.baseUrl ? v.incomplete : v.none}
-        onTest={data.ready ? () => test.mutate() : null}
-        testing={test.isPending}
-      />
+      {data.off !== true && (
+        <StateRow
+          tone={data.ready ? 'ok' : data.baseUrl ? 'warn' : 'muted'}
+          word={data.ready ? x.active : data.baseUrl ? x.incomplete : x.off}
+          detail={data.ready ? x.inForce(model) : data.baseUrl ? v.incomplete : v.none}
+          onTest={data.ready ? () => test.mutate() : null}
+          testing={test.isPending}
+        />
+      )}
       {test.data && test.data.formats.length > 0 && (
         <List label={adx.test.run}>
           {test.data.formats.map((f) => (
@@ -280,17 +283,23 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
       <TestError error={test.error} />
       <Setting label={v.service}>
         {(aria) => (
-          <Select<'shared' | 'own'>
+          <Select<'shared' | 'own' | 'off'>
             {...aria}
-            value={own ? 'own' : 'shared'}
+            value={off ? 'off' : own ? 'own' : 'shared'}
             onChange={(next) => {
-              setAsking(next === 'own');
+              // A service saved before it was turned off is there again; a first one needs its address.
+              setAsking(next === 'own' && !data.baseUrl);
+              if (next === 'off') save({ off: true });
+              else if (next === 'own' && data.baseUrl) save({ off: false });
               // The model goes with the service that has it.
-              if (next === 'shared' && data.baseUrl) save({ baseUrl: null, model: null });
+              else if (next === 'shared' && data.baseUrl) {
+                save({ baseUrl: null, model: null, ...(data.off ? { off: false } : {}) });
+              } else if (next === 'shared' && data.off) save({ off: false });
             }}
             options={[
               { value: 'shared', label: data.shared === 'environment' ? v.environment : v.shared },
               { value: 'own', label: v.other },
+              { value: 'off', label: v.disabled },
             ]}
           />
         )}
@@ -303,10 +312,17 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
           autoFocus={asking && !data.baseUrl}
           error={badUrl ? v.invalidUrl : null}
           // A first address starts from its own default model: the one saved is a name of the other service.
-          onSave={(baseUrl) => baseUrl && save(data.baseUrl ? { baseUrl } : { baseUrl, model: null })}
+          onSave={(baseUrl) =>
+            baseUrl &&
+            save({
+              baseUrl,
+              ...(data.baseUrl ? {} : { model: null }),
+              ...(data.off ? { off: false } : {}),
+            })
+          }
         />
       )}
-      {data.baseUrl && (
+      {own && data.baseUrl && (
         <KeySetting
           key={`${data.baseUrl}-key`}
           label={x.key}
@@ -314,7 +330,7 @@ function Transcription({ assistantAddress }: { assistantAddress: string | null }
           onSave={(apiKey) => save({ apiKey })}
         />
       )}
-      {(!own || data.baseUrl) && (
+      {!off && (!own || data.baseUrl) && (
         <ModelSetting
           key={`${data.baseUrl}-model`}
           label={x.model}

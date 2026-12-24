@@ -857,6 +857,7 @@ export const chatRoutes = defineRoutes([
       413: TooLargeBody,
       415: MaybeCodedErrorBody,
       429: CodedErrorBody,
+      503: CodedErrorBody,
     },
     spec: `${SPEC}#chatuploadattachment`,
   },

@@ -2,7 +2,9 @@
 // database one at a time, each once the one before has left, so a slow client costs one slice and not a file; and one
 // person has only so many files on their way at once, the others waiting.
 import type { ServerResponse } from 'node:http';
+import { memoryShare } from '@plimail/core';
 import type { Context } from 'hono';
+import { CHAT_ATTACHMENT_MAX_BYTES_DEFAULT } from '../config.ts';
 import type { AppEnv } from '../env.ts';
 import { pullStream } from '../mail/partStream.ts';
 import { Slots } from './slots.ts';
@@ -22,25 +24,33 @@ export const DOWNLOADS_AT_ONCE = {
 };
 /** Files one person sends at once: as many as a message holds. */
 export const UPLOADS_PER_USER = 10;
-/** Files of the largest size one person sends at once: Android sends five, and gives up on a write held for 10 s. */
-const LARGEST_PER_USER = 5;
+/** What five files of the usual largest size take: Android sends five at once. */
+const FIVE_FILES = 5 * CHAT_ATTACHMENT_MAX_BYTES_DEFAULT;
+/**
+ * Uploads are held whole until they are stored: an eighth of the memory, like the mails being sent (send/sending.ts), at
+ * least five files, which one person may always have on their way when nobody else does. A budget of its own: an
+ * upload lasts as long as its sender's network, and must never be why a mail is refused.
+ */
+export const UPLOAD_MEMORY = { part: 0.125, min: 128 * MB, max: 512 * MB, minPerOwner: FIVE_FILES };
+/** OkHttp (the Android app) gives up on a write held for 10 s: the answer comes before. */
+export const UPLOAD_WAIT_MS = 8_000;
 
 /** How long nothing at all may pass before the client is cut off and its place given back. */
 export const STALL_MS = { upload: 45_000, download: 180_000 };
 
 export const downloadSlots = () => new Slots(DOWNLOADS_AT_ONCE);
-/**
- * An upload is held whole until it is stored, so the bound is on the bytes (the weight of each is its size): small files
- * never wait for one another, and the largest ones take 512 MiB together, up to 1 GiB where the files may be larger.
- */
-export const uploadSlots = (maxFileBytes: number) =>
-  new Slots({
+/** The weight of an upload is its size; past the memory there is for them the next one waits, then is told to try again. */
+export function uploadSlots(usable?: number): Slots {
+  const { total, perOwner } = memoryShare(UPLOAD_MEMORY, usable);
+  return new Slots({
     perUser: UPLOADS_PER_USER,
     total: Number.POSITIVE_INFINITY,
     waitingPerUser: 30,
-    userWeight: LARGEST_PER_USER * maxFileBytes,
-    totalWeight: Math.max(Math.min(20 * maxFileBytes, 1024 * MB), 512 * MB, LARGEST_PER_USER * maxFileBytes),
+    maxWaitMs: UPLOAD_WAIT_MS,
+    userWeight: Math.min(perOwner, total),
+    totalWeight: total,
   });
+}
 
 export type FileSource = {
   size: number;

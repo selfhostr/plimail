@@ -490,10 +490,11 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
 - An organisation keeps at most a number of gigabytes of files, sent and unsent ones together: 20, or what the
   instance admin sets with [chatAdmin.setFiles](#chatadminsetfiles). Past it a new file is refused; the ones already
   there stay, whatever the new number.
-- Uploads are held in memory until stored, so the bytes on their way are bounded: per person 10 files at once and the
-  size of 5 of the largest, 512 MiB in all (up to 1 GiB where larger files are allowed). The next ones wait, their body
-  unread; past 30 waiting ones of a person the answer is 429. An upload that sends nothing for 45 s is `408
-  chat_upload_stalled`.
+- Uploads are held in memory until stored, so the bytes on their way are bounded by the memory of the server (its
+  container's limit when there is one): an eighth of it, from 128 to 512 MiB; one person has a third of that, at least
+  what 5 files of 25 MiB take, and 10 files at once. The next ones wait, their body unread; after 8 s the answer is `503
+  chat_upload_busy` with `Retry-After: 0`: the client sends the file again, and that try waits in turn. An upload that
+  sends nothing for 45 s is `408 chat_upload_stalled`.
 - 8 downloads at once per person, 64 in all. The next ones wait; after 10 s one more is served all the same while fewer
   than 32 are on their way in all. Past 500 waiting ones of a person the answer is 429. A download is read from the
   database in slices of 1 MiB, each once the one before has left; a client that takes nothing for 180 s is cut off.

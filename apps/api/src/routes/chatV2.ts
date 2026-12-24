@@ -78,7 +78,7 @@ export function registerChatV2Routes(api: Api): void {
   const outbound = () => deps.chatOutbound ?? systemOutbound();
   const gifFetches = new UserLimiter(GIF_MEDIA_AT_ONCE);
   const downloads = downloadSlots();
-  const uploads = uploadSlots(maxFileBytes(deps));
+  const uploads = uploadSlots();
 
   async function inConversation(c: Ctx, id: string) {
     const seat = await placeOf(db, c.get('userId'));
@@ -132,7 +132,14 @@ export function registerChatV2Routes(api: Api): void {
         signal: c.req.raw.signal,
         weight: declared === undefined ? limit : Number(declared),
       });
-      if (!release) return rateLimited(c, 5_000, 'Too many uploads at once. Try again in a moment.');
+      if (!release) {
+        // At once: the next try waits here again, for a place, and OkHttp makes that one by itself.
+        c.header('Retry-After', '0');
+        return c.json(
+          { error: 'Too many files are arriving at once. Try again.', code: 'chat_upload_busy' },
+          503,
+        );
+      }
       let stored: Awaited<ReturnType<typeof storeFile>>;
       try {
         const data = await readUpload(c.req.raw, limit);

@@ -146,6 +146,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     limit: (name: string) => `${name}: too many files waiting in this conversation.`,
     full: (name: string) => `${name}: there is no room left for the files of the organisation.`,
     rate: (name: string) => `${name}: too many uploads, try again in a moment.`,
+    busy: (name: string) => `${name}: the server is busy, try again in a moment.`,
     conversation: (name: string) => `${name}: this conversation is no longer available.`,
     other: (name: string) => `${name} could not be uploaded.`,
   },

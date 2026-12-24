@@ -3,7 +3,7 @@
 import type { Server } from 'node:http';
 import { type AddressInfo, connect, type Socket } from 'node:net';
 import { serve } from '@hono/node-server';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DOWNLOADS_AT_ONCE, FILE_SLICE_BYTES, readUpload, STALL_MS } from '../chat/fileTransfer.ts';
 import { CHAT_LIMITS } from '../chat/limits.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -185,6 +185,16 @@ describe('chat: room for files', () => {
   });
 });
 
+/** A server of 1 GB: room for five of the largest files on their way, and little more. */
+async function onOneGigabyte() {
+  const memory = vi.spyOn(process, 'constrainedMemory').mockReturnValue(1024 ** 3);
+  try {
+    return await world();
+  } finally {
+    memory.mockRestore();
+  }
+}
+
 describe('chat: files on their way', () => {
   it('gives a file of several slices whole, read slice by slice', async () => {
     const w = await world();
@@ -267,8 +277,41 @@ describe('chat: files on their way', () => {
     }
   }, 60_000);
 
+  it('on a server of 1 GB, a file there is no room for is told to try again in less than 10 s', async () => {
+    const w = await onOneGigabyte();
+    const net = await listening(w);
+    try {
+      const large = Array.from({ length: 5 }, () => net.start(w.ann, 26_214_400));
+      for (const { socket } of large) socket.write(Buffer.alloc(1000));
+      await new Promise((r) => setTimeout(r, 300));
+      const at = Date.now();
+      const refusedOne = w.upload(w.bob, Buffer.alloc(5 * 1024 * 1024), 'b.bin', {
+        'content-length': String(5 * 1024 * 1024),
+      });
+      // What is small still passes meanwhile.
+      expect((await w.upload(w.bob, Buffer.alloc(1000), 'c.bin', { 'content-length': '1000' })).status).toBe(
+        201,
+      );
+      const res = await refusedOne;
+      expect(Date.now() - at).toBeLessThan(10_000);
+      expect([res.status, res.headers.get('retry-after'), (await jsonOf(res)).code]).toEqual([
+        503,
+        '0',
+        'chat_upload_busy',
+      ]);
+      // The five go on, and the place of one that leaves serves the next try.
+      for (const { socket } of large.slice(0, 1)) socket.destroy();
+      const again = await w.upload(w.bob, Buffer.alloc(5 * 1024 * 1024), 'b.bin', {
+        'content-length': String(5 * 1024 * 1024),
+      });
+      expect(again.status).toBe(201);
+    } finally {
+      await net.close();
+    }
+  }, 60_000);
+
   it('cuts an upload that went silent, and gives its place back at once', async () => {
-    const w = await world();
+    const w = await onOneGigabyte();
     const net = await listening(w);
     const before = STALL_MS.upload;
     STALL_MS.upload = 1000;

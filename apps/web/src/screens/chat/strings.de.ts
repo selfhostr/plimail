@@ -148,6 +148,7 @@ export const tc: Shape<Omit<typeof fr, 'app' | 'unreadTotal' | 'rooms'>> = {
     limit: (name: string) => `${name}: Zu viele Dateien warten in dieser Unterhaltung.`,
     full: (name: string) => `${name}: Für die Dateien der Organisation ist kein Platz mehr.`,
     rate: (name: string) => `${name}: Zu viele Uploads, versuchen Sie es gleich erneut.`,
+    busy: (name: string) => `${name}: Der Server ist ausgelastet, versuchen Sie es gleich erneut.`,
     conversation: (name: string) => `${name}: Diese Unterhaltung ist nicht mehr verfügbar.`,
     other: (name: string) => `${name} konnte nicht hochgeladen werden.`,
   },

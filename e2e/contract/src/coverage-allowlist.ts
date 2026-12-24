@@ -127,6 +127,11 @@ const justified: readonly Exemption[] = [
   ),
   {
     route: 'chat.uploadAttachment',
+    want: 503,
+    reason: 'the memory for uploads taken for 8 s: apps/api routes/chatLimits.test.ts covers it',
+  },
+  {
+    route: 'chat.uploadAttachment',
     want: 408,
     reason: 'a body that stops for 45 s: apps/api routes/chatLimits.test.ts covers it',
   },

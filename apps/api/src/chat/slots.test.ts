@@ -73,4 +73,12 @@ describe('Slots', () => {
     expect(await settled(more[2] as Promise<unknown>)).toBe(false);
     expect(await slots.acquire('b')).toBeTypeOf('function');
   });
+
+  it('says no to who waited the longest wait, and gives them nothing later', async () => {
+    const slots = new Slots({ perUser: 1, total: 1, waitingPerUser: 5, maxWaitMs: 50 });
+    const held = await slots.acquire('a');
+    expect(await slots.acquire('b')).toBeNull();
+    held?.();
+    expect(await slots.acquire('c')).toBeTypeOf('function');
+  });
 });

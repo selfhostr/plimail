@@ -7,6 +7,8 @@ export type SlotRules = {
   perUser: number;
   total: number;
   waitingPerUser: number;
+  /** Longest wait: `acquire` then gives null. Default: as long as it takes. */
+  maxWaitMs?: number;
   /** What the holders of one user, and all of them, may weigh together (`acquire`). Default: no bound. */
   userWeight?: number;
   totalWeight?: number;
@@ -37,7 +39,7 @@ export class Slots {
 
   /**
    * A place for the user, once there is one: call what it gives when done (more than once does nothing). Null when the
-   * user already has too many waiting, or gave up (`signal`).
+   * user already has too many waiting, waited `maxWaitMs`, or gave up (`signal`).
    */
   acquire(
     userId: string,
@@ -50,23 +52,28 @@ export class Slots {
     }
     return new Promise((resolve) => {
       let timer: NodeJS.Timeout | undefined;
+      let limit: NodeJS.Timeout | undefined;
       const entry: Waiting = {
         userId,
         weight,
         patient: false,
         start: (release) => {
           clearTimeout(timer);
+          clearTimeout(limit);
           signal?.removeEventListener('abort', gone);
           resolve(release);
         },
       };
       const gone = () => {
         clearTimeout(timer);
+        clearTimeout(limit);
+        signal?.removeEventListener('abort', gone);
         this.waiting = this.waiting.filter((w) => w !== entry);
         resolve(null);
       };
       signal?.addEventListener('abort', gone, { once: true });
       this.waiting.push(entry);
+      if (this.rules.maxWaitMs !== undefined) limit = setTimeout(gone, this.rules.maxWaitMs);
       if (this.rules.overflow) {
         timer = setTimeout(() => {
           entry.patient = true;

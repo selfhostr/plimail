@@ -149,6 +149,7 @@ const base = defineStrings('screens.chat.strings.tc', {
     limit: (name: string) => `${name} : trop de fichiers en attente dans cette discussion.`,
     full: (name: string) => `${name} : il n’y a plus de place pour les fichiers de l’organisation.`,
     rate: (name: string) => `${name} : trop d’envois, réessayez dans un instant.`,
+    busy: (name: string) => `${name} : le serveur est occupé, réessayez dans un instant.`,
     conversation: (name: string) => `${name} : cette discussion n’est plus accessible.`,
     other: (name: string) => `${name} n’a pas pu être envoyé.`,
   },

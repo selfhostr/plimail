@@ -703,7 +703,7 @@ private fun BubbleRow(
                     if (voice != null) {
                         val author = if (item.mine) stringResource(R.string.chat_you) else message.authorName
                         VoiceNote(message.id, attachment, voice, author, ink, state.summaries[attachment.id], actions)
-                    } else if (attachment.inline) {
+                    } else if (attachment.inlinePicture) {
                         InlinePicture(attachment, onView)
                     } else {
                         FileCard(attachment, ink, opening = state.opening == attachment.id) { actions.open(attachment) }
@@ -745,11 +745,16 @@ private fun BubbleRow(
     }
 }
 
+/** Shown in the thread; a picture too heavy for it is a file like any other. */
+internal val ChatAttachment.inlinePicture: Boolean get() = inline && size <= MAX_PICTURE_BYTES
+
 /** A PNG, JPEG, GIF or WebP of a message, at its own proportions; a tap opens it full screen. */
 @Composable
 internal fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) {
     val colors = PlimailTheme.colors
-    val ratio = if (attachment.width != null && attachment.height != null) attachment.width.toFloat() / attachment.height else 4f / 3f
+    val width = attachment.width ?: 0
+    val height = attachment.height ?: 0
+    val ratio = if (width > 0 && height > 0) width.toFloat() / height else 4f / 3f
     val description = stringResource(R.string.chat_image, attachment.filename)
     ChatImage(
         attachment.url,

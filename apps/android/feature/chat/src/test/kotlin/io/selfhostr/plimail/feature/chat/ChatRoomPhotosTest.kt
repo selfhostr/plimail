@@ -24,7 +24,9 @@ class ChatRoomPhotosTest {
 
         override suspend fun file(path: String, name: String): File = throw UnsupportedOperationException()
     }
-    private val photos = ChatRoomPhotos(ChatRepository(mock.api<ChatApi>()), media)
+    private val recents = RecentChats()
+    private val repository = ChatRepository(mock.api<ChatApi>(), recents)
+    private val photos = ChatRoomPhotos(repository, media)
 
     @AfterEach
     fun stop() = mock.close()
@@ -46,5 +48,20 @@ class ChatRoomPhotosTest {
         assertNull(photos.pathOf("cd34"))
         assertNull(photos.pathOf("nobody"))
         assertNull(photos.photoOf("cd34", 256))
+    }
+
+    @Test
+    fun `another account starts from nothing`() = runTest {
+        routes.on("GET /api/chat/members", 200, """{"members":[${member("ab12", "/api/chat/photos/ab12")}]}""")
+        routes.on("GET /api/chat/me", 200, """{"org":{"id":"o","name":"O"},"userId":"first","role":"member","features":{},"unreadTotal":0}""")
+        routes.on("GET /api/chat/me", 200, """{"org":{"id":"o","name":"O"},"userId":"second","role":"member","features":{},"unreadTotal":0}""")
+        assertEquals("/api/chat/photos/ab12", photos.pathOf("ab12"))
+        assertEquals("first", repository.myId())
+        assertEquals("first", repository.myId())
+        recents.clear()
+        routes.reset("GET /api/chat/members")
+        routes.on("GET /api/chat/members", 200, """{"members":[]}""")
+        assertNull(photos.pathOf("ab12"))
+        assertEquals("second", repository.myId())
     }
 }

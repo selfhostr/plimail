@@ -289,7 +289,7 @@ internal fun PostHeader(state: ChatThreadUiState, actions: ChatThreadActions, on
             )
         } else {
             post.attachments.forEach { attachment ->
-                if (attachment.inline && attachment.voice == null) {
+                if (attachment.inlinePicture && attachment.voice == null) {
                     InlinePicture(attachment, onView)
                 } else {
                     FileCard(attachment, colors.ink, opening = state.opening == attachment.id) { actions.open(attachment) }

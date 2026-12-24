@@ -5,16 +5,18 @@ import { renderUrl } from '../BodyFrame.tsx';
 import {
   buildConversationDocument,
   buildPrintDocument,
+  fillBodies,
   type PrintHeader,
   type PrintLabels,
+  type Rendered,
   splitRendered,
 } from './printDocument.ts';
 
 /** Images wait this long at most: a slow one prints as a hole rather than holding the dialog back. */
 const IMAGES_WAIT_MS = 8000;
 
-function imagesLoaded(doc: Document): Promise<void> {
-  const pending = [...doc.images].filter((img) => !img.complete);
+function imagesLoaded(bodies: ShadowRoot[]): Promise<void> {
+  const pending = bodies.flatMap((b) => [...b.querySelectorAll('img')]).filter((img) => !img.complete);
   if (pending.length === 0) return Promise.resolve();
   const all = Promise.all(
     pending.map(
@@ -35,7 +37,8 @@ async function rendered(id: string) {
 }
 
 export async function printMail(id: string, header: PrintHeader, labels: PrintLabels): Promise<void> {
-  return printSrcdoc(buildPrintDocument(header, labels, await rendered(id)));
+  const body = await rendered(id);
+  return printSrcdoc(buildPrintDocument(header, labels), [body]);
 }
 
 /** The messages of a conversation, oldest first, on one sheet. Rejects when one body cannot be read. */
@@ -44,13 +47,18 @@ export async function printConversation(
   labels: PrintLabels,
   messages: { id: string; header: PrintHeader }[],
 ): Promise<void> {
-  const parts = await Promise.all(
-    messages.map(async (m) => ({ header: m.header, rendered: await rendered(m.id) })),
+  const bodies = await Promise.all(messages.map((m) => rendered(m.id)));
+  return printSrcdoc(
+    buildConversationDocument(
+      subject,
+      labels,
+      messages.map((m) => m.header),
+    ),
+    bodies,
   );
-  return printSrcdoc(buildConversationDocument(subject, labels, parts));
 }
 
-async function printSrcdoc(srcdoc: string): Promise<void> {
+async function printSrcdoc(srcdoc: string, bodies: Rendered[]): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
@@ -68,7 +76,7 @@ async function printSrcdoc(srcdoc: string): Promise<void> {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     if (!win || !doc) throw new Error('print frame missing');
-    await imagesLoaded(doc);
+    await imagesLoaded(fillBodies(doc, bodies));
     await new Promise<void>((resolve) => {
       win.addEventListener('afterprint', () => resolve(), { once: true });
       win.focus();

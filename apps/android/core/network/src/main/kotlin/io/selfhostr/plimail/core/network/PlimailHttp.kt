@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.core.network
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
@@ -74,6 +75,12 @@ internal object JsonConverterFactory : Converter.Factory() {
     private val requests = PlimailHttp.requestJson.asConverterFactory(mediaType)
     private val responses = PlimailHttp.json.asConverterFactory(mediaType)
 
+    /** Not the stock reader: an enumeration value of a later server must not lose the whole answer ([decodeLenient]). */
+    private fun lenient(type: Type): Converter<ResponseBody, Any?>? {
+        val serializer = runCatching { PlimailHttp.json.serializersModule.serializer(type) }.getOrNull() ?: return null
+        return Converter { body -> body.use { PlimailHttp.json.decodeLenient(serializer, it.string()) } }
+    }
+
     override fun requestBodyConverter(
         type: Type,
         parameterAnnotations: Array<out Annotation>,
@@ -85,5 +92,5 @@ internal object JsonConverterFactory : Converter.Factory() {
         type: Type,
         annotations: Array<out Annotation>,
         retrofit: Retrofit,
-    ): Converter<ResponseBody, *>? = responses.responseBodyConverter(type, annotations, retrofit)
+    ): Converter<ResponseBody, *>? = lenient(type) ?: responses.responseBodyConverter(type, annotations, retrofit)
 }

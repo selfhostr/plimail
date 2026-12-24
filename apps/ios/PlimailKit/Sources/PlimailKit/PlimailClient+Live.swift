@@ -90,6 +90,9 @@ extension PlimailClient {
                     continuation.yield(event)
                 }
             } catch {
+                if let event = LiveEvent.closed(code: socket.closeCode.rawValue, reason: socket.closeReason) {
+                    continuation.yield(event)
+                }
                 return
             }
         }

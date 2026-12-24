@@ -15,6 +15,15 @@ public enum LiveEvent: Equatable, Sendable {
     case chat(ChatEvent)
     /// Someone is typing in a conversation, or in the replies of a post (`chat_typing`, specs/ws.md#chat_typing).
     case typing(ChatTypingEvent)
+    /// The server closed or refused the socket because the session is over for it: worth asking `auth.me` at once.
+    case sessionRefused
+
+    /// What a closed socket says: `1008` « Unauthorized » (specs/ws.md). The other policy closures (« Forbidden », too many
+    /// connections) and a lost connection say nothing of the session.
+    public static func closed(code: Int, reason: Data?) -> LiveEvent? {
+        guard code == 1008, let reason, String(decoding: reason, as: UTF8.self) == "Unauthorized" else { return nil }
+        return .sessionRefused
+    }
 
     public struct FlagChange: Equatable, Sendable {
         public var id: String

@@ -306,6 +306,19 @@ final class AppModel {
     private func rememberSession() {
         guard case .mail(let user) = screen, let client, let lockSettings else { return }
         MailCache.saveSession(MailCache.Session(serverURL: client.serverURL, user: user, lock: lockSettings), root: MailCache.root)
+    /// The server closed the live updates because the session is over for it (signed out from another device): asked at once,
+    /// instead of at the next screen that reads something. Only its own refusal ends the session here, as for any other call:
+    /// no answer, or a captive Wi-Fi's page, changes nothing.
+    func checkRefusedSession() async {
+        guard let client, case .mail = screen else { return }
+        do {
+            _ = try await client.currentUser()
+        } catch PlimailError.unauthorized {
+            guard client === self.client, case .mail = screen else { return }
+            sessionEnded()
+        } catch {}
+    }
+
     }
 
     /// The credentials form: the server is only contacted when it is submitted.

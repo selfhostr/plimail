@@ -91,7 +91,7 @@ struct MainView: View {
         // The server's live updates while the app is on screen: a delete or a read on the computer shows here too.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            await store.followServer()
+            await store.followServer { [model] in await model.checkRefusedSession() }
         }
         // The server is told whether the app is in front and what the user touches (specs/ws.md#activity).
         .onChange(of: scenePhase, initial: true) { _, phase in store.activity.set(visible: phase == .active) }

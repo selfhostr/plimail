@@ -313,7 +313,8 @@ final class MailStore {
     /// Follows the server's live updates while it runs (the screen is on): flags are applied to the rows, anything
     /// else makes the lists read again, after a short wait so that a burst makes one read. The first connection
     /// needs no catch-up (the lists were just read); the later ones do, as events may have been missed.
-    func followServer() async {
+    /// `sessionRefused`: the server closed the socket because the session is over for it.
+    func followServer(sessionRefused: @escaping @MainActor () async -> Void) async {
         guard sample == nil else { return }
         var opened = false
         for await event in client.liveEvents(activity: activity) {
@@ -335,6 +336,8 @@ final class MailStore {
                 chat.handle(event)
             case .typing(let event):
                 chat.handle(typing: event)
+            case .sessionRefused:
+                await sessionRefused()
             }
         }
         chat.forgetTypists()

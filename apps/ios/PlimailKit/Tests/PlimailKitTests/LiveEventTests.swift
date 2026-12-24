@@ -25,6 +25,16 @@ import Testing
         #expect(parse(#"{"type":"connected"}"#) == .connected)
     }
 
+    /// Only « Unauthorized » asks who is signed in: a socket too many, a restart or a cut say nothing of the session.
+    @Test func aSocketClosedForItsSessionIsTold() {
+        #expect(LiveEvent.closed(code: 1008, reason: Data("Unauthorized".utf8)) == .sessionRefused)
+        #expect(LiveEvent.closed(code: 1008, reason: Data("Too many connections".utf8)) == nil)
+        #expect(LiveEvent.closed(code: 1008, reason: Data("Forbidden".utf8)) == nil)
+        #expect(LiveEvent.closed(code: 1008, reason: nil) == nil)
+        #expect(LiveEvent.closed(code: 1001, reason: Data("Unauthorized".utf8)) == nil)
+        #expect(LiveEvent.closed(code: 0, reason: nil) == nil)
+    }
+
     @Test func noiseIsIgnored() {
         #expect(parse(#"{"type":"pong"}"#) == nil)
         #expect(parse(#"{"type":"folder_counts","accountId":"a"}"#) == nil)

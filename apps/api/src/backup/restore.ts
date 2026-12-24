@@ -6,6 +6,7 @@ import { type Database, encrypt, encryptBytes } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { type RawBuilder, sql } from 'kysely';
 import type { z } from 'zod';
+import { BACKFILL_KEY } from '../mail/inlineImagesBackfill.ts';
 import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
 import {
   type BackupKeys,
@@ -379,7 +380,10 @@ export type InstanceState = {
   settings: Record<string, string>;
   /** Organisations of the team chat: no backup holds them, a restore deletes them. */
   chatOrgs: number;
+  /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
+  /** What people did: whether the plan they were shown still holds. */
+  planFingerprint: string;
 };
 
 /** The addresses an inbox rule forwards mail to; none while it is off. */
@@ -393,12 +397,15 @@ function forwardsOf(rule: { enabled?: unknown; actions?: unknown }): string[] {
 /** What a restore would replace, and a hash of it: the plan hash changes when any of it does. */
 export async function instanceState(db: Database): Promise<InstanceState> {
   const counts: Record<string, number> = {};
+  // Without what the server adds or removes by itself: a plan is refused for what someone did, not for a mail that came.
+  const byPeople: Record<string, number> = {};
   for (const r of RECORDS) {
     const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
-    const { rows } = await sql<{
-      n: string | number;
-    }>`SELECT count(*) AS n FROM ${sql.table(r.table)}${where}`.execute(db);
+    const { rows } = await sql<{ n: string | number; p: string | number }>`
+      SELECT count(*) AS n, count(*) FILTER (WHERE ${sql.raw(r.byPeople ?? 'true')}) AS p
+        FROM ${sql.table(r.table)}${where}`.execute(db);
     counts[r.table] = Number(rows[0]?.n ?? 0);
+    byPeople[r.table] = Number(rows[0]?.p ?? 0);
   }
   // Also what a restore turns back for each person: a password changed since the dry run changes the plan.
   const users = await db
@@ -422,13 +429,26 @@ export async function instanceState(db: Database): Promise<InstanceState> {
   const settingRows = await db
     .selectFrom('system_settings')
     .select(['key', 'value'])
-    .where('key', '<>', RESTORED_MARKER)
+    .where('key', 'not in', [RESTORED_MARKER, BACKFILL_KEY])
     .orderBy('key')
     .execute();
   const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  // One setting less than the rows there are: the walk over the old mails writes its own (inlineImagesBackfill.ts).
+  counts.system_settings = settingRows.length;
+  byPeople.system_settings = settingRows.length;
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
+  const planFingerprint = sha256Hex(JSON.stringify({ counts: byPeople, users, settings }));
   const { rows: orgs } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM chat_orgs`.execute(db);
-  return { counts, users, forwards, marker, settings, chatOrgs: Number(orgs[0]?.n ?? 0), fingerprint };
+  return {
+    counts,
+    users,
+    forwards,
+    marker,
+    settings,
+    chatOrgs: Number(orgs[0]?.n ?? 0),
+    fingerprint,
+    planFingerprint,
+  };
 }
 
 export type RestorePlan = {
@@ -551,8 +571,14 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   return out;
 }
 
+const isRestored = (backup: ParsedBackup, state: InstanceState) =>
+  state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
+
+/** « Nothing to do » is part of the plan: it never turns into a restore by itself. */
 export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
-  sha256Hex(`${backup.fileSha256}:replace:${state.fingerprint}:${state.marker?.backupId ?? ''}`);
+  sha256Hex(
+    `${backup.fileSha256}:replace:${state.planFingerprint}:${state.marker?.backupId ?? ''}:${isRestored(backup, state)}`,
+  );
 
 /** The user of the backup the restoring admin's session moves to, if any. */
 export function restoredAdmin(backup: ParsedBackup, username: string): Row | undefined {
@@ -568,8 +594,7 @@ export function planRestore(
   admin: { id: string; username: string },
   appVersion: string,
 ): RestorePlan {
-  const alreadyRestored =
-    state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
+  const alreadyRestored = isRestored(backup, state);
   const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
   const warnings: Warning[] = alreadyRestored ? [] : comesBack(backup, state);
@@ -769,10 +794,7 @@ export async function executeRestore(
       await sql`SET LOCAL lock_timeout = '30s'`.execute(trx);
       const state = await instanceState(trx);
       if (planHashOf(backup, state) !== opts.planHash) throw new PlanChanged();
-      if (
-        state.marker?.backupId === backup.manifest.backupId &&
-        state.marker.fingerprint === state.fingerprint
-      ) {
+      if (isRestored(backup, state)) {
         return { rows: 0, counts: backup.counts, alreadyRestored: true };
       }
 

@@ -856,6 +856,52 @@ describe('admin backup refusals', () => {
     ).toBe(0);
   });
 
+  it('keeps the plan through what the server writes by itself, and drops it for what a person writes', async () => {
+    const q = (text: string, values: unknown[] = []) => b.pool.query(text, values);
+    const rox = (await q(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const book = async (name: string) =>
+      (await q(`INSERT INTO address_books (user_id, name) VALUES ($1, $2) RETURNING id`, [rox, name])).rows[0]
+        .id;
+    const contact = (bookId: string, auto: boolean) =>
+      q(
+        `INSERT INTO contacts (address_book_id, user_id, uid, display_name, primary_email, is_auto) VALUES ($1, $2, $3, 'Paul', $4, $5)`,
+        [bookId, rox, randomUUID(), `${randomUUID()}@example.com`, auto],
+      );
+    const walked = (at: string) =>
+      q(
+        `INSERT INTO system_settings (key, value) VALUES ('inline_images_backfill', $1) ON CONFLICT (key) DO UPDATE SET value = $1`,
+        [JSON.stringify({ cursor: at, done_at: null })],
+      );
+    const first = await jsonOf(await restore(br, file, 'dryRun=1'));
+    await walked('a');
+    const personal = await book('Personal');
+    await contact(personal, true);
+    const same = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(same.planHash).toBe(first.planHash);
+    await contact(personal, false);
+    const stale = await restore(br, file, `planHash=${first.planHash}`);
+    expect(await codeOf(stale)).toBe('plan_changed');
+
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    await walked('b');
+    const run = await restore(br, file, `planHash=${plan.planHash}`);
+    expect(run.status).toBe(200);
+    await run.text();
+    // The walk goes on after the restore: the server still holds this backup.
+    await walked('c');
+    const again = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(again.alreadyRestored).toBe(true);
+    // Something came by itself: no longer the same, and « nothing to do » is not a plan to replace it.
+    const owner = (await q(`SELECT id, user_id FROM address_books LIMIT 1`)).rows[0];
+    await q(
+      `INSERT INTO contacts (address_book_id, user_id, uid, display_name, primary_email, is_auto) VALUES ($1, $2, $3, 'Eve', 'eve@example.com', true)`,
+      [owner.id, owner.user_id, randomUUID()],
+    );
+    expect(await codeOf(await restore(br, file, `planHash=${again.planHash}&confirm=wipe`))).toBe(
+      'plan_changed',
+    );
+  });
+
   it('runs one job at a time', async () => {
     const [r1, r2] = await Promise.all([restore(br, file, 'dryRun=1'), restore(br, file, 'dryRun=1')]);
     expect([r1.status, r2.status].sort()).toEqual([200, 409]);

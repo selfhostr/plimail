@@ -506,6 +506,10 @@ Execution, `replace`:
 - **Scheduled messages come back paused** (`status: "paused"`, `pauseReason: "restored"`), whatever their status
   was: one may have been sent or deleted since the backup, or still leave from the server the backup comes from.
   Nothing is sent until its owner says so, with a confirmation (`409 confirm_restored`, mail-send.md).
+- The plan is refused as changed for what a person changed, never for what the server writes by itself: the progress
+  of its walk over the old mails (`inline_images_backfill`), the contacts made from incoming mail, what the calendar
+  and address book accounts bring, the scheduled and snoozed mails whose time comes, the signature images cleaned up
+  (`byPeople` in apps/api/src/backup/tables.ts). The transaction replaces those as the rest.
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
   while nothing changed answers `alreadyRestored: true` and writes nothing. What counts as a change: the number of
   rows of each table, the users with their password, two-factor, rights and recovery address, and the settings.

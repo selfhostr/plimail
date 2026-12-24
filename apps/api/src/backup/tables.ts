@@ -41,6 +41,12 @@ export type RecordSpec = {
   dropped?: Record<string, string>;
   /** SQL condition on the rows that are carried (constants only). */
   where?: string;
+  /**
+   * The rows whose number tells that a person changed something (SQL condition, constants only); absent: all of
+   * them. `NONE`: the server adds or removes rows of this table by itself, and nothing tells them apart. A plan of
+   * restore is not refused for those (backup/restore.ts).
+   */
+  byPeople?: string;
   /** Additional data of the `sealed` columns. */
   aad?: Record<string, SealedAad>;
   /** Changes a row on its way out (`withSecrets` false: the secret columns are already blanked). */
@@ -49,6 +55,7 @@ export type RecordSpec = {
 
 const AI_REMOVED = 'AI is removed (the V1 plan)';
 const CHAT_V1 = 'team chat v1: not part of a backup yet (a restore starts with an empty chat)';
+const NONE = 'false';
 const SCHEDULED_ACTIVE = `status IN ('scheduled', 'paused', 'editing')`;
 
 /** In insert order: a row only references rows of earlier kinds. */
@@ -184,6 +191,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'signatureImage',
     entity: 'signatures',
     v: 1,
+    // Those no signature names any more are cleaned up every few hours.
+    byPeople: NONE,
     key: ['id'],
     columns: {
       id: true,
@@ -438,6 +447,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'calendar',
     entity: 'calendars',
     v: 1,
+    // The sync of the calendar accounts; the server they come from keeps them.
+    byPeople: NONE,
     key: ['id'],
     columns: {
       id: true,
@@ -484,6 +495,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'calendarEvent',
     entity: 'calendars',
     v: 1,
+    // The sync of the calendar accounts; the server they come from keeps them.
+    byPeople: NONE,
     key: ['id'],
     columns: {
       id: true,
@@ -527,6 +540,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'calendarShareRecipient',
     entity: 'calendars',
     v: 1,
+    // Bound to a user when an address is proven, not when a calendar is shared.
+    byPeople: NONE,
     key: ['share_id'],
     columns: { share_id: true, user_id: true },
   },
@@ -563,6 +578,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'addressBook',
     entity: 'contacts',
     v: 1,
+    // Made for the senders of incoming mail.
+    byPeople: `name <> 'Personal'`,
     key: ['id'],
     columns: {
       id: true,
@@ -580,6 +597,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'contact',
     entity: 'contacts',
     v: 1,
+    // The senders of incoming mail are added by themselves.
+    byPeople: `is_auto = false`,
     key: ['id'],
     columns: {
       id: true,
@@ -656,6 +675,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'carddavBook',
     entity: 'contacts',
     v: 1,
+    // The sync of the address book accounts.
+    byPeople: NONE,
     key: ['id'],
     columns: {
       id: true,
@@ -720,6 +741,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'scheduledMessage',
     entity: 'scheduled',
     v: 1,
+    // They leave at their time.
+    byPeople: NONE,
     key: ['id'],
     // Only messages still waiting: one being sent or of unknown outcome could go out twice.
     where: SCHEDULED_ACTIVE,
@@ -773,6 +796,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'scheduledAttachmentChunk',
     entity: 'scheduled',
     v: 1,
+    // They leave with their message.
+    byPeople: NONE,
     key: ['scheduled_id', 'attachment_index', 'chunk_index'],
     where: `scheduled_id IN (SELECT id FROM scheduled_messages WHERE ${SCHEDULED_ACTIVE})`,
     columns: {
@@ -799,6 +824,8 @@ export const RECORDS: readonly RecordSpec[] = [
     kind: 'snoozedMessage',
     entity: 'snoozed',
     v: 1,
+    // They come back at their time.
+    byPeople: NONE,
     key: ['id'],
     columns: {
       id: true,

@@ -106,17 +106,24 @@ internal class FakeRoomEngine : RoomEngine {
     /** The packets of the wire: the microphone's grow while it is open, unless the negotiation is stuck. */
     var stuck = false
     var sent = 0L
+    var camSent = 0L
+
+    /** Other people's open microphones; what they send is received (the others are heard, even in the stuck fault). */
+    var othersOpen = 0
+
+    /** Those others send nothing at all (a published microphone that stays silent). */
+    var remoteSilent = false
     var received = 0L
-    var remoteTracks = 0
     var healthReads = 0
 
     override suspend fun health(): EngineHealth {
         healthReads++
         if (!stuck) {
             if (sending) sent += 50
-            if (remoteTracks > 0) received += 80
+            if (filming) camSent += 30
         }
-        return EngineHealth(micPublished = published, micSent = sent, remoteTracks = remoteTracks, remoteReceived = received)
+        if (othersOpen > 0 && !remoteSilent) received += 80
+        return EngineHealth(micPublished = published, micSent = sent, camPublished = filming, camSent = camSent, othersOpen = othersOpen, received = received)
     }
 
     /** What the engine applied last, and whether it refuses the next change. */

@@ -1170,9 +1170,10 @@ class CallManagerTest {
         val r = joined()
         r.manager.toggleMic()
         runCurrent()
-        r.configure = { it.remoteTracks = 1 }
-        r.engine.remoteTracks = 1
-        r.engine.stuck = true
+        // Others are open and nothing at all arrives on this connection: one silent rejoin, with the microphone still closed.
+        r.configure = { it.othersOpen = 1 }
+        r.engine.othersOpen = 1
+        r.engine.remoteSilent = true
         stuckFor(14)
         assertEquals(2, r.engines.size)
         assertTrue(r.manager.state.value.micMuted)
@@ -1190,9 +1191,13 @@ class CallManagerTest {
         r.manager.selectRoute(RouteKind.Speaker)
         r.manager.toggleDeafen()
         runCurrent()
-        r.configure = { it.remoteTracks = 1 }
-        r.engine.remoteTracks = 1
+        // The camera sends nothing and the server's list, read twice since it was turned on, says no camera here.
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", camera = false))))))
         r.engine.stuck = true
+        r.tick()
+        runCurrent()
+        r.tick()
+        runCurrent()
         stuckFor(14)
         assertEquals(2, r.engines.size)
         assertTrue(r.manager.state.value.deafened)
@@ -1247,9 +1252,95 @@ class CallManagerTest {
     @Test
     fun `a call that carries sound is left alone for a long time`() = runTest(StandardTestDispatcher()) {
         val r = joined()
-        r.configure = { it.remoteTracks = 1 }
+        r.configure = { it.othersOpen = 1 }
         stuckFor(600)
         assertEquals(1, r.engines.size)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `published but silent, someone's microphone that never sends, is one rejoin and no notice`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        r.configure = { it.othersOpen = 1; it.remoteSilent = true }
+        r.engine.othersOpen = 1
+        r.engine.remoteSilent = true
+        stuckFor(600)
+        assertEquals(2, r.engines.size)
+        assertNull(r.manager.state.value.notice)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+    }
+
+    @Test
+    fun `a frozen browser, nothing more from someone who did speak, does not rejoin a healthy call`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        r.engine.othersOpen = 1
+        stuckFor(5)
+        r.engine.remoteSilent = true
+        stuckFor(600)
+        assertEquals(1, r.engines.size)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `a camera on and watched by nobody sends nothing and the call is left alone`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        cameraOn(r)
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", camera = true))))))
+        r.engine.stuck = true
+        r.tick()
+        runCurrent()
+        r.tick()
+        runCurrent()
+        stuckFor(600)
+        assertEquals(1, r.engines.size)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `the notice stays while the phone only receives, and goes when our own packets flow again`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.stuck = true }
+        r.engine.stuck = true
+        stuckFor(120)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.engine.othersOpen = 1
+        stuckFor(120)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.engine.stuck = false
+        stuckFor(5)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `the notice goes when the user closes the microphone that was failing to send`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.configure = { it.stuck = true }
+        r.engine.stuck = true
+        stuckFor(120)
+        assertEquals(CallNotice.Stuck, r.manager.state.value.notice)
+        r.manager.toggleMic()
+        stuckFor(5)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `a good repair followed by quiet is not repaired again, even with the server's list still late`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, participants = listOf(ChatRoomParticipant("u1", name = "Moi", muted = true))))))
+        r.engine.stuck = true
+        stuckFor(14)
+        assertEquals(2, r.engines.size)
+        // The list says muted a while longer, and the new microphone sends: nothing more happens.
+        r.tick()
+        runCurrent()
+        stuckFor(600)
+        assertEquals(2, r.engines.size)
         assertNull(r.manager.state.value.notice)
     }
 

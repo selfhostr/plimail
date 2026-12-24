@@ -301,4 +301,16 @@ class ShareSenderTest {
         assertFalse(File(dir, id).exists())
         assertEquals(0, chat.sends)
     }
+
+    @Test
+    fun `a token ended in the background keeps the share, with no other try until the app is opened`() = runTest {
+        val id = share("Salut")
+        var refused = true
+        val sender = ShareSender(ChatRepository(mock.api<ChatApi>()), store, ShareProgress(), { auth }, { now }, { refused })
+        assertEquals(ShareOutcome.WaitsForApp, sender.send(id))
+        assertEquals(0, mock.server.requestCount)
+        assertTrue(store.item(id)!!.outgoing!!.waiting)
+        refused = false
+        assertEquals(ShareOutcome.Done, sender.send(id))
+    }
 }

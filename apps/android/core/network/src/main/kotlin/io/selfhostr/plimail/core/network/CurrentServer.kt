@@ -13,6 +13,18 @@ class CurrentServer @Inject constructor() {
     val url: ServerUrl? get() = server.get()
     val bearer: String? get() = token.get()
 
+    private val refused = AtomicReference<String?>(null)
+
+    /**
+     * The server refused the current token while the app was not on the screen: the session stays, and the work of the
+     * background stops asking until the app is opened, which sorts it out.
+     */
+    val waitsForApp: Boolean get() = token.get().let { it != null && it == refused.get() }
+
+    fun refusedInBackground(bearer: String) {
+        refused.set(bearer)
+    }
+
     fun set(url: ServerUrl, bearer: String?) {
         server.set(url)
         token.set(bearer)

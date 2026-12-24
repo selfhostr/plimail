@@ -2,6 +2,7 @@ package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -168,5 +169,31 @@ class DeviceTokenRefresherTest {
         sessions.signOut()
         assertFalse(sessions.tokenRefreshed(old, "plmd_new", null, clock.now))
         assertNull(store.read())
+    }
+
+    @Test
+    fun `the background never renews the token nor ends the session, the app on the screen does both`() = runTest {
+        val screen = AppOnScreen(false)
+        val sessions = SessionRepository(store, mock.current, clock, screen)
+        val refresher = DeviceTokenRefresher(mock.api<AuthApi>(), sessions, clock, screen)
+        sessions.signedIn(StoredSession(mock.server.url("/").toString(), "plmd_old", "d1", "noe", clock.now - 30 * day, "2026-12-01T08:00:00.000Z"))
+        assertEquals(RefreshOutcome.NotDue, refresher.refreshIfDue())
+        assertEquals(0, mock.server.requestCount)
+
+        // A worker finds the token ended: the session stays, and the background knows it has nothing to ask.
+        mock.enqueueJson(401, """{"error":"Not authenticated","code":"invalid_token"}""")
+        mock.api<MailApi>().mailUnreadCounts()
+        assertEquals("plmd_old", store.read()?.token)
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+        assertTrue(mock.current.waitsForApp)
+
+        // Opened: it is still renewed when the server takes it, and the background goes on with the new token.
+        screen.now = true
+        mock.enqueueJson(200, refreshed("plmd_new"))
+        assertEquals(RefreshOutcome.Refreshed, refresher.refreshIfDue())
+        assertFalse(mock.current.waitsForApp)
+        mock.enqueueJson(401, """{"error":"Not authenticated","code":"invalid_token"}""")
+        mock.api<MailApi>().mailUnreadCounts()
+        assertTrue(sessions.state.value is AuthState.SignedOut)
     }
 }

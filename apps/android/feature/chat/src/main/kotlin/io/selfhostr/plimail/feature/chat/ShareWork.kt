@@ -195,6 +195,7 @@ class ShareSendWorker(context: Context, params: WorkerParameters) : CoroutineWor
         return when (outcome) {
             ShareOutcome.Done -> Result.success().also { ShareNotices.cancel(context, id) }
             ShareOutcome.Held -> Result.success().also { ShareNotices.cancel(context, id) }
+            ShareOutcome.WaitsForApp -> Result.success().also { ShareNotices.waiting(context, id) }
             ShareOutcome.Retry -> Result.retry().also { ShareNotices.waiting(context, id) }
             ShareOutcome.Failed, ShareOutcome.Expired -> Result.success().also { ShareNotices.failed(context, id) }
         }

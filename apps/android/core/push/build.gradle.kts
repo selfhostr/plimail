@@ -36,4 +36,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.firebase.messaging)
     testImplementation(project(":core:testing"))
+    // The session a push finds refused in the background.
+    testImplementation(project(":core:auth"))
 }

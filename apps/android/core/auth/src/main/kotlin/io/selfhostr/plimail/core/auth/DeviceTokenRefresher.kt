@@ -2,6 +2,7 @@ package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -15,7 +16,7 @@ import javax.inject.Singleton
 
 /** What [DeviceTokenRefresher.refreshIfDue] did. */
 enum class RefreshOutcome {
-    /** Signed out, or the token is recent enough. */
+    /** Signed out, the token is recent enough, or the app is not on the screen. */
     NotDue,
     Refreshed,
 
@@ -41,6 +42,7 @@ class DeviceTokenRefresher @Inject constructor(
     private val api: AuthApi,
     private val sessions: SessionRepository,
     private val clock: Clock,
+    private val screen: AppOnScreen = AppOnScreen(true),
 ) {
     private val mutex = Mutex()
 
@@ -55,6 +57,9 @@ class DeviceTokenRefresher @Inject constructor(
     }
 
     suspend fun refreshIfDue(): RefreshOutcome = mutex.withLock {
+        // Never from a worker, a push or a widget (see AppOnScreen). A renewal begun on the screen may end after it is
+        // left: the server has maybe replaced the token already, and the old one is good for five minutes only.
+        if (!screen.now) return@withLock RefreshOutcome.NotDue
         val session = sessions.session ?: return@withLock RefreshOutcome.NotDue
         if (!isDue(session)) return@withLock RefreshOutcome.NotDue
         val sentAt = clock.millis()

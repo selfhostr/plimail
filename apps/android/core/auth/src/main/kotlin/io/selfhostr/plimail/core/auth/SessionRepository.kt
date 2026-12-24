@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.core.auth
 
+import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.ServerUrl
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,7 @@ class SessionRepository @Inject constructor(
     private val store: SessionStore,
     private val current: CurrentServer,
     private val clock: Clock = Clock.systemUTC(),
+    private val screen: AppOnScreen = AppOnScreen(true),
 ) {
     private val _state = MutableStateFlow<AuthState>(AuthState.SignedOut)
     val state: StateFlow<AuthState> = _state.asStateFlow()
@@ -30,7 +32,8 @@ class SessionRepository @Inject constructor(
 
     init {
         // A `401 invalid_token` to the current token, on any call: the token is dead, sign in again.
-        current.onInvalidToken = { token -> if (session?.token == token) signOut() }
+        // In the background nothing is ended nor erased: the work stops, and the app finds out when it is opened.
+        current.onInvalidToken = { token -> if (session?.token == token) if (screen.now) signOut() else current.refusedInBackground(token) }
     }
 
     val session: StoredSession? get() = (_state.value as? AuthState.SignedIn)?.session

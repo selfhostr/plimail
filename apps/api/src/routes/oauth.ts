@@ -218,12 +218,13 @@ export function registerOAuthRoutes(api: Api): void {
       });
     // The address: proven by the sign-in itself when the provider hosts it, else by a code Plimail reads back.
     const address = rateLimitAddress(clientIp(c));
+    const accept = c.req.header('accept-language');
     void deps.mailAccounts.store
       .find(userId, accountId)
       .then((account) => {
         if (!account) return;
         if (signedIn.addressProven) return addressVerifier(deps).markProven(account);
-        addressVerifier(deps).startInBackground(account, address);
+        addressVerifier(deps).startInBackground(account, address, accept);
       })
       .catch((err: unknown) => deps.log.warn({ err, accountId }, 'address verification not started'));
     return linked;

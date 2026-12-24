@@ -136,8 +136,79 @@ describe('second factor method', () => {
       ok: true,
       emailHint: 'a***e@example.com',
     });
-    const code = /code is: (\d{6})/.exec(deps.auth.mailer.sent.at(-1)?.text ?? '')?.[1];
+    const code = /sign-in code: (\d{6})/.exec(deps.auth.mailer.sent.at(-1)?.text ?? '')?.[1];
     expect((await b.post('/api/auth/2fa/verify-email-otp', { code })).body.user.username).toBe('alice');
+  });
+});
+
+describe('the language of what the server writes', () => {
+  const speak = (username: string, language: string) =>
+    db
+      .updateTable('users')
+      .set({ preferences: sql`jsonb_build_object('language', ${language}::text)` })
+      .where('username', '=', username)
+      .execute();
+  const last = (deps: TestDeps) => deps.auth.mailer.sent.at(-1);
+
+  it('is the one chosen in the settings, whatever the browser asks for', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'alice@example.com' });
+    await speak('alice', 'de');
+    const r = await app.request('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-requested-with': 'test',
+        'accept-language': 'it',
+      },
+      body: JSON.stringify({ email: 'alice@example.com' }),
+    });
+    expect(r.status).toBe(200);
+    await backgroundIdle();
+    expect(last(deps)?.subject).toBe('Ihr Plimail-Passwort zurücksetzen');
+    expect(last(deps)?.html).toContain('<html lang="de">');
+    expect(last(deps)?.text).toMatch(/https:\/\/mail\.example\.com\/\?reset_token=[0-9a-f]{64}/);
+  });
+
+  it('follows the browser when nothing was chosen, on the page of a link that says nothing too', async () => {
+    const { app } = build();
+    for (const [accept, title] of [
+      ['fr-CH,fr;q=0.9', 'Lien non valable'],
+      ['de', 'Link nicht gültig'],
+      ['it', 'Link non valido'],
+      ['es', 'Link not valid'],
+    ] as const) {
+      const path = `/recovery-email/confirm?token=${'0'.repeat(64)}`;
+      for (const method of ['GET', 'POST']) {
+        const res = await app.request(path, { method, headers: { 'accept-language': accept } });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain(`<h1>${title}</h1>`);
+      }
+    }
+  });
+
+  it('is the same from the mail to the page of its link and the notice to the old address', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'old@example.com' });
+    await speak('alice', 'fr');
+    const alice = await signIn(app, 'alice');
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'new@example.com',
+      currentPassword: PASSWORD,
+    });
+    expect(last(deps)?.subject).toBe('Confirmez votre adresse de secours Plimail');
+    // the address is not proven yet: the mail names no account
+    expect(last(deps)?.text).not.toContain('alice');
+    const path = LINK_RE.exec(last(deps)?.text ?? '')?.[1] as string;
+    const page = await open(app, 'GET', path);
+    expect(page.html).toContain('<html lang="fr">');
+    expect(page.html).toContain('<button type="submit">Confirmer</button>');
+    expect((await open(app, 'POST', path)).html).toContain('Adresse de secours confirmée');
+    await backgroundIdle();
+    expect(last(deps)).toMatchObject({
+      to: 'old@example.com',
+      subject: 'Votre adresse de secours Plimail a changé',
+    });
   });
 });
 

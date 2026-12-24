@@ -5,6 +5,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import type { Generated } from 'kysely';
+import type { MailLanguage } from '../systemMail/language.ts';
+import { pageTexts } from '../systemMail/mails.ts';
+import { escapeHtml } from '../systemMail/render.ts';
 
 export const RECOVERY_LINK_MS = 24 * 60 * 60 * 1000;
 export const RECOVERY_CONFIRM_PATH = '/recovery-email/confirm';
@@ -77,7 +80,7 @@ export async function findRecoveryChange(db: Database, token: string, now: Date)
   return tables(db)
     .selectFrom('recovery_email_changes')
     .innerJoin('users', 'users.id', 'recovery_email_changes.user_id')
-    .select(['recovery_email_changes.email', 'users.username'])
+    .select(['recovery_email_changes.email', 'recovery_email_changes.user_id', 'users.username'])
     .where('token_hash', '=', tokenHash(token))
     .where('expires_at', '>', now)
     .executeTakeFirst();
@@ -97,24 +100,28 @@ export async function takeRecoveryChange(trx: Database, token: string, now: Date
   return row ?? null;
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-
 /**
  * A small page of its own (the frontend has no screen for this). No script; the confirm button is a
  * plain form, so it works under the CSP and a mail scanner that only follows links changes nothing.
  */
-export function recoveryPage(title: string, message: string, form?: { token: string }): string {
+export function recoveryPage(
+  lang: MailLanguage,
+  title: string,
+  message: string,
+  form?: { token: string },
+): string {
+  const t = pageTexts(lang);
   const button = form
-    ? `<form method="post" action="${RECOVERY_CONFIRM_PATH}?token=${escapeHtml(form.token)}"><button type="submit">Confirm</button></form>`
-    : '<p><a href="/">Go to Plimail</a></p>';
+    ? `<form method="post" action="${RECOVERY_CONFIRM_PATH}?token=${escapeHtml(form.token)}"><button type="submit">${escapeHtml(t.confirm.button)}</button></form>`
+    : `<p><a href="/">${escapeHtml(t.home)}</a></p>`;
   return `<!doctype html>
-<html lang="en">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>${escapeHtml(title)} - Plimail</title>
-<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5}button{font:inherit;padding:.5rem 1.2rem;cursor:pointer}</style>
+<style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5}button{font:inherit;padding:.5rem 1.2rem;cursor:pointer}</style>
 </head>
 <body>
 <h1>${escapeHtml(title)}</h1>

@@ -44,7 +44,7 @@ async function setup() {
   const mailer = deps.auth.mailer;
   const store = deps.mailAccounts.store as MemoryAccountStore;
   /** The code of the last mail the system email sent. */
-  const lastCode = () => /Code: (\d{8})/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] as string;
+  const lastCode = () => /code: (\d{8})/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] as string;
   return { deps, call, add, mailer, store, cookie, other, lastCode };
 }
 

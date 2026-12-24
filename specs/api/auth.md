@@ -412,7 +412,8 @@ browser so the next password sign-in skips the second factor.
   minus the current duration, the second factor is skipped and `last_used_at` is updated. Lowering
   the duration therefore shortens trust of existing devices; `never` disables them all.
 - Logout deletes the row matching the cookie and clears `mf_td`. A password change (new: the old
-  backend kept them), a password reset or an admin password set deletes all of the user's rows.
+  backend kept them), a password reset or an admin password set deletes all of the user's rows;
+  `auth.revokeOtherSessions` deletes all but the one of the request's cookie.
 - `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
   `never`; the login page shows the "remember this device" checkbox only then.
 - Passkey sign-in never needs trust (it is two factors already).
@@ -768,7 +769,10 @@ Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
 
 Ends every other session of the user (one `DELETE` on `user_id`, the current one kept) and closes their
 WebSocket connections. New: it also revokes every [device token](#device-tokens) of the user but the one of
-this request (when the request is made with a token). `200 { "ok": true, "revoked": number }`, sessions and
+this request (when the request is made with a token), and forgets every
+[trusted browser](#trusted-devices-migration-0020) but the one of this request, so that a browser signed out here needs
+the second factor again. The browser pushes of the ended sessions stop ([auth.pushSubscribe](#authpushsubscribe)). The
+API tokens stay (specs/api/api-tokens.md); the web says so to a user who has some. `200 { "ok": true, "revoked": number }`, sessions and
 devices counted together. Logs `sessions_revoked` in `auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
 
 Source: new; same store call as the password change (`auth.changePassword`).

@@ -546,18 +546,45 @@ describe('security: sessions', () => {
     expect((await within(d).findByRole('alert')).textContent).toBe("Cette session n'existe plus.");
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('says that the API tokens stay, to who has some (%s)', async (has, times) => {
+    if (has) {
+      adminMock.settings.api_tokens_enabled = 'true';
+      security.apiTokens = [
+        {
+          id: '00000000-0000-4000-9000-000000000078',
+          name: 'Script',
+          scopes: ['mail:read'],
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          lastUsedAt: null,
+          lastUsedIp: null,
+          expired: false,
+        },
+      ];
+    }
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Déconnecter les autres appareils' }));
+    const d = await alertDialog('Déconnecter tous les autres appareils ?');
+    expect(d.textContent).toContain('les applications mobiles devront se reconnecter');
+    if (has) await within(d).findByText(/Vos jetons d'API restent valables/);
+    expect(within(d).queryAllByText(/Vos jetons d'API restent valables/)).toHaveLength(times);
+  });
+
   it('signs out all the other sessions after a confirmation', async () => {
     const user = await open();
-    await user.click(await screen.findByRole('button', { name: 'Déconnecter les autres navigateurs' }));
-    const d = await alertDialog('Déconnecter toutes les autres sessions ?');
+    await user.click(await screen.findByRole('button', { name: 'Déconnecter les autres appareils' }));
+    const d = await alertDialog('Déconnecter tous les autres appareils ?');
     await user.click(within(d).getByRole('button', { name: 'Annuler' }));
     expect(security.sessions).toHaveLength(3);
-    await user.click(screen.getByRole('button', { name: 'Déconnecter les autres navigateurs' }));
-    const d2 = await alertDialog('Déconnecter toutes les autres sessions ?');
-    await user.click(within(d2).getByRole('button', { name: 'Déconnecter les autres navigateurs' }));
+    await user.click(screen.getByRole('button', { name: 'Déconnecter les autres appareils' }));
+    const d2 = await alertDialog('Déconnecter tous les autres appareils ?');
+    await user.click(within(d2).getByRole('button', { name: 'Déconnecter les autres appareils' }));
     await waitFor(() => expect(security.sessions).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(/Safari sur iOS/)).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Déconnecter les autres navigateurs' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Déconnecter les autres appareils' })).toBeNull();
   });
 });
 

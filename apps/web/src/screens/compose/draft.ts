@@ -26,7 +26,13 @@ export type Attachment = {
 };
 
 /** Where the last saved copy of the draft is, so the next save or the send replaces it. */
-export type DraftPointer = { uid: number; folder: string; accountId: string };
+export type DraftPointer = {
+  uid: number;
+  folder: string;
+  accountId: string;
+  /** It is encrypted, and was read or written here: the server lets nobody else replace it. */
+  encrypted?: boolean;
+};
 
 /** What a reply or a forward carries besides what the user writes. */
 export type ReplyContext = {
@@ -310,6 +316,7 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
           existingUid: d.pointer.uid,
           existingFolder: d.pointer.folder,
           existingAccountId: d.pointer.accountId,
+          ...(d.pointer.encrypted ? { existingEncrypted: true } : {}),
         }
       : {}),
     ...(files

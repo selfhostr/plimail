@@ -127,7 +127,7 @@ export const pgp: Shape<typeof fr> = {
     cancelled: 'La chiave non è stata creata: il messaggio non è stato inviato.',
   },
   compose: {
-    info: 'La firma dimostra che il messaggio proviene da te e non è stato alterato. La cifratura lo rende leggibile solo dai destinatari: Plimail cerca la chiave pubblica di ciascuno nel tuo portachiavi, poi sul loro server (WKD). Un messaggio cifrato non viene salvato come bozza e non può essere programmato.',
+    info: 'La firma dimostra che il messaggio proviene da te e non è stato alterato. La cifratura lo rende leggibile solo dai destinatari: Plimail cerca la chiave pubblica di ciascuno nel tuo portachiavi, poi sul loro server (WKD). La sua bozza viene salvata cifrata con la tua chiave, o non viene salvata se non ne hai una. Non può essere programmato.',
     sign: 'Firma con PGP',
     signInfo:
       'Dimostra che il messaggio proviene da te e non è stato alterato. La tua chiave viene creata al primo utilizzo.',

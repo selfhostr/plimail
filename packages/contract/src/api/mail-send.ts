@@ -72,6 +72,8 @@ export const DraftPointer = z.object({
   uid: z.union([z.number(), z.string()]).nullable().optional(),
   folder: z.string().nullable().optional(),
   accountId: z.string().nullable().optional(),
+  /** The saved copy is encrypted and this client has read it: without it such a draft is never deleted. */
+  encrypted: z.boolean().optional(),
 });
 
 /** What the composer sends for a message (send, scheduled create, scheduled update). */
@@ -244,6 +246,8 @@ export const SaveDraftBody = z.object({
   existingUid: z.union([z.number(), z.string()]).optional(),
   existingFolder: z.string().optional(),
   existingAccountId: z.string().optional(),
+  /** This client has read the encrypted draft it replaces: without it the save is `409 draft_encrypted`. */
+  existingEncrypted: z.boolean().optional(),
   /** Up to 5 files and 15 MB, unless `uploadedAttachments` is used: then 100 files and 25 MB together. */
   attachments: z.array(DraftAttachment).max(100).optional(),
   /** Ids from `mailSend.uploadAttachment`. */
@@ -252,6 +256,7 @@ export const SaveDraftBody = z.object({
   forwardedAttachments: z.array(ForwardedAttachment).max(100).optional(),
   includeIdentity: z.boolean().optional(),
   fromScheduled: z.object({ id: z.string(), editToken: z.string() }).optional(),
+  /** `encrypted` only: the draft encrypted to the user's own key, with nothing of it in the clear beside. */
   pgp: PgpField,
 });
 
@@ -592,6 +597,7 @@ export const mailSendRoutes = defineRoutes([
       200: SaveDraftResult,
       400: ErrorBody,
       404: ErrorBody,
+      409: ErrorBody,
       422: ErrorBody,
       429: CodedErrorBody,
       500: ErrorBody,
@@ -604,7 +610,7 @@ export const mailSendRoutes = defineRoutes([
     path: '/api/mail/draft/:uid',
     auth: 'session',
     params: z.object({ uid: z.string() }),
-    query: z.object({ accountId: z.string(), folder: z.string() }),
+    query: z.object({ accountId: z.string(), folder: z.string(), encrypted: z.enum(['1']).optional() }),
     responses: {
       200: z.object({ ok: z.literal(true) }),
       400: ErrorBody,

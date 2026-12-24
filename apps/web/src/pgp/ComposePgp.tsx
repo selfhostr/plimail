@@ -66,6 +66,8 @@ export type PgpCompose = {
   dialog: ReactNode;
   /** The message goes out signed (Options > Signer avec PGP). */
   sign: boolean;
+  /** The key a draft to be encrypted is kept under: the sender's, else any of the user's. Null: it is not kept. */
+  draftKey: OwnKey | null;
   /** Why "Envoyer chiffré" cannot be chosen now, or null. */
   cannotEncrypt: string | null;
   /** Why the message cannot go as chosen, or null. */
@@ -93,6 +95,8 @@ export function usePgpCompose(o: {
   const { unlock, dialog: unlockDialog } = useUnlock();
   const me = identity(accounts, draft.from);
   const ownKey: OwnKey | null = useMemo(() => (me ? ownKeyFor(own.data, me.email) : null), [own.data, me]);
+
+  const draftKey = ownKey ?? own.data?.find((k) => !k.stale) ?? null;
 
   // The key prompt: opened by `ensureKey`, settled by the dialog.
   const [asking, setAsking] = useState<KeyRequest | null>(null);
@@ -192,5 +196,5 @@ export function usePgpCompose(o: {
     </>
   );
 
-  return { dialog, sign, cannotEncrypt, problemFor, build };
+  return { dialog, sign, draftKey, cannotEncrypt, problemFor, build };
 }

@@ -129,7 +129,7 @@ export const pgp = defineStrings('pgp.strings.pgp', {
     cancelled: 'La clé n’a pas été créée : le message n’a pas été envoyé.',
   },
   compose: {
-    info: 'Signer prouve que le message vient de vous et n’a pas été modifié. Chiffrer le rend lisible par ses seuls destinataires : Plimail cherche la clé publique de chacun dans votre trousseau, puis sur son serveur (WKD). Un message chiffré n’est pas enregistré en brouillon et ne peut pas être planifié.',
+    info: 'Signer prouve que le message vient de vous et n’a pas été modifié. Chiffrer le rend lisible par ses seuls destinataires : Plimail cherche la clé publique de chacun dans votre trousseau, puis sur son serveur (WKD). Son brouillon est enregistré chiffré avec votre clé, ou pas du tout si vous n’en avez pas. Il ne peut pas être planifié.',
     sign: 'Signer avec PGP',
     signInfo:
       'Prouve que le message vient de vous et n’a pas été modifié. Votre clé est créée au premier usage.',

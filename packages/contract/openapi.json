@@ -38027,6 +38027,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -38110,6 +38120,16 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "encrypted",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -54101,6 +54121,9 @@
               "string",
               "null"
             ]
+          },
+          "encrypted": {
+            "type": "boolean"
           }
         }
       },
@@ -60493,6 +60516,9 @@
           },
           "existingAccountId": {
             "type": "string"
+          },
+          "existingEncrypted": {
+            "type": "boolean"
           },
           "attachments": {
             "maxItems": 100,

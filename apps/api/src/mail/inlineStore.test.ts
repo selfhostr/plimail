@@ -537,6 +537,24 @@ describe('the other writers and copies', () => {
     expect(await imageCount()).toBe(2);
   });
 
+  it('an encrypted draft is known by its row, which keeps nothing of it', async () => {
+    const store = new PgSendStore(t.db);
+    const armored = '-----BEGIN PGP MESSAGE-----\r\n\r\nwcBMA0\r\n=abcd\r\n-----END PGP MESSAGE-----';
+    const mail = `From: me@example.org\r\nSubject: d\r\nContent-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="b"\r\n\r\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\r\n--b\r\nContent-Type: application/octet-stream\r\n\r\n${armored}\r\n--b--\r\n`;
+    await store.writeDraftRow(acc, 'Drafts', 902, {
+      messageId: '<s@x>',
+      raw: Buffer.from(mail),
+      keepBody: false,
+    });
+    expect(await store.rowSnippet(acc, 'Drafts', 902)).toBe('-----BEGIN PGP MESSAGE-----');
+    expect(await store.rowSnippet(acc, 'Drafts', 999)).toBeUndefined();
+    const [row] = await q(
+      "SELECT body_html, body_text, has_attachments FROM messages WHERE account_id = $1 AND uid = '902'",
+      [acc],
+    );
+    expect(row).toEqual({ body_html: null, body_text: null, has_attachments: false });
+  });
+
   it('a draft that writes our marker itself comes back as written', async () => {
     const store = new PgSendStore(t.db);
     const { images } = compactHtml(`<img src="${uri(bytes('a'))}">`);

@@ -73,6 +73,7 @@ import {
   recipientList,
   recipientPeople,
   senderLabel,
+  shownSnippet,
   threadTime,
 } from './format.ts';
 import { HandledMark, handledOf } from './HandledMark.tsx';
@@ -791,7 +792,7 @@ function ThreadMessage(
         <span className={s.foldedFrom}>{from}</span>
         {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
       </span>
-      <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
+      <span className={s.foldedSnippet}>{shownSnippet(m.snippet)}</span>
       <span className={s.foldedEnd}>
         {m.has_attachments ? (
           <span className={s.foldedClip} role="img" aria-label={t.messages.attachments}>

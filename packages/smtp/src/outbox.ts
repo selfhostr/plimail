@@ -168,7 +168,14 @@ export class Outbox {
       b.draft && typeof b.draft === 'object' && !Array.isArray(b.draft) ? (b.draft as DraftPointer) : null;
     const job: Delivery = {
       ...delivery,
-      draft: draft ? { uid: draft.uid, folder: draft.folder, accountId: draft.accountId } : null,
+      draft: draft
+        ? {
+            uid: draft.uid,
+            folder: draft.folder,
+            accountId: draft.accountId,
+            ...(draft.encrypted === true ? { encrypted: true } : {}),
+          }
+        : null,
     };
 
     if (key && !(await this.idempotency.reserve(userId, key)))

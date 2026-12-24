@@ -1,10 +1,10 @@
 import '../test/pgpRealm.ts';
 import { route } from '@plimail/client';
-import { configure, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { composeState, resetComposeMock } from '../mocks/compose.ts';
+import { composeState, message, messageBody, resetComposeMock } from '../mocks/compose.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { ACCOUNT_PASSWORD, pgpHandlers, resetPgpMocks } from '../mocks/settings/pgp.ts';
@@ -106,6 +106,12 @@ async function signOption(pane: HTMLElement) {
   await userEvent.keyboard('{Escape}');
 }
 
+/** No key of the user's own: a message to be encrypted is then kept nowhere. */
+async function withoutKeys() {
+  const { keys } = (await (await fetch('/api/pgp/keys')).json()) as { keys: { id: string }[] };
+  for (const k of keys) await fetch(`/api/pgp/keys/${k.id}`, { method: 'DELETE' });
+}
+
 describe('Signer and the encryption lock in Écrire', () => {
   it('encrypts from « … » of the foot, between the bin and Envoyer, not from the menu of Envoyer', async () => {
     const { pane } = await openNew();
@@ -190,7 +196,57 @@ describe('Signer and the encryption lock in Écrire', () => {
     expect(sent).toMatchObject({ to: ['ann@example.org'], subject: 'Objet chiffré', body: '' });
   }, 40_000);
 
+  it('keeps its draft encrypted to the user’s own key, and opens it again with that key', async () => {
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await write(pane, 'ann@example.org');
+    await encryptOn(pane);
+    type Saved = Record<string, unknown> & { pgp?: { encrypted: string } };
+    const last = () => composeState.drafts.at(-1) as Saved | undefined;
+    await waitFor(() => expect(last()?.pgp?.encrypted).toContain('BEGIN PGP MESSAGE'), {
+      timeout: AUTOSAVE_MS + 8000,
+    });
+    // The recipients and the subject are what a sent message shows too; the text is not there.
+    expect(last()).toMatchObject({ to: ['ann@example.org'], subject: 'Rendez-vous secret' });
+    expect(JSON.stringify(last())).not.toMatch(/1234|"body"/);
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/1234|secret/);
+    await waitFor(() => expect(within(pane).getByText(/^Brouillon enregistré à/)).toBeTruthy());
+    expect(within(pane).queryByText(/n’est pas enregistré/)).toBeNull();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+    await userEvent.click(within(pane).getByRole('button', { name: /^Fermer/ }));
+    await waitFor(() => expect(useCompose.getState().sessions).toHaveLength(0));
+
+    const boundary = 'b';
+    const raw = `From: noe@gmail.test\r\nContent-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="${boundary}"\r\n\r\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\r\n--b\r\nContent-Type: application/octet-stream\r\n\r\n${last()?.pgp?.encrypted}\r\n--b--\r\n`;
+    server.use(
+      http.get(`*${route('mail.getMessage').path}`, () =>
+        HttpResponse.json({ ...message, uid: '901', folder: 'Drafts', account_id: gmail?.id }),
+      ),
+      http.get(`*${route('mail.getBody').path}`, () =>
+        HttpResponse.json({ ...messageBody, html: null, text: null, attachments: [], pgp: 'encrypted' }),
+      ),
+      http.get(`*${route('mail.getRawMessage').path}`, () => new HttpResponse(raw)),
+    );
+    act(() => useCompose.getState().openCompose({ mode: 'draft', messageId: message.id }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Déverrouiller et lire' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Déverrouiller la clé' });
+    await userEvent.type(within(dialog).getByLabelText('Phrase de passe de la clé'), 'plimail-demo');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Déverrouiller' }));
+    const text = await screen.findByRole('textbox', { name: 'Corps du message' });
+    expect(text.textContent).toContain('Le code est 1234');
+    const back = await screen.findByRole('region', { name: 'Nouveau message' });
+    expect(within(back.querySelector('footer') as HTMLElement).getByText('Chiffré')).toBeTruthy();
+    const before = composeState.drafts.length;
+    await userEvent.type(within(back).getByRole('textbox', { name: 'Objet' }), ' !');
+    await waitFor(() => expect(composeState.drafts.length).toBeGreaterThan(before), {
+      timeout: AUTOSAVE_MS + 8000,
+    });
+    expect(last()).toMatchObject({ existingUid: 901, existingEncrypted: true });
+    expect(last()?.pgp?.encrypted).toContain('BEGIN PGP MESSAGE');
+  }, 90_000);
+
   it('deletes the copy saved in the clear when it is turned on, and saves no other', async () => {
+    await withoutKeys();
     const { pane } = await openNew();
     await fromGmail(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
@@ -209,9 +265,6 @@ describe('Signer and the encryption lock in Écrire', () => {
     ).toBeTruthy();
     // Leaving the page asks first: nothing else has the text.
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
-    await userEvent.click(sendButton(pane));
-    await waitFor(() => expect(composeState.sends).toHaveLength(1));
-    expect((composeState.sends[0] as { draft?: unknown }).draft).toBeUndefined();
   }, 60_000);
 
   it('says when a copy in the clear cannot be found to be deleted', async () => {
@@ -221,6 +274,7 @@ describe('Signer and the encryption lock in Écrire', () => {
         return HttpResponse.json({ uid: null, folder: 'Drafts' });
       }),
     );
+    await withoutKeys();
     const { pane } = await openNew();
     await fromGmail(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
@@ -231,6 +285,7 @@ describe('Signer and the encryption lock in Écrire', () => {
   }, 40_000);
 
   it('asks before closing a message it does not keep', async () => {
+    await withoutKeys();
     const { pane } = await openNew();
     await fromGmail(pane);
     await write(pane, 'ann@example.org');

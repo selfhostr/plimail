@@ -398,6 +398,7 @@ export const t = defineStrings('shell', {
     mails: (n: number) => `${n} mails`,
     you: 'Moi',
     sent: 'Envoyé',
+    encrypted: 'Message chiffré',
     seeOthers: (n: number) => (n === 1 ? 'Voir 1 autre' : `Voir les ${n} autres`),
     inGroup: (subject: string) => `dans la conversation ${subject}`,
     pickGroup: (subject: string, n: number) => `Sélectionner les ${n} mails de la conversation ${subject}`,

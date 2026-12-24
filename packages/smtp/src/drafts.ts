@@ -1,4 +1,5 @@
 import {
+  type BuiltMessage,
   buildMessage,
   type HtmlTools,
   type Identity,
@@ -6,7 +7,15 @@ import {
   renderRaw,
 } from './compose.ts';
 import { SendError } from './errors.ts';
-import { checkComposeFont, forwardedParts, headerSafe, PGP_REFUSED, type SendInput } from './input.ts';
+import {
+  checkComposeFont,
+  checkedPgp,
+  forwardedParts,
+  headerSafe,
+  PGP_REFUSED,
+  type PgpPayload,
+  type SendInput,
+} from './input.ts';
 import type { Log, OutgoingMailbox } from './ports.ts';
 import { silentLog } from './ports.ts';
 
@@ -30,6 +39,11 @@ export interface DraftBookkeeping {
   ownsAccount(userId: string, accountId: string): Promise<boolean>;
   /** The Message-ID of the local row at that uid: undefined without a row, null for a row without one. */
   rowMessageId(accountId: string, folder: string, uid: number): Promise<string | null | undefined>;
+  /**
+   * Whether the copy at that uid is encrypted. A client that cannot read one shows it empty: what it then saves,
+   * sends or throws away must not take the draft with it.
+   */
+  isEncrypted(accountId: string, folder: string, uid: number, messageId: string): Promise<boolean>;
   writeDraftRow(
     accountId: string,
     folder: string,
@@ -52,9 +66,21 @@ export type DraftDeps = {
   html: HtmlTools;
   log?: Log;
   mailer?: string;
+  /** The message with an encrypted body in place of its own (RFC 3156). Without it such a draft is refused. */
+  renderPgp?: (mail: BuiltMessage['mail'], pgp: PgpPayload) => Promise<Buffer>;
 };
 
+/** A draft that only a client holding the user's key can go on with. */
+const DRAFT_ENCRYPTED = () =>
+  new SendError(
+    409,
+    'This draft is encrypted. Open it in Plimail on the web, with your key, to go on with it.',
+    'draft_encrypted',
+  );
+
 export type DraftInput = SendInput & {
+  /** The client has read the encrypted draft it replaces. */
+  existingEncrypted: boolean;
   existing: { uid: unknown; folder: unknown; accountId: unknown };
   includeIdentity: boolean;
 };
@@ -83,7 +109,18 @@ export function validateDraftInput(
 ): DraftInput {
   const b = (raw ?? {}) as Record<string, unknown>;
   if (typeof b.accountId !== 'string' || !b.accountId) throw new SendError(400, 'accountId required');
-  if (b.pgp !== undefined && b.pgp !== null) throw new SendError(400, PGP_REFUSED);
+  let pgp: PgpPayload | undefined;
+  if (b.pgp !== undefined && b.pgp !== null) {
+    pgp = checkedPgp(b.pgp);
+    if (pgp.kind !== 'encrypted') throw new SendError(400, PGP_REFUSED);
+    // What is beside the ciphertext would be stored in the clear.
+    const beside =
+      ['body', 'quotedBody', 'quotedBodyHtml', 'editedSignature'].some((k) => b[k]) ||
+      ['attachments', 'forwardedAttachments', 'uploadedAttachments', 'bcc'].some(
+        (k) => Array.isArray(b[k]) && (b[k] as unknown[]).length > 0,
+      );
+    if (beside) throw new SendError(400, 'An encrypted draft carries its content inside the encryption');
+  }
   const inReplyTo = headerSafe(b.inReplyTo);
   const references = headerSafe(b.references);
   if (
@@ -141,7 +178,9 @@ export function validateDraftInput(
     forwardedAttachments: forwardedParts(b.forwardedAttachments),
     forwardedMessages: [],
     existing: { uid: b.existingUid, folder: b.existingFolder, accountId: b.existingAccountId ?? b.accountId },
+    existingEncrypted: b.existingEncrypted === true,
     includeIdentity: b.includeIdentity === true,
+    ...(pgp ? { pgp } : {}),
   };
 }
 
@@ -196,12 +235,20 @@ export async function saveDraft(
   const folder = await deps.drafts.draftsFolder(input.accountId);
   if (!folder) throw new SendError(422, 'No Drafts folder found for this account');
   const old = await pinOldCopy(userId, input, deps);
+  if (
+    old &&
+    !input.existingEncrypted &&
+    (await deps.drafts.isEncrypted(old.accountId, old.folder, old.uid, old.messageId))
+  )
+    throw DRAFT_ENCRYPTED();
 
   const built = buildMessage(input, identity, deps.html, extra, {
     draft: true,
     ...(deps.mailer ? { mailer: deps.mailer } : {}),
   });
-  const raw = await renderRaw(built.mail);
+  if (input.pgp && !deps.renderPgp) throw new SendError(400, PGP_REFUSED);
+  const raw =
+    input.pgp && deps.renderPgp ? await deps.renderPgp(built.mail, input.pgp) : await renderRaw(built.mail);
   let uid: number | null;
   try {
     uid = await deps.mailbox.append(input.accountId, folder, raw, ['\\Draft', '\\Seen']);
@@ -215,7 +262,7 @@ export async function saveDraft(
       .writeDraftRow(input.accountId, folder, uid, {
         messageId: built.messageId,
         raw,
-        keepBody: input.attachments.length + extra.length === 0,
+        keepBody: input.attachments.length + extra.length === 0 && !input.pgp,
       })
       .catch((err) => log.warn({ err }, 'draft row not written'));
   }
@@ -239,7 +286,7 @@ export async function saveDraft(
 /** `DELETE /api/mail/draft/:uid`. Throws SendError with the route's status and message. */
 export async function deleteDraft(
   userId: string,
-  q: { uid: unknown; accountId: unknown; folder: unknown },
+  q: { uid: unknown; accountId: unknown; folder: unknown; encrypted?: boolean },
   deps: DraftDeps,
 ): Promise<{ ok: true }> {
   const uid = singleUid(q.uid);
@@ -252,6 +299,8 @@ export async function deleteDraft(
   if (!(await deps.drafts.isDraftsFolder(accountId, folder)))
     throw new SendError(400, 'Folder is not a Drafts folder');
   const messageId = await deps.drafts.rowMessageId(accountId, folder, uid);
+  if (messageId && !q.encrypted && (await deps.drafts.isEncrypted(accountId, folder, uid, messageId)))
+    throw DRAFT_ENCRYPTED();
   try {
     if (messageId === undefined) {
       await deps.mailbox.removeUnchecked(accountId, folder, uid);

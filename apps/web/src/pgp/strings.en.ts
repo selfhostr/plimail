@@ -126,7 +126,7 @@ export const pgp: Shape<typeof fr> = {
     cancelled: 'The key wasn’t created: the message wasn’t sent.',
   },
   compose: {
-    info: 'Signing proves the message comes from you and wasn’t altered. Encrypting makes it readable only by its recipients: Plimail looks for each one’s public key in your keyring, then on their server (WKD). An encrypted message isn’t saved as a draft and can’t be scheduled.',
+    info: 'Signing proves the message comes from you and wasn’t altered. Encrypting makes it readable only by its recipients: Plimail looks for each one’s public key in your keyring, then on their server (WKD). Its draft is saved encrypted with your key, or not at all if you have none. It can’t be scheduled.',
     sign: 'Sign with PGP',
     signInfo: 'Proves the message comes from you and wasn’t altered. Your key is created on first use.',
     encryptNeedsRecipients: 'Add a recipient first.',

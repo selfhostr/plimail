@@ -8,6 +8,7 @@ import {
   MAX_XWING_PAYLOAD_JSON_BYTES,
   mobileNewMailPayload,
   payloadBudget,
+  readableSnippet,
   sendWithRetry,
 } from './mobile.ts';
 import { createNewMailNotifier } from './notify.ts';
@@ -320,6 +321,17 @@ describe('notifyNewMail with native app installs', () => {
     await failing.notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
     expect(failing.sent).toHaveLength(2);
     expect(failing.sent.find((s) => s.endpoint.endsWith('chatty'))?.body).toMatchObject({ from: 'Ann' });
+  });
+
+  it('says an encrypted message in words, in the language of the install', async () => {
+    const { notifier, sent } = setup({ snippet: '-----BEGIN PGP MESSAGE-----' });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
+    expect(sent.find((s) => s.endpoint.endsWith('chatty'))?.body).toMatchObject({
+      preview: 'Encrypted message',
+    });
+    expect(readableSnippet('-----BEGIN PGP MESSAGE-----', 'fr-CH')).toBe('Message chiffré');
+    expect(readableSnippet('-----BEGIN PGP MESSAGE-----', 'de')).toBe('Verschlüsselte Nachricht');
+    expect(readableSnippet('Hello', 'fr')).toBe('Hello');
   });
 
   it('keeps the browser payload for browsers', async () => {

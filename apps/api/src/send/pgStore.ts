@@ -1,7 +1,7 @@
 // SendStore on the current Postgres schema.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '@plimail/core';
-import { compactHtml, parseMessage, savingImages } from '@plimail/mime';
+import { compactHtml, PGP_ENCRYPTED_SNIPPET, parseMessage, savingImages } from '@plimail/mime';
 import { type SentRowMeta, UUID_RE } from '@plimail/smtp';
 import { type Expression, type SqlBool, sql } from 'kysely';
 import { isVerifiedAddressOf } from '../accounts/addressVerification.ts';
@@ -180,6 +180,18 @@ export class PgSendStore implements SendTables {
     return r === undefined ? undefined : r.message_id;
   }
 
+  /** The snippet of a row: null when none was computed yet, undefined without a row. */
+  async rowSnippet(accountId: string, folder: string, uid: number): Promise<string | null | undefined> {
+    const r = await this.db
+      .selectFrom('messages')
+      .select('snippet')
+      .where('account_id', '=', accountId)
+      .where('folder', '=', folder)
+      .where('uid', '=', String(uid))
+      .executeTakeFirst();
+    return r === undefined ? undefined : r.snippet;
+  }
+
   async writeSentRow(
     accountId: string,
     folder: string,
@@ -229,6 +241,8 @@ export class PgSendStore implements SendTables {
     const list = (a: Array<{ name?: string | null; address?: string | null; email?: string | null }>) =>
       JSON.stringify(a.map((x) => ({ name: x.name ?? '', email: x.address ?? x.email ?? '' })));
     const from = h.from[0] as { name?: string; address?: string; email?: string } | undefined;
+    // The marker is how the lists, the reader and the next save know an encrypted draft.
+    const encrypted = parsed.pgp?.kind === 'encrypted';
     const body = draft.keepBody && parsed.html ? compactHtml(parsed.html) : null;
     const values = {
       account_id: accountId,
@@ -244,8 +258,10 @@ export class PgSendStore implements SendTables {
       date: h.date ? new Date(h.date) : new Date(),
       in_reply_to: h.inReplyTo,
       thread_references: h.references,
-      snippet: (parsed.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
-      has_attachments: parsed.attachments.some((a) => a.disposition !== 'inline'),
+      snippet: encrypted
+        ? PGP_ENCRYPTED_SNIPPET
+        : (parsed.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      has_attachments: !encrypted && parsed.attachments.some((a) => a.disposition !== 'inline'),
       is_read: true,
       flags: sql`'["\\\\Draft","\\\\Seen"]'::jsonb`,
       ...(draft.keepBody ? { body_html: body ? body.html : parsed.html, body_text: parsed.text } : {}),

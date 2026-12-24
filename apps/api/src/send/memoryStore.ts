@@ -120,6 +120,11 @@ export class MemorySendStore implements SendTables {
     return m === undefined ? undefined : m.message_id;
   }
 
+  /** These rows keep no snippet: an encrypted draft is then known by its headers. */
+  async rowSnippet(accountId: string, folder: string, uid: number) {
+    return this.at(accountId, folder, uid) === undefined ? undefined : null;
+  }
+
   async writeSentRow(
     accountId: string,
     folder: string,

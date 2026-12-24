@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.rooms
 
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -205,7 +206,7 @@ internal class RoomsEvents(
         private enum class Raw { Open, Accepted }
 
         fun socket(client: OkHttpClient, sender: SocketSender): Flow<ChatFrame> {
-            val http = client.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
+            val http = PlimailHttp.socketClient(client).readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
             return channelFlow {
                 var pause = FIRST_PAUSE_MS
                 while (true) {

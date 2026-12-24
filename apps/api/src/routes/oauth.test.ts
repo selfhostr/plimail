@@ -659,6 +659,45 @@ describe('review follow-ups', () => {
     ctx.idp.answers.length = 0;
   });
 
+  it.each(['lock', 'sign-out', 'revocation'])(
+    'links nothing after a %s during the exchange',
+    async (what) => {
+      const ctx = build();
+      const { id, cookie } = await session(ctx, ann);
+      const auth = await start(ctx, cookie, 'google');
+      grant(ctx, 'google', auth.searchParams.get('nonce') as string);
+      const answer = ctx.idp.answers.pop() as { body: unknown };
+      ctx.idp.answers.push(() => {
+        const stored = ctx.deps.sessions.sessions.get(id);
+        if (what === 'lock' && stored) stored.data.locked = true;
+        if (what === 'sign-out') ctx.deps.sessions.sessions.delete(id);
+        if (what === 'revocation') ctx.deps.users.bumpEpoch(ann);
+        return new Response(JSON.stringify(answer.body), { status: 200 });
+      });
+      const state = auth.searchParams.get('state') as string;
+      expect(await callback(ctx, cookie, 'google', { code: 'c', state })).toContain('oauth_error=locked');
+      expect(await accounts()).toHaveLength(0);
+    },
+  );
+
+  it('starts nothing for a page of another site, and counts no start', async () => {
+    const ctx = build();
+    const { id, cookie } = await session(ctx, ann);
+    for (let i = 0; i < 12; i++) {
+      const res = await ctx.app.request('/oauth/google?email=other@gmail.com', {
+        headers: { cookie, 'Sec-Fetch-Site': i % 2 ? 'cross-site' : 'same-site' },
+        redirect: 'manual',
+      });
+      expect(res.headers.get('location')).toBe('/settings/accounts');
+    }
+    expect(ctx.deps.sessions.sessions.get(id)?.data.oauthFlows).toBeUndefined();
+    const own = await ctx.app.request('/oauth/google', {
+      headers: { cookie, 'Sec-Fetch-Site': 'same-origin' },
+      redirect: 'manual',
+    });
+    expect(own.headers.get('location')).toContain('accounts.google.com');
+  });
+
   it('names nothing with a state such as __proto__ or constructor', async () => {
     const ctx = build();
     const { cookie } = await session(ctx, ann);

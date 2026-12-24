@@ -48,7 +48,7 @@ export function microsoftClaims(
 export { MS_CONSUMERS_TENANT };
 
 export type IdpCall = { url: string; form: Record<string, string> };
-export type IdpAnswer = { status?: number; body: unknown; raw?: string } | (() => Promise<never>);
+export type IdpAnswer = { status?: number; body: unknown; raw?: string } | (() => Promise<never> | Response);
 
 /** A fake token endpoint: answers in order and records each request (URL and form). */
 export function fakeIdp(answers: IdpAnswer[] = []) {

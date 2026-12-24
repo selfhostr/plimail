@@ -175,7 +175,8 @@ IMAP is on a reconnect is enough, without a new code.
    in the session for `oauth.result`. Every redirect: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
 
 `/oauth/*` is behind the session middleware but not the CSRF guard (browser navigations): the state bound to
-the session is the CSRF protection of the callback, and the start only sends the user to the provider.
+the session is the CSRF protection of the callback, and the start refuses the pages of other sites. The callback reads
+the session again after the exchange: locked or signed out meanwhile, nothing is linked (`locked`).
 
 ## The selfhostr relay (built-in Google app)
 
@@ -279,7 +280,8 @@ the state is already used, the user starts again. An expired state (user took ov
   the redirect URI the administration shows and a client secret; or "Mobile and desktop applications" with the same
   URI, public client flows on and no secret. Tenant: the directory's ID for the organization alone, `common` for any.
   Delegated permissions `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`, `openid`, `email`, `profile`, and the
-  optional claim `xms_edov` on the ID token (step 4 of "Flow" refuses a work address without it).
+  optional claims `xms_edov` on the ID token (step 4 of "Flow" refuses a work address without it) and `acct` (it tells
+  a guest of the directory, whose address the sign-in then does not prove: Plimail sends its verification mail).
 
 ## Sign in again (reauth)
 
@@ -387,7 +389,8 @@ Source: `backend/src/routes/oauth.js` l. 69-74 (read once).
 ## oauth.googleStart
 
 `GET /oauth/google`. Session. Query `accountId?` (repair), `email?` (a new account: the typed address, for
-`login_hint`), `user?` (the page's user), `from?` (`settings` | `app`). `302` as in "Flow", step 1.
+`login_hint`), `from?` (`settings` | `app`). `302` as in "Flow", step 1. Opened from a page of another site
+(`Sec-Fetch-Site` `cross-site` or `same-site`): `302` to the settings, no sign-in started and no start counted.
 
 Source: `backend/src/routes/oauth.js` l. 588 (behaviour; PKCE, nonce and the `user` check are new).
 

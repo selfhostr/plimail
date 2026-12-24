@@ -11,6 +11,7 @@ import { scrubEmails } from '@plimail/core';
 import type { Context } from 'hono';
 import { addressVerifier } from '../accounts/autoVerify.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
+import { checkDevice } from '../auth/deviceTokens.ts';
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import type { AppEnv } from '../env.ts';
@@ -20,7 +21,7 @@ import { signInMethod } from '../oauth/method.ts';
 import type { LinkResult } from '../oauth/service.ts';
 import { authorizeUrl, newFlowSecrets, type Provider, type SignedIn, SignInError } from '../oauth/signin.ts';
 import type { Api, RouteOptions } from '../route.ts';
-import type { Session } from '../session.ts';
+import { Session } from '../session.ts';
 import { MAX_ACCOUNTS_PER_USER } from './accounts.ts';
 
 function pick<const Id extends string>(id: Id) {
@@ -229,12 +230,15 @@ export function registerOAuthRoutes(api: Api): void {
 
   // ── Sign-in with a code: the personal accounts of Microsoft ──
 
-  /** Signed in and not locked, as the store has it now: Microsoft may have taken seconds to answer. */
+  /** Signed in and not locked, as the store has it now: the provider may have taken seconds to answer. */
   async function stillOpen(session: Session): Promise<boolean> {
-    // A native app's session is its token: no screen lock, and nothing stored.
-    if (session.deviceId) return true;
+    // A native app's session is its token: no screen lock, and nothing stored but the device.
+    if (session.deviceId) {
+      return (await checkDevice(deps.db, session.deviceId, now(), deps.config.deviceLifetimes)) !== null;
+    }
     const stored = session.id ? await deps.sessions.get(session.id) : null;
-    return stored?.data.userId === session.userId && stored?.data.locked !== true;
+    if (!stored || stored.data.userId !== session.userId || stored.data.locked === true) return false;
+    return (await sessionUser(deps.users, new Session(session.id, stored.data))) !== null;
   }
 
   const ownerOf = (c: Context<AppEnv>): DeviceOwner => ({
@@ -302,6 +306,12 @@ export function registerOAuthRoutes(api: Api): void {
     api.route(starts[provider], async (c, { query }) => {
       const session = c.get('session');
       const userId = c.get('userId');
+      // A page of another site can open this address with the user's cookie (as in routes/mailTransfer.ts): no
+      // sign-in the user did not ask for, nor one of their starts used up.
+      if (['cross-site', 'same-site'].includes(c.req.header('sec-fetch-site') ?? '')) {
+        c.header('Cache-Control', 'no-store');
+        return c.redirect(back('settings'), 302);
+      }
       const from: From = query.from ?? 'app';
       const fail = (error: ErrorCode) => finish(c, from, { ok: false, provider, error });
       const client = deps.oauth?.config[provider];
@@ -390,6 +400,8 @@ export function registerOAuthRoutes(api: Api): void {
         deps.log.error({ provider, err }, 'OAuth sign-in failed');
         return fail('failed');
       }
+      // Again: the exchange took a while, and the session may have been locked or ended meanwhile.
+      if (!(await stillOpen(session))) return fail('locked');
       const linked = await link(c, user.id, signedIn, flow.accountId);
       if (!linked.ok) {
         return linked.error === 'wrong_account'

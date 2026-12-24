@@ -294,6 +294,12 @@ describe('code exchange', () => {
     expect(ms({ preferred_username: 'me@hotmail.com' }, MS_CONSUMERS_TENANT)).toBe(true);
     expect(ms({ preferred_username: 'me@live.co.uk' }, MS_CONSUMERS_TENANT)).toBe(true);
     expect(ms({ preferred_username: 'me@elsewhere.example' }, MS_CONSUMERS_TENANT)).toBe(false);
+    // They look like Microsoft's, and are not.
+    expect(ms({ preferred_username: 'me@live.io' }, MS_CONSUMERS_TENANT)).toBe(false);
+    expect(ms({ preferred_username: 'me@outlook.xyz' }, MS_CONSUMERS_TENANT)).toBe(false);
+    // A guest of the directory: the address is somebody else's to prove.
+    expect(ms({ email: 'b@verified.example', xms_edov: true, acct: 1 })).toBe(false);
+    expect(ms({ email: 'b@verified.example', xms_edov: true, acct: 0 })).toBe(true);
     expect(ms({ preferred_username: 'me@outlook.evil.example' }, MS_CONSUMERS_TENANT)).toBe(false);
   });
 

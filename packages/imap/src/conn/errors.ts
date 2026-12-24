@@ -41,6 +41,24 @@ export class TimeoutError extends Error {
   }
 }
 
+/**
+ * imapflow's refusal to go on without STARTTLS, in words that say what to do; any other error as it is. The
+ * account's error shows this text: an account that worked in clear must not just stop.
+ */
+export function startTlsMissing(err: unknown, host: string): unknown {
+  const e = err as { tlsFailed?: unknown; message?: unknown } | null;
+  if (
+    e?.tlsFailed !== true ||
+    !/^(Server does not support STARTTLS|STARTTLS is not possible)/.test(String(e.message))
+  )
+    return err;
+  return Object.assign(new Error(startTlsMissingText(host), { cause: err }), { tlsFailed: true });
+}
+
+export const startTlsMissingText = (host: string): string =>
+  `${host} offers no encryption (STARTTLS), so the password was not sent. Use its TLS port (993), or, if the ` +
+  'server is yours, turn on "Don\'t verify the server certificate" for this account.';
+
 type ErrLike = {
   message?: unknown;
   response?: unknown;
@@ -173,7 +191,7 @@ export function classifyAccountError(
 }
 
 const TLS_FAILURE =
-  /certificate|self[- ]signed|\bTLS\b|\bSSL\b|ERR_SSL|ERR_TLS|wrong version number|EPROTO|altnames|handshake|CERT_|UNABLE_TO_(GET|VERIFY)/i;
+  /certificate|self[- ]signed|\b(?:START)?TLS\b|\bSSL\b|ERR_SSL|ERR_TLS|wrong version number|EPROTO|altnames|handshake|CERT_|UNABLE_TO_(GET|VERIFY)/i;
 const TIMEOUT = /ETIMEDOUT|ESOCKETTIMEDOUT|timed out|timeout/i;
 const UNREACHABLE =
   /ENOTFOUND|EAI_AGAIN|EAI_NONAME|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|getaddrinfo/i;

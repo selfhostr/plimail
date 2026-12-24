@@ -615,8 +615,9 @@ that hangs past it answers a timeout. The connection rules are the engine's: the
 every address is checked against the blocked ranges (unless private hosts are allowed), and the client
 connects to a checked address with the name only as TLS servername, so a DNS answer that changes between
 the check and the connection is not followed; certificates are verified unless insecure TLS is allowed
-and the account skips the check; a non-TLS IMAP port must upgrade with STARTTLS, and SMTP refuses plain
-text, unless insecure TLS is allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
+and the account skips the check; a non-TLS IMAP or SMTP server must upgrade with STARTTLS under the
+same rule as a real connection (mail-send.md), and SMTP set to no TLS is refused unless insecure TLS is
+allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
 `{ ok: false, code: "connection", error: <the SMTP_DISABLED text> }`.
 
 `200 { "ok": true, "imap": <result>, "smtp": <result> | null }`, whatever the servers said. A result is

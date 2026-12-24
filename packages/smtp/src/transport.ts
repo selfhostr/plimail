@@ -1,3 +1,4 @@
+import { plainTextAllowed } from '@plimail/core';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { SendError } from './errors.ts';
@@ -202,7 +203,11 @@ export type SmtpAccount = {
   oauth_access_token: string | null;
 };
 
-export type ConnectionPolicy = { allowInsecureTls: boolean };
+export type ConnectionPolicy = {
+  allowInsecureTls: boolean;
+  /** The addresses the connection goes to, checked by the caller (core's `plainTextAllowed`). */
+  addresses?: readonly string[];
+};
 
 /**
  * nodemailer options for an account, or a SendError the route answers as is (403 plain-text SMTP,
@@ -235,7 +240,8 @@ export function accountTransportOptions(
     }
     auth = { user: account.smtp_auth_user || account.auth_user || '', pass };
   }
-  const plain = account.smtp_tls !== 'STARTTLS' && account.smtp_tls !== 'SSL';
+  // A provider's token never goes in clear, whatever the row or the instance's settings say.
+  const plain = !oauth && account.smtp_tls !== 'STARTTLS' && account.smtp_tls !== 'SSL';
   if (plain && !policy.allowInsecureTls) {
     throw new SendError(403, 'Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"');
   }
@@ -244,12 +250,16 @@ export function accountTransportOptions(
   return {
     port: account.smtp_port ?? (secure ? 465 : 587),
     secure,
-    ...(account.smtp_tls === 'none' ? { ignoreTLS: true } : {}),
-    // A stripped STARTTLS must never send the credentials in clear.
-    requireTLS: !secure && !policy.allowInsecureTls,
+    ...(plain && account.smtp_tls === 'none' ? { ignoreTLS: true } : {}),
+    // A stripped STARTTLS must never send the credentials in clear: an account set to STARTTLS gets it or fails.
+    requireTLS:
+      !secure &&
+      !plain &&
+      (oauth ||
+        !plainTextAllowed(policy, { skipTlsVerify: account.imap_skip_tls_verify }, policy.addresses ?? [])),
     auth,
     tls: {
-      rejectUnauthorized: !(policy.allowInsecureTls && account.imap_skip_tls_verify),
+      rejectUnauthorized: oauth || !(policy.allowInsecureTls && account.imap_skip_tls_verify),
       ...(servername ? { servername } : {}),
     },
     ...(name ? { name } : {}),

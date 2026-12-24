@@ -3,7 +3,7 @@
 // `servername`), so this module never does a DNS lookup of its own.
 import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import { forceClose } from './connect.ts';
-import { extractImapError, isAuthFailure } from './errors.ts';
+import { extractImapError, isAuthFailure, startTlsMissing } from './errors.ts';
 
 export type ImapProbeOptions = ImapFlowOptions;
 export type ImapProbeClient = Pick<ImapFlow, 'connect' | 'logout' | 'on'>;
@@ -46,7 +46,8 @@ export async function probeImapLogin(
   } catch (err) {
     forceClose(client as ImapFlow);
     const timedOut = err instanceof ProbeTimeout;
-    const error = timedOut ? err.message : `IMAP: ${extractImapError(err)}`;
+    const said = startTlsMissing(err, options.servername ?? String(options.host));
+    const error = timedOut ? err.message : `IMAP: ${extractImapError(said)}`;
     const auth = (err as { authenticationFailed?: unknown })?.authenticationFailed === true;
     return { ok: false, error, authFailure: auth || isAuthFailure(error), timedOut };
   }

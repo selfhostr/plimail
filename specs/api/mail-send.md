@@ -166,7 +166,10 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   not resolve answers `502`. Calendar invitations (iTIP) go through the same connector. Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
   `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
   allows insecure TLS. `secure` when `smtp_tls = 'SSL'` or port 465 (and not `none`); otherwise
-  `requireTLS` unless insecure TLS is allowed, so a stripped STARTTLS never sends credentials in clear.
+  `requireTLS`, so a stripped STARTTLS never sends credentials in clear. A server without STARTTLS is used in
+  plain text only with `allow_insecure_tls` and either the account's `imap_skip_tls_verify` or a server whose
+  addresses are all on the instance's own network (core's `plainTextAllowed`, the same rule for IMAP and
+  ManageSieve). An OAuth account always gets TLS and a checked certificate, whatever its row says.
   Certificate checks stay on unless both the policy allows insecure TLS and the account skips TLS
   verification.
 - **EHLO name**: `SMTP_EHLO_NAME`, else the host name of `APP_URL` when it is a dotted name and not an

@@ -7,7 +7,7 @@
 import { lookup, resolveSrv as systemResolveSrv } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { AccountErrorCode } from '@plimail/contract';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, plainTextAllowed } from '@plimail/core';
 import { type ImapProbeClient, type ImapProbeOptions, probeImapLogin } from '@plimail/imap';
 import {
   discoverSession,
@@ -37,7 +37,7 @@ export type ProbeResult = { ok: true } | { ok: false; code: AccountErrorCode; er
 export type ImapProbeTarget = {
   host: string;
   port: number;
-  /** Implicit TLS (port x993); STARTTLS otherwise, required unless the policy allows insecure TLS. */
+  /** Implicit TLS (port x993); STARTTLS otherwise, required unless core's `plainTextAllowed`. */
   secure: boolean;
   user: string;
   pass: string;
@@ -153,7 +153,7 @@ export function createAccountProber(opts: ProberOptions = {}): AccountProber {
           host: addresses[0] as string,
           port: t.port,
           secure: t.secure,
-          ...(!t.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
+          ...(!t.secure && !plainTextAllowed(policy, t, addresses.slice(0, 1)) ? { doSTARTTLS: true } : {}),
           ...(servername ? { servername } : {}),
           auth: { user: t.user, pass: t.pass },
           logger: false,
@@ -196,7 +196,7 @@ export function createAccountProber(opts: ProberOptions = {}): AccountProber {
             oauth_provider: null,
             oauth_access_token: null,
           },
-          policy,
+          { ...policy, addresses: addresses.slice(0, 1) },
           (v) => v,
           opts.env ?? process.env,
           isIP(t.host) ? undefined : t.host,

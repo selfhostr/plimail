@@ -13,7 +13,7 @@ import {
 } from '@plimail/smtp';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
-import { publicAddresses, type Resolver } from './hosts.ts';
+import { addressesOf, publicAddresses, type Resolver } from './hosts.ts';
 import { readSettings } from './settings.ts';
 
 export type SystemMail = {
@@ -176,9 +176,15 @@ export class SettingsMailer implements SystemMailer {
     if (!account?.smtp_host) return null;
     const s = await readSettings(this.db, ['allow_private_hosts', 'allow_insecure_tls']);
     const target = await this.target(account.smtp_host, s.allow_private_hosts === 'true');
+    const allowInsecureTls = s.allow_insecure_tls === 'true';
+    // Only matters for a server without STARTTLS, which only an address of the instance's network may do without.
+    const addresses =
+      allowInsecureTls && target.servername === undefined
+        ? await addressesOf(account.smtp_host, this.resolve)
+        : [target.host];
     const options = accountTransportOptions(
       account,
-      { allowInsecureTls: s.allow_insecure_tls === 'true' },
+      { allowInsecureTls, addresses },
       (v) => this.decrypt(v),
       {},
       target.servername,

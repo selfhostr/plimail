@@ -5,6 +5,21 @@ public import Foundation
 /// the user may have unlocked (Face ID, or the PIN, while the server was slow or silent): that unlock counts, and the
 /// second decision must not take it back.
 public enum LockOnReturn {
+    /// The lock of the account, asked for until it is known: an account is never opened without knowing whether it has a PIN.
+    /// Only a refused session ends the wait.
+    public static func known(
+        _ read: () async throws -> LockSettings, pause: () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }
+    ) async throws -> LockSettings {
+        while true {
+            do { return try await read() } catch PlimailError.unauthorized(let reason) {
+                throw PlimailError.unauthorized(reason)
+            } catch {
+                try Task.checkCancellation()
+                try await pause()
+            }
+        }
+    }
+
     /// - `away`: how long the app was away; nil when it had not left.
     /// - `locked`: the app is covered already.
     /// - `unlockedSinceReturn`: an unlock was made since this return began.

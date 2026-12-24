@@ -35,4 +35,18 @@ import Testing
         #expect(!LockOnReturn.coversAtLaunch(kept: pin, away: 30))
         #expect(!LockOnReturn.coversAtLaunch(kept: LockSettings(hasPin: false, minutes: 5), away: .infinity))
     }
+
+    /// A failed reading never opens the mail as if there were no PIN: it is asked again until the server says.
+    @Test func theLockIsAskedForUntilItIsKnown() async throws {
+        var asked = 0
+        let found = try await LockOnReturn.known {
+            asked += 1
+            if asked < 3 { throw URLError(.timedOut) }
+            return LockSettings(hasPin: true, minutes: 5)
+        } pause: {}
+        #expect(found.hasPin && asked == 3)
+        await #expect(throws: PlimailError.unauthorized(nil)) {
+            try await LockOnReturn.known({ throw PlimailError.unauthorized(nil) }, pause: {})
+        }
+    }
 }

@@ -213,6 +213,10 @@ final class AppModel {
         if case .success? = answer {
             if kept == nil {
                 settings = (try? await lock.value) ?? nil
+                // Not read: the waiting screen stays until it is, rather than a mail opened without its PIN.
+                if settings == nil {
+                    do { settings = try await LockOnReturn.known { try await client.lockSettings() } } catch { settled = .failure(error) }
+                }
             } else if case .success(let found)? = await Bounded.answer(of: lock, within: .seconds(1)) {
                 settings = found
             } else {

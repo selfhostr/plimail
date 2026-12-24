@@ -11,7 +11,7 @@ export type NotifyPrefs = { hideContent: boolean; noBadge?: boolean };
 export const defaultPrefs: NotifyPrefs = { hideContent: false };
 
 /** Paths the backend answers itself; they are never cached, whatever the method or the destination. */
-const BACKEND_PATH = /^\/(?:api|ws|oauth|auth\/oidc|carddav|\.well-known)(?:\/|$)/;
+const BACKEND_PATH = /^\/(?:api|ws|oauth|auth\/oidc|recovery-email|carddav|\.well-known)(?:\/|$)/;
 
 /** Built files carry a content hash in their name, so a cached copy can never be stale. */
 const IMMUTABLE_PATH = /^\/assets\/.+-[\w-]{6,}\.[a-z0-9]+$/i;

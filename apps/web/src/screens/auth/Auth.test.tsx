@@ -432,6 +432,8 @@ describe('the lock screen', () => {
       { container: box },
     );
     const opened = await screen.findByRole('dialog', { name: 'Pièce jointe' });
+    const button = within(opened).getByRole('button', { name: 'Télécharger' });
+    act(() => button.focus());
     act(() => {
       queryClient.setQueryData(['auth.me'], {
         user: { ...fx.me, hasLockPin: true, lockPinLength: 4, locked: true },
@@ -451,6 +453,8 @@ describe('the lock screen', () => {
       queryClient.setQueryData(['auth.me'], { user: { ...fx.me, hasLockPin: true, locked: false } });
     });
     await waitFor(() => expect(document.documentElement.hasAttribute('data-locked')).toBe(false));
+    // The keyboard is back where it was.
+    await waitFor(() => expect(document.activeElement).toBe(button));
     win.unmount();
     box.remove();
   });

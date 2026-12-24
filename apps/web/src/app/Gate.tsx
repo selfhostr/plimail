@@ -56,6 +56,28 @@ function useUnfinishedLock(): boolean {
   return waiting;
 }
 
+/** Remembers the focused element and the place of the caret in it; the function returned gives them back. */
+function keepFocus(): () => void {
+  const focused = document.activeElement;
+  const selection = document.getSelection();
+  const range =
+    selection?.rangeCount && focused?.contains(selection.getRangeAt(0).startContainer)
+      ? selection.getRangeAt(0).cloneRange()
+      : null;
+  return () => {
+    // Once the app is drawn again: a hidden element cannot take the focus.
+    requestAnimationFrame(() => {
+      const taken = document.activeElement && document.activeElement !== document.body;
+      if (taken || !(focused instanceof HTMLElement) || !focused.isConnected) return;
+      focused.focus({ preventScroll: true });
+      if (range && document.activeElement === focused) {
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+    });
+  };
+}
+
 /**
  * The lock screen, over everything. A window of the app (attachment viewer, Réglages, a menu) is not inside the app's
  * element but beside it, in <body>: hiding the app alone left it readable over the lock. So the lock stands in <body>
@@ -63,6 +85,10 @@ function useUnfinishedLock(): boolean {
  * the rest of the page inert and keeps the focus to itself, except for an element that says this.
  */
 function Lock({ user }: { user: Me | undefined }) {
+  // Where the keyboard was, read before the lock takes it. A window that had it (compose, the viewer) hears no key
+  // until it has it again, and the letters typed would be shortcuts of the list behind.
+  const [giveBack] = useState(keepFocus);
+  useEffect(() => giveBack, [giveBack]);
   useLayoutEffect(() => {
     document.documentElement.dataset.locked = '';
     return () => {

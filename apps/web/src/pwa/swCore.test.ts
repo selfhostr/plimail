@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import * as contract from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
 import {
   appIsInForeground,
@@ -45,6 +46,15 @@ describe('what the worker caches', () => {
         origin,
       ),
     ).toBe('network');
+  });
+
+  it('leaves to the server every page of its own, as the contract lists them', () => {
+    const lists = Object.entries(contract).flatMap(([name, value]) =>
+      name.endsWith('Routes') && Array.isArray(value) ? (value as { path: string }[]) : [],
+    );
+    const own = lists.map((r) => r.path).filter((p) => !p.startsWith('/api/'));
+    expect(own).toContain('/recovery-email/confirm');
+    for (const path of own) expect([path, get(path, 'navigate')]).toEqual([path, 'network']);
   });
 
   it('caches the hashed build files, the page and the icons', () => {

@@ -2,11 +2,11 @@
 //
 // - Microsoft: a public client for personal accounts (Outlook.com, Hotmail, Live, MSN), signed in with a code
 //   (oauth/device.ts, specs/api/oauth.md, "Sign-in with a code"). No redirect, so no relay and nothing for the host
-//   to set up. Its id is the only value to replace here.
+//   to set up. Its id is public and has no secret.
 // - Google: signed in through the relay (specs/api/oauth.md, "The selfhostr relay"), for an instance with no client
 //   of its own. Its secret is not secret for a distributed app: it identifies the app, it does not protect a user.
 //
-// The values below are placeholders until the apps are created: a `REPLACE_` value is never offered.
+// The Google values are placeholders until its app is created: a `REPLACE_` value is never offered.
 
 import { scrubEmails } from '@plimail/core';
 import type { Provider, SignInClient } from './signin.ts';
@@ -21,7 +21,7 @@ export const BUILTIN_APPS: BuiltinApps = {
     clientId: 'REPLACE_WITH_SELFHOSTR_GOOGLE_CLIENT_ID',
     clientSecret: 'REPLACE_WITH_SELFHOSTR_GOOGLE_CLIENT_SECRET',
   },
-  microsoft: { clientId: 'REPLACE_WITH_SELFHOSTR_MICROSOFT_CLIENT_ID' },
+  microsoft: { clientId: '0d3b40a2-8dad-47f3-8da3-73603a4f4d5d' },
 };
 
 /** Whether the release ships a real app for this provider (Google: with its secret). */

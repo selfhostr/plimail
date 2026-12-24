@@ -62,7 +62,7 @@ The OAuth 2.0 device authorization grant (RFC 8628), as Microsoft documents it
 (learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code). The app is the release's
 (`BUILTIN_APPS.microsoft` in `oauth/builtin.ts`), a public client: its id is not a secret, there is no secret and no
 redirect URI, so it works whatever the address of the instance (plain HTTP on a local network included) and never
-goes through the relay. While the id is the `REPLACE_WITH_...` placeholder, nothing is offered. Not offered either
+goes through the relay. In a build whose id is a `REPLACE_WITH_...` placeholder, nothing is offered. Not offered either
 with `OAUTH_REFRESH_DISABLED` (shadow run: Microsoft is never contacted).
 
 1. `oauth.deviceStart` asks `https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode` for a code with the

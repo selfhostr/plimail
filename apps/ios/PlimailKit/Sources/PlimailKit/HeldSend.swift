@@ -7,8 +7,8 @@ public import Foundation
 public struct HeldSendStatus: Sendable, Equatable {
     public enum Outcome: Sendable, Equatable {
         case done
-        /// It did not leave: the message comes back in the composer. The server's reason, when it gives one.
-        case failed(String?)
+        /// It did not leave: the message comes back in the composer. The reason, when it is a known one.
+        case failed(Translated?)
         /// Nobody knows: the user looks in the sent mail.
         case unknown
     }
@@ -26,7 +26,9 @@ public struct HeldSendStatus: Sendable, Equatable {
     init(json: [String: Any]) {
         switch json["status"] as? String {
         case "sent", "cancelled": outcome = .done
-        case "failed", "lost": outcome = .failed((json["error"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        // The mail server took the message and never answered: sent again by mistake, it could arrive twice.
+        case "failed" where json["code"] as? String == SendFailure.checkSent: outcome = .unknown
+        case "failed", "lost": outcome = .failed(SendFailure.reason(json["code"] as? String))
         case "unknown": outcome = .unknown
         default: outcome = nil
         }
@@ -52,10 +54,10 @@ public enum HeldSend {
         fr: "Le serveur de mail vérifie le message.", en: "The mail server is checking the message.",
         de: "Der Mailserver prüft die Nachricht.", it: "Il server di posta sta verificando il messaggio.")
     static let waitingLong = Translated(
-        fr: "Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l'envoi continue.",
-        en: "The mail server is still checking the message, which can take a few minutes. You can close this window: sending goes on.",
-        de: "Der Mailserver prüft die Nachricht noch, das kann einige Minuten dauern. Dieses Fenster kann geschlossen werden: Das Senden läuft weiter.",
-        it: "Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi chiudere questa finestra: l'invio continua.")
+        fr: "Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez continuer, l'envoi se poursuit.",
+        en: "The mail server is still checking the message, which can take a few minutes. You can carry on, sending continues.",
+        de: "Der Mailserver prüft die Nachricht noch, das kann einige Minuten dauern. Sie können weiterarbeiten, das Senden läuft weiter.",
+        it: "Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi continuare, l'invio prosegue.")
     public static let sent = Translated(fr: "Message envoyé", en: "Message sent", de: "Nachricht gesendet", it: "Messaggio inviato")
     public static let failed = Translated(
         fr: "L'envoi a échoué.", en: "Sending failed.", de: "Senden fehlgeschlagen.", it: "Invio non riuscito.")

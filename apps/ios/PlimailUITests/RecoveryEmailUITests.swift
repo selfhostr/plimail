@@ -88,7 +88,7 @@ final class RecoveryEmailUITests: XCTestCase {
 
         // Cancelled without a password, asked again, the link sent once more.
         press(app.buttons["recoveryCancel"])
-        reads(app, "recoverySaid", "Ajout annulé.")
+        reads(app, "recoverySaid", "Demande annulée.")
         XCTAssertTrue(app.staticTexts["recoveryPending"].waitForNonExistence(timeout: 10))
         press(app.buttons["recoveryAdd"])
         type("ailleurs@example.org", into: app.textFields["recoveryEmailField"])

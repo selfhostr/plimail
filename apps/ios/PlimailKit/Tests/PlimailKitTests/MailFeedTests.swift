@@ -147,7 +147,7 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         let message = OutgoingMessage(
             from: from, to: ["jonas@example.com"], subject: "Vélo", body: "Départ 9 h\n--\nAlex",
             draft: DraftPointer(uid: 31, folder: "Drafts", accountId: "acc"), bodyHasSignature: true)
-        _ = try await client.send(message)
+        _ = try await client.send(message, key: "k")
         let draft = try #require(transport.lastBody?["draft"] as? [String: Any])
         #expect(draft["uid"] as? Int == 31)
         #expect(draft["folder"] as? String == "Drafts")

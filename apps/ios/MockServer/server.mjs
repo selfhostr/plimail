@@ -1510,8 +1510,10 @@ const mockServer = createServer(async (req, res) => {
   }
   // Where the held send is: `GET /__mock/send?status=sending|failed|sent`, `awaiting=1`: the mail server has not answered yet.
   if (route === 'GET /api/mail/send/held-1')
-    return send(res, 200, { status: heldSend.status, ...(heldSend.awaiting ? { awaitingServer: true } : {}),
-      ...(heldSend.status === 'failed' ? { error: 'Boîte pleine' } : {}) });
+    return send(res, 200, { status: heldSend.status === 'uncertain' ? 'failed' : heldSend.status,
+      ...(heldSend.status === 'uncertain' ? { error: 'This message may already have been sent.', code: 'check_sent' } : {}),
+      ...(heldSend.awaiting ? { awaitingServer: true } : {}),
+      ...(heldSend.status === 'failed' ? { error: 'Sending is turned off', code: 'smtp_disabled' } : {}) });
   if (route === 'POST /api/mail/send/held-1/cancel') return send(res, 200, { cancelled: true });
   if (route === 'GET /api/calendar/accounts') return send(res, 200, calendar.accounts);
   if (/^POST \/api\/calendar\/accounts\/[^/]+\/sync$/.test(route)) {

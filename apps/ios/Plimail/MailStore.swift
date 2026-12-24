@@ -392,11 +392,13 @@ final class MailStore {
 
     /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
     /// and brings the message back if it did not leave.
-    func watchSend(_ pendingId: String, until: Date, reopen: ComposeRequest) async {
+    /// `held`: the time of « Annuler », counted from now on this phone: the server's clock may say another hour.
+    func watchSend(_ pendingId: String, held: Duration, reopen: ComposeRequest) async {
         var said = 0
-        try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 1))
+        let until = ContinuousClock.now + held
+        try? await Task.sleep(until: until + .seconds(1), clock: .continuous)
         while client.hasCredential {
-            let elapsed = Date.now.timeIntervalSince(until)
+            let elapsed = TimeInterval(until.duration(to: .now).components.seconds)
             // A question that failed is asked again until the end.
             if let status = try? await client.heldSendStatus(pendingId: pendingId) {
                 switch status.outcome {
@@ -406,7 +408,7 @@ final class MailStore {
                     return
                 case .failed(let reason)?:
                     var again = reopen
-                    again.failure = [HeldSend.failed.text, reason].compactMap { $0 }.joined(separator: " ")
+                    again.failure = [HeldSend.failed.text, reason?.text].compactMap { $0 }.joined(separator: " ")
                     // Never in place of a message being written.
                     if compose != nil { show(again.failure ?? "", isError: true) }
                     while compose != nil { try? await Task.sleep(for: .seconds(1)) }

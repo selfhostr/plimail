@@ -158,10 +158,10 @@ public enum RecoveryEmailText {
         de: "Link erneut senden",
         it: "Invia di nuovo il link")
     public static let cancelPending = Translated(
-        fr: "Annuler l'ajout",
-        en: "Cancel the change",
-        de: "Änderung abbrechen",
-        it: "Annulla la modifica")
+        fr: "Annuler la demande",
+        en: "Cancel the request",
+        de: "Anfrage abbrechen",
+        it: "Annulla la richiesta")
     public static func sent(_ email: String) -> Translated {
         Translated(
             fr: "Lien envoyé à \(email). Ouvrez-le dans les 24 heures pour activer cette adresse. D'ici là, rien ne change.",
@@ -170,10 +170,10 @@ public enum RecoveryEmailText {
             it: "Link inviato a \(email). Aprilo entro 24 ore per attivare questo indirizzo. Fino ad allora non cambia nulla.")
     }
     public static let cancelled = Translated(
-        fr: "Ajout annulé.",
-        en: "Change cancelled.",
-        de: "Änderung abgebrochen.",
-        it: "Modifica annullata.")
+        fr: "Demande annulée.",
+        en: "Request cancelled.",
+        de: "Anfrage abgebrochen.",
+        it: "Richiesta annullata.")
     public static let removed = Translated(
         fr: "Adresse de secours retirée.",
         en: "Recovery address removed.",
@@ -290,10 +290,11 @@ extension PlimailClient {
     }
 
     /// A call made by hand, for what the generated client cannot say or read: the status and the JSON. A refused session throws.
-    func rawJSON(_ method: HTTPRequest.Method, _ path: String, body: Data? = nil, operation: String) async throws -> (Int, Data) {
+    func rawJSON(_ method: HTTPRequest.Method, _ path: String, body: Data? = nil, headers: [HTTPField.Name: String] = [:], operation: String) async throws -> (Int, Data) {
         try await signedIn {
             var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
             if body != nil { request.headerFields[.contentType] = "application/json" }
+            for (name, value) in headers { request.headerFields[name] = value }
             let (response, answer) = try await AuthMiddleware(store: store).intercept(
                 request, body: body.map { HTTPBody($0) }, baseURL: serverURL, operationID: operation
             ) { request, body, baseURL in

@@ -40,9 +40,19 @@ final class HeldSendUITests: XCTestCase {
         XCTAssertTrue(MockServerControl.setHeldSend("failed"))
         let app = sendAReply()
         XCTAssertTrue(app.textFields["subjectField"].waitForExistence(timeout: 40), "back in the composer")
-        XCTAssertTrue(app.staticTexts["errorMessage"].waitForLabel("L'envoi a échoué. Boîte pleine"), "and it says why")
+        XCTAssertTrue(app.staticTexts["errorMessage"].waitForLabel("L'envoi a échoué. L'envoi est désactivé sur ce serveur."), "and it says why")
         XCTAssertEqual(app.textFields["subjectField"].value as? String, "Re: Dîner samedi ?")
         XCTAssertTrue((app.descendants(matching: .any)["bodyField"].firstMatch.value as? String ?? "").contains("Avec plaisir"))
+    }
+
+    /// The mail server took it and never answered: it may have left, so it is not offered to be sent again.
+    @MainActor
+    func testAMessageThatMayHaveLeftDoesNotComeBack() throws {
+        XCTAssertTrue(MockServerControl.setHeldSend("uncertain"))
+        let app = sendAReply()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Le message est peut-être parti : vérifiez Envoyés.", timeout: 40))
+        sleep(3)
+        XCTAssertFalse(app.textFields["subjectField"].exists, "no composer")
     }
 
     @MainActor

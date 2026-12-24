@@ -324,7 +324,7 @@ private var utc: Calendar {
             OutgoingMessage(
                 from: from, to: ["camille@example.net"], cc: ["lea@example.net"], subject: "Re: Dîner", body: "Oui",
                 quotedBody: "> Salut", inReplyTo: "<m1@example.net>", references: "<m1@example.net>",
-                priority: .high, files: [file]))
+                priority: .high, files: [file]), key: "k")
         #expect(outcome == .sent(rejected: []))
         let body = try #require(transport.lastBody)
         #expect(body["accountId"] as? String == "acc")
@@ -345,7 +345,7 @@ private var utc: Calendar {
         let (client, transport) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
         let outcome = try await client.send(
-            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6))
+            OutgoingMessage(from: from, to: ["camille@example.net"], subject: "A", body: "B", undoSeconds: 6), key: "k")
         #expect(transport.lastBody?["undoSeconds"] as? Int == 6)
         guard case .held(let pendingId, let sendAt) = outcome else {
             Issue.record("not held")
@@ -437,11 +437,11 @@ private var utc: Calendar {
         }
     }
 
-    @Test func sendWithoutRecipientIsRefusedWithTheServerMessage() async throws {
+    @Test func sendWithoutRecipientIsACertainRefusal() async throws {
         let (client, _) = try await signedIn()
         let from = SenderIdentity(accountId: "acc", name: "Alex", email: "alex@example.org")
-        await #expect(throws: PlimailError.rejected("badRequest", message: "At least one recipient is required")) {
-            try await client.send(OutgoingMessage(from: from, to: [], subject: "", body: ""))
+        await #expect(throws: SendFailure(code: nil, isCertain: true)) {
+            try await client.send(OutgoingMessage(from: from, to: [], subject: "", body: ""), key: "k")
         }
     }
 }

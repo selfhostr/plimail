@@ -48,6 +48,8 @@ struct ComposeView: View {
     @State private var choosingTime = false
     /// One per message, the same on a retry: a lost answer does not schedule it twice.
     @State private var scheduleKey = UUID().uuidString
+    /// The same for the send itself.
+    @State private var sendKey = SendKey()
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -776,7 +778,7 @@ struct ComposeView: View {
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
         do {
-            let outcome = try await store.client.send(message)
+            let outcome = try await store.client.send(message, key: sendKey.key(for: message))
             dismiss()
             store.mailChanged()
             switch outcome {
@@ -785,7 +787,7 @@ struct ComposeView: View {
             case .sent(let rejected):
                 store.show(
                     String(localized: "Envoyé, mais refusé pour : \(rejected.joined(separator: ", "))"), isError: true)
-            case .held(let pendingId, let sendAt):
+            case .held(let pendingId, _):
                 // The closure outlives this view: it holds the store, not the environment.
                 let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files)
                 store.show(
@@ -793,11 +795,11 @@ struct ComposeView: View {
                     undo: {
                         Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
                     })
-                let until = sendAt ?? Date.now.addingTimeInterval(Double(message.undoSeconds ?? 0))
-                Task { await store.watchSend(pendingId, until: until, reopen: reopen) }
+                Task { await store.watchSend(pendingId, held: .seconds(message.undoSeconds ?? 0), reopen: reopen) }
             }
-        } catch PlimailError.rejected(_, let reason?) {
-            failure = String(localized: "L'envoi a échoué : \(reason)")
+        } catch let refusal as SendFailure {
+            sendKey.failed(refusal)
+            failure = refusal.text
         } catch {
             failure = model.failure(error)
         }

@@ -22,7 +22,10 @@ import Testing
         #expect(read(["status": "sending", "awaitingServer": true]).awaitingServer)
         #expect(read(["status": "pending"]).outcome == nil)
         #expect(read(["status": "sent"]).outcome == .done && read(["status": "cancelled"]).outcome == .done)
-        #expect(read(["status": "failed", "error": "Boîte pleine"]).outcome == .failed("Boîte pleine"))
+        #expect(read(["status": "failed", "error": "Message was rejected"]).outcome == .failed(nil), "the server's English is not shown")
+        #expect(read(["status": "failed", "error": "x", "code": "smtp_disabled"]).outcome == .failed(SendFailure.reason("smtp_disabled")))
+        // It may have left: the composer does not open again on it.
+        #expect(read(["status": "failed", "error": "x", "code": "check_sent"]).outcome == .unknown)
         #expect(read(["status": "lost"]).outcome == .failed(nil))
         #expect(read(["status": "unknown"]).outcome == .unknown)
     }

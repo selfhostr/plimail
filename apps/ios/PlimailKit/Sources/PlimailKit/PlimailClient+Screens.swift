@@ -318,7 +318,8 @@ extension PlimailClient {
         message.forwarded.map { .init(messageId: $0.messageId, part: $0.part, contentId: $0.contentId) }
     }
 
-    public func send(_ message: OutgoingMessage) async throws -> SendOutcome {
+    /// `key`: `SendKey`'s, the same on a retry. A refusal, or no answer, is a `SendFailure`.
+    public func send(_ message: OutgoingMessage, key: String) async throws -> SendOutcome {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
@@ -346,26 +347,25 @@ extension PlimailClient {
             undoSeconds: message.undoSeconds.map(Double.init),
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
-        return try await signedIn {
-            switch try await client.mailSendSend(body: .json(body)) {
-            case .ok(let ok):
-                let result = try ok.body.json
-                if let held = result.value1 { return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt)) }
-                return .sent(rejected: result.value2?.rejected ?? [])
-            case .accepted(let accepted):
-                let held = try accepted.body.json
-                return .held(pendingId: held.pendingId, sendAt: Self.instant(held.sendAt))
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
-            case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
-            case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)
-            case .internalServerError(let r):
-                throw PlimailError.rejected("internalServerError", message: try? r.body.json.error)
-            case .badGateway(let r): throw PlimailError.rejected("badGateway", message: try? r.body.json.error)
-            case .serviceUnavailable(let r):
-                throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
-            case let other: throw Self.rejection(other)
-            }
+        let status: Int
+        let data: Data
+        do {
+            (status, data) = try await rawJSON(
+                .post, "/api/mail/send", body: JSONEncoder().encode(body), headers: [HTTPField.Name("X-Idempotency-Key")!: key],
+                operation: "mailSend_send")
+        } catch PlimailError.unauthorized(let reason) {
+            throw PlimailError.unauthorized(reason)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SendFailure(code: nil, isCertain: false)
         }
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard status == 200 || status == 202 else { throw SendFailure(status: status, json: json) }
+        if json?["pending"] as? Bool == true, let id = json?["pendingId"] as? String {
+            return .held(pendingId: id, sendAt: (json?["sendAt"] as? String).flatMap(Self.instant))
+        }
+        return .sent(rejected: json?["rejected"] as? [String] ?? [])
     }
 
     /// Hands `message` to the server to leave at `date` (`mailSend.createScheduled`). `clientKey` is drawn once per

@@ -91,30 +91,32 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
     val title = stringResource(R.string.lock_biometric_title)
     val negative = stringResource(R.string.lock_biometric_negative)
     var prompted by rememberSaveable { mutableStateOf(false) }
-    // A prompt is open: never two at once, and the phone's screen lock it may show over the app (a full
-    // activity before Android 11) is no return from the background.
-    var authenticating by remember { mutableStateOf(false) }
-    val prompt: () -> Unit = {
-        val request = if (canBiometric && !authenticating) viewModel.biometricRequest() else null
-        if (request != null && activity != null) {
-            authenticating = true
-            showBiometricPrompt(
-                activity,
-                title,
-                negative,
-                request,
-                onSuccess = {
-                    authenticating = false
-                    viewModel.biometricSucceeded(it)
+    val turn = remember { PromptTurn() }
+    val owner = LocalLifecycleOwner.current.lifecycle
+    // Made with the screen, not with the request: after a rotation, an open prompt answers the new one.
+    val biometricPrompt = remember(activity) {
+        activity?.let {
+            biometricPrompt(
+                it,
+                onSuccess = { cipher ->
+                    turn.ended(visible = true)
+                    viewModel.biometricSucceeded(cipher)
                 },
-                onEnd = { authenticating = false },
+                onEnd = { if (turn.ended(visible = owner.currentState.isAtLeast(Lifecycle.State.STARTED))) prompted = false },
             )
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (activity?.isChangingConfigurations != true && !authenticating) prompted = false
+    val prompt: () -> Unit = {
+        val request = if (canBiometric && !turn.open) viewModel.biometricRequest() else null
+        if (request != null && biometricPrompt != null) {
+            turn.opened(request)
+            biometricPrompt.ask(request, title, negative)
+        }
     }
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (turn.stopped(changingConfigurations = activity?.isChangingConfigurations == true)) prompted = false
+    }
+    val lifecycle by owner.currentStateAsState()
     val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     LaunchedEffect(canBiometric, resumed, prompted) {
         if (canBiometric && resumed && !prompted) {
@@ -142,36 +144,56 @@ private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (th
 }
 
 /**
+ * Whether a prompt is open (never two at once), and when the next stay in the foreground asks again by itself:
+ * [stopped] and [ended] say so. The strong prompt never outlives a stop, and not every version of Android tells its end
+ * then. The weak one may be the phone's screen lock, a full activity over the app before Android 11: that stop is
+ * no leave, unless it ends while the app is still away.
+ */
+internal class PromptTurn {
+    private var request: BiometricRequest? = null
+    val open: Boolean get() = request != null
+
+    fun opened(request: BiometricRequest) {
+        this.request = request
+    }
+
+    fun ended(visible: Boolean): Boolean {
+        request = null
+        return !visible
+    }
+
+    fun stopped(changingConfigurations: Boolean): Boolean {
+        if (changingConfigurations || request == BiometricRequest.Weak) return false
+        request = null
+        return true
+    }
+}
+
+private fun biometricPrompt(activity: FragmentActivity, onSuccess: (Cipher?) -> Unit, onEnd: () -> Unit) = BiometricPrompt(
+    activity,
+    ContextCompat.getMainExecutor(activity),
+    object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
+            onSuccess(result.cryptoObject?.cipher)
+
+        /** Cancelled, "Utiliser le code PIN", too many tries: the PIN pad stays, the key asks again. */
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onEnd()
+    },
+)
+
+/**
  * The strong kind: `BIOMETRIC_STRONG` bound to the Keystore key, with "Utiliser le code PIN" to close it. The
  * weak kind: `BIOMETRIC_WEAK | DEVICE_CREDENTIAL`, where the system offers the phone's own screen lock instead
  * (no negative button is allowed then).
  */
-private fun showBiometricPrompt(
-    activity: FragmentActivity,
-    title: String,
-    negative: String,
-    request: BiometricRequest,
-    onSuccess: (Cipher?) -> Unit,
-    onEnd: () -> Unit,
-) {
-    val prompt = BiometricPrompt(
-        activity,
-        ContextCompat.getMainExecutor(activity),
-        object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
-                onSuccess(result.cryptoObject?.cipher)
-
-            /** Cancelled, "Utiliser le code PIN", too many tries: the PIN pad stays, the key asks again. */
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onEnd()
-        },
-    )
+private fun BiometricPrompt.ask(request: BiometricRequest, title: String, negative: String) {
     val info = BiometricPrompt.PromptInfo.Builder().setTitle(title)
     when (request) {
-        is BiometricRequest.Strong -> prompt.authenticate(
+        is BiometricRequest.Strong -> authenticate(
             info.setNegativeButtonText(negative).setAllowedAuthenticators(BIOMETRIC_STRONG).build(),
             BiometricPrompt.CryptoObject(request.cipher),
         )
-        BiometricRequest.Weak -> prompt.authenticate(info.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
+        BiometricRequest.Weak -> authenticate(info.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
     }
 }
 
@@ -198,10 +220,11 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
             Text(
                 when (error) {
                     null -> stringResource(R.string.lock_prompt)
-                    LockError.WrongPin -> stringResource(R.string.lock_error_wrong)
-                    LockError.WrongPinOffline ->
-                        if (state.triesLeft > 1) stringResource(R.string.lock_error_wrong_offline, state.triesLeft)
-                        else stringResource(R.string.lock_error_wrong_offline_last)
+                    LockError.WrongPin, LockError.WrongPinOffline -> when (state.triesLeft) {
+                        0 -> stringResource(R.string.lock_error_wrong)
+                        1 -> stringResource(R.string.lock_error_wrong_last)
+                        else -> stringResource(R.string.lock_error_wrong_left, state.triesLeft)
+                    }
                     LockError.Network -> stringResource(R.string.lock_error_network)
                     LockError.Failed -> stringResource(R.string.lock_error_failed)
                 },

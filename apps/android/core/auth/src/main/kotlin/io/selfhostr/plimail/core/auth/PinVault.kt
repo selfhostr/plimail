@@ -32,8 +32,13 @@ data class PinRecord(
 interface PinStore {
     fun read(): PinRecord
 
-    /** True once [record] is on the disk, flushed. */
+    /** True once [record] is on the disk, flushed; false: [read] still gives the one before. */
     fun write(record: PinRecord): Boolean
+
+    /** Forgets everything, also when the disk is too full to write. */
+    fun erase() {
+        write(PinRecord())
+    }
 }
 
 class InMemoryPinStore(var record: PinRecord = PinRecord()) : PinStore {
@@ -44,8 +49,9 @@ class InMemoryPinStore(var record: PinRecord = PinRecord()) : PinStore {
     }
 }
 
-class SharedPreferencesPinStore(context: Context) : PinStore {
-    private val prefs = context.getSharedPreferences("plimail.lock.pin", Context.MODE_PRIVATE)
+class SharedPreferencesPinStore(private val context: Context) : PinStore {
+    // Asked for each time: [erase] may delete the file, and an instance kept would write the old values back.
+    private val prefs get() = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     override fun read() = PinRecord(
         device = prefs.getString("device", null),
@@ -55,13 +61,33 @@ class SharedPreferencesPinStore(context: Context) : PinStore {
     )
 
     // Committed: the file is written and synced, and its answer tells whether the try may go on.
+    override fun write(record: PinRecord): Boolean {
+        val before = read()
+        if (commit(record)) return true
+        // The preferences keep in memory what the disk refused: a try that never took place would count.
+        commit(before)
+        return false
+    }
+
+    override fun erase() = context.wipePreferences(NAME)
+
     @SuppressLint("ApplySharedPref")
-    override fun write(record: PinRecord): Boolean = prefs.edit()
+    private fun commit(record: PinRecord): Boolean = prefs.edit()
         .putString("device", record.device)
         .putInt("tries", record.tries)
         .putBoolean("checking", record.checking)
         .putString("sealed", record.sealed)
         .commit()
+
+    private companion object {
+        const val NAME = "plimail.lock.pin"
+    }
+}
+
+/** Empties the preferences [name]; a disk too full to write the empty file still lets the file go. */
+@SuppressLint("ApplySharedPref")
+internal fun Context.wipePreferences(name: String) {
+    if (!getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()) deleteSharedPreferences(name)
 }
 
 /** The salted slow hash of the PIN, the only trace of it on the phone. Never printed. */
@@ -112,9 +138,16 @@ class PinVault(
     private fun record(device: String): PinRecord = store.read().takeIf { it.device == device } ?: PinRecord(device)
 
     /**
+     * Writes what must not stay as it was: a try known to be right (left on the disk, a fifth one would sign out at the
+     * next start), a verifier that must go. The disk refusing, everything goes: no verifier, so no try without the server.
+     */
+    private fun settle(record: PinRecord) {
+        if (!store.write(record)) store.erase()
+    }
+
+    /**
      * Counts a try, on the disk before it returns: its number, 1 to [MAX_TRIES], or null when it could not be
-     * written (then nothing may be checked). The server having refused five without signing out (its count
-     * lasts 15 minutes, this one does not end) leaves one try without it, the last.
+     * written (then nothing may be checked). Past the last (the app killed while the server was asked), it is the last again.
      */
     @Synchronized
     fun begin(device: String): Int? {
@@ -141,14 +174,14 @@ class PinVault(
     @Synchronized
     fun accepted(device: String) {
         val r = record(device)
-        if (r.tries != 0 || r.checking) store.write(r.copy(tries = 0, checking = false))
+        if (r.tries != 0 || r.checking) settle(r.copy(tries = 0, checking = false))
     }
 
     /** The server refused a PIN this phone had accepted: the PIN changed elsewhere, and that was a wrong try. */
     @Synchronized
     fun refusedAfterAll(device: String) {
         generation++
-        store.write(PinRecord(device, tries = 1))
+        settle(PinRecord(device, tries = 1))
     }
 
     /** The fifth try was being checked here when the app died: it stays a wrong one. */
@@ -160,8 +193,14 @@ class PinVault(
 
     /** Checks [pin] on the phone, for the try [begin] just counted. */
     fun check(device: String, pin: String): PinCheck {
-        val verifier = open(device) ?: return PinCheck.Unknown
-        val noted = synchronized(this) { store.write(record(device).copy(checking = true)) }
+        val sealed = sealed(device)
+        val verifier = open(device, sealed) ?: return PinCheck.Unknown
+        val noted = synchronized(this) {
+            val r = record(device)
+            // Signed out, or the PIN changed, meanwhile.
+            if (r.sealed != sealed) return PinCheck.Unknown
+            store.write(r.copy(checking = true))
+        }
         if (!noted) return PinCheck.NotWritten
         return if (verifier.opens(pin)) PinCheck.Right else PinCheck.Wrong
     }
@@ -176,33 +215,67 @@ class PinVault(
         // The Keystore refused: no PIN without the server. A verifier that opened was another PIN's: it goes; one
         // that could not be read may still be right.
         if (sealed == null && kept == null) return
-        synchronized(this) { if (since == generation) store.write(record(device).copy(sealed = sealed)) }
+        synchronized(this) {
+            if (since != generation) return
+            val next = record(device).copy(sealed = sealed)
+            // Not written, a verifier of another PIN must not stay either.
+            if (kept != null) settle(next) else store.write(next)
+        }
     }
 
     /** The server refused [pin]: a verifier that would accept it is of a PIN changed elsewhere. */
     fun forgetIfOpens(device: String, pin: String) {
-        val since = generation
-        if (open(device)?.opens(pin) != true) return
-        synchronized(this) { if (since == generation) store.write(record(device).copy(sealed = null)) }
+        val sealed = sealed(device)
+        if (open(device, sealed)?.opens(pin) == true) forget(device, sealed)
     }
 
     /** The server says the PIN has [length] digits: a verifier of another length is of a PIN changed elsewhere. */
     fun forgetUnlessLength(device: String, length: Int) {
-        val since = generation
-        val kept = open(device) ?: return
-        if (kept.length == length) return
-        synchronized(this) { if (since == generation) store.write(record(device).copy(sealed = null)) }
+        val sealed = sealed(device)
+        val kept = open(device, sealed) ?: return
+        if (kept.length != length) forget(device, sealed)
+    }
+
+    /** Only the verifier that was looked at: a new one may have come meanwhile. */
+    @Synchronized
+    private fun forget(device: String, sealed: String?) {
+        val r = record(device)
+        if (r.sealed == sealed) settle(r.copy(sealed = null))
+    }
+
+    /**
+     * The PIN is about to change on the server: its verifier leaves the disk first, since the answer may be lost, or the
+     * app killed, once the change is made. Returns it, for [putBack] when nothing changed. The count stays.
+     */
+    @Synchronized
+    fun setAside(device: String): String? {
+        generation++
+        val r = record(device)
+        if (r.sealed != null) settle(r.copy(sealed = null))
+        return r.sealed
+    }
+
+    /** [sealed], from [setAside], is the verifier of [pin]. */
+    fun opens(device: String, sealed: String, pin: String): Boolean = open(device, sealed)?.opens(pin) == true
+
+    @Synchronized
+    fun putBack(device: String, sealed: String, since: Int) {
+        val r = record(device)
+        if (since == generation && r.sealed == null) store.write(r.copy(sealed = sealed))
     }
 
     /** The PIN changed or went, or the session did: the verifier and the count go. */
     @Synchronized
     fun clear() {
         generation++
-        if (store.read() != PinRecord()) store.write(PinRecord())
+        if (store.read() != PinRecord()) store.erase()
     }
 
-    private fun open(device: String): PinVerifier? {
-        val sealed = synchronized(this) { record(device).sealed } ?: return null
+    @Synchronized
+    private fun sealed(device: String): String? = record(device).sealed
+
+    private fun open(device: String, sealed: String? = sealed(device)): PinVerifier? {
+        if (sealed == null) return null
         return try {
             json.decodeFromString(PinVerifier.serializer(), cipher.open(Base64.getDecoder().decode(sealed)).decodeToString())
         } catch (e: SessionCorruptException) {

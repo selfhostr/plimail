@@ -74,10 +74,10 @@ async function user(username: string, opts: { admin?: boolean; totp?: boolean } 
 }
 
 /** An open browser session of `id`. `recent`: signed in a moment ago. */
-async function open(id: string, username: string, admin: boolean, recent = true) {
+async function open(id: string, username: string, admin: boolean, recent = true, sessionEpoch = 0) {
   let cookie = await loginCookie(
     deps,
-    { userId: id, username, isAdmin: admin, sessionEpoch: 0, ...(recent && { reauthAt: clock }) },
+    { userId: id, username, isAdmin: admin, sessionEpoch, ...(recent && { reauthAt: clock }) },
     randomUUID(),
   );
   return async (method: string, path: string, body?: unknown) => {
@@ -381,6 +381,22 @@ describe('a means that has just been set confirms nothing for an hour', () => {
     expect((await passkeyConfirm(call, 'mine')).done.status).toBe(200);
     clock += HOUR + 1000;
     expect((await confirm(call, { password: OTHER })).status).toBe(200);
+  });
+
+  it('a password that somebody else ended the sign-ins of stays the old one', async () => {
+    const id = await user('root', { admin: true });
+    const other = await user('ann', { admin: true, totp: true });
+    const call = await open(id, 'root', true);
+    await confirm(call, { password: PASSWORD });
+    expect((await call('POST', `/api/admin/users/${other}/totp/disable`)).status).toBe(200);
+    expect((await call('POST', `/api/admin/users/${other}/sessions/revoke`)).status).toBe(200);
+    const ann = await open(other, 'ann', true, false, 2);
+    expect((await confirm(ann, { password: PASSWORD })).status).toBe(200);
+
+    // One that somebody else set is new.
+    expect((await call('POST', `/api/admin/users/${other}/password`, { password: OTHER })).status).toBe(200);
+    const again = await open(other, 'ann', true, false, 3);
+    expect(await confirm(again, { password: OTHER })).toMatchObject(TOO_NEW);
   });
 
   it('an authenticator, in any session: the older password does', async () => {

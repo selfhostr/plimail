@@ -38,7 +38,7 @@ import {
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
-import { logTotpEnabled } from '../auth/newMeans.ts';
+import { logMeansSet } from '../auth/newMeans.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -665,7 +665,7 @@ export function registerAuthRoutes(api: Api): void {
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
       await forgetTrustedDevices(trx, pending.userId);
-      await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
+      await logMeansSet(trx, 'totp_enabled', { id: pending.userId, username: row.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
       return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
@@ -1220,6 +1220,7 @@ export function registerAuthRoutes(api: Api): void {
       // it dead in between (a sign-out sent meanwhile would fail with 401 and leave it valid once moved).
       const deviceId = c.get('session').deviceId;
       if (deviceId) await moveDeviceEpoch(trx, deviceId, epoch);
+      await logMeansSet(trx, 'password_changed', { id: userId, username: user.username, ip });
       return { epoch };
     });
     if (!changed) return c.json({ error: 'The password changed meanwhile', code: 'password_changed' }, 409);
@@ -1230,12 +1231,6 @@ export function registerAuthRoutes(api: Api): void {
     const keep = session.id ?? undefined;
     await deps.sessions.destroyUser(userId, keep);
     deps.hub.closeUser(userId, keep);
-    void logAuthEvent(deps.db, deps.log, 'password_changed', {
-      userId,
-      username: user.username,
-      ip,
-      success: true,
-    });
     securityNotice(c, userId, 'password_changed');
     return c.json({ ok: true as const });
   });
@@ -1295,6 +1290,7 @@ export function registerAuthRoutes(api: Api): void {
         const passkeys = await removePasskeys(trx, id);
         await dropPendingRecoveryEmail(trx, id);
         await bumpSessionEpoch(trx, id);
+        await logMeansSet(trx, 'password_reset', { id, username: user?.username ?? null, ip });
         return {
           id,
           username: user?.username ?? null,
@@ -1306,12 +1302,6 @@ export function registerAuthRoutes(api: Api): void {
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
       await deps.sessions.destroyUser(reset.id);
       deps.hub.closeUser(reset.id);
-      void logAuthEvent(deps.db, deps.log, 'password_reset', {
-        userId: reset.id,
-        username: reset.username,
-        ip,
-        success: true,
-      });
       reviewNotice(c, reset.id);
       for (let i = 0; i < reset.unlinked; i++) {
         void logAuthEvent(deps.db, deps.log, 'identity_unlinked', {

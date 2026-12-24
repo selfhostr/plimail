@@ -36,7 +36,7 @@ import {
 } from '../auth/http.ts';
 import { EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
-import { logTotpEnabled } from '../auth/newMeans.ts';
+import { logMeansSet } from '../auth/newMeans.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import {
   normalizeRecoveryCode,
@@ -494,7 +494,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
         // The code just typed cannot sign in again.
         await setTotpLastStep(trx, row.id, step);
         await forgetTrustedDevices(trx, row.id);
-        await logTotpEnabled(trx, { id: row.id, username: row.username, ip });
+        await logMeansSet(trx, 'totp_enabled', { id: row.id, username: row.username, ip });
         const recoveryCodes = await replaceRecoveryCodes(trx, hmacKey, row.id, secret);
         const user = { ...row, totp_enabled: true };
         // In the transaction: without a device, the authenticator is not turned on and its codes not lost.

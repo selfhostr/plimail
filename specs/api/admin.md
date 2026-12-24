@@ -375,8 +375,9 @@ A means set less than **one hour** ago confirms nothing (it may be the work of w
 changed, reset or set by an administrator, an authenticator turned on, a passkey added. An older one still does: the
 password while the authenticator is new, or an older passkey. `reauth` already names the one that counts; when none
 does, `newUntil` (ISO time) says until when, and confirm answers `400 { error, reauth, code: "means_too_new" }`. The
-age is read from the session epoch (which every new password moves, and an administrator ending the sessions too), from
-the event `totp_enabled` and from the passkey. A first sign-up is not a change.
+age is that of the event written in the transaction that sets the means (`password_changed`, `password_reset`,
+`admin_password_set`, `totp_enabled`), or of the passkey. Ending someone's sessions or resetting their two-factor sets
+no password, and makes nobody wait. A first sign-up is not a change.
 
 `200 { "reauth": "password" | "totp" | "totpSetup" | "oidc", "confirmedUntil": string | null, "newUntil"?: string }`:
 

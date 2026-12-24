@@ -237,6 +237,26 @@ export function fromImapServer(err: unknown): boolean {
   );
 }
 
+/** Not a verdict on the password: the server is busy, down, or has the mailbox locked. */
+const LOGIN_TRANSIENT =
+  /\[(INUSE|SERVERBUG|UNAVAILABLE)\]|unavailable|internal error|server error|timed? ?out/i;
+
+/**
+ * What a failed login says about the password. `refused`: the server said so in words `isAuthFailure` knows.
+ * `unclear`: it refused the login in other words (an expired password, a disabled mailbox): one alone may be
+ * anything, a second in a row counts as refused. Null: nothing about the password. Only for deciding whether an
+ * open session may stay; the lockout ladder keeps to the narrow `isAuthFailure`.
+ */
+export function loginVerdict(err: unknown): 'refused' | 'unclear' | null {
+  if (!fromImapServer(err)) return null;
+  const text = extractImapError(err);
+  if (isAuthFailure(text)) return 'refused';
+  if ((err as ErrLike).authenticationFailed !== true) return null;
+  return isConnectionRefusal(text) || SERVER_LIMIT.test(text) || LOGIN_TRANSIENT.test(text)
+    ? null
+    : 'unclear';
+}
+
 /**
  * A failure of the session itself: it no longer works, or the IMAP server refused a login or the
  * connection. Anything else (a timeout of one account's work, a pool that had no session free, an

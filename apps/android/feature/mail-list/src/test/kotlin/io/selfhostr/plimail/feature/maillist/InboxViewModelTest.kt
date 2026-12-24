@@ -147,6 +147,37 @@ class InboxViewModelTest {
     }
 
     @Test
+    fun `an archive the server refuses while the person is away is told once at the next opening, with the subject`() = runBlocking<Unit> {
+        val kept = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping(), undo = undo)
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT_A"]}""")
+        var looking = true
+        undo.visible = { looking }
+        val vm = InboxViewModel(kept, { NOON }, undo)
+        val id = vm.state.await { it.rows.size == 2 }.rows[1].id
+        vm.archive(id)
+        // The app leaves the screen: the held archive goes now, and its refusal comes while nobody looks.
+        looking = false
+        undo.flush()
+        routes.take("POST /api/mail/messages/bulk-archive")
+        val end = System.currentTimeMillis() + 5_000
+        while (undo.hidden.value.isNotEmpty()) {
+            check(System.currentTimeMillis() < end) { "the archive did not end" }
+            Thread.sleep(5)
+        }
+        assertNull(undo.toast.value)
+        assertNull(vm.state.value.notice)
+        looking = true
+        undo.tellMissed()
+        val told = undo.toast.value!!.text
+        assertEquals(R.string.mail_error_no_archive_folder, told.res)
+        assertEquals("Réunion de jeudi", told.subject)
+        undo.dismiss(undo.toast.value!!.id)
+        undo.tellMissed()
+        assertNull(undo.toast.value)
+    }
+
+    @Test
     fun `an archive is held for the undo window, and Annuler keeps the mail without a server call`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         val vm = vm()

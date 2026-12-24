@@ -28,7 +28,8 @@ struct SharePlacePicker: View {
                         .accessibilityIdentifier("shareSearch")
                 }
                 ForEach(found) { place in
-                    choice(place.destination, symbol: place.isPerson ? "person" : "number", name: place.name, identifier: "sharePlace")
+                    choice(place.destination, symbol: place.isPerson ? "person" : "number", name: place.name, detail: place.isExternal == true ? String(localized: "Externe") : nil,
+                        identifier: "sharePlace")
                 }
                 if found.isEmpty { Text("Aucun résultat").foregroundStyle(.secondary) }
             }

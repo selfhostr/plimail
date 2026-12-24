@@ -17,7 +17,7 @@ extension ShareDirectory {
             let shown = entry.conversation.flatMap { $0.isHidden ? nil : $0 }
             return Place(
                 destination: shown.map { .conversation($0.id) } ?? .person(entry.member.id), name: entry.member.name, isPerson: true,
-                alias: entry.member.username, lastAt: shown?.lastMessageAt)
+                alias: entry.member.username, lastAt: shown?.lastMessageAt, isExternal: entry.member.isExternal ? true : nil)
         }
         self.init(
             owner: owner, isLocked: locked, hasChat: me?.org != nil, maxFileBytes: me?.features.maxAttachmentBytes,

@@ -21,6 +21,20 @@ import Testing
             members: [camille, ChatMember(id: "u3", username: "alex"), ChatMember(id: "u4", username: "bea"), ChatMember(id: "me", username: "moi")])
     }
 
+    /// A guest may take a colleague's name: the list of the share sheet says who is outside the organisation.
+    @Test func anExternalPersonIsMarked() throws {
+        let guest = ChatMember(id: "u9", username: "guest", displayName: "Camille Roy", external: true)
+        let places = ShareDirectory(
+            owner: "o", lock: LockSettings(hasPin: false, minutes: 20), me: ChatMe(org: ChatOrg(id: "o", name: "Lac"), role: "member", userId: "me"),
+            conversations: [], members: [camille, guest]
+        ).places
+        #expect(places.filter { $0.isExternal == true }.map(\.alias) == ["guest"])
+        // One written by the version before reads as before.
+        let old = #"{"destination":{"mail":{}},"name":"n","isPerson":false,"isHidden":false}"#
+        let place = try? JSONDecoder().decode(ShareDirectory.Place.self, from: Data(old.utf8))
+        #expect(place == nil || place?.isExternal == nil)
+    }
+
     @Test func everyChannelAndPersonButTheUser() {
         let places = directory(LockSettings(hasPin: false, minutes: 20)).places
         #expect(places.map(\.name) == ["Camille Roy", "general", "alex", "bea", "vieux"])

@@ -1668,6 +1668,20 @@ struct BotBadge: View {
     }
 }
 
+/// The mark after the name a webhook writes under: its maker chose it, and it may be a colleague's.
+struct WebhookBadge: View {
+    var body: some View {
+        Text("Webhook")
+            .plimailFont(10, weight: .semibold)
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 4))
+            .fixedSize()
+            .accessibilityIdentifier("webhookBadge")
+    }
+}
+
 private struct BubbleRow: View {
     let row: ChatRow
     let showsName: Bool
@@ -1699,6 +1713,7 @@ private struct BubbleRow: View {
                         .plimailFont(12, weight: .medium)
                         .foregroundStyle(Color.ink2)
                     if message.isBot { BotBadge() }
+                    if message.isWebhook { WebhookBadge() }
                 }
                 .padding(.horizontal, 6)
                 .accessibilityElement(children: .combine)

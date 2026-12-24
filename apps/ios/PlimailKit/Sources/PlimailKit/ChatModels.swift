@@ -554,6 +554,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     /// Written by a bot of the organisation.
     public var isBot: Bool { botId != nil }
+    /// Written through a webhook, under the name its maker chose: said beside that name, which may be a colleague's.
+    public var isWebhook: Bool { botId == nil && (webhook || webhookId != nil) }
 
     public var isDeleted: Bool { deletedAt != nil }
     public var isEdited: Bool { editedAt != nil && deletedAt == nil }

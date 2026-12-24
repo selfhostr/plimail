@@ -17,13 +17,17 @@ public struct ShareDirectory: Codable, Equatable, Sendable {
         public var lastAt: Date?
         /// Off the user's list in the app: found by a search only.
         public var isHidden: Bool
+        /// Someone outside the organisation, who chooses their own name: said beside it. Nil for everybody else, and in a
+        /// directory written before it was known.
+        public var isExternal: Bool?
 
         public var id: ShareJob.Destination { destination }
 
         public init(
             destination: ShareJob.Destination, name: String, isPerson: Bool, alias: String? = nil, lastAt: Date? = nil,
-            isHidden: Bool = false
+            isHidden: Bool = false, isExternal: Bool? = nil
         ) {
+            self.isExternal = isExternal
             self.destination = destination
             self.name = name
             self.isPerson = isPerson

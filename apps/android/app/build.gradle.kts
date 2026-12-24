@@ -26,8 +26,9 @@ android {
             }
         }
     }
-    // The app speaks French; its libraries bring their texts in 85 languages. English stays, their default.
-    androidResources { localeFilters += "fr" }
+    // The libraries bring their texts in 85 languages: the four of Plimail stay. The app's own are in French, without a
+    // language of their own (`values`): no filter touches them.
+    androidResources { localeFilters += listOf("fr", "en", "de", "it") }
     buildFeatures {
         // BuildConfig.VERSION_NAME for Réglages > À propos.
         buildConfig = true

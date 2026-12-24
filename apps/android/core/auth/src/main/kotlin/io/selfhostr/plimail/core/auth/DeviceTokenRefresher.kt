@@ -3,6 +3,7 @@ package io.selfhostr.plimail.core.auth
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.isInvalidToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -67,8 +68,8 @@ class DeviceTokenRefresher @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                if (e.status == 401) {
-                    // The interceptor signs out on `invalid_token`; any other 401 means the same for a token.
+                // Any other 401 is not the API's word on this token (a Wi-Fi login page, a proxy).
+                if (e.status == 401 && e.payload.isInvalidToken) {
                     if (sessions.session == session) sessions.signOut()
                     return@withLock RefreshOutcome.SignedOut
                 }

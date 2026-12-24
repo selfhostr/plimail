@@ -14,7 +14,6 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.ui.share.ShareStore
 import io.selfhostr.plimail.core.network.bodyOrThrow
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -102,16 +101,8 @@ class SettingsViewModel @Inject constructor(
         val owner = sessions.state.value.shareOwner
         shares?.erase(owner)
         viewModelScope.launch {
-            try {
-                authApi.authLogout(AuthLogoutRequest())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Offline or already revoked: the token idles out on the server.
-            }
-            // Shared since, while the server answered.
-            shares?.erase(owner)
-            sessions.signOut()
+            // [last]: shared since, while the server answered.
+            appLock.leave(last = { shares?.erase(owner) }) { authApi.authLogout(AuthLogoutRequest()) }
             _state.update { it.copy(signingOut = false) }
         }
     }

@@ -19,7 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
  * are in [SealedSessionStore].
  */
 fun KeystoreSessionStore(context: Context): SessionStore =
-    SealedSessionStore(SharedPreferencesSessionBlob(context), KeystoreSessionCipher())
+    SealedSessionStore(SharedPreferencesSessionBlob(context), KeystoreSessionCipher("plimail.session.key"))
 
 private class SharedPreferencesSessionBlob(context: Context) : SessionBlob {
     private val prefs = context.getSharedPreferences("plimail.session", Context.MODE_PRIVATE)
@@ -37,11 +37,11 @@ private class SharedPreferencesSessionBlob(context: Context) : SessionBlob {
 }
 
 /**
- * AES-256-GCM under the Keystore key `plimail.session.key`. Sorts what goes wrong: a key gone or invalidated,
+ * AES-256-GCM under the Keystore key [alias], which cannot leave it. Sorts what goes wrong: a key gone or invalidated,
  * or a value that does not authenticate, is [SessionCorruptException] (the blob will never open again); any
  * other error (the Keystore not ready at boot, StrongBox busy) is left as it is, a passing failure.
  */
-private class KeystoreSessionCipher : SessionCipher {
+internal class KeystoreSessionCipher(private val alias: String) : SessionCipher {
     override fun seal(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
@@ -65,11 +65,11 @@ private class KeystoreSessionCipher : SessionCipher {
     /** The key; on reading, a missing key is not made (a new one could not open the old blob anyway). */
     private fun key(create: Boolean): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
         if (!create) return null
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
@@ -79,7 +79,6 @@ private class KeystoreSessionCipher : SessionCipher {
     }
 
     private companion object {
-        const val ALIAS = "plimail.session.key"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12

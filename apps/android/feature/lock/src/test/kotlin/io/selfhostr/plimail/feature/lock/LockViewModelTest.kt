@@ -75,6 +75,23 @@ class LockViewModelTest {
     }
 
     @Test
+    fun `without the server, a wrong PIN says how many tries are left`() = runTest {
+        val pins = io.selfhostr.plimail.core.auth.PinVault.inMemory(rounds = 1_000).apply { keep("d1", "1234") }
+        prefs.pinLength = 4
+        val lock = AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC(), pins = pins).apply { onForeground() }
+        val vm = LockViewModel(lock, sessions, mock.api<AuthApi>())
+        mock.server.shutdown()
+        vm.state.test {
+            type(vm, "0000")
+            var s = awaitItem()
+            while (s.error == null) s = awaitItem()
+            assertEquals(LockError.WrongPinOffline, s.error)
+            assertEquals(4, s.triesLeft)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `an unknown length grows the dots and waits for Deverrouiller`() = runTest {
         type("12345")
         val s = vm.state.value

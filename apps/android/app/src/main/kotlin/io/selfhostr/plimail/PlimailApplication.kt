@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.HiltAndroidApp
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.push.PushFirebase
@@ -48,6 +49,10 @@ class PlimailApplication : Application() {
         PushFirebase.initialize(this)
         // Before the first frame: signed in or not, from the encrypted store.
         sessions.restore()
+        // Before anything reads the session: a sign-out, or a fifth wrong PIN, that a kill cut short.
+        appLock.finishInterrupted()
+        // Signed out in any way, with a screen or without (a dead token seen by a worker): the PIN's verifier goes at once.
+        scope.launch { sessions.state.collect { if (it is AuthState.SignedOut) appLock.reset() } }
         // The agenda widgets: emptied at sign-out, read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
         // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.

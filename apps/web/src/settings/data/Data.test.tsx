@@ -231,7 +231,7 @@ describe('settings data: import ics and vcf', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Importer : Agenda (.ics)' }));
     expect(await screen.findByText('2 importés, 1 ignoré, 1 en erreur')).toBeTruthy();
-    expect(screen.getByText('abc : DTSTART manquant')).toBeTruthy();
+    expect(screen.getByText('Dentiste : DTSTART manquant')).toBeTruthy();
     expect(dataMock.davImports[0]?.kind).toBe('ics');
   });
 
@@ -254,6 +254,20 @@ describe('settings data: import ics and vcf', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Importer : Contacts (.vcf)' }));
     expect(await screen.findByText('3 importés, 0 ignoré')).toBeTruthy();
+    expect(dataMock.davImports).toMatchObject([{ kind: 'vcf' }]);
+  });
+
+  it('says how many cards the server refused', async () => {
+    dataMock.badCards = 3;
+    const user = userEvent.setup();
+    await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Contacts (.vcf)');
+    await user.upload(
+      await screen.findByLabelText('Fichier : Contacts (.vcf)'),
+      new File(['BEGIN:VCARD\r\nEND:VCARD'], 'c.vcf'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Importer : Contacts (.vcf)' }));
+    expect(await screen.findByText('3 importés, 0 ignoré, 3 en erreur')).toBeTruthy();
   });
 });
 

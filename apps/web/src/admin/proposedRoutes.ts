@@ -1,17 +1,14 @@
-// Routes the administration needs and the contract does not have yet, as proposed on issue #49.
-// Each sits beside its contract twin in `packages/contract/src/api/admin.ts` (same `ErrorBody`, `OkBody`,
-// session auth, admin only). When the contract has them, delete this file and import from `route()`.
+// The routes of the administration, from the contract, with the few fields it does not have yet (issue #49): each is the
+// contract's own route with one shape extended, so that nothing else can drift from the server. When the contract has
+// them, take the plain `route()` and delete the extension.
 //
-// - `admin.listUsers`: adds `?q=` and `disabledAt` on each user. Without them the page filters the loaded
-//   users itself and shows nobody as disabled.
-// - `admin.createUser`, `admin.revokeUserSessions`, `admin.status`: new. A 404 shows « Pas encore disponible ».
-// - `admin.updateUser`: adds `disabled`.
-// - `admin.createInvite`: adds `expiresInDays` (the server keeps 7 days until then).
-// - `admin.updateSettings`: adds `registration_mode` (`closed` has no equivalent today).
-import { AdminUser, defineRoutes, ErrorBody, type Invite, OkBody, SettingsPatch } from '@plimail/contract';
+// - `disabledAt` on a user, `disabled` in `admin.updateUser`: no server suspends an account yet. The page offers it
+//   only when the field is there.
+// - `registration_mode` (`closed` has no equivalent today): « Personne » shows only once the server stores a mode.
+// - `admin.status`: no server has it. « État du serveur » then shows what `/api/health` says.
+import { route } from '@plimail/client';
+import { AdminUser, defineRoutes, ErrorBody, type Invite, SettingsPatch } from '@plimail/contract';
 import { z } from 'zod';
-
-const IdParams = z.object({ id: z.string() });
 
 export const AdminUserX = AdminUser.extend({ disabledAt: z.string().nullable().optional() });
 export type AdminUserX = z.infer<typeof AdminUserX>;
@@ -54,107 +51,34 @@ export const AdminStatus = z.object({
 });
 export type AdminStatus = z.infer<typeof AdminStatus>;
 
-export const adminProposedRoutes = defineRoutes([
-  {
-    id: 'admin.listUsers',
-    method: 'GET',
-    path: '/api/admin/users',
-    auth: 'session',
-    query: z.object({
-      limit: z.string().optional(),
-      offset: z.string().optional(),
-      q: z.string().optional(),
-    }),
-    responses: {
-      200: z.object({ users: z.array(AdminUserX), total: z.number() }),
-      401: ErrorBody,
-      403: ErrorBody,
-    },
-    spec: 'specs/api/admin.md#adminlistusers',
+const listUsers = route('admin.listUsers');
+export const listUsersRoute = {
+  ...listUsers,
+  // Ignored by a server that does not search: the page filters what it loaded.
+  query: listUsers.query.extend({ q: z.string().optional() }),
+  responses: {
+    ...listUsers.responses,
+    200: listUsers.responses[200].extend({ users: z.array(AdminUserX) }),
   },
-  {
-    id: 'admin.createUser',
-    method: 'POST',
-    path: '/api/admin/users',
-    auth: 'session',
-    body: z.object({ username: z.string(), password: z.string(), isAdmin: z.boolean().optional() }),
-    responses: {
-      200: z.object({ ok: z.literal(true), user: AdminUserX }),
-      400: ErrorBody,
-      401: ErrorBody,
-      403: ErrorBody,
-      404: ErrorBody,
-      409: ErrorBody,
-    },
-    spec: 'specs/api/admin.md#admincreateuser',
-  },
-  {
-    id: 'admin.updateUser',
-    method: 'PATCH',
-    path: '/api/admin/users/:id',
-    auth: 'session',
-    params: IdParams,
-    body: z.object({
-      isAdmin: z.boolean().optional(),
-      disabled: z.boolean().optional(),
-      aiEnabled: z.boolean().optional(),
-      username: z.string().optional(),
-      recoveryEmail: z.string().nullable().optional(),
-    }),
-    responses: {
-      200: OkBody,
-      400: ErrorBody,
-      401: ErrorBody,
-      403: ErrorBody,
-      404: ErrorBody,
-      409: ErrorBody,
-    },
-    spec: 'specs/api/admin.md#adminupdateuser',
-  },
-  {
-    id: 'admin.revokeUserSessions',
-    method: 'POST',
-    path: '/api/admin/users/:id/sessions/revoke',
-    auth: 'session',
-    params: IdParams,
-    responses: {
-      200: z.object({ ok: z.literal(true), revoked: z.number() }),
-      400: ErrorBody,
-      401: ErrorBody,
-      403: ErrorBody,
-      404: ErrorBody,
-    },
-    spec: 'specs/api/admin.md#adminrevokeusersessions',
-  },
-  {
-    id: 'admin.createInvite',
-    method: 'POST',
-    path: '/api/admin/invites',
-    auth: 'session',
-    body: z.object({ email: z.string(), expiresInDays: z.number().int().min(1).max(30).optional() }),
-    responses: {
-      200: z.object({
-        ok: z.literal(true),
-        inviteUrl: z.string(),
-        emailSent: z.boolean(),
-        emailError: z.string().nullable(),
-      }),
-      400: ErrorBody,
-      401: ErrorBody,
-      403: ErrorBody,
-      500: ErrorBody,
-    },
-    spec: 'specs/api/admin.md#admincreateinvite',
-  },
-  {
-    id: 'admin.updateSettings',
-    method: 'PATCH',
-    path: '/api/admin/settings',
-    auth: 'session',
-    body: SettingsPatch.extend({ registration_mode: RegistrationMode.optional() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
-    spec: 'specs/api/admin.md#adminupdatesettings',
-  },
+};
+
+const updateUser = route('admin.updateUser');
+export const updateUserRoute = {
+  ...updateUser,
+  body: updateUser.body.extend({ disabled: z.boolean().optional() }),
+};
+
+const updateSettings = route('admin.updateSettings');
+export const updateSettingsRoute = {
+  ...updateSettings,
+  body: SettingsPatch.extend({ registration_mode: RegistrationMode.optional() }),
+};
+
+export const createUserRoute = route('admin.createUser');
+export const revokeUserSessionsRoute = route('admin.revokeUserSessions');
+export const createInviteRoute = route('admin.createInvite');
+
+export const [statusRoute] = defineRoutes([
   {
     id: 'admin.status',
     method: 'GET',
@@ -164,13 +88,3 @@ export const adminProposedRoutes = defineRoutes([
     spec: 'specs/api/admin.md#adminstatus',
   },
 ]);
-
-export const [
-  listUsersRoute,
-  createUserRoute,
-  updateUserRoute,
-  revokeUserSessionsRoute,
-  createInviteRoute,
-  updateSettingsRoute,
-  statusRoute,
-] = adminProposedRoutes;

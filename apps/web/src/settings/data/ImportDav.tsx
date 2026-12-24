@@ -1,14 +1,16 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { api, useCalendars } from '../../app/api.ts';
+import { useCalendars } from '../../app/api.ts';
+import { MAX_ICS_BYTES, useImportIcs } from '../../screens/calendar/icsQueries.ts';
+import { useImportContacts } from '../../screens/contacts/queries.ts';
 import { useAddressBooks } from '../kit/addressBooks.ts';
 import { ErrorText, List, PrimaryButton, Row, Status } from '../kit/Kit.tsx';
 import s from './Data.module.css';
 import { Controls, pick, Select, whyFailed } from './parts.tsx';
-import { dRoute } from './routes.ts';
 import { d } from './strings.ts';
 
-const MAX_BYTES = 25 * 1024 * 1024;
+/** What an import did. The server says why an event was refused, and only how many cards were. */
+type Result = { imported: number; skipped: number; failed: number; why: string[] };
 
 /** One import of a text file (iCalendar or vCard) into a destination. */
 function DavImport({
@@ -28,10 +30,7 @@ function DavImport({
   accept: string;
   looksRight: (text: string) => boolean;
   notRight: string;
-  send: (
-    destination: string,
-    text: string,
-  ) => Promise<{ imported: number; skipped: number; failed: { uid: string | null; error: string }[] }>;
+  send: (destination: string, text: string) => Promise<Result>;
 }) {
   const [dest, setDest] = useState('');
   const id = pick(dest, destinations);
@@ -45,7 +44,8 @@ function DavImport({
     setText(null);
     setProblem(null);
     if (!file) return;
-    if (file.size > MAX_BYTES) return setProblem(d.tooBig);
+    // The server takes this much of either.
+    if (file.size > MAX_ICS_BYTES) return setProblem(d.tooBig);
     const content = await file.text();
     if (looksRight(content)) setText(content);
     else setProblem(notRight);
@@ -83,16 +83,15 @@ function DavImport({
       {run.isError && <ErrorText>{whyFailed(run.error)}</ErrorText>}
       {r && (
         <>
-          <Status tone={r.failed.length > 0 ? 'bad' : 'ok'} text>
-            {d.davResult(r.imported, r.skipped, r.failed.length)}
+          <Status tone={r.failed > 0 ? 'bad' : 'ok'} text>
+            {d.davResult(r.imported, r.skipped, r.failed)}
           </Status>
-          {r.failed.length > 0 && (
+          {r.why.length > 0 && (
             <List label={d.importFailures}>
-              {r.failed.slice(0, 200).map((x, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the server may send no uid
+              {r.why.slice(0, 200).map((x, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: two events may fail with the same words
                 <li key={i} className={s.failure}>
-                  {x.uid ? `${x.uid} : ` : ''}
-                  {x.error}
+                  {x}
                 </li>
               ))}
             </List>
@@ -105,22 +104,34 @@ function DavImport({
 
 export function ImportIcs() {
   const calendars = useCalendars();
+  const importIcs = useImportIcs();
   return (
     <DavImport
       label={d.icsImport}
       info={d.icsImportHint}
       destLabel={d.destCalendar}
-      destinations={(calendars.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+      destinations={(calendars.data ?? [])
+        .filter((c) => !c.readOnly && !c.ignored)
+        .map((c) => ({ value: c.id, label: c.name }))}
       accept=".ics,text/calendar"
       looksRight={(t) => /^\s*BEGIN:VCALENDAR/i.test(t)}
       notRight={d.notIcs}
-      send={(id, ics) => api.call(dRoute('calendar.importIcs'), { params: { id }, body: { ics } })}
+      send={async (calendarId, ics) => {
+        const r = await importIcs.mutateAsync({ calendarId, ics, dryRun: false });
+        return {
+          imported: r.created,
+          skipped: r.skipped,
+          failed: r.failed.length,
+          why: r.failed.map((f) => (f.summary ? `${f.summary} : ${f.reason}` : f.reason)),
+        };
+      }}
     />
   );
 }
 
 export function ImportVcf() {
   const books = useAddressBooks();
+  const importContacts = useImportContacts();
   return (
     <DavImport
       label={d.vcfImport}
@@ -132,7 +143,7 @@ export function ImportVcf() {
       accept=".vcf,text/vcard,text/x-vcard"
       looksRight={(t) => /^\s*BEGIN:VCARD/i.test(t)}
       notRight={d.notVcf}
-      send={(id, vcf) => api.call(dRoute('addressBooks.importVcf'), { params: { id }, body: { vcf } })}
+      send={async (bookId, vcf) => ({ ...(await importContacts.mutateAsync({ bookId, vcf })), why: [] })}
     />
   );
 }

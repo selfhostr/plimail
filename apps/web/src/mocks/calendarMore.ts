@@ -1,4 +1,4 @@
-// The routes asked of the backend for the agenda's second round (`screens/calendar/localRoutes.ts`), plus the
+// The agenda's second round (the routes of `screens/calendar/localRoutes.ts`), plus the
 // invitation answer, on fixtures: enough to drive the invitation card and the calendar management by hand.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
@@ -332,7 +332,7 @@ export const calendarMoreHandlers = [
   }),
   http.post(at(route('calendar.replyInvitation').path), () => HttpResponse.json({ ok: true })),
   http.post(at(calRoutes.addInvitation.path), () =>
-    HttpResponse.json({ ok: true, eventId: fx.calendars[0]?.id }),
+    HttpResponse.json({ ok: true, eventId: fx.id(90), calendarId: fx.calendars[0]?.id }),
   ),
   http.post(at(calRoutes.createCalendar.path), async ({ request }) => {
     const b = (await request.json()) as { name: string; color?: string; accountId: string };

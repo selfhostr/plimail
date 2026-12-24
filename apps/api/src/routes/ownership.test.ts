@@ -1556,6 +1556,8 @@ const EXEMPT: Record<string, string> = {
     'not a member of the conversation, another org, or not a voice note: 404 (chatVoice.test.ts, membership)',
   'chat.getAttachment':
     'not a member, another org, or an unsent file of someone else: 404 (chatV2.test.ts, chat v2: files)',
+  'chat.getAttachmentThumbnail':
+    'not a member, another org, or an unsent file of someone else: 404 (chatThumbnail.test.ts)',
   'chat.addReaction':
     'not a member, another org, or a message of another conversation: 404, nothing stored (chatV2.test.ts)',
   'chat.removeReaction': 'not a member of the conversation: 404 (chatV2.test.ts, chat v2: reactions)',

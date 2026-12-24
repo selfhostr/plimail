@@ -30,6 +30,8 @@ export const CHAT_ORG_NAME_MAX = 100;
 export const CHAT_PAGE_MAX = 100;
 /** Files one message may carry. */
 export const CHAT_ATTACHMENTS_MAX = 10;
+/** The longest side of `chat.getAttachmentThumbnail`: the 320 pixels of the thread, twice for a dense screen. */
+export const CHAT_THUMBNAIL_SIZE = 640;
 /** Longest reaction, in UTF-16 code units (a family emoji with skin tones fits). */
 export const CHAT_REACTION_MAX = 32;
 /** Distinct reactions one user may put on one message. */
@@ -878,6 +880,16 @@ export const chatRoutes = defineRoutes([
     params: AttachmentParams,
     responses: { 200: BinaryBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound, 429: CodedErrorBody },
     spec: `${SPEC}#chatgetattachment`,
+  },
+  {
+    /** A photo at the size the thread shows it (JPEG), or a redirect to the file when it is as well as it is. */
+    id: 'chat.getAttachmentThumbnail',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/attachments/:attachmentId/thumbnail',
+    auth: 'session',
+    params: AttachmentParams,
+    responses: { 200: BinaryBody, 302: z.undefined(), 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#chatgetattachmentthumbnail`,
   },
   {
     id: 'chat.addReaction',

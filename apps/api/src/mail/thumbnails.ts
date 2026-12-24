@@ -236,18 +236,30 @@ export class Thumbnails {
 
   /**
    * Makes the thumbnail of `bytes` (already read whole) and caches it. One job per key at a time: a second
-   * request for the same thumbnail waits for the first.
+   * request for the same thumbnail waits for the first. `finish`: a last touch to the JPEG before it is kept.
    */
-  make(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize): Promise<Uint8Array> {
+  make(
+    key: string,
+    bytes: Uint8Array,
+    kind: ThumbnailKind,
+    size: number,
+    finish: (jpeg: Uint8Array) => Uint8Array = (jpeg) => jpeg,
+  ): Promise<Uint8Array> {
     const running = this.inFlight.get(key);
     if (running) return running;
-    const job = this.build(key, bytes, kind, size).finally(() => this.inFlight.delete(key));
+    const job = this.build(key, bytes, kind, size, finish).finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, job);
     return job;
   }
 
-  private async build(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize) {
-    const out = await this.resize(bytes, kind, size);
+  private async build(
+    key: string,
+    bytes: Uint8Array,
+    kind: ThumbnailKind,
+    size: number,
+    finish: (jpeg: Uint8Array) => Uint8Array,
+  ) {
+    const out = finish(await this.resize(bytes, kind, size));
     await this.store(key, out);
     return out;
   }

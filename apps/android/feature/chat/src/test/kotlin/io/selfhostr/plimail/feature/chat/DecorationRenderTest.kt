@@ -55,11 +55,17 @@ class DecorationRenderTest {
         for (x in 0 until 40) for (y in 0 until 40) if ((x < 20) == left) setPixel(x, y, color)
     }
 
-    /** The lossless chunk of [bitmap]: what follows the 12 bytes of the simple WebP header. */
+    /** The `VP8L` chunk of [bitmap] as a file has it (tag, size, data, padding), found among the chunks of the file. */
     private fun lossless(bitmap: Bitmap): ByteArray {
         val out = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, it) }.toByteArray()
-        assertEquals("VP8L", String(out, 12, 4))
-        return out.copyOfRange(12, out.size)
+        var at = 12
+        while (at + 8 <= out.size) {
+            val size = (out[at + 4].toInt() and 0xFF) or ((out[at + 5].toInt() and 0xFF) shl 8) or ((out[at + 6].toInt() and 0xFF) shl 16)
+            val end = at + 8 + size + size % 2
+            if (String(out, at, 4) == "VP8L") return out.copyOfRange(at, minOf(end, out.size))
+            at = end
+        }
+        error("no VP8L chunk in the encoded file")
     }
 
     private fun le(v: Int, n: Int) = ByteArray(n) { (v shr (8 * it)).toByte() }

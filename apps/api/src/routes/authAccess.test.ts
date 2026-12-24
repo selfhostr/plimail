@@ -304,7 +304,8 @@ describe('wrong passwords typed by strangers', () => {
     }
     // 30 in the first five minutes, then the 25 minutes left.
     expect(compared).toBe(55);
-  });
+    // Fifty-five password hashes: slow on purpose, and slower on a busy machine.
+  }, 120_000);
 
   it('are limited for someone signed in too, session by session', async () => {
     const { app } = build();

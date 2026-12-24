@@ -33,7 +33,15 @@ const RPAREN = 0x29;
 const MAX_NESTING = 8;
 
 /** Thrown inside the tokenizer when the buffer ends before the line does. */
-const INCOMPLETE = Symbol('incomplete');
+class Incomplete extends Error {
+  /** The length the buffer must reach (a literal was announced); null: until the next line break. */
+  readonly need: number | null;
+  constructor(need: number | null) {
+    super('incomplete');
+    this.need = need;
+  }
+}
+const INCOMPLETE = new Incomplete(null);
 
 function malformed(what: string): SieveError {
   return new SieveError('protocol', `Malformed ManageSieve response: ${what}`);
@@ -83,7 +91,7 @@ function literal(c: Cursor): Token {
   const size = Number(digits);
   if (size > c.maxLiteral)
     throw new SieveError('protocol', `ManageSieve literal of ${size} bytes is too large`);
-  if (i + size > buf.length) throw INCOMPLETE;
+  if (i + size > buf.length) throw new Incomplete(i + size);
   c.i = i + size;
   return { kind: 'string', value: buf.subarray(i, i + size).toString('utf8') };
 }
@@ -147,7 +155,7 @@ export function parseLine(buf: Buffer, pos = 0, maxLiteral = Number.MAX_SAFE_INT
     const t = tokens(c, 0);
     return { tokens: t, next: c.i };
   } catch (err) {
-    if (err === INCOMPLETE) return null;
+    if (err instanceof Incomplete) return null;
     throw err;
   }
 }
@@ -155,43 +163,109 @@ export function parseLine(buf: Buffer, pos = 0, maxLiteral = Number.MAX_SAFE_INT
 const tokenText = (t: Token): string => (t.kind === 'list' ? '' : t.value);
 
 /**
- * A full response (data lines, then the OK, NO or BYE line that ends it) from the start of `buf`,
- * or null when it has not all arrived. A status line starts with an atom; a data line starts with
- * a string, so a script named "OK" cannot end the response early.
+ * Reads responses (data lines, then the OK, NO or BYE line that ends each) from the bytes of a socket. A status line
+ * starts with an atom; a data line starts with a string, so a script named "OK" cannot end the response early.
+ *
+ * The server chooses how it cuts its bytes, so no byte is read again because another one came: a complete line is
+ * kept as read, and an incomplete one is tried again only when it can be complete (a line break arrived, or the
+ * whole literal it announced). What is read again all the same is limited (`REREAD_MAX`).
  */
-export function parseResponse(buf: Buffer, maxLiteral = Number.MAX_SAFE_INTEGER): Response | null {
-  const lines: Token[][] = [];
-  let pos = 0;
-  for (;;) {
-    const line = parseLine(buf, pos, maxLiteral);
-    if (!line) return null;
-    pos = line.next;
-    const [first, ...rest] = line.tokens;
-    if (first?.kind === 'atom') {
-      const status = first.value.toUpperCase();
-      if (status !== 'OK' && status !== 'NO' && status !== 'BYE') {
-        throw malformed(`unknown status "${first.value.slice(0, 40)}"`);
-      }
-      let code: string | null = null;
-      let codeArgs: string[] = [];
-      let textTokens = rest;
-      if (rest[0]?.kind === 'list') {
-        const [name, ...args] = rest[0].items;
-        code = name ? tokenText(name).toUpperCase() : null;
-        codeArgs = args.map(tokenText);
-        textTokens = rest.slice(1);
-      }
-      return {
-        status,
-        code,
-        codeArgs,
-        text: textTokens.map(tokenText).join(' '),
-        lines,
-        consumed: pos,
-      };
-    }
-    if (line.tokens.length > 0) lines.push(line.tokens);
+export class ResponseReader {
+  private chunks: Buffer[] = [];
+  /** Bytes not used yet. */
+  private length = 0;
+  private lines: Token[][] = [];
+  /** Bytes of the lines above. */
+  private used = 0;
+  private reread = 0;
+  private need: number | null = 0;
+  private lineBreak = false;
+
+  push(chunk: Buffer): void {
+    this.chunks.push(chunk);
+    this.length += chunk.length;
+    if (chunk.includes(LF)) this.lineBreak = true;
   }
+
+  /** Bytes that arrived and belong to no complete response. */
+  get pending(): number {
+    return this.used + this.length;
+  }
+
+  /**
+   * The next response, or null when it has not all arrived. With `sasl`, a first line that is only a string is a
+   * continuation of the server (RFC 5804 2.1).
+   */
+  next(maxLiteral = Number.MAX_SAFE_INTEGER, sasl = false): Response | { challenge: string } | null {
+    if (this.need === null ? !this.lineBreak : this.length < this.need) return null;
+    const buf = this.chunks.length === 1 ? (this.chunks[0] as Buffer) : Buffer.concat(this.chunks);
+    let pos = 0;
+    const keep = () => {
+      this.chunks = pos < buf.length ? [buf.subarray(pos)] : [];
+      this.length = buf.length - pos;
+      this.need = 0;
+    };
+    for (;;) {
+      const c: Cursor = { buf, i: pos, maxLiteral };
+      let line: Token[];
+      try {
+        line = tokens(c, 0);
+      } catch (err) {
+        if (!(err instanceof Incomplete)) throw err;
+        const { need } = err;
+        this.used += pos;
+        keep();
+        this.need = need === null ? null : need - pos;
+        this.lineBreak = false;
+        // the literals of the line are skipped, not read: counted all the same, no honest line comes near
+        this.reread += this.length;
+        if (this.reread > REREAD_MAX) throw malformed('sent in too many pieces');
+        return null;
+      }
+      pos = c.i;
+      const [first, ...rest] = line;
+      if (sasl && this.lines.length === 0 && first?.kind === 'string' && rest.length === 0) {
+        keep();
+        return { challenge: first.value };
+      }
+      if (first?.kind === 'atom') {
+        const { lines } = this;
+        const consumed = this.used + pos;
+        keep();
+        this.lines = [];
+        this.used = 0;
+        this.reread = 0;
+        return { ...statusLine(first.value, rest), lines, consumed };
+      }
+      if (line.length > 0) this.lines.push(line);
+    }
+  }
+}
+
+/** What an incomplete line may cost in all. A script is one literal: its line is read twice. */
+const REREAD_MAX = 32 * 1024 * 1024;
+
+function statusLine(word: string, rest: Token[]): Omit<Response, 'lines' | 'consumed'> {
+  const status = word.toUpperCase();
+  if (status !== 'OK' && status !== 'NO' && status !== 'BYE') {
+    throw malformed(`unknown status "${word.slice(0, 40)}"`);
+  }
+  if (rest[0]?.kind !== 'list')
+    return { status, code: null, codeArgs: [], text: rest.map(tokenText).join(' ') };
+  const [name, ...args] = rest[0].items;
+  return {
+    status,
+    code: name ? tokenText(name).toUpperCase() : null,
+    codeArgs: args.map(tokenText),
+    text: rest.slice(1).map(tokenText).join(' '),
+  };
+}
+
+/** The response at the start of `buf`, or null when it has not all arrived. */
+export function parseResponse(buf: Buffer, maxLiteral = Number.MAX_SAFE_INTEGER): Response | null {
+  const reader = new ResponseReader();
+  reader.push(buf);
+  return reader.next(maxLiteral) as Response | null;
 }
 
 export type Capabilities = {

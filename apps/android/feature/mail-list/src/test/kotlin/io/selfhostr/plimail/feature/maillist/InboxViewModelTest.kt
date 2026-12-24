@@ -258,7 +258,7 @@ class InboxViewModelTest {
         vm.applyLabels(add = listOf(LABEL_BILLS), remove = emptyList())
         val failed = vm.state.await { it.notice is Notice.Failed }
         assertEquals(MailAction.Label, (failed.notice as Notice.Failed).failure.action)
-        assertEquals(emptyList<String>(), vm.state.value.rows[0].labelIds)
+        assertEquals(emptyList<String>(), vm.state.await { it.rows[0].labelIds.isEmpty() }.rows[0].labelIds)
     }
 
     @Test
@@ -292,7 +292,7 @@ class InboxViewModelTest {
         assertEquals("""{"ids":["$b"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
-        assertEquals(listOf(a), vm.state.value.rows.map { it.id })
+        assertEquals(listOf(a), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
     }
 
     private val todayId = "11111111-0000-4000-8000-000000000001"
@@ -360,6 +360,7 @@ class InboxViewModelTest {
         assertEquals("""{"ids":["$todayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
 
         vm.select(yesterdayId)
+        vm.state.await { it.selection.size == 1 }
         vm.moveSelection()
         val picker = vm.state.await { it.movePicker?.sections?.isNotEmpty() == true }.movePicker!!
         vm.moveTo(picker.sections.single().targets.single())
@@ -381,7 +382,7 @@ class InboxViewModelTest {
         )
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
-        assertEquals(listOf(yesterdayId), vm.state.value.rows.map { it.id })
+        assertEquals(listOf(yesterdayId), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
         assertEquals(0, routes.count("POST /api/mail/messages/bulk-archive"))
     }
 
@@ -421,7 +422,7 @@ class InboxViewModelTest {
         assertTrue(routes.take("POST /api/mail/threads/trash").body.readUtf8().contains("t-$todayId"))
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
-        assertTrue(vm.state.value.rows.isEmpty())
+        vm.state.await { it.rows.isEmpty() }
     }
 
     @Test
@@ -675,6 +676,7 @@ class InboxViewModelTest {
         val vm = vm()
         vm.state.await { it.rows.size == 2 && it.accounts.isNotEmpty() }
         vm.select(today.id())
+        vm.state.await { it.selection.size == 1 }
         vm.moveSelection()
         val picker = vm.state.await { it.movePicker?.sections?.isNotEmpty() == true }.movePicker!!
         // Not the inbox the list shows, not a folder left out of the sync; one account: no header.
@@ -721,6 +723,18 @@ class InboxViewModelTest {
         repeat(before + 1) { routes.take("GET /api/mail/messages") }
         vm.loadMore()
         assertEquals("c3", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("cursor"))
+    }
+
+    @Test
+    fun `the count of the new mails is never told before their rows`() = runBlocking<Unit> {
+        val vm = threePages()
+        val states = java.util.concurrent.CopyOnWriteArrayList<InboxUiState>()
+        val watching = launch(Dispatchers.Unconfined) { vm.state.collect { states += it } }
+        routes.replace("GET /api/mail/messages", 200, page(0..49, "fresh"))
+        vm.resumed()
+        vm.state.await { it.newMails == 1 }
+        watching.cancel()
+        assertTrue(states.filter { it.newMails > 0 }.all { it.rows.first().id == mailId(0) })
     }
 
     @Test

@@ -100,12 +100,15 @@ internal fun DeviceSignInErrorCode.toFailure(): SignInFailure = when (this) {
 
 /** What the screen shows. The steps that hold a code or a password do not print it ([toString]). */
 sealed interface SignInStep {
+    /** The first screen of a new account: who hosts the mailbox. [busy]: Google's way is being asked of the server. */
+    data class Choice(val busy: Boolean = false) : SignInStep
+
     data class Address(val busy: Boolean = false, val error: AddressError? = null) : SignInStep
 
     /** A repair reads the account first. */
     data class Loading(val error: SettingsError? = null) : SignInStep
 
-    /** [google]: an app password, with the two steps to get one. */
+    /** [google]: an app password, with the two steps to get one; the address of a new account is typed there too. */
     data class Password(
         val form: AccountForm,
         val google: Boolean = false,
@@ -135,20 +138,49 @@ sealed interface SignInStep {
     /** Microsoft, with no app of this server for this kind of account. */
     data class Unavailable(val work: Boolean) : SignInStep
 
-    /** The provider's own page, or a way in this app does not know: the web has it. */
-    data class OnWeb(val url: String?) : SignInStep
+    /**
+     * The provider's own page, or a way in this app does not know: the web has it. [provider]: chosen before any
+     * address was typed.
+     */
+    data class OnWeb(val url: String?, val provider: Provider? = null) : SignInStep
 
     data class Failed(val why: SignInFailure, val signedInAs: String? = null, val expected: String? = null) : SignInStep
 
     data class Done(val email: String, val repaired: Boolean) : SignInStep
 }
 
+/** Who hosts the mailbox, in the order of the first screen. */
+enum class Provider { Google, Microsoft, Other }
+
 data class AccountSignInUiState(
     val email: String = "",
     /** An account signed in again, not a new one. */
     val repair: Boolean = false,
-    val step: SignInStep = SignInStep.Address(),
-)
+    val step: SignInStep = SignInStep.Choice(),
+    /** The address was typed under « Autre », and led to the step: it is the one to sign in with. */
+    val byAddress: Boolean = false,
+    /** Whether this server has its own app for Microsoft's work accounts; null until it is known. */
+    val microsoft365: Boolean? = null,
+) {
+    /** A new Microsoft account with no address typed: it may be a work account, which does not take the code. */
+    val asksWork: Boolean
+        get() = !repair && !byAddress && (step is SignInStep.Code || step is SignInStep.Failed && step.why != SignInFailure.SessionEnded)
+
+    /**
+     * Where Back leads, null to leave the screen: a repair has one way only, and once the account is in Plimail, or on
+     * its way there, the list of accounts has it.
+     */
+    val backTo: SignInStep?
+        get() = when {
+            repair -> null
+            step is SignInStep.Address -> SignInStep.Choice()
+            step is SignInStep.Password && step.busy -> null
+            step is SignInStep.Failed && step.why == SignInFailure.SessionEnded -> null
+            step is SignInStep.Password || step is SignInStep.Preparing || step is SignInStep.Code || step is SignInStep.Unavailable ||
+                step is SignInStep.OnWeb || step is SignInStep.Failed -> if (byAddress) SignInStep.Address() else SignInStep.Choice()
+            else -> null
+        }
+}
 
 /** Google shows an app password in four groups of four letters: the spaces are only there to read it. */
 internal fun typedPassword(password: String, google: Boolean): String =
@@ -165,6 +197,18 @@ internal fun cleanAddress(typed: String): String =
 
 internal const val IMAP_OFF_CODE = "ms_imap_disabled_personal"
 private const val GOOGLE_IMAP = "imap.gmail.com"
+
+/** Gmail's servers, and those of a company's domain at Google. */
+internal fun googleForm(email: String) =
+    AccountForm(email = email, imapHost = GOOGLE_IMAP, smtpHost = "smtp.gmail.com", smtpPort = "587", smtpSecurity = "STARTTLS")
+
+/** An address of another provider, typed under « Google » by mistake: its password is not for Google. */
+internal fun notGoogles(email: String): Boolean = ELSEWHERE.containsMatchIn(email)
+
+private val ELSEWHERE = Regex(
+    """@(?:(?:outlook|hotmail|live|msn|yahoo)\.|(?:icloud|me|mac|protonmail|ymail)\.com$|protonmail\.ch$|proton\.me$|pm\.me$)""",
+    RegexOption.IGNORE_CASE,
+)
 
 internal fun AutodiscoverResult.toForm(email: String) = AccountForm(
     name = domain,
@@ -199,8 +243,8 @@ internal fun AccountForm.toCreateBody(): CreateAccountBody {
 }
 
 /**
- * Adds a mail account, or signs one in again ([AccountSignInDestination]): the address first, then what the server
- * says of it (`signIn` of `accounts.autodiscover`, specs/api/oauth.md, "One way in"): a code to type at Microsoft, a
+ * Adds a mail account, or signs one in again ([AccountSignInDestination]). A new one starts with who hosts it, as on the
+ * web: Google's form, a code to type at Microsoft at once, or the address of any other, then what the server says of it (`signIn` of `accounts.autodiscover`, specs/api/oauth.md, "One way in"): a code to type at Microsoft, a
  * password, the web, or nothing. The app follows that answer and guesses nothing; a Microsoft address never gets a
  * password field.
  *
@@ -218,6 +262,7 @@ class AccountSignInViewModel @Inject constructor(
     private val appLock: AppLock,
     private val uptime: Uptime,
     private val changed: AccountsChanged,
+    private val integrations: IntegrationsStatusApi,
     private val clipboard: SignInClipboard? = null,
 ) : ViewModel() {
     // The field of [AccountSignInDestination], read by name so the JVM tests need no navigation runtime.
@@ -228,14 +273,22 @@ class AccountSignInViewModel @Inject constructor(
 
     init {
         // Kept by the system for another user of this phone: neither their address nor their sign-in is this one's.
-        if (handle.get<String>(OWNER) != owner) listOf(EMAIL, FLOW, FLOW_END, LINKED).forEach { handle.remove<Any>(it) }
+        if (handle.get<String>(OWNER) != owner) listOf(EMAIL, FLOW, FLOW_END, LINKED, BY_ADDRESS).forEach { handle.remove<Any>(it) }
         handle[OWNER] = owner
     }
 
-    private val _state = MutableStateFlow(AccountSignInUiState(email = handle[EMAIL] ?: "", repair = accountId != null))
+    private val _state = MutableStateFlow(
+        AccountSignInUiState(
+            email = handle[EMAIL] ?: "",
+            repair = accountId != null,
+            step = if (accountId == null) SignInStep.Choice() else SignInStep.Loading(),
+            byAddress = handle[BY_ADDRESS] ?: false,
+        ),
+    )
     val state: StateFlow<AccountSignInUiState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var asking365: Job? = null
     private var wait: DeviceSignInWait? = null
     private var inFront = true
 
@@ -243,8 +296,8 @@ class AccountSignInViewModel @Inject constructor(
     private var screenOpen = true
     private var gone = false
 
-    /** `accounts.create` got no answer: the account may be there. */
-    private var addLost = false
+    /** The address whose `accounts.create` got no answer: the account may be there. */
+    private var addLost: String? = null
 
     /** Something changed for the wait: back in front, or « Réessayer ». */
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -256,7 +309,10 @@ class AccountSignInViewModel @Inject constructor(
         val flow: String? = handle[FLOW]
         val linked: String? = handle[LINKED]
         when {
-            flow != null -> resume(flow, handle[FLOW_END] ?: 0L)
+            flow != null -> {
+                if (accountId == null && !_state.value.byAddress) ask365()
+                resume(flow, handle[FLOW_END] ?: 0L)
+            }
             linked != null -> show(SignInStep.ImapOff(linked))
             accountId != null -> load()
         }
@@ -274,9 +330,10 @@ class AccountSignInViewModel @Inject constructor(
      */
     private fun sessionEnded() {
         job?.cancel()
+        asking365?.cancel()
         forgetFlow()
         handle.remove<String>(LINKED)
-        addLost = false
+        addLost = null
         setEmail("")
         show(SignInStep.Failed(SignInFailure.SessionEnded))
     }
@@ -323,6 +380,64 @@ class AccountSignInViewModel @Inject constructor(
         job = viewModelScope.launch { block() }
     }
 
+    // Who hosts the mailbox
+
+    fun choose(provider: Provider) {
+        val step = _state.value.step as? SignInStep.Choice ?: return
+        if (step.busy) return
+        setByAddress(false)
+        when (provider) {
+            Provider.Other -> show(SignInStep.Address())
+            Provider.Microsoft -> {
+                ask365()
+                show(SignInStep.Preparing)
+                run { signIn() }
+            }
+            Provider.Google -> {
+                show(SignInStep.Choice(busy = true))
+                run {
+                    // Without an answer the app password always works.
+                    val offered = attempt(SettingsError.Load) { integrations.status().bodyOrThrow() }.getOrNull()?.google?.signIn
+                    show(if (offered == true) onWeb(Provider.Google) else SignInStep.Password(googleForm(_state.value.email), google = true))
+                }
+            }
+        }
+    }
+
+    /** For the line about work accounts, under the code. */
+    private fun ask365() {
+        asking365?.cancel()
+        asking365 = viewModelScope.launch {
+            val status = attempt(SettingsError.Load) { integrations.status().bodyOrThrow() }.getOrNull()
+            _state.update { it.copy(microsoft365 = status?.microsoft?.configured == true) }
+        }
+    }
+
+    /** « Se connecter avec Microsoft 365 »: Microsoft's own page, which the web opens. The code is of no use then. */
+    fun useMicrosoft365() {
+        cancelFlow()
+        job?.cancel()
+        show(onWeb(Provider.Microsoft))
+    }
+
+    /**
+     * One step back ([AccountSignInUiState.backTo]), with nothing left of the one it leaves but the address: a code
+     * waited for is cancelled. False when there is none: the screen closes.
+     */
+    fun back(): Boolean {
+        val to = _state.value.backTo ?: return false
+        cancelFlow()
+        job?.cancel()
+        setByAddress(false)
+        show(to)
+        return true
+    }
+
+    private fun setByAddress(value: Boolean) {
+        handle[BY_ADDRESS] = value
+        _state.update { it.copy(byAddress = value) }
+    }
+
     // The address
 
     fun editEmail(email: String) {
@@ -337,17 +452,14 @@ class AccountSignInViewModel @Inject constructor(
         if (step.busy) return
         val email = cleanAddress(_state.value.email)
         if (!email.contains("@")) return show(SignInStep.Address(error = AddressError.Invalid))
-        setEmail(email)
-        show(SignInStep.Address(busy = true))
-        run { discover(email, account = null) }
+        lookUp(email)
     }
 
-    /** Back to the address; whatever was going on for the one before is over. */
-    fun changeAddress() {
-        cancelFlow()
-        job?.cancel()
-        handle.remove<String>(LINKED)
-        show(SignInStep.Address())
+    private fun lookUp(email: String) {
+        setEmail(email)
+        setByAddress(true)
+        show(SignInStep.Address(busy = true))
+        run { discover(email, account = null) }
     }
 
     /** A repair: which account, then as for a new one. */
@@ -419,7 +531,8 @@ class AccountSignInViewModel @Inject constructor(
                 account != null && account.ofMicrosoft() && found.signIn != null -> signIn()
                 microsoft -> show(onWeb())
                 account != null -> show(passwordAgain(account, google))
-                else -> show(SignInStep.Password(found.toForm(email), google = google))
+                google -> show(SignInStep.Password(googleForm(email), google = true))
+                else -> show(SignInStep.Password(found.toForm(email)))
             }
         }
     }
@@ -429,13 +542,18 @@ class AccountSignInViewModel @Inject constructor(
         if (account.oauthProvider != null) onWeb()
         else SignInStep.Password(account.toForm(), google = google || account.imapHost.equals(GOOGLE_IMAP, ignoreCase = true))
 
-    private fun onWeb() = SignInStep.OnWeb(sessions.session?.serverUrl?.let { "${it.trimEnd('/')}/settings/accounts" })
+    private fun onWeb(provider: Provider? = null) =
+        SignInStep.OnWeb(sessions.session?.serverUrl?.let { "${it.trimEnd('/')}/settings/accounts" }, provider)
 
     // A password
 
     fun edit(change: (AccountForm) -> AccountForm) {
         val step = _state.value.step as? SignInStep.Password ?: return
-        if (!step.busy) show(step.copy(form = change(step.form), error = null))
+        if (step.busy) return
+        val form = change(step.form)
+        // Google's form has the address in it: it is the one kept on the way back.
+        if (form.email != step.form.email) setEmail(form.email)
+        show(step.copy(form = form, error = null))
     }
 
     fun toggleServers() {
@@ -447,12 +565,19 @@ class AccountSignInViewModel @Inject constructor(
     fun submit() {
         val step = _state.value.step as? SignInStep.Password ?: return
         if (step.busy || !step.ready) return
-        val form = step.form.copy(password = typedPassword(step.form.password, step.google))
+        val email = if (accountId == null) cleanAddress(step.form.email) else step.form.email
+        // It goes where it belongs, and the password typed for Google nowhere.
+        if (accountId == null && step.google && notGoogles(email)) return lookUp(email)
+        if (accountId == null) setEmail(email)
+        val form = step.form.copy(email = email, password = typedPassword(step.form.password, step.google))
         show(step.copy(busy = true, error = null))
         run {
             val test = attempt(SettingsError.Test) { accounts.accountsTest(form.toTestBody(accountId)).bodyOrThrow().toResult() }
             val refused = test.getOrNull()?.takeIf { !it.ok }
-            if (refused != null) return@run show(step.copy(error = refused.error ?: SettingsError.SignInRefused))
+            if (refused != null) {
+                val error = refused.error ?: SettingsError.SignInRefused
+                return@run show(step.copy(error = if (step.google && error == SettingsError.ProbeAuthFailed) SettingsError.GoogleRefused else error))
+            }
             val failure = test.exceptionOrNull() ?: if (accountId == null) add(form) else {
                 attempt(SettingsError.Save) { accounts.accountsUpdate(accountId, form.toUpdateBody()).bodyOrThrow() }.exceptionOrNull()
             }
@@ -469,14 +594,14 @@ class AccountSignInViewModel @Inject constructor(
         val known = attempt(SettingsError.Save) { accounts.accountsList().bodyOrThrow() }
         val list = known.getOrNull() ?: return known.exceptionOrNull()
         if (list.any { it.emailAddress.trim().equals(form.email, ignoreCase = true) }) {
-            return if (addLost) null else SettingsFailure(SettingsError.AlreadyThere)
+            return if (addLost == form.email) null else SettingsFailure(SettingsError.AlreadyThere)
         }
         // Until an answer says otherwise.
-        addLost = true
+        addLost = form.email
         val added = attempt(SettingsError.Save) { accounts.accountsCreate(form.toCreateBody()).bodyOrThrow() }
         val failure = added.exceptionOrNull()
         // A refusal is an answer: nothing was added.
-        if (failure != null && failure.settingsError != SettingsError.Network) addLost = false
+        if (failure != null && failure.settingsError != SettingsError.Network) addLost = null
         return failure
     }
 
@@ -516,7 +641,10 @@ class AccountSignInViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return show(SignInStep.Failed(startFailure(e)))
+            val why = startFailure(e)
+            // This server has no code to give: the address says what can be done. One that led here already did.
+            val byAddress = accountId != null || _state.value.byAddress
+            return show(if (why == SignInFailure.NotConfigured && !byAddress) SignInStep.Address() else SignInStep.Failed(why))
         }
         val page = microsoftPage(code.verificationUri)
         if (page == null) {
@@ -602,7 +730,7 @@ class AccountSignInViewModel @Inject constructor(
                 ended(SignInStep.Connecting)
                 // The address that signed in, whatever was typed.
                 setEmail(answer.value.email)
-                connect(answer.value.accountId)
+                connect(answer.value.accountId, again = !answer.value.created)
                 true
             }
         }
@@ -626,8 +754,9 @@ class AccountSignInViewModel @Inject constructor(
     /**
      * Opens the mailbox. Only the server's word makes it connected (`connecting` counts, it goes on by itself): no
      * answer, or a refusal to answer, says nothing of the mailbox. [wasOff]: IMAP was off before this try.
+     * [again]: the account was in Plimail already.
      */
-    private suspend fun connect(id: String, wasOff: Boolean = false) {
+    private suspend fun connect(id: String, wasOff: Boolean = false, again: Boolean = false) {
         val answer = attempt(SettingsError.Test) { reconnects.reconnect(id).bodyOrThrow() }
         val failed = (answer.getOrNull() as? ReconnectReport.FailedWrapper)?.value
         val error = answer.exceptionOrNull()?.settingsError ?: SettingsError.SignInRefused.takeIf { failed != null }
@@ -635,7 +764,7 @@ class AccountSignInViewModel @Inject constructor(
             failed?.code == IMAP_OFF_CODE -> imapOff(id)
             error == null -> {
                 handle.remove<String>(LINKED)
-                show(SignInStep.Done(_state.value.email, repaired = accountId != null))
+                show(SignInStep.Done(_state.value.email, repaired = accountId != null || again))
             }
             // The server did not say: what was known still holds.
             wasOff && failed == null -> show(SignInStep.ImapOff(id, error))
@@ -684,7 +813,7 @@ class AccountSignInViewModel @Inject constructor(
     override fun onCleared() {
         // Left while the server was adding or opening the account: the list says what became of it.
         val step = _state.value.step
-        if (addLost || step is SignInStep.Connecting || (step as? SignInStep.Password)?.busy == true) changed.tell()
+        if (addLost != null || step is SignInStep.Connecting || (step as? SignInStep.Password)?.busy == true) changed.tell()
         cancelFlow()
         forgetCopiedCode()
         gone = true
@@ -697,6 +826,7 @@ class AccountSignInViewModel @Inject constructor(
         const val FLOW = "flow"
         const val FLOW_END = "flowEnd"
         const val LINKED = "linked"
+        const val BY_ADDRESS = "byAddress"
     }
 }
 

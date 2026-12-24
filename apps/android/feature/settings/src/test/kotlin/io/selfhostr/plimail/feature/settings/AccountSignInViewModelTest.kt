@@ -34,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.time.Clock
 
+private const val STATUS = "GET /api/integrations/status"
 private const val DISCOVER = "POST /api/accounts/autodiscover"
 private const val START = "POST /api/oauth/microsoft/device"
 private const val CHECK = "POST /api/oauth/microsoft/device/f1/check"
@@ -72,7 +73,7 @@ class AccountSignInViewModelTest {
     private fun screen(accountId: String? = null, handle: SavedStateHandle = SavedStateHandle(mapOf("accountId" to accountId))) =
         AccountSignInViewModel(
             handle, mock.api<AccountsApi>(), mock.api<AccountReconnectApi>(), mock.api<OauthApi>(), sessions, appLock,
-            Uptime { main.dispatcher.scheduler.currentTime }, changed,
+            Uptime { main.dispatcher.scheduler.currentTime }, changed, mock.api<IntegrationsStatusApi>(),
         ).also { store.put("vm${screens++}", it) }
 
     private fun found(extra: String, oauth: String? = null) = """
@@ -104,6 +105,7 @@ class AccountSignInViewModelTest {
     }
 
     private fun AccountSignInViewModel.type(email: String): AccountSignInViewModel = apply {
+        choose(Provider.Other)
         editEmail(email)
         next()
     }
@@ -113,6 +115,141 @@ class AccountSignInViewModelTest {
 
     private suspend fun called(route: String, times: Int = 1) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { while (routes.calls(route).size < times) delay(10) }
+    }
+
+    // Who hosts the mailbox
+
+    private fun status(google: Boolean = false, microsoft: Boolean = false) =
+        routes.on(STATUS, 200, """{"microsoft":{"configured":$microsoft},"google":{"configured":$google,"signIn":$google}}""")
+
+    @Test
+    fun `Microsoft gives the code at once, with no address, and says who signed in`() = runTest {
+        outlookServer(200 to DONE)
+        status()
+        val vm = screen()
+        assertEquals(SignInStep.Choice(), vm.state.value.step)
+        vm.front(false)
+        vm.choose(Provider.Microsoft)
+        vm.step<SignInStep.Code>()
+        val s = vm.state.until { it.microsoft365 != null }
+        assertEquals(false, s.microsoft365)
+        assertTrue(s.asksWork)
+        assertEquals("{}", routes.calls(START).single().body.readUtf8())
+        assertTrue(routes.calls(DISCOVER).isEmpty())
+        vm.front(true)
+        assertEquals(SignInStep.Done("lea@outlook.com", repaired = false), vm.step<SignInStep.Done>())
+    }
+
+    @Test
+    fun `a Microsoft account that was there already is said to be renewed, not new`() = runTest {
+        outlookServer(200 to DONE.replace("true", "false"))
+        val vm = screen()
+        vm.choose(Provider.Microsoft)
+        assertTrue(vm.step<SignInStep.Done>().repaired)
+    }
+
+    @Test
+    fun `Back from the code cancels the wait and returns to the choice`() = runTest {
+        outlookServer(200 to PENDING)
+        val vm = screen()
+        vm.front(false)
+        vm.choose(Provider.Microsoft)
+        vm.step<SignInStep.Code>()
+        assertTrue(vm.back())
+        assertEquals(SignInStep.Choice(), vm.state.value.step)
+        assertFalse(appLock.secureNow())
+        called(CANCEL)
+        vm.front(true)
+        delay(60_000)
+        assertTrue(routes.calls(CHECK).isEmpty())
+        assertFalse(vm.back())
+    }
+
+    @Test
+    fun `a work account goes to the web when the server has its app, and the code is cancelled`() = runTest {
+        outlookServer(200 to PENDING)
+        status(microsoft = true)
+        val vm = screen()
+        vm.front(false)
+        vm.choose(Provider.Microsoft)
+        vm.step<SignInStep.Code>()
+        assertEquals(true, vm.state.until { it.microsoft365 != null }.microsoft365)
+        vm.useMicrosoft365()
+        assertEquals(Provider.Microsoft, vm.step<SignInStep.OnWeb>().provider)
+        called(CANCEL)
+        vm.back()
+        assertEquals(SignInStep.Choice(), vm.state.value.step)
+    }
+
+    @ParameterizedTest
+    @CsvSource("409,not_configured", "404,")
+    fun `a server without the code asks for the address, and does not go round in circles`(status: Int, code: String?) = runTest {
+        routes.on(START, status, if (code == null) """{"error":"no"}""" else """{"error":"no","code":"$code"}""")
+        routes.on(DISCOVER, 200, outlook())
+        val vm = screen()
+        vm.choose(Provider.Microsoft)
+        vm.step<SignInStep.Address>()
+        vm.editEmail("lea@outlook.com")
+        vm.next()
+        assertEquals(SignInFailure.NotConfigured, vm.step<SignInStep.Failed>().why)
+        assertFalse(vm.state.value.asksWork)
+        vm.back()
+        assertEquals(SignInStep.Address(), vm.state.value.step)
+        vm.back()
+        assertEquals(SignInStep.Choice(), vm.state.value.step)
+    }
+
+    @ParameterizedTest
+    @CsvSource("200", "404", "500")
+    fun `Google asks for the address and the app password on one screen`(status: Int) = runTest {
+        if (status == 200) status() else routes.on(STATUS, status, """{"error":"no"}""")
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":false,"code":"auth_failed","error":"x"},"smtp":null}""")
+        val vm = screen()
+        vm.choose(Provider.Google)
+        assertTrue(vm.step<SignInStep.Password>().google)
+        vm.edit { it.copy(email = " Lea@Entreprise.ch", password = "abcd efgh ijkl mnop") }
+        vm.submit()
+        assertEquals(SettingsError.GoogleRefused, vm.step<SignInStep.Password> { it.error != null }.error)
+        val sent = Json.parseToJsonElement(routes.calls("POST /api/accounts/test").single().body.readUtf8()).jsonObject
+        assertEquals("lea@entreprise.ch", sent["email_address"]!!.jsonPrimitive.content)
+        assertEquals("lea@entreprise.ch", sent["auth_user"]!!.jsonPrimitive.content)
+        assertEquals("imap.gmail.com", sent["imap_host"]!!.jsonPrimitive.content)
+        assertTrue(routes.calls(DISCOVER).isEmpty())
+        vm.back()
+        assertEquals(SignInStep.Choice(), vm.state.value.step)
+        assertEquals("lea@entreprise.ch", vm.state.value.email)
+    }
+
+    @Test
+    fun `Google goes to the web when the server has its own app`() = runTest {
+        status(google = true)
+        val vm = screen()
+        vm.choose(Provider.Google)
+        assertEquals(Provider.Google, vm.step<SignInStep.OnWeb>().provider)
+    }
+
+    @Test
+    fun `an Outlook address typed under Google goes Microsoft's way, and its password nowhere`() = runTest {
+        outlookServer(200 to PENDING)
+        status()
+        val vm = screen()
+        vm.front(false)
+        vm.choose(Provider.Google)
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(email = "lea@outlook.com", password = "secret-de-lea") }
+        vm.submit()
+        vm.step<SignInStep.Code>()
+        assertTrue(vm.state.value.byAddress)
+        assertTrue(routes.requests.none { it.body.clone().readUtf8().contains("secret-de-lea") })
+        vm.back()
+        assertEquals(SignInStep.Address(), vm.state.value.step)
+    }
+
+    @Test
+    fun `only the other providers' own domains are not Google's`() {
+        listOf("a@outlook.fr", "a@hotmail.co.uk", "a@live.com", "a@msn.com", "a@yahoo.fr", "a@icloud.com", "a@me.com", "a@proton.me", "a@pm.me")
+            .forEach { assertTrue(notGoogles(it)) { it } }
+        listOf("a@gmail.com", "a@entreprise.ch", "a@acme.com", "a@outlooks.ch", "a@home.com", "live@gmail.com").forEach { assertFalse(notGoogles(it)) { it } }
     }
 
     // The address
@@ -139,6 +276,7 @@ class AccountSignInViewModelTest {
     fun `an address is sent clean, in small letters, and does not change during the lookup`() = runTest {
         routes.on(DISCOVER, 502, """{"error":"no"}""")
         val vm = screen()
+        vm.choose(Provider.Other)
         vm.editEmail("\u200B L\u00E9a.Martin\u00A0@Exemple.CH\u2060\n")
         vm.next()
         vm.editEmail("autre@exemple.ch")
@@ -187,7 +325,7 @@ class AccountSignInViewModelTest {
         val vm = screen().type("lea@entreprise.ch")
         assertEquals(work, vm.step<SignInStep.Unavailable>().work)
         assertTrue(routes.calls(START).isEmpty())
-        vm.changeAddress()
+        vm.back()
         assertEquals("lea@entreprise.ch", vm.state.value.email)
         assertTrue(vm.state.value.step is SignInStep.Address)
     }
@@ -198,7 +336,7 @@ class AccountSignInViewModelTest {
         routes.on(DISCOVER, 200, found("", oauth = "microsoft"))
         val vm = screen().type("lea@exemple.ch")
         assertFalse(vm.step<SignInStep.Password>().google)
-        vm.changeAddress()
+        vm.back()
         vm.type("lea@outlook.com").step<SignInStep.OnWeb>()
     }
 
@@ -208,7 +346,7 @@ class AccountSignInViewModelTest {
         routes.on(DISCOVER, 200, outlook("password"))
         val vm = screen().type("lea@outlook.com")
         vm.step<SignInStep.OnWeb>()
-        vm.changeAddress()
+        vm.back()
         vm.type("lea@outlook.com").step<SignInStep.OnWeb>()
     }
 
@@ -340,7 +478,7 @@ class AccountSignInViewModelTest {
         for (route in listOf("POST /api/accounts/test", "POST /api/accounts")) {
             val sent = Json.parseToJsonElement(routes.calls(route).single().body.readUtf8()).jsonObject
             assertEquals("abcdefghijklmnop", sent["auth_pass"]!!.jsonPrimitive.content)
-            assertEquals("imap.exemple.ch", sent["imap_host"]!!.jsonPrimitive.content)
+            assertEquals("imap.gmail.com", sent["imap_host"]!!.jsonPrimitive.content)
             assertEquals("STARTTLS", sent["smtp_tls"]!!.jsonPrimitive.content)
         }
     }
@@ -577,7 +715,7 @@ class AccountSignInViewModelTest {
         vm.front(false)
         vm.type("lea@outlook.com").step<SignInStep.Code>()
         assertEquals("f1", handle.get<String>("flow"))
-        vm.changeAddress()
+        vm.back()
         called(CANCEL, 1)
         assertNull(handle.get<String>("flow"))
         vm.type("lea@outlook.com").step<SignInStep.Code>()
@@ -594,7 +732,7 @@ class AccountSignInViewModelTest {
         first.front(false)
         first.type("lea@outlook.com").step<SignInStep.Code>()
         val saved = handle.keys().associateWith { handle.get<Any?>(it) }
-        assertEquals(setOf("owner", "email", "flow", "flowEnd"), saved.keys)
+        assertEquals(setOf("owner", "email", "byAddress", "flow", "flowEnd"), saved.keys)
         assertFalse(saved.toString().contains(USER_CODE))
 
         val second = screen(handle = SavedStateHandle(saved))

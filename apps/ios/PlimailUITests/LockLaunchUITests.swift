@@ -83,4 +83,70 @@ final class LockLaunchUITests: XCTestCase {
         let third = relaunch()
         XCTAssertTrue(third.staticTexts["lockTitle"].waitForExistence(timeout: 15), "closed from the lock screen: covered")
     }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Back in the app after the delay, the PIN screen covers whatever was open: a sheet with the keyboard up, and the
+    /// preview of an attachment. Nothing under it is visible or can be touched (the lock is a window above all the others).
+    @MainActor
+    private func coversWhatWasOpen(_ open: (XCUIApplication) -> XCUIElement) {
+        let app = XCUIApplication()
+        let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
+        app.launchArguments += [
+            "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-toastSeconds", "10",
+        ]
+        app.launch()
+        app.buttons["scanQRButton"].tap()
+        XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45), "signed in")
+        let subject = app.staticTexts["Photos de la randonnée"].firstMatch
+        XCTAssertTrue(subject.waitForExistence(timeout: 30))
+        subject.tap()
+        let covered = open(app)
+        XCTAssertTrue(covered.exists)
+        XCTAssertTrue(covered.isHittable, "it is on screen before the lock")
+        XCUIDevice.shared.press(.home)
+        sleep(65)  // longer than the account's delay
+        app.activate()
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15), "the PIN screen")
+        sleep(1)
+        attach(app, "locked")
+        XCTAssertFalse(covered.isHittable, "what was open cannot be touched under the lock")
+        XCTAssertFalse(app.keyboards.count > 0 && app.keyboards.firstMatch.isHittable && !app.staticTexts["lockTitle"].isHittable,
+                       "no keyboard of the screen that was open over the lock")
+    }
+
+    @MainActor
+    func testTheLockCoversASheetWithTheKeyboard() throws {
+        coversWhatWasOpen { app in
+            let reply = app.buttons["replyButton"]
+            XCTAssertTrue(reply.waitForExistence(timeout: 15))
+            XCTAssertTrue(reply.waitForEnabled())
+            reply.tap()
+            let toSender = app.buttons["replyMenuReply"]
+            XCTAssertTrue(toSender.waitForExistence(timeout: 10))
+            toSender.tap()
+            let body = app.descendants(matching: .any)["bodyField"].firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 15))
+            body.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "the keyboard is up")
+            return body
+        }
+    }
+
+    @MainActor
+    func testTheLockCoversTheAttachmentPreview() throws {
+        coversWhatWasOpen { app in
+            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Parcours-Moléson")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 40))
+            row.tap()
+            let done = app.buttons["Terminé"].exists ? app.buttons["Terminé"] : app.buttons["OK"]
+            XCTAssertTrue(done.waitForExistence(timeout: 20), "the preview is open")
+            return done
+        }
+    }
 }

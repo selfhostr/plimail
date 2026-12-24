@@ -312,7 +312,8 @@ export function invitations({
 /**
  * The invitation a mail's card shows and an answer given from it is about: one function for both, so that the answer
  * always goes to the organizer, and for the time, that the person read. `messageId` names the mail:
- * - the meeting the list knows, when this mail is one of its requests, or an earlier one of the same organizer;
+ * - the meeting the list knows, when this mail is one of its requests, says the same revision at the same time (a copy
+ *   that was forwarded), or is an earlier one of the same organizer;
  * - else what this mail says, although nothing vouches for its sender or it is in Junk: the person read that;
  * - undefined when that is not open: its UID is another organizer's meeting, the meeting was cancelled or revised since,
  *   or the mail is not in `sources`.
@@ -331,6 +332,11 @@ export function invitationOf(
   const row = sources.mail?.find((m) => m.message_id === messageId);
   const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find(about);
   if (!row || !ev) return undefined;
+  // The same revision at the same time: a copy of it, forwarded or already taken into the calendar.
+  const shown = occurrence(row.ical, recurrenceId, sources.nowMs ?? Date.now());
+  const says = (i: Invitation) =>
+    sameOrganizer(i, ev) && i.sequence === ev.sequence && i.start === shown?.start && i.end === shown.end;
+  if (known && says(known)) return known;
   if (known && sameOrganizer(known, ev) && known.sequence >= ev.sequence && fromOrganizer(row, ev))
     return known;
   const asked = invitations({ ...sources, chosen: messageId }).find(about);
@@ -340,14 +346,7 @@ export function invitationOf(
     // Nothing vouches for it: the organizer's own requests are not copies of it.
     return fromOrganizer(row, ev) ? asked : { ...asked, messageIds: [messageId] };
   }
-  // Already taken into the calendar from this mail: the copy there is the meeting the card shows, if it says the same.
-  const shown = occurrence(row.ical, recurrenceId, sources.nowMs ?? Date.now());
-  const taken =
-    asked.messageIds.includes(messageId) &&
-    asked.sequence === ev.sequence &&
-    asked.start === shown?.start &&
-    asked.end === shown.end;
-  return taken ? asked : undefined;
+  return says(asked) && asked.messageIds.includes(messageId) ? asked : undefined;
 }
 
 export type PublicInvitation = Omit<Invitation, 'ical' | 'calendarIcal'>;

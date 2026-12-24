@@ -254,6 +254,23 @@ describe('calendar.getMessageInvitation', () => {
     expect(puts()[1]).toContain('20990305');
   });
 
+  it('answers from a forwarded copy of an open invitation, which its card says is not verified', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const forwarded = await mailed(kit, account, 'REQUEST', meeting, 'colleague@example.org');
+    const direct = await mailed(kit, account, 'REQUEST', meeting);
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ date: new Date(Date.now() + 60_000) })
+      .where('id', '=', direct)
+      .execute();
+    expect((await card(forwarded)).invitation).toMatchObject({ uid: 'm1', verified: false });
+    expect((await card(direct)).invitation).toMatchObject({ verified: true });
+    const body = { uid: 'm1', status: 'ACCEPTED', messageId: forwarded };
+    expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(200);
+    expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org']]);
+  });
+
   it('a second organizer with the same UID: the answer never goes to the first', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

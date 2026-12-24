@@ -300,6 +300,23 @@ describe('iMIP sender checks', () => {
     expect(invitationOf(own, UID, null, 'o2')).toMatchObject({ sequence: 2 });
   });
 
+  it('a copy that was forwarded opens the meeting, whichever arrived last and whatever its sender check says', () => {
+    const early = '2026-11-01T09:00:00Z';
+    const late = '2026-11-12T09:00:00Z';
+    for (const [direct, copyDate] of [
+      [early, late],
+      [late, early],
+    ]) {
+      for (const over of [{ from_email: SPOOF }, { sender_failed: true }]) {
+        const forwarded = mailRow({ message_id: 'w1', date: copyDate, ...over });
+        const sources = { mail: [mailRow({ date: direct }), forwarded], myEmails: ME, nowMs: NOW };
+        const inv = invitationOf(sources, UID, null, 'w1');
+        // The organizer's own copy is what is answered and written.
+        expect(inv).toMatchObject({ sequence: 0, verified: true, messageId: mailRow().message_id });
+      }
+    }
+  });
+
   it('an unverified update is answered only from its own card, and never after or instead of the real one', () => {
     const update = spoofed({ ical: sentBy(revision(REQUEST, 3)).replaceAll('20261203T1', '20261204T1') });
     const id = update.message_id;

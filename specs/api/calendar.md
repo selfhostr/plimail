@@ -969,7 +969,9 @@ Behaviour:
 - The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
   code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
 - `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
-  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. It is `gone`
+  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. The answer always
+  goes to the organizer the card shows: the card and the answer come from one function (`invitationOf`). A forwarded copy
+  of the same revision, at the same time, is the known meeting. It is `gone`
   when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer, and when
   the mail is not one of the user's (another user's id answers as an unknown one). Without it
   (older apps) the answer is to the known meeting, never to such a mail.

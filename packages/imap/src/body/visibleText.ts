@@ -1,7 +1,8 @@
 // The text of a stored HTML body as its reader sees it: what the page hides from them is left out. For whoever answers
 // on the reader's behalf (the assistant), who must not go by what they were never shown. A streaming parser and forward
 // scans only, so the cost follows the size whatever a stranger sends, and the reading stops once there is enough.
-// Not everything can be told without drawing the page: text of the colour of its background is read like any other.
+// Not everything can be told without drawing the page, and in doubt a text is visible: one left out by mistake is a mail
+// misread, while text of the colour of its background is read like any other.
 import { Parser } from 'htmlparser2';
 
 /** Markup read at most, in characters: far more than any mail someone reads. */
@@ -22,10 +23,12 @@ const LINES = new Set(
 /** The declarations that can hide a text, by property. */
 type Style = Map<string, { value: string; important: boolean }>;
 const WATCHED = new Set(
-  'clip clip-path color display font font-size height left max-height max-width opacity overflow overflow-x overflow-y position right text-indent top transform visibility width'.split(
+  'background background-clip -webkit-background-clip bottom clip clip-path color content-visibility display filter font font-size height left margin margin-left margin-top max-height max-width opacity overflow overflow-x overflow-y position right text-indent top transform visibility width'.split(
     ' ',
   ),
 );
+/** A value that is not known: it hides nothing. */
+const UNKNOWN = '?';
 
 function readStyle(css: string, into: Style = new Map()): Style {
   for (const declaration of css.split(';')) {
@@ -42,9 +45,13 @@ function readStyle(css: string, into: Style = new Map()): Style {
     if (important) value = value.slice(0, bang).trim();
     if (name === 'font') {
       const size = /(?:^|\s)(0|[\d.]+(?:px|pt|em|rem|%))(?=[/\s])/.exec(value.slice(0, 200))?.[1];
-      if (size === undefined) continue;
       name = 'font-size';
-      value = size;
+      value = size ?? UNKNOWN;
+    } else if (name === 'background' || name.endsWith('background-clip')) {
+      // Only what paints a text with its background matters: its own colour is then transparent, and it is seen.
+      if (!/(?:^|[\s,])text(?:$|[\s,])/.test(value.slice(-200))) continue;
+      name = 'background-clip';
+      value = 'text';
     }
     put(into, name, { value: value.slice(0, 200), important });
   }
@@ -59,26 +66,58 @@ function merge(from: Style, into: Style): void {
   for (const [name, d] of from) put(into, name, d);
 }
 
-/** The rules of a `<style>` for one tag, class or id. The others, and those of a screen size, are not applied. */
-type Rules = Map<string, Style>;
+/**
+ * The rules of a `<style>`. Those for one tag, class or id are applied. The others (several names, an ancestor, a state,
+ * a screen size) may or may not be: what they declare is not known for the elements they could be for.
+ */
+type Rules = { sure: Map<string, Style>; doubts: Map<string, Doubt[]> };
+type Doubt = { needs: string[]; style: Style };
+const MAX_DOUBTS = 10;
 
 const SIMPLE = /^(?:[a-z][a-z0-9]*|(?:[a-z][a-z0-9]*)?[.#][\w-]+)$/i;
 
+function addDoubt(rules: Rules, selector: string, style: Style): void {
+  // The element a selector is for is its last part; a state or an attribute (`:hover`, `[x]`) is left aside.
+  const last = selector.split(/[\s>+~]+/).pop() ?? '';
+  const [, tag, names = ''] = /^([a-z][\w-]*)?((?:[.#][\w-]+)*)/.exec(last) ?? [];
+  const needs = [...(names.match(/[.#][\w-]+/g) ?? []), ...(tag ? [tag] : [])].slice(0, 10);
+  const key = needs[0] ?? '*';
+  const known = rules.doubts.get(key);
+  if (!known) rules.doubts.set(key, [{ needs, style: new Map(style) }]);
+  else if (known.length < MAX_DOUBTS) known.push({ needs, style: new Map(style) });
+  else {
+    // Too many to tell apart: together, they make everything they declare unknown.
+    const all = known[MAX_DOUBTS - 1] as Doubt;
+    all.needs = [];
+    for (const name of style.keys()) all.style.set(name, { value: UNKNOWN, important: false });
+  }
+}
+
 function readRules(css: string, rules: Rules): void {
   const text = css.slice(0, MAX_CSS).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
+  /** The blocks around the rule being read: whether each may not apply. */
+  const around: boolean[] = [];
+  let unsure = 0;
   let at = 0;
-  while (at < text.length && rules.size < MAX_RULES) {
+  while (at < text.length && rules.sure.size + rules.doubts.size < MAX_RULES) {
     const open = text.indexOf('{', at);
     if (open === -1) return;
-    const selector = text
-      .slice(at, open)
-      .replace(/^[\s}]+/, '')
-      .trim();
+    while (at < open && /[\s}]/.test(text.charAt(at))) {
+      if (text.charAt(at) === '}' && around.pop()) unsure--;
+      at++;
+    }
+    const selector = text.slice(at, open).trim().toLowerCase();
+    if (
+      /^@(?:media|supports|layer|container)\b/.test(selector) &&
+      !/^@media\s+(?:only\s+)?(?:print|speech)\b/.test(selector)
+    ) {
+      const doubt = !/^@media\s+(?:only\s+)?(?:all|screen)$/.test(selector);
+      around.push(doubt);
+      if (doubt) unsure++;
+      at = open + 1;
+      continue;
+    }
     if (selector.startsWith('@')) {
-      if (/^@media\s+(?:only\s+)?(?:all|screen)$/i.test(selector)) {
-        at = open + 1;
-        continue;
-      }
       let depth = 1;
       at = open + 1;
       while (at < text.length && depth > 0) {
@@ -92,12 +131,15 @@ function readRules(css: string, rules: Rules): void {
     const style = readStyle(text.slice(open + 1, close === -1 ? text.length : close));
     if (style.size > 0 && selector.length < 2_000) {
       for (const part of selector.split(',')) {
-        const s = part.trim();
-        if (!SIMPLE.test(s)) continue;
-        const key = s.toLowerCase();
-        const known = rules.get(key);
+        const key = part.trim();
+        if (!key) continue;
+        if (unsure > 0 || !SIMPLE.test(key)) {
+          addDoubt(rules, key, style);
+          continue;
+        }
+        const known = rules.sure.get(key);
         if (known) merge(style, known);
-        else rules.set(key, new Map(style));
+        else rules.sure.set(key, new Map(style));
       }
     }
     if (close === -1) return;
@@ -107,13 +149,22 @@ function readRules(css: string, rules: Rules): void {
 
 function styleOf(tag: string, attribs: Record<string, string>, rules: Rules): Style {
   const style: Style = new Map();
-  if (rules.size > 0) {
+  if (rules.sure.size + rules.doubts.size > 0) {
     const classes = (attribs.class ?? '').slice(0, 1_000).toLowerCase().split(/\s+/).filter(Boolean);
     const id = attribs.id?.slice(0, 200).toLowerCase();
-    const names = [...classes.slice(0, 20).map((c) => `.${c}`), ...(id ? [`#${id}`] : [])];
-    for (const name of [tag, ...names.flatMap((n) => [n, `${tag}${n}`])]) {
-      const rule = rules.get(name);
+    const names = new Set([...classes.slice(0, 20).map((c) => `.${c}`), ...(id ? [`#${id}`] : [])]);
+    for (const name of [tag, ...[...names].flatMap((n) => [n, `${tag}${n}`])]) {
+      const rule = rules.sure.get(name);
       if (rule) merge(rule, style);
+    }
+    names.add(tag);
+    for (const name of ['*', ...names]) {
+      for (const doubt of rules.doubts.get(name) ?? []) {
+        if (!doubt.needs.every((n) => names.has(n))) continue;
+        for (const [property, { value }] of doubt.style) {
+          if (style.get(property)?.value !== value) style.set(property, { value: UNKNOWN, important: false });
+        }
+      }
     }
   }
   if (attribs.style) readStyle(attribs.style, style);
@@ -148,20 +199,80 @@ function pixels(value: string | undefined, whole: number): number | null {
 }
 
 /** What an element passes on to its text and to the elements inside it. */
-type State = { gone: boolean; unseen: boolean; clear: boolean; size: number; pre: boolean };
+type State = {
+  gone: boolean;
+  unseen: boolean;
+  clear: boolean;
+  /** Its text is painted by a background, so a transparent colour hides nothing. */
+  painted: boolean;
+  size: number;
+  pre: boolean;
+};
 
+const START: State = { gone: false, unseen: false, clear: false, painted: false, size: 16, pre: false };
+/** The size of a text whose own is not understood. */
+const NORMAL_PX = 16;
 /** Below this a text is a line of dots at best. */
 const TINY_PX = 3;
-const FAR_PX = -400;
+/** Past these an element is out of the page, on one side or the other. */
+const FAR_BEFORE_PX = -400;
+const FAR_AFTER_PX = 2_000;
 const CLEAR =
   /^transparent$|^#(?:[0-9a-f]{3}0|[0-9a-f]{6}0[0-9a-f])$|^(?:rgb|hsl)a?\((?:(?:[^,/]*,){3}|[^/]*\/)(?:0(?:\.0\d*)?|\.0\d*)%?\)$/;
+
+const isFar = (px: number | null) => px !== null && (px <= FAR_BEFORE_PX || px >= FAR_AFTER_PX);
+/** A share, `0.05` or `5%`, too small to see. */
+const isFaint = (value: string | undefined) => {
+  const m = /^(\d*\.?\d+)(%?)$/.exec(value ?? '');
+  return m !== null && Number(m[1]) / (m[2] ? 100 : 1) <= 0.1;
+};
+/** The functions of a value (`translate(1px, 2px) scale(0)`), each with its arguments. */
+const functionsOf = (value: string | undefined) =>
+  [...(value ?? '').matchAll(/([a-z][a-z0-9-]{0,20})\(([^()]*)\)/g)].map((m) => ({
+    name: m[1] ?? '',
+    args: (m[2] ?? '').split(/[\s,]+/).filter(Boolean),
+  }));
+
+function isClipped(style: Style, size: number, placed: boolean): boolean {
+  for (const { name, args } of functionsOf(style.get('clip')?.value)) {
+    const [top, right, bottom, left] = args.map((a) => pixels(a, size));
+    const thin = (a?: number | null, b?: number | null) =>
+      typeof a === 'number' && typeof b === 'number' && b - a <= 1;
+    // `clip` does nothing to an element that is not placed.
+    if (name === 'rect' && placed && (thin(top, bottom) || thin(left, right))) return true;
+  }
+  for (const { name, args } of functionsOf(style.get('clip-path')?.value)) {
+    if (name === 'circle' && args[0] && pixels(args[0], size) === 0) return true;
+    if (name !== 'inset') continue;
+    const share = (v: string | undefined) => (v?.endsWith('%') ? (pixels(v, 100) ?? 0) : 0);
+    const [top, right = top, bottom = top, left = right] = args;
+    if (share(top) + share(bottom) >= 100 || share(left) + share(right) >= 100) return true;
+  }
+  return false;
+}
+
+function isMovedAway(style: Style, size: number, placed: boolean): boolean {
+  const px = (name: string) => pixels(style.get(name)?.value, size);
+  if (isFar(px('text-indent')) || isFar(px('margin-left')) || isFar(px('margin-top'))) return true;
+  const margin = style.get('margin')?.value.split(/\s+/);
+  if (margin && [margin[0], margin[3] ?? margin[1] ?? margin[0]].some((v) => isFar(pixels(v, size))))
+    return true;
+  const position = style.get('position')?.value ?? '';
+  if ((placed || position === 'relative') && ['left', 'top', 'right', 'bottom'].some((n) => isFar(px(n))))
+    return true;
+  return functionsOf(style.get('transform')?.value).some(({ name, args }) =>
+    name.startsWith('translate')
+      ? args.some((a) => isFar(pixels(a, size)))
+      : /^scale(?:x|y|3d)?$/.test(name) && args.some((a) => /^0?(?:0|\.0\d*)?$/.test(a)),
+  );
+}
 
 function isGone(style: Style, attribs: Record<string, string>, size: number): boolean {
   const get = (name: string) => style.get(name)?.value;
   if ('hidden' in attribs && !get('display')) return true;
-  if (get('display') === 'none') return true;
-  const opacity = Number.parseFloat(get('opacity') ?? '1');
-  if ((get('opacity')?.endsWith('%') ? opacity / 100 : opacity) <= 0.1) return true;
+  if (get('display') === 'none' || get('content-visibility') === 'hidden') return true;
+  if (isFaint(get('opacity'))) return true;
+  if (functionsOf(get('filter')).some((f) => f.name === 'opacity' && isFaint(f.args[0]))) return true;
   const cut = ['overflow', 'overflow-x', 'overflow-y'].some((n) => /hidden|clip/.test(get(n) ?? ''));
   const small = (name: string) => {
     const value = get(name);
@@ -170,35 +281,76 @@ function isGone(style: Style, attribs: Record<string, string>, size: number): bo
     return px !== null && (value?.endsWith('%') ? px <= 0 : px <= 2);
   };
   if (cut && ['height', 'max-height', 'width', 'max-width'].some(small)) return true;
-  const far = (name: string) => (pixels(get(name), size) ?? 0) <= FAR_PX;
-  if (far('text-indent')) return true;
-  if (/absolute|fixed|relative/.test(get('position') ?? '') && ['left', 'top', 'right'].some(far))
-    return true;
-  if (/^rect\(\s*(?:0|1px)/.test(get('clip') ?? '')) return true;
-  if (/^(?:inset\(\s*(?:[5-9]\d|100)%|circle\(\s*0)/.test(get('clip-path') ?? '')) return true;
-  return /scale(?:x|y)?\(\s*0?(?:\.0\d*)?\s*[,)]/.test(get('transform') ?? '');
+  const placed = /^(?:absolute|fixed)$/.test(get('position') ?? '');
+  return isClipped(style, size, placed) || isMovedAway(style, size, placed);
+}
+
+function sizeOf(style: Style, tag: string, attribs: Record<string, string>, parent: number): number {
+  const value = style.get('font-size')?.value;
+  if (value === undefined) return tag === 'font' && attribs.size ? NORMAL_PX : parent;
+  if (/^(?:inherit|unset|revert)$/.test(value)) return parent;
+  return pixels(value, parent) ?? NORMAL_PX;
 }
 
 function stateOf(parent: State, tag: string, attribs: Record<string, string>, rules: Rules): State {
   if (parent.gone || NOT_TEXT.has(tag)) return { ...parent, gone: true };
   const pre = parent.pre || tag === 'pre';
-  if (rules.size === 0 && !attribs.style && !('hidden' in attribs)) {
+  if (
+    rules.sure.size + rules.doubts.size === 0 &&
+    !attribs.style &&
+    !('hidden' in attribs) &&
+    tag !== 'font'
+  ) {
     return pre === parent.pre ? parent : { ...parent, pre };
   }
   const style = styleOf(tag, attribs, rules);
-  const size = pixels(style.get('font-size')?.value, parent.size) ?? parent.size;
+  const size = sizeOf(style, tag, attribs, parent.size);
   const visibility = style.get('visibility')?.value;
   const color = style.get('color')?.value.replace(/\s+/g, '');
+  const painted = parent.painted || style.has('background-clip');
   return {
     gone: isGone(style, attribs, size),
-    unseen: visibility ? /hidden|collapse/.test(visibility) : parent.unseen,
-    clear: color ? CLEAR.test(color) : parent.clear,
+    unseen: visibility ? /^(?:hidden|collapse)$/.test(visibility) : parent.unseen,
+    clear: !painted && (color ? CLEAR.test(color) : parent.clear),
+    painted,
     size,
     pre,
   };
 }
 
-/** The visible text of `html`, one line a block, cut soon after `max` characters. */
+/** Descriptions of images written at most, and the length of one. */
+const MAX_IMAGES = 60;
+const MAX_ALT = 200;
+/** A longer address is a tracker's: only its host is written. */
+const MAX_ADDRESS = 500;
+
+/** What stands for an image: the words its sender gave it. Nothing for a dot or a spacer. */
+function imageText(attribs: Record<string, string>): string {
+  const dot = [attribs.width, attribs.height].some((v) =>
+    /^\s*[012](?:px)?\s*$/.test((v ?? '').slice(0, 20)),
+  );
+  const alt = (attribs.alt ?? '')
+    .slice(0, 4 * MAX_ALT)
+    .replace(/[\s[\]]+/g, ' ')
+    .trim();
+  if (dot || !alt) return '';
+  return `[image: ${alt.length > MAX_ALT ? `${alt.slice(0, MAX_ALT)}…` : alt}]`;
+}
+
+/** The web address of a link as it is written after its text; null for anything else. */
+function addressOf(href: string | undefined): string | null {
+  const url = (href ?? '').slice(0, 10_000).replace(/\s+/g, '');
+  if (!/^https?:\/\/[^/]/i.test(url)) return null;
+  if (url.length <= MAX_ADDRESS) return url;
+  return `${/^https?:\/\/[^/?#]*/i.exec(url)?.[0].slice(0, MAX_ADDRESS)}/…`;
+}
+
+const bare = (url: string) => url.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+
+/**
+ * The visible text of `html`, one line a block, cut soon after `max` characters. An image is written as the words that
+ * describe it, a link with its address when its text does not say it, once each.
+ */
 export function visibleText(html: string, max: number): string {
   const parts: string[] = [];
   let length = 0;
@@ -210,8 +362,14 @@ export function visibleText(html: string, max: number): string {
   let dash = false;
   let css = '';
   let inStyle = false;
-  const rules: Rules = new Map();
-  let state: State = { gone: false, unseen: false, clear: false, size: 16, pre: false };
+  const rules: Rules = { sure: new Map(), doubts: new Map() };
+  let state = START;
+  let images = 0;
+  /** The links open now: what each leads to, and where its text starts. */
+  const links: Array<{ depth: number; address: string | null; from: number }> = [];
+  const addresses = new Set<string>();
+  /** The addresses take a part of the room, never the place of the text. */
+  let room = Math.min(6_000, max / 4);
   const stack: State[] = [];
 
   const write = (text: string) => {
@@ -241,6 +399,17 @@ export function visibleText(html: string, max: number): string {
     breaks = 0;
   };
 
+  const endLink = () => {
+    const link = links.pop();
+    const address = link?.address;
+    if (!link || !address || parts.length === link.from) return;
+    if (addresses.has(address) || address.length > room) return;
+    if (parts.slice(link.from).join('').includes(bare(address))) return;
+    addresses.add(address);
+    room -= address.length;
+    words(` (${address})`);
+  };
+
   const parser = new Parser(
     {
       onopentag(tag, attribs) {
@@ -253,7 +422,12 @@ export function visibleText(html: string, max: number): string {
         if (tag === 'style') inStyle = true;
         state = stateOf(state, tag, attribs, rules);
         if (state.gone) return;
-        if (tag === 'br') line(Math.min(2, breaks + 1));
+        if (tag === 'a') {
+          links.push({ depth: stack.length, address: addressOf(attribs.href), from: parts.length });
+        } else if (tag === 'img') {
+          const text = state.unseen ? '' : imageText(attribs);
+          if (text && images++ < MAX_IMAGES) words(` ${text} `);
+        } else if (tag === 'br') line(Math.min(2, breaks + 1));
         else if (LINES.has(tag)) {
           line(1);
           if (tag === 'li') dash = true;
@@ -266,6 +440,7 @@ export function visibleText(html: string, max: number): string {
           readRules(css, rules);
           css = '';
         }
+        if (links.at(-1)?.depth === stack.length) endLink();
         if (!state.gone && LINES.has(tag)) line(1);
         state = stack.pop() ?? state;
       },

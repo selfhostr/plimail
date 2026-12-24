@@ -109,4 +109,54 @@ class VideoWatchdogTest {
         // "b" starts again as a first reading: nothing, even with packets.
         assertEquals(Action.None, dog.check("b", Sample(true, 1, 1_000)))
     }
+
+    @Test
+    fun `a picture subscribed again keeps its count of tries`() {
+        var packets = 0L
+        var tries = 0
+        repeat(300) {
+            now += 1_000
+            packets += 50
+            if (dog.check(key, Sample(true, 10, packets)) is Action.Resubscribe) {
+                tries++
+                // The track is gone for a moment, then a new one, still frozen, with counters from zero.
+                now += 1_000
+                dog.check(key, Sample(false, 0, 0))
+                dog.retain(setOf(key))
+                packets = 0
+            }
+        }
+        assertEquals(VideoWatchdog.MAX_TRIES, tries)
+    }
+
+    @Test
+    fun `another view of the picture, whose count starts from zero, is not a frozen picture`() {
+        var packets = 0L
+        var frames = 5_000L
+        val d2 = VideoWatchdog { now }
+        d2.check(key, Sample(true, frames, packets))
+        frames = 0
+        repeat(30) {
+            now += 1_000
+            frames += 30
+            packets += 50
+            assertEquals(Action.None, d2.check(key, Sample(true, frames, packets)))
+        }
+    }
+
+    @Test
+    fun `a reading after the phone slept is a first reading`() {
+        dog.check(key, Sample(true, 10, 0))
+        now += 600_000
+        // Everything that waited in the network arrives at once, no frame is drawn yet.
+        assertEquals(Action.None, dog.check(key, Sample(true, 10, 500)))
+        now += 1_000
+        assertEquals(Action.None, dog.check(key, Sample(true, 11, 600)))
+    }
+
+    @Test
+    fun `a call of the phone is told once when it begins and once when it ends`() {
+        val p = PhoneCallWatch()
+        assertEquals(listOf(null, true, null, false, null), listOf(false, true, true, false, false).map { p.edge(it) })
+    }
 }

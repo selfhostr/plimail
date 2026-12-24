@@ -75,7 +75,9 @@ fun rememberCallTarget(): () -> CallBarTarget? {
 internal fun CallBar(state: CallState, onOpen: () -> Unit, onMic: () -> Unit, onLeave: () -> Unit) {
     val colors = PlimailTheme.colors
     val description = stringResource(R.string.rooms_call_bar, state.roomName)
-    val status = stringResource(state.phase.label)
+    // "Connecté" would hide what the call screen says.
+    val stuck = state.phase == CallPhase.Connected && state.notice == CallNotice.Stuck
+    val status = stringResource(if (stuck) R.string.rooms_state_stuck else state.phase.label)
     Row(
         Modifier.fillMaxWidth().background(colors.signal).statusBarsPadding().heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.rooms_open_call), onClick = onOpen)

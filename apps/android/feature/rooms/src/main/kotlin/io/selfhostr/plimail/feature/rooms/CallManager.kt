@@ -57,6 +57,8 @@ data class CallState(
     val sharing: Boolean = false,
     /** What each bot of the room says it does, by identity, as `chat.rooms` last said it. */
     val botStatus: Map<String, BotStatus> = emptyMap(),
+    /** The number of the connection the media come from: another one, and the views of the old one show nothing any more. */
+    val connection: Int = 0,
 ) {
     /** In a call, or on the way into one. */
     val active: Boolean get() = phase == CallPhase.Joining || phase == CallPhase.Connected || phase == CallPhase.Reconnecting
@@ -88,6 +90,8 @@ internal class CallManager(
     private val noise: NoiseReductionStore = MemoryNoiseReduction(),
     /** The app is in front (true) or not: the camera goes off with the front and only comes back in the same call. */
     appFront: Flow<Boolean> = kotlinx.coroutines.flow.emptyFlow(),
+    /** Milliseconds that go on while the phone sleeps: tells a reading that comes late. */
+    private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     @Inject
     constructor(
@@ -188,42 +192,49 @@ internal class CallManager(
             fail(mine, CallProblem.Failed)
             return
         }
-        launchJoin(roomId, micAllowed, mine)
+        rejoined = false
+        launchJoin(roomId, mine)
     }
 
-    /** Asks for a grant, makes the engine, connects, and applies what the user wants; shared by a join and a rejoin. */
-    private fun launchJoin(roomId: String, micAllowed: Boolean, mine: Int, afterConnected: (RoomEngine) -> Unit = {}) {
+    /**
+     * Asks for a grant (a new one each time), makes the engine, connects, and applies what the user wants NOW, not what they
+     * wanted when it began; shared by a join and a rejoin.
+     */
+    private fun launchJoin(roomId: String, mine: Int) {
         join = scope.launch {
-            val grant = try {
-                repository.join(roomId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                fail(mine, e.toCallProblem())
-                return@launch
+            var eng: RoomEngine? = null
+            // A rejoin the user did not ask for must not end the call on a passing failure of the network: it is tried again.
+            val waits = if (rejoining) REJOIN_AGAIN_MS else emptyList()
+            for (i in 0..waits.size) {
+                val problem = try {
+                    val grant = repository.join(roomId)
+                    if (mine != attempt) return@launch
+                    myIdentity = grant.identity
+                    eng = connectEngine(grant)
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.toCallProblem()
+                }
+                if (mine != attempt) {
+                    eng?.disconnect()
+                    return@launch
+                }
+                if (problem == null) break
+                if (problem != CallProblem.Unreachable || i == waits.size) {
+                    fail(mine, problem)
+                    return@launch
+                }
+                delay(waits[i])
             }
-            if (mine != attempt) return@launch
-            myIdentity = grant.identity
-            val eng = engines.create()
-            engine = eng
-            // Subscribed before connecting: what the engine says while it connects is not replayed.
-            listen = scope.launch(start = CoroutineStart.UNDISPATCHED) { eng.events.collect(::onEvent) }
-            // Before connecting: the microphone is created with the user's setting, whatever the engine's default.
-            eng.setNoiseReduction(noise.enabled)
-            try {
-                eng.connect(grant.url, grant.token, micAllowed)
-            } catch (e: CancellationException) {
-                eng.disconnect()
-                throw e
-            } catch (e: Exception) {
-                fail(mine, CallProblem.Unreachable)
-                return@launch
-            }
-            if (mine != attempt) {
-                eng.disconnect()
-                return@launch
-            }
+            if (eng == null) return@launch
             engineUp = true
+            // From here on the buttons act on the new engine.
+            rejoining = false
+            _state.update { it.copy(connection = ++connections) }
+            routeChoice?.let(eng::selectRoute)
+            syncFocus(eng.audioTaken())
             // What the user asked while the join was pending (mute, deafen, a permission still being asked) wins over
             // what the engine did on its own at connect: the microphone is never open while shown muted.
             reconcileMedia()
@@ -231,10 +242,45 @@ internal class CallManager(
             if (_state.value.deafened) announceDeafened(true, force = true)
             _state.update { if (it.phase == CallPhase.Joining) it.copy(phase = CallPhase.Connected) else it }
             recomputePhase()
+            watchHealth(eng, mine)
+            reopenCamera(eng, mine)
             refreshInfo()
             live = scope.launch { events.ticks().collect { refreshInfo() } }
-            afterConnected(eng)
-            watchHealth(eng, mine)
+        }
+    }
+
+    /** Makes the engine of [grant] and connects it; what it could not connect is let go. */
+    private suspend fun connectEngine(grant: ChatRoomJoin): RoomEngine {
+        val eng = engines.create()
+        engine = eng
+        // Subscribed before connecting: what the engine says while it connects is not replayed.
+        val listening = scope.launch(start = CoroutineStart.UNDISPATCHED) { eng.events.collect(::onEvent) }
+        listen = listening
+        // Before connecting: the microphone is created with the user's setting, whatever the engine's default, and nobody is
+        // heard louder than the user chose.
+        eng.setNoiseReduction(noise.enabled)
+        volumeChoices.forEach { (id, v) -> eng.setVolume(id, v) }
+        try {
+            eng.connect(grant.url, grant.token, _state.value.micAllowed)
+        } catch (e: Exception) {
+            listening.cancel()
+            eng.disconnect()
+            if (engine === eng) engine = null
+            // Whatever the media client says (no network, a token refused): the audio server cannot be entered.
+            throw if (e is CancellationException) e else java.io.IOException(e)
+        }
+        return eng
+    }
+
+    /** After a rejoin: the camera is on in the user's wish (the button says so, busy) and closed with the old engine. */
+    private fun reopenCamera(eng: RoomEngine, mine: Int) {
+        val s = _state.value
+        if (!rejoined || !s.camera || !s.cameraBusy) return
+        val gen = cameraGen
+        scope.launch {
+            // After what the new engine said first has been read, and no later: the camera is closed meanwhile. An off wins.
+            yield()
+            if (mine == attempt && eng === engine && gen == cameraGen && _state.value.camera) startCamera()
         }
     }
 
@@ -255,8 +301,21 @@ internal class CallManager(
     /** The server's list says this person is muted (chat.rooms), for the confirmation of a stuck microphone. */
     private var serverMutedMe = false
 
-    /** A rejoin is under way: the first sign after it counts from its connection. */
+    /**
+     * A rejoin is under way, from the end of the old connection until the new one is told what the user wants. Until then the
+     * buttons only change that wish, in the state.
+     */
     private var rejoining = false
+
+    /** The call was joined again at least once: what was said at its start is not said again. */
+    private var rejoined = false
+    private var connections = 0
+
+    /** The sound was taken before the rejoin, on a connection whose listener is gone: nobody will say that it came back. */
+    private var focusCarried = false
+
+    /** The app is reading the server's list for the camera. */
+    private var cameraReading = false
 
     /** Reads of the server's list in a row, since the camera was turned on, that say this person has no camera. */
     private val cameraReads = CameraReads()
@@ -264,17 +323,16 @@ internal class CallManager(
 
     private fun watchHealth(eng: RoomEngine, mine: Int) {
         healthJob?.cancel()
-        rejoining = false
         // The counters of this connection start from zero, and it settles before it is judged.
         stuck.newConnection()
+        cameraReading = false
         healthJob = scope.launch {
+            var readAt = elapsed()
             while (true) {
                 delay(HEALTH_PERIOD_MS)
                 healthTicks++
                 if (mine != attempt || eng !== engine) return@launch
-                val s = _state.value
-                val eligible = s.phase == CallPhase.Connected && engineUp && networkUp && !focusLost && !rejoining && micBusy == 0 && !s.cameraBusy
-                val h = if (eligible) {
+                val h = if (steady(_state.value)) {
                     try {
                         eng.health()
                     } catch (e: CancellationException) {
@@ -285,28 +343,40 @@ internal class CallManager(
                 } else {
                     null
                 }
-                val me = s.me
-                val micOpen = h != null && s.micAllowed && !s.micMuted && !s.deafened && h.micPublished && me?.hasMic == true && !me.muted
-                val camOn = h != null && s.camera && h.camPublished
+                // Read again: a button, a phone call or a leave may have come while the statistics were read.
+                if (mine != attempt || eng !== engine) return@launch
+                val s = _state.value
+                val late = elapsed() - readAt > StuckCallDetector.LATE_MS
+                readAt = elapsed()
+                if (late) {
+                    stuck.restartWaits()
+                    cameraReads.forget()
+                    serverMutedMe = false
+                }
+                val micOpen = wantsOpen(s)
+                // Open here and not known to the engine yet: no sign, and not something the user closed.
+                val known = h != null && steady(s) && (!micOpen || h.micPublished && s.me?.let { it.hasMic && !it.muted } == true) && (!s.camera || h.camPublished)
                 val verdict = stuck.check(
                     StuckCallDetector.Reading(
-                        eligible = h != null,
+                        eligible = known,
                         micOpen = micOpen,
                         micSent = h?.micSent ?: 0,
-                        camOn = camOn,
+                        camOn = s.camera,
                         camSent = h?.camSent ?: 0,
                         othersOpen = h?.othersOpen ?: 0,
                         received = h?.received ?: 0,
                         serverMuted = serverMutedMe,
                         cameraOffReads = cameraReads.count,
+                        sharing = s.sharing,
                     ),
                 )
-                // Answer lost, microphone closed, camera on: no server event comes, so the app reads the list itself, a pair at most.
-                if (camOn && stuck.cameraQuiet() && cameraReads.pollDue(nowMs())) {
+                if (stuck.cameraSending) cameraReads.forget()
+                // Answer lost, microphone closed, camera on: no server event comes, so the app reads the list itself.
+                if (known && s.camera && !cameraReading && stuck.cameraQuiet() && cameraReads.pollDue(nowMs())) {
+                    cameraReading = true
                     launch {
                         refreshInfo()
-                        delay(CAMERA_READ_GAP_MS)
-                        refreshInfo()
+                        cameraReading = false
                     }
                 }
                 when (verdict) {
@@ -326,46 +396,49 @@ internal class CallManager(
         }
     }
 
+    /** The call may be judged: connected, a network, no phone call, no change in flight. */
+    private fun steady(s: CallState) =
+        s.phase == CallPhase.Connected && engineUp && networkUp && !focusLost && !rejoining && micBusy == 0 && !s.cameraBusy
+
     /**
      * Rejoins the room with a new connection, keeping what the user has: the microphone open or closed, the sound off, the
-     * camera, the volumes and the route. The call shows "Reconnexion" until it is back; a closed microphone stays closed.
-     * From the notice's button ([byUser]) the repairs start over.
+     * camera, the volumes and the output they chose. The call shows "Reconnexion" until it is back, and the buttons go on
+     * working meanwhile: the last wish is what the new connection gets. A closed microphone stays closed. A sharing of the
+     * phone's screen ends with the old connection, and the user is told. From the notice's button ([byUser]) the repairs
+     * start over. One at a time; a leave, a sign-out or another room wins over it.
      */
     fun rejoin(byUser: Boolean = true) {
         val s = _state.value
         val roomId = s.roomId ?: return
-        if (!s.active || s.phase == CallPhase.Joining) return
+        if (rejoining || !s.active || s.phase == CallPhase.Joining) return
+        if (!byUser && !steady(s)) return
         if (byUser) stuck.reset()
-        val volumes = volumeChoices.toMap()
-        val route = s.route?.kind ?: routeChoice
-        val wantsCamera = s.camera
-        val before = micBeforeDeafen
+        val deafenMic = micBeforeDeafen
+        val focusMic = micBeforeFocus
+        val taken = focusLost
+        val backgroundCamera = cameraBeforeBackground
         val deaf = remoteDeafened
-        healthJob?.cancel()
         release()
-        micBeforeDeafen = before
+        micBeforeDeafen = deafenMic
+        micBeforeFocus = focusMic
+        focusLost = taken
+        focusCarried = taken
+        cameraBeforeBackground = backgroundCamera
         remoteDeafened = deaf
         rejoining = true
+        rejoined = true
         val mine = ++attempt
         // Not connected until the new engine says so: no timer or network event may show "Connecté" meanwhile.
         engineUp = false
         _state.update {
-            it.copy(phase = CallPhase.Reconnecting, problem = null, notice = if (it.notice == CallNotice.Stuck) null else it.notice, sharing = false, camera = wantsCamera, cameraBusy = wantsCamera, routes = emptyList())
-        }
-        launchJoin(roomId, s.micAllowed, mine) { eng ->
-            volumes.forEach { (id, v) -> eng.setVolume(id, v) }
-            route?.let(eng::selectRoute)
-            if (wantsCamera) {
-                // The camera is on in the user's wish (the button says so, busy) and closed with the old engine: opened again
-                // a moment after the connection, once what the new engine said first has been read. An off meanwhile wins.
-                val gen = cameraGen
-                scope.launch {
-                    // After what the new engine said first has been read, and no later: the camera is closed meanwhile.
-                    yield()
-                    if (mine == attempt && eng === engine && gen == cameraGen && _state.value.camera) startCamera()
-                }
+            val notice = when {
+                s.sharing -> CallNotice.ShareStopped
+                it.notice == CallNotice.Stuck -> null
+                else -> it.notice
             }
+            it.copy(phase = CallPhase.Reconnecting, problem = null, notice = notice, sharing = false, shares = it.shares.filter { share -> !share.local }, people = it.people.map { p -> if (p.local) p.copy(sharing = false) else p }, cameraBusy = it.camera, routes = emptyList())
         }
+        launchJoin(roomId, mine)
     }
 
     private fun fail(mine: Int, problem: CallProblem) {
@@ -383,6 +456,10 @@ internal class CallManager(
     /** Ends the media, keeps the state and the service (a join of another room follows). */
     private fun release() {
         attempt++
+        rejoining = false
+        focusCarried = false
+        // What was asked of the old engine and not answered yet no longer holds anything back.
+        micBusy = 0
         join?.cancel()
         listen?.cancel()
         live?.cancel()
@@ -427,6 +504,8 @@ internal class CallManager(
         when (e) {
             is EngineEvent.Snapshot -> onSnapshot(e.snapshot)
             is EngineEvent.State -> {
+                // Another connection of the same engine: its counters may start again, and the server's list is late.
+                if (e.connected && !rejoining) stuck.newConnection()
                 val back = e.connected && !engineUp
                 if (!e.connected && engineUp) {
                     // The reconnect has its own way to republish the microphone (afterReconnect).
@@ -444,7 +523,8 @@ internal class CallManager(
                 _state.update { it.copy(phase = CallPhase.Failed, problem = e.reason, people = emptyList(), shares = emptyList(), sharing = false, camera = false, cameraBusy = false) }
                 if (e.reason == CallProblem.Removed) scope.launch { explainRemoval(mine) }
             }
-            is EngineEvent.Notice -> _state.update {
+            // Listening only: said when the call began, not at each repair (it would also hide what the repair has to say).
+            is EngineEvent.Notice -> if (!(rejoined && e.notice == CallNotice.MicDenied && !_state.value.micAllowed)) _state.update {
                 val noMic = e.notice == CallNotice.MicDenied || e.notice == CallNotice.NoMic || e.notice == CallNotice.MicFailed
                 it.copy(notice = e.notice, micMuted = it.micMuted || noMic)
             }
@@ -543,9 +623,14 @@ internal class CallManager(
                 if (!done && open && eng === engine) _state.update { it.copy(micMuted = true) }
                 if (open && done && eng === engine) verifyMicPublished(eng) else if (!open) micVerify?.cancel()
             } finally {
-                micBusy--
+                micDone(eng)
             }
         }
+    }
+
+    /** One microphone change is done; one of an engine that is gone was already forgotten ([release]). */
+    private fun micDone(eng: RoomEngine) {
+        if (eng === engine && micBusy > 0) micBusy--
     }
 
     private var micVerify: Job? = null
@@ -574,7 +659,7 @@ internal class CallManager(
                         throw e
                     } catch (_: Exception) {
                     } finally {
-                        micBusy--
+                        micDone(eng)
                     }
                 } else {
                     _state.update { it.copy(micMuted = true, notice = CallNotice.MicFailed) }
@@ -585,7 +670,7 @@ internal class CallManager(
                         throw e
                     } catch (_: Exception) {
                     } finally {
-                        micBusy--
+                        micDone(eng)
                     }
                 }
             }
@@ -725,6 +810,7 @@ internal class CallManager(
 
     // A phone call or another app took the sound: the microphone closes, and comes back with it.
     private fun onAudioFocus(lost: Boolean) {
+        focusCarried = false
         focusLost = lost
         val s = _state.value
         if (!s.active) return
@@ -741,6 +827,26 @@ internal class CallManager(
                 applyMic(true)
             }
         }
+    }
+
+    /**
+     * A new connection: nobody told the call that a phone call began or ended while there was no engine to hear it. Only the
+     * state changes, the microphone follows it right after ([reconcileMedia]).
+     */
+    private fun syncFocus(taken: Boolean) {
+        val s = _state.value
+        if (taken && !focusLost) {
+            focusLost = true
+            if (!s.micMuted && !s.deafened) {
+                micBeforeFocus = true
+                _state.update { it.copy(micMuted = true) }
+            }
+        } else if (!taken && focusCarried) {
+            focusLost = false
+            if (micBeforeFocus && !s.deafened && s.micAllowed) _state.update { it.copy(micMuted = false) }
+            micBeforeFocus = false
+        }
+        focusCarried = false
     }
 
     /** The microphone button. While deafened it brings the sound back too. */
@@ -875,6 +981,18 @@ internal class CallManager(
     }
 
     private fun startCamera() {
+        if (!appIsFront) {
+            // Nothing is filmed in the background: it comes with the front.
+            cameraBeforeBackground = true
+            _state.update { it.copy(camera = false, cameraBusy = false) }
+            return
+        }
+        if (rejoining) {
+            // Only the wish: the new connection opens it once it is there ([reopenCamera]).
+            cameraGen++
+            _state.update { it.copy(camera = true, cameraBusy = true) }
+            return
+        }
         val eng = engine ?: return
         val gen = ++cameraGen
         // The button says on from the tap (and busy until the camera really films): never "off" while it opens.
@@ -940,7 +1058,7 @@ internal class CallManager(
         cameraJob?.cancel()
         cameraJob = null
         _state.update { it.copy(camera = false, cameraBusy = true) }
-        val eng = engine
+        val eng = engine.takeIf { !rejoining }
         if (eng == null) {
             _state.update { it.copy(cameraBusy = false) }
             return
@@ -1015,7 +1133,13 @@ internal class CallManager(
 
     fun startShare(grant: Intent) {
         if (!_state.value.active) return
-        scope.launch { if (engine?.startShare(grant) == true) _state.update { it.copy(sharing = true) } }
+        val eng = engine
+        if (rejoining || eng == null) {
+            // The system gives its consent for once, and nothing is there to use it: said, the user starts it again.
+            _state.update { it.copy(notice = CallNotice.ShareFailed) }
+            return
+        }
+        scope.launch { if (eng.startShare(grant) && eng === engine) _state.update { it.copy(sharing = true) } }
     }
 
     fun shareDenied() {
@@ -1068,6 +1192,8 @@ internal class CallManager(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            // Not read: no longer "twice in a row".
+            cameraReads.forget()
             return
         }
         val room = rooms.firstOrNull { it.id == id }
@@ -1121,7 +1247,9 @@ internal const val MIC_VERIFY_MS = 3_000L
 
 /** How often a connected call is looked at for packets. */
 internal const val HEALTH_PERIOD_MS = 1_000L
-internal const val CAMERA_READ_GAP_MS = 4_000L
+
+/** A rejoin that finds no network or no server is tried again after these delays (milliseconds). */
+internal val REJOIN_AGAIN_MS = listOf(1_000L, 3_000L)
 
 /** How long a camera error waits for the news that the app left the front (Android cuts the camera first). */
 internal const val CAMERA_ERROR_GRACE_MS = 1_000L

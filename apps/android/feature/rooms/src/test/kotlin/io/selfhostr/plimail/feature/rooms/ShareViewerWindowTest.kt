@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,5 +63,23 @@ class ShareViewerWindowTest {
         compose.setContent { ShareViewer(null, NoShare, onBack = {}) }
         compose.waitForIdle()
         assertEquals(false, keepOn())
+    }
+
+    @Test
+    fun `the picture gets a new view when the call was joined again, and the old one is let go`() {
+        val made = mutableListOf<View>()
+        var released = 0
+        val views = ShareViews { context, _ -> ShareView(View(context).also { made += it }) { released++ } }
+        var connection by mutableStateOf(1)
+        compose.setContent {
+            CompositionLocalProvider(LocalCallConnection provides connection) { ShareVideo("u2", views) }
+        }
+        compose.waitForIdle()
+        assertEquals(1, made.size)
+        connection = 2
+        compose.waitForIdle()
+        assertEquals(2, made.size)
+        assertEquals(1, released)
+        assertTrue(made[1].isAttachedToWindow)
     }
 }

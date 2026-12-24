@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,6 +68,11 @@ internal fun panLimit(size: Float, zoom: Float): Float = size * (zoom - 1f) / 2f
 @Composable
 internal fun ShareViewerRoute(shareId: String, onBack: () -> Unit, viewModel: CallViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalCallConnection provides state.connection) { ShareViewerOf(shareId, state, viewModel, onBack) }
+}
+
+@Composable
+private fun ShareViewerOf(shareId: String, state: CallState, viewModel: CallViewModel, onBack: () -> Unit) {
     if (shareId.startsWith(CAMERA_ID_PREFIX)) {
         // A camera, full screen: it closes by itself when that camera goes off (the viewer sees no picture to show).
         val person = state.people.firstOrNull { it.identity == shareId.removePrefix(CAMERA_ID_PREFIX) && it.camera }

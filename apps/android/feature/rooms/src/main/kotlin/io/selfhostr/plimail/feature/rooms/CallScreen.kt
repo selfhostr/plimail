@@ -198,7 +198,7 @@ internal fun CallRoute(
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalRoomPhotos provides viewModel.photos) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalRoomPhotos provides viewModel.photos, LocalCallConnection provides state.connection) {
     CallScreen(
         state,
         viewModel.manager.shareViews,

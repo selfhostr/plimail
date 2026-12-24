@@ -564,6 +564,18 @@ describe('share targets', () => {
     expect(over.headers.get('retry-after')).toBeTruthy();
   });
 
+  it('counts a share made by address in the same limit', async () => {
+    const { cal, share } = await setup();
+    for (let i = 0; i < 29; i++) expect((await share(`nobody${i}@example.org`)).status).toBe(200);
+    expect((await kit.call('GET', '/api/calendar/share-targets?q=bob%40example.org')).status).toBe(200);
+    const over = await share('bob@example.org');
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBeTruthy();
+    expect(JSON.stringify(await json(over))).not.toContain('Bob');
+    const list = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(list.shares).toHaveLength(29);
+  });
+
   it('finds a verified address by its whole address only, never the asker', async () => {
     const { asBob } = await setup();
     const hit = await json(await kit.call('GET', '/api/calendar/share-targets?q=Bob%40example.org'));

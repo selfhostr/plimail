@@ -344,7 +344,8 @@ export async function upsertMessagesIn(
     sender_email: r.senderEmail,
     delivery_addresses: JSON.stringify(r.deliveryAddresses),
     category: r.category ?? null,
-    sender_verified: verdicts[i] ?? null,
+    sender_verified: verdicts[i]?.verified ?? null,
+    sender_failed: verdicts[i]?.failed ?? null,
     synced_at: sql<Date>`now()`,
   }));
 
@@ -387,6 +388,8 @@ export async function upsertMessagesIn(
         sender_email: sql`COALESCE(excluded.sender_email, messages.sender_email)`,
         // Decided once: a later sync of the same mail never changes it.
         sender_verified: sql`COALESCE(messages.sender_verified, excluded.sender_verified)`,
+        sender_failed: sql`CASE WHEN messages.sender_verified IS NULL THEN excluded.sender_failed
+                                ELSE messages.sender_failed END`,
         synced_at: sql`now()`,
       }),
     )

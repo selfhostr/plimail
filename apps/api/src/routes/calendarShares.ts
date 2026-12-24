@@ -46,7 +46,7 @@ const FEED_PER_TOKEN_PER_MINUTE = 30;
 const FEED_PER_ADDRESS_PER_MINUTE = 60;
 /** Part of the feed's ETag: bump it when mergeIcs changes what it writes for the same rows. */
 const FEED_FORMAT = 'ics-feed-1';
-/** `calendar.shareTargets` lookups per minute and user: it lists the instance's accounts. */
+/** `calendar.shareTargets` lookups and new shares per minute and user: both name the instance's accounts. */
 const TARGETS_PER_MINUTE = 30;
 type LinkRow = { token: string | null; token_enc: string | null; created_at: Date };
 const sameHash = (a: string, b: string) =>
@@ -100,6 +100,9 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     if (await isOwnAddress(db, userId, email)) {
       return c.json({ error: 'This calendar is already yours', code: 'own_address' }, 400);
     }
+    // The answer names the account behind an address, as a lookup does: one limit for both.
+    const tooMany = limited(c, `share-targets:${userId}`, TARGETS_PER_MINUTE);
+    if (tooMany) return tooMany;
     const row = await insertShare(db, userId, { calendarId: cal.id, email, permission: body.permission });
     if (!row) return c.json({ error: 'Already shared with this address', code: 'already_shared' }, 409);
     const [view] = await viewShares(db, c.get('userId'), [row]);

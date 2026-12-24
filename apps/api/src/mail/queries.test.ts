@@ -248,11 +248,17 @@ describe('threaded lists', () => {
             threaded: true,
             ...(accountId ? { accountId } : {}),
           };
-          // The earlier query had neither `nextCursor` nor the two verdicts on the sender: compare the rest.
+          // The earlier query had neither `nextCursor` nor the verdicts on the sender: compare the rest.
           const { nextCursor: _next, ...now } = await listMessages(t.db, o);
           const messages = (now.messages as Record<string, unknown>[]).map((row) => {
-            const { sender_verified, reply_sender_verified, ...rest } = row;
-            expect([sender_verified, reply_sender_verified]).toEqual([null, null]);
+            const { sender_verified, reply_sender_verified, sender_failed, reply_sender_failed, ...rest } =
+              row;
+            expect([sender_verified, reply_sender_verified, sender_failed, reply_sender_failed]).toEqual([
+              null,
+              null,
+              null,
+              null,
+            ]);
             return rest;
           });
           expect({ ...now, messages }).toEqual(await legacyThreaded(o, accountId));

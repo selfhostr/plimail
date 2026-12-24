@@ -161,9 +161,10 @@ export async function roomRecord(db: Database, userId: string, roomId: string): 
 
 /** The caller enters the room: the org's rooms are open to its members, the others to the room's members. */
 export const mayEnter = (r: RoomRecord): boolean => (r.access === 'org' ? !r.external : r.isMember);
-/** The caller manages the room: its creator and the org admins. */
+/** The caller manages the room: the org admins, and its creator while they may enter it. */
 export const mayManageRoom = (r: RoomRecord, userId: string): boolean =>
-  !r.external && (r.role === 'admin' || (r.createdBy ?? '').toLowerCase() === userId.toLowerCase());
+  !r.external &&
+  (r.role === 'admin' || (mayEnter(r) && (r.createdBy ?? '').toLowerCase() === userId.toLowerCase()));
 
 /** Who sees the room now (`seesRoom`). */
 export async function viewersOf(db: Database, roomId: string): Promise<string[]> {
@@ -289,10 +290,14 @@ export async function updateRoomRow(
       if (access === 'org') {
         await sql`DELETE FROM chat_room_members WHERE room_id = ${room.id}::uuid`.execute(trx);
       } else {
-        // The creator stays in the room they made.
-        const creator = current.created_by ? [current.created_by] : [];
+        // The creator stays in the room they made; one who is out of it (they had left the org) is not put back.
+        const inside = await memberIdsOf(trx, room.id);
+        const creator =
+          current.created_by && (current.access === 'org' || inside.includes(current.created_by))
+            ? [current.created_by]
+            : [];
         if (change.memberIds) {
-          const ids = withAdmins([...change.memberIds, ...creator], admins, await memberIdsOf(trx, room.id));
+          const ids = withAdmins([...change.memberIds, ...creator], admins, inside);
           await setMembers(trx, room.orgId, room.id, ids, externals);
         } else if (change.access) {
           await addMembers(trx, room.orgId, room.id, [...new Set([...creator, ...admins])], false);

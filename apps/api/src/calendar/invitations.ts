@@ -5,7 +5,9 @@ import {
   expandResourceAsync,
   fromOrganizer,
   type Invitation,
+  type InvitationSources,
   type InviteReplyRow,
+  invitationOf,
   invitations,
   inviteKey,
   itipObjects,
@@ -41,6 +43,18 @@ export class InvitationService {
 
   /** Every invitation to the user still to come, from mail and from the calendars, one per meeting. */
   async load(userId: string): Promise<Invitation[]> {
+    return invitations(await this.#sources(userId));
+  }
+
+  /** The invitation the user answers: `messageId` is the mail whose card they answer from, when it is one. */
+  async find(
+    userId: string,
+    body: { uid: string; recurrenceId?: string | null; messageId?: string },
+  ): Promise<Invitation | undefined> {
+    return invitationOf(await this.#sources(userId), body.uid, body.recurrenceId ?? null, body.messageId);
+  }
+
+  async #sources(userId: string): Promise<InvitationSources> {
     const { db } = this.#deps;
     const rt = calendarRuntime(this.#deps);
     const mail = await rt.mailInvites.invitationMail(userId);
@@ -71,12 +85,7 @@ export class InvitationService {
           .where('uid', 'in', uids)
           .execute()
       : [];
-    return invitations({
-      mail,
-      calendar,
-      replies,
-      myEmails: await rt.invites.knownAddresses(userId),
-    });
+    return { mail, calendar, replies, myEmails: await rt.invites.knownAddresses(userId) };
   }
 
   /** Events of the user's own that overlap a timed invitation, a few by title. */
@@ -150,7 +159,15 @@ export class InvitationService {
     const message = await db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select(['m.id', 'm.account_id', 'm.from_email', 'm.sender_email', 'a.email_address', 'a.name'])
+      .select([
+        'm.id',
+        'm.account_id',
+        'm.from_email',
+        'm.sender_verified',
+        'm.sender_failed',
+        'a.email_address',
+        'a.name',
+      ])
       .where('m.id', '=', messageId)
       .where('a.user_id', '=', userId)
       .where('m.is_deleted', '=', false)
@@ -177,7 +194,7 @@ export class InvitationService {
     const uid = ev.uid;
     const mine = new Set(myEmails.map((e) => e.toLowerCase()));
     // Who may send this (RFC 5546 3.2, RFC 6047 3): the ORGANIZER for a REQUEST or CANCEL, the
-    // answering ATTENDEE for a REPLY. A mismatch is shown as unverified and linked to nothing.
+    // answering ATTENDEE for a REPLY. Anyone else's is shown as unverified, read from this mail alone.
     const replier = method === 'REPLY' ? replyingAttendee(message, ev) : null;
     const senderOk = method === 'REPLY' ? Boolean(replier) : fromOrganizer(message, ev);
 

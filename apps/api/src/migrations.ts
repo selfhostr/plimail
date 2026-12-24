@@ -1704,6 +1704,13 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/mail-sender-verified.md#three-states: `sender_verified` false says « not vouched for », which is also
+    // what a server that says nothing gives. This keeps apart the failure the server itself reported. NULL for the
+    // mail judged before (unknown); no backfill. Always written with `sender_verified`, whose trigger tells the clients.
+    name: '0105_sender_failed',
+    statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_failed BOOLEAN'],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

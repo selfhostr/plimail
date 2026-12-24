@@ -2274,22 +2274,10 @@ export type ItipEvent = {
   stamp: number;
   cancelled: boolean;
   organizer: { email: string | null; name: string | null } | null;
-  /** The ORGANIZER's SENT-BY (RFC 5545 3.2.18): who may send on the organizer's behalf. */
-  organizerSentBy: string | null;
-  /** Every ATTENDEE with its SENT-BY, addresses lowercased. */
-  attendees: { email: string; sentBy: string | null; status: string }[];
+  /** Every ATTENDEE, addresses lowercased. */
+  attendees: { email: string; status: string }[];
   me: { email: string; status: string } | null;
 };
-
-/** A SENT-BY parameter's address, without `mailto:`, lowercased; null when absent. */
-function sentByOf(prop: Property | null | undefined): string | null {
-  const v = prop?.getParameter('sent-by');
-  const email = (typeof v === 'string' ? v : '')
-    .replace(/^mailto:/i, '')
-    .trim()
-    .toLowerCase();
-  return email || null;
-}
 
 /**
  * What an iTIP object says, component by component: who organizes, the revision, and the
@@ -2317,7 +2305,6 @@ export function itipObjects(
         organizer: organizerProp
           ? { email: emailOf(organizerProp) || null, name: cnOf(organizerProp) }
           : null,
-        organizerSentBy: sentByOf(organizerProp),
         attendees: vevent
           .getAllProperties('attendee')
           .filter((p) => emailOf(p))
@@ -2325,7 +2312,6 @@ export function itipObjects(
             const ps = p.getParameter('partstat');
             return {
               email: emailOf(p),
-              sentBy: sentByOf(p),
               status: String((typeof ps === 'string' && ps) || 'NEEDS-ACTION').toUpperCase(),
             };
           }),

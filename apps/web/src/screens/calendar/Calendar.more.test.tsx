@@ -1,6 +1,6 @@
 import { route } from '@plimail/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,7 @@ describe('invitation card in the mail', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       uid: 'uid-1',
+      messageId: 'm1',
       status: 'TENTATIVE',
       calendarId: fx.calendars[1]?.id,
       timezone: 'Europe/Zurich',
@@ -146,6 +147,20 @@ describe('invitation card in the mail', () => {
     const region = await screen.findByRole('region', { name: 'Invitation' });
     expect(region.textContent).toContain('Événement annulé');
     expect(within(region).queryByRole('button', { name: 'Accepter' })).toBeNull();
+  });
+
+  it('says in words that nothing vouches for the sender, whatever the mail asks', async () => {
+    for (const method of ['REQUEST', 'CANCEL', 'REPLY'] as const) {
+      card({ method, verified: false });
+      const region = await screen.findByRole('region', { name: 'Invitation' });
+      expect(region.textContent, method).toContain('Expéditeur non vérifié.');
+      expect(region.textContent, method).toContain('Rien ne confirme');
+      expect(region.textContent, method).toContain('Sophie Martin (sophie@example.org)');
+      cleanup();
+    }
+    card();
+    const region = await screen.findByRole('region', { name: 'Invitation' });
+    expect(region.textContent).not.toContain('non vérifié');
   });
 
   it('shows who answered a reply', async () => {

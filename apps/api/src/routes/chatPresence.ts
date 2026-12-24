@@ -17,7 +17,15 @@ export function registerChatPresenceRoutes(api: Api): void {
     const seat = await placeOf(deps.db, c.get('userId'));
     if (!seat) return c.json(notFound(), 404);
     const members = await listOrgMembers(deps.db, seat, () => false);
-    return c.json({ presence: await tracker.presenceOf(members.map((m) => m.id)) }, 200);
+    return c.json(
+      {
+        presence: await tracker.presenceOf(
+          members.map((m) => m.id),
+          seat.userId,
+        ),
+      },
+      200,
+    );
   });
 
   api.route(settings, async (c) => {

@@ -47,6 +47,13 @@ export const tc: Shape<typeof fc> = {
     reply: 'Reply to an invitation',
     previous: (when: string) => `Before: ${when}`,
     from: (who: string) => `On behalf of ${who}`,
+    unverified: 'Sender not verified.',
+    unverifiedWhy: {
+      REQUEST:
+        'Nothing confirms that this message comes from the organizer. If the event is already in your calendar, it only changes there if you answer here.',
+      CANCEL: 'Nothing confirms that this message comes from the organizer. Your calendar was not changed.',
+      REPLY: 'Nothing confirms that this message comes from this person.',
+    },
     conflicts: (n: number) =>
       n === 1 ? '1 conflict with your calendar' : `${n} conflicts with your calendar`,
     answered: {

@@ -80,6 +80,12 @@ describe('sender_verified at sync', () => {
   const sync = async (specs: Spec[], account = accountId, folder?: string) => {
     for (const s of specs) await upsertMessages(t.db, account, folder ?? s.folder ?? 'INBOX', [rowOf(s)]);
   };
+  const failures = async () =>
+    Object.fromEntries(
+      (await q('SELECT message_id, sender_failed FROM messages WHERE account_id = $1', [accountId])).map(
+        (r) => [r.message_id as string, r.sender_failed as boolean | null],
+      ),
+    );
   const verdicts = async (account = accountId) =>
     Object.fromEntries(
       (await q('SELECT message_id, sender_verified FROM messages WHERE account_id = $1', [account])).map(
@@ -201,6 +207,29 @@ describe('sender_verified at sync', () => {
         },
       ]);
       expect(await verdicts()).toEqual({ '<fake@sender.com>': false });
+      expect(await failures()).toEqual({ '<fake@sender.com>': true });
+    });
+
+    it('keeps a failure the server reports apart from a server that says nothing, and never changes it', async () => {
+      const mails = [
+        { mid: '<pass@sender.com>', top: [AR_PASS] },
+        { mid: '<none@sender.com>', top: [`Authentication-Results: ${SERVER}; dkim=none; dmarc=none`] },
+        { mid: '<silent@sender.com>' },
+        { mid: '<fail@sender.com>', top: [`Authentication-Results: ${SERVER}; dmarc=fail`] },
+      ];
+      const rows = mails.map(rowOf);
+      await upsertMessages(t.db, accountId, 'INBOX', rows);
+      const expected = {
+        '<pass@sender.com>': false,
+        '<none@sender.com>': false,
+        '<silent@sender.com>': false,
+        '<fail@sender.com>': true,
+      };
+      expect(await failures()).toEqual(expected);
+      // A mail judged before the failure was kept stays unknown, whatever a later sync reads.
+      await q('UPDATE messages SET sender_failed = NULL WHERE account_id = $1', [accountId]);
+      await upsertMessages(t.db, accountId, 'INBOX', rows);
+      expect(new Set(Object.values(await failures()))).toEqual(new Set([null]));
     });
 
     it('does not verify a mail in the Junk folder, or one the server stamped with no pass', async () => {

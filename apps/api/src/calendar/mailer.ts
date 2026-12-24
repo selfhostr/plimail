@@ -1,13 +1,11 @@
 // InviteMailer on packages/smtp: an iTIP message goes out through the user's own mail account, over the
 // same connector as any other send (send/sending.ts `smtpConnector`): the admin port and private-host
 // policy, the TLS rules, and a connection pinned to the addresses that were checked.
-import type { InviteMailer } from '@plimail/calendar';
+import { type InviteMailer, isOneAddress } from '@plimail/calendar';
 import { isSmtpDisabledError, SmtpDisabledError, smtpDisabled, userSmtpMessage } from '@plimail/smtp';
 import type { AccountStore } from '../accounts/store.ts';
 import type { SmtpConnectorAccount, smtpConnector } from '../send/sending.ts';
 
-/** Exactly one address: no list, no display name, nothing nodemailer would split into several recipients. */
-const ONE_ADDRESS = /^[^\s@<>",;:()[\]\\]+@[^\s@<>",;:()[\]\\]+\.[^\s@<>",;:()[\]\\]+$/;
 /** As many as the event form takes: a longer list was written by someone else, or is not one meeting. */
 export const MAX_RECIPIENTS = 200;
 
@@ -21,7 +19,7 @@ export function smtpInviteMailer(opts: {
       // Thrown as is: its code (smtp_disabled) reaches the answer as `inviteErrorCode`.
       if (smtpDisabled()) throw new SmtpDisabledError();
       // The addresses come from an object anyone may have written: one that is not an address is refused, not read.
-      const to = mail.to.filter((a) => a.length <= 254 && ONE_ADDRESS.test(a));
+      const to = mail.to.filter(isOneAddress);
       const refused = mail.to.filter((a) => !to.includes(a));
       if (to.length > MAX_RECIPIENTS)
         throw new Error(`An event is mailed to ${MAX_RECIPIENTS} guests at most`);

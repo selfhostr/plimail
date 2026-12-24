@@ -254,6 +254,63 @@ describe('calendar.getMessageInvitation', () => {
     expect(puts()[1]).toContain('20990305');
   });
 
+  it('answers from a forwarded copy of an open invitation, which its card says is not verified', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const forwarded = await mailed(kit, account, 'REQUEST', meeting, 'colleague@example.org');
+    const direct = await mailed(kit, account, 'REQUEST', meeting);
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ date: new Date(Date.now() + 60_000) })
+      .where('id', '=', direct)
+      .execute();
+    expect((await card(forwarded)).invitation).toMatchObject({ uid: 'm1', verified: false });
+    expect((await card(direct)).invitation).toMatchObject({ verified: true });
+    const body = { uid: 'm1', status: 'ACCEPTED', messageId: forwarded };
+    expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(200);
+    expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org']]);
+  });
+
+  it('mails nobody when ORGANIZER is a list of addresses', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const list = 'a@x.example,b@y.example';
+    const id = await mailed(kit, account, 'REQUEST', { ...meeting, organizer: list }, 'a@x.example');
+    expect((await card(id)).invitation).toMatchObject({ organizer: { email: null }, verified: false });
+    for (const messageId of [undefined, id]) {
+      const body = { uid: 'm1', status: 'DECLINED', messageId };
+      expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(404);
+    }
+    expect(kit.deps.calendar.sent).toEqual([]);
+  });
+
+  it('a second organizer with the same UID: the answer never goes to the first', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const theirs = {
+      ...meeting,
+      organizer: 'carl@other.example',
+      start: '20990304T140000Z',
+      end: '20990304T150000Z',
+    };
+    const second = await mailed(kit, account, 'REQUEST', theirs);
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ date: new Date(Date.now() + 60_000) })
+      .where('id', '=', second)
+      .execute();
+    expect((await card(second)).invitation).toMatchObject({
+      organizer: { email: 'carl@other.example' },
+      start: '2099-03-04T14:00:00.000Z',
+    });
+    const body = { uid: 'm1', status: 'ACCEPTED', messageId: second };
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', body);
+    expect(res.status).toBe(404);
+    expect(kit.deps.calendar.sent).toEqual([]);
+  });
+
   it("answers nothing for a mail that is not the user's, as for one that does not exist", async () => {
     kit = await createKit();
     const account = await mailAccount(kit);
@@ -388,7 +445,8 @@ describe('what the sender of an invitation wrote beside it', () => {
     const account = await mailAccount(kit);
     await kit.pg.db
       .insertInto('folders')
-      .values({ account_id: account, name: 'Junk', path: 'Junk', delimiter: '/', special_use: '\\Junk' })
+      // No role: the server only gives it its name.
+      .values({ account_id: account, name: 'Junk', path: 'Junk', delimiter: '/', special_use: null })
       .execute();
     const real = await mailed(kit, account, 'REQUEST', meeting);
     const withdraw = await mailed(kit, account, 'CANCEL', { ...meeting, sequence: 4 });

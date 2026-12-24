@@ -678,6 +678,16 @@ describe('the verdict', () => {
     });
   });
 
+  it('keeps in Junk the failure the server reported', () => {
+    const junk = (results: string) => judge(header(results), 'a@sender.com', 'mail.example.ch', true);
+    expect(junk('dmarc=fail header.from=sender.com')).toEqual({
+      verified: false,
+      reason: 'junk',
+      failed: true,
+    });
+    expect(junk('dmarc=none')).toEqual({ verified: false, reason: 'junk', failed: false });
+  });
+
   it('the Junk folder never, a server not yet known says unknown', () => {
     expect(
       judge(header('dmarc=pass header.from=sender.com'), 'a@sender.com', 'mail.example.ch', true),

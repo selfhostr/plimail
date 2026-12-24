@@ -156,6 +156,12 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    servers: 'Akzeptierte Server',
+    localAllow: 'Server im lokalen Netz erlauben',
+    localHint:
+      'Alle Benutzer können Plimail dann mit den Geräten in Ihrem Netz verbinden lassen (E-Mail, Kalender, Kontakte): Aktivieren Sie dies nur, wenn einer Ihrer Server dort steht.',
+    localRefused:
+      'Dieser Server steht in einem lokalen Netz. Aktivieren Sie zuerst unten «Server im lokalen Netz erlauben».',
     plainAllow: 'Mailserver ohne Verschlüsselung akzeptieren',
     plainHint:
       'Für einen Server in Ihrem eigenen Netz, der nicht verschlüsseln kann. Bei einem Server im Internet muss auch jedes Konto zustimmen: Passwort und E-Mails werden dann im Klartext übertragen.',

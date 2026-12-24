@@ -156,6 +156,12 @@ export const ad = defineStrings('admin.strings.ad', {
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
+    servers: 'Serveurs acceptés',
+    localAllow: 'Autoriser les serveurs du réseau local',
+    localHint:
+      'Tous les utilisateurs pourront alors faire connecter Plimail aux machines de votre réseau (mail, agendas, contacts) : n’activez que si l’un de vos serveurs s’y trouve.',
+    localRefused:
+      'Ce serveur est sur un réseau local. Activez d’abord « Autoriser les serveurs du réseau local » plus bas.',
     plainAllow: 'Accepter les serveurs de mail sans chiffrement',
     plainHint:
       'Pour un serveur de votre propre réseau qui ne sait pas chiffrer. Pour un serveur sur Internet, chaque compte doit aussi l’accepter : son mot de passe et son courrier circulent alors en clair.',

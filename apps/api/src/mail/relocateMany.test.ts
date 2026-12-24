@@ -64,6 +64,61 @@ const state = async (n: number) =>
     thread_id: r.thread_id === null ? null : String(r.thread_id).replace(/\d+\.\d+/, 'n'),
   }));
 
+describe('the verdict on the sender of a moved mail', () => {
+  it('goes with it, one by one, in bulk or in place, but not into nor out of Junk', async () => {
+    const folder = (name: string, role: string | null) =>
+      t.pool.query(
+        `INSERT INTO folders (account_id, name, path, delimiter, special_use) VALUES ($1, $2, $2, '/', $3)`,
+        [account, name, role],
+      );
+    await folder('Projects', null);
+    await folder('Pourriels', '\\Junk');
+    await folder('Tri', null);
+    await t.pool.query(`UPDATE email_accounts SET folder_mappings = '{"spam":"Tri"}' WHERE id = $1`, [
+      account,
+    ]);
+    const ctx = { db: t.db } as never;
+    let uid = 900_000;
+    const mail = async (from: string, verified: boolean, failed: boolean) => {
+      const { rows } = await t.pool.query(
+        `INSERT INTO messages (account_id, folder, uid, message_id, sender_verified, sender_failed)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [account, from, ++uid, `<v${uid}@x>`, verified, failed],
+      );
+      const [row] = await ownedMessages(t.db, user, [rows[0].id]);
+      return { row: row as OwnedMessage, messageId: `<v${uid}@x>` };
+    };
+    const ways = {
+      one: (row: OwnedMessage, dest: string) => relocate(ctx, row, dest, ++uid, false),
+      inPlace: (row: OwnedMessage, dest: string) => relocate(ctx, row, dest, ++uid, true),
+      bulk: (row: OwnedMessage, dest: string) => relocateMany(ctx, [{ row, newUid: ++uid }], dest),
+    };
+    for (const [way, move] of Object.entries(ways)) {
+      for (const [from, dest, kept] of [
+        ['INBOX', 'Projects', true],
+        ['INBOX', 'Pourriels', false],
+        ['Pourriels', 'INBOX', false],
+        ['Tri', 'INBOX', false],
+      ] as const) {
+        for (const [verified, failed] of [
+          [true, false],
+          [false, true],
+        ] as const) {
+          const { row, messageId } = await mail(from, verified, failed);
+          await move(row, dest);
+          const { rows } = await t.pool.query(
+            'SELECT folder, sender_verified AS v, sender_failed AS f FROM messages WHERE message_id = $1',
+            [messageId],
+          );
+          expect(rows, `${way} ${from} to ${dest}`).toEqual([
+            { folder: dest, v: kept ? verified : null, f: kept ? failed : null },
+          ]);
+        }
+      }
+    }
+  });
+});
+
 describe('relocateMany', () => {
   it('leaves the rows as moving them one by one does, a synced row at the new UID included', async () => {
     const ctx = { db: t.db } as never;

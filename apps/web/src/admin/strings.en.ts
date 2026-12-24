@@ -152,6 +152,12 @@ export const ad: Shape<typeof fr> = {
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
+    servers: 'Accepted servers',
+    localAllow: 'Allow servers on the local network',
+    localHint:
+      'Every user can then make Plimail connect to the machines on your network (mail, calendars, contacts): only turn it on if one of your servers is there.',
+    localRefused:
+      'This server is on a local network. First turn on “Allow servers on the local network” below.',
     plainAllow: 'Accept mail servers without encryption',
     plainHint:
       'For a server on your own network that cannot encrypt. For a server on the internet, each account must accept it too: its password and mail then travel in clear.',

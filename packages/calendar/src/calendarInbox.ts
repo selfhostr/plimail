@@ -17,6 +17,8 @@ export type MailInviteRow = {
   account_email?: string | null;
   account_name?: string | null;
   special_use?: string | null;
+  /** The folder is the account's junk, by its role or its name (mailInvites.ts): a server may give it no role. */
+  junk?: boolean | null;
   date?: Date | string | null;
   /** The message's From, matched against ORGANIZER, and what the receiving server says of it. */
   from_email?: string | null;
@@ -77,15 +79,16 @@ export type Invitation = {
   calendarIcal: string | null;
 };
 
-const HIDDEN_FOLDERS = new Set(['trash', 'junk', 'spam']);
+const roleOfFolder = (row: { special_use?: string | null }): string =>
+  String(row.special_use || '')
+    .replaceAll('\\', '')
+    .toLowerCase();
+/** What the server filed as junk says nothing of a meeting: it neither lists, changes nor withdraws one. */
+const inJunk = (row: Pick<MailInviteRow, 'special_use' | 'junk'>): boolean =>
+  row.junk === true || roleOfFolder(row) === 'junk' || roleOfFolder(row) === 'spam';
+/** The bin: the user saw that mail, so it still counts as a revision, and is not shown. */
 const hiddenFolder = (row: { special_use?: string | null }): number =>
-  HIDDEN_FOLDERS.has(
-    String(row.special_use || '')
-      .replaceAll('\\', '')
-      .toLowerCase(),
-  )
-    ? 1
-    : 0;
+  roleOfFolder(row) === 'trash' ? 1 : 0;
 
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
@@ -207,6 +210,7 @@ export function invitations({
   const mine = new Set(myEmails.map((e) => e.toLowerCase()));
   const groups = new Map<string, Group>();
   for (const row of mail) {
+    if (inJunk(row) && row.message_id !== chosen) continue;
     const obj = parsed(row.ical, myEmails);
     const method = obj?.method || String(row.method || '').toUpperCase();
     if (!obj || (method !== 'REQUEST' && method !== 'CANCEL')) continue;
@@ -243,7 +247,8 @@ export function invitations({
     const cancelled = Boolean(latest && (latest.method === 'CANCEL' || latest.ev.cancelled));
     if (latest && cancelled && (!copy || latest.ev.sequence >= copy.ev.sequence)) continue;
     // The newest request the user can see. A newer revision in the bin is not shown at all.
-    const request = latest && !cancelled && !hiddenFolder(latest.row) ? latest : null;
+    const shownOne = latest && (!hiddenFolder(latest.row) || latest.row.message_id === chosen);
+    const request = shownOne && !cancelled ? latest : null;
     const fromMail = Boolean(request && (!copy || request.ev.sequence > copy.ev.sequence));
     const source: MailEntry | CopyEntry | null = fromMail ? request : copy;
     if (!source) continue;
@@ -305,10 +310,14 @@ export function invitations({
 }
 
 /**
- * The invitation an answer is about. `messageId` names the mail whose card the user answers from: one that revises a
- * known meeting without anything vouching for its sender is in no list, and is taken only when named, by the
- * person who read that it is not verified. Undefined when that mail opens nothing any more, or is not in `sources`: the
- * answer is to what the person read, never to another version.
+ * The invitation a mail's card shows and an answer given from it is about: one function for both, so that the answer
+ * always goes to the organizer, and for the time, that the person read. `messageId` names the mail:
+ * - the meeting the list knows, when this mail is one of its requests, says the same revision at the same time (a copy
+ *   that was forwarded), or is an earlier one of the same organizer;
+ * - else what this mail says, although nothing vouches for its sender or it is in Junk: the person read that;
+ * - undefined when that is not open: its UID is another organizer's meeting, the meeting was cancelled or revised since,
+ *   or the mail is not in `sources`.
+ * Without `messageId` (older apps), the meeting the list knows.
  */
 export function invitationOf(
   sources: InvitationSources,
@@ -316,23 +325,28 @@ export function invitationOf(
   recurrenceId: string | null,
   messageId?: string | null,
 ): Invitation | undefined {
-  const about = (i: Invitation) => i.uid === uid && (i.recurrenceId || null) === (recurrenceId || null);
+  const about = (i: { uid: string | null; recurrenceId: string | null }) =>
+    i.uid === uid && (i.recurrenceId || null) === (recurrenceId || null);
   const known = invitations(sources).find(about);
   if (!messageId || known?.messageIds.includes(messageId)) return known;
   const row = sources.mail?.find((m) => m.message_id === messageId);
-  const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find((e) => e.uid === uid);
+  const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find(about);
   if (!row || !ev) return undefined;
-  if (fromOrganizer(row, ev)) return known;
-  const asked = invitations({ ...sources, chosen: messageId }).find(about);
-  if (asked?.source === 'mail') return asked.messageId === messageId ? asked : undefined;
-  // Already taken into the calendar from this mail: the copy there is the meeting the card shows, if it says the same.
+  // The same revision at the same time: a copy of it, forwarded or already taken into the calendar.
   const shown = occurrence(row.ical, recurrenceId, sources.nowMs ?? Date.now());
-  const taken =
-    asked?.messageIds.includes(messageId) &&
-    asked.sequence === ev.sequence &&
-    asked.start === shown?.start &&
-    asked.end === shown.end;
-  return taken ? asked : undefined;
+  const says = (i: Invitation) =>
+    sameOrganizer(i, ev) && i.sequence === ev.sequence && i.start === shown?.start && i.end === shown.end;
+  if (known && says(known)) return known;
+  if (known && sameOrganizer(known, ev) && known.sequence >= ev.sequence && fromOrganizer(row, ev))
+    return known;
+  const asked = invitations({ ...sources, chosen: messageId }).find(about);
+  if (!asked || !sameOrganizer(asked, ev)) return undefined;
+  if (asked.source === 'mail') {
+    if (asked.messageId !== messageId) return undefined;
+    // Nothing vouches for it: the organizer's own requests are not copies of it.
+    return fromOrganizer(row, ev) ? asked : { ...asked, messageIds: [messageId] };
+  }
+  return says(asked) && asked.messageIds.includes(messageId) ? asked : undefined;
 }
 
 export type PublicInvitation = Omit<Invitation, 'ical' | 'calendarIcal'>;

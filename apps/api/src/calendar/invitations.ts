@@ -11,6 +11,7 @@ import {
   invitations,
   inviteKey,
   itipObjects,
+  JUNK_FOLDER,
   type MailKind,
   mergeInvite,
   nextOccurrence,
@@ -28,7 +29,6 @@ import { calendarRuntime } from './runtime.ts';
 import { type CalendarForWrite, loadCalendar } from './store.ts';
 import type { EventWrites, MailOpts, MailResult } from './writes.ts';
 
-const JUNK = /^\\?(?:junk|spam)$/i;
 const RECENT_ANSWERS_MS = 7 * 86400000;
 const MAX_CONFLICT_CHECKS = 30;
 
@@ -53,32 +53,15 @@ export class InvitationService {
     userId: string,
     body: { uid: string; recurrenceId?: string | null; messageId?: string },
   ): Promise<Invitation | undefined> {
-    const { uid, messageId } = body;
-    const recurrenceId = body.recurrenceId ?? null;
-    const sources = await this.#sources(userId);
-    if (!messageId || sources.mail?.some((m) => m.message_id === messageId)) {
-      return invitationOf(sources, uid, recurrenceId, messageId);
-    }
-    // Not among the mails read for the list: one of the user's own too old for it, from the organizer, still names the
-    // meeting. Another user's mail and one that does not exist are the same nothing.
-    const mail = await this.#deps.db
-      .selectFrom('mail_invites as i')
-      .innerJoin('messages as m', 'm.id', 'i.message_id')
-      .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select(['i.ical', 'm.from_email', 'm.sender_verified', 'm.sender_failed'])
-      .where('m.id', '=', messageId)
-      .where('a.user_id', '=', userId)
-      .where('m.is_deleted', '=', false)
-      .executeTakeFirst();
-    if (!mail?.ical || !isFromOrganizer(mail.ical, uid, mail)) return undefined;
-    return invitationOf(sources, uid, recurrenceId);
+    const sources = await this.#sources(userId, body.messageId);
+    return invitationOf(sources, body.uid, body.recurrenceId ?? null, body.messageId);
   }
 
-  async #sources(userId: string): Promise<InvitationSources> {
+  /** `named`: a mail of the user to read as well, when it is too old for the list. */
+  async #sources(userId: string, named?: string): Promise<InvitationSources> {
     const { db } = this.#deps;
     const rt = calendarRuntime(this.#deps);
-    // What the server filed as junk says nothing of a meeting: it neither withdraws, changes nor lists one.
-    const mail = (await rt.mailInvites.invitationMail(userId)).filter((m) => !JUNK.test(m.special_use ?? ''));
+    const mail = await rt.mailInvites.invitationMail(userId, named);
     // The rows carry the `uid` column the query selected, which the package's row type leaves out.
     const mailUids = [
       ...new Set(mail.map((r) => (r as { uid?: string | null }).uid).filter((u): u is string => !!u)),
@@ -223,21 +206,11 @@ export class InvitationService {
     let base: Record<string, unknown> | null = null;
     let conflicts: { summary: string; start: string; end: string }[] = [];
     if (method === 'REQUEST') {
-      const all = await this.load(userId);
-      // The list holds this mail only when it was taken into account; a mail it ignored (another
-      // sender, a UID run by someone else) is not shown as the meeting the list knows.
-      const inv =
-        all.find((i) => i.messageIds.includes(messageId)) ??
-        (senderOk
-          ? all.find(
-              (i) =>
-                i.uid === uid &&
-                (i.recurrenceId || null) === (ev.recurrenceId || null) &&
-                i.organizer.email === ev.organizer?.email,
-            )
-          : undefined);
+      // What an answer from this card would be about (`find`), or nothing: then the mail itself is shown.
+      const inv = invitationOf(await this.#sources(userId, messageId), uid, ev.recurrenceId, messageId);
       if (inv) {
-        base = publicInvitation(inv);
+        // The words are about this mail: nothing vouches for its sender, although the meeting is a known one.
+        base = { ...publicInvitation(inv), verified: inv.verified && senderOk };
         conflicts = await this.conflictsOf(userId, inv, mine);
       }
     }
@@ -323,7 +296,7 @@ export class InvitationService {
           join.onRef('f.account_id', '=', 'm.account_id').onRef('f.path', '=', 'm.folder'),
         )
         .select(['i.ical'])
-        .where(sql<boolean>`lower(coalesce(f.special_use, '')) NOT IN ('\\junk', 'junk', '\\spam', 'spam')`)
+        .where((eb) => eb.not(JUNK_FOLDER))
         .where('a.user_id', '=', userId)
         .where('i.uid', '=', uid)
         .where('i.sequence', '<', ev.sequence)
@@ -617,15 +590,6 @@ function readOccurrence(ical: string, recurrenceId: string | null, nowMs: number
     }
   }
   return null;
-}
-
-/** Whether a mailed object about this UID came from its ORGANIZER. */
-function isFromOrganizer(ical: string, uid: string, mail: Parameters<typeof fromOrganizer>[0]): boolean {
-  try {
-    return itipObjects(ical).events.some((e) => e.uid === uid && fromOrganizer(mail, e));
-  } catch {
-    return false;
-  }
 }
 
 /** Whether a stored object with this UID is run by the same ORGANIZER as a mailed one. */

@@ -13,7 +13,8 @@ is one this instance sent (below). `false`: it does not. `null`: not looked at y
 treats everything but `true` as no, and draws nothing else for it: no mark, no warning. Only a
 failure is said in words ([three states](#three-states)), as on an invitation ([calendar.md](calendar.md#sender-checks)).
 
-It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes.
+It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes: a mail
+moved by Plimail keeps it. Moved into or out of Junk it is judged again by the next sync.
 
 ## Three states
 

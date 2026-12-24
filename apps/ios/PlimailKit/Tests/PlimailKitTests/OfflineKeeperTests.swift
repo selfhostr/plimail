@@ -32,6 +32,9 @@ private final class FakeSource: OfflineSource, @unchecked Sendable {
     var answers: [String: PrefetchedBody] = [:]
     var attachmentData: [String: Data] = [:]
     var fetchedBodies: [String] = []
+    /// The mails read again without `prefetch=1`, and what that read gives.
+    var plainReads: [String] = []
+    var plainBodies: [String: MessageBody] = [:]
     var fetchedAttachments: [String] = []
     var calls: [String] = []
     var onBody: (() async -> Void)?
@@ -64,6 +67,11 @@ private final class FakeSource: OfflineSource, @unchecked Sendable {
         lock.withLock { fetchedBodies.append(messageId) }
         await onBody?()
         return answers[messageId] ?? .body(bodies[messageId] ?? MessageBody(html: "<p>\(messageId)</p>", text: messageId))
+    }
+    func body(messageId: String) async throws -> MessageBody {
+        note("plain \(messageId)")
+        lock.withLock { plainReads.append(messageId) }
+        return plainBodies[messageId] ?? MessageBody(html: "<p>again</p>", text: messageId)
     }
     func attachment(messageId: String, part: String, maxBytes: Int) async throws -> Data {
         note("attachment \(messageId)/\(part)")
@@ -179,6 +187,39 @@ private func keeper(_ source: FakeSource, _ cache: MailCache, policy: OfflinePol
         #expect(report.stopped == .later)
         // The first two went together; nothing after them was asked (no loop, no retry).
         #expect(source.fetchedBodies.count == 2)
+    }
+
+    // "repair": the server wants the inline images taken again, which only a read without prefetch=1 does.
+    @Test func aRepairIsReadAgainOnceWithoutPrefetchAndItsInlineImageIsKept() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let source = FakeSource([row("m1", ago: 0.2)])
+        source.answers["m1"] = .repair
+        let image = #"<img src="data:image/png;base64,iVBORw0KGgo=">"#
+        source.plainBodies["m1"] = MessageBody(html: "<p>Code</p>\(image)", text: "Code")
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        let report = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(source.plainReads == ["m1"])
+        #expect(report.keptMessages == 1 && report.repaired == 1)
+        let reopened = MailCache(root: dir, serverURL: server, userId: "u")
+        #expect(await reopened.message(id: "m1")?.body.html?.contains("data:image/png") == true)
+        // Kept now: a second pass does not ask again.
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(source.plainReads == ["m1"] && source.fetchedBodies == ["m1"])
+    }
+
+    @Test func atMostTenRepairsAPass() async {
+        let dir = root()
+        defer { MailCache.purge(root: dir) }
+        let rows = (1...14).map { row("m\($0)", ago: Double($0) / 10) }
+        let source = FakeSource(rows)
+        for item in rows { source.answers[item.id] = .repair }
+        let cache = MailCache(root: dir, serverURL: server, userId: "u")
+        let report = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(source.plainReads.count == 10 && report.repaired == 10 && report.keptMessages == 10)
+        // The other four wait for the next pass, which takes them.
+        _ = await keeper(source, cache).run(conditions: OfflineConditions(), now: now)
+        #expect(source.plainReads.count == 14)
     }
 
     @Test func busyStopsThePassToo() async {
@@ -298,6 +339,14 @@ private final class BodyTransport: ClientTransport, @unchecked Sendable {
         let asked = transport.inner.requests.filter { $0.path?.contains("/body") == true }
         #expect(asked.last?.path?.contains("prefetch=1") == true)
         #expect(!transport.inner.requests.contains { $0.path?.contains("/read") == true })
+    }
+
+    @Test func repairIsReadFromTheHeader() async throws {
+        let transport = BodyTransport()
+        let client = try await client(transport)
+        transport.status = 204
+        transport.prefetchHeader = "repair"
+        #expect(try await client.prefetchBody(messageId: "c1a20001-3b4c-4d5e-9f6a-7b8c9d0e1f2a") == .repair)
     }
 
     @Test func laterIsReadFromTheHeader() async throws {

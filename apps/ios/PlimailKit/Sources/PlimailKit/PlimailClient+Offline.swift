@@ -15,6 +15,7 @@ extension PlimailClient {
             ) { request, body, baseURL in
                 try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
             }
+            try ApiShapeMiddleware.verify(response, operationID: operation)
             switch response.status.code {
             case 200:
                 guard let body else { throw PlimailError.rejected("emptyBody", message: nil) }
@@ -24,8 +25,11 @@ extension PlimailClient {
                 kept.trackers = TrackerCount(total: Int(row.trackersBlocked), pixels: nil, links: nil)
                 return .body(kept)
             case 204:
-                if response.headerFields[HTTPField.Name("X-Prefetch")!]?.lowercased() == "later" { return .later }
-                return .body(MessageBody(html: nil, text: nil))
+                switch response.headerFields[HTTPField.Name("X-Prefetch")!]?.lowercased() {
+                case "later": return .later
+                case "repair": return .repair
+                default: return .body(MessageBody(html: nil, text: nil))
+                }
             case 429, 503: return .busy
             case 401: throw PlimailError.unauthorized(nil)
             default: throw PlimailError.rejected("status\(response.status.code)", message: nil)
@@ -47,6 +51,7 @@ private struct ClientOfflineSource: OfflineSource {
     }
     func message(id: String) async throws -> MessageDetail { try await client.message(id: id) }
     func prefetchBody(messageId: String) async throws -> PrefetchedBody { try await client.prefetchBody(messageId: messageId) }
+    func body(messageId: String) async throws -> MessageBody { try await client.body(messageId: messageId) }
     func attachment(messageId: String, part: String, maxBytes: Int) async throws -> Data {
         try await client.attachment(messageId: messageId, part: part, maxBytes: maxBytes)
     }

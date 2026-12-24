@@ -15,6 +15,8 @@ public struct OfflinePolicy: Sendable {
     public var concurrency = 2
     /// Pages of 100 read per folder per pass.
     public var pages = 8
+    /// Mails whose inline images are taken again by an ordinary read, per pass.
+    public var repairs = 10
 
     public init() {}
 }
@@ -74,6 +76,9 @@ public enum PrefetchedBody: Sendable, Equatable {
     case later
     /// `429` or `503`: the server asks for less.
     case busy
+    /// `204` with `X-Prefetch: repair`: its inline images are to be taken again, which only a read without `prefetch=1`
+    /// does. Asked once for the mail, and ten times at most in a pass.
+    case repair
 }
 
 /// What the keeper asks of the server; `PlimailClient` is one.
@@ -83,6 +88,8 @@ public protocol OfflineSource: Sendable {
     func messagePage(accountId: String, mailboxPath: String, limit: Int, cursor: String?) async throws -> MessagePage
     func message(id: String) async throws -> MessageDetail
     func prefetchBody(messageId: String) async throws -> PrefetchedBody
+    /// The body as the reader asks for it, without `prefetch=1`. It does not mark the message read (`setRead` is apart).
+    func body(messageId: String) async throws -> MessageBody
     func attachment(messageId: String, part: String, maxBytes: Int) async throws -> Data
 }
 
@@ -98,6 +105,8 @@ public struct OfflineKeeper: Sendable {
         public var stopped: Stop?
 
         public enum Stop: Sendable, Equatable { case later, busy, waiting, closed, space }
+        /// Ordinary reads made for a `repair`.
+        public var repaired = 0
     }
 
     let source: any OfflineSource
@@ -116,7 +125,24 @@ public struct OfflineKeeper: Sendable {
         self.userWaiting = userWaiting
     }
 
+    /// Counts the repairs of one pass, which several downloads share.
+    private final class RepairBudget: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left: Int
+        private(set) var used = 0
+        init(_ left: Int) { self.left = left }
+        func take() -> Bool {
+            lock.withLock {
+                guard left > 0 else { return false }
+                left -= 1
+                used += 1
+                return true
+            }
+        }
+    }
+
     public func run(conditions: OfflineConditions, now: Date = .now) async -> Report {
+        let budget = RepairBudget(policy.repairs)
         var report = Report()
         // Low Data Mode or a low battery: in the foreground only.
         guard !(conditions.saving && conditions.background) else { return report }
@@ -133,7 +159,7 @@ public struct OfflineKeeper: Sendable {
                 report.dropped += await cache.dropGone(
                     accountId: account.id, folder: box.path, present: Set(rows.messages.map(\.id)), reached: rows.reached)
                 stop = await keep(
-                    OfflinePlan.wanted(rows.messages, now: now, policy: policy), folder: box.path, conditions, &report)
+                    OfflinePlan.wanted(rows.messages, now: now, policy: policy), folder: box.path, conditions, budget, &report)
                 if stop != nil { break }
             }
             if let stop {
@@ -169,7 +195,8 @@ public struct OfflineKeeper: Sendable {
 
     /// Keeps `rows` two at a time; the reason it stopped early, else nil.
     private func keep(
-        _ rows: [MessageSummary], folder: String, _ conditions: OfflineConditions, _ report: inout Report
+        _ rows: [MessageSummary], folder: String, _ conditions: OfflineConditions, _ budget: RepairBudget,
+        _ report: inout Report
     ) async -> Report.Stop? {
         var pending = rows[...]
         while !pending.isEmpty {
@@ -178,11 +205,12 @@ public struct OfflineKeeper: Sendable {
             let batch = Array(pending.prefix(policy.concurrency))
             pending = pending.dropFirst(batch.count)
             let outcomes = await withTaskGroup(of: Outcome.self) { group in
-                for row in batch { group.addTask { await one(row, folder: folder, conditions) } }
+                for row in batch { group.addTask { await one(row, folder: folder, conditions, budget) } }
                 var all: [Outcome] = []
                 for await outcome in group { all.append(outcome) }
                 return all
             }
+            report.repaired = budget.used
             for outcome in outcomes {
                 report.keptMessages += outcome.messages
                 report.keptAttachments += outcome.attachments
@@ -198,7 +226,7 @@ public struct OfflineKeeper: Sendable {
         var stop: Report.Stop?
     }
 
-    private func one(_ row: MessageSummary, folder: String, _ conditions: OfflineConditions) async -> Outcome {
+    private func one(_ row: MessageSummary, folder: String, _ conditions: OfflineConditions, _ budget: RepairBudget) async -> Outcome {
         var outcome = Outcome()
         guard cache.isOpen else { outcome.stop = .closed; return outcome }
         var detail: MessageDetail
@@ -214,6 +242,11 @@ public struct OfflineKeeper: Sendable {
             case .body(let found)?: body = found
             case .later?: outcome.stop = .later; return outcome
             case .busy?: outcome.stop = .busy; return outcome
+            case .repair?:
+                // Its inline images are to be taken again: one ordinary read of this mail, which marks nothing read.
+                // Ten a pass; past them the mail waits for the next one.
+                guard budget.take(), let again = try? await source.body(messageId: row.id) else { return outcome }
+                body = again
             case nil: return outcome
             }
             detail = loaded

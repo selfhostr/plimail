@@ -3,7 +3,7 @@
 // same mail: a Sieve reply that is on is turned off on the server before Plimail takes over, and a failure to
 // do so stops the save.
 import { createHash } from 'node:crypto';
-import type { Database, Logger } from '@plimail/core';
+import { type Database, FairSlots, type Logger } from '@plimail/core';
 import { sanitizeComposeBody } from '@plimail/mime';
 import type { Vacation } from '@plimail/sieve';
 import type { AccountRow } from '../accounts/store.ts';
@@ -243,36 +243,46 @@ export async function maintainSieve(
   deps: ApplyDeps & { account(userId: string, accountId: string): Promise<AccountRow | null> },
   retryMs: number,
 ): Promise<void> {
-  for (const row of await sieveWork(deps.db, TRANSIENT_REASONS)) {
-    const account = await deps.account(row.userId, row.accountId);
-    if (!account) continue;
-    // a refused login is never tried again with the same password (fail2ban); a new one is tried at once
-    if (row.sieveFailedPass && row.sieveFailedPass === passFingerprint(account)) continue;
-    const addresses = await ownAddresses(deps.db, account.id);
-    const pending = row.sievePending;
-    const settings = pending ? { ...row, enabled: row.engine === 'sieve' && row.enabled } : row;
-    try {
-      await writeSieveVacation(
-        deps.sieve,
-        account,
-        toVacation(settings, addresses),
-        await deps.trashFolder(account),
-      );
-    } catch (err) {
-      deps.log.info(
-        { accountId: row.accountId, reason: (err as SieveUnusable).reason },
-        'autoreply: Sieve still not written',
-      );
-      const why = (err as SieveUnusable).reason;
-      await sieveRetryLater(
-        deps.db,
-        row.accountId,
-        retryMs,
-        why === 'auth_failed' ? passFingerprint(account) : null,
-      );
-      continue;
-    }
-    if (!(await sieveWritten(deps.db, row, !pending))) await markSievePending(deps.db, row.accountId);
-    else deps.log.info({ accountId: row.accountId, pending }, 'autoreply: Sieve side written');
+  // Users side by side, so a slow server delays the accounts of its own user only. One session fewer than there are
+  // (SIEVE_SESSIONS): a user who saves his filters meanwhile finds a place.
+  const slots = new FairSlots({ total: 2, perOwner: 1 });
+  const rows = await sieveWork(deps.db, TRANSIENT_REASONS);
+  await Promise.all(rows.map((row) => slots.run(row.userId, () => maintainRow(deps, row, retryMs))));
+}
+
+async function maintainRow(
+  deps: Parameters<typeof maintainSieve>[0],
+  row: Awaited<ReturnType<typeof sieveWork>>[number],
+  retryMs: number,
+): Promise<void> {
+  const account = await deps.account(row.userId, row.accountId);
+  if (!account) return;
+  // a refused login is never tried again with the same password (fail2ban); a new one is tried at once
+  if (row.sieveFailedPass && row.sieveFailedPass === passFingerprint(account)) return;
+  const addresses = await ownAddresses(deps.db, account.id);
+  const pending = row.sievePending;
+  const settings = pending ? { ...row, enabled: row.engine === 'sieve' && row.enabled } : row;
+  try {
+    await writeSieveVacation(
+      deps.sieve,
+      account,
+      toVacation(settings, addresses),
+      await deps.trashFolder(account),
+    );
+  } catch (err) {
+    deps.log.info(
+      { accountId: row.accountId, reason: (err as SieveUnusable).reason },
+      'autoreply: Sieve still not written',
+    );
+    const why = (err as SieveUnusable).reason;
+    await sieveRetryLater(
+      deps.db,
+      row.accountId,
+      retryMs,
+      why === 'auth_failed' ? passFingerprint(account) : null,
+    );
+    return;
   }
+  if (!(await sieveWritten(deps.db, row, !pending))) await markSievePending(deps.db, row.accountId);
+  else deps.log.info({ accountId: row.accountId, pending }, 'autoreply: Sieve side written');
 }

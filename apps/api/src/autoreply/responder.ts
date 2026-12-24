@@ -5,7 +5,7 @@
 // in one statement before sending, so two API processes never both answer. Nothing is sent while SMTP_DISABLED
 // or IMAP_READ_ONLY (the shadow run) is set, and mail that arrived meanwhile is never answered later.
 import type { MessageRef } from '@plimail/contract';
-import type { Database, EventBus, Logger } from '@plimail/core';
+import { type Database, type EventBus, FairSlots, type Logger } from '@plimail/core';
 import { newMessageId, smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { imapReadOnly } from '../mail/snoozeWaker.ts';
@@ -59,6 +59,12 @@ export const SIEVE_RETRY_MS = 15 * 60_000;
  */
 const floorAt = (now: Date) => new Date(now.getTime() + ARRIVAL_SKEW_MS);
 const BATCH = 200;
+/** One look at one account: what is left of a burst waits for the next look, which starts where this one ended. */
+const ACCOUNT_LOOK_MS = 60_000;
+/** How long a tick waits for slow accounts. They go on by themselves, and are left alone until they are done. */
+const TICK_WAIT_MS = 30_000;
+/** Accounts looked at at once, one for each user. */
+const LOOKS_AT_ONCE = 8;
 const SEEN_MAX = 20_000;
 
 export type ResponderDeps = {
@@ -74,6 +80,8 @@ export type ResponderDeps = {
   pokeDelayMs?: number;
   maxPerHour?: number;
   now?: () => Date;
+  /** TICK_WAIT_MS unless set (tests). */
+  tickWaitMs?: number;
   /** Writes the pending Sieve sides and retries Sieve in auto mode (service.ts maintainSieve). */
   sieveMaintenance?: () => Promise<void>;
 };
@@ -89,6 +97,8 @@ type Candidate = {
   subject: string | null;
   is_bulk: boolean | null;
   synced_at: Date | string;
+  /** `synced_at` to the microsecond, where the next page starts. */
+  synced_key: string;
   uid_validity: string | number | null;
 };
 
@@ -113,6 +123,11 @@ export class AutoreplyResponder {
   #poke: NodeJS.Timeout | undefined;
   #dead = false;
   #lastSieve = 0;
+  /** Accounts being looked at; one whose server is slow stays here over several ticks. */
+  readonly #looks = new Map<string, Promise<void>>();
+  /** The Sieve upkeep under way, one at a time. */
+  #sieve: Promise<void> | undefined;
+  readonly #slots = new FairSlots({ total: LOOKS_AT_ONCE, perOwner: 1 });
   /** Rows already decided in this process (the lookback reads them again). */
   readonly #seen = new Set<string>();
 
@@ -150,7 +165,10 @@ export class AutoreplyResponder {
    */
   async stop(budgetMs = 3_000): Promise<boolean> {
     this.halt();
-    const running = this.#running?.catch(() => {});
+    const running =
+      this.#running || this.#sieve || this.#looks.size > 0
+        ? Promise.allSettled([this.#running, this.#sieve, ...this.#looks.values()])
+        : undefined;
     if (!running) {
       this.#dead = true;
       return true;
@@ -167,7 +185,7 @@ export class AutoreplyResponder {
     return done;
   }
 
-  /** One look at every account, never two at once (a call during a run asks for one more after it). */
+  /** One look at every account, never two at once of the same one (a call during a run asks for one more after it). */
   run(): Promise<ResponderReport> {
     if (this.#running) {
       this.#again = true;
@@ -198,7 +216,13 @@ export class AutoreplyResponder {
     if (this.#dead) return report;
     if (this.#deps.sieveMaintenance && now.getTime() - this.#lastSieve >= SIEVE_RETRY_MS) {
       this.#lastSieve = now.getTime();
-      await this.#deps.sieveMaintenance().catch((err) => log.warn({ err }, 'autoreply: Sieve upkeep failed'));
+      this.#sieve ??= this.#deps
+        .sieveMaintenance()
+        .catch((err) => log.warn({ err }, 'autoreply: Sieve upkeep failed'))
+        .finally(() => {
+          this.#sieve = undefined;
+        });
+      await this.#within(this.#sieve);
     }
     const rows = await activePlimailRows(db);
     if (rows.length === 0) return report;
@@ -210,15 +234,36 @@ export class AutoreplyResponder {
     }
     for (const row of rows) {
       if (this.#stopping) break;
-      try {
-        await this.#account(row, now, report);
-      } catch (err) {
-        report.failed++;
-        log.warn({ err, accountId: row.accountId }, 'autoreply: account look failed');
-      }
+      if (this.#looks.has(row.accountId)) continue;
+      const look = this.#slots
+        .run(row.userId, async () => {
+          if (!this.#stopping && !this.#dead) await this.#account(row, now, report);
+        })
+        .catch((err) => {
+          report.failed++;
+          log.warn({ err, accountId: row.accountId }, 'autoreply: account look failed');
+        })
+        .finally(() => this.#looks.delete(row.accountId));
+      this.#looks.set(row.accountId, look);
     }
+    await this.#within(Promise.all(this.#looks.values()));
+    if (this.#looks.size > 0)
+      log.warn({ accounts: this.#looks.size }, 'autoreply: accounts still busy, the others go on');
+    if (this.#dead) return report;
     await pruneLog(db).catch(() => {});
     return report;
+  }
+
+  /** Waits for `work`, not for ever: one user's slow mail server must not stop the replies of the others. */
+  async #within(work: Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      work,
+      new Promise<void>((r) => {
+        timer = setTimeout(r, this.#deps.tickWaitMs ?? TICK_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
   }
 
   async #account(row: AutoreplyRow, now: Date, report: ResponderReport): Promise<void> {
@@ -232,9 +277,11 @@ export class AutoreplyResponder {
     const cursor = row.scanCursor ?? enabledAt;
     const since = new Date(Math.max(cursor.getTime() - LOOKBACK_MS, enabledAt.getTime()));
     const floor = new Date(Math.max(enabledAt.getTime() - ARRIVAL_SKEW_MS, now.getTime() - MAX_AGE_MS));
-    const { rows: found } = await sql<Candidate>`
+    const page = async (after: Candidate | undefined) =>
+      (
+        await sql<Candidate>`
       SELECT m.id, m.folder, m.uid, m.message_id, m.from_email, m.subject, m.is_bulk, m.synced_at,
-        f.uid_validity
+        m.synced_at::text AS synced_key, f.uid_validity
       FROM messages m
       LEFT JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
       WHERE m.account_id = ${row.accountId} AND m.folder = 'INBOX' AND m.is_deleted = false
@@ -242,16 +289,27 @@ export class AutoreplyResponder {
         AND m.date IS NOT NULL
         AND m.date >= ${floor}
         AND m.synced_at <= m.date + make_interval(secs => ${ARRIVAL_LAG_MS / 1000})
+        ${after ? sql`AND (m.synced_at, m.id) > (${after.synced_key}::timestamptz, ${after.id}::uuid)` : sql``}
       ORDER BY m.synced_at, m.id
-      LIMIT ${BATCH}`.execute(db);
+      LIMIT ${BATCH}`.execute(db)
+      ).rows;
+    let found = await page(undefined);
     await this.#countLate(row.accountId, since, floor);
     if (found.length === 0) return;
 
     const own = await ownAddresses(db, row.accountId);
     let reached: Date | null = null;
     let account: Awaited<ReturnType<SendStore['account']>> | undefined;
-    for (const m of found) {
-      if (this.#stopping || this.#dead) break;
+    const until = Date.now() + ACCOUNT_LOOK_MS;
+    for (let i = 0; ; i++) {
+      if (i === found.length) {
+        // A burst fills the ten minutes looked at again: page after page, or the mail behind it is never reached.
+        if (found.length < BATCH) break;
+        found = await page(found.at(-1));
+        i = 0;
+      }
+      const m = found[i];
+      if (!m || this.#stopping || this.#dead || Date.now() > until) break;
       const synced = new Date(m.synced_at);
       if (this.#seen.has(m.id)) {
         reached = synced;

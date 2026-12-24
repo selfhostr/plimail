@@ -72,7 +72,8 @@ Differences between the engines, on purpose and documented on the page:
 ## When Plimail replies
 
 Once a minute, and 2 s after a `new_messages` event for an INBOX, for each account whose reply is on and runs on
-Plimail (`engine: "plimail"`, account enabled):
+Plimail (`engine: "plimail"`, account enabled), 8 accounts at once and one per user. An account whose mail server is
+slow is left to itself after 30 s and not looked at again until it is done; the others go on:
 
 1. **Guards.** With `SMTP_DISABLED` or `IMAP_READ_ONLY` (the shadow run), nothing is sent, and the floor (below)
    moves to now: mail that arrived while sending was off is never answered later, even when its row is synced
@@ -87,8 +88,8 @@ Plimail (`engine: "plimail"`, account enabled):
    reset, re-upserted, or moved into INBOX later by the user or another client (out of Junk or Archive) is
    never answered; neither is mail that arrived while Plimail was down for more than 30 minutes (Sieve covers
    that case when the server has it). Each message skipped as too late is counted and logged once (a warning with
-   the count), so a sync that runs late shows in the logs. The scan reads rows synced after the scan cursor minus 10 minutes, 200 per
-   account per look, oldest first.
+   the count), so a sync that runs late shows in the logs. The scan reads rows synced after the scan cursor minus 10 minutes, page
+   by page of 200, oldest first, for at most a minute per account and look; the next look goes on from there.
 3. **Cheap checks** on the row: no sender, the account's own address or alias, a no-reply sender (below), or a
    row marked bulk: no reply.
 4. **Header checks** on the header block the mail server holds (one FETCH): no reply when

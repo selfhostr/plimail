@@ -317,4 +317,69 @@ describe('autoreply responder', () => {
     await responder().tick();
     expect(sent).toEqual([]);
   });
+
+  it('answers mail behind a burst that fills the ten minutes looked at again', async () => {
+    await enable();
+    await pg.pool.query(
+      `INSERT INTO messages (account_id, uid, folder, message_id, subject, from_email, date, synced_at)
+       SELECT $1, 100000 + n, 'INBOX', '<burst' || n || '@x>', 'burst', 'noreply@shop.example', clock_timestamp(),
+         clock_timestamp()
+       FROM generate_series(1, 450) n`,
+      [ACCOUNT],
+    );
+    const r = responder();
+    await r.tick();
+    await arrive('Zoe <zoe@example.net>');
+    await r.tick();
+    expect(sent.map((m) => m.to)).toEqual(['zoe@example.net']);
+  });
+
+  it('one user whose mail server never ends a session does not stop the replies of the others', async () => {
+    const other = '41111111-2222-4333-8444-555555555555';
+    const mallory = await addUser(pg.db, 'mallory');
+    await pg.pool.query(
+      `INSERT INTO email_accounts (id, user_id, name, email_address) VALUES ($1, $2, 'M', 'm@example.org')`,
+      [other, mallory],
+    );
+    await pg.pool.query(
+      `INSERT INTO folders (account_id, path, name, delimiter, uid_validity) VALUES ($1, 'INBOX', 'INBOX', '/', 7)`,
+      [other],
+    );
+    await saveSettings(
+      pg.db,
+      { accountId: other, userId: mallory, engine: 'plimail', engineReason: null },
+      { ...DEFAULT_SETTINGS, enabled: true, subject: 'Away', bodyText: 'x' },
+    );
+    await enable();
+    await arrive('trap@example.net', [], 'm@example.org');
+    await pg.pool.query(`UPDATE messages SET account_id = $1`, [other]);
+    let release = () => {};
+    const stuck = new Promise<void>((done) => {
+      release = done;
+    });
+    let sessions = 0;
+    const r = responder({
+      tickWaitMs: 50,
+      store: {
+        account: async (_u, a) =>
+          ({ id: a, email_address: a === other ? 'm@example.org' : 'ann@example.org', name: 'x' }) as never,
+      },
+      smtp: async (account) => async (mail) => {
+        if (account.id === other) {
+          sessions++;
+          await stuck;
+        } else sent.push(mail);
+        return { accepted: [], rejected: [] } as never;
+      },
+    });
+    await r.tick();
+    await arrive('Bob <bob@example.net>');
+    await r.tick();
+    expect(sent.map((m) => m.to)).toEqual(['bob@example.net']);
+    // its own account is left alone meanwhile, not looked at twice
+    expect(sessions).toBe(1);
+    release();
+    expect(await r.stop()).toBe(true);
+    await pg.pool.query('DELETE FROM email_accounts WHERE id = $1', [other]);
+  });
 });

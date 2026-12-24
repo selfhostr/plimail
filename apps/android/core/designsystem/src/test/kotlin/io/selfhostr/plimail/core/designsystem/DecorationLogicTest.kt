@@ -10,47 +10,38 @@ class DecorationLogicTest {
     private val book = DecorationBook.of(
         "v3",
         listOf(
-            DecorationEntry("U1", "Lea@Example.ch", "or"),
-            DecorationEntry("u2", null, "ocean"),
-            DecorationEntry("u3", "x@example.ch", "from-the-future"),
+            DecorationEntry("U1", "or"),
+            DecorationEntry("u2", "ocean"),
+            DecorationEntry("u3", "from-the-future"),
         ),
     )
 
     @Test
-    fun `a member is found by id in any case and a person by normalized address`() {
+    fun `a member is found by id in any case, and never by a mail address`() {
         assertEquals("or", book.ofUser("u1"))
         assertEquals("or", book.ofUser("U1"))
-        assertEquals("or", book.ofAddress("  lea@EXAMPLE.ch "))
         assertEquals("ocean", book.ofUser("u2"))
-        assertNull(book.ofAddress("nobody@example.ch"))
+        assertNull(book.ofUser("lea@example.ch"))
     }
 
     @Test
     fun `an unknown decoration id draws nothing`() {
         assertNull(book.ofUser("u3"))
-        assertNull(book.ofAddress("x@example.ch"))
     }
 
     @Test
-    fun `no version means the feature is absent`() {
-        assertNull(DecorationBook.of(null, listOf(DecorationEntry("u1", null, "or"))).ofUser("u1"))
-        assertNull(DecorationBook.EMPTY.of("u1", "a@b.ch"))
+    fun `no version means the feature is absent, and blank ids are nothing`() {
+        assertNull(DecorationBook.of(null, listOf(DecorationEntry("u1", "or"))).ofUser("u1"))
+        assertNull(DecorationBook.EMPTY.ofUser("u1"))
+        assertNull(book.ofUser(""))
+        assertNull(book.ofUser(null))
     }
 
     @Test
-    fun `an id wins over an address and blank ones are nothing`() {
-        assertEquals("ocean", book.of("u2", "lea@example.ch"))
-        assertEquals("or", book.of(null, "lea@example.ch"))
-        assertNull(book.of("", null))
-        assertNull(book.of(null, " "))
-    }
-
-    @Test
-    fun `junk and failed authentication show nothing, and so do tiny avatars`() {
-        assertEquals("or", decorationFor(book, "u1", null, 40f))
-        assertNull(decorationFor(book, "u1", null, 40f, trusted = false))
-        assertNull(decorationFor(book, "u1", null, 23f))
-        assertEquals("or", decorationFor(book, "u1", null, 24f))
+    fun `tiny avatars show nothing`() {
+        assertEquals("or", decorationFor(book, "u1", 40f))
+        assertNull(decorationFor(book, "u1", 23f))
+        assertEquals("or", decorationFor(book, "u1", 24f))
     }
 
     @Test
@@ -81,36 +72,5 @@ class DecorationLogicTest {
     fun `there are fifteen`() {
         assertEquals(15, DECORATION_IDS.size)
         assertEquals(15, DECORATION_IDS.toSet().size)
-    }
-
-    @Test
-    fun `a mail in the junk folder shows no frame`() {
-        assertEquals(true, isJunkFolder("Junk"))
-        assertEquals(true, isJunkFolder("INBOX.Junk"))
-        assertEquals(true, isJunkFolder("[Gmail]/Spam"))
-        assertEquals(true, isJunkFolder("Junk E-mail"))
-        assertEquals(true, isJunkFolder("Bulk Mail"))
-        assertEquals(true, isJunkFolder("Courrier indésirable"))
-        assertEquals(false, isJunkFolder("INBOX"))
-        assertFalse(mayShowSenderDecoration(inJunk = true, verified = true))
-    }
-
-    @Test
-    fun `only a verified sender shows the frame, absent null or false never`() {
-        assertFalse(mayShowSenderDecoration(inJunk = false, verified = false))
-        assertFalse(mayShowSenderDecoration(inJunk = false, verified = null))
-    }
-
-    @Test
-    fun `missing information shows no frame`() {
-        assertNull(isJunkFolder(null))
-        assertNull(isJunkFolder("  "))
-        assertFalse(mayShowSenderDecoration(inJunk = null, verified = true))
-        assertFalse(mayShowSenderDecoration(inJunk = null, verified = null))
-    }
-
-    @Test
-    fun `a verified mail outside junk shows the frame`() {
-        assertTrue(mayShowSenderDecoration(inJunk = false, verified = true))
     }
 }

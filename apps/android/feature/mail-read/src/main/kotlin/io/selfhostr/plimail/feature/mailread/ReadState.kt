@@ -42,8 +42,8 @@ data class ReaderMessage(
     /** The name of the mailbox that received it ("Perso"): said in place of the user's own address. */
     val accountName: String = "",
     /**
-     * `sender_verified`: the server that received the mail vouches for its sender. Only true draws the sender's
-     * decoration; absent (an older server) and null read as no (a spoofed sender must never look like a colleague).
+     * `sender_verified`: the server that received the mail vouches for its sender (true), or does not (false), or
+     * nothing is known (null, absent on an older server). Kept for later; no decoration is drawn from it.
      */
     val senderVerified: Boolean? = null,
 ) {
@@ -53,15 +53,6 @@ data class ReaderMessage(
 
     /** The account's own address is among the recipients ("À moi"). */
     val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
-    /**
-     * The sender's decoration may be drawn: the server vouches for them, the mail is known to be outside junk, and it
-     * is not the user's own (a reply of theirs in the conversation).
-     */
-    val showsSenderDecoration: Boolean
-        get() = !fromEmail.equals(accountEmail, ignoreCase = true) &&
-            io.selfhostr.plimail.core.designsystem.mayShowSenderDecoration(
-                io.selfhostr.plimail.core.designsystem.isJunkFolder(folder), senderVerified,
-            )
     val senderLabel: String get() = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()
 }
 

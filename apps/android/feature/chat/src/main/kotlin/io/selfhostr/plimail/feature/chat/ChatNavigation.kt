@@ -1,11 +1,14 @@
 package io.selfhostr.plimail.feature.chat
 
+import androidx.compose.runtime.Composable
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.MessagerieDecorations
+import io.selfhostr.plimail.feature.rooms.messagerieComposable
 import io.selfhostr.plimail.feature.rooms.navigateToCall
 import io.selfhostr.plimail.feature.rooms.navigateToRoomEdit
 import kotlinx.serialization.Serializable
@@ -53,7 +56,7 @@ internal const val RENAMED_KEY = "renamed"
 /** [onTab]: the bottom bar of the list, handled by the app. */
 fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> Unit = {}) {
     navigation<ChatGraph>(startDestination = ChatListDestination) {
-        composable<ChatListDestination> {
+        messagerieComposable<ChatListDestination> {
             ChatListRoute(
                 onOpen = { navController.navigate(ChatThreadDestination(it.id, it.name, it.kind, it.posts)) },
                 onNew = { navController.navigate(NewDirectDestination) { launchSingleTop = true } },
@@ -64,13 +67,13 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onEditRoom = { navController.navigateToRoomEdit(it) },
             )
         }
-        composable<ChatPostDestination> {
+        messagerieComposable<ChatPostDestination> {
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
                 onGroupInfo = {},
             )
         }
-        composable<ChatThreadDestination> {
+        messagerieComposable<ChatThreadDestination> {
             ChatThreadRoute(
                 onBack = { navController.popBackStack() },
                 onOpenPost = { postId ->
@@ -97,7 +100,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 },
             )
         }
-        composable<GroupInfoDestination> {
+        messagerieComposable<GroupInfoDestination> {
             GroupInfoRoute(
                 onBack = { navController.popBackStack() },
                 // The thread underneath takes the new name when the page closes.
@@ -109,7 +112,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 },
             )
         }
-        composable<NewGroupDestination> {
+        messagerieComposable<NewGroupDestination> {
             NewGroupRoute(
                 onClose = { navController.popBackStack() },
                 // The group is its own conversation; back from it lands on the list.
@@ -120,7 +123,7 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 },
             )
         }
-        composable<NewDirectDestination> {
+        messagerieComposable<NewDirectDestination> {
             NewDirectRoute(
                 onClose = { navController.popBackStack() },
                 // The new screen gives way to the conversation: back from it lands on the list.
@@ -150,12 +153,11 @@ fun NavGraphBuilder.profileGraph(
     onOpenSettings: () -> Unit,
 ) {
     composable<ProfileDestination> { entry ->
-        ProfileRoute(
-            viewModel,
-            versionName,
-            onBack = { navController.popBackStack() },
-            onOpenSettings = onOpenSettings,
-            chatPhoto = entry.toRoute<ProfileDestination>().chatPhoto,
-        )
+        val chatPhoto = entry.toRoute<ProfileDestination>().chatPhoto
+        val route = @Composable {
+            ProfileRoute(viewModel, versionName, onBack = { navController.popBackStack() }, onOpenSettings = onOpenSettings, chatPhoto = chatPhoto)
+        }
+        // Reached from Messagerie: the decoration shows (and can be picked). From any other tab, none.
+        if (chatPhoto) MessagerieDecorations(route) else route()
     }
 }

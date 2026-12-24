@@ -52,69 +52,32 @@ fun decorationFile(id: String, big: Boolean): String = "$id${if (big) "" else "-
 fun decorationPath(id: String, big: Boolean, version: String): String =
     "/api/chat/decorations/images/${decorationFile(id, big)}?v=${URLEncoder.encode(version, "UTF-8").replace("+", "%20")}"
 
-/** The comparable form of a mail address: trimmed, lower case (the server stores its normalized form). */
-fun decorationAddressKey(address: String): String = address.trim().lowercase()
-
 /** One line of `chat.decorationDirectory`. */
-data class DecorationEntry(val userId: String, val address: String?, val decoration: String)
+data class DecorationEntry(val userId: String, val decoration: String)
 
 /**
  * Who wears which decoration, read from the directory: [version] goes in the images' URLs. A book with no version
- * (not loaded, the feature absent) answers null to everything.
+ * (not loaded, the feature absent) answers null to everything. Only members are looked up, by their id: the decoration
+ * shows in the Messagerie and nowhere else (never beside a mail's sender, whose address anybody can write).
  */
 class DecorationBook(
     val version: String?,
     private val byUser: Map<String, String>,
-    private val byAddress: Map<String, String>,
 ) {
     /** The decoration of a member (an id, in any case), or null. */
     fun ofUser(userId: String?): String? = if (version == null || userId.isNullOrBlank()) null else byUser[userId.lowercase()]
 
-    /** The decoration of the person behind a mail address, or null. */
-    fun ofAddress(address: String?): String? =
-        if (version == null || address.isNullOrBlank()) null else byAddress[decorationAddressKey(address)]
-
-    /** A member's id first, the address when there is no id. */
-    fun of(userId: String?, address: String?): String? = if (!userId.isNullOrBlank()) ofUser(userId) else ofAddress(address)
-
     companion object {
-        val EMPTY = DecorationBook(null, emptyMap(), emptyMap())
+        val EMPTY = DecorationBook(null, emptyMap())
 
         /** Entries with an unknown decoration are left out, so that an id of a newer server draws nothing. */
         fun of(version: String?, entries: List<DecorationEntry>): DecorationBook {
             if (version == null) return EMPTY
-            val known = entries.filter { it.decoration in DECORATION_IDS }
-            return DecorationBook(
-                version,
-                known.associate { it.userId.lowercase() to it.decoration },
-                known.mapNotNull { e -> e.address?.takeIf { it.isNotBlank() }?.let { decorationAddressKey(it) to e.decoration } }.toMap(),
-            )
+            return DecorationBook(version, entries.filter { it.decoration in DECORATION_IDS }.associate { it.userId.lowercase() to it.decoration })
         }
     }
 }
 
-/**
- * The decoration to draw for a person, or null. [trusted] is false for a mail classed as junk or whose
- * authentication failed (a sender can be spoofed): nothing is drawn then.
- */
-fun decorationFor(book: DecorationBook, userId: String?, address: String?, sizeDp: Float, trusted: Boolean = true): String? =
-    if (!trusted || !showsDecoration(sizeDp)) null else book.of(userId, address)
-
-// A mail's sender is whoever the headers say: a spoofed one must never look like a colleague. The server says whether
-// the mail's own receiving server vouches for the sender (`sender_verified`, specs/api/mail-sender-verified.md); a frame
-// beside a mail's sender is drawn only when that is exactly true and the mail is known not to be in junk. Absent (an
-// older server), null, false and anything else draw nothing.
-
-/**
- * The junk folder by its name: true for it, false for another folder, null when the folder is not known (blank).
- * Any name that contains a junk word counts.
- */
-fun isJunkFolder(folder: String?): Boolean? {
-    val f = folder?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-    // Providers name it in many ways ("Junk E-mail", "Junk Email", "Spam", "Bulk Mail", "Courrier indésirable"): anything
-    // that looks like one counts, since a wrong yes only hides a frame.
-    return listOf("junk", "spam", "bulk", "indésirable", "indesirable", "pourriel", "unerwünscht").any { it in f }
-}
-
-/** A frame beside a mail's sender: only when [inJunk] is false and [verified] is exactly true; unknown (null) is no. */
-fun mayShowSenderDecoration(inJunk: Boolean?, verified: Boolean?): Boolean = inJunk == false && verified == true
+/** The decoration to draw for a member, or null (also when the avatar is too small for a frame). */
+fun decorationFor(book: DecorationBook, userId: String?, sizeDp: Float): String? =
+    if (!showsDecoration(sizeDp)) null else book.ofUser(userId)

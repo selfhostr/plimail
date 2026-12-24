@@ -46,6 +46,7 @@ import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.MessagerieDecorations
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.assistant.AssistantGate
 import io.selfhostr.plimail.feature.assistant.assistantGraph
@@ -214,7 +215,7 @@ fun PlimailNavHost(
         val onCallScreen = destination?.hasRoute(CallDestination::class) == true || destination?.hasRoute(ShareViewDestination::class) == true
         val callBar = signedIn && rememberCallActive() && !onCallScreen
         Column(Modifier.fillMaxSize()) {
-        if (signedIn) CallBarHost(hidden = onCallScreen, onOpen = { navController.navigateToCall(it) })
+        if (signedIn) MessagerieDecorations { CallBarHost(hidden = onCallScreen, onOpen = { navController.navigateToCall(it) }) }
         // Under the call bar, what was shared: on its way to a conversation, or waiting for the sign-in.
         val waitsForSignIn by app.sharesWait.collectAsStateWithLifecycle()
         val shareBar = waitsForSignIn || (signedIn && rememberSharesPending())

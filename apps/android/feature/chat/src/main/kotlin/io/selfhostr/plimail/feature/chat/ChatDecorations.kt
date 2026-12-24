@@ -70,7 +70,7 @@ internal class ChatDecorations @Inject constructor(
                 val directory = if (answer.isSuccessful) answer.body() else null
                 if (directory != null) {
                     wait = FRESH_MS
-                    val next = DecorationBook.of(directory.version, directory.entries.map { DecorationEntry(it.userId, it.address, it.decoration) })
+                    val next = DecorationBook.of(directory.version, directory.entries.map { DecorationEntry(it.userId, it.decoration) })
                     state.value = next
                 } else if (answer.code() in GONE) {
                     // No decorations here (404), or not signed in or in no organisation: nothing, asked again later.

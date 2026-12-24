@@ -37,7 +37,8 @@ data class MailRow(
     val to: List<MailAddress>? = null,
     /**
      * `sender_verified` of the message (a conversation's: the opener's, whose sender the row shows): the server that
-     * received it vouches for its sender. Only true allows the sender's decoration; null is an older server or unknown.
+     * received it vouches for its sender; null is an older server or unknown. Decoded and kept for later: no decoration
+     * is drawn beside a mail's sender.
      */
     val senderVerified: Boolean? = null,
 ) {

@@ -20,8 +20,6 @@ import io.selfhostr.plimail.feature.maillist.data.MailFailure
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
-import io.selfhostr.plimail.core.designsystem.isJunkFolder
-import io.selfhostr.plimail.core.designsystem.mayShowSenderDecoration
 import io.selfhostr.plimail.feature.maillist.data.faviconDomain
 import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.ownAddresses
@@ -88,10 +86,6 @@ data class MessageItem(
     val toRecipients: Boolean = false,
     /** The domain whose icon the avatar shows; null draws the initial. */
     val faviconDomain: String? = null,
-    /** The address behind the avatar (the sender, or the first recipient of the user's own mail): the member's decoration. */
-    val senderAddress: String? = null,
-    /** The decoration may be drawn: the folder is known not to be junk and the authentication passed. Unknown is false. */
-    val senderTrusted: Boolean = false,
     val accountId: String = "",
 ) {
     val initial: String get() = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
@@ -740,10 +734,6 @@ internal fun MailRow.toItem(
         name = listName(own, sentBox),
         toRecipients = recipients != null,
         faviconDomain = faviconDomain(if (recipients != null) recipients.firstOrNull()?.email else fromEmail),
-        senderAddress = if (recipients != null) recipients.firstOrNull()?.email else fromEmail,
-        // A frame beside the sender only when the server vouches for them, never for a recipient (the avatar of a
-        // mail of the user's own is the first recipient's) and never in junk.
-        senderTrusted = recipients == null && fromEmail?.trim()?.lowercase() !in own && mayShowSenderDecoration(isJunkFolder(folder), senderVerified),
         accountId = accountId,
     )
 }

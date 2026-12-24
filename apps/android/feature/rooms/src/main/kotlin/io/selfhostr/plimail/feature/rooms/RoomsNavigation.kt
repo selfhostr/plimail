@@ -1,9 +1,13 @@
 package io.selfhostr.plimail.feature.rooms
 
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import io.selfhostr.plimail.core.designsystem.MessagerieDecorations
 import kotlinx.serialization.Serializable
 
 /** The call screen of a room: joins it unless the user is in it already. */
@@ -31,9 +35,17 @@ fun NavController.navigateToRoomEdit(roomId: String?) {
     navigate(RoomEditDestination(roomId)) { launchSingleTop = true }
 }
 
+/**
+ * A destination of the Messagerie (or of a call): the decoration around the photos shows there and nowhere else, so the
+ * app's source of decorations is handed to these screens only.
+ */
+inline fun <reified T : Any> NavGraphBuilder.messagerieComposable(
+    noinline content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) = composable<T> { entry -> MessagerieDecorations { content(entry) } }
+
 /** The screens of the voice rooms. The list's section and the call bar are composed by the chat list and the app. */
 fun NavGraphBuilder.roomsGraph(navController: NavController) {
-    composable<CallDestination> { entry ->
+    messagerieComposable<CallDestination> { entry ->
         val route = entry.toRoute<CallDestination>()
         CallRoute(
             roomId = route.roomId,
@@ -45,10 +57,10 @@ fun NavGraphBuilder.roomsGraph(navController: NavController) {
             onEditRoom = { navController.navigateToRoomEdit(it) },
         )
     }
-    composable<ShareViewDestination> { entry ->
+    messagerieComposable<ShareViewDestination> { entry ->
         ShareViewerRoute(shareId = entry.toRoute<ShareViewDestination>().shareId, onBack = { navController.popBackStack() })
     }
-    composable<RoomEditDestination> {
+    messagerieComposable<RoomEditDestination> {
         RoomEditRoute(onClose = { navController.popBackStack() })
     }
 }

@@ -79,8 +79,6 @@ import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.holdsToastAbove
 import io.selfhostr.plimail.core.ui.ToastCard
 import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
-import io.selfhostr.plimail.core.designsystem.isJunkFolder
-import io.selfhostr.plimail.core.designsystem.mayShowSenderDecoration
 import io.selfhostr.plimail.feature.maillist.LocalFavicons
 import io.selfhostr.plimail.feature.maillist.SenderAvatar
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
@@ -298,14 +296,12 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
 @Composable
 private fun Avatar(message: ReaderMessage) {
     val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    // The decoration only for a mail known to be outside junk whose sender the server vouches for; unknown draws nothing.
+    // No decoration beside a mail's sender: it shows in the Messagerie only.
     SenderAvatar(
         initial = initial,
         background = PlimailTheme.colors.selected,
         domain = faviconDomain(message.fromEmail),
         chosen = false,
-        address = message.fromEmail,
-        trusted = message.showsSenderDecoration,
     )
 }
 

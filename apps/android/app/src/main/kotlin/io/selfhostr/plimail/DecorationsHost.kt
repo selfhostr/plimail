@@ -7,11 +7,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.selfhostr.plimail.core.designsystem.DecorationSource
-import io.selfhostr.plimail.core.designsystem.LocalDecorations
+import io.selfhostr.plimail.core.designsystem.LocalDecorationHost
 import kotlinx.coroutines.delay
 
 /**
- * Hands the decorations to every avatar of the app and keeps the directory current while the app is on screen: it is
+ * Keeps the directory of decorations current while the app is on screen and hands it to the Messagerie's screens (the
+ * decoration shows nowhere else: see `MessagerieDecorations`). It is
  * read again every minute (the app has no chat socket for the `profile` event). [account] names who is signed in (null:
  * nobody), so that a sign-out or another account forgets the previous one's decorations at once.
  */
@@ -28,7 +29,7 @@ internal fun ProvideDecorations(source: DecorationSource, account: String?, cont
             }
         }
     }
-    CompositionLocalProvider(LocalDecorations provides source, content = content)
+    CompositionLocalProvider(LocalDecorationHost provides source, content = content)
 }
 
 private const val REFRESH_MS = 60_000L

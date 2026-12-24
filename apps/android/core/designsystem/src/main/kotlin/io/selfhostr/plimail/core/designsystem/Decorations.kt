@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -36,23 +37,35 @@ interface DecorationSource {
     fun reset()
 }
 
-/** Null (previews, tests, a screen outside the app) draws no decoration. */
+/**
+ * Null (previews, tests, and every screen outside the Messagerie) draws no decoration: it is provided by
+ * [MessagerieDecorations] only, from the app's [LocalDecorationHost].
+ */
 val LocalDecorations = staticCompositionLocalOf<DecorationSource?> { null }
+
+/** The app's source of decorations, kept current by the app; screens do not read it, they ask [MessagerieDecorations]. */
+val LocalDecorationHost = staticCompositionLocalOf<DecorationSource?> { null }
+
+/** The decoration around the photo shows only in the Messagerie, its calls and its call bar: they are wrapped in this. */
+@Composable
+fun MessagerieDecorations(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDecorations provides LocalDecorationHost.current, content = content)
+}
 
 /** A decoration ready to draw around an avatar whose box is [boxDp] wide. */
 @Immutable
 class AvatarDecoration(val image: ImageBitmap, val diameter: Dp, val inset: Dp)
 
 /**
- * The decoration of a person ([userId] of a member, else a mail [address]) for an avatar box of [sizeDp], once its
- * image is in hand; null for none, an unknown id, a missing feature, an image not loaded, a size under the minimum or an
- * untrusted [trusted] sender. The avatar is drawn as usual then, without a gap.
+ * The decoration of a member ([userId]) for an avatar box of [sizeDp], once its image is in hand; null for none, an
+ * unknown id, a missing feature (or a screen outside the Messagerie), an image not loaded or a size under the minimum.
+ * The avatar is drawn as usual then, without a gap.
  */
 @Composable
-fun rememberAvatarDecoration(sizeDp: Int, userId: String? = null, address: String? = null, trusted: Boolean = true): AvatarDecoration? {
+fun rememberAvatarDecoration(sizeDp: Int, userId: String?): AvatarDecoration? {
     val source = LocalDecorations.current
     val book by (source?.book ?: EMPTY_BOOK).collectAsState()
-    val id = decorationFor(book, userId, address, sizeDp.toFloat(), trusted)
+    val id = decorationFor(book, userId, sizeDp.toFloat())
     val version = book.version
     val big = usesBigImage(sizeDp.toFloat())
     // The image is kept with what it was read for: an avatar that changes person (a mail shown in place of another)

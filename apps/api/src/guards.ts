@@ -15,8 +15,23 @@ export function serverBusy(c: Context): Response {
 }
 
 /**
- * The rest of the request for this user (asUser). When one of its queries found no connection in time and it
- * failed, whatever the route made of that, the answer is `503 server_busy`; logged once, here.
+ * A failure that says nothing: a 500 with `error` alone, or no JSON at all. Any other answer means something the reader
+ * acts on, and stays as it is: `check_sent` (a 500: the message may already have gone, "try again" would send it
+ * twice), a 502, 503 or 504 (the mail server's part), any key beside `error`.
+ */
+async function saysNothing(res: Response): Promise<boolean> {
+  if (res.status !== 500) return false;
+  const body: unknown = await res
+    .clone()
+    .json()
+    .catch(() => null);
+  if (typeof body !== 'object' || body === null) return true;
+  return Object.keys(body).every((k) => k === 'error');
+}
+
+/**
+ * The rest of the request for this user (asUser). When one of its queries found no connection in time and its route
+ * could only say that something failed, the answer is `503 server_busy`; logged once, here.
  */
 export async function runForUser(c: Context, userId: string, next: Next): Promise<void> {
   let busy = false;
@@ -25,7 +40,7 @@ export async function runForUser(c: Context, userId: string, next: Next): Promis
   });
   if (!busy) return;
   const failed = c.res.status >= 500;
-  if (failed) c.res = serverBusy(c);
+  if (await saysNothing(c.res)) c.res = serverBusy(c);
   c.get('deps').log.warn(
     { userId, method: c.req.method, path: loggedPath(c), failed },
     'no free database connection for a request: too many slow ones at once',

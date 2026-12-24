@@ -75,3 +75,4 @@ key found there is saved to the keyring with source `wkd`). Answers `{ results: 
 error? } } }` keyed by the lowercase address, and also by the address as sent when it differs.
 `error: true` means the directory could not be asked, not that there is no key. At most 120 directory
 lookups per user per 10 minutes (`429 rate_limited` with `Retry-After`).
+What a directory answered is remembered per user, so the speed of an answer says nothing of the other users.

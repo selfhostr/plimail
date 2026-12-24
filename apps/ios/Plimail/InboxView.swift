@@ -1216,6 +1216,11 @@ struct InboxView: View {
             store.show(String(localized: "Trop de recherches. Réessayez dans un instant."), isError: true)
         } catch let error as URLError where error.code == .cancelled {
             return
+        } catch where PlimailClient.isNoServer(error) || store.isOffline {
+            // No server: sender, subject and text of the mail kept on the phone.
+            guard let cache = store.cache else { return }
+            results = await cache.searchKept(text, accountId: place.accountId, folder: place.mailboxPath)
+            store.show(String(localized: "Hors ligne : résultats du courrier gardé sur le téléphone."), isError: false)
         } catch {
             if model.failure(error) != nil {
                 store.show(String(localized: "Recherche impossible sur le serveur : résultats du courrier chargé."), isError: true)

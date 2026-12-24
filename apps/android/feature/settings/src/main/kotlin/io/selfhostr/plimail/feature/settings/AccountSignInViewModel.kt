@@ -24,6 +24,7 @@ import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.auth.Uptime
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.ui.SecretClipboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -218,7 +219,7 @@ class AccountSignInViewModel @Inject constructor(
     private val appLock: AppLock,
     private val uptime: Uptime,
     private val changed: AccountsChanged,
-    private val clipboard: SignInClipboard? = null,
+    private val clipboard: SecretClipboard? = null,
 ) : ViewModel() {
     // The field of [AccountSignInDestination], read by name so the JVM tests need no navigation runtime.
     private val accountId: String? = handle["accountId"]
@@ -283,7 +284,7 @@ class AccountSignInViewModel @Inject constructor(
 
     /** The code was copied and is of no use any more. */
     fun forgetCopiedCode() {
-        clipboard?.forgetCode()
+        clipboard?.forget()
     }
 
     /**

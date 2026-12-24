@@ -2,7 +2,7 @@
 // `user_id` mirrors `data.userId` so that ending every session of a user is one DELETE, and deleting
 // the user deletes their sessions (ON DELETE CASCADE). A session that ends takes the browser push subscriptions it
 // made with it (PushStore, which also checks the sign-in at each send).
-import type { Database } from '@plimail/core';
+import type { Database, Logger } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
@@ -64,8 +64,11 @@ export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
   private readonly database: Database;
 
-  constructor(db: Database) {
+  private readonly log: Pick<Logger, 'error'> | undefined;
+
+  constructor(db: Database, log?: Pick<Logger, 'error'>) {
     this.database = db;
+    this.log = log;
     this.db = db.withTables<{ sessions: SessionsTable }>() as unknown as SessionDb;
   }
 
@@ -112,11 +115,7 @@ export class PgSessionStore implements SessionStore {
       .where('id', '=', id)
       .returning('user_id')
       .executeTakeFirst();
-    if (row?.user_id) {
-      const push = new PushStore(this.database);
-      await push.removeForSessions([id]);
-      await push.removeLegacy(row.user_id);
-    }
+    if (row?.user_id) await this.dropPush([id], row.user_id);
     return row !== undefined;
   }
 
@@ -124,10 +123,22 @@ export class PgSessionStore implements SessionStore {
     let q = this.db.deleteFrom('sessions').where('user_id', '=', userId);
     if (exceptId) q = q.where('id', '<>', exceptId);
     const ids = (await q.returning('id').execute()).map((r) => r.id);
-    const push = new PushStore(this.database);
-    await push.removeForSessions(ids);
-    await push.removeLegacy(userId);
+    await this.dropPush(ids, userId);
     return ids;
+  }
+
+  /**
+   * The browser push subscriptions of sessions that have just ended. Never throws: the sessions are gone, and the
+   * caller must still hear it to close their sockets. What stays gets nothing, since each send checks the sign-in.
+   */
+  private async dropPush(ids: string[], legacyOf?: string): Promise<void> {
+    try {
+      const push = new PushStore(this.database);
+      await push.removeForSessions(ids);
+      if (legacyOf) await push.removeLegacy(legacyOf);
+    } catch (err) {
+      this.log?.error({ err }, 'push subscriptions of ended sessions not removed');
+    }
   }
 
   async listUser(userId: string): Promise<UserSession[]> {
@@ -167,7 +178,7 @@ export class PgSessionStore implements SessionStore {
       .where('expires_at', '<=', sql<Date>`NOW()`)
       .returning('id')
       .execute();
-    await new PushStore(this.database).removeForSessions(rows.map((r) => r.id));
+    await this.dropPush(rows.map((r) => r.id));
     return rows.length;
   }
 }

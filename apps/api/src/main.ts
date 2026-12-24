@@ -309,7 +309,7 @@ try {
 for (const line of boot.shadowGuards) log.warn(line);
 for (const line of boot.warnings) log.warn(`configuration: ${line}`);
 logPostQuantumTls(log);
-const sessions = new PgSessionStore(db);
+const sessions = new PgSessionStore(db, log);
 const auth = createAuthServices(
   new SettingsMailer(db, config.encryptionKey, log, { disabled: smtpDisabled() }),
   new EngineMailConnections(db, engine, log),

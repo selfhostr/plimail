@@ -38,6 +38,25 @@ function invitationFrom(i: Pick<MessageInvitationT, 'allDay'>, start: string, zo
   return i.allDay ? dayLong(wall(at, zone).day) : `${dayLong(wall(at, zone).day)}, ${timeLabel(at, zone)}`;
 }
 
+/** What the mail changes in the copy the agenda still holds, in words: the time, the place, else « the details ». */
+export function agendaChanges(
+  i: Pick<MessageInvitationT, 'allDay' | 'start' | 'end' | 'location'>,
+  held: { start: string; end: string; location: string | null },
+  zone: string,
+): string {
+  const parts: string[] = [];
+  if (held.start !== i.start || held.end !== i.end)
+    parts.push(tc.invite.changedWhen(invitationFrom(i, held.start, zone)));
+  const before = held.location?.trim() || null;
+  const after = i.location?.trim() || null;
+  if (before !== after) {
+    if (before && after) parts.push(tc.invite.changedWhere(before));
+    else if (after) parts.push(tc.invite.placeAdded);
+    else if (before) parts.push(tc.invite.placeRemoved(before));
+  }
+  return parts.length > 0 ? parts.join(', ') : tc.invite.changedOther;
+}
+
 /** The invitation a mail carries (iMIP REQUEST, CANCEL or REPLY), above its body. Nothing when it carries none. */
 export function InvitationCard({ messageId, zone = browserZone() }: { messageId: string; zone?: string }) {
   const query = useMessageInvitation(messageId);
@@ -133,6 +152,9 @@ function Card({
       {i.updated && i.previousStart && !cancelled && (
         <p className={s.previous}>{tc.invite.previous(invitationFrom(i, i.previousStart, zone))}</p>
       )}
+      {i.agendaHas && i.method === 'REQUEST' && (
+        <p className={s.previous}>{tc.invite.agendaBehind(agendaChanges(i, i.agendaHas, zone))}</p>
+      )}
       {i.location && (
         <p className={s.row}>
           <Pin />
@@ -196,7 +218,7 @@ function Card({
               </AriaButton>
             ))}
             <AriaButton className={s.link} isDisabled={busy || inCalendar} onPress={() => void addOnly()}>
-              {inCalendar ? tc.invite.added : tc.invite.addToCalendar}
+              {inCalendar ? (i.agendaHas ? tc.invite.addedOld : tc.invite.added) : tc.invite.addToCalendar}
             </AriaButton>
           </div>
           {answered && <p className={s.meta}>{answered}</p>}

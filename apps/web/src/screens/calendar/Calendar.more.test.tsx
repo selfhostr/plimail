@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { InvitationCard } from './InvitationCard.tsx';
+import { agendaChanges, InvitationCard } from './InvitationCard.tsx';
 import { calRoutes, type MessageInvitationT } from './localRoutes.ts';
 
 beforeEach(() => {
@@ -140,6 +140,44 @@ describe('invitation card in the mail', () => {
     expect(region.textContent).toContain('Événement modifié');
     expect(region.textContent).toContain('Avant : jeudi 3 décembre 2026, 09:00');
     expect(region.textContent).not.toContain('09:00 – 09:00');
+  });
+
+  it('says what changed, and that the agenda follows when accepted, instead of only « Ajouté »', async () => {
+    card({
+      updated: true,
+      eventId: 'e1',
+      calendarId: 'c1',
+      location: 'Salle Rhône',
+      agendaHas: { start: invitation.start, end: invitation.end, location: 'Salle Léman' },
+    });
+    const region = await screen.findByRole('region', { name: 'Invitation' });
+    expect(region.textContent).toContain(
+      'Ce qui a changé : le lieu (avant : Salle Léman). Votre agenda garde l’ancienne version et suivra quand vous accepterez.',
+    );
+    expect(within(region).getByRole('button', { name: 'Dans l’agenda (ancienne version)' })).toBeTruthy();
+    expect(within(region).queryByRole('button', { name: "Ajouté à l'agenda" })).toBeNull();
+  });
+
+  it('names the time and the place when both moved, and the place that was added or removed', () => {
+    const held = { start: '2026-12-03T08:00:00.000Z', end: '2026-12-03T09:00:00.000Z' };
+    const at = { ...invitation, location: 'Salle Rhône' };
+    expect(agendaChanges(at, { ...held, location: 'Salle Léman' }, 'Europe/Zurich')).toBe(
+      'l’horaire (avant : jeudi 3 décembre 2026, 09:00), le lieu (avant : Salle Léman)',
+    );
+    expect(agendaChanges(at, { ...invitation, location: null }, 'Europe/Zurich')).toBe(
+      'un lieu a été ajouté',
+    );
+    expect(
+      agendaChanges({ ...at, location: null }, { ...invitation, location: 'Salle Léman' }, 'Europe/Zurich'),
+    ).toBe('le lieu a été retiré (avant : Salle Léman)');
+    expect(agendaChanges(at, { ...invitation, location: 'Salle Rhône' }, 'Europe/Zurich')).toBe('le contenu');
+  });
+
+  it('keeps « Ajouté à l’agenda » when the agenda holds the current version', async () => {
+    card({ updated: true, eventId: 'e1', calendarId: 'c1', agendaHas: null });
+    const region = await screen.findByRole('region', { name: 'Invitation' });
+    expect(within(region).getByRole('button', { name: "Ajouté à l'agenda" })).toBeTruthy();
+    expect(region.textContent).not.toContain('Ce qui a changé');
   });
 
   it('reflects a cancellation: struck through, no answer to give', async () => {

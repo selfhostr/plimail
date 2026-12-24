@@ -797,6 +797,9 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
     }
     // The dedicated path: a plain `locked = false` is not saved over a stored lock.
+    // Nor does a request of before the lock, saved after it, make the PIN a sign-in or a confirmation.
+    delete c.get('session').data.reauthAt;
+    delete c.get('session').data.backupConfirmation;
     c.get('session').unlock();
     return c.json({ ok: true as const });
   });

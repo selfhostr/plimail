@@ -141,7 +141,11 @@ export class SettingsMailer implements SystemMailer {
 
   /** The system email transport, or SystemEmailNotConfigured / a host refusal. */
   private async systemTransport(): Promise<Prepared> {
-    const s = await readSettings(this.db, ['system_email_config', 'allow_private_hosts']);
+    const s = await readSettings(this.db, [
+      'system_email_config',
+      'allow_private_hosts',
+      'allow_insecure_tls',
+    ]);
     if (!s.system_email_config) throw new SystemEmailNotConfigured();
     const cfg = JSON.parse(s.system_email_config) as StoredSystemEmail;
     const pass = this.decrypt(cfg.pass);
@@ -149,11 +153,14 @@ export class SettingsMailer implements SystemMailer {
     const target = await this.target(cfg.host, s.allow_private_hosts === 'true');
     const port = cfg.port || 587;
     return {
-      // Implicit TLS on 465, else STARTTLS when the server offers it; certificates always verified.
+      // Implicit TLS on 465, else STARTTLS; certificates always verified. A server that does not offer STARTTLS
+      // (or whose offer was removed on the way) gets neither the password nor a reset link in clear, unless the
+      // administrator allowed insecure TLS, the rule of the users' accounts (accountTransportOptions).
       options: {
         host: target.host,
         port,
         secure: port === 465,
+        requireTLS: port !== 465 && s.allow_insecure_tls !== 'true',
         auth: { user: cfg.user, pass },
         tls: { rejectUnauthorized: true, ...(target.servername ? { servername: target.servername } : {}) },
         ...TIMEOUTS,

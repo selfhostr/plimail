@@ -54,11 +54,14 @@ function hook(
   return db.withPlugin(plugin);
 }
 
+/** Those the releases before the hash built (LEGACY_DEFINITIONS): the only ones an old stamp can be on. */
+const BEFORE_HASH = SEARCH_INDEXES.filter((ix) => ix.name !== 'idx_messages_search_recipients');
+
 const search = CORE_MIGRATIONS.find((m) => m.name.endsWith('_search_functions'));
 // Only what the search indexes read: the full schema dump is not needed to build them. No autovacuum: an
 // autoanalyze during a case would give the table statistics the case expects to be missing.
 const MESSAGES = `CREATE TABLE messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), subject text, from_name text,
-  from_email text, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)
+  from_email text, to_addresses jsonb, cc_addresses jsonb, snippet text, body_text text, date timestamptz, is_deleted boolean NOT NULL DEFAULT false)
   WITH (autovacuum_enabled = false)`;
 
 describe.skipIf(!url)('search migration (postgres)', () => {
@@ -134,12 +137,14 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_order',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
     const { rows } = await pool.query(`SELECT c.relname, i.indisvalid FROM pg_index i
       JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_messages_search_%' ORDER BY 1`);
     expect(rows).toEqual([
       { relname: 'idx_messages_search_from', indisvalid: true },
       { relname: 'idx_messages_search_order', indisvalid: true },
+      { relname: 'idx_messages_search_recipients', indisvalid: true },
       { relname: 'idx_messages_search_subject', indisvalid: true },
       { relname: 'idx_messages_search_trgm', indisvalid: true },
     ]);
@@ -155,6 +160,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_order',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
     // what a pg_upgrade from 15 leaves: the index as it was built there
@@ -185,6 +191,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_order',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
   });
 
@@ -222,6 +229,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_order',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
     expect(await buildConcurrentIndexes(db)).toEqual([]);
     const stamp = async () =>
@@ -239,6 +247,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       'idx_messages_search_trgm',
       'idx_messages_search_subject',
       'idx_messages_search_from',
+      'idx_messages_search_recipients',
     ]);
     expect(await stamp()).toMatch(/^plimail: PostgreSQL \d+, def [0-9a-f]{8}$/);
   });
@@ -676,6 +685,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     expect(rows.map((r) => `${r.relname} ${r.indisvalid}`)).toEqual([
       'idx_messages_search_from true',
       'idx_messages_search_order true',
+      'idx_messages_search_recipients true',
       'idx_messages_search_subject true',
       'idx_messages_search_trgm true',
     ]);
@@ -772,9 +782,9 @@ describe.skipIf(!url)('search migration (postgres)', () => {
       ).rows as { name: string; stamp: string }[];
     const wants = new Map<string, string>();
     // What #358 to #407 left on every install: the same definitions, stamped without the hash.
-    for (const ix of SEARCH_INDEXES) {
-      const { legacy, want } = await stampOf(pool, ix);
-      wants.set(ix.name, want);
+    for (const ix of SEARCH_INDEXES) wants.set(ix.name, (await stampOf(pool, ix)).want);
+    for (const ix of BEFORE_HASH) {
+      const { legacy } = await stampOf(pool, ix);
       await pool.query(`COMMENT ON INDEX ${ix.name} IS '${legacy}'`);
     }
     const before = await pool.query(`SELECT string_agg(oid::text, ',' ORDER BY relname) AS o FROM pg_class
@@ -931,9 +941,9 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     await buildConcurrentIndexes(db);
     const wants = new Map<string, string>();
     const legacies = new Map<string, string>();
-    for (const ix of SEARCH_INDEXES) {
-      const { legacy, want } = await stampOf(first.pool, ix);
-      wants.set(ix.name, want);
+    for (const ix of SEARCH_INDEXES) wants.set(ix.name, (await stampOf(first.pool, ix)).want);
+    for (const ix of BEFORE_HASH) {
+      const { legacy } = await stampOf(first.pool, ix);
       legacies.set(ix.name, legacy);
       await first.pool.query(`COMMENT ON INDEX ${ix.name} IS '${legacy}'`);
     }
@@ -982,7 +992,8 @@ describe.skipIf(!url)('search migration (postgres)', () => {
     // never reached.
     const order = SEARCH_INDEXES.map((ix) => ix.name);
     for (const { name, stamp } of await stamps()) {
-      expect(stamp).toBe(order.indexOf(name) < 2 ? wants.get(name) : legacies.get(name));
+      const old = order.indexOf(name) >= 2 && legacies.get(name);
+      expect(stamp).toBe(old || wants.get(name));
     }
     // The next start rebuilds nothing and restamps the rest.
     expect(await buildConcurrentIndexes(db)).toEqual([]);

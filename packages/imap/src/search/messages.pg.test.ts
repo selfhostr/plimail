@@ -397,4 +397,62 @@ describe.skipIf(!url)('message search (postgres)', () => {
     const costly = await planSearch(db, { userId: owner, accountId: account, q: 'common to:nobody' });
     expect(costly.kind === 'ready' && costly.words?.cheap).toBe(false);
   });
+
+  it('finds the same recipients with and without their index', async () => {
+    const { rows: made } = await pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address)
+       SELECT id, 'R', 'r@example.org' FROM users WHERE username LIKE 'search-other-%' LIMIT 1 RETURNING id, user_id`,
+    );
+    const { id: account, user_id: owner } = made[0];
+    await pool.query(
+      `INSERT INTO messages (account_id, uid, folder, subject, body_text, to_addresses, cc_addresses, date)
+       SELECT $1, g, 'INBOX', 'mail ' || g, 'common', jsonb_build_array(jsonb_build_object('name',
+           CASE WHEN g % 100 = 0 THEN 'Léa Dupré' ELSE 'Person ' || g END, 'email', 'p' || g || '@example.org')),
+         CASE WHEN g % 150 = 0 THEN '[{"name":"Copy","email":"Lea@Client.test"}]'::jsonb END,
+         '2026-01-01'::timestamptz - g * interval '1 hour' FROM generate_series(1, 3000) g`,
+      [account],
+    );
+    await pool.query('ANALYZE messages');
+    const all = [
+      'to:lea',
+      'to:dupre',
+      'to:lea@client.test',
+      'to:"léa dupré"',
+      'common to:lea',
+      'to:p2999@',
+      '-to:lea',
+      'to:nobodyhere',
+    ];
+    const ask = async (trx: typeof db) => {
+      const out: string[][] = [];
+      for (const q of all) {
+        const plan = await planSearch(trx, { userId: owner, accountId: account, q });
+        if (plan.kind !== 'ready') throw new Error(q);
+        const { rows } = await sql<{ id: string }>`SELECT m.id FROM messages m WHERE ${plan.where}
+          ORDER BY ${SEARCH_ORDER} LIMIT 50`.execute(trx);
+        out.push(rows.map((r) => r.id));
+      }
+      return out;
+    };
+    const plan = await planSearch(db, { userId: owner, accountId: account, q: 'to:lea@client.test' });
+    if (plan.kind !== 'ready') throw new Error('no plan');
+    let withIt: string[][] = [];
+    let without: string[][] = [];
+    await db
+      .transaction()
+      .execute(async (trx) => {
+        // so few mails would be read one by one: folding their recipients is made to look as dear as it is on many
+        await sql`SELECT set_config('cpu_operator_cost', '0.1', true)`.execute(trx);
+        const { rows: explained } = await sql<{ 'QUERY PLAN': string }>`
+          EXPLAIN SELECT m.id FROM messages m WHERE ${plan.where}`.execute(trx);
+        expect(explained.map((r) => r['QUERY PLAN']).join()).toContain('idx_messages_search_recipients');
+        withIt = await ask(trx);
+        await sql`DROP INDEX idx_messages_search_recipients`.execute(trx);
+        without = await ask(trx);
+        throw new Error('put it back');
+      })
+      .catch((err: Error) => expect(err.message).toBe('put it back'));
+    expect(withIt).toEqual(without);
+    expect(withIt.map((ids) => ids.length)).toEqual([40, 30, 20, 30, 40, 1, 50, 0]);
+  });
 });

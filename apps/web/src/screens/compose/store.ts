@@ -52,6 +52,8 @@ export type Toast = {
   text: string;
   /** Undo of a held send. */
   undo?: { pendingId: string; until: number; draft: ComposeDraft };
+  /** Stays until closed: something the user has to do, which must not fade away unread. */
+  stays?: boolean;
 };
 
 type ComposeState = {

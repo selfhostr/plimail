@@ -15,6 +15,8 @@ it('a held send that may have left asks to check Sent, and does not open the mes
   ends({ status: 'failed', code: 'check_sent', error: 'This message may already have been sent.' });
   watchHeldSend('maybe', Date.now(), { ...emptyDraft('account:a'), subject: 'Devis' });
   await waitFor(() => expect(useCompose.getState().toast?.text).toBe(t.composer.sendUnknown));
+  // Closed by the user, not by a timer: whoever misses it would send the message again.
+  expect(useCompose.getState().toast?.stays).toBe(true);
   expect(useCompose.getState().sessions).toEqual([]);
 });
 

@@ -63,7 +63,7 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
           .getState()
           .reopen(draft, res.error ? `${t.composer.sendFailed} ${res.error}` : t.composer.sendFailed);
       } else if (outcome === 'check') {
-        useCompose.getState().showToast({ text: t.composer.sendUnknown });
+        useCompose.getState().showToast({ text: t.composer.sendUnknown, stays: true });
       }
       if (outcome) {
         watched.delete(pendingId);
@@ -82,7 +82,7 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
     if (Date.now() < giveUpAt) setTimeout(tick, pollDelay(Date.now() - untilMs));
     else {
       watched.delete(pendingId);
-      useCompose.getState().showToast({ text: t.composer.sendUnknown });
+      useCompose.getState().showToast({ text: t.composer.sendUnknown, stays: true });
     }
   };
   setTimeout(tick, Math.max(0, untilMs - Date.now()) + 1_000);

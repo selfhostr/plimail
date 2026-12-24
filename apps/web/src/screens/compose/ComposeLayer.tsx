@@ -73,7 +73,7 @@ export function SendToast() {
     showToast({
       slot: SLOT,
       text: live.text,
-      ms: undo ? Math.max(0, undo.until - Date.now()) : TOAST_MS,
+      ms: undo ? Math.max(0, undo.until - Date.now()) : live.stays ? null : TOAST_MS,
       progress: undo !== undefined,
       ...(undo ? { actions: [{ label: t.composer.send, run: () => void sendHeldNow(undo.pendingId) }] } : {}),
       close: undo

@@ -14,6 +14,7 @@ import { reactionsForEach, reactionsOf } from './reactions.ts';
 import { settingsOf } from './settings.ts';
 import {
   createTeam,
+  deleteMessage,
   insertMessage,
   messageOf,
   unreadTotal,
@@ -111,6 +112,35 @@ describe('a changed message', () => {
       expect(each.get(id)).toEqual((await reactionsOf(t.db, w.org, [w.message.id], id)).get(w.message.id));
   });
 
+  it('does not bring the old text back when a delete is told while an edit is', async () => {
+    const w = await world(4);
+    await w.react(w.ids[1] as string, '👍');
+    const sent: Array<[string, WsServerEvent]> = [];
+    const hub = { send: (id: string, e: WsServerEvent) => sent.push([id, e]) };
+    const tellVia = (db: Database, kind: 'edit' | 'delete') =>
+      tellChanged({ db, log, hub } as unknown as AppDeps, w.org, w.team, w.message.id, kind);
+    // The delete is made and told, whole, just as the edit gets its list of members.
+    let deleted = false;
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (!deleted && Object.keys(a.result.rows[0] ?? {}).join() === 'user_id') {
+          deleted = true;
+          await deleteMessage(t.db, w.org, w.team, w.message.id, w.ids[0] as string);
+          await tellVia(t.db, 'delete');
+        }
+        return a.result;
+      },
+    }) as Database;
+    await tellVia(db, 'edit');
+    expect(deleted).toBe(true);
+    expect(sent).toHaveLength(8);
+    for (const [, e] of sent) {
+      expect(e).toMatchObject({ message: { text: '', reactions: [], deletedAt: expect.any(String) } });
+      expect(JSON.stringify(e)).not.toContain('example.test');
+    }
+  });
+
   it('costs the same for five members and for twenty', async () => {
     const cost = async (members: number) => {
       const w = await world(members);
@@ -185,6 +215,22 @@ describe('the push of a message', () => {
       id,
       `https://b.example/${id}`,
     ]);
+  const inMeeting = async (id: string) => {
+    const [acc] = await q(
+      "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+      [id],
+    );
+    const [cal] = await q(
+      "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+      [acc.id, id],
+    );
+    const ical =
+      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261217T113000Z\r\nDTEND:20261217T123000Z\r\nSUMMARY:m\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    await q(
+      "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, 'm.ics', $3, $4, $5)",
+      [cal.id, id, ical, new Date(NOW - 1_800_000), new Date(NOW + 1_800_000)],
+    );
+  };
   const quiet = JSON.stringify({
     quietHours: { enabled: true, start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6], timezone: 'UTC' },
   });
@@ -200,20 +246,7 @@ describe('the push of a message', () => {
       "INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'none')",
       [w.team, muted],
     );
-    const [acc] = await q(
-      "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
-      [meeting],
-    );
-    const [cal] = await q(
-      "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
-      [acc.id, meeting],
-    );
-    const ical =
-      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261217T113000Z\r\nDTEND:20261217T123000Z\r\nSUMMARY:m\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
-    await q(
-      "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, 'm.ics', $3, $4, $5)",
-      [cal.id, meeting, ical, new Date(NOW - 1_800_000), new Date(NOW + 1_800_000)],
-    );
+    await inMeeting(meeting as string);
     const [box] = await q(
       "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2) RETURNING id",
       [unread, `b${n}@x.test`],
@@ -237,6 +270,27 @@ describe('the push of a message', () => {
     expect(together.sent.find((s) => s.endpoint.endsWith(unread as string))?.badge).toBe(2);
     const totals = await unreadTotalsOfUsers(t.db, w.ids);
     for (const id of w.ids) expect(totals.get(id) ?? 0).toBe(await unreadTotal(t.db, w.org, id));
+  });
+
+  it('keeps a calendar that cannot be read to its owner: the others in a meeting stay quiet', async () => {
+    const w = await world(6);
+    const [, broken, meeting, free] = w.ids as [string, string, string, string];
+    for (const id of w.ids) await browser(id);
+    for (const id of [broken, meeting]) await inMeeting(id);
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (a.result.rows.some((r) => 'ical' in r && r.user_id === broken)) throw new Error('unreadable');
+        return a.result;
+      },
+    }) as Database;
+    const got = await pusher(db, 'together').push.notify(message(w), w.ids);
+    expect(got.get(meeting)).toBe('dnd');
+    expect(got.get(free)).toBe('sent');
+    // As when each was read alone: a state that cannot be read is not do-not-disturb.
+    expect(got.get(broken)).toBe('sent');
+    const alone = await pusher(db, 'alone').push.notify(message(w), w.ids);
+    for (const id of w.ids) expect([id, got.get(id)]).toEqual([id, alone.get(id)]);
   });
 
   it.each([false, true])(

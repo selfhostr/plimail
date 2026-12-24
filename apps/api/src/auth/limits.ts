@@ -127,6 +127,8 @@ export const TOTP_SETTINGS_LIMIT = { max: 5, windowMs: 15 * 60 * 1000 };
 export const TOTP_SETUP_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 };
 /** Confirmation links for a new recovery address, per user. */
 export const RECOVERY_EMAIL_LINK_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 };
+/** Password reset links mailed to one account. Beyond, nothing is sent and the last link stays good. */
+export const RESET_LINK_LIMIT = { max: 3, windowMs: 60 * 60 * 1000 };
 export const LOGIN_LIMITS = {
   perUserAndAddress: { max: 10, windowMs: 15 * 60 * 1000 },
   perUser: { max: 30, windowMs: 60 * 60 * 1000 },

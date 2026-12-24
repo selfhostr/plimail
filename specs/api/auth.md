@@ -1492,7 +1492,8 @@ Body: `{ email: string }`.
 In the background: look up the users whose `recovery_email` (lower-cased) is the address. Several
 (rows from before the write-time check of [auth.updateRecoveryEmail](#authupdaterecoveryemail)): send
 nothing and log a warning, since there is no right account to pick (the old backend took any one).
-Exactly one, with a password: make a random 32-byte hex token, send
+Exactly one, with a password, and fewer than 3 links mailed to that account in the last hour (else nothing is sent,
+silently, and the last link stays good): make a random 32-byte hex token, send
 `<APP_URL>/?reset_token=<token>` (valid 1 hour, subject `Reset your Plimail password`) through the
 system email configuration **only**; only after sending, replace the user's reset tokens with the
 token's SHA-256.

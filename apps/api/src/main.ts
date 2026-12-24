@@ -23,6 +23,7 @@ import { createApp } from './app.ts';
 import { ACCOUNT_DELETION_TICK_MS, runDueAccountDeletions } from './auth/accountDeletion.ts';
 import { deviceReuseHandler, deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
+import { pruneExpiredCodes } from './auth/expiredCodes.ts';
 import { SettingsMailer } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
@@ -586,6 +587,10 @@ const housekeeping = [
   ),
   setInterval(
     () => pruneAuthEvents(db).catch((err) => log.error({ err }, 'auth events not pruned')),
+    60 * 60 * 1000,
+  ),
+  setInterval(
+    () => pruneExpiredCodes(db).catch((err) => log.error({ err }, 'expired codes and links not pruned')),
     60 * 60 * 1000,
   ),
   // specs/api/sync.md#syncchanges: rows of the change feed older than KEEP_DAYS.

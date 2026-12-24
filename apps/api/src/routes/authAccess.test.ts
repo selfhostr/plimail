@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { createLogger, type Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { pruneExpiredCodes } from '../auth/expiredCodes.ts';
 import { hashPassword, PIN_COST } from '../auth/password.ts';
 import { backgroundIdle } from '../background.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -315,5 +316,46 @@ describe('wrong passwords typed by strangers', () => {
     for (let i = 0; i < 10; i++) expect((await change(a, 'wrong')).status).toBe(403);
     expect((await change(a, PASSWORD)).status).toBe(429);
     expect((await change(b, PASSWORD)).status).toBe(200);
+  });
+});
+
+describe('mailed links and codes', () => {
+  const ask = (app: App, ip: string) =>
+    new Client(app, ip).post('/api/auth/forgot-password', { email: 'alice@example.com' });
+
+  it('sends three reset links an hour to one account, silently, and the last one stays good', async () => {
+    const { app, deps } = build();
+    await addUser('alice', { recovery_email: 'alice@example.com' });
+    for (let i = 0; i < 6; i++) {
+      expect(await ask(app, `203.0.113.${i + 1}`)).toMatchObject({ status: 200, body: { ok: true } });
+      await backgroundIdle();
+    }
+    expect(deps.auth.mailer.sent).toHaveLength(3);
+    const token = /reset_token=([0-9a-f]+)/.exec(deps.auth.mailer.sent.at(-1)?.text ?? '')?.[1];
+    const r = await new Client(app).post('/api/auth/reset-password', { token, password: 'new-password-1' });
+    expect(r.status).toBe(200);
+    now += 61 * MINUTE;
+    await ask(app, HOME);
+    await backgroundIdle();
+    expect(deps.auth.mailer.sent.filter((m) => m.subject === 'Reset your Plimail password')).toHaveLength(4);
+  });
+
+  it('are deleted a day after their end, used or not, and not before', async () => {
+    const ids = { old: await addUser('old'), recent: await addUser('recent') };
+    for (const [name, id] of Object.entries(ids)) {
+      const end = new Date(now - (name === 'old' ? 25 : 23) * 60 * MINUTE).toISOString();
+      await sql`INSERT INTO email_otp_tokens (user_id, code_hash, expires_at, used_at) VALUES (${id}, ${name}, ${end}::timestamptz, now())`.execute(
+        db,
+      );
+      await sql`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (${id}, ${name}, ${end}::timestamptz)`.execute(
+        db,
+      );
+      await sql`INSERT INTO recovery_email_changes (user_id, email, token_hash, expires_at) VALUES (${id}, 'x@example.com', ${name}, ${end}::timestamptz)`.execute(
+        db,
+      );
+    }
+    await pruneExpiredCodes(db, now);
+    for (const table of ['email_otp_tokens', 'password_reset_tokens', 'recovery_email_changes'])
+      expect([await count(table, ids.old), await count(table, ids.recent)], table).toEqual([0, 1]);
   });
 });

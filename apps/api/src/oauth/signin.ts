@@ -242,7 +242,25 @@ const str = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim()
 const googleOwnsAddress = (email: string, hd: string | null) =>
   hd !== null || /@(gmail|googlemail)\.com$/i.test(email);
 
-/** The mail domains Microsoft gives to personal accounts. */
+/**
+ * The domains of Microsoft's own mailboxes, for the proof of an address: a personal account can be opened on any other
+ * address, checked once. Not all of them; one that is missing only gets the verification mail.
+ */
+const MICROSOFT_MAILBOXES = new Set(
+  [
+    'outlook: com at be cl cz de dk es fr hu ie in it jp kr lv my ph pt sa sg sk com.ar com.au com.br com.gr com.tr com.vn co.id co.il co.th',
+    'hotmail: com be ca de es fr it co.uk',
+    'live: com be ca de dk fr it nl no se co.uk com.au',
+    'msn: com',
+  ].flatMap((line) => {
+    const [name, endings = ''] = line.split(': ');
+    return endings.split(' ').map((e) => `${name}.${e}`);
+  }),
+);
+const microsoftOwnsAddress = (email: string) =>
+  MICROSOFT_MAILBOXES.has(email.slice(email.lastIndexOf('@') + 1).toLowerCase());
+
+/** What looks like a personal Microsoft address: a hint for which sign-in to offer, never a proof. */
 export const MICROSOFT_MAIL_RE = /@((outlook|hotmail|live)\.[a-z]{2,3}(\.[a-z]{2})?|msn\.com)$/i;
 
 /**
@@ -310,8 +328,11 @@ export function checkIdToken(
     email: email as string,
     name: str(c.name),
     subject: `${tid.toLowerCase()}:${(oid as string).toLowerCase()}`,
-    // `xms_edov` is about `email` alone. A personal sign-in name may be an address of another provider.
-    addressProven: personal ? MICROSOFT_MAIL_RE.test(email as string) : email === str(c.email),
+    // `xms_edov` is about `email` alone. A personal sign-in name may be an address of another provider, and so may
+    // the one of a guest of the directory (`acct` 1, an optional claim).
+    addressProven: personal
+      ? microsoftOwnsAddress(email as string)
+      : email === str(c.email) && c.acct !== 1 && c.acct !== '1',
   };
 }
 

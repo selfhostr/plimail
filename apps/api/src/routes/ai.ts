@@ -579,7 +579,10 @@ export function registerAiRoutes(api: Api): void {
         {
           error: 'The daily limit of the assistant is reached, try again later',
           code: 'ai_quota' as const,
-          retryAfter: Math.ceil(wait / 1000),
+          // Clients count `retryAfter` down in minutes: hours go in a field of their own, and those that do not know
+          // it say that the quota is reached, without a time.
+          retryAfter: wait <= HOUR_MS ? Math.ceil(wait / 1000) : null,
+          resetAfter: Math.ceil(wait / 1000),
         },
         429,
       );

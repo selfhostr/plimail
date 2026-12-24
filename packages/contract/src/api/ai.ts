@@ -40,6 +40,8 @@ export const AiNotConfiguredError = coded('ai_not_configured');
 export const AiQuotaError = ErrorBody.extend({
   code: z.literal('ai_quota'),
   retryAfter: z.number().int().nonnegative().nullable(),
+  /** Of the daily limit: seconds until the person may ask again, also when it is hours (`retryAfter` is then null). */
+  resetAfter: z.number().int().nonnegative().optional(),
 });
 export const AiUpstreamError = ErrorBody.extend({ code: z.enum(['ai_unreachable', 'ai_provider_error']) });
 

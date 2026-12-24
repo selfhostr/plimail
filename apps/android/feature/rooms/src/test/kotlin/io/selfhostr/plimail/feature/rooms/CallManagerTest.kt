@@ -65,6 +65,19 @@ class CallManagerTest {
     }
 
     @Test
+    fun `built while signed out, in the background and offline, on a dispatcher that runs at once, as on the main thread`() = runTest {
+        // The app of someone who is not signed in: the collectors of the constructor run before it returns.
+        val now = kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler))
+        val manager = CallManager(
+            RoomsRepository(FakeRoomsApi()), noTicks, RoomEngineFactory { FakeRoomEngine() }, FakeHost(),
+            MutableStateFlow<AuthState>(AuthState.SignedOut), MutableStateFlow(false), now, appFront = MutableStateFlow(false), elapsed = { 0L },
+        )
+        assertEquals(CallPhase.Idle, manager.state.value.phase)
+        manager.leave()
+        assertEquals(CallPhase.Idle, manager.state.value.phase)
+    }
+
+    @Test
     fun `joining connects with the token the server gave, starts the service and is connected`() = runTest(StandardTestDispatcher()) {
         val r = rig()
         r.manager.join("r1", "Atelier", micAllowed = true)

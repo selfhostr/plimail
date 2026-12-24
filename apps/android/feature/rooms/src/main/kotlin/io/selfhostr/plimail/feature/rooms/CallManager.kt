@@ -161,21 +161,6 @@ internal class CallManager(
     /** The identity the server gave this device in the room: the same person in another room means another device. */
     private var myIdentity: String? = null
 
-    init {
-        // A sign-out (or a token the server killed, which signs the device out) ends the call. A session that is only
-        // unreadable for now (the Keystore busy) does not.
-        scope.launch { sessions.collect { if (it is AuthState.SignedOut) leave() } }
-        scope.launch {
-            appFront.collect(::onAppFront)
-        }
-        scope.launch {
-            online.collect {
-                networkUp = it
-                recomputePhase()
-            }
-        }
-    }
-
     /** Enters [roomId]; leaves the room the user was in. [micAllowed]: the system let the app record. */
     fun join(roomId: String, roomName: String, micAllowed: Boolean) {
         val s = _state.value
@@ -1216,6 +1201,23 @@ internal class CallManager(
                     botStatus = room.participants.mapNotNull { p -> p.status?.let { p.identity to it } }.toMap(),
                     people = withDeafened(s.people, deaf, s.deafened),
                 )
+            }
+        }
+    }
+
+    // Last in the class, after every property: on the main thread these collectors run at once, while the object is still
+    // being built, and a session that is already signed out calls leave(), which would find a later property missing.
+    init {
+        // A sign-out (or a token the server killed, which signs the device out) ends the call. A session that is only
+        // unreadable for now (the Keystore busy) does not.
+        scope.launch { sessions.collect { if (it is AuthState.SignedOut) leave() } }
+        scope.launch {
+            appFront.collect(::onAppFront)
+        }
+        scope.launch {
+            online.collect {
+                networkUp = it
+                recomputePhase()
             }
         }
     }

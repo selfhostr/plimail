@@ -101,3 +101,82 @@ final class OfflineMailUITests: XCTestCase {
         XCTAssertFalse(again.staticTexts["Impossible d’ouvrir la pièce jointe."].exists)
     }
 }
+
+/// The lock without a network: the PIN the server accepted once is checked on the phone when the server cannot be reached.
+final class OfflinePinUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+        XCTAssertTrue(MockServerControl.reset())
+        addTeardownBlock {
+            _ = MockServerControl.setOnline(true)
+            _ = MockServerControl.setSilent(false)
+        }
+    }
+
+    @MainActor
+    private func launch(reset: Bool) -> XCUIApplication {
+        let app = XCUIApplication()
+        let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
+        app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-toastSeconds", "10"]
+        if reset { app.launchArguments += ["-reset", "-qrPayload", pairing] }
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func type(_ pin: String, in app: XCUIApplication) {
+        for digit in pin { app.buttons["key-\(digit)"].tap() }
+    }
+
+    /// Signed in, then locked and unlocked once with the server (it accepts the PIN: the phone keeps a verifier), then
+    /// killed.
+    @MainActor
+    private func enroll() {
+        let app = launch(reset: true)
+        app.buttons["scanQRButton"].tap()
+        XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45))
+        sleep(3)
+        app.terminate()
+        let again = launch(reset: false)
+        XCTAssertTrue(again.staticTexts["lockTitle"].waitForExistence(timeout: 15))
+        type("1234", in: again)
+        XCTAssertTrue(again.staticTexts["lockTitle"].waitForDisappearance(), "unlocked by the server")
+        sleep(2)
+        again.terminate()
+    }
+
+    @MainActor
+    func testTheRightPinOpensTheAppWithoutTheServerAndAWrongOneDoesNot() throws {
+        enroll()
+        XCTAssertTrue(MockServerControl.setSilent(true))
+        let app = launch(reset: false)
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 10))
+        type("0000", in: app)
+        XCTAssertTrue(app.staticTexts["lockMessage"].waitForLabel("Code PIN incorrect."), "refused by the phone")
+        type("1234", in: app)
+        XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance(), "the right PIN opens the kept mail")
+        XCTAssertTrue(app.staticTexts["Photos de la randonnée"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testFiveWrongPinsAcrossARestartSignTheAppOutAndEraseTheMail() throws {
+        enroll()
+        XCTAssertTrue(MockServerControl.setOnline(false))
+        let first = launch(reset: false)
+        XCTAssertTrue(first.staticTexts["lockTitle"].waitForExistence(timeout: 10))
+        type("0000", in: first)
+        XCTAssertTrue(first.staticTexts["lockMessage"].waitForLabel("Code PIN incorrect."))
+        type("1111", in: first)
+        XCTAssertTrue(first.staticTexts["lockMessage"].waitForLabel("Code PIN incorrect."))
+        first.terminate()
+        // The count survives the restart.
+        let second = launch(reset: false)
+        XCTAssertTrue(second.staticTexts["lockTitle"].waitForExistence(timeout: 10))
+        for pin in ["2222", "3333", "4444"] {
+            type(pin, in: second)
+            _ = second.staticTexts["lockMessage"].waitForLabel("Code PIN incorrect.")
+        }
+        XCTAssertTrue(second.buttons["scanQRButton"].waitForExistence(timeout: 15) || second.staticTexts["lockTitle"].waitForDisappearance(), "signed out")
+        XCTAssertFalse(second.staticTexts["Photos de la randonnée"].exists, "the kept mail is gone")
+    }
+}

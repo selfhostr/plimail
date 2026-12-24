@@ -164,7 +164,7 @@ export const ad: Shape<typeof fr> = {
     lastFailedOther: 'The last send failed. Run the test to see why.',
     noStarttls: 'this server does not offer an encrypted connection (STARTTLS), so nothing is sent.',
     noStarttlsOut:
-      'Choose a server that encrypts (port 587 or 465), or turn on “Allow insecure TLS” (an instance setting, only for a server on your own network).',
+      'Choose a server that encrypts (port 587 or 465), or turn on “Accept mail servers without encryption” below (only for a server on your own network).',
     notConfigured: 'Invitations and password resets are not sent.',
     remove: 'Remove the configuration',
     removeConfirm: {

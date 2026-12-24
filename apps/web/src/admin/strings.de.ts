@@ -169,7 +169,7 @@ export const ad: Shape<typeof fr> = {
     noStarttls:
       'dieser Server bietet keine verschlüsselte Verbindung (STARTTLS) an, daher wird nichts gesendet.',
     noStarttlsOut:
-      'Wählen Sie einen Server mit Verschlüsselung (Port 587 oder 465) oder aktivieren Sie „Unsicheres TLS erlauben“ (eine Einstellung der Instanz, nur für einen Server in Ihrem eigenen Netz).',
+      'Wählen Sie einen Server mit Verschlüsselung (Port 587 oder 465) oder aktivieren Sie unten „Mailserver ohne Verschlüsselung akzeptieren“ (nur für einen Server in Ihrem eigenen Netz).',
     notConfigured: 'Einladungen und Passwort-Zurücksetzungen werden nicht gesendet.',
     remove: 'Konfiguration entfernen',
     removeConfirm: {

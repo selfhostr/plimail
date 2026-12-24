@@ -113,7 +113,7 @@ describe('admin: system email', () => {
     const said = await screen.findByText(/Le test a échoué : ce serveur n’offre pas la connexion chiffrée/);
     expect(said.textContent).toContain('donc rien n’est envoyé.');
     expect(said.textContent).toContain('Choisissez un serveur qui chiffre (port 587 ou 465)');
-    expect(said.textContent).toContain('« Autoriser TLS non sûr »');
+    expect(said.textContent).toContain('« Accepter les serveurs de mail sans chiffrement »');
     expect(said.textContent).not.toContain('502');
     // The state follows: not « Actif » while the last try failed.
     expect(screen.queryByText('Actif')).toBeNull();
@@ -133,7 +133,7 @@ describe('admin: system email', () => {
     expect(screen.queryByText('Actif')).toBeNull();
     expect(
       (await screen.findByText(/Le dernier envoi a échoué : ce serveur n’offre pas/)).textContent,
-    ).toContain('Autoriser TLS non sûr');
+    ).toContain('Accepter les serveurs de mail sans chiffrement');
   });
 
   it('deletes the configuration only after a confirmation', async () => {

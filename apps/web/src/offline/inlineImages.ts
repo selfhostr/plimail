@@ -42,9 +42,14 @@ const keyOf = (hash: string) => `${location.origin}/api/mail/inline/${hash}`;
 const hashOf = (url: string) => /\/api\/mail\/inline\/([\w-]+)$/.exec(url)?.[1];
 
 /** Fetches and keeps the pictures of a saved page that are not kept yet. Never throws; a lost one stays online-only. */
-export async function keepInlineImages(html: string, store: CachesLike | null = storage()): Promise<void> {
+export async function keepInlineImages(
+  html: string,
+  store: CachesLike | null = storage(),
+  /** False once the user is gone: nothing is written after the wipe. */
+  alive: () => boolean = () => true,
+): Promise<void> {
   const wanted = inlineImagesOf(html);
-  if (!store || wanted.length === 0) return;
+  if (!store || wanted.length === 0 || !alive()) return;
   try {
     const cache = await store.open(INLINE_CACHE);
     for (const { hash, address } of wanted) {
@@ -55,6 +60,7 @@ export async function keepInlineImages(html: string, store: CachesLike | null = 
         // A refusal, a partial answer or a page that is not a picture is not stored.
         if (res.status !== 200 || !res.ok || !/^image\//i.test(type)) continue;
         const blob = await res.blob();
+        if (!alive()) return;
         if (blob.size === 0 || blob.size > MAX_IMAGE_BYTES) continue;
         await cache.put(
           keyOf(hash),

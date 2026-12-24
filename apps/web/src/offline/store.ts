@@ -6,7 +6,7 @@
 // Private mail lives here: everything is tagged with its user and wiped when another user or a dead session
 // shows up (`wipeOffline`).
 
-import { wipeInlineImages } from './inlineImages.ts';
+import { pruneInlineImages, wipeInlineImages } from './inlineImages.ts';
 
 export const DB_NAME = 'plimail-offline';
 export const DB_VERSION = 1;
@@ -100,8 +100,20 @@ export function setOfflineStore(kv: KV | null) {
   current = kv;
 }
 
-/** Forgets every offline copy: a session died, or another user signed in. */
-export async function wipeOffline(kv: KV = offlineStore()) {
-  await Promise.all(STORES.map((s) => kv.clear(s).catch(() => undefined)));
-  await wipeInlineImages();
+/** Forgets every offline copy, but the one of `stays`: a session died, or another user signed in. */
+export async function wipeOffline(kv: KV = offlineStore(), stays?: string) {
+  if (!stays) {
+    await Promise.all(STORES.map((s) => kv.clear(s).catch(() => undefined)));
+    await wipeInlineImages();
+    return;
+  }
+  const others = async (store: StoreName) => {
+    for (const key of await kv.keys(store)) {
+      const entry = await kv.get<{ userId?: string }>(store, key);
+      if (entry?.userId !== stays) await kv.delete(store, key);
+    }
+  };
+  await Promise.all(STORES.map((s) => others(s).catch(() => undefined)));
+  // The pictures have no user of their own: those no page left here names go.
+  await pruneInlineImages(kv);
 }

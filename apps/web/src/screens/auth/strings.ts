@@ -26,7 +26,13 @@ export const a = defineStrings('screens.auth.strings.a', {
 
   notice: {
     expired: 'Votre session a expiré. Reconnectez-vous pour reprendre où vous en étiez.',
+    expiredDraft:
+      "Votre session a expiré. Le texte que le serveur n'avait pas reçu est gardé dans ce navigateur : reconnectez-vous pour le retrouver. Il est effacé dans 7 jours, ou si quelqu'un d'autre se connecte ici.",
+    expiredLost:
+      "Votre session a expiré. Un texte ou un fichier que le serveur n'avait pas reçu est perdu : il ne pouvait pas être gardé dans ce navigateur. Reconnectez-vous.",
     lockedOut: 'Trop de codes PIN faux : la session a été fermée. Reconnectez-vous.',
+    lockedOutDraft:
+      "Trop de codes PIN faux : la session a été fermée, et le texte que le serveur n'avait pas reçu a été effacé. Reconnectez-vous.",
     pinForgotten: 'Reconnectez-vous, puis choisissez un nouveau code PIN.',
     reset:
       "Mot de passe changé. Connectez-vous avec le nouveau. Vos clés d'accès, vos navigateurs de confiance, vos applications et vos jetons d'API ont été déconnectés : ajoutez de nouveau vos clés d'accès dans Réglages > Sécurité.",
@@ -39,6 +45,12 @@ export const a = defineStrings('screens.auth.strings.a', {
   signOutWaiting: {
     title: 'Déconnexion en attente',
     body: "Le serveur n'a pas répondu : votre session y est encore ouverte. Elle sera fermée dès que le réseau revient. Gardez cette page ouverte jusque-là, surtout si l'ordinateur n'est pas le vôtre.",
+  },
+
+  leave: {
+    title: "Un message n'est pas enregistré",
+    body: "Le serveur ne l'a pas encore reçu. Si vous vous déconnectez maintenant, il est perdu.",
+    go: 'Se déconnecter quand même',
   },
 
   second: {

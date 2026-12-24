@@ -124,7 +124,7 @@ describe('invitation card in the mail', () => {
     server.use(
       http.post(`*${calRoutes.addInvitation.path}`, async ({ request }) => {
         sent.push((await request.json()) as Record<string, unknown>);
-        return HttpResponse.json({ ok: true, eventId: 'e' });
+        return HttpResponse.json({ ok: true, eventId: fx.id(90), calendarId: fx.calendars[0]?.id });
       }),
     );
     card();

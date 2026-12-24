@@ -231,8 +231,30 @@ describe('settings data: import ics and vcf', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Importer : Agenda (.ics)' }));
     expect(await screen.findByText('2 importés, 1 ignoré, 1 en erreur')).toBeTruthy();
-    expect(screen.getByText('abc : DTSTART manquant')).toBeTruthy();
+    expect(screen.getByText('Dentiste : Sa date de début est illisible.')).toBeTruthy();
     expect(dataMock.davImports[0]?.kind).toBe('ics');
+  });
+
+  it.each([
+    [404, { error: 'Not found' }, "Cette destination n'existe plus. Choisissez-en une autre."],
+    [403, { error: 'read-only', code: 'read_only' }, 'Cette destination est en lecture seule.'],
+    [
+      400,
+      { error: 'Unexpected END:VEVENT', code: 'malformed' },
+      "Ce fichier n'est pas un agenda iCalendar (.ics).",
+    ],
+    [502, { error: 'The server answered 507' }, "Le serveur de cette destination a refusé l'import."],
+  ])('says in French why the whole import was refused (%i)', async (status, body, text) => {
+    server.use(http.post('*/api/calendar/calendars/:id/import', () => HttpResponse.json(body, { status })));
+    const user = userEvent.setup();
+    await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Agenda (.ics)');
+    await user.upload(
+      await screen.findByLabelText('Fichier : Agenda (.ics)'),
+      new File(['BEGIN:VCALENDAR\r\nEND:VCALENDAR'], 'a.ics'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Importer : Agenda (.ics)' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(text);
   });
 
   it('refuses a file that is not an iCalendar, before sending anything', async () => {
@@ -254,6 +276,20 @@ describe('settings data: import ics and vcf', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Importer : Contacts (.vcf)' }));
     expect(await screen.findByText('3 importés, 0 ignoré')).toBeTruthy();
+    expect(dataMock.davImports).toMatchObject([{ kind: 'vcf' }]);
+  });
+
+  it('says how many cards the server refused', async () => {
+    dataMock.badCards = 3;
+    const user = userEvent.setup();
+    await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Contacts (.vcf)');
+    await user.upload(
+      await screen.findByLabelText('Fichier : Contacts (.vcf)'),
+      new File(['BEGIN:VCARD\r\nEND:VCARD'], 'c.vcf'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Importer : Contacts (.vcf)' }));
+    expect(await screen.findByText('3 importés, 0 ignoré, 3 en erreur')).toBeTruthy();
   });
 });
 

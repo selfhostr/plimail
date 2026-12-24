@@ -2,10 +2,12 @@
 // - `read`: about the mail or the event open, which the server reads with each question (`ai.chat` without a draft)
 //   for as long as its card is above the field. An answer becomes a reply or a new message only on its button.
 // - `compose`: the draft of Écrire, read with each request; an answer goes into it only on Remplacer or Insérer.
+
 import type { AiFoundMessage, AiRunInput, ReadAction } from '@plimail/contract';
 import { IconCalendar, IconCompose, IconMail } from '@plimail/ui';
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAccounts, useCalendars } from '../../app/api.ts';
+import { uuid } from '../../app/uuid.ts';
 import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
 import { browserZone } from '../calendar/zone.ts';
 import type { Attachment, Recipient } from '../compose/draft.ts';
@@ -78,7 +80,7 @@ const start = (text: string) => ({ html: textToParagraphs(text), text });
 async function attachmentsOf(files: readonly File[]): Promise<{ attachments?: Attachment[] }> {
   const read = await Promise.allSettled(
     files.map(async (f) => ({
-      id: crypto.randomUUID(),
+      id: uuid(),
       filename: safeFilename(f.name),
       contentType: f.type || 'application/octet-stream',
       size: f.size,

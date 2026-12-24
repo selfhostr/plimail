@@ -21,6 +21,14 @@ export function isSignInRoute(route: Pick<RouteContract, 'id' | 'path'>): boolea
   return route.path.startsWith('/api/auth/') || route.id.startsWith('passkeys.login');
 }
 
+/**
+ * What `auth.me` threw says that the session has ended: the server's own words, nothing else. Only this may erase
+ * what the browser keeps; any other failure is one.
+ */
+export function sessionIsOver(err: unknown): boolean {
+  return err instanceof SessionExpiredError && err.message === 'Not authenticated';
+}
+
 /** Called with the error of every API call: a dead or locked session reaches the listeners. */
 export function reportCallError(route: Pick<RouteContract, 'id' | 'path'>, err: unknown): void {
   let event: AuthEvent | null = null;
@@ -60,12 +68,17 @@ export function safeRedirect(target: unknown): string {
     return HOME;
   }
   if (url.origin !== base || isAuthPath(url.pathname)) return HOME;
-  return url.pathname + url.search + url.hash;
+  // Checked again: the parser turns `/.//host/` into `//host/`, which a browser reads as another site.
+  const path = url.pathname + url.search + url.hash;
+  return path.startsWith('//') ? HOME : path;
 }
 
 export const NOTICES = [
   'expired',
+  'expiredDraft',
+  'expiredLost',
   'lockedOut',
+  'lockedOutDraft',
   'pinForgotten',
   'reset',
   'restored',

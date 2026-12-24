@@ -183,7 +183,7 @@ describe('importing an .ics file', () => {
   });
 
   it('lists the events that failed', async () => {
-    importing({ failed: [{ summary: 'Cassé', reason: 'DTSTART illisible' }] });
+    importing({ failed: [{ summary: 'Cassé', reason: 'Unreadable start (DTSTART)' }] });
     const u = user();
     const dialog = await openImport(u);
     await upload(dialog, u, ics([{ uid: 'a', summary: 'Atelier' }]));
@@ -191,7 +191,7 @@ describe('importing an .ics file', () => {
     const report = await screen.findByRole('dialog', { name: 'Import terminé' });
     expect(report.textContent).toContain('1 en échec');
     expect(within(report).getByText('Cassé')).toBeTruthy();
-    expect(within(report).getByText('DTSTART illisible')).toBeTruthy();
+    expect(within(report).getByText('Sa date de début est illisible.')).toBeTruthy();
   });
 
   it('starts with the calendar whose menu was used, and not on a read-only one', async () => {

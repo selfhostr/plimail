@@ -3,15 +3,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
+import { useOfflineMode } from '../offline/offline.ts';
+import { sessionIsOver } from '../screens/auth/session.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { showChosenTheme } from '../theme.ts';
 import { type Me, useMe } from './api.ts';
 import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
 import { LockScreen } from './lazy.ts';
+import { leave, leftElsewhere, noteShown, shownUser, watchOtherTabs } from './leave.ts';
 import { useLiveUpdates } from './live.ts';
 import { unfinishedLock, useMark, useRetry } from './unfinished.ts';
+import { watchAway } from './unsaved.ts';
 
 /** Locks the session after the idle time of Réglages > Sécurité; mounted only while unlocked and a PIN exists. */
 function AutoLock() {
@@ -37,8 +40,9 @@ function useUnfinishedLock(): boolean {
       } catch (err) {
         if (err instanceof SessionExpiredError) {
           if (!current()) return;
-          await queryClient.resetQueries({ queryKey: ['auth.me'] });
-          unfinishedLock.clear();
+          // Over: the gate leaves, which clears the mark. The app stays mounted until then, with what it holds.
+          await queryClient.refetchQueries({ queryKey: ['auth.me'] });
+          if (queryClient.getQueryState(['auth.me'])?.status === 'success') unfinishedLock.clear();
           return;
         }
         if (!(err instanceof LockedError)) throw err;
@@ -113,6 +117,7 @@ function Lock({ user }: { user: Me | undefined }) {
 export function Gate({ children }: { children: ReactNode }) {
   const me = useMe();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const lockWaiting = useUnfinishedLock();
   const locked = lockWaiting || me.data?.user.locked === true || me.error instanceof LockedError;
   const ready = me.isSuccess && !locked;
@@ -122,21 +127,35 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [ready]);
   const userId = me.data?.user.id;
   useLiveUpdates(ready, userId);
-  useOfflineMode(useQueryClient(), me.data?.user.id);
-  const expired = me.error instanceof SessionExpiredError;
-  // A dead session leaves no mail behind in the browser.
-  useEffect(() => {
-    if (expired) void forgetOffline();
-  }, [expired]);
-  useEffect(() => {
+  useOfflineMode(queryClient, userId);
+  useEffect(
+    () => (userId ? watchOtherTabs(router, queryClient, userId) : undefined),
+    [router, queryClient, userId],
+  );
+  useEffect(() => (userId ? watchAway(userId) : undefined), [userId]);
+  const expired = sessionIsOver(me.error);
+  // A dead session leaves nothing behind in the browser. Opening the app signed out is not an expiry: no notice.
+  // Before the paint: `leave` hides the windows of the app too.
+  useLayoutEffect(() => {
     if (!expired) return;
-    const redirect = router.state.location.href;
-    void router.navigate({ to: '/login', search: { redirect }, replace: true });
-  }, [expired, router]);
+    void leave(router, queryClient, {
+      redirect: router.state.location.href,
+      notice: shownUser() ? 'expired' : undefined,
+      unsaved: 'keep',
+    });
+  }, [expired, router, queryClient]);
 
-  const blank = expired || me.isPending;
+  // Expired, an app that was open stays mounted, hidden, until `leave` has taken what it was writing.
+  const blank = me.isPending || (expired && !opened);
   // Any other failure of `auth.me` (offline, server error) leaves the app to show its own errors.
   const showApp = ready || opened || (me.isError && !locked);
+  // The page's memory belongs to the first user it shows: for anyone else it is loaded again, before the paint.
+  useLayoutEffect(() => {
+    if (!ready || !userId) return;
+    const before = shownUser();
+    if (before !== null && before !== userId) void leftElsewhere(router, queryClient, before);
+    else noteShown(userId);
+  }, [ready, userId, router, queryClient]);
   // Before the paint that shows the app or its lock screen, never on the empty page before it: a visitor without a
   // session goes from here to the sign-in page, which follows the computer.
   useLayoutEffect(() => {
@@ -150,7 +169,7 @@ export function Gate({ children }: { children: ReactNode }) {
       {locked ? <Lock user={me.data?.user} /> : null}
       {showApp ? (
         // Keyed by user: another user signing in mounts the app afresh, with no state of the previous one.
-        <div className={s.app} hidden={locked} key={userId}>
+        <div className={s.app} hidden={locked || expired} key={userId}>
           {children}
         </div>
       ) : null}

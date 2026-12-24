@@ -361,7 +361,17 @@ export function resetPreferences() {
   preferencePatches.length = 0;
 }
 
+/** `localStorage['plimail.mock.dead']` = `1`: the session was ended elsewhere, for every tab at once (browser tests). */
+const deadSession = http.all('*/api/*', ({ request }) => {
+  const { pathname } = new URL(request.url);
+  if (pathname.startsWith('/api/auth/') && pathname !== '/api/auth/me') return undefined;
+  return globalThis.localStorage?.getItem('plimail.mock.dead') === '1'
+    ? HttpResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    : undefined;
+});
+
 export const handlers = [
+  deadSession,
   ...inlineImageHandlers,
   signatureSwitch,
   ...pgpRawHandlers,

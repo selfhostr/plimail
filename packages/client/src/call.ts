@@ -96,6 +96,10 @@ export class SessionExpiredError extends ApiError {
 }
 
 /** 423: the session is locked; the app shows the lock screen. */
+/** The error body of the API. A 401 without it comes from something in front of the server (a proxy, a portal). */
+export const saysError = (body: unknown): body is { error: string } =>
+  typeof (body as { error?: unknown } | null | undefined)?.error === 'string';
+
 export class LockedError extends ApiError {
   override name = 'LockedError';
 }
@@ -209,7 +213,7 @@ export function createClient(options: ClientOptions = {}): Client {
     const schema = route.responses[res.status];
     const data = await readBody(res, schema === BinaryBody);
 
-    if (res.status === 401) throw new SessionExpiredError(route.id, res.status, data);
+    if (res.status === 401 && saysError(data)) throw new SessionExpiredError(route.id, res.status, data);
     if (res.status === 423) throw new LockedError(route.id, res.status, data);
     if (route.method === 'GET' && res.status === 503 && isBusy(data) && attempt < BUSY_RETRIES) {
       await pause(busyWaitMs(res), init?.signal);

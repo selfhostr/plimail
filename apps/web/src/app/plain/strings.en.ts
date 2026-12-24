@@ -29,4 +29,13 @@ export const plain: Shape<typeof fr> = {
   jmapAddress: 'The JMAP server address has to be typed.',
   addressNotAllowed: 'The address must be https and on a public host.',
   tooManyAccounts: 'You have reached the maximum number of accounts.',
+  eventTooLarge: 'Event too large.',
+  eventNoStart: 'Its start date cannot be read.',
+  eventUnreadable: 'Event cannot be read.',
+  eventRule: 'Its repeat rule is too complex.',
+  calendarRefused: 'The calendar server refused it.',
+  calendarSilent: 'The calendar server does not answer.',
+  calendarReadOnly: 'This server does not allow writing to calendars.',
+  eventNotTried: 'Not tried: the server had refused the previous ones.',
+  eventUnknown: 'Unknown reason.',
 };

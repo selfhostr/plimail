@@ -162,6 +162,8 @@ describe('session routes', () => {
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith('connect.sid=;'))).toBe(true);
     expect(cookies.some((c) => c.startsWith('mf_td=;'))).toBe(true);
+    // The cache only: what to keep of the browser's storage is the page's to say.
+    expect(res.headers.get('Clear-Site-Data')).toBe('"cache"');
     expect(deps.sessions.sessions.has('sid')).toBe(false);
     expect(closed).toEqual(['sid:Unauthorized']);
     expect(deps.auth.mail.disconnected).toEqual([USER]);

@@ -113,7 +113,8 @@ export default defineConfig(({ mode }) => ({
       '/oauth': { target: api, changeOrigin: true },
     },
   },
-  preview: { port: 4173, strictPort: true },
+  // `plimail.test`: the browser tests of an instance reached by http under a name (playwright.config.ts).
+  preview: { port: 4173, strictPort: true, allowedHosts: ['plimail.test'] },
   // The audio worklet of the voice rooms is loaded as a module.
   worker: { format: 'es' },
   build: {

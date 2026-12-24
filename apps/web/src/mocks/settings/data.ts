@@ -1,6 +1,5 @@
 import { route } from '@plimail/client';
 import { HttpResponse, http, type RequestHandler } from 'msw';
-import { dRoute } from '../../settings/data/routes.ts';
 import { body, fail, mockRoute } from './route.ts';
 
 type Job = {
@@ -35,6 +34,8 @@ export const dataMock = {
   /** The user is the last administrator: scheduling answers 409. */
   lastAdmin: false,
   password: 'secret-passw0rd',
+  /** How many cards of a .vcf the server refuses. */
+  badCards: 0,
   davImports: [] as { kind: 'ics' | 'vcf'; id: string; text: string }[],
   unavailable: new Set<string>(),
 };
@@ -96,19 +97,23 @@ export const dataHandlers: RequestHandler[] = [
     dataMock.downloads.push(`vcf:${params.id}`);
     return file('contacts.vcf', 'text/vcard', 'BEGIN:VCARD\r\nEND:VCARD\r\n');
   }),
-  http.get('*/api/tasks/lists/:id/export', ({ params }) => {
-    dataMock.downloads.push(`tasks:${params.id}`);
-    return file('taches.ics', 'text/calendar', 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+  mockRoute(route('calendar.importIcs'), async ({ params, request }) => {
+    const b = route('calendar.importIcs').body.safeParse(await body(request));
+    if (!b.success) return fail(400, 'Invalid body');
+    dataMock.davImports.push({ kind: 'ics', id: String(params.id), text: b.data.ics });
+    return {
+      dryRun: b.data.dryRun,
+      total: 4,
+      created: 2,
+      skipped: 1,
+      failed: [{ summary: 'Dentiste', reason: 'Unreadable start (DTSTART)' }],
+      items: [],
+    };
   }),
-  mockRoute(dRoute('calendar.importIcs'), async ({ params, request }) => {
-    const b = await body<{ ics: string }>(request);
-    dataMock.davImports.push({ kind: 'ics', id: String(params.id), text: b.ics });
-    return { imported: 2, skipped: 1, failed: [{ uid: 'abc', error: 'DTSTART manquant' }] };
-  }),
-  mockRoute(dRoute('addressBooks.importVcf'), async ({ params, request }) => {
+  mockRoute(route('addressBooks.importContacts'), async ({ params, request }) => {
     const b = await body<{ vcf: string }>(request);
     dataMock.davImports.push({ kind: 'vcf', id: String(params.id), text: b.vcf });
-    return { imported: 3, skipped: 0, failed: [] };
+    return { imported: 3, skipped: 0, failed: dataMock.badCards };
   }),
   mockRoute(route('exports.start'), async ({ request }) => {
     dataMock.exportScopes = (await body<{ scopes: string[] }>(request)).scopes;
@@ -162,5 +167,6 @@ export function resetDataMocks() {
   dataMock.totp = true;
   dataMock.lastAdmin = false;
   dataMock.davImports.length = 0;
+  dataMock.badCards = 0;
   dataMock.unavailable.clear();
 }

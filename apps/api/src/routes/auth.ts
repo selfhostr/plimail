@@ -727,6 +727,9 @@ export function registerAuthRoutes(api: Api): void {
         append: true,
       });
       clearDeviceCookie(c);
+      // Photos, attachments and pictures of mails the browser may keep for up to a year. Its storage is the page's to
+      // empty (apps/web/src/app/leave.ts): it knows what to keep. About 0.2 s for 60 MB in Chromium.
+      c.header('Clear-Site-Data', '"cache"');
     }
     if (userId) void deps.auth.mail.disconnectUser(userId);
     return c.json({ ok: true as const, endSessionUrl: null });

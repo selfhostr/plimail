@@ -191,12 +191,15 @@ export function extraItems(
 }
 
 /** Puts `text` on the clipboard and says so; a browser that refuses is told too, never left silent. */
-function copyText(text: string, done: string) {
+async function copyText(text: string, done: string) {
   if (!text) return;
-  navigator.clipboard.writeText(text).then(
-    () => notify(done, 'info'),
-    () => notify(xt.errors.copy),
-  );
+  try {
+    // Absent on http.
+    await navigator.clipboard.writeText(text);
+    notify(done, 'info');
+  } catch {
+    notify(xt.errors.copy);
+  }
 }
 
 type Ctx = {

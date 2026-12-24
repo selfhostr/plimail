@@ -1,6 +1,6 @@
 // One call to `ai.run`, streamed when the server streams. `call()` of `packages/client` reads whole JSON
 // bodies, so this is the one place of the assistant that does its own fetch: same headers, same errors.
-import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
+import { ApiError, LockedError, NetworkError, SessionExpiredError, saysError } from '@plimail/client';
 import {
   type AiErrorCode,
   type AiResult,
@@ -87,7 +87,7 @@ export async function errorOf(res: Response, route: string = ai.run.id): Promise
   } catch {
     // Not JSON: a proxy's page. The status says enough.
   }
-  if (res.status === 401) return new SessionExpiredError(route, res.status, body);
+  if (res.status === 401 && saysError(body)) return new SessionExpiredError(route, res.status, body);
   if (res.status === 423) return new LockedError(route, res.status, body);
   const code = codeOf(body);
   if (code !== 'unknown')

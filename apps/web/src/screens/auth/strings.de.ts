@@ -27,7 +27,13 @@ export const a: Shape<typeof fr> = {
 
   notice: {
     expired: 'Die Sitzung ist abgelaufen. Erneut anmelden, um dort weiterzumachen, wo es aufgehört hat.',
+    expiredDraft:
+      'Die Sitzung ist abgelaufen. Der Text, den der Server noch nicht hatte, bleibt in diesem Browser: erneut anmelden, um ihn wiederzufinden. Er wird nach 7 Tagen gelöscht, oder wenn sich hier jemand anderes anmeldet.',
+    expiredLost:
+      'Die Sitzung ist abgelaufen. Ein Text oder eine Datei, die der Server nicht erhalten hatte, ist verloren: In diesem Browser konnte das nicht aufbewahrt werden. Bitte erneut anmelden.',
     lockedOut: 'Zu viele falsche PIN-Codes: Die Sitzung wurde beendet. Bitte erneut anmelden.',
+    lockedOutDraft:
+      'Zu viele falsche PIN-Codes: Die Sitzung wurde beendet und der Text, den der Server noch nicht hatte, gelöscht. Bitte erneut anmelden.',
     pinForgotten: 'Erneut anmelden und danach einen neuen PIN-Code wählen.',
     reset:
       'Passwort geändert. Mit dem neuen Passwort anmelden. Passkeys, vertrauenswürdige Browser, Apps und API-Token wurden abgemeldet: Passkeys unter Einstellungen > Sicherheit erneut hinzufügen.',
@@ -40,6 +46,12 @@ export const a: Shape<typeof fr> = {
   signOutWaiting: {
     title: 'Abmeldung noch nicht abgeschlossen',
     body: 'Der Server hat nicht geantwortet: Die Sitzung ist dort noch offen. Sie wird beendet, sobald das Netzwerk wieder da ist. Diese Seite bis dahin geöffnet lassen, vor allem an einem fremden Computer.',
+  },
+
+  leave: {
+    title: 'Eine Nachricht ist nicht gespeichert',
+    body: 'Der Server hat sie noch nicht erhalten. Beim Abmelden geht sie jetzt verloren.',
+    go: 'Trotzdem abmelden',
   },
 
   second: {

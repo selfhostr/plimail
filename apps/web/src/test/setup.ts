@@ -4,6 +4,7 @@ process.env.TZ = 'Europe/Zurich';
 import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { resetAccountOpen } from '../accounts/collapsed.ts';
+import { page, resetPage } from '../app/leave.ts';
 import { resetProfileName } from '../mocks/authHandlers.ts';
 import { resetChat } from '../mocks/chat.ts';
 import { resetContactGroups } from '../mocks/contactGroups.ts';
@@ -42,9 +43,13 @@ beforeAll(() => {
 // starts without one, or it would open again in the next test.
 beforeEach(() => {
   localStorage.clear();
+  // jsdom loads no page: a load only forgets what the last one had shown.
+  page.reload = resetPage;
+  page.open = resetPage;
 });
 afterEach(() => {
   cleanup();
+  resetPage();
   server.resetHandlers();
   resetUndo();
   resetNotices();

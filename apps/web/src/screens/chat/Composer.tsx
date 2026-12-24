@@ -9,6 +9,7 @@ import {
   type ChatMember,
 } from '@plimail/contract';
 import { Button, cx, IconClose } from '@plimail/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -19,6 +20,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Me } from '../../app/api.ts';
 import { errorMessage, isAvailable, isConfigured, useAiRun, useAiSettings } from '../ai/queries.ts';
 import { ta } from '../ai/strings.ts';
 import { formatSize } from '../compose/draft.ts';
@@ -27,6 +29,7 @@ import { UploadFailure, uploadAttachment, useChatFeatures, useDeleteAttachment, 
 import b from './Bots.module.css';
 import { applyCompletion, type CommandChoice, completions, isForBot, knownCommand } from './botCommands.ts';
 import s from './Chat.module.css';
+import { drafts, holdFiles, takeKept, takeOrphans, titleDrafts } from './drafts.ts';
 import { EmojiButton } from './EmojiPicker.tsx';
 import { failureText } from './failure.ts';
 import { GifButton } from './GifPicker.tsx';
@@ -42,12 +45,8 @@ import { useAutoGrow } from './useAutoGrow.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
 import { canRecord } from './voice.ts';
 
-/** Drafts kept per conversation while the page lives: a switch to another one and back keeps what was typed. */
-const drafts = new Map<string, string>();
 /** Drafts put there by another conversation (a command carried to the bot channel): focused when it opens. */
 const carried = new Set<string>();
-/** The title of a post being written, kept the same way. */
-const titleDrafts = new Map<string, string>();
 
 /** Writes a draft into a conversation that is not open: its composer shows it, focused, when it opens. */
 export function carryDraft(conversationId: string, text: string) {
@@ -92,7 +91,12 @@ export function Composer(props: {
   bots?: ComposerBots | undefined;
 }) {
   const draftKey = props.parentId ? `${props.conversationId}:${props.parentId}` : props.conversationId;
-  const [text, setTextState] = useState(() => drafts.get(draftKey) ?? '');
+  const queryClient = useQueryClient();
+  const me = queryClient.getQueryData<{ user: Me }>(['auth.me'])?.user.id;
+  const [text, setTextState] = useState(() => {
+    takeKept(me);
+    return drafts.get(draftKey) ?? '';
+  });
   const [title, setTitleState] = useState(() => titleDrafts.get(draftKey) ?? '');
   const [inside, setInside] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -130,6 +134,19 @@ export function Composer(props: {
     setError(null);
     setRedirect(null);
   };
+
+  // What a tab thrown away by the browser was writing here comes back, unless something is written already.
+  useEffect(() => {
+    let live = true;
+    void takeOrphans(me).then(() => {
+      if (!live) return;
+      setTextState((now) => now || (drafts.get(draftKey) ?? ''));
+      setTitleState((now) => now || (titleDrafts.get(draftKey) ?? ''));
+    });
+    return () => {
+      live = false;
+    };
+  }, [me, draftKey]);
 
   // A command carried here from another conversation: the caret goes to its end, ready for the arguments.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the composer opens
@@ -307,6 +324,10 @@ export function Composer(props: {
   // A conversation left with files still uploading: they stop (the server drops what was never sent).
   const live = useRef(pending);
   live.current = pending;
+  // What a sign-out would lose besides the text: the files not sent yet, a voice message being recorded.
+  const unsent = useRef(0);
+  unsent.current = pending.filter((p) => p.status !== 'error').length + (recording ? 1 : 0);
+  useEffect(() => holdFiles(() => unsent.current), []);
   useEffect(
     () => () => {
       for (const p of live.current) if (p.status === 'uploading') p.abort.abort();

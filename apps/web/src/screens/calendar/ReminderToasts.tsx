@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { useMe } from '../../app/api.ts';
 import { collectDue, type Due, loadSeen, type Seen, saveSeen, visibleNow } from './dueReminders.ts';
 import { tr } from './moreStrings.ts';
 import s from './ReminderToasts.module.css';
@@ -46,13 +47,15 @@ export function ReminderToasts() {
     const id = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(id);
   }, []);
-  const [seen, setSeen] = useState<Seen>(() => loadSeen(new Date()));
+  // Mounted by the shell, for one signed-in user.
+  const user = useMe().data?.user.id;
+  const [seen, setSeen] = useState<Seen>(() => loadSeen(user, new Date()));
   const { events, due } = useReminderSources(now);
   const navigate = useNavigate();
 
   const update = (next: Seen) => {
     setSeen(next);
-    saveSeen(next);
+    saveSeen(user, next);
   };
   const close = (d: Due) => update({ ...seen, closed: { ...seen.closed, [d.key]: now.toISOString() } });
   const snooze = (d: Due, minutes: number) =>

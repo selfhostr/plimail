@@ -1,6 +1,7 @@
 // Which reminders are due now, from the events around now and the server's list; and what the user did with them
 // (closed, put off), kept on this device.
 import type { CallResult, RouteById } from '@plimail/client';
+import { adoptOldReminders, remindersKey } from '../../app/storedKeys.ts';
 import { dueAt, type Reminder } from './reminders.ts';
 
 type DueReminderT = CallResult<RouteById<'calendar.dueReminders'>>['reminders'][number];
@@ -98,11 +99,15 @@ export function visibleNow(all: Due[], seen: Seen, now: Date): Due[] {
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
-const STORE = 'plimail.reminders.v1';
-
-export function loadSeen(now: Date): Seen {
+/**
+ * Kept per user, and past a sign-out, or the reminders already dealt with would all come back (app/storedKeys.ts). Only
+ * ids and times: nothing of what an event says. Three days, then forgotten.
+ */
+export function loadSeen(user: string | undefined, now: Date): Seen {
+  if (!user) return { closed: {}, snoozed: {} };
+  adoptOldReminders(user);
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Seen>;
+    const raw = JSON.parse(localStorage.getItem(remindersKey(user)) ?? '{}') as Partial<Seen>;
     const keep = (m: Record<string, string> | undefined) =>
       Object.fromEntries(
         Object.entries(m ?? {}).filter(([, v]) => now.getTime() - new Date(v).getTime() < 3 * 86_400_000),
@@ -113,9 +118,10 @@ export function loadSeen(now: Date): Seen {
   }
 }
 
-export function saveSeen(seen: Seen) {
+export function saveSeen(user: string | undefined, seen: Seen) {
+  if (!user) return;
   try {
-    localStorage.setItem(STORE, JSON.stringify(seen));
+    localStorage.setItem(remindersKey(user), JSON.stringify(seen));
   } catch {
     // storage blocked: the choice holds until the page is reloaded
   }

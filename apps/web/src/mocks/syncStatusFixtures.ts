@@ -1,5 +1,5 @@
-// The sync status page and the notification centre against the mock server: the proposed routes of
-// `syncstatus/routes.ts` (asked on issue #49), plus `system.update` and `mailSend.listScheduled`.
+// The sync status page and the notification centre against the mock server: the routes of `syncstatus/routes.ts`,
+// plus `system.update` and `mailSend.listScheduled`.
 //
 // The accounts' last sync is a couple of minutes before "now" (the page's clock, so Playwright's too): the
 // fixed time of `fixtures.ts` would make every account look stuck on any other day.
@@ -17,7 +17,6 @@ import {
   markNoticesReadRoute,
   noticesRoute,
   type ServerNotice,
-  type syncRoutes,
   syncStatusRoute,
 } from '../syncstatus/routes.ts';
 import * as fx from './fixtures.ts';
@@ -25,7 +24,7 @@ import { withNotificationFolders } from './notifyRules.ts';
 import { listAccounts } from './onboardingMock.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
-type StatusBody = z.input<(typeof syncRoutes)[0]['responses'][200]>;
+type StatusBody = z.input<(typeof syncStatusRoute)['responses'][200]>;
 
 export type SyncScenario = 'calm' | 'trouble';
 

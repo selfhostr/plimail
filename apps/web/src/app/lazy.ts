@@ -19,6 +19,7 @@ export const SignOutWaiting = lazyRouteComponent(
 );
 export const RestoreScreen = lazyRouteComponent(() => import('../admin/RestoreScreen.tsx'), 'RestoreScreen');
 export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
+export const LeaveDialog = lazyRouteComponent(() => import('../screens/auth/LeaveDialog.tsx'), 'LeaveDialog');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -151,6 +152,7 @@ const all: Lazy[] = [
   LockScreen,
   SignOutWaiting,
   RestoreScreen,
+  LeaveDialog,
   ComposeWindow,
   SourceDialog,
   ReminderToasts,

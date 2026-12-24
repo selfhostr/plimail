@@ -33,11 +33,14 @@ export function ErrorView({ error }: { error: unknown }) {
           <p className={s.note}>{p.error.noPrivate}</p>
           <div className={s.inline}>
             <Button
-              onPress={() => {
-                navigator.clipboard.writeText(report).then(
-                  () => setCopy('done'),
-                  () => setCopy('failed'),
-                );
+              onPress={async () => {
+                try {
+                  // Absent on http.
+                  await navigator.clipboard.writeText(report);
+                  setCopy('done');
+                } catch {
+                  setCopy('failed');
+                }
               }}
             >
               {p.error.copy}

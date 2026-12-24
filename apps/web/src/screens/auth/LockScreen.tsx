@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, type Me } from '../../app/api.ts';
+import { leave } from '../../app/leave.ts';
 import { unfinishedLock } from '../../app/unfinished.ts';
 import { IconLock } from './icons.tsx';
 import s from './LockScreen.module.css';
@@ -88,16 +89,21 @@ export function LockScreen({ user }: { user: Me | undefined }) {
           : undefined;
       // The fifth wrong PIN ends the session; a 401 that is not about the PIN means it was already gone.
       if (err instanceof SessionExpiredError && (body?.signedOut === true || !/pin/i.test(err.message))) {
-        const redirect = router.state.location.href;
-        queryClient.clear();
-        await router.navigate({
-          to: '/login',
-          search: { notice: body?.signedOut === true ? 'lockedOut' : 'expired', redirect },
-          replace: true,
+        const wrongPins = body?.signedOut === true;
+        if (!wrongPins) {
+          // The gate asks who is there, and leaves if nobody is.
+          await queryClient.invalidateQueries({ queryKey: ['auth.me'] });
+          return;
+        }
+        await leave(router, queryClient, {
+          redirect: router.state.location.href,
+          notice: 'lockedOut',
+          // Whoever typed five wrong PINs may not be the author of what is open behind.
+          unsaved: 'drop',
         });
         return;
       }
-      if (err instanceof ApiError && err.status === 401) {
+      if (err instanceof SessionExpiredError) {
         setFailure(null);
         // The PIN may have been changed on another device: the length shown is read again.
         void queryClient.invalidateQueries({ queryKey: ['auth.me'] });

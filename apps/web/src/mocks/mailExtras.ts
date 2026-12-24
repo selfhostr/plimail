@@ -5,6 +5,7 @@ import { route as contractRoute, type RouteId } from '@plimail/client';
 import type { MailFolder, ScheduledMessage } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
+import { uuid } from '../app/uuid.ts';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import { echoFlags } from './onboardingMock.ts';
@@ -179,7 +180,7 @@ export const mailExtraHandlers = [
     if (!list.some((f) => f.path === full)) {
       list.push({
         ...(list[0] as In<typeof MailFolder>),
-        id: crypto.randomUUID(),
+        id: uuid(),
         path: full,
         name: full.split('/').at(-1) ?? full,
         special_use: null,

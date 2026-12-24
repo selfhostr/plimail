@@ -5,7 +5,9 @@
 // open session is a window of its own (ComposeWindow.tsx) with its own draft, side by side at the bottom right.
 // When the row has no room left for one more, the window brought forward longest ago folds to its bar
 // (`foldToFit` of windowSize.ts, applied by ComposeWindow.tsx), and a press on the bar opens it again.
+
 import { create } from 'zustand';
+import { uuid } from '../../app/uuid.ts';
 import type { ComposeDraft } from './draft.ts';
 import type { ComposeMode, ThreadForward } from './reply.ts';
 import { boxOf } from './sender.ts';
@@ -81,7 +83,7 @@ function unfold(sessions: ComposeSession[], key: number): ComposeSession[] {
 export const useCompose = create<ComposeState>()((set, get) => {
   const add = (
     session: Omit<ComposeSession, 'key' | 'localId' | 'minimized' | 'front'>,
-    localId: string = crypto.randomUUID(),
+    localId: string = uuid(),
   ) => {
     const key = ++seq;
     set({ sessions: [...get().sessions, { ...session, key, localId, minimized: false, front: key }] });

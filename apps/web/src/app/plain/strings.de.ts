@@ -28,4 +28,13 @@ export const plain: Shape<typeof fr> = {
   jmapAddress: 'Die Adresse des JMAP-Servers muss eingegeben werden.',
   addressNotAllowed: 'Die Adresse muss https verwenden und auf einem öffentlichen Host liegen.',
   tooManyAccounts: 'Sie haben die Höchstzahl an Konten erreicht.',
+  eventTooLarge: 'Termin zu gross.',
+  eventNoStart: 'Das Startdatum ist nicht lesbar.',
+  eventUnreadable: 'Termin nicht lesbar.',
+  eventRule: 'Die Wiederholungsregel ist zu komplex.',
+  calendarRefused: 'Der Kalenderserver hat ihn abgelehnt.',
+  calendarSilent: 'Der Kalenderserver antwortet nicht.',
+  calendarReadOnly: 'Dieser Server erlaubt kein Schreiben in Kalender.',
+  eventNotTried: 'Nicht versucht: Der Server hatte die vorherigen abgelehnt.',
+  eventUnknown: 'Unbekannter Grund.',
 };

@@ -1,10 +1,12 @@
 // Compose routes for `vite --mode mock` and component tests, with the data of apps/web/e2e/mockups/Ecrire.dc.html.
 // Sends, drafts and scheduled sends are kept in memory so the whole journey works: a held send stays
 // `pending` for its undo window, can be cancelled in it, and is `sent` after it.
+
 import { route as contractRoute, type RouteId } from '@plimail/client';
 import type { ContactSuggestion, MessageBody, MessageDetail } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 import type { z } from 'zod';
+import { uuid } from '../app/uuid.ts';
 import * as fx from './fixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
@@ -152,7 +154,7 @@ export const composeHandlers = [
     composeState.sends.push(body);
     const undo = Math.min(body.undoSeconds ?? 0, 30);
     if (undo <= 0) return HttpResponse.json({ ok: true, sentFolder: 'Sent' });
-    const pendingId = crypto.randomUUID();
+    const pendingId = uuid();
     const sendAt = Date.now() + undo * 1000;
     composeState.held.set(pendingId, { status: 'pending', sendAt });
     return HttpResponse.json(
@@ -195,7 +197,7 @@ export const composeHandlers = [
     const body = (await request.json()) as { sendAt: string };
     composeState.scheduled.push(body);
     return HttpResponse.json(
-      { id: crypto.randomUUID(), sendAt: new Date(body.sendAt).toISOString(), status: 'scheduled' },
+      { id: uuid(), sendAt: new Date(body.sendAt).toISOString(), status: 'scheduled' },
       { status: 201 },
     );
   }),

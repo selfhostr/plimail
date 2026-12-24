@@ -1,14 +1,9 @@
-// Calendar routes that are not in the contract yet, asked of the backend on issue #49 (agenda, second round).
-// Same style as `screens/contacts/routes.ts`: once they exist in `@plimail/contract`, delete this file.
+// The calendar routes of the contract by the names this screen uses, and the shapes of their answers.
+import { route } from '@plimail/client';
 import {
-  Calendar,
-  calendarRoutes,
-  defineRoutes,
-  ErrorBody,
   ImportItem,
   ImportReport,
-  Invitation,
-  InvitationConflict,
+  type MessageInvitation,
   PublicLink,
   type RecurrenceSupport,
   SeriesException,
@@ -17,181 +12,47 @@ import {
   SharePermission,
   WireRule,
 } from '@plimail/contract';
-import { z } from 'zod';
+import type { z } from 'zod';
 
-const SPEC = 'specs/api/calendar.md';
-const Coded = ErrorBody.extend({ code: z.string().optional() });
-const Ok = z.object({ ok: z.literal(true) });
-const IdParams = z.object({ id: z.string() });
-
-/** The invitation a mail carries (iMIP), with what the card needs beyond `Invitation`. */
-export const MessageInvitation = Invitation.extend({
-  conflicts: z.array(InvitationConflict),
-  /** iMIP method of the latest message about this event. */
-  method: z.enum(['REQUEST', 'CANCEL', 'REPLY']),
-  /** A REQUEST that changes one already received (higher SEQUENCE). */
-  updated: z.boolean(),
-  /** The start before the change, when `updated`. */
-  previousStart: z.string().nullable(),
-  /** What the agenda's copy still holds when it is older than this mail; absent from an older server. */
-  agendaHas: z
-    .object({ start: z.string(), end: z.string(), location: z.string().nullable() })
-    .nullable()
-    .optional(),
-  /** For a REPLY: who answered, with what. */
-  replier: z.object({ name: z.string().nullable(), email: z.string(), status: z.string() }).nullable(),
-});
-
-export const localCalendarRoutes = defineRoutes([
-  {
-    id: 'calendar.getMessageInvitation',
-    method: 'GET',
-    path: '/api/calendar/invitations/by-message/:id',
-    auth: 'session',
-    params: IdParams,
-    responses: {
-      200: z.object({ invitation: MessageInvitation.nullable() }),
-      401: ErrorBody,
-      404: ErrorBody,
-    },
-    spec: `${SPEC}#calendargetmessageinvitation`,
-  },
-  {
-    id: 'calendar.addInvitation',
-    method: 'POST',
-    path: '/api/calendar/invitations/add',
-    auth: 'session',
-    body: z.object({
-      uid: z.string(),
-      recurrenceId: z.string().nullable().optional(),
-      messageId: z.string().optional(),
-      calendarId: z.string().optional(),
-    }),
-    responses: {
-      200: z.object({ ok: z.literal(true), eventId: z.string() }),
-      400: Coded,
-      401: ErrorBody,
-      404: Coded,
-    },
-    spec: `${SPEC}#calendaraddinvitation`,
-  },
-  {
-    id: 'calendar.createCalendar',
-    method: 'POST',
-    path: '/api/calendar/calendars',
-    auth: 'session',
-    body: z.object({ accountId: z.string(), name: z.string().min(1).max(200), color: z.string().optional() }),
-    responses: { 200: Calendar, 400: Coded, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendarcreatecalendar`,
-  },
-  {
-    id: 'calendar.deleteCalendar',
-    method: 'DELETE',
-    path: '/api/calendar/calendars/:id',
-    auth: 'session',
-    params: IdParams,
-    responses: { 200: Ok, 401: ErrorBody, 403: Coded, 404: ErrorBody, 502: ErrorBody },
-    spec: `${SPEC}#calendardeletecalendar`,
-  },
-]);
-
-/** Calendar sharing: in the contract since the API implemented it (`calendar.listShares` and the routes after it). */
 export const Permission = SharePermission;
-export { PublicLink, Share, SharedWithMe };
+export const WireRuleT = WireRule;
+export { ImportItem, ImportReport, PublicLink, SeriesException, Share, SharedWithMe };
 
-const sharing = (id: string) => {
-  const route = calendarRoutes.find((r) => r.id === id);
-  if (!route) throw new Error(`calendar route ${id} is missing from the contract`);
-  return route;
+export const calRoutes = {
+  messageInvitation: route('calendar.getMessageInvitation'),
+  addInvitation: route('calendar.addInvitation'),
+  createCalendar: route('calendar.createCalendar'),
+  deleteCalendar: route('calendar.deleteCalendar'),
 };
+
 export const shRoutes = {
-  list: sharing('calendar.listShares') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.listShares' }
-  >,
-  add: sharing('calendar.addShare') as Extract<(typeof calendarRoutes)[number], { id: 'calendar.addShare' }>,
-  update: sharing('calendar.updateShare') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.updateShare' }
-  >,
-  remove: sharing('calendar.removeShare') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.removeShare' }
-  >,
-  createLink: sharing('calendar.createPublicLink') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.createPublicLink' }
-  >,
-  revokeLink: sharing('calendar.revokePublicLink') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.revokePublicLink' }
-  >,
-  sharedWithMe: sharing('calendar.listSharedWithMe') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.listSharedWithMe' }
-  >,
-  answer: sharing('calendar.answerShare') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.answerShare' }
-  >,
-  leave: sharing('calendar.leaveShare') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.leaveShare' }
-  >,
-  targets: sharing('calendar.shareTargets') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.shareTargets' }
-  >,
+  list: route('calendar.listShares'),
+  add: route('calendar.addShare'),
+  update: route('calendar.updateShare'),
+  remove: route('calendar.removeShare'),
+  createLink: route('calendar.createPublicLink'),
+  revokeLink: route('calendar.revokePublicLink'),
+  sharedWithMe: route('calendar.listSharedWithMe'),
+  answer: route('calendar.answerShare'),
+  leave: route('calendar.leaveShare'),
+  targets: route('calendar.shareTargets'),
 };
+
+export const recRoutes = {
+  support: route('calendar.recurrenceSupport'),
+  get: route('calendar.getEventRecurrence'),
+  set: route('calendar.setEventRecurrence'),
+};
+
+export const icsRoute = {
+  import: route('calendar.importIcs'),
+  export: route('calendar.exportIcs'),
+};
+
 export type ShareT = z.output<typeof Share>;
 export type PublicLinkT = z.output<typeof PublicLink>;
 export type SharedWithMeT = z.output<typeof SharedWithMe>;
-
-export const calRoutes = {
-  messageInvitation: localCalendarRoutes[0],
-  addInvitation: localCalendarRoutes[1],
-  createCalendar: localCalendarRoutes[2],
-  deleteCalendar: localCalendarRoutes[3],
-};
-
 export type MessageInvitationT = z.output<typeof MessageInvitation>;
-
-/** Recurrence beyond `{freq, interval, until, count}`: in the contract since the API implemented it. */
-export const WireRuleT = WireRule;
-export { SeriesException };
-
-const recurrence = (id: string) => {
-  const route = calendarRoutes.find((r) => r.id === id);
-  if (!route) throw new Error(`calendar route ${id} is missing from the contract`);
-  return route;
-};
-export const recRoutes = {
-  support: recurrence('calendar.recurrenceSupport') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.recurrenceSupport' }
-  >,
-  get: recurrence('calendar.getEventRecurrence') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.getEventRecurrence' }
-  >,
-  set: recurrence('calendar.setEventRecurrence') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.setEventRecurrence' }
-  >,
-};
 export type SeriesExceptionT = z.output<typeof SeriesException>;
 export type SupportT = z.output<typeof RecurrenceSupport>;
-
-/** Importing and exporting an agenda as .ics: in the contract since the API implemented it (`calendar.importIcs`). */
-export { ImportItem, ImportReport };
-export const icsRoute = {
-  import: recurrence('calendar.importIcs') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.importIcs' }
-  >,
-  export: recurrence('calendar.exportIcs') as Extract<
-    (typeof calendarRoutes)[number],
-    { id: 'calendar.exportIcs' }
-  >,
-};
 export type ImportReportT = z.output<typeof ImportReport>;

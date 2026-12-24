@@ -11,8 +11,10 @@
 // "Compare" with a mail open wants the other mails: an `ask` event, then, once allowed, a search, a mail read and a reply.
 // Search mode (`context.search`) searches the mail fixtures with each word of 4 letters or more of the request in
 // turn, as the model would, until one finds something: a `search` event for each, then `found` and a sentence.
+
 import type { AiEventItem, AiFoundMessage, AiRead, SseProposal } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
+import { uuid } from '../app/uuid.ts';
 import { CHAT_PATH, type ChatRequest } from '../screens/ai/chat.ts';
 import { mockupDecemberEvents, mockupWeekEvents } from './fixtures.ts';
 import { searchResults } from './mailFixtures.ts';
@@ -181,7 +183,7 @@ export const aiChatHandlers = [
     const name = decodeURIComponent(request.headers.get('X-Filename') ?? '');
     const size = (await request.arrayBuffer()).byteLength;
     if (paceMs) await wait(paceMs * 10);
-    const id = crypto.randomUUID();
+    const id = uuid();
     givenFiles.set(id, name);
     const image = /\.(png|jpe?g|webp)$/i.test(name);
     const scan = name.toLowerCase().includes('scan');

@@ -154,7 +154,8 @@ test.describe('compose', () => {
   test('recipients: recent ones first, an invalid address marked', async ({ page }) => {
     await page.addInitScript(() =>
       localStorage.setItem(
-        'plimail.compose.recents',
+        // The mock user (src/mocks/fixtures.ts).
+        'plimail.recipients.00000000-0000-4000-8000-000000000001',
         JSON.stringify([{ email: 'claire.rochat@atelier.test', name: 'Claire Rochat' }]),
       ),
     );

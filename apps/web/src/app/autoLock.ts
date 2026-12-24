@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
 import { useCallLive } from '../rooms/callStore.ts';
 import { api } from './api.ts';
+import { saveUnsaved } from './unsaved.ts';
 
 /** `autoLockMinutes` is stored as text by the old backend and sent as a number by newer clients. */
 export function autoLockMs(value: unknown): number {
@@ -53,7 +54,11 @@ export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => 
   }, [enabled, ms, onLock, inCall]);
 }
 
-export function lockNow(signal?: AbortSignal): Promise<unknown> {
+/** What the lock leaves for a message to reach the server first: nothing is saved behind it. */
+const SAVE_MS = 2_000;
+
+export async function lockNow(signal?: AbortSignal): Promise<unknown> {
   forgetUnlockedKeys();
+  await saveUnsaved(SAVE_MS);
   return api.call(route('auth.lock'), {}, signal ? { signal } : undefined);
 }

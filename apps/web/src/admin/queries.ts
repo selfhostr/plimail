@@ -129,7 +129,8 @@ export function useAdminStatus() {
     queryKey: ['admin.status'],
     queryFn: ({ signal }) => api.call(statusRoute, {}, { signal }),
     retry: false,
-    refetchInterval: 30_000,
+    // A server without the route is not asked again and again: the page follows `useHealth` instead.
+    refetchInterval: (q) => (isMissing(q.state.error) ? false : 30_000),
   });
 }
 

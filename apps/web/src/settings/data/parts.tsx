@@ -1,8 +1,11 @@
 // Small pieces shared by the groups of Données.
+
 import { ApiError, route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useId } from 'react';
 import { api, useAccounts } from '../../app/api.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
+import { plain } from '../../app/plain/strings.ts';
 import { kit } from '../kit/Kit.tsx';
 import s from './Data.module.css';
 import { d } from './strings.ts';
@@ -79,10 +82,7 @@ export function useAccountFolders(accountId: string) {
 
 export function whyFailed(err: unknown): string {
   if (err instanceof ApiError && err.status === 404) return d.unavailable;
-  if (err instanceof ApiError) {
-    const body = err.body as { error?: unknown } | undefined;
-    if (typeof body?.error === 'string' && body.error) return body.error;
-  }
+  if (err instanceof ApiError) return plainMessage(err.message) ?? plain.unknown;
   return d.networkError;
 }
 

@@ -2,6 +2,7 @@
 // drafts"). Inside, a MIME entity: the text, for any OpenPGP mail program, and `plimail-draft.json`, what the
 // composer goes on from. What is read back is checked field by field: whoever can write in the mailbox can put a
 // message there, encrypted to a key that is public.
+import { uuid } from '../app/uuid.ts';
 import type {
   Attachment,
   ComposeDraft,
@@ -78,7 +79,7 @@ const files = (v: unknown): Attachment[] =>
     if (content === undefined || !/^[A-Za-z0-9+/]*={0,2}$/.test(content)) return [];
     return [
       {
-        id: crypto.randomUUID(),
+        id: uuid(),
         filename: (str(a.filename) ?? 'attachment').replace(/[/\\\p{Cc}]/gu, '_').slice(0, 200),
         contentType: str(a.contentType) ?? 'application/octet-stream',
         size: Math.floor((content.replace(/=+$/, '').length * 3) / 4),
@@ -149,7 +150,7 @@ export function openedDraft(
   if (!s) {
     const body = { html: null, text: opened.text, bccAddresses: [] } as unknown as Body;
     const attachments = opened.attachments.map((a) => ({
-      id: crypto.randomUUID(),
+      id: uuid(),
       filename: a.filename,
       contentType: a.mimeType,
       size: a.bytes.length,

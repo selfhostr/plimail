@@ -1,6 +1,7 @@
 // The assistant routes of `@plimail/contract` (specs/api/ai.md), mocked: settings kept in memory, answers
 // streamed word by word as the server would. Questions stand in for failures: "quota" answers 429
 // `ai_quota` (retryAfter 90), "panne" 502 `ai_unreachable`, "refus" 502 `ai_provider_error`.
+
 import { route } from '@plimail/client';
 import {
   type AiConversation,
@@ -11,6 +12,7 @@ import {
   ai,
 } from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
+import { uuid } from '../app/uuid.ts';
 
 const providers: AiSettingsData['providers'] = [
   { id: 'ollama', label: 'Ollama', local: true, needsKey: false, needsBaseUrl: true, defaultModel: null },
@@ -271,7 +273,7 @@ export const aiHandlers = [
   http.post(`*${ai.createConversation.path}`, async ({ request }) => {
     const { messages } = (await request.json()) as { messages: AiStoredMessage[] };
     const c: AiConversation = {
-      id: crypto.randomUUID(),
+      id: uuid(),
       title: titleOf(messages),
       updatedAt: new Date().toISOString(),
       messages,
@@ -302,7 +304,7 @@ export const aiHandlers = [
   ),
   http.post(`*${route('calendar.createEvent').path}`, async ({ request }) => {
     createdEvents.push(await request.json());
-    return HttpResponse.json({ ok: true, eventId: crypto.randomUUID() });
+    return HttpResponse.json({ ok: true, eventId: uuid() });
   }),
   http.get(`*${ai.getSettings.path}`, () => HttpResponse.json(settings)),
   http.get(`*${ai.getInstance.path}`, () => HttpResponse.json(instance)),

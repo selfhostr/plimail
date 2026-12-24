@@ -74,6 +74,7 @@ describe('the memory an IMAP server may take, on Dovecot', () => {
       const raw = await client.fetchOne('1', { source: true }, { uid: true });
       expect((raw || undefined)?.source?.length).toBeGreaterThan(54 * MB);
       const { content } = await client.download('1', '2', { uid: true });
+      if (!content) throw new Error('the attachment was not found');
       let bytes = 0;
       for await (const chunk of content) bytes += (chunk as Buffer).length;
       expect(bytes).toBe(40 * MB);

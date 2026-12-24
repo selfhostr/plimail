@@ -2,6 +2,7 @@ import { LockedError, SessionExpiredError } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { showChosenTheme } from '../theme.ts';
@@ -56,6 +57,30 @@ function useUnfinishedLock(): boolean {
 }
 
 /**
+ * The lock screen, over everything. A window of the app (attachment viewer, Réglages, a menu) is not inside the app's
+ * element but beside it, in <body>: hiding the app alone left it readable over the lock. So the lock stands in <body>
+ * too, and nothing else of <body> is drawn meanwhile (Gate.module.css). `data-react-aria-top-layer`: an open window makes
+ * the rest of the page inert and keeps the focus to itself, except for an element that says this.
+ */
+function Lock({ user }: { user: Me | undefined }) {
+  useLayoutEffect(() => {
+    document.documentElement.dataset.locked = '';
+    return () => {
+      delete document.documentElement.dataset.locked;
+    };
+  }, []);
+  return createPortal(
+    <div className={s.lock} data-react-aria-top-layer="true">
+      {/* A chunk of its own: only a locked session needs it. The app stays hidden meanwhile. */}
+      <Suspense fallback={null}>
+        <LockScreen user={user} />
+      </Suspense>
+    </div>,
+    document.body,
+  );
+}
+
+/**
  * Shows the app once `auth.me` answers. No session: the sign-in page, which comes back here. A locked
  * session: the lock screen, with the app kept mounted (hidden) once it has been shown.
  */
@@ -96,12 +121,7 @@ export function Gate({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && me.data?.user.hasLockPin ? <AutoLock /> : null}
-      {locked ? (
-        // A chunk of its own: only a locked session needs it. The app stays hidden meanwhile.
-        <Suspense fallback={null}>
-          <LockScreen user={me.data?.user} />
-        </Suspense>
-      ) : null}
+      {locked ? <Lock user={me.data?.user} /> : null}
       {showApp ? (
         // Keyed by user: another user signing in mounts the app afresh, with no state of the previous one.
         <div className={s.app} hidden={locked} key={userId}>

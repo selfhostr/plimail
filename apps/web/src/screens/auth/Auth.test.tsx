@@ -1,6 +1,7 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { unfinishedLock } from '../../app/unfinished.ts';
 import { resetMockSession } from '../../mocks/authHandlers.ts';
@@ -404,15 +405,54 @@ describe('the lock screen', () => {
     server.events.on('request:start', async ({ request }) => {
       if (request.url.endsWith('/api/auth/unlock')) sent.push(await request.clone().json());
     });
-    const { container } = await renderApp('/mail');
+    await renderApp('/mail');
     const input = (await screen.findByLabelText('Code PIN')) as HTMLInputElement;
     expect(input.maxLength).toBe(4);
-    expect(container.querySelectorAll('[aria-hidden="true"] > span').length).toBe(4);
+    expect(input.closest('label')?.querySelectorAll('[aria-hidden="true"] > span').length).toBe(4);
     const u = user();
     await u.type(input, '123');
     expect(sent).toEqual([]);
     await u.type(input, '4');
     await waitFor(() => expect(sent).toEqual([{ pin: '1234' }]));
+  });
+
+  it('comes over an open window, which is not drawn any more and does not keep the keyboard', async () => {
+    const { queryClient } = await renderApp('/mail');
+    const u = user();
+    const box = document.createElement('div');
+    document.body.append(box);
+    const win = render(
+      <ModalOverlay isOpen>
+        <Modal>
+          <Dialog aria-label="Pièce jointe">
+            <button type="button">Télécharger</button>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>,
+      { container: box },
+    );
+    const opened = await screen.findByRole('dialog', { name: 'Pièce jointe' });
+    act(() => {
+      queryClient.setQueryData(['auth.me'], {
+        user: { ...fx.me, hasLockPin: true, lockPinLength: 4, locked: true },
+      });
+    });
+    const input = (await screen.findByLabelText('Code PIN')) as HTMLInputElement;
+    // Gate.module.css draws nothing of <body> but the element the lock is in.
+    expect(document.documentElement.hasAttribute('data-locked')).toBe(true);
+    const top = (e: Element) => [...document.body.children].find((c) => c.contains(e));
+    expect(top(input)).not.toBe(top(opened));
+    expect(top(input)?.closest('[inert], [aria-hidden="true"]')).toBeNull();
+    await u.click(input);
+    await u.type(input, '12');
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('12');
+    act(() => {
+      queryClient.setQueryData(['auth.me'], { user: { ...fx.me, hasLockPin: true, locked: false } });
+    });
+    await waitFor(() => expect(document.documentElement.hasAttribute('data-locked')).toBe(false));
+    win.unmount();
+    box.remove();
   });
 
   it('says only that the code is wrong when the server gives no count', async () => {

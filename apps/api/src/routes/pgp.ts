@@ -172,7 +172,7 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
       const results = await store
         .lookup(userId, body.emails, {
           local: body.local === true,
-          directory: (email) => wkd(email),
+          directory: (email) => wkd(userId, email),
           chargeDirectory: (n) => {
             wait = charge(userId, n);
             if (wait) throw new PgpRequestError(400, 'rate limited', 'rate_limited');

@@ -429,7 +429,8 @@ browser so the next password sign-in skips the second factor.
   minus the current duration, the second factor is skipped and `last_used_at` is updated. Lowering
   the duration therefore shortens trust of existing devices; `never` disables them all.
 - Logout deletes the row matching the cookie and clears `mf_td`. A password change (new: the old
-  backend kept them), a password reset or an admin password set deletes all of the user's rows.
+  backend kept them), a password reset or an admin password set deletes all of the user's rows;
+  `auth.revokeOtherSessions` deletes all but the one of the request's cookie.
 - `login` and both second-factor answers report `deviceTrustAvailable: true` when the setting is not
   `never`; the login page shows the "remember this device" checkbox only then.
 - Passkey sign-in never needs trust (it is two factors already).
@@ -487,6 +488,9 @@ invites (id UUID PK, email VARCHAR(255) NOT NULL, token VARCHAR(64) UNIQUE NOT N
   used_at TIMESTAMPTZ, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())
 push_subscriptions (id SERIAL PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), UNIQUE (user_id, endpoint))
+-- new (apps/api 0104): the sign-in each push subscription belongs to, see auth.pushSubscribe
+push_subscription_sign_ins (subscription_id INTEGER PK -> push_subscriptions ON DELETE CASCADE,
+  device_token_id TEXT, session_hash TEXT, legacy_until TIMESTAMPTZ)
 -- new (apps/api 0053): native app tokens, see Device tokens
 device_tokens (id UUID PK, user_id UUID NOT NULL -> users ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL, platform TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL
@@ -786,7 +790,10 @@ Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
 
 Ends every other session of the user (one `DELETE` on `user_id`, the current one kept) and closes their
 WebSocket connections. New: it also revokes every [device token](#device-tokens) of the user but the one of
-this request (when the request is made with a token). `200 { "ok": true, "revoked": number }`, sessions and
+this request (when the request is made with a token), and forgets every
+[trusted browser](#trusted-devices-migration-0020) but the one of this request, so that a browser signed out here needs
+the second factor again. The browser pushes of the ended sessions stop ([auth.pushSubscribe](#authpushsubscribe)). The
+API tokens stay (specs/api/api-tokens.md); the web says so to a user who has some. `200 { "ok": true, "revoked": number }`, sessions and
 devices counted together. Logs `sessions_revoked` in `auth_events` when at least one was ended. No password asked: ending sessions only protects the account.
 
 Source: new; same store call as the password change (`auth.changePassword`).
@@ -1633,6 +1640,24 @@ its host must pass the public host check (no private or reserved address, SSRF g
 subscriptions per user (`MAX_PUSH_SUBSCRIPTIONS`), a new endpoint past it drops the oldest in the same
 transaction.
 `200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
+
+A subscription lives as long as the sign-in that registered it, as an app install does (push.md): the device token of
+a bearer request, else the cookie session, kept beside it as a hash in `push_subscription_sign_ins` (migration 0104),
+never taken from the body. Registering the same endpoint again moves it to the sign-in of that request.
+
+- It ends with the session, whatever ends it: sign-out, `auth.revokeSession`, `auth.revokeOtherSessions`, a password
+  change (but for the session that made it), a reset, an admin, the expiry, the deletion of the user. The session store
+  deletes it with the session, and each send checks the sign-in again (`PushStore.list`), so a missed cleaning sends
+  nothing. A session lives 7 days after its last request: a browser that does not open Plimail for that long stops
+  receiving, as it is signed out.
+- The web registers the browser again once per page load and per sign-in, when the user turned the notifications on
+  there.
+- A subscription from before 0104 has no sign-in on record. It goes on for 7 days after the update, only while the user
+  has a session, and is deleted as soon as one of the user's sign-ins is ended on purpose, since it may be that one's.
+  A browser that opens Plimail in between registers under its session.
+- `renew: true` (optional): register only when this user already has this endpoint; the answer then carries
+  `renewed: boolean`. For a browser that holds a subscription but no longer knows whose it is.
+
 The check at subscribe time is not the one that counts, since the name can be re-pointed afterwards:
 each push (`webPushSender` in `packages/push`) resolves the endpoint again, refuses it when any address is
 private or reserved or its port is not 443, and connects to the addresses it checked.
@@ -2142,7 +2167,7 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
 - A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
   [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
 - Pending requests: the user denies them; logging out the session that created a pairing (A) or that
-  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
+  scanned a request (B), or ending it from another one, cancels it, approved or not; an epoch bump (password change, reset, admin) between approval and
   completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
 
 ### Rate limits

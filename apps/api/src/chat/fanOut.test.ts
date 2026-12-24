@@ -5,8 +5,10 @@ import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppDeps } from '../env.ts';
+import { PgSessionStore } from '../pgSessionStore.ts';
 import { tellChanged } from '../routes/chat.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { subscribeBrowser } from '../testing/push.ts';
 import { ChatPresenceTracker } from './presence.ts';
 import { type ChatPushDeps, createChatPusher } from './push.ts';
 import { chatPushReads } from './pushReads.ts';
@@ -210,11 +212,7 @@ describe('the push of a message', () => {
     excerpt: 'x',
     mentions: w.message.mentions,
   });
-  const browser = (id: string) =>
-    q("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a')", [
-      id,
-      `https://b.example/${id}`,
-    ]);
+  const browser = (id: string) => subscribeBrowser(t.db, id, `https://b.example/${id}`);
   const inMeeting = async (id: string) => {
     const [acc] = await q(
       "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
@@ -292,6 +290,42 @@ describe('the push of a message', () => {
     const alone = await pusher(db, 'alone').push.notify(message(w), w.ids);
     for (const id of w.ids) expect([id, got.get(id)]).toEqual([id, alone.get(id)]);
   });
+
+  it.each(['together', 'alone'] as const)(
+    'reaches only the browsers whose sign-in still holds, read %s',
+    async (way) => {
+      const w = await world(9);
+      const [, own, out, lost, expired, revoked, legacy, legacyOver, legacyOut] = w.ids as string[];
+      const session = new Map<string, string>();
+      for (const id of w.ids.slice(1)) session.set(id, await browser(id));
+      const sid = (id: string | undefined) => session.get(id as string) as string;
+      await new PgSessionStore(t.db).destroy(sid(out));
+      // Ended with no cleaning after it: the reading alone keeps the push back.
+      await q('DELETE FROM sessions WHERE id = $1', [sid(lost)]);
+      await q("UPDATE sessions SET expires_at = NOW() - interval '1 second' WHERE id = $1", [sid(expired)]);
+      await q('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 1001)', [revoked]);
+      for (const [id, until] of [
+        [legacy, '1 day'],
+        [legacyOver, '-1 second'],
+        [legacyOut, '1 day'],
+      ])
+        await q(
+          `UPDATE push_subscription_sign_ins SET session_hash = NULL, legacy_until = NOW() + $2::interval
+           WHERE subscription_id IN (SELECT id FROM push_subscriptions WHERE user_id = $1)`,
+          [id, until],
+        );
+      await q('DELETE FROM sessions WHERE id = $1', [sid(legacyOut)]);
+
+      const p = pusher(t.db, way);
+      await p.push.notify(message(w), w.ids);
+      expect(p.sent.map((s) => s.endpoint).sort()).toEqual(
+        [own, legacy].map((id) => `https://b.example/${id}`).sort(),
+      );
+      // The ended ones are gone; the one behind the epoch waits for its own password change to move its session.
+      const left = await q('SELECT user_id FROM push_subscriptions WHERE user_id = ANY($1::uuid[])', [w.ids]);
+      expect(left.map((r) => r.user_id).sort()).toEqual([own, revoked, legacy].sort());
+    },
+  );
 
   it.each([false, true])(
     'costs the same for five members and for twenty (browsers: %s)',

@@ -2,6 +2,7 @@
 // Drafts and Sent resolution, live rows only) so the routes can be tested without a database.
 import { randomUUID } from 'node:crypto';
 import type { SentRowMeta } from '@plimail/smtp';
+import type { Seal } from './seal.ts';
 import {
   type MessageRow,
   type ReplyDraftMatch,
@@ -164,7 +165,7 @@ export class MemorySendStore implements SendTables {
 
   readonly seals: { userId: string; messageId: string; digest: string; recipients: string[] }[] = [];
 
-  async recordSeal(userId: string, seal: { messageId: string; digest: string; recipients: string[] }) {
+  async recordSeal(userId: string, seal: Seal) {
     this.seals.push({ userId, ...seal });
   }
 

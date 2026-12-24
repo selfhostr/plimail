@@ -276,6 +276,16 @@ describe('A: pairing a phone from a signed-in browser', () => {
     expect(await count('device_tokens')).toBe(0);
   });
 
+  it('issues nothing once the browser that approved is signed out', async () => {
+    const ann = await user('ann');
+    const cookie = await browser(ann, 'ann');
+    const p = await claimed(cookie);
+    await call('POST', `/api/auth/qr/pairings/${p.id}/approve`, { cookie });
+    expect((await call('POST', '/api/auth/logout', { cookie, body: {} })).status).toBe(200);
+    expect((await exchange(p.id, p.verifier)).status).toBe(404);
+    expect(await count('device_tokens')).toBe(0);
+  });
+
   it('cannot be approved from a locked session', async () => {
     const ann = await user('ann');
     const cookie = await browser(ann, 'ann');
@@ -610,6 +620,26 @@ describe('B: signing a browser in from a signed-in device', () => {
     expect(r.status).toBe(404);
     expect(r.res.headers.getSetCookie()).toEqual([]);
   });
+
+  it.each(['browser', 'phone'])(
+    'signs nothing in once the %s that approved was signed out with the others',
+    async (from) => {
+      const ann = await user('ann');
+      const by =
+        from === 'phone' ? { token: await phoneToken('ann') } : { cookie: await browser(ann, 'ann') };
+      const own = await browser(ann, 'ann');
+      const req = await request();
+      await call('POST', `/api/auth/qr/logins/${req.id}/scan`, by);
+      expect((await call('POST', `/api/auth/qr/logins/${req.id}/approve`, { ...by, body: {} })).status).toBe(
+        200,
+      );
+      expect((await call('POST', '/api/auth/sessions/revoke-others', { cookie: own })).status).toBe(200);
+      const r = await poll(req.id, req.verifier);
+      expect(r.status).toBe(404);
+      expect(r.res.headers.getSetCookie()).toEqual([]);
+      expect(await count('sessions')).toBe(1);
+    },
+  );
 
   it('wakes the waiting browser at the scan and at the approval (long-poll)', async () => {
     await user('ann');

@@ -483,6 +483,13 @@ export interface PgpPublicKeys {
   verified: Generated<boolean>;
 }
 
+export interface PushSubscriptionSignIns {
+  device_token_id: string | null;
+  legacy_until: Timestamp | null;
+  session_hash: string | null;
+  subscription_id: number;
+}
+
 export interface PushSubscriptions {
   auth: string;
   created_at: Generated<Timestamp | null>;
@@ -718,6 +725,7 @@ export interface DB {
   password_reset_tokens: PasswordResetTokens;
   pgp_keys: PgpKeys;
   pgp_public_keys: PgpPublicKeys;
+  push_subscription_sign_ins: PushSubscriptionSignIns;
   push_subscriptions: PushSubscriptions;
   scheduled_message_attachments: ScheduledMessageAttachments;
   scheduled_messages: ScheduledMessages;

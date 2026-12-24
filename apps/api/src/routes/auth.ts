@@ -89,7 +89,7 @@ import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
-import { pushDevicesOf } from './push.ts';
+import { pushDevicesOf, pushSignIn } from './push.ts';
 import { dropFromBundle, endBundle, lockBundle } from './sessionBundle.ts';
 
 export const SECOND_FACTOR_MS = 5 * 60 * 1000;
@@ -1340,9 +1340,18 @@ export function registerAuthRoutes(api: Api): void {
     if (!(await deps.auth.isPublicHost(url.hostname))) {
       return c.json({ error: 'Push endpoint host is not allowed.' }, 400);
     }
+    const signIn = pushSignIn(c.get('session'));
+    if (!signIn) return c.json({ error: 'Not authenticated' }, 401);
     try {
+      const store = new PushStore(deps.db);
+      const userId = c.get('userId');
+      // `renew`: a browser that no longer knows whose its subscription is registers it only for who had it.
+      if (body.renew === true && !(await store.has(userId, endpoint))) {
+        return c.json({ ok: true as const, renewed: false });
+      }
       // Upsert on (user_id, endpoint); past MAX_PUSH_SUBSCRIPTIONS the user's oldest are dropped.
-      await new PushStore(deps.db).upsert(c.get('userId'), endpoint, keys.p256dh, keys.auth);
+      await store.upsert(userId, endpoint, keys.p256dh, keys.auth, signIn);
+      if (body.renew === true) return c.json({ ok: true as const, renewed: true });
     } catch (err) {
       deps.log.error({ err }, 'push subscription not saved');
       return c.json({ error: 'Failed to save push subscription.' }, 500);

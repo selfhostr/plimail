@@ -835,6 +835,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   send_idempotency: 'retry guard of the sends of this instance (24 h)',
   account_deletions: 'pending account deletions of this instance: asked again after a restore',
   push_subscriptions: 'tied to a browser and to the VAPID key of the .env',
+  push_subscription_sign_ins: 'the sign-in each push_subscriptions belongs to',
   push_devices: 'tied to a device and to the push relay',
   push_device_features: 'what each install of push_devices can show: registered again with it',
   passkeys: 'bound to the domain: users sign in with their password and add their passkeys again',

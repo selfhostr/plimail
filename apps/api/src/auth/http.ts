@@ -270,6 +270,14 @@ export async function forgetDevice(c: Ctx, userId: string): Promise<void> {
     .catch((err) => log.error({ err }, 'forgetting the trusted device failed'));
 }
 
+/** Forgets every browser the user trusted but the one of this request (an app holds none). */
+export async function forgetOtherDevices(c: Ctx, userId: string): Promise<void> {
+  const token = deviceToken(c);
+  let q = c.get('deps').db.deleteFrom('trusted_devices').where('user_id', '=', userId);
+  if (token) q = q.where('token_hash', '<>', sha256(token));
+  await q.execute();
+}
+
 export { sha256 };
 
 // ── Sign-in budget (per client address) ────────────────────────────────────

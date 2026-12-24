@@ -6,6 +6,7 @@
 // enrollment routes below read: it enrolls the authenticator and signs the device in, nothing else.
 import { createHash, randomBytes } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
+import { PushStore } from '@plimail/push';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import {
   bearerToken,
@@ -564,6 +565,8 @@ export function registerAuthDeviceRoutes(api: Api): void {
     if (!UUID_RE.test(id) || !(await revokeDevice(deps.db, c.get('userId'), id))) {
       return c.json({ error: 'Device not found' }, 404);
     }
+    // A browser subscription with no sign-in on record may be this device's.
+    await new PushStore(deps.db).removeLegacy(c.get('userId'));
     deps.hub.closeSession(deviceSessionId(id), 'Unauthorized');
     void logAuthEvent(deps.db, deps.log, 'device_revoked', {
       userId: c.get('userId'),

@@ -1,7 +1,11 @@
 package io.selfhostr.plimail.feature.mailread
 
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.ErrorPayload
+import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
+import io.selfhostr.plimail.core.network.UserRequests
+import io.selfhostr.plimail.core.network.isServerFile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -10,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -34,13 +39,39 @@ class AttachmentDownloader(
     private val client: OkHttpClient,
     private val root: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Moves on when the mail of the phone is erased (`MailCache.generation`): a download then ends and leaves nothing. */
+    private val generation: () -> Int = { 0 },
+    /** The user waits for the whole file, not only for the start of the answer ([UserRequests.during]). */
+    private val user: UserRequests = UserRequests(),
 ) {
-    fun download(messageId: String, part: String, filename: String): Flow<DownloadProgress> = flow {
-        val dir = File(root, "${safeSegment(messageId)}/${safeSegment(part)}").apply { mkdirs() }
-        val target = File(dir, fileName(filename))
+    private fun target(messageId: String, part: String, filename: String) =
+        File(root, "${safeSegment(messageId)}/${safeSegment(part)}/${fileName(filename)}")
+
+    /** Downloaded before, and still here. */
+    fun isHere(messageId: String, part: String, filename: String): Boolean = target(messageId, part, filename).isFile
+
+    /** A copy of [kept] under the attachment's own name, the only one another app may see. */
+    suspend fun copyOf(kept: File, messageId: String, part: String, filename: String): File = withContext(io) {
+        val target = target(messageId, part, filename)
+        if (target.length() != kept.length()) {
+            target.parentFile?.mkdirs()
+            val partial = File(target.path + ".part")
+            kept.copyTo(partial, overwrite = true)
+            if (!partial.renameTo(target)) throw IOException("Could not copy the kept file")
+        }
+        target
+    }
+
+    fun download(messageId: String, part: String, filename: String): Flow<DownloadProgress> =
+        flow { user.during { fetch(messageId, part, filename) } }.flowOn(io)
+
+    private suspend fun FlowCollector<DownloadProgress>.fetch(messageId: String, part: String, filename: String) {
+        val gen = generation()
+        val target = target(messageId, part, filename)
+        val dir = checkNotNull(target.parentFile).apply { mkdirs() }
         if (target.isFile) {
             emit(DownloadProgress.Done(target))
-            return@flow
+            return
         }
         val partial = File(dir, target.name + ".part")
         val etagFile = File(dir, target.name + ".etag")
@@ -56,6 +87,9 @@ class AttachmentDownloader(
                 }
             }.build()
             val restart = client.newCall(request).execute().use { response ->
+                // The sign-in page of an airport Wi-Fi is not the file.
+                if (response.code in setOf(200, 206) && !response.isServerFile) throw IOException("Not a file of the server")
+                if (gen != generation()) throw IOException("Erased")
                 when (response.code) {
                     200 -> {
                         val etagHeader = response.header("ETag")
@@ -82,16 +116,23 @@ class AttachmentDownloader(
                             true
                         }
                     }
-                    else -> throw ApiException(response.code, null)
+                    else -> throw ApiException(
+                        response.code,
+                        runCatching { PlimailHttp.json.decodeFromString(ErrorPayload.serializer(), response.peekBody(4096).string()) }.getOrNull(),
+                    )
                 }
             }
             if (!restart) break
             if (attempts >= 2) throw IOException("The attachment could not be resumed")
         }
         etagFile.delete()
+        if (gen != generation()) {
+            partial.delete()
+            throw IOException("Erased")
+        }
         if (!partial.renameTo(target)) throw IOException("Could not keep the downloaded file")
         emit(DownloadProgress.Done(target))
-    }.flowOn(io)
+    }
 
     private suspend fun FlowCollector<DownloadProgress>.copy(response: Response, file: File, append: Boolean, start: Long, total: Long?) {
         val body = response.body ?: throw IOException("Empty response")

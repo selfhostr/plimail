@@ -25,10 +25,15 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
+import io.selfhostr.plimail.feature.maillist.offline.epochMs
+import io.selfhostr.plimail.feature.maillist.offline.parts
+import io.selfhostr.plimail.feature.maillist.offline.searchText
+import io.selfhostr.plimail.feature.maillist.offline.toCachedRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +81,12 @@ class ReadViewModel @Inject constructor(
 
     private val downloads = mutableMapOf<AttachmentKey, Job>()
 
+    /** Messages marked read here: an answer of the server that was on its way does not bring them back as unread. */
+    private val markedRead = mutableSetOf<String>()
+
+    /** What the server's bodies said of their sender, which may come before the messages. */
+    private val verdicts = mutableMapOf<String, Boolean>()
+
     init {
         load()
         loadLabels()
@@ -89,29 +100,50 @@ class ReadViewModel @Inject constructor(
         }
     }
 
+    /** What the phone kept shows at once; the server's copy replaces it when it comes. */
     fun load() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
+            val copy = quietly { cache.message(messageId) }
+            val kept = copy?.let { quietly { PlimailHttp.json.decodeFromString(MessageDetail.serializer(), it.detail) } }?.toReader()
+            if (kept != null) {
+                _state.update { s -> if (s.thread.isEmpty()) s.copy(loading = false, thread = listOf(kept)) else s.copy(loading = false) }
+                loadBody(messageId, kept = copy.body)
+                markRead(messageId)
+            }
             try {
-                val detail = fetchMessage(messageId).toReader()
+                val detail = fetchMessage(messageId)
+                _state.update { s ->
+                    // The conversation, when it is already there, stays.
+                    val shown = detail.withVerdict()
+                    val thread = if (s.thread.any { it.id == messageId }) s.thread.map { if (it.id == messageId) shown else it } else listOf(shown)
+                    s.copy(loading = s.loading && threadId != null, thread = thread)
+                }
                 // The thread is a bonus: when it fails or lost the message, the message alone is shown.
                 val thread = threadId?.let { id ->
                     runCatchingApi { mail.mailGetThread(id, unified = if (unified) "true" else null).bodyOrThrow().messages.map { it.toReader() } }
                 }?.takeIf { list -> list.any { it.id == messageId } }
-                    ?.map { if (it.id == messageId) detail.copy(isDraft = it.isDraft) else it }
+                    ?.map { if (it.id == messageId) detail.copy(isDraft = it.isDraft) else it.keepRead() }
                     // The newest mail on top, as the web lists a conversation.
                     ?.sortedWith(compareByDescending { it.date ?: Instant.MIN })
                     ?: listOf(detail)
-                _state.update { it.copy(loading = false, thread = thread) }
-                loadBody(messageId)
+                _state.update { s -> s.copy(loading = false, thread = thread.map { it.withVerdict() }) }
+                if (kept == null) loadBody(messageId)
                 markRead(messageId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.toReadError()) }
+                val error = e.toReadError()
+                // The server's word that it is gone counts, its silence does not when the message is here.
+                if (kept == null) _state.update { it.copy(loading = false, error = error) }
+                else if (error == ReadError.NotFound) _state.update { it.copy(loading = false, error = error, thread = emptyList(), bodies = emptyMap()) }
             }
         }
     }
+
+    private fun ReaderMessage.keepRead() = if (id in markedRead && !isRead) copy(isRead = true) else this
+
+    private fun ReaderMessage.withVerdict() = verdicts[id]?.let { copy(senderVerified = it) } ?: this
 
     /** Shows another mail of the conversation (iOS `ThreadStrip`): its body loads and it is marked read. */
     fun select(id: String) {
@@ -129,51 +161,70 @@ class ReadViewModel @Inject constructor(
     /** "Afficher": the body again with `remoteImages=1`, through the image proxy. */
     fun showImages(id: String) = loadBody(id, remoteImages = true)
 
-    private fun loadBody(id: String, remoteImages: Boolean = false) {
+    private fun loadBody(id: String, remoteImages: Boolean = false, kept: String? = null) {
         val previous = _state.value.bodies[id]
         if (previous !is BodyState.Ready) setBody(id, BodyState.Loading)
         viewModelScope.launch {
+            if (!remoteImages && previous !is BodyState.Ready) keptBody(id, kept)?.let { showBody(id, it, remoteImages = false) }
             try {
                 val fetched = fetchBody(id, remoteImages)
-                val body = fetched.toReader(remoteImages)
-                // The body's verdict is the message's own, said again: when it knows, the row follows.
-                fetched.senderVerified?.let { v -> updateMessage(id) { it.copy(senderVerified = v) } }
-                setBody(id, BodyState.Ready(body))
-                body.attachments.filter { it.thumbnailable }.forEach { loadThumbnail(id, it) }
+                fetched.senderVerified?.let { verdicts[id] = it }
+                showBody(id, fetched, remoteImages)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (previous is BodyState.Ready) notice(ReadNotice.ActionFailed) else setBody(id, BodyState.Failed(e.toReadError()))
+                when {
+                    previous is BodyState.Ready -> notice(ReadNotice.ActionFailed)
+                    // The kept one stays on screen.
+                    _state.value.bodies[id] !is BodyState.Ready -> setBody(id, BodyState.Failed(e.toReadError()))
+                }
             }
         }
     }
 
-    /**
-     * The server's message, kept on the phone for next time; when the server cannot be reached, the one kept.
-     * A message the server no longer has leaves the phone too.
-     */
-    private suspend fun fetchMessage(id: String): MessageDetail = try {
-        mail.mailGetMessage(id).bodyOrThrow().also { detail ->
-            quietly { cache.putMessage(id, detail.accountId, PlimailHttp.json.encodeToString(MessageDetail.serializer(), detail)) }
+    private fun showBody(id: String, fetched: MessageBody, remoteImages: Boolean) {
+        val body = fetched.toReader(remoteImages)
+        // The body's verdict is the message's own, said again: when it knows, the row follows.
+        fetched.senderVerified?.let { v -> updateMessage(id) { it.copy(senderVerified = v) } }
+        // The user asked for the images while the plain body was on its way.
+        val shown = (_state.value.bodies[id] as? BodyState.Ready)?.body
+        if (shown?.remoteImagesRequested == true && !remoteImages) return
+        setBody(id, BodyState.Ready(body))
+        body.attachments.filter { it.thumbnailable }.forEach { loadThumbnail(id, it) }
+    }
+
+    /** The kept body, [json] when it was read already. */
+    private suspend fun keptBody(id: String, json: String?): MessageBody? = quietly {
+        (json ?: cache.message(id)?.body)?.let { withContext(Dispatchers.IO) { PlimailHttp.json.decodeFromString(MessageBody.serializer(), it) } }
+    }
+
+    /** The server's message, kept on the phone for next time. A message the server no longer has leaves the phone too. */
+    private suspend fun fetchMessage(id: String): ReaderMessage {
+        val gen = cache.generation
+        val detail = try {
+            mail.mailGetMessage(id).bodyOrThrow()
+        } catch (e: ApiException) {
+            if (e.status == 404 && !e.meansNoServer()) quietly { cache.guarded(gen) { cache.remove(listOf(id)) } }
+            throw e
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (e is ApiException && e.status == 404) quietly { cache.remove(listOf(id)) }
-        if (!e.unreachable()) throw e
-        quietly { cache.message(id)?.detail?.let { PlimailHttp.json.decodeFromString(MessageDetail.serializer(), it) } } ?: throw e
+        quietly {
+            val json = PlimailHttp.json.encodeToString(MessageDetail.serializer(), detail)
+            cache.guarded(gen) { cache.putMessage(id, detail.accountId, json, detail.toCachedRow(), epochMs(detail.date)) }
+        }
+        return detail.toReader().keepRead()
     }
 
     /** As [fetchMessage], for the body as first shown (the remote images, asked for later, are not kept). */
-    private suspend fun fetchBody(id: String, remoteImages: Boolean): MessageBody = try {
-        mail.mailGetBody(id, remoteImages = if (remoteImages) "1" else null).bodyOrThrow().also { body ->
-            if (!remoteImages) quietly { cache.putBody(id, PlimailHttp.json.encodeToString(MessageBody.serializer(), body)) }
+    private suspend fun fetchBody(id: String, remoteImages: Boolean): MessageBody {
+        val gen = cache.generation
+        val body = mail.mailGetBody(id, remoteImages = if (remoteImages) "1" else null).bodyOrThrow()
+        if (!remoteImages) {
+            quietly {
+                val json = withContext(Dispatchers.IO) { PlimailHttp.json.encodeToString(MessageBody.serializer(), body) }
+                cache.guarded(gen) { cache.putBody(id, json, body.searchText(), body.parts()) }
+            }
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (remoteImages || !e.unreachable()) throw e
-        quietly { cache.message(id)?.body?.let { PlimailHttp.json.decodeFromString(MessageBody.serializer(), it) } } ?: throw e
+        return body
     }
 
     private fun setBody(id: String, body: BodyState) = _state.update { it.copy(bodies = it.bodies + (id to body)) }
@@ -193,6 +244,7 @@ class ReadViewModel @Inject constructor(
     private fun markRead(id: String) {
         val message = _state.value.thread.firstOrNull { it.id == id } ?: return
         if (message.isRead) return
+        markedRead += id
         updateMessage(id) { it.copy(isRead = true) }
         viewModelScope.launch { runCatchingApi { mail.mailSetRead(id, MailSetReadRequest(read = true)).bodyOrThrow() } }
     }
@@ -405,6 +457,7 @@ class ReadViewModel @Inject constructor(
     private fun hold(text: ToastText, failure: Int = R.string.read_notice_failed, send: suspend () -> Int?) {
         if (_state.value.busy || refusedOffline()) return
         _state.update { it.copy(busy = true) }
+        val gen = cache.generation
         undo.hold(text, listOf(messageId)) {
             val problem = try {
                 send()
@@ -413,6 +466,8 @@ class ReadViewModel @Inject constructor(
             } catch (_: Exception) {
                 failure
             }
+            // It left its folder: the phone does not show it there without a network.
+            if (problem == null) quietly { cache.guarded(gen) { cache.remove(listOf(messageId)) } }
             problem?.let { undo.inform(ToastText(it)) }
         }
         _events.trySend(ReadEvent.Close)
@@ -454,6 +509,14 @@ class ReadViewModel @Inject constructor(
         setDownload(key, DownloadState.Running(null))
         downloads[key] = viewModelScope.launch {
             try {
+                // Kept on the phone: a copy of it is opened, the server is not asked.
+                val kept = quietly { cache.attachment(id, attachment.part)?.let { downloader.copyOf(it, id, attachment.part, attachment.filename) } }
+                if (kept != null) {
+                    setDownload(key, DownloadState.Done(kept))
+                    _events.trySend(ReadEvent.OpenFile(kept, attachment.type, share))
+                    return@launch
+                }
+                if (!network.online.value && !downloader.isHere(id, attachment.part, attachment.filename)) throw IOException("no network")
                 downloader.download(id, attachment.part, attachment.filename).collect { progress ->
                     when (progress) {
                         is DownloadProgress.Running -> setDownload(
@@ -463,14 +526,15 @@ class ReadViewModel @Inject constructor(
                         is DownloadProgress.Done -> {
                             setDownload(key, DownloadState.Done(progress.file))
                             _events.trySend(ReadEvent.OpenFile(progress.file, attachment.type, share))
+                            quietly { cache.adoptAttachment(id, attachment.part, progress.file) }
                         }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 setDownload(key, DownloadState.Failed)
-                notice(ReadNotice.DownloadFailed)
+                notice(if (e.meansNoServer()) ReadNotice.NotKept else ReadNotice.DownloadFailed)
             }
         }
     }
@@ -523,9 +587,6 @@ private suspend fun <T> runCatchingApi(block: suspend () -> T): T? = try {
     null
 }
 
-/** The server could not be reached, or could not answer for now: what the phone kept is better than nothing. */
-private fun Throwable.unreachable(): Boolean = this is IOException || this is ApiException && status >= 500
-
 /** The cache is a convenience: a failure to read or write it is as if nothing was kept. */
 private suspend fun <T> quietly(block: suspend () -> T): T? = try {
     block()
@@ -537,8 +598,8 @@ private suspend fun <T> quietly(block: suspend () -> T): T? = try {
 }
 
 internal fun Throwable.toReadError(): ReadError = when {
-    this is ApiException && status == 404 -> ReadError.NotFound
+    this is ApiException && status == 404 && !meansNoServer() -> ReadError.NotFound
     this is ApiException && (status == 503 || status == 504) -> ReadError.ServerBusy
-    this is IOException -> ReadError.Network
+    meansNoServer() -> ReadError.Network
     else -> ReadError.Unknown
 }

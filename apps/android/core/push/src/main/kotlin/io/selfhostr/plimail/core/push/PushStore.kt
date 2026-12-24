@@ -34,6 +34,15 @@ data class PushState(
     /** With [previews]: the notification shows the sender and leaves the subject out (« Expéditeur seulement »). */
     val senderOnly: Boolean = false,
     val registration: PushRegistration? = null,
+    /** The last time the app asked the network about its registration by itself (epoch ms): once an hour at most. */
+    val triedAt: Long = 0,
+    /** When the instance is next asked whether it still holds the registration (epoch ms), and the version that last did. */
+    val nextCheckAt: Long = 0,
+    val checkedVersion: String? = null,
+    /** How many times it was lost since a push last came through. */
+    val lost: Int = 0,
+    /** Why this phone gets no push although the user wants them; null while all is well. */
+    val problem: PushProblem? = null,
 ) {
     fun keys(): PushKeys = PushKeys.decode(unb64url(privateKey), unb64url(publicKey), unb64url(auth))
 
@@ -41,6 +50,15 @@ data class PushState(
         fun fresh(keys: PushKeys = PushKeys.generate()) =
             PushState(b64url(keys.privateKey.encoded), keys.p256dh, keys.authSecret)
     }
+}
+
+/** What the notification settings say. */
+enum class PushProblem {
+    /** The registration is gone and could not be made again so far. */
+    NotRegistered,
+
+    /** Taken off the notifications from another device: only the user puts it back. */
+    Removed,
 }
 
 /** Registered: the FCM token given to the relay, the relay's endpoint token, the instance's install id. */
@@ -55,6 +73,14 @@ data class PushRegistration(
     val previews: Boolean,
     /** The `features` sent with it; empty for a registration made before the app knew any. */
     val features: List<String> = emptyList(),
+    /** The instance's push key it was made with; null for one made before it was kept. */
+    val vapid: String? = null,
+    /** Epoch ms; 0 for one made before it was kept. */
+    val registeredAt: Long = 0,
+    /** Known not to work any more: to be made again. */
+    val stale: Boolean = false,
+    /** [stale] because the instance no longer had it: dead, or taken off by the user (the relay tells). */
+    val gone: Boolean = false,
 )
 
 interface PushStore {

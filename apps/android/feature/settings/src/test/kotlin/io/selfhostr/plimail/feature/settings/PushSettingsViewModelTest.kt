@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.settings
 
+import io.selfhostr.plimail.core.push.PushProblem
+import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.push.FcmTokens
 import io.selfhostr.plimail.core.push.InMemoryPushStore
@@ -125,5 +127,26 @@ class PushSettingsViewModelTest {
         assertEquals(PushError.PermissionDenied, vm.state.value.error)
         assertFalse(vm.state.value.enabled)
         assertTrue(routes.calls("POST /api/push/devices").isEmpty())
+    }
+
+    @Test
+    fun `a phone that gets nothing any more says so, and the button puts it right`() = runTest {
+        serverReady()
+        store.state = PushState.fresh().copy(enabled = true, problem = PushProblem.NotRegistered, triedAt = System.currentTimeMillis())
+        val vm = viewModel()
+        val lost = vm.state.until { it.availability == PushAvailability.Ready && it.problem != null }
+        assertTrue(lost.enabled)
+        vm.repair()
+        val back = vm.state.until { !it.busy && it.problem == null }
+        assertTrue(back.enabled)
+        assertEquals("i-1", store.state!!.registration!!.installId)
+    }
+
+    @Test
+    fun `what opening the screen can repair is never shown`() = runTest {
+        serverReady()
+        store.state = PushState.fresh().copy(enabled = true, problem = PushProblem.NotRegistered)
+        viewModel().state.until { it.availability == PushAvailability.Ready && it.problem == null }
+        assertEquals("i-1", store.state!!.registration!!.installId)
     }
 }

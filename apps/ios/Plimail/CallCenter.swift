@@ -77,11 +77,6 @@ final class CallCenter {
         ) { [weak self] _ in
             Task { @MainActor in await self?.controller.appWentToBackground() }
         }
-        NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in await self?.controller.appCameToFront() }
-        }
         audio.onInterruption = { [weak self] began, resume in
             guard let self else { return }
             Task {
@@ -92,6 +87,18 @@ final class CallCenter {
                 }
             }
         }
+    }
+
+    /// The app is back on screen, and has decided whether it locks: the camera comes back once the user is really there, never
+    /// behind the PIN screen, where nothing says that it films and nothing stops it.
+    func appReturned(locked: Bool) {
+        Task { await controller.appPlace(inFront: true, locked: locked) }
+    }
+
+    /// The PIN screen came over an app in use, or was unlocked.
+    func lockChanged(_ locked: Bool) {
+        guard UIApplication.shared.applicationState != .background else { return }
+        Task { await controller.appPlace(inFront: true, locked: locked) }
     }
 
     /// The media of the call that starts, or of the one that is joined again: the tiles are on screen already then, and do not say

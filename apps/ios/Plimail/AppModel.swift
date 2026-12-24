@@ -53,7 +53,10 @@ final class AppModel {
     private(set) var locked = false {
         didSet {
             if locked, !oldValue { lockCount += 1 }
-            if locked != oldValue { defaults.set(locked, forKey: Self.lockedKey) }
+            if locked != oldValue {
+                defaults.set(locked, forKey: Self.lockedKey)
+                CallCenter.shared.lockChanged(locked)
+            }
         }
     }
     /// How many times the app was locked: a late answer to an unlock unlocks only the lock screen its PIN was typed for.

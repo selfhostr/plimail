@@ -487,6 +487,22 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         #expect(!s.controller.state.cameraEnabled)
     }
 
+    /// Back behind the PIN screen, nothing films: the camera comes back with the unlock.
+    @Test func theCameraDoesNotComeBackBehindTheLock() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        await s.controller.toggleCamera()
+        await s.controller.appWentToBackground()
+        await s.controller.appPlace(inFront: true, locked: true)
+        #expect(!s.controller.state.cameraEnabled && s.controller.state.micEnabled)
+        #expect(s.media.calls.last == "camera false front")
+        await s.controller.appPlace(inFront: true, locked: false)
+        #expect(s.controller.state.cameraEnabled)
+        // The lock comes over the app in use: the camera closes.
+        await s.controller.appPlace(inFront: true, locked: true)
+        #expect(!s.controller.state.cameraEnabled)
+    }
+
     @Test func aCameraOnInAnotherCallDoesNotComeBack() async {
         let s = make()
         await s.controller.start(roomId: "r1", roomName: "Cafe")

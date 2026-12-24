@@ -1136,6 +1136,11 @@ public final class RoomCallController {
         state.cameraFacing = target
     }
 
+    /// Where the user is: the camera films only while the app is in front of them and unlocked.
+    public func appPlace(inFront: Bool, locked: Bool) async {
+        if inFront, !locked { await appCameToFront() } else { await appWentToBackground() }
+    }
+
     /// The app went to the background: iOS stops the camera there, so it is stopped here too and the others see the avatar.
     /// The audio goes on. Only a camera that was on is remembered, for `appCameToFront`.
     public func appWentToBackground() async {

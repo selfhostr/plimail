@@ -23,7 +23,7 @@ import type {
 import { editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';

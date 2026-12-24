@@ -30,7 +30,29 @@ export type MessageSearchOptions = {
    * ranks by meaning looks for them itself (the plan is `ready` even when nothing else restricts it).
    */
   skipTerms?: boolean;
+  /** Leaves the spam folders out when no folder is asked for (`in:spam` still finds what they hold). */
+  withoutSpam?: boolean;
 };
+
+/** The names of a spam folder on a server that does not say which one it is. */
+const SPAM_NAMES = [
+  'spam',
+  'junk',
+  'junk mail',
+  'junk email',
+  'junk e-mail',
+  'bulk mail',
+  'spamverdacht',
+  'junk-e-mail',
+  'courrier indésirable',
+  'indésirables',
+  'pourriel',
+  'pourriels',
+  'indesiderata',
+  'posta indesiderata',
+  'correo no deseado',
+  'ongewenste e-mail',
+];
 
 /** A search left unbounded would hold a connection for as long as it runs. */
 export const SEARCH_TIMEOUT_MS = 10_000;
@@ -173,6 +195,13 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
     // Deleted mail sits in Trash: a search of every folder leaves it out, `in:trash` still finds it.
     where.push(sql`NOT EXISTS (SELECT 1 FROM folders f WHERE f.account_id = m.account_id AND f.path = m.folder
       AND (f.special_use = '\\Trash' OR lower(f.name) LIKE '%trash%' OR lower(f.name) LIKE '%deleted%'))`);
+    if (o.withoutSpam) {
+      // What the provider set aside as spam is left out, unless the folder is asked for.
+      where.push(sql`NOT EXISTS (SELECT 1 FROM folders f JOIN email_accounts fa ON fa.id = f.account_id
+        WHERE f.account_id = m.account_id AND f.path = m.folder
+        AND (lower(f.special_use) IN ('\\junk', '\\spam') OR f.path = fa.folder_mappings->>'spam'
+          OR lower(f.name) = ANY(${SPAM_NAMES}::text[])))`);
+    }
   } else if (fuzzy) {
     where.push(sql`(lower(m.folder) = ${scope} OR lower(m.folder) LIKE ${`%/${escapeSearchLike(scope)}`})`);
   } else {

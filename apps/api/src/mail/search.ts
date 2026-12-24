@@ -30,6 +30,8 @@ export type SearchOptions = {
   attachment?: string;
   /** Default SEARCH_TIMEOUT_MS of @plimail/imap. */
   timeoutMs?: number;
+  /** Leaves the spam folders out unless the query names one: for a search the user does not run themselves. */
+  withoutSpam?: boolean;
   /** Search by meaning (specs/search-semantic.md): its hits join the full-text ones. Absent: full-text only. */
   semantic?: SemanticService;
 };
@@ -68,6 +70,7 @@ async function planOf(db: Database, o: SearchOptions, skipTerms: boolean) {
     accountId: o.accountId,
     folder: o.folder,
     skipTerms,
+    withoutSpam: o.withoutSpam,
     extra: [
       ...labels.map((l) => {
         // A name the user has no label for matches nothing (and its negation everything).

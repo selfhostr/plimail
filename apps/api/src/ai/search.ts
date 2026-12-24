@@ -394,6 +394,7 @@ export class SearchSession {
     if (!message) return [];
     const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const wanted = fold(words).split(' ').filter(Boolean);
+        withoutSpam: true,
     const files = ((await this.attachments?.list(message.id)) ?? [])
       .filter((f) => wanted.every((w) => fold(f.filename).includes(w)))
       .slice(0, AI_FOUND_FILES_MAX)

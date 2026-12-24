@@ -860,6 +860,9 @@ var slowMs = 0;
 // `GET /__mock/silent?on=1`: a server that accepts the connection and never answers (a Wi-Fi that is connected and
 // answers nothing).
 var silent = false;
+// `GET /__mock/kept-log` says what the phone asked for ahead of any opening: the bodies read with `prefetch=1`, the
+// attachments, and every mark of read.
+const keptLog = { prefetched: [], attachments: [], reads: [] };
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
   name: 'iPhone',
@@ -952,6 +955,7 @@ const mockServer = createServer(async (req, res) => {
     slowMs = Number(url.searchParams.get('ms') ?? 0);
     return send(res, 200, { slowMs });
   }
+  if (route === 'GET /__mock/kept-log') return send(res, 200, keptLog);
   if (route === 'GET /__mock/silent') {
     silent = url.searchParams.get('on') === '1';
     return send(res, 200, { silent });
@@ -974,6 +978,7 @@ const mockServer = createServer(async (req, res) => {
     offline = false;
     slowMs = 0;
     silent = false;
+    for (const key of Object.keys(keptLog)) keptLog[key] = [];
     return send(res, 200, { reset: true });
   }
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
@@ -1332,7 +1337,12 @@ const mockServer = createServer(async (req, res) => {
   if (sub) {
     const m = findMessage(sub[2]);
     if (!m) return send(res, 404, { error: 'Message not found' });
-    if (sub[3] === 'body') return send(res, 200, bodyOf(m, url.searchParams.get('remoteImages') === '1'));
+    if (sub[3] === 'body') {
+      if (url.searchParams.get('prefetch') === '1') keptLog.prefetched.push(m.id);
+      return send(res, 200, bodyOf(m, url.searchParams.get('remoteImages') === '1'));
+    }
+    if (sub[3] === 'read') keptLog.reads.push(m.id);
+    if (sub[3].startsWith('attachments/')) keptLog.attachments.push(`${m.id}/${sub[3].split('/')[1]}`);
     if (sub[3] === 'read') return send(res, 200, { ok: true, is_read: (await readJson(req)).read === true });
     if (sub[3] === 'star')
       return send(res, 200, { ok: true, is_starred: (await readJson(req)).starred === true });

@@ -215,6 +215,20 @@ final class MailStore {
 
     // MARK: Offline
 
+    /// Screens waiting for the server (a message being opened, a file being fetched): the download ahead of opening
+    /// leaves the network to them.
+    @ObservationIgnored private(set) var waiting = 0
+
+    func whileWaitingBegan() { waiting += 1 }
+    func whileWaitingEnded() { waiting = max(waiting - 1, 0) }
+
+    /// After a list was read: the last days of the inbox and sent folders, and their attachments, are downloaded
+    /// (`OfflineKeeper`), at most every few minutes, once at a time.
+    func keepAhead() {
+        guard sample == nil, let cache, !isOffline else { return }
+        Task { await OfflineKeep.run(client: client, cache: cache, background: false, store: self) }
+    }
+
     var isOffline: Bool { !Connectivity.shared.isOnline }
 
     /// Offline, an action that changes mail says so at once rather than seem done and come undone later: nothing

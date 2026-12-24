@@ -641,6 +641,8 @@ struct ReadView: View {
             content = sample.body
             return
         }
+        store.whileWaitingBegan()
+        defer { store.whileWaitingEnded() }
         let client = store.client
         let id = current.id
         if store.isOffline, let kept = await store.keptMessage(id: id) {
@@ -865,7 +867,11 @@ struct ReadView: View {
         let model = self.model
         guard store.sample == nil, downloading == nil, preview == nil, shared == nil else { return nil }
         downloading = attachment.part
-        defer { downloading = nil }
+        store.whileWaitingBegan()
+        defer {
+            downloading = nil
+            store.whileWaitingEnded()
+        }
         do {
             // The copy this phone kept comes first: it opens with no network, or with a server that does not answer.
             if let kept = await store.cache?.keptAttachment(messageId: current.id, part: attachment.part), !kept.isEmpty {

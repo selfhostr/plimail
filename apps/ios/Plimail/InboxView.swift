@@ -225,7 +225,10 @@ struct InboxView: View {
             }
         }
         .task(id: PushCenter.shared.opening) { await openPushed() }
-        .onChange(of: feed.messages) { store.remember(feed) }
+        .onChange(of: feed.messages) {
+            store.remember(feed)
+            store.keepAhead()
+        }
         .onChange(of: scope) { _, next in if startApplied { StartScope.save(next) } }
         .onChange(of: Connectivity.shared.isOnline) { _, online in
             if online { store.mailChanged() }

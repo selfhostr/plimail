@@ -15,6 +15,11 @@ enum MockServerControl {
     /// A server that accepts the connection and never answers (`true`), or answers again.
     static func setSilent(_ silent: Bool) -> Bool { call("silent?on=\(silent ? 1 : 0)") }
 
+    /// What the phone asked for ahead of any opening: `prefetched` (bodies read with `prefetch=1`), `attachments`, `reads`.
+    static func keptLog() -> [String: [String]] {
+        (get("kept-log") as? [String: [String]]) ?? [:]
+    }
+
     /// Every API answer comes `ms` milliseconds late (0: at once).
     static func setSlow(ms: Int) -> Bool { call("slow?ms=\(ms)") }
 

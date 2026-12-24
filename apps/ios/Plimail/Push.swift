@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories(PushCenter.categories)
+        // The refresh in which mail is downloaded ahead of its opening: registered before the launch ends.
+        MainActor.assumeIsolated { OfflineKeep.register() }
         return true
     }
 

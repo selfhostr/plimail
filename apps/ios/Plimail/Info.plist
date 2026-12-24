@@ -70,6 +70,12 @@
 	<array>
 		<string>audio</string>
 		<string>remote-notification</string>
+		<!-- fetch: the refresh in which the last days of mail are downloaded ahead of their opening (OfflineKeep). -->
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).offline</string>
 	</array>
 	<!-- The launch screen holds the mark where the launching view draws it, on the app's own canvas colour, so nothing jumps. -->
 	<key>UILaunchScreen</key>

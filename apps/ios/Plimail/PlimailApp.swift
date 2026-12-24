@@ -89,7 +89,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .background: model.didLeave()
+            case .background:
+                model.didLeave()
+                OfflineKeep.schedule()
             case .active:
                 Task {
                     await model.didReturn()

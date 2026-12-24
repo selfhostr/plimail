@@ -123,14 +123,14 @@ class ManageSettingsTest {
     }
 
     @Test
-    fun `a refusal of the server is shown as its own sentence`() = runTest {
+    fun `a refusal of the server reads in the app's words, never in its English`() = runTest {
         routes.on("GET /api/accounts", 200, "[${acct("a")}]")
-        routes.on("PUT /api/accounts/a", 400, """{"error":"Adresse déjà utilisée"}""")
+        routes.on("PUT /api/accounts/a", 400, """{"error":"Fields cannot contain control characters"}""")
         val vm = account("a")
         vm.state.until { !it.loading && it.form.email.isNotEmpty() }
         vm.save()
         val s = vm.state.until { it.error != null }
-        assertEquals("Adresse déjà utilisée", s.detail)
+        assertEquals(SettingsError.Save, s.error)
         assertFalse(s.done)
     }
 

@@ -225,7 +225,7 @@ private fun PasswordStep(state: AccountSignInUiState, step: SignInStep.Password,
         fieldModifier = Modifier.testTag("signInPassword"),
     )
     if (step.showServers) Servers(f, actions)
-    ErrorLine(step.error, step.detail)
+    ErrorLine(step.error)
     PrimaryButton(
         stringResource(if (state.repair) R.string.settings_account_sign_in_again else R.string.settings_signin_add),
         onClick = actions::submit,

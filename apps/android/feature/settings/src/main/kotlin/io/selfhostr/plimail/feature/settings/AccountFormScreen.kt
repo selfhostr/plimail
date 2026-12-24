@@ -68,7 +68,7 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
             LoadingOrError(state.loading, state.error, vm::load)
             return@SettingsSubScreen
         }
-        ErrorLine(state.error, state.detail)
+        ErrorLine(state.error)
         Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text(stringResource(R.string.settings_account_email), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)

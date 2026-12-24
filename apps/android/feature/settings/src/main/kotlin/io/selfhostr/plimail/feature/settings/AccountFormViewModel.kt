@@ -134,7 +134,6 @@ data class AccountFormUiState(
     val refused: Boolean = false,
     val confirmDelete: Boolean = false,
     val error: SettingsError? = null,
-    val detail: String? = null,
     /** Saved or deleted: the screen closes. */
     val done: Boolean = false,
 )
@@ -161,14 +160,14 @@ class AccountFormViewModel @Inject constructor(
 
     /** No route reads one account: the list has them all. */
     fun load() {
-        _state.update { it.copy(loading = true, error = null, detail = null) }
+        _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             attempt(SettingsError.Load) { api.accountsList().bodyOrThrow().firstOrNull { it.id == id } }
                 .onSuccess { found ->
                     if (found == null) _state.update { it.copy(loading = false, error = SettingsError.NotFound) }
                     else _state.update { it.copy(form = found.toForm(), refused = found.syncErrorCode in SIGN_IN_ERRORS, loading = false) }
                 }
-                .onFailure { e -> _state.update { it.copy(loading = false, error = e.settingsError, detail = e.settingsDetail) } }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e.settingsError) } }
         }
     }
 
@@ -185,28 +184,28 @@ class AccountFormViewModel @Inject constructor(
         load()
     }
 
-    fun edit(change: (AccountForm) -> AccountForm) = _state.update { it.copy(form = change(it.form), result = null, error = null, detail = null) }
+    fun edit(change: (AccountForm) -> AccountForm) = _state.update { it.copy(form = change(it.form), result = null, error = null) }
 
     /** `accounts.test`: tries the IMAP and SMTP logins of the form. */
     fun test() {
         val s = _state.value
         if (s.testing || s.busy || !s.form.valid()) return
-        _state.update { it.copy(testing = true, result = null, error = null, detail = null) }
+        _state.update { it.copy(testing = true, result = null, error = null) }
         viewModelScope.launch {
             attempt(SettingsError.Test) { api.accountsTest(s.form.toTestBody(id)).bodyOrThrow().toResult() }
                 .onSuccess { r -> _state.update { it.copy(testing = false, result = r) } }
-                .onFailure { e -> _state.update { it.copy(testing = false, error = e.settingsError, detail = e.settingsDetail) } }
+                .onFailure { e -> _state.update { it.copy(testing = false, error = e.settingsError) } }
         }
     }
 
     fun save() {
         val s = _state.value
         if (s.busy || s.loading || !s.form.valid()) return
-        _state.update { it.copy(busy = true, error = null, detail = null) }
+        _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             attempt(SettingsError.Save) { api.accountsUpdate(id, s.form.toUpdateBody()).bodyOrThrow() }
                 .onSuccess { _state.update { it.copy(busy = false, done = true) } }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.settingsError, detail = e.settingsDetail) } }
+                .onFailure { e -> _state.update { it.copy(busy = false, error = e.settingsError) } }
         }
     }
 
@@ -217,11 +216,11 @@ class AccountFormViewModel @Inject constructor(
     /** Only once « Supprimer » was confirmed ([askDelete]): a call before that deletes nothing. */
     fun delete() {
         if (_state.value.busy || !_state.value.confirmDelete) return
-        _state.update { it.copy(confirmDelete = false, busy = true, error = null, detail = null) }
+        _state.update { it.copy(confirmDelete = false, busy = true, error = null) }
         viewModelScope.launch {
             attempt(SettingsError.Delete) { api.accountsDelete(id).bodyOrThrow() }
                 .onSuccess { _state.update { it.copy(busy = false, done = true) } }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.settingsError, detail = e.settingsDetail) } }
+                .onFailure { e -> _state.update { it.copy(busy = false, error = e.settingsError) } }
         }
     }
 }

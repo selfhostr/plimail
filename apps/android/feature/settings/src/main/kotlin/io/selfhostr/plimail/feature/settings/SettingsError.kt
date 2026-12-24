@@ -61,7 +61,10 @@ internal suspend fun <T> attempt(fallback: SettingsError, block: suspend () -> T
     Result.failure(SettingsFailure(e.toSettingsError(fallback), said))
 }
 
-/** [detail] is the server's own sentence (a refused address, a failed login) when it gave one. */
+/**
+ * [detail] is the server's own sentence when it gave one. It is in English: the account forms never show it, they have
+ * their own words for what can go wrong.
+ */
 internal class SettingsFailure(val error: SettingsError, val detail: String? = null) : Exception(error.name)
 
 internal val Throwable.settingsDetail: String? get() = (this as? SettingsFailure)?.detail

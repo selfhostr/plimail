@@ -112,7 +112,6 @@ sealed interface SignInStep {
         val showServers: Boolean = false,
         val busy: Boolean = false,
         val error: SettingsError? = null,
-        val detail: String? = null,
     ) : SignInStep {
         override fun toString() = "Password(google=$google, busy=$busy, error=$error)"
     }
@@ -436,7 +435,7 @@ class AccountSignInViewModel @Inject constructor(
 
     fun edit(change: (AccountForm) -> AccountForm) {
         val step = _state.value.step as? SignInStep.Password ?: return
-        if (!step.busy) show(step.copy(form = change(step.form), error = null, detail = null))
+        if (!step.busy) show(step.copy(form = change(step.form), error = null))
     }
 
     fun toggleServers() {
@@ -449,16 +448,16 @@ class AccountSignInViewModel @Inject constructor(
         val step = _state.value.step as? SignInStep.Password ?: return
         if (step.busy || !step.ready) return
         val form = step.form.copy(password = typedPassword(step.form.password, step.google))
-        show(step.copy(busy = true, error = null, detail = null))
+        show(step.copy(busy = true, error = null))
         run {
             val test = attempt(SettingsError.Test) { accounts.accountsTest(form.toTestBody(accountId)).bodyOrThrow().toResult() }
             val refused = test.getOrNull()?.takeIf { !it.ok }
-            if (refused != null) return@run show(step.copy(error = refused.error ?: SettingsError.SignInRefused, detail = null))
+            if (refused != null) return@run show(step.copy(error = refused.error ?: SettingsError.SignInRefused))
             val failure = test.exceptionOrNull() ?: if (accountId == null) add(form) else {
                 attempt(SettingsError.Save) { accounts.accountsUpdate(accountId, form.toUpdateBody()).bodyOrThrow() }.exceptionOrNull()
             }
             if (failure == null) show(SignInStep.Done(form.email, repaired = accountId != null))
-            else show(step.copy(error = failure.settingsError, detail = failure.settingsDetail))
+            else show(step.copy(error = failure.settingsError))
         }
     }
 

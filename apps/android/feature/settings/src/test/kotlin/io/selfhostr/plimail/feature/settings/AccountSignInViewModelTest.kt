@@ -286,7 +286,6 @@ class AccountSignInViewModelTest {
         val refused = vm.step<SignInStep.Password> { it.error != null }
         // A code this app does not know reads as `connection`; the server's English is never shown.
         assertEquals(SettingsError.ProbeConnection, refused.error)
-        assertNull(refused.detail)
         assertTrue(routes.calls("POST /api/accounts").isEmpty())
     }
 
@@ -364,7 +363,6 @@ class AccountSignInViewModelTest {
         vm.submit()
         val refused = vm.step<SignInStep.Password> { it.error != null }
         assertEquals(SettingsError.valueOf(expected), refused.error)
-        assertNull(refused.detail)
         assertEquals(refused.error, SettingsError.forProbe(code))
     }
 
@@ -380,7 +378,6 @@ class AccountSignInViewModelTest {
         vm.submit()
         val refused = vm.step<SignInStep.Password> { it.error != null }
         assertEquals(SettingsError.ProbeAuthFailed, refused.error)
-        assertNull(refused.detail)
         assertFalse(refused.busy)
         assertTrue(routes.calls("POST /api/accounts").isEmpty())
         // Not Google: the spaces are part of it.
@@ -429,7 +426,6 @@ class AccountSignInViewModelTest {
         vm.submit()
         val step = vm.step<SignInStep.Password> { it.error != null }
         assertEquals(error, step.error)
-        assertNull(step.detail)
     }
 
     // A code

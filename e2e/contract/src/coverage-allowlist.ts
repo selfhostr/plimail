@@ -463,6 +463,16 @@ const justified: readonly Exemption[] = [
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
   },
   {
+    route: 'passkeys.confirmOptions',
+    want: 'success',
+    reason: 'needs a passkey of the user (covered by the unit tests of apps/api)',
+  },
+  {
+    route: 'passkeys.confirmVerify',
+    want: 'success',
+    reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',
+  },
+  {
     route: 'passkeys.registrationVerify',
     want: 'success',
     reason: 'needs a WebAuthn authenticator (covered by the unit tests of apps/api)',

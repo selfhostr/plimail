@@ -81,7 +81,7 @@ export function passkeyView(row: PasskeyRow) {
 
 /** What the session keeps between options and verify. */
 export type PasskeyChallenge = {
-  purpose: 'login' | 'register';
+  purpose: 'login' | 'register' | 'confirm';
   challenge: string;
   userId: string | null;
   until: number;

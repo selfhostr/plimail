@@ -229,6 +229,7 @@ describe('recovery email ownership', () => {
     await addUser('alice', { recovery_email: 'alice@example.com' });
     const bobId = await addUser('bob', { recovery_email: 'bob@example.com' });
     const admin = await signIn(app, 'root');
+    await admin.post('/api/admin/backup/confirm', { password: PASSWORD });
     const r = await admin.req('PATCH', `/api/admin/users/${bobId}`, {
       username: 'robert',
       recoveryEmail: 'alice@example.com',
@@ -302,7 +303,10 @@ describe('recovery email change by link', () => {
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
     expect(
-      await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: ' New@Example.com ' }),
+      await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+        email: ' New@Example.com ',
+        currentPassword: PASSWORD,
+      }),
     ).toEqual({ status: 200, body: { ok: true } });
 
     // Nothing changed yet: reset links and sign-in codes still go to the old address.
@@ -356,7 +360,10 @@ describe('recovery email change by link', () => {
     const bob = await signIn(app, 'bob');
     // No 409 any more: the answer does not tell whether an account uses the address.
     expect(
-      await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: ' ALICE@example.com ' }),
+      await bob.req('PATCH', '/api/auth/profile/recovery-email', {
+        email: ' ALICE@example.com ',
+        currentPassword: PASSWORD,
+      }),
     ).toEqual({ status: 200, body: { ok: true } });
     expect(await activeAddress('alice')).toBe('alice@example.com');
     expect(await activeAddress('bob')).toBe('bob@example.com');
@@ -369,7 +376,12 @@ describe('recovery email change by link', () => {
     // The pending address is not a claim: alice can still save her own address.
     const alice = await signIn(app, 'alice');
     expect(
-      (await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'alice@example.com' })).status,
+      (
+        await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+          email: 'alice@example.com',
+          currentPassword: PASSWORD,
+        })
+      ).status,
     ).toBe(200);
   });
 
@@ -379,9 +391,15 @@ describe('recovery email change by link', () => {
     await addUser('bob');
     const alice = await signIn(app, 'alice');
     const bob = await signIn(app, 'bob');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'shared@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'shared@example.com',
+      currentPassword: PASSWORD,
+    });
     const aliceLink = linkTo(deps, 'shared@example.com');
-    await bob.req('PATCH', '/api/auth/profile/recovery-email', { email: 'shared@example.com' });
+    await bob.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'shared@example.com',
+      currentPassword: PASSWORD,
+    });
     const bobLink = linkTo(deps, 'shared@example.com');
     expect((await open(app, 'POST', bobLink)).status).toBe(200);
     expect((await open(app, 'POST', aliceLink)).status).toBe(409);
@@ -394,9 +412,15 @@ describe('recovery email change by link', () => {
     const { app, deps } = build(() => t);
     await addUser('alice');
     const alice = await signIn(app, 'alice');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'first@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'first@example.com',
+      currentPassword: PASSWORD,
+    });
     const first = linkTo(deps, 'first@example.com');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'second@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'second@example.com',
+      currentPassword: PASSWORD,
+    });
     const second = linkTo(deps, 'second@example.com');
     expect((await open(app, 'POST', first)).status).toBe(400);
     t += 24 * 60 * 60 * 1000 + 1;
@@ -409,12 +433,18 @@ describe('recovery email change by link', () => {
     const { app, deps } = build();
     const id = await addUser('alice', { recovery_email: 'alice@example.com' });
     const alice = await signIn(app, 'alice');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'intruder@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'intruder@example.com',
+      currentPassword: PASSWORD,
+    });
     const link = linkTo(deps, 'intruder@example.com');
     await alice.post('/api/auth/password', { currentPassword: PASSWORD, newPassword: 'password-456' });
     expect((await open(app, 'POST', link)).status).toBe(400);
 
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'intruder@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'intruder@example.com',
+      currentPassword: 'password-456',
+    });
     const again = linkTo(deps, 'intruder@example.com');
     await db
       .insertInto('password_reset_tokens')
@@ -436,9 +466,17 @@ describe('recovery email change by link', () => {
     const { app, deps } = build();
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
-    await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'new@example.com',
+      currentPassword: PASSWORD,
+    });
     const link = linkTo(deps, 'new@example.com');
-    expect(await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: null })).toEqual({
+    expect(
+      await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+        email: null,
+        currentPassword: PASSWORD,
+      }),
+    ).toEqual({
       status: 200,
       body: { ok: true },
     });
@@ -454,10 +492,16 @@ describe('recovery email change by link', () => {
     await addUser('alice');
     const alice = await signIn(app, 'alice');
     for (let i = 0; i < 5; i++) {
-      const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: `a${i}@example.com` });
+      const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+        email: `a${i}@example.com`,
+        currentPassword: PASSWORD,
+      });
       expect(r.status).toBe(200);
     }
-    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'a5@example.com' });
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'a5@example.com',
+      currentPassword: PASSWORD,
+    });
     expect(r).toEqual({ status: 429, body: { error: 'Too many recovery email changes. Try again later.' } });
     expect(deps.auth.mailer.sent).toHaveLength(5);
     for (const path of ['/recovery-email/confirm', '/recovery-email/confirm?token=%3Cscript%3E']) {
@@ -472,7 +516,10 @@ describe('recovery email change by link', () => {
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
     deps.auth.mailer.fail = true;
-    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'new@example.com',
+      currentPassword: PASSWORD,
+    });
     expect(r.status).toBe(500);
     expect((await alice.req('GET', '/api/auth/profile/recovery-email')).body).toEqual({
       email: 'old@example.com',
@@ -485,11 +532,21 @@ describe('recovery email change by link', () => {
     await addUser('alice', { recovery_email: 'old@example.com' });
     const alice = await signIn(app, 'alice');
     vi.stubEnv('SMTP_DISABLED', '1');
-    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: 'new@example.com' });
+    const r = await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+      email: 'new@example.com',
+      currentPassword: PASSWORD,
+    });
     expect(r.status).toBe(503);
     expect(r.body.code).toBe('smtp_disabled');
     expect(await activeAddress('alice')).toBe('old@example.com');
-    expect((await alice.req('PATCH', '/api/auth/profile/recovery-email', { email: null })).status).toBe(200);
+    expect(
+      (
+        await alice.req('PATCH', '/api/auth/profile/recovery-email', {
+          email: null,
+          currentPassword: PASSWORD,
+        })
+      ).status,
+    ).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(deps.auth.mailer.sent).toEqual([]);
   });

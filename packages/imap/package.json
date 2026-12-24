@@ -19,7 +19,7 @@
     "@plimail/mime": "workspace:*",
     "htmlparser2": "^12.0.0",
     "imapflow": "^2.12.2",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "re2js": "^2.10.0"
   },
   "devDependencies": {

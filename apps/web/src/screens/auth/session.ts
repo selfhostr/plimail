@@ -60,7 +60,9 @@ export function safeRedirect(target: unknown): string {
     return HOME;
   }
   if (url.origin !== base || isAuthPath(url.pathname)) return HOME;
-  return url.pathname + url.search + url.hash;
+  // Checked again: the parser turns `/.//host/` into `//host/`, which a browser reads as another site.
+  const path = url.pathname + url.search + url.hash;
+  return path.startsWith('//') ? HOME : path;
 }
 
 export const NOTICES = [

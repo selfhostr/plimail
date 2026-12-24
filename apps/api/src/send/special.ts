@@ -198,10 +198,16 @@ export function headerMap(raw: Uint8Array): Map<string, string> {
   return out;
 }
 
+/** Longer than any real list of one or two addresses; a stranger writes it, and the expressions below reread it. */
+const MAX_MAILBOX_LIST = 4_096;
+
 /** The addresses of a mailbox list header, lower-cased. */
 export function addressesIn(value: string): string[] {
   const out: string[] = [];
-  for (const part of value.replace(/"(?:[^"\\]|\\.)*"/g, '').split(',')) {
+  for (const part of value
+    .slice(0, MAX_MAILBOX_LIST)
+    .replace(/"(?:[^"\\]|\\.)*"/g, '')
+    .split(',')) {
     const m = /<([^<>\s]*)>/.exec(part);
     const addr = (m?.[1] ?? part.replace(/\([^)]*\)/g, '')).trim().toLowerCase();
     if (addr.includes('@')) out.push(addr);

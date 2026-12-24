@@ -6,8 +6,18 @@ import io.selfhostr.plimail.api.models.AuthSetLockPinRequest
 import io.selfhostr.plimail.api.models.AuthUnlockRequest
 import io.selfhostr.plimail.api.models.MailSendRescheduleScheduledRequestSendAt as StringOrNumber
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.ErrorPayload
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.isInvalidToken
+import io.selfhostr.plimail.core.network.meansNoServer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,8 +25,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.IOException
 import java.time.Clock
 import javax.crypto.Cipher
 import javax.inject.Inject
@@ -33,7 +47,18 @@ data class LockSettings(
     val enabled: Boolean get() = hasPin && autoLockMinutes > 0
 }
 
-enum class UnlockResult { Unlocked, WrongPin, SignedOut, Network, Failed }
+sealed interface UnlockResult {
+    data object Unlocked : UnlockResult
+    data object WrongPin : UnlockResult
+
+    /** Refused by the phone, our server not answering: [triesLeft] more before it signs out and erases. */
+    data class WrongPinOffline(val triesLeft: Int) : UnlockResult
+    data object SignedOut : UnlockResult
+
+    /** Our server does not answer and this phone cannot check the PIN: no verifier yet, or its key is lost. */
+    data object Network : UnlockResult
+    data object Failed : UnlockResult
+}
 
 /** What the lock screen's biometric prompt asks for. */
 sealed interface BiometricRequest {
@@ -54,6 +79,9 @@ class PinException(val error: PinError) : Exception(error.name)
  * answers `403 device_session`, so the app locks itself after `autoLockMinutes` in the background, and checks
  * the PIN with `auth.unlock` (specs/api/auth.md#authunlock): the 5th wrong PIN in 15 minutes signs the device
  * out on the server, and here. Without a PIN nothing locks (the web clears the delay when the PIN goes).
+ *
+ * When our server does not answer, the phone checks the PIN itself ([PinVault], specs/mobile-offline.md), and
+ * its fifth wrong one takes the same way out. An answer of the server, even late, always wins.
  */
 @Singleton
 class AppLock @Inject constructor(
@@ -63,7 +91,36 @@ class AppLock @Inject constructor(
     private val clock: Clock,
     private val uptime: Uptime = Uptime { 0L },
     private val biometricKeys: BiometricKeys = InMemoryBiometricKeys(),
+    private val pins: PinVault = PinVault.inMemory(),
 ) {
+    /** Hashes and tries outlive the screen that asked for them, and stay off the main thread. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val oneTry = Mutex()
+
+    @Volatile
+    private var trying = false
+
+    /** The server's answer to a try the phone decided on its own. */
+    private var late: Job? = null
+
+    @Volatile
+    private var timesAway = 0
+
+    /** [leave] is running in this process. */
+    @Volatile
+    private var leaving = false
+
+    /** How long the server has to answer before the phone checks the PIN itself. */
+    internal var serverMillis = 2_000L
+
+    /** The same when only the server can tell. */
+    internal var serverAloneMillis = 10_000L
+
+    private val _refusedLate = MutableStateFlow(false)
+
+    /** The lock came back: the server refused, late, the PIN the phone had accepted (changed on the web). */
+    val refusedLate: StateFlow<Boolean> = _refusedLate.asStateFlow()
+
     /** False until the first [onForeground] of this process. */
     private var started = false
 
@@ -100,14 +157,26 @@ class AppLock @Inject constructor(
 
     /** The app went to the background (all its screens stopped). */
     fun onBackground() {
+        timesAway++
         if (sessions.session != null) {
             prefs.backgroundAt = clock.millis()
             prefs.backgroundUptime = uptime.millis()
         }
     }
 
+    /**
+     * What a process killed on the way left undone, at every start before anything shows: a sign-out the user
+     * asked for, and the fifth try, noted and never answered, which stays a wrong one.
+     */
+    fun finishInterrupted() {
+        val device = sessions.session?.deviceId
+        val asked = prefs.signingOut && !leaving
+        if (asked || (device != null && !trying && pins.spent(device))) signedOut()
+    }
+
     /** The app came back (or started): locks when it stayed away at least `autoLockMinutes`. */
     fun onForeground() {
+        finishInterrupted()
         // The session is stored but unreadable for now: the lock and the time away wait for it, untouched.
         if (sessions.state.value is AuthState.Unavailable) return
         val away = prefs.backgroundAt
@@ -146,56 +215,192 @@ class AppLock @Inject constructor(
     suspend fun sync() {
         if (sessions.session == null) return
         val me = runCatching { api.authMe().bodyOrThrow().user }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        // Not our server (the login page of a Wi-Fi), or no network: the last values stay.
+        if (me == null) return
         val minutes = runCatching { api.authGetPreferences().bodyOrThrow().autoLockMinutes }
             .onFailure { if (it is CancellationException) throw it }
-        if (me != null) {
-            if (prefs.hasPin && !me.hasLockPin) prefs.pinLength = null
-            prefs.hasPin = me.hasLockPin
-            me.lockPinLength?.takeIf { me.hasLockPin && it in PIN_MIN..PIN_MAX }?.let { prefs.pinLength = it }
-            // A PIN removed elsewhere: nothing could open the lock any more.
-            if (!me.hasLockPin) {
-                if (prefs.biometric) disableBiometric()
-                if (_locked.value) setLocked(false)
-            }
+        val known = me.lockPinLength?.takeIf { me.hasLockPin && it in PIN_MIN..PIN_MAX }
+        if (prefs.hasPin && !me.hasLockPin) prefs.pinLength = null
+        prefs.hasPin = me.hasLockPin
+        if (known != null) {
+            prefs.pinLength = known
+            // Another length: the PIN changed elsewhere, the old one must not open the phone without the server.
+            sessions.session?.deviceId?.let { withContext(Dispatchers.Default) { pins.forgetUnlessLength(it, known) } }
+        }
+        // A PIN removed elsewhere: nothing could open the lock any more.
+        if (!me.hasLockPin) {
+            pins.clear()
+            if (prefs.biometric) disableBiometric()
+            if (_locked.value) setLocked(false)
         }
         minutes.onSuccess { prefs.autoLockMinutes = parseMinutes(it) }
         publish()
     }
 
-    suspend fun unlock(pin: String): UnlockResult {
-        val result = try {
-            api.authUnlock(AuthUnlockRequest(pin)).bodyOrThrow()
-            prefs.pinLength = pin.length
-            UnlockResult.Unlocked
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ApiException) {
-            when {
-                e.status == 401 && e.payload?.signedOut == true -> UnlockResult.SignedOut
-                e.status == 401 && e.payload?.code == "invalid_token" -> UnlockResult.SignedOut
-                e.status == 401 -> UnlockResult.WrongPin
-                // "No lock PIN set": removed on the web meanwhile, nothing to check against.
-                e.status == 400 && e.payload?.error?.contains("No lock PIN", ignoreCase = true) == true -> {
-                    prefs.hasPin = false
-                    prefs.pinLength = null
-                    UnlockResult.Unlocked
-                }
-                else -> UnlockResult.Failed
+    /**
+     * Checks [pin] with the server, or on the phone when our server does not answer in time ([PinVault]). The try
+     * is written to the disk before anyone sees it. It ends even when the caller goes away: a try left half done
+     * would count as a wrong one.
+     */
+    suspend fun unlock(pin: String): UnlockResult = scope.async {
+        oneTry.withLock {
+            trying = true
+            try {
+                attempt(pin)
+            } finally {
+                trying = false
             }
-        } catch (e: IOException) {
-            UnlockResult.Network
-        } catch (e: kotlinx.serialization.SerializationException) {
+        }
+    }.await()
+
+    /** What the server said of a PIN. */
+    private enum class Answer {
+        Right,
+        Wrong,
+        SignedOut,
+
+        /** No PIN on the account any more: nothing to check against. */
+        NoPin,
+
+        /** The API answered without looking at the PIN (too many requests). */
+        Undecided,
+
+        /** Nobody, or somebody else: no network, a time-out, a 5xx, the login page of a Wi-Fi. */
+        None,
+    }
+
+    private suspend fun ask(pin: String): Answer = try {
+        val response = api.authUnlock(AuthUnlockRequest(pin))
+        if (response.isSuccessful) {
+            if (response.body()?.ok == true) Answer.Right else Answer.None
+        } else {
+            val said = runCatching { response.bodyOrThrow() }.exceptionOrNull() as? ApiException
+            sorted(response.code(), said?.payload)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // No network, a wrong certificate, a 200 that is not the API's JSON.
+        Answer.None
+    }
+
+    /** Only the API's own words count: what else answers on the way must neither refuse a PIN nor sign out. */
+    private fun sorted(status: Int, said: ErrorPayload?): Answer = when {
+        said == null || said.error.isBlank() || status >= 500 -> Answer.None
+        status == 401 && (said.signedOut == true || said.isInvalidToken) -> Answer.SignedOut
+        status == 401 && (said.attemptsLeft != null || said.error == "Incorrect PIN") -> Answer.Wrong
+        status == 400 && said.error.contains("No lock PIN", ignoreCase = true) -> Answer.NoPin
+        status == 401 -> Answer.None
+        else -> Answer.Undecided
+    }
+
+    private suspend fun attempt(pin: String): UnlockResult {
+        val device = sessions.session?.deviceId ?: return UnlockResult.Failed
+        late?.cancelAndJoin()
+        late = null
+        _refusedLate.value = false
+        val n = pins.begin(device) ?: return UnlockResult.Failed
+        val call = scope.async { ask(pin) }
+        // Without a verifier only the server can tell: it gets more time.
+        val patience = if (pins.hasVerifier(device)) serverMillis else serverAloneMillis
+        val answer = withTimeoutOrNull(patience) { call.await() } ?: Answer.None
+        if (answer != Answer.None) return decided(answer, device, pin, n)
+
+        when (pins.check(device, pin)) {
+            PinCheck.Right -> {
+                pins.accepted(device)
+                setLocked(false)
+                late = scope.launch { followUp(call, device, pin, opened = true) }
+                return UnlockResult.Unlocked
+            }
+            PinCheck.Wrong -> {
+                if (n < PinVault.MAX_TRIES) {
+                    late = scope.launch { followUp(call, device, pin, opened = false) }
+                    return UnlockResult.WrongPinOffline(PinVault.MAX_TRIES - n)
+                }
+                // The last one erases: the server, if it is only slow, may still say the PIN is right.
+                val last = lastWord(call)
+                if (last != Answer.None && last != Answer.Undecided) return decided(last, device, pin, n)
+                signedOut()
+                return UnlockResult.SignedOut
+            }
+            PinCheck.Unknown, PinCheck.NotWritten -> {
+                val last = lastWord(call)
+                if (last != Answer.None) return decided(last, device, pin, n)
+                pins.uncount(device, n)
+                return UnlockResult.Network
+            }
+        }
+    }
+
+    private suspend fun lastWord(call: Deferred<Answer>): Answer =
+        withTimeoutOrNull(serverAloneMillis) { call.await() } ?: Answer.None.also { call.cancel() }
+
+    /** The server answered, in time or late: it decides. */
+    private fun decided(answer: Answer, device: String, pin: String, n: Int): UnlockResult = when (answer) {
+        Answer.Right -> {
+            pins.accepted(device)
+            prefs.pinLength = pin.length
+            setLocked(false)
+            publish()
+            keepVerifier(device, pin)
+            UnlockResult.Unlocked
+        }
+        Answer.NoPin -> {
+            // Removed on the web meanwhile.
+            pins.clear()
+            prefs.hasPin = false
+            prefs.pinLength = null
+            setLocked(false)
+            publish()
+            UnlockResult.Unlocked
+        }
+        Answer.Wrong -> {
+            pins.settled(device)
+            scope.launch { pins.forgetIfOpens(device, pin) }
+            UnlockResult.WrongPin
+        }
+        Answer.SignedOut -> {
+            signedOut()
+            UnlockResult.SignedOut
+        }
+        Answer.Undecided, Answer.None -> {
+            pins.uncount(device, n)
             UnlockResult.Failed
         }
-        when (result) {
-            UnlockResult.Unlocked -> {
-                setLocked(false)
-                publish()
-            }
-            UnlockResult.SignedOut -> signedOut()
-            else -> Unit
+    }
+
+    private fun keepVerifier(device: String, pin: String) {
+        val since = pins.generation
+        scope.launch { pins.keep(device, pin, since) }
+    }
+
+    /** The answer that came after the phone had decided: the same, nothing to see; another, the server's wins. */
+    private suspend fun followUp(call: Deferred<Answer>, device: String, pin: String, opened: Boolean) {
+        val since = pins.generation
+        val away = timesAway
+        val answer = try {
+            withTimeoutOrNull(LATE_MS) { call.await() } ?: return
+        } finally {
+            // Given up, or another try took over.
+            call.cancel()
         }
-        return result
+        if (sessions.session?.deviceId != device || since != pins.generation) return
+        when (answer) {
+            Answer.Right -> if (opened) {
+                pins.accepted(device)
+            } else if (away == timesAway) {
+                // A PIN changed on the web. Not once the user left: nobody may be there any more.
+                decided(answer, device, pin, 0)
+            }
+            Answer.Wrong -> if (opened) {
+                pins.refusedAfterAll(device)
+                setLocked(true)
+                _refusedLate.value = true
+            }
+            Answer.SignedOut, Answer.NoPin -> decided(answer, device, pin, 0)
+            Answer.Undecided, Answer.None -> Unit
+        }
     }
 
     /**
@@ -233,17 +438,43 @@ class AppLock @Inject constructor(
 
     /** "Se déconnecter" on the lock screen, or the PIN failures: the caller revokes the token first if it can. */
     fun signedOut() {
-        biometricKeys.delete()
-        prefs.clear()
-        _locked.value = false
-        publish()
-        if (sessions.session != null) sessions.signOut()
+        // The session first: killed between the two, the app starts signed out, never signed in without its lock.
+        if (sessions.state.value !is AuthState.SignedOut) sessions.signOut()
+        reset()
+    }
+
+    /**
+     * A sign-out the user asked for: noted first, so that a kill on the way does not undo it, then [tell] (the
+     * server, for a few seconds at most), [last], and everything here goes whatever happened.
+     */
+    suspend fun leave(limitMillis: Long = LEAVE_MS, last: () -> Unit = {}, tell: suspend () -> Unit) {
+        leaving = true
+        prefs.signingOut = true
+        scope.async {
+            try {
+                withTimeoutOrNull(limitMillis) {
+                    try {
+                        tell()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Offline or already revoked: the token idles out on the server.
+                    }
+                }
+                last()
+            } finally {
+                signedOut()
+            }
+        }.await()
     }
 
     /** At sign-out: the next user starts with no lock settings of this one. */
     fun reset() {
+        pins.clear()
         biometricKeys.delete()
         prefs.clear()
+        leaving = false
+        _refusedLate.value = false
         _locked.value = false
         publish()
     }
@@ -252,6 +483,9 @@ class AppLock @Inject constructor(
     suspend fun setPin(pin: String, current: String?) {
         if (!PIN.matches(pin)) throw PinException(PinError.Format)
         call { api.authSetLockPin(AuthSetLockPinRequest(pin = pin, currentPin = current)).bodyOrThrow() }
+        // The old PIN opens nothing from now on, even if the new one's verifier cannot be made.
+        pins.clear()
+        sessions.session?.deviceId?.let { keepVerifier(it, pin) }
         prefs.hasPin = true
         prefs.pinLength = pin.length
         publish()
@@ -260,6 +494,7 @@ class AppLock @Inject constructor(
     /** Removes the PIN (`auth.removeLockPin`), and the auto-lock with it, as the web does. */
     suspend fun removePin(current: String) {
         call { api.authRemoveLockPin(AuthRemoveLockPinRequest(currentPin = current)).bodyOrThrow() }
+        pins.clear()
         prefs.hasPin = false
         prefs.pinLength = null
         disableBiometric()
@@ -304,7 +539,10 @@ class AppLock @Inject constructor(
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: ApiException) {
+        } catch (e: Exception) {
+            // The login page of a Wi-Fi says nothing of the PIN either.
+            if (e.meansNoServer()) throw PinException(PinError.Network)
+            if (e !is ApiException) throw e
             throw PinException(
                 when (e.status) {
                     400 -> PinError.Format
@@ -312,8 +550,6 @@ class AppLock @Inject constructor(
                     else -> PinError.Failed
                 },
             )
-        } catch (e: IOException) {
-            throw PinException(PinError.Network)
         }
     }
 
@@ -322,6 +558,10 @@ class AppLock @Inject constructor(
         val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 20, 30, 60)
         val PIN = Regex("^\\d{4,6}$")
         const val PIN_MIN = 4
+
+        /** After it, an answer to a try is not waited for any more. */
+        private const val LATE_MS = 60_000L
+        private const val LEAVE_MS = 5_000L
         const val PIN_MAX = 6
 
         internal fun parseMinutes(value: StringOrNumber?): Int {

@@ -143,8 +143,8 @@ class MainActivity : FragmentActivity() {
 /**
  * The app under its lock: while locked, [LockGate] shows the lock screen instead of the app, whose dialogs,
  * sheets and menus (windows of their own) would otherwise stay above the lock. The app's saved state (the back
- * stack, each screen's) comes back at the unlock. Until the accounts are known, [StartupScreen] covers both,
- * which are then hidden from accessibility services and the focus.
+ * stack, each screen's) comes back at the unlock. Until the accounts are known, [StartupScreen] covers the app
+ * (not the lock), which is then hidden from accessibility services and the focus.
  */
 @Composable
 private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
@@ -157,6 +157,8 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
         return
     }
     val showLock = locked && auth is AuthState.SignedIn
+    // Never over the lock: locked, no screen of the app is there to load the accounts, and the lock waits for nothing.
+    val covered = starting && !showLock
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(showLock) {
@@ -166,8 +168,8 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
         }
     }
     val activity = LocalActivity.current
-    // Under the startup view, the app (or its lock) is out of reach of TalkBack and of the focus.
-    val hidden = if (starting) {
+    // Under the startup view, the app is out of reach of TalkBack and of the focus.
+    val hidden = if (covered) {
         Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
     } else {
         Modifier
@@ -191,7 +193,7 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
                 }
             }
         }
-        // Over the lock too: the splash's icon until the accounts are known, then the app as it is.
-        if (starting) StartupScreen()
+        // The splash's icon until the accounts are known, then the app as it is.
+        if (covered) StartupScreen()
     }
 }

@@ -20,6 +20,12 @@ object AuthModule {
     @Singleton
     fun lockPrefs(@ApplicationContext context: Context): LockPrefs = SharedPreferencesLockPrefs(context)
 
+    /** The PIN's verifier, under a Keystore key of its own. */
+    @Provides
+    @Singleton
+    fun pinVault(@ApplicationContext context: Context): PinVault =
+        PinVault(SharedPreferencesPinStore(context), KeystoreSessionCipher("plimail.lock.pin"))
+
     @Provides
     fun clock(): Clock = Clock.systemUTC()
 

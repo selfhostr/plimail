@@ -12,6 +12,7 @@ import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.AppOnScreen
@@ -60,6 +61,10 @@ class PlimailApplication : Application() {
         PushFirebase.initialize(this)
         // Before the first frame: signed in or not, from the encrypted store.
         sessions.restore()
+        // Before anything reads the session: a sign-out, or a fifth wrong PIN, that a kill cut short.
+        appLock.finishInterrupted()
+        // Signed out in any way, with a screen or without (a dead token seen by a worker): the PIN's verifier goes at once.
+        scope.launch { sessions.state.collect { if (it is AuthState.SignedOut) appLock.reset() } }
         // The agenda widgets: emptied at sign-out, read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
         // The recent mail kept on the phone: in the background too, and erased with the session.

@@ -196,7 +196,15 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
             )
             val error = state.error
             Text(
-                if (error == null) stringResource(R.string.lock_prompt) else stringResource(error.message),
+                when (error) {
+                    null -> stringResource(R.string.lock_prompt)
+                    LockError.WrongPin -> stringResource(R.string.lock_error_wrong)
+                    LockError.WrongPinOffline ->
+                        if (state.triesLeft > 1) stringResource(R.string.lock_error_wrong_offline, state.triesLeft)
+                        else stringResource(R.string.lock_error_wrong_offline_last)
+                    LockError.Network -> stringResource(R.string.lock_error_network)
+                    LockError.Failed -> stringResource(R.string.lock_error_failed)
+                },
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = TextStyle(fontSize = FontSize.base, textAlign = TextAlign.Center),
                 color = if (error == null) colors.ink2 else colors.warningInk,
@@ -231,13 +239,6 @@ fun LockScreen(state: LockUiState, actions: LockActions) {
         )
     }
 }
-
-private val LockError.message: Int
-    get() = when (this) {
-        LockError.WrongPin -> R.string.lock_error_wrong
-        LockError.Network -> R.string.lock_error_network
-        LockError.Failed -> R.string.lock_error_failed
-    }
 
 @Composable
 private fun Dots(state: LockUiState) {

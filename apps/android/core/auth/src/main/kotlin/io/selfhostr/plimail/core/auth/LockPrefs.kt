@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 
 /**
- * What the app lock keeps on the phone, in plain preferences: none of it is a secret (the PIN is checked by
- * the server, only its length is kept, to fill the dots and send it at the last digit). Cleared at sign-out.
+ * What the app lock keeps on the phone, in plain preferences: none of it is a secret (only the PIN's
+ * length is here, to fill the dots and send it at the last digit; its verifier is in [PinVault]). Cleared at sign-out.
  */
 interface LockPrefs {
     /** `hasLockPin` of `auth.me`, as last seen. */
@@ -35,6 +35,9 @@ interface LockPrefs {
     /** Locked and not unlocked yet: a restart does not open the app. */
     var locked: Boolean
 
+    /** The user asked to sign out: written first, so that a process killed on the way finishes it at its next start. */
+    var signingOut: Boolean
+
     fun clear()
 }
 
@@ -47,6 +50,7 @@ class InMemoryLockPrefs : LockPrefs {
     override var backgroundAt: Long? = null
     override var backgroundUptime: Long? = null
     override var locked = false
+    override var signingOut = false
     override fun clear() {
         hasPin = false
         autoLockMinutes = 0
@@ -56,6 +60,7 @@ class InMemoryLockPrefs : LockPrefs {
         backgroundAt = null
         backgroundUptime = null
         locked = false
+        signingOut = false
     }
 }
 
@@ -88,6 +93,9 @@ class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
         get() = prefs.getBoolean("locked", false)
         // Committed at once: the process may die right after the app goes to the background.
         set(v) = prefs.edit(commit = true) { putBoolean("locked", v) }
+    override var signingOut: Boolean
+        get() = prefs.getBoolean("signingOut", false)
+        set(v) = prefs.edit(commit = true) { putBoolean("signingOut", v) }
 
     override fun clear() = prefs.edit(commit = true) { clear() }
 }

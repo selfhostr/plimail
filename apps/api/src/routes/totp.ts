@@ -3,6 +3,7 @@ import { authRoutes } from '@plimail/contract';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { TOTP_SETTINGS_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
+import { logTotpEnabled } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
   deleteRecoveryCodes,
@@ -26,6 +27,12 @@ import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
 
 const SETUP_MS = 10 * 60 * 1000;
+
+/** An authenticator is replaced by turning the present one off first, which takes the password and a code. */
+const TOTP_ON = {
+  error: 'Two-factor authentication is already on. Turn it off first to use another authenticator.',
+  code: 'totp_on',
+} as const;
 
 const DEVICE_SESSION_TEXT = 'Set up two-step sign-in from the web app; it cannot be set up from a device.';
 
@@ -61,9 +68,10 @@ export function registerTotpRoutes(api: Api): void {
     if (limit.limited) return tooMany(c, limit.resetMs, { error: 'Too many attempts. Try again later.' });
     const row = await deps.db
       .selectFrom('users')
-      .select('username')
+      .select(['username', 'totp_enabled'])
       .where('id', '=', c.get('userId'))
       .executeTakeFirst();
+    if (row?.totp_enabled) return c.json(TOTP_ON, 409);
     const setup = await totpSetup(row?.username ?? 'user');
     const d = c.get('session').data;
     d.pendingTOTPSecret = setup.secret;
@@ -88,22 +96,49 @@ export function registerTotpRoutes(api: Api): void {
     if (step === null) {
       return c.json({ error: 'Invalid code, check your device clock and try again.' }, 400);
     }
+    const userId = c.get('userId');
+    const user = await deps.db
+      .selectFrom('users')
+      .select(['username', 'password_hash', 'totp_enabled'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    if (!user) return c.json({ error: 'User not found' }, 401);
+    if (user.totp_enabled) return c.json(TOTP_ON, 409);
+    // From here on the codes of this authenticator confirm sensitive actions: a session alone, even a recent
+    // one, does not choose it.
+    const refused = await requireReauth(
+      c,
+      { username: user.username, hash: user.password_hash },
+      body.password,
+      { field: 'password', what: 'turn on two-factor authentication', recentSignIn: false },
+    );
+    if (refused) return refused;
     // Made on the first generation of the instance, outside the user's transaction.
     const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
     if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
     const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
+      // Locked: of two activations at once, the second finds the first one's authenticator and leaves it.
+      const row = await trx
+        .selectFrom('users')
+        .select('totp_enabled')
+        .where('id', '=', userId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!row || row.totp_enabled) return null;
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
-        .where('id', '=', c.get('userId'))
+        .where('id', '=', userId)
         .execute();
       // The code just typed cannot sign in again.
-      await setTotpLastStep(trx, c.get('userId'), step);
+      await setTotpLastStep(trx, userId, step);
+      await logTotpEnabled(trx, { id: userId, username: user.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.
-      return replaceRecoveryCodes(trx, hmacKey, c.get('userId'), secret);
+      return replaceRecoveryCodes(trx, hmacKey, userId, secret);
     });
     clearPending(c);
+    if (!recoveryCodes) return c.json(TOTP_ON, 409);
     return c.json({ ok: true as const, recoveryCodes });
   });
 

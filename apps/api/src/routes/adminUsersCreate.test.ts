@@ -19,7 +19,12 @@ async function build() {
   deps.users.add(adminId, true);
   deps.users.add(bobId, false);
   const { app } = createTestApp(deps);
-  const admin = await loginCookie(deps, { userId: adminId, username: 'root', isAdmin: true });
+  const admin = await loginCookie(deps, {
+    userId: adminId,
+    username: 'root',
+    isAdmin: true,
+    backupConfirmation: { userId: adminId, until: Date.now() + 60_000 },
+  });
   const bob = await loginCookie(deps, { userId: bobId, username: 'bob' });
   const as = (cookie: string, method: string, path: string, body?: unknown) =>
     app.request(path, {

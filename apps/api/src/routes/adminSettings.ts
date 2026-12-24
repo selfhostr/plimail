@@ -4,7 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
-import { validateHost } from '../accounts/hosts.ts';
+import { sameHost, validateHost } from '../accounts/hosts.ts';
+import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
@@ -295,6 +296,9 @@ export function registerAdminSettingsRoutes(api: Api): void {
       if (!body.host || !body.user || !host || !user) {
         return c.json({ error: 'SMTP host and username are required' }, 400);
       }
+      // This server reads the reset links and sign-in codes of everyone.
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const policy = await deps.mailAccounts.policy.get();
       const hostError = await validateHost(host, deps.mailAccounts.resolveHost, {
         allowPrivate: policy.allowPrivateHosts,
@@ -302,13 +306,30 @@ export function registerAdminSettingsRoutes(api: Api): void {
       if (hostError) return c.json({ error: hostError }, 400);
       const pass = typeof body.pass === 'string' ? body.pass : '';
       const keep = !pass || pass === PASSWORD_PLACEHOLDER;
-      const existing = keep ? ((await storedSystemEmail()).cfg?.pass ?? null) : null;
+      const port = Number.parseInt(str(body.port), 10) || 587;
+      const tls = str(body.tls) || 'STARTTLS';
+      const stored = keep ? (await storedSystemEmail()).cfg : null;
+      // The stored password only ever goes where it was typed for: another server, user or encryption asks for it.
+      if (
+        stored?.pass &&
+        !(
+          sameHost(host, stored.host) &&
+          port === (Number(stored.port) || 587) &&
+          user === str(stored.user).trim() &&
+          tls === (stored.tls || 'STARTTLS')
+        )
+      ) {
+        return c.json(
+          { error: 'Enter the SMTP password again to change the server.', code: 'password_required' },
+          400,
+        );
+      }
       const cfg: StoredSystemEmail = {
         host,
-        port: Number.parseInt(str(body.port), 10) || 587,
-        tls: str(body.tls) || 'STARTTLS',
+        port,
+        tls,
         user,
-        pass: keep ? existing : encrypt(pass, deps.config.encryptionKey),
+        pass: keep ? (stored?.pass ?? null) : encrypt(pass, deps.config.encryptionKey),
         fromName: str(body.fromName).trim() || 'Plimail',
         fromEmail: str(body.fromEmail).trim() || user,
       };

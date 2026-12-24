@@ -182,7 +182,8 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `login_success`, `login_fail`, `totp_success`, `totp_fail`, `password_changed`,
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
-New: `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
+New: `totp_enabled` (written in the transaction that turns the authenticator on: its age decides whether it
+confirms, [admin.backupReauth](admin.md#adminbackupreauth)), `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
 [totp.recoveryCodes](#totprecoverycodes)). New: `account_deletion_scheduled`,
 `account_deletion_cancelled`, `account_deletion_fail`, `account_deleted` (see
 [Account deletion](#account-deletion)).
@@ -708,6 +709,9 @@ Body: `{ code: string }`.
 - `429 "Too many attempts. Please log in again."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."` (the old message separated
   the two parts with a long dash; the frontend only displays it, so the wording may follow our style).
+- New, under a lock on the user, as [the device enrollment](#authdeviceenrollmentenable): the password changed since
+  the first step: `400 "Session expired. Please log in again."`; two-factor turned on meanwhile:
+  `400 "Two-factor authentication is already on. Please log in again."`. Nothing is written.
 
 Success: store the encrypted secret, `totp_enabled = true`, regenerate the session, full sign-in,
 `totp_success`, `200 { "user": AuthUser, "recoveryCodes": string[] }` with `totpEnabled: true`. New:
@@ -1022,7 +1026,8 @@ Source: new.
 `POST /api/auth/lock`. Auth: session. No body.
 
 Sets `locked = true`, drops `reauthAt` (whoever unlocks types the PIN, which is not a sign-in: a sensitive
-change after the unlock asks for the password, or the PIN, again), saves the session, then closes the sockets
+change after the unlock asks for the password, or the PIN, again) and the
+[confirmation](admin.md#adminbackupreauth), saves the session, then closes the sockets
 of this session with reason `Locked`.
 New: with a [device token](#device-tokens), `403 { "error": "The screen lock is for browser sessions",
 "code": "device_session" }` (a device session is never stored, so it could not stay locked).
@@ -1356,9 +1361,8 @@ lower-cased; empty or null clears it. Not like `a@b.c`: `400 "Invalid email addr
 New, re-authentication (security audit, finding 4; the old backend took no proof). Any value other
 than the active address (a new one, or removal) needs one of:
 
-- a completed sign-in, or a current password checked by this route or `auth.changePassword`, less
-  than 10 minutes ago in this session (`reauthAt`): this is what lets the unchanged frontend, which
-  sends only `{ email }`, still save right after signing in;
+- a [confirmation](#passkeysconfirmverify) of the last five minutes in this session. A recent sign-in no longer
+  stands in for it: whoever receives the reset links can set the password that confirms everything else;
 - `currentPassword`, checked as [auth.changePassword](#authchangepassword) checks it, with the same
   answers: over 1024 characters or not a string `400 "currentPassword is required"`, account without
   password `400 { error, code: "no_password" }`, login per account limit
@@ -1664,18 +1668,27 @@ device.", "code": "device_session" }`, checked first (also on [totp.enable](#tot
 New: at most 10 per 15 minutes per user (in memory; each call rewrites the session, the old backend
 had no limit): `429 "Too many attempts. Try again later."` with `Retry-After`.
 
+New: while two-factor is on, `409 { "error": "Two-factor authentication is already on. Turn it off first to use
+another authenticator.", "code": "totp_on" }`, here and on [totp.enable](#totpenable). An authenticator is replaced by
+turning it off first ([totp.disable](#totpdisable): the password and a code, or a recovery code).
+
 Source: `backend/src/routes/totp.js:38-52`
 
 ## totp.enable
 
 `POST /api/totp/enable`. Auth: session. Rate limit: TOTP settings (`429 "Too many attempts. Try again later."`).
 
-Body: `{ code: string }`.
+Body: `{ code: string, password?: string }`.
 
 - With a device token: `400 ... "code": "device_session"`, first, as [totp.setup](#totpsetup).
 - `400 "Code required"`; no pending secret: `400 "No pending setup found. Start over."`;
   expired: `400 "Setup session expired. Start over."`.
 - Wrong code: `400 "Invalid code, check your device clock and try again."`.
+- Two-factor already on: `409 totp_on`, checked again under a lock on the user when it is stored.
+- `password`, the current one, checked as [auth.changePassword](#authchangepassword) checks it (same answers). It may be
+  left out after a [confirmation](#passkeysconfirmverify) of the last five minutes in this session. Neither:
+  `403 { error, code: "reauth_required" }`. A recent sign-in does not stand in for it: the codes of this authenticator
+  confirm sensitive actions afterwards.
 
 Stores the encrypted secret, `totp_enabled = true`, clears the pending secret. New: replaces the user's
 [recovery codes](#totprecoverycodes) in the same transaction (an earlier set belongs to an earlier secret
@@ -1846,6 +1859,32 @@ No second factor is asked, even when `mfa_enforcement` is `required`.
 `200 { "user": AuthUser }`.
 
 Source: `backend/src/routes/passkeys.js:115-184`
+
+## passkeys.confirmOptions
+
+`POST /api/passkeys/confirm/options`. Auth: session. No body. New: « confirm it is you » with a passkey, in place of
+the password or the two-factor code.
+
+- With a device token: `400 device_session`. Unavailable: `409` as [passkeys.loginOptions](#passkeysloginoptions).
+  Password sign-in disabled: `403` as above. No passkey: `409 { error, code: "noPasskey" }`; none older than one
+  hour: `409 means_too_new`.
+- At most as many per user as the sign-in options per address: `429`.
+
+`200 { "options": PublicKeyCredentialRequestOptionsJSON }`: only the user's own passkeys, user verification required.
+The challenge is kept in the session for 5 minutes, for this user and this purpose.
+
+## passkeys.confirmVerify
+
+`POST /api/passkeys/confirm/verify`. Auth: session. Rate limit: sign-in budget. Body:
+`{ response: AuthenticationResponseJSON }`.
+
+Checked as [passkeys.loginVerify](#passkeysloginverify) (single-use challenge, user verification, counter), with a
+passkey of the signed-in user only. Refused: `400 { "error": "The passkey could not be verified.", "code": "rejected" }`
+and `login_fail` (never `401`: the web app signs out on one). `400 challenge` as at sign-in. A passkey
+added less than one hour ago: `400 means_too_new`.
+
+`200 { "confirmedUntil": string }`: this session holds the confirmation of
+[admin.backupReauth](admin.md#adminbackupreauth) for five minutes, whoever the user is.
 
 ## passkeys.list
 
@@ -2363,15 +2402,12 @@ Source: new.
 5. **System email** (`system_email_config`) is needed by forgot password, email codes and invites,
    so its admin routes are V1 (see [admin.md](admin.md)).
 6. **Security audit, left for a decision** (each would change what the unchanged frontend does):
-   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` now takes the current
-     password or a sign-in of the last 10 minutes (see the route). The unchanged frontend sends only
-     `{ email }`, so after those 10 minutes it shows the `reauth_required` text and the user signs in
-     again. A new address is also confirmed by a link mailed to it, and the old one is told once it
-     changes. `totp.enable` (only `{ code }` of the new secret) and creating or editing a rule with a
-     `forward` action (the rule form sends no password and drops the error text) still take no
-     password or code: requiring one would break these screens. Still open: the admin user editor
-     sets a user's recovery address at once (an admin is trusted), and a password prompt in the
-     frontend.
+   - _Re-authentication for sensitive changes._ `auth.updateRecoveryEmail` and `totp.enable` take the
+     current password, or a confirmation of the last five minutes; the administrator's routes ask for the
+     same confirmation ([admin.backupReauth](admin.md#adminbackupreauth)). A new recovery address is also
+     confirmed by a link mailed to it, and the old one is told once it changes. Still open: creating or
+     editing a rule with a `forward` action takes no password or code (the rule form sends no password and
+     drops the error text).
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
      (after fixing existing duplicates) is proposed (issue #49).

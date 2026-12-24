@@ -152,6 +152,7 @@ export const ad: Shape<typeof fr> = {
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
+    passAgain: 'Enter the password again: the server, the port or the user changed.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
     fromEmailHint: 'Defaults to the username.',
@@ -254,10 +255,14 @@ export const ad: Shape<typeof fr> = {
       undecryptable_secrets: 'Some values cannot be decrypted with this instance’s key: they were left out.',
       passkeys_excluded: 'Passkeys are never backed up: everyone will have to register new ones.',
       signed_out: 'You will be signed out after the restore.',
+      chat_deleted:
+        'Backups do not hold the chat: the one of this instance, with all its messages, will be deleted.',
       other_version: 'This backup comes from another version of Plimail.',
     },
     errors: {
       reauth_required: 'Confirm your identity first.',
+      means_too_new:
+        'This was changed less than an hour ago, so it cannot confirm your identity yet. Use an older passkey, or try again later.',
       job_running: 'A backup or restore is already running. Try again once it has finished.',
       weak_passphrase: 'The passphrase is too short: at least 12 characters.',
       backup_failed: 'The backup failed. Nothing was changed.',

@@ -12,15 +12,18 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { sql } from 'kysely';
+import { confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, completeSignIn, signInBudgetHit, TOO_MANY, tooMany, USER_COLUMNS } from '../auth/http.ts';
 import { PASSKEY_OPTIONS_LIMIT, rateLimitAddress } from '../auth/limits.ts';
+import { newUntil } from '../auth/newMeans.ts';
 import {
   CHALLENGE_TTL_MS,
   cleanPasskeyName,
   MAX_PASSKEYS,
   type PasskeyChallenge,
   passkeyView,
+  type RelyingParty,
   relyingParty,
   userHandle,
   userHandleBase64Url,
@@ -38,6 +41,11 @@ const PASSWORD_LOGIN_OFF = {
 const CHALLENGE_GONE = {
   error: 'This request has expired or was already used. Try again.',
   code: 'challenge',
+};
+/** A passkey added less than an hour ago signs in, but confirms nothing yet (auth/newMeans.ts). */
+const PASSKEY_TOO_NEW = {
+  error: 'This passkey was added less than an hour ago and cannot confirm your identity yet.',
+  code: 'means_too_new',
 };
 const VIEW_COLUMNS = ['id', 'name', 'created_at', 'last_used_at', 'backed_up'] as const;
 
@@ -91,10 +99,61 @@ export function registerPasskeyRoutes(api: Api): void {
     delete session.data.passkeyChallenge;
     if (!pending || pending.purpose !== purpose || typeof pending.challenge !== 'string') return null;
     if (!(pending.until > deps.auth.now())) return null;
-    if (purpose === 'register' && pending.userId !== session.userId) return null;
+    if (purpose !== 'login' && pending.userId !== session.userId) return null;
     return deps.auth.once.first(`passkey_challenge:${pending.challenge}`, CHALLENGE_TTL_MS)
       ? pending.challenge
       : null;
+  };
+
+  /** Whether `response` answers `challenge` with this passkey. Moves its counter and marks it used. */
+  const assertionHolds = async (
+    p: Extract<RelyingParty, { available: true }>,
+    challenge: string,
+    response: AuthenticationResponseJSON,
+    passkey: {
+      id: string;
+      credential_id: string;
+      public_key: Buffer;
+      counter: string | number | bigint;
+      transports: unknown;
+    },
+  ): Promise<boolean> => {
+    let info: { newCounter: number; credentialBackedUp: boolean };
+    try {
+      const v = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challenge,
+        expectedOrigin: p.origins,
+        expectedRPID: p.rpId,
+        credential: {
+          id: passkey.credential_id,
+          publicKey: new Uint8Array(passkey.public_key),
+          counter: Number(passkey.counter),
+          transports: transportsOf(passkey.transports),
+        },
+        requireUserVerification: true,
+      });
+      if (!v.verified) return false;
+      info = v.authenticationInfo;
+    } catch (err) {
+      deps.log.warn({ err, passkeyId: passkey.id }, 'passkey refused');
+      return false;
+    }
+    // The counter must go up (0 stays 0 for authenticators without one); checked in the UPDATE so two
+    // requests with the same assertion cannot both pass.
+    const moved = await deps.db
+      .updateTable('passkeys')
+      .set({
+        counter: info.newCounter,
+        backed_up: info.credentialBackedUp === true,
+        last_used_at: sql`NOW()`,
+      })
+      .where('id', '=', passkey.id)
+      .where(sql<boolean>`(counter < ${info.newCounter} OR (counter = 0 AND ${info.newCounter}::bigint = 0))`)
+      .executeTakeFirst();
+    if (Number(moved.numUpdatedRows) > 0) return true;
+    deps.log.warn({ passkeyId: passkey.id }, 'passkey refused: the counter did not go up');
+    return false;
   };
 
   /** The account password again, before adding or removing a passkey. Returns the user, or the answer. */
@@ -197,45 +256,77 @@ export function registerPasskeyRoutes(api: Api): void {
     const handle = response.response?.userHandle;
     if (handle && handle !== userHandleBase64Url(user.id)) return failed(who);
 
-    let info: { newCounter: number; credentialBackedUp: boolean };
-    try {
-      const v = await verifyAuthenticationResponse({
-        response,
-        expectedChallenge: challenge,
-        expectedOrigin: p.origins,
-        expectedRPID: p.rpId,
-        credential: {
-          id: passkey.credential_id,
-          publicKey: new Uint8Array(passkey.public_key),
-          counter: Number(passkey.counter),
-          transports: transportsOf(passkey.transports),
-        },
-        requireUserVerification: true,
-      });
-      if (!v.verified) return failed(who);
-      info = v.authenticationInfo;
-    } catch (err) {
-      deps.log.warn({ err, passkeyId: passkey.id }, 'passkey sign-in refused');
-      return failed(who);
-    }
-    // The counter must go up (0 stays 0 for authenticators without one); checked in the UPDATE so two
-    // sign-ins with the same assertion cannot both pass.
-    const moved = await deps.db
-      .updateTable('passkeys')
-      .set({
-        counter: info.newCounter,
-        backed_up: info.credentialBackedUp === true,
-        last_used_at: sql`NOW()`,
-      })
-      .where('id', '=', passkey.id)
-      .where(sql<boolean>`(counter < ${info.newCounter} OR (counter = 0 AND ${info.newCounter}::bigint = 0))`)
-      .executeTakeFirst();
-    if (Number(moved.numUpdatedRows) === 0) {
-      deps.log.warn({ passkeyId: passkey.id }, 'passkey sign-in refused: the counter did not go up');
-      return failed(who);
-    }
+    if (!(await assertionHolds(p, challenge, response, passkey))) return failed(who);
     budget.release();
     return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
+  });
+
+  // « Confirm it is you » with a passkey (auth/adminConfirmation.ts), for whoever has no password at hand or lost
+  // their authenticator. The passkey verifies its user, as at sign-in, where it stands for both factors.
+  api.route(R['passkeys.confirmOptions'], async (c) => {
+    const device = deviceSession(c);
+    if (device) return device;
+    const { max, windowMs } = PASSKEY_OPTIONS_LIMIT;
+    const r = deps.auth.limiter.consume(`passkey-confirm:${c.get('userId')}`, max, windowMs);
+    if (r.limited) return tooMany(c, r.resetMs, { error: TOO_MANY });
+    const p = rp();
+    if (!p.available) return unavailable(c) as Response;
+    if (await passwordLoginDisabled(deps.db)) return c.json(PASSWORD_LOGIN_OFF, 403);
+    const own = await deps.db
+      .selectFrom('passkeys')
+      .select(['credential_id', 'transports', 'created_at'])
+      .where('user_id', '=', c.get('userId'))
+      .execute();
+    if (own.length === 0) return c.json({ error: 'You have no passkey yet.', code: 'noPasskey' }, 409);
+    const older = own.filter((row) => newUntil(row.created_at, deps.auth.now()) === null);
+    if (older.length === 0) return c.json(PASSKEY_TOO_NEW, 409);
+    const options = await generateAuthenticationOptions({
+      rpID: p.rpId,
+      userVerification: 'required',
+      timeout: CHALLENGE_TTL_MS,
+      allowCredentials: older.map((row) => ({
+        id: row.credential_id,
+        transports: transportsOf(row.transports),
+      })),
+    });
+    rememberChallenge(c, 'confirm', options.challenge, c.get('userId'));
+    return c.json({ options });
+  });
+
+  api.route(loose(R['passkeys.confirmVerify']), async (c, { body }) => {
+    const device = deviceSession(c);
+    if (device) return device;
+    const budget = await signInBudgetHit(c);
+    if (budget instanceof Response) return budget;
+    const p = rp();
+    if (!p.available) return unavailable(c) as Response;
+    const challenge = takeChallenge(c, 'confirm');
+    if (await passwordLoginDisabled(deps.db)) return c.json(PASSWORD_LOGIN_OFF, 403);
+    const response = body.response as AuthenticationResponseJSON | undefined;
+    if (!response || typeof response !== 'object' || typeof response.id !== 'string' || !response.id) {
+      return c.json({ error: 'Passkey response required' }, 400);
+    }
+    if (!challenge) return c.json(CHALLENGE_GONE, 400);
+    // Only the user's own: somebody else's passkey confirms nothing here.
+    const passkey = await deps.db
+      .selectFrom('passkeys')
+      .selectAll()
+      .where('credential_id', '=', response.id)
+      .where('user_id', '=', c.get('userId'))
+      .executeTakeFirst();
+    if (!passkey || !(await assertionHolds(p, challenge, response, passkey))) {
+      void logAuthEvent(deps.db, deps.log, 'login_fail', {
+        userId: c.get('userId'),
+        username: c.get('session').data.username,
+        ip: clientIp(c),
+        success: false,
+      });
+      // Never 401: the web app signs out on one.
+      return c.json({ error: 'The passkey could not be verified.', code: 'rejected' }, 400);
+    }
+    budget.release();
+    if (newUntil(passkey.created_at, deps.auth.now()) !== null) return c.json(PASSKEY_TOO_NEW, 400);
+    return c.json({ confirmedUntil: new Date(confirmIdentity(c, deps.auth.now())).toISOString() });
   });
 
   api.route(R['passkeys.list'], async (c) => {

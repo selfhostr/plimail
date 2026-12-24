@@ -13,6 +13,7 @@ import {
 import { k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
 import { adx } from './extra.ts';
+import { useIdentity } from './person/identity.tsx';
 import {
   errorText,
   isForbidden,
@@ -31,7 +32,8 @@ const DEFAULT_PORT = '587';
 type Config = { host: string; port: number; user: string; pass: string; fromName: string; fromEmail: string };
 
 function SmtpForm({ config }: { config: Config | null }) {
-  const save = useSaveSystemEmail();
+  const { guard, dialog } = useIdentity();
+  const save = useSaveSystemEmail(guard);
   const test = useTestSystemEmail();
   const remove = useDeleteSystemEmail();
   const [host, setHost] = useState(config?.host ?? '');
@@ -168,6 +170,7 @@ function SmtpForm({ config }: { config: Config | null }) {
           })
         }
       />
+      {dialog}
     </>
   );
 }

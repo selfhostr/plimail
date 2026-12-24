@@ -159,6 +159,7 @@ describe('every way in ends', () => {
     await addUser('root', { is_admin: true });
     await addWaysIn(id);
     const admin = await signedIn(app, 'root');
+    expect((await admin.post('/api/admin/backup/confirm', { password: PASSWORD })).status).toBe(200);
     expect((await admin.post(`/api/admin/users/${id}/${path}`, body)).status).toBe(200);
     expect(await count('passkeys', id)).toBe(0);
     expect(await count('trusted_devices', id)).toBe(0);

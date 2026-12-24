@@ -41,6 +41,8 @@ async function build() {
     username: 'root',
     isAdmin: true,
     sessionEpoch: 0,
+    // Confirmed who they are a moment ago (stepUp.test.ts has the refusals without it).
+    backupConfirmation: { userId: adminId, until: Date.now() + 60_000 },
   });
   const bob = await loginCookie(deps, { userId: bobId, username: 'bob' });
   const as = (cookie: string, method: string, path: string, body?: unknown) =>

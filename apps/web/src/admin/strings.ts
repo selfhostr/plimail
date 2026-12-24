@@ -156,6 +156,7 @@ export const ad = defineStrings('admin.strings.ad', {
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
+    passAgain: 'Saisissez de nouveau le mot de passe : le serveur, le port ou l’utilisateur a changé.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
     fromEmailHint: "Par défaut, le nom d'utilisateur.",
@@ -260,10 +261,14 @@ export const ad = defineStrings('admin.strings.ad', {
       passkeys_excluded:
         "Les clés d'accès ne sont jamais sauvegardées : chacun devra en enregistrer de nouvelles.",
       signed_out: 'Vous serez déconnecté après la restauration.',
+      chat_deleted:
+        'Les sauvegardes ne contiennent pas le chat : celui de cette instance, avec tous ses messages, sera supprimé.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
     } as Record<string, string>,
     errors: {
       reauth_required: "Confirmez d'abord votre identité.",
+      means_too_new:
+        'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
       job_running: 'Une sauvegarde ou une restauration est déjà en cours. Réessayez quand elle est finie.',
       weak_passphrase: 'La phrase secrète est trop courte : 12 caractères au moins.',
       backup_failed: "La sauvegarde a échoué. Rien n'a été modifié.",

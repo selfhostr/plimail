@@ -71,6 +71,8 @@ function initial() {
     /** Set once the user turned two-factor on or off, so the app-wide `auth.me` follows. */
     totpTouched: false,
     totpPending: false,
+    /** A passkey confirmed who is there (`passkeys.confirmVerify`). */
+    confirmed: false,
     /** Codes left of the current set, as `totp.recoveryCodesStatus` says. */
     recoveryRemaining: 7,
     /** What `totp.setup` answers as `qrCode`. */
@@ -183,8 +185,14 @@ export const securityHandlers: RequestHandler[] = [
     return { secret: SECRET, qrCode: security.qrCode };
   }),
   mockRoute(route('totp.enable'), async ({ request }) => {
-    const { code } = await body<{ code: string }>(request);
+    const { code, password } = await body<{ code: string; password?: string }>(request);
     if (code !== TOTP_CODE) return fail(400, 'Invalid code, check your device clock and try again.');
+    if (!password && !security.confirmed)
+      return fail(403, 'Enter your current password to turn on two-factor authentication.', {
+        code: 'reauth_required',
+      });
+    if (password && password !== PASSWORD)
+      return fail(403, 'The current password is wrong', { code: 'wrong_password' });
     security.totpEnabled = true;
     security.totpTouched = true;
     security.totpPending = false;
@@ -219,6 +227,13 @@ export const securityHandlers: RequestHandler[] = [
   }),
   mockRoute(route('passkeys.status'), () => security.passkeyStatus),
   mockRoute(route('passkeys.list'), () => ({ passkeys: security.passkeys })),
+  mockRoute(route('passkeys.confirmOptions'), () => ({ options: { challenge: 'Y2hhbGxlbmdl' } })),
+  mockRoute(route('passkeys.confirmVerify'), () => {
+    security.confirmed = true;
+    const confirmedUntil = new Date(Date.now() + 5 * 60_000).toISOString();
+    adminMock.confirmedUntil = confirmedUntil;
+    return { confirmedUntil };
+  }),
   mockRoute(route('passkeys.registrationOptions'), async ({ request }) => {
     const { password } = await body<{ password: string }>(request);
     if (password !== PASSWORD) return fail(400, 'Incorrect password', { reauth: 'password' });

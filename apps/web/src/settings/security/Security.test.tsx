@@ -293,6 +293,9 @@ describe('security: two-factor', () => {
     expect(img.getAttribute('src')?.startsWith('data:image/png')).toBe(true);
     expect(within(d).getByText('JBSWY3DPEHPK3PXP')).toBeTruthy();
     await user.type(within(d).getByLabelText('Code à 6 chiffres'), '000000');
+    // The code alone is not enough: the password too.
+    expect(within(d).getByRole('button', { name: 'Activer' }).hasAttribute('disabled')).toBe(true);
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
     await user.click(within(d).getByRole('button', { name: 'Activer' }));
     expect((await within(d).findByRole('alert')).textContent).toContain("Ce code n'est pas bon");
     expect(security.totpEnabled).toBe(false);

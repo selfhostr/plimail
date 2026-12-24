@@ -3,6 +3,16 @@ import { invitedUser, NO_ID, stored, v11EmptyCase } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const user2 = async (ctx: Ctx) => ({ id: (await invitedUser(ctx)).id });
+/**
+ * A second session of the admin, which has just confirmed who it is (`admin.backupReauth`): what the sensitive writes
+ * ask for. The main one stays unconfirmed, for the refusals. The old backend asks for nothing there.
+ */
+const confirmedAdmin = async (ctx: Ctx) => {
+  const client = (ctx.store.get('confirmedAdmin') as Ctx['http'] | undefined) ?? (await ctx.signIn());
+  ctx.store.set('confirmedAdmin', client);
+  await client.post('/api/admin/backup/confirm', { password: ctx.admin.password });
+  return client;
+};
 const inviteEmail = (ctx: Ctx) => `invitee.${ctx.runId}@contract.plimail.test`;
 const NEW_ADMIN = 'new route (#49, administration): the old backend has none';
 const NEW_BACKUP =
@@ -12,10 +22,14 @@ const v11 = 'V1.1-empty: the contract has the new answer, the old backend implem
 /** Fixtures of the admin routes, by route id. See e2e/README.md. */
 export default defineFixtures({
   'admin.listUsers': { query: { limit: '50', offset: '0' } },
-  'admin.updateUser': { params: user2, body: { recoveryEmail: null } },
+  'admin.updateUser': { client: confirmedAdmin, params: user2, body: { recoveryEmail: null } },
   // Answers ok even when the user has no two-factor.
-  'admin.disableUserTotp': { params: user2 },
-  'admin.setUserPassword': { params: user2, body: { password: 'user2-password-changed' } },
+  'admin.disableUserTotp': { client: confirmedAdmin, params: user2 },
+  'admin.setUserPassword': {
+    client: confirmedAdmin,
+    params: user2,
+    body: { password: 'user2-password-changed' },
+  },
   'admin.createUser': [
     {
       name: 'ok',
@@ -95,6 +109,7 @@ export default defineFixtures({
   },
   // System email through the lab's Mailpit: the test message stays in Mailpit.
   'admin.saveSystemEmail': {
+    client: confirmedAdmin,
     body: (ctx) => ({
       host: ctx.env.mail.host,
       port: ctx.env.mail.smtpPort,

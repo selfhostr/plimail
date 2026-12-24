@@ -18,6 +18,7 @@ import {
   TextButton,
 } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
+import { PasskeyConfirm } from '../settings/security/PasskeyConfirm.tsx';
 import s from './Admin.module.css';
 import { executeRestore, planRestore, type RestorePlan, type RestoreResult } from './backupApi.ts';
 import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
@@ -51,7 +52,15 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
       onSuccess: () => setSecret(''),
     });
   };
-  if (kind === 'totpSetup') return <Note>{b.totpSetup}</Note>;
+  // The passkey's success refreshes the state this section reads.
+  const passkey = <PasskeyConfirm onDone={() => setSecret('')} />;
+  if (kind === 'totpSetup')
+    return (
+      <>
+        <Note>{b.totpSetup}</Note>
+        {passkey}
+      </>
+    );
   if (kind === 'oidc') return <Note>{b.oidc}</Note>;
   return (
     <form className={s.rows} onSubmit={submit} aria-label={b.confirmTitle}>
@@ -73,6 +82,7 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
             <PrimaryButton type="submit" isDisabled={confirm.isPending || !secret.trim()}>
               {confirm.isPending ? k.pending : b.confirm}
             </PrimaryButton>
+            {passkey}
           </span>
         )}
       </Setting>

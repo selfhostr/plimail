@@ -6,7 +6,7 @@ import { type ExistsEvent, type FlagsEvent, ImapFlow } from 'imapflow';
 import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
-import { Connector, forceClose, type Lookup } from './connect.ts';
+import { Connector, forceClose, type Lookup, serverKey } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
 import {
   extractImapError,
@@ -308,7 +308,7 @@ export class ConnectionManager {
     };
     if (!opts.background) return run();
     return this.background.run(
-      a.host,
+      serverKey(a.creds),
       run,
       this.t.backgroundAdmissionTimeoutMs,
       'Background connection admission timed out',
@@ -351,7 +351,7 @@ export class ConnectionManager {
     if (until > 0) throw new ProviderRefusingError(until);
     const profile = providerProfile(creds.host, creds.oauthProvider);
     await this.background.run(
-      creds.host.toLowerCase(),
+      serverKey(creds),
       async () => {
         let client: ImapFlow;
         try {
@@ -1019,7 +1019,7 @@ export class ConnectionManager {
       }
       this.setCreds(a, creds);
       await this.background.run(
-        a.host,
+        serverKey(a.creds),
         async () => {
           a.lastPollAt = Date.now();
           const client = await this.connector.open(a.creds, 'fresh', a.profile, { accountId: a.id });

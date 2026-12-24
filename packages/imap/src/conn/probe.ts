@@ -14,6 +14,13 @@ export type ImapProbeResult =
 
 const LOGOUT_BOUND_MS = 2_000;
 
+/** A login is a few short lines: the caps of a mail session (IMAP_RESPONSE_LIMITS) are for whole messages. */
+export const PROBE_RESPONSE_LIMITS = {
+  maxLiteralSize: 256 * 1024,
+  maxLineLength: 256 * 1024,
+  maxResponseSize: 512 * 1024,
+} as const;
+
 class ProbeTimeout extends Error {}
 
 function within<T>(work: Promise<T>, ms: number, onTimeout: () => void): Promise<T> {
@@ -38,7 +45,7 @@ export async function probeImapLogin(
   timeoutMs: number,
   createClient: (o: ImapProbeOptions) => ImapProbeClient = (o) => new ImapFlow(o),
 ): Promise<ImapProbeResult> {
-  const client = createClient(options);
+  const client = createClient({ ...options, ...PROBE_RESPONSE_LIMITS });
   // An unhandled 'error' event would take the process down.
   client.on('error', () => {});
   try {

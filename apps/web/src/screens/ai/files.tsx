@@ -1,10 +1,12 @@
 // The files given to the assistant: sent to our server as soon as they are chosen, dropped or pasted, so that the
 // chip says whether they can be read before anything is asked (specs/api/ai.md#files). They stay above the field, and
 // go with each question, until they are taken out. The file itself is kept for this tab, for the mail it may join.
+
 import { AI_FILE_MAX_BYTES, AI_FILES_MAX, AiFile, type AiFileProblem, ai } from '@plimail/contract';
 import { IconButton, IconClose } from '@plimail/ui';
 import { useSyncExternalStore } from 'react';
 import { api } from '../../app/api.ts';
+import { uuid } from '../../app/uuid.ts';
 import { formatSize } from '../compose/draft.ts';
 import { pastedName, safeFilename } from '../compose/files.ts';
 import { IconPaperclip } from '../compose/icons.tsx';
@@ -90,7 +92,7 @@ const forget = (id: string) => {
 /** Up to AI_FILES_MAX at once: the others are left out, and the caller says so. */
 export function addFiles(list: readonly File[]): boolean {
   const room = AI_FILES_MAX - given.length;
-  const added = list.slice(0, Math.max(0, room)).map((file) => ({ key: crypto.randomUUID(), file }));
+  const added = list.slice(0, Math.max(0, room)).map((file) => ({ key: uuid(), file }));
   set([...given, ...added]);
   for (const x of added) void send(x);
   return list.length <= room;

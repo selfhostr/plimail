@@ -12,6 +12,7 @@ import { type Account, api, useAccounts } from '../../app/api.ts';
 import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
 import { registerUnsaved } from '../../app/unsaved.ts';
+import { uuid } from '../../app/uuid.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { openedDraft, sealedDraftBody, sealedKeepsFiles } from '../../pgp/draft.ts';
@@ -137,7 +138,7 @@ async function draftFiles(id: string, body: Body | undefined, signal: AbortSigna
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: a.type });
     const content = base64Of(await readDataUrl(blob, () => {}, signal));
     out.push({
-      id: crypto.randomUUID(),
+      id: uuid(),
       filename: safeFilename(a.filename),
       contentType: a.type || 'application/octet-stream',
       size: blob.size,
@@ -817,7 +818,7 @@ export function ComposeForm(props: {
     const ready = outgoing(draftRef.current);
     try {
       await api.call(route('mailSend.createScheduled'), {
-        body: scheduledBody(ready, at, Intl.DateTimeFormat().resolvedOptions().timeZone, crypto.randomUUID()),
+        body: scheduledBody(ready, at, Intl.DateTimeFormat().resolvedOptions().timeZone, uuid()),
       });
       finished.current = true;
       if (user) rememberRecipients(user, recipientsOf(ready));
@@ -1008,7 +1009,7 @@ export function ComposeForm(props: {
     );
   };
   const addFiles = (list: File[]) => {
-    for (const f of list) readFile(f, crypto.randomUUID());
+    for (const f of list) readFile(f, uuid());
   };
   /** A tile dragged from a mail: its bytes come through the same door as a file dropped from the desktop. */
   const addAttachmentOf = (a: AttachmentDrag) => {
@@ -1060,7 +1061,7 @@ export function ComposeForm(props: {
    * `readers` meanwhile, so the message cannot be sent, scheduled or saved away while a picture is still missing.
    */
   const pasteInline = (html: string): boolean => {
-    const id = `paste-${crypto.randomUUID()}`;
+    const id = `paste-${uuid()}`;
     const controller = new AbortController();
     readers.current.set(id, controller);
     // The room a picture takes is held from the moment it is read, as for a pasted file.

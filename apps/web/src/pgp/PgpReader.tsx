@@ -1,5 +1,6 @@
 import { Button } from '@plimail/ui';
 import { type ReactNode, useEffect, useState } from 'react';
+import { uuid } from '../app/uuid.ts';
 import { IconAlert, IconLock, IconSignature } from '../screens/mail/safety/icons.tsx';
 import type { Sign } from '../screens/mail/safety/Safety.tsx';
 import s from './Pgp.module.css';
@@ -61,7 +62,7 @@ function Files({ plain }: { plain: Plain }) {
   const [files, setFiles] = useState<FileLink[]>([]);
   useEffect(() => {
     const made = plain.opened.attachments.map((a) => ({
-      key: crypto.randomUUID(),
+      key: uuid(),
       filename: a.filename,
       size: a.bytes.length,
       // Never typed by the sender: a decrypted HTML file opened inline would run in this origin.

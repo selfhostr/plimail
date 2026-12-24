@@ -1,4 +1,5 @@
-import { useMutation } from '@tanstack/react-query';
+import { ApiError } from '@plimail/client';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useCalendars } from '../../app/api.ts';
 import { plainMessage } from '../../app/plain/plain.ts';
@@ -8,11 +9,36 @@ import { useImportContacts } from '../../screens/contacts/queries.ts';
 import { useAddressBooks } from '../kit/addressBooks.ts';
 import { ErrorText, List, PrimaryButton, Row, Status } from '../kit/Kit.tsx';
 import s from './Data.module.css';
-import { Controls, pick, Select, whyFailed } from './parts.tsx';
+import { Controls, pick, Select } from './parts.tsx';
 import { d } from './strings.ts';
 
 /** What an import did. The server says why an event was refused, and only how many cards were. */
 type Result = { imported: number; skipped: number; failed: number; why: string[] };
+
+/** Why nothing of the file was imported, in the app's language. */
+function refusal(err: unknown, notRight: string): string {
+  if (!(err instanceof ApiError)) return d.networkError;
+  switch (err.status) {
+    case 400:
+      return err.code === 'read_only_book' ? d.destReadOnly : notRight;
+    case 403:
+      return d.destReadOnly;
+    case 404:
+      return d.destGone;
+    case 409:
+      return d.importBusy;
+    case 413:
+      return d.tooBig;
+    case 429:
+      return plain.tooMany;
+    case 502:
+      return plainMessage(err.message) ?? d.destRefused;
+    case 503:
+      return d.destOff;
+    default:
+      return plainMessage(err.message) ?? plain.unknown;
+  }
+}
 
 /** One import of a text file (iCalendar or vCard) into a destination. */
 function DavImport({
@@ -39,7 +65,16 @@ function DavImport({
   const [text, setText] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const run = useMutation({ mutationFn: () => send(id, text ?? '') });
+  const qc = useQueryClient();
+  const run = useMutation({
+    mutationFn: () => send(id, text ?? ''),
+    onError: (err) => {
+      // Deleted elsewhere: the list offered here is out of date.
+      if (err instanceof ApiError && err.status === 404)
+        for (const key of ['calendar.listCalendars', 'addressBooks.list'])
+          void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
 
   async function choose(file: File | undefined) {
     run.reset();
@@ -82,7 +117,7 @@ function DavImport({
         </Controls>
       </Row>
       {problem && <ErrorText>{problem}</ErrorText>}
-      {run.isError && <ErrorText>{whyFailed(run.error)}</ErrorText>}
+      {run.isError && <ErrorText>{refusal(run.error, notRight)}</ErrorText>}
       {r && (
         <>
           <Status tone={r.failed > 0 ? 'bad' : 'ok'} text>

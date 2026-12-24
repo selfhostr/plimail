@@ -21,7 +21,7 @@ export default defineConfig({
     {
       name: 'chromium',
       // demo-smoke.spec.ts reads a running demo (playwright.demo.config.ts), not the mock build.
-      testIgnore: ['pwa.spec.ts', 'offline-shell.spec.ts', 'demo-smoke.spec.ts'],
+      testIgnore: ['pwa.spec.ts', 'offline-shell.spec.ts', 'insecure.spec.ts', 'demo-smoke.spec.ts'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
     },
     {
@@ -32,6 +32,19 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         deviceScaleFactor: 1,
         baseURL: `http://localhost:${prodPort}`,
+      },
+    },
+    {
+      // The same build by its name on a local network, without https: `localhost` is the one http address a browser
+      // trusts, and hides nothing there.
+      name: 'insecure',
+      testMatch: 'insecure.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+        baseURL: `http://plimail.test:${prodPort}`,
+        launchOptions: { args: ['--host-resolver-rules=MAP plimail.test localhost'] },
       },
     },
   ],

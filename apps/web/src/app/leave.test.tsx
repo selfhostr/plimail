@@ -19,7 +19,7 @@ import { findFromPicker } from '../test/fromPicker.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { page, resetPage } from './leave.ts';
 import { chatDraftsKey, unsentKey } from './storedKeys.ts';
-import { registerUnsaved, TAB } from './unsaved.ts';
+import { atRiskHere, registerUnsaved, TAB, watchAway } from './unsaved.ts';
 
 const USER = 'plimail-offline-user';
 const SAVE = `*${route('mailSend.saveDraft').path}`;
@@ -35,6 +35,8 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
+  // An earlier test's page went; this one is here.
+  window.dispatchEvent(new Event('pageshow'));
   resetMockSession();
   resetComposeMock();
   (globalThis as { __mockNoChat?: boolean }).__mockNoChat = true;
@@ -164,6 +166,23 @@ describe('nothing stays', () => {
     expect(localStorage.getItem(USER)).toBeNull();
     expect(personal()).toEqual([]);
     for (const store of ['queries', 'renders', 'queue'] as const) expect(await kv.keys(store)).toEqual([]);
+  });
+
+  it('drawn while the app is going: not its windows either, which stand beside it', async () => {
+    const root = document.documentElement;
+    const { queryClient } = await renderApp('/mail');
+    await leaveTraces();
+    const seen: string[] = [];
+    const watch = new MutationObserver(() =>
+      seen.push(root.hasAttribute('data-leaving') ? 'hidden' : 'drawn'),
+    );
+    watch.observe(root, { attributes: true, attributeFilter: ['data-leaving'] });
+    dead();
+    await act(() => queryClient.invalidateQueries({ queryKey: ['auth.me'] }));
+    await waitFor(() => expect(loads).toEqual(['reload']));
+    watch.disconnect();
+    // Hidden before the app goes, drawn again with the sign-in page.
+    expect(seen).toEqual(['hidden', 'drawn']);
   });
 
   it('nor the notifications on the screen, nor the count on the icon', async () => {
@@ -474,6 +493,50 @@ describe('a message being written', () => {
     await waitFor(() => expect(loads).toEqual(['reload']));
     expect(router.state.location.search).toMatchObject({ notice: 'expiredLost' });
     expect(JSON.stringify(Object.entries(localStorage))).not.toContain('Secret');
+  });
+
+  it('that was saved after the user left the tab asks nothing: its word goes with it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let risk = true;
+    const off = registerUnsaved({ atRisk: () => risk, keep: () => true });
+    const stop = watchAway('u');
+    const word = () => localStorage.getItem(unsentKey('u', TAB));
+    try {
+      window.dispatchEvent(new Event('blur'));
+      expect(word()).not.toBeNull();
+      vi.advanceTimersByTime(3_000);
+      expect(word()).not.toBeNull();
+      risk = false;
+      vi.advanceTimersByTime(1_000);
+      expect(word()).toBeNull();
+    } finally {
+      stop();
+      off();
+      vi.useRealTimers();
+    }
+  });
+
+  it('said to be held by a tab that is gone asks nothing', async () => {
+    const word = (tab: string, at = Date.now()) =>
+      localStorage.setItem(unsentKey('u', tab), JSON.stringify({ at }));
+    word('gone');
+    // Without locks (http) a recent word is believed, not an old one.
+    expect(await atRiskHere('u')).toBe(true);
+    word('gone', Date.now() - 2 * 3_600_000);
+    expect(await atRiskHere('u')).toBe(false);
+    word('gone');
+    const held: { name: string }[] = [];
+    vi.stubGlobal(
+      'navigator',
+      Object.create(navigator, { locks: { value: { query: async () => ({ held }) } } }),
+    );
+    try {
+      expect(await atRiskHere('u')).toBe(false);
+      held.push({ name: 'plimail.tab.gone' });
+      expect(await atRiskHere('u')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('held by a tab too slow to answer is asked about all the same', async () => {

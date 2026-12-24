@@ -22,3 +22,8 @@
 :global(html[data-locked]) body > :has([data-over-lock]) {
   z-index: 2147483647 !important;
 }
+
+/* A session on its way out (app/leave.ts): the app, and its windows beside it. */
+:global(html[data-leaving]) body > * {
+  display: none !important;
+}

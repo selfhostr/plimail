@@ -10,9 +10,9 @@ import { useSyncExternalStore } from 'react';
 import { forgetOffline, lastUser } from '../offline/offline.ts';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
 import type { Notice } from '../screens/auth/session.ts';
-import { atRiskKeys, forgetKeys, type How, howLeft, LAST_USER, noteHow, unsavedKeys } from './storedKeys.ts';
+import { forgetKeys, type How, howLeft, LAST_USER, noteHow, unsavedKeys } from './storedKeys.ts';
 import { unfinishedLock } from './unfinished.ts';
-import { keepUnsaved, saveUnsaved, somethingUnsaved } from './unsaved.ts';
+import { atRiskHere, keepUnsaved, lookAgain, saveUnsaved, somethingUnsaved } from './unsaved.ts';
 
 /** The page loads, apart so that a test can stand in for them. */
 export const page = {
@@ -45,6 +45,7 @@ export function resetPage() {
   if (lastSweep) window.removeEventListener('pagehide', lastSweep);
   lastSweep = null;
   document.body.style.removeProperty('display');
+  hideAll(false);
   answer(false);
 }
 
@@ -96,6 +97,24 @@ export function sweepAtTheEnd(user: string | null, how: How) {
 type Nav = { navigate(options: object): Promise<unknown> };
 type Cache = { clear(): void };
 
+/**
+ * Nothing of <body> is drawn (Gate.module.css): the windows of the app (attachment viewer, dialogs, menus) stand there,
+ * beside the app and not in it.
+ */
+function hideAll(on: boolean) {
+  if (on) document.documentElement.dataset.leaving = '';
+  else delete document.documentElement.dataset.leaving;
+}
+
+/** Takes the whole app away, then shows the sign-in page in its place. */
+async function goToLogin(router: Nav, search: object = {}) {
+  try {
+    await router.navigate({ to: '/login', search, replace: true });
+  } finally {
+    hideAll(false);
+  }
+}
+
 export type Leaving = {
   notice?: Notice | undefined;
   /** The page to come back to. */
@@ -113,20 +132,22 @@ export type Leaving = {
 export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<void> {
   if (leaving || (signingOut && how.unsaved === 'keep')) return;
   leaving = true;
+  hideAll(true);
   const user = shown ?? lastUser();
   // Another tab ended this session by a sign-out or by wrong PINs: it has the last word on what stays.
   const unsaved = howLeft() === 'drop' ? 'drop' : how.unsaved;
-  const atRisk = somethingUnsaved() || (user !== null && atRiskKeys(user).length > 0);
+  const own = somethingUnsaved();
   const allKept = unsaved === 'drop' || user === null || keepUnsaved(user);
   let { notice } = how;
-  if (notice === 'lockedOut' && atRisk) notice = 'lockedOutDraft';
+  if (notice === 'lockedOut' && (own || (user !== null && (await atRiskHere(user)))))
+    notice = 'lockedOutDraft';
   if (!allKept) notice = 'expiredLost';
   else if (unsaved === 'keep' && user && unsavedKeys(user).length > 0) notice = 'expiredDraft';
   const search = { ...(how.redirect ? { redirect: how.redirect } : {}), ...(notice ? { notice } : {}) };
   if (user === null || lastUser() === null || lastUser() === user) noteHow(unsaved);
   try {
     // Leave first, then forget: the page behind must not ask again and get a storm of 401.
-    await router.navigate({ to: '/login', search, replace: true });
+    await goToLogin(router, search);
     unfinishedLock.clear();
     cache.clear();
     await forgetUser(user, unsaved);
@@ -146,13 +167,14 @@ export async function leave(router: Nav, cache: Cache, how: Leaving): Promise<vo
 export async function leftElsewhere(router: Nav, cache: Cache, user: string): Promise<void> {
   if (leaving) return;
   leaving = true;
+  hideAll(true);
   const how: How = lastUser() === null ? howLeft() : 'drop';
   const allKept = how === 'drop' || keepUnsaved(user);
   // Whoever is there now has their own mail to see; nobody, and this tab says what became of its texts.
   const notice = !allKept ? 'expiredLost' : unsavedKeys(user).length > 0 ? 'expiredDraft' : 'expired';
   try {
     // Everything drawn goes first, with what it still wanted to write.
-    await router.navigate({ to: '/login', replace: true });
+    await goToLogin(router);
     cache.clear();
     await forgetUser(user, how);
   } finally {
@@ -187,7 +209,7 @@ export function watchOtherTabs(router: Nav, cache: Cache, user: string): () => v
     if (data.risk) heardRisk = true;
     if (!data.ask || !somethingUnsaved()) return;
     own.postMessage({ user, risk: true } satisfies TabMessage);
-    void saveUnsaved();
+    void saveUnsaved().then(lookAgain);
   });
   return () => {
     window.removeEventListener('storage', changed);
@@ -199,7 +221,7 @@ export function watchOtherTabs(router: Nav, cache: Cache, user: string): () => v
 
 /**
  * How long the other tabs have to answer once, and to save what they hold. One that is too slow to answer has written
- * down what it holds, or that it holds something, when it left the front (app/unsaved.ts): `atRiskKeys`.
+ * down what it holds, or that it holds something, when it left the front: `atRiskHere`.
  */
 const ANSWER_MS = 200;
 const OTHER_TABS_MS = 3_000;
@@ -213,7 +235,7 @@ export async function allSaved(user: string | null): Promise<boolean> {
     heardRisk = false;
     channel?.postMessage({ user, ask: true } satisfies TabMessage);
     await new Promise((resolve) => setTimeout(resolve, ANSWER_MS));
-    if (!heardRisk && atRiskKeys(user).length === 0) return true;
+    if (!heardRisk && !(await atRiskHere(user))) return true;
     if (Date.now() > until) return false;
   }
 }

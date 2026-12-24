@@ -1,8 +1,10 @@
 // Saved searches ("dossiers intelligents") live in the user's preferences (`savedSearches`, written whole by
 // `auth.patchPreferences`), so they follow the account to every device. Recent searches stay in this browser.
+
 import { useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { SEARCHES } from '../app/storedKeys.ts';
+import { uuid } from '../app/uuid.ts';
 import { PREFS_KEY, usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 
 export type SavedSearch = {
@@ -27,7 +29,7 @@ export function useSavedSearchActions() {
   const write = (next: SavedSearch[]) => patch.mutate({ savedSearches: next });
   return {
     save(name: string, q: string): boolean {
-      const entry = { id: crypto.randomUUID(), name: name.trim(), q: q.trim() };
+      const entry = { id: uuid(), name: name.trim(), q: q.trim() };
       if (!entry.name || !entry.q || current().length >= MAX_SAVED) return false;
       write([...current(), entry]);
       return true;

@@ -1,11 +1,13 @@
 // « Transférer en pièce jointe »: the whole message goes as an .eml file, headers included, which is what an abuse
 // desk or an IT team asks for. The server has no such part, so the source is read here (`mail.getRawMessage`),
 // like any file added to a message, and a new message opens with it attached.
+
 import { buildPath, route } from '@plimail/client';
 import type { QueryClient } from '@tanstack/react-query';
 import { defaultIdentity, identitiesOf } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { api } from '../../app/api.ts';
+import { uuid } from '../../app/uuid.ts';
 import { notify } from '../mail/Notices.tsx';
 import { type Attachment, emptyDraft, prefixSubject } from './draft.ts';
 import { base64Of, readDataUrl, roomLeft, safeFilename } from './files.ts';
@@ -39,7 +41,7 @@ export async function forwardAsAttachment({ qc, accounts, defaultSender }: Forwa
     const filename = emlName(message.subject);
     if (blob.size > roomLeft(0)) return notify(tc.tooLarge(filename, roomLeft(0)));
     const attachment: Attachment = {
-      id: crypto.randomUUID(),
+      id: uuid(),
       filename,
       contentType: 'message/rfc822',
       size: blob.size,

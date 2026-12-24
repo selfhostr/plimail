@@ -108,9 +108,20 @@ export function unsavedKeys(user: string): string[] {
   return keys().filter((k) => ownerOf(k) === user && unsavedDraft(k));
 }
 
-/** What of `user` would be lost with this browser: those texts, and what the other tabs hold and cannot write down. */
-export function atRiskKeys(user: string): string[] {
-  return [...unsavedKeys(user), ...keys().filter((k) => k.startsWith(`${UNSENT}${user}.`))];
+/** The tabs that say they hold something of `user` (app/unsaved.ts), and when they last said it. */
+export function unsentWords(user: string): { tab: string; at: number }[] {
+  const prefix = `${UNSENT}${user}.`;
+  return keys()
+    .filter((k) => k.startsWith(prefix))
+    .map((k) => {
+      let at = 0;
+      try {
+        at = (JSON.parse(localStorage.getItem(k) ?? '{}') as { at?: number }).at ?? 0;
+      } catch {
+        // not readable: too old to be believed
+      }
+      return { tab: k.slice(prefix.length), at };
+    });
 }
 
 /** How the last user of this browser left: may what the server does not have be kept for them? */
@@ -150,8 +161,24 @@ export function forgetKeys(user: string | null, stays: string | null, kept: read
   }
 }
 
+const OLD_REMINDERS = 'plimail.reminders.v1';
+export const remindersKey = (user: string) => `plimail.reminders.${user}`;
+
+/** The reminders closed before they were kept per user become those of `me`, once, when the browser was theirs. */
+export function adoptOldReminders(me: string): void {
+  try {
+    const old = localStorage.getItem(OLD_REMINDERS);
+    if (old === null || localStorage.getItem(LAST_USER) !== me) return;
+    if (localStorage.getItem(remindersKey(me)) === null) localStorage.setItem(remindersKey(me), old);
+    localStorage.removeItem(OLD_REMINDERS);
+  } catch {
+    // storage blocked: they were not kept either
+  }
+}
+
 /** `me` is signed in: nothing of anyone else stays. `changed`: someone else was remembered here until now. */
 export function forgetOthers(me: string, changed: boolean): void {
+  adoptOldReminders(me);
   for (const key of keys()) {
     const owner = ownerOf(key);
     if (owner === null ? changed || OLD.includes(key) : owner !== me) drop(key);

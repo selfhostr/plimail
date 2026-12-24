@@ -135,7 +135,8 @@ export function Gate({ children }: { children: ReactNode }) {
   useEffect(() => (userId ? watchAway(userId) : undefined), [userId]);
   const expired = sessionIsOver(me.error);
   // A dead session leaves nothing behind in the browser. Opening the app signed out is not an expiry: no notice.
-  useEffect(() => {
+  // Before the paint: `leave` hides the windows of the app too.
+  useLayoutEffect(() => {
     if (!expired) return;
     void leave(router, queryClient, {
       redirect: router.state.location.href,

@@ -1,5 +1,7 @@
 // Réglages > Signatures: the reply templates, next to the signatures they resemble.
+
 import { useState } from 'react';
+import { uuid } from '../../app/uuid.ts';
 import {
   ConfirmDialog,
   Empty,
@@ -124,7 +126,7 @@ function TemplateForm({
       pending={pending}
       canSubmit={name.trim() !== ''}
       error={failed ? k.saveError : null}
-      onSubmit={() => onSave({ id: template?.id ?? crypto.randomUUID(), name: name.trim(), html })}
+      onSubmit={() => onSave({ id: template?.id ?? uuid(), name: name.trim(), html })}
       onClose={onClose}
     >
       <Field label={sg.name} value={name} onChange={setName} placeholder={sg.templatePlaceholder} autoFocus />

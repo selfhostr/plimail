@@ -2,6 +2,7 @@
 // window asks this one (its `opener`, same origin) for the draft, and this one lets go of it, so that only one
 // of them ever writes to the saved copy. A reload of the new window has no opener to ask: the draft is in
 // the Drafts folder.
+import { uuid } from '../../app/uuid.ts';
 import type { ComposeDraft } from './draft.ts';
 
 type Handoff = () => Promise<ComposeDraft | null>;
@@ -15,7 +16,7 @@ declare global {
 
 /** Called by the window that gives its draft away. Returns the address of the new window. */
 export function offerDraft(handoff: Handoff): string {
-  const key = crypto.randomUUID();
+  const key = uuid();
   handoffs.set(key, handoff);
   window.__plimailCompose = async (k) => {
     const take = handoffs.get(k);

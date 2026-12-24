@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  atRiskKeys,
+  adoptOldReminders,
   clearHow,
   forgetKeys,
   forgetOthers,
@@ -9,6 +9,7 @@ import {
   noteHow,
   unsavedKeys,
   unsentKey,
+  unsentWords,
 } from './storedKeys.ts';
 
 const DEVICE = ['plimail.theme', 'plimail.language', 'plimail.mail.listWidth', 'plimail.compose.size'];
@@ -81,9 +82,24 @@ describe('what stays in localStorage', () => {
     expect(left()).toEqual(['plimail.recoveryReminder.a', 'plimail.reminders.a']);
   });
 
-  it('a tab that holds something it cannot write down is at risk, and leaves nothing of it', () => {
-    localStorage.setItem(unsentKey('a', 't2'), JSON.stringify({ at: Date.now() }));
-    expect(atRiskKeys('a')).toEqual(['plimail.unsent.a.t2']);
+  it('the reminders closed before they were kept per user are taken over once, by the user of this browser', () => {
+    const old = JSON.stringify({ closed: { k: '2026-12-24T10:00:00.000Z' }, snoozed: {} });
+    localStorage.setItem('plimail-offline-user', 'a');
+    localStorage.setItem('plimail.reminders.v1', old);
+    adoptOldReminders('b');
+    expect(left()).toEqual(['plimail-offline-user', 'plimail.reminders.v1']);
+    adoptOldReminders('a');
+    expect(left()).toEqual(['plimail-offline-user', 'plimail.reminders.a']);
+    expect(localStorage.getItem('plimail.reminders.a')).toBe(old);
+    // Someone else's: not taken, and gone.
+    localStorage.setItem('plimail.reminders.v1', '{}');
+    forgetOthers('b', true);
+    expect(left()).toEqual(['plimail-offline-user', 'plimail.reminders.a']);
+  });
+
+  it('a tab that holds something it cannot write down says so, and leaves nothing of it', () => {
+    localStorage.setItem(unsentKey('a', 't2'), JSON.stringify({ at: 5 }));
+    expect(unsentWords('a')).toEqual([{ tab: 't2', at: 5 }]);
     expect(unsavedKeys('a')).toEqual([]);
     forgetKeys('a', null, unsavedKeys('a'));
     expect(left()).toEqual([]);

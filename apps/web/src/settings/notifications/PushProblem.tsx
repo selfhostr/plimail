@@ -13,8 +13,9 @@ export function CopyBraveAddress() {
   return (
     <TextButton
       onPress={() =>
-        void navigator.clipboard
-          .writeText(BRAVE_SETTINGS)
+        // No clipboard at all on http.
+        void Promise.resolve()
+          .then(() => navigator.clipboard.writeText(BRAVE_SETTINGS))
           .then(() => setCopied(true))
           .catch(() => setCopied(false))
       }

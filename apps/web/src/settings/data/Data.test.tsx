@@ -235,6 +235,28 @@ describe('settings data: import ics and vcf', () => {
     expect(dataMock.davImports[0]?.kind).toBe('ics');
   });
 
+  it.each([
+    [404, { error: 'Not found' }, "Cette destination n'existe plus. Choisissez-en une autre."],
+    [403, { error: 'read-only', code: 'read_only' }, 'Cette destination est en lecture seule.'],
+    [
+      400,
+      { error: 'Unexpected END:VEVENT', code: 'malformed' },
+      "Ce fichier n'est pas un agenda iCalendar (.ics).",
+    ],
+    [502, { error: 'The server answered 507' }, "Le serveur de cette destination a refusé l'import."],
+  ])('says in French why the whole import was refused (%i)', async (status, body, text) => {
+    server.use(http.post('*/api/calendar/calendars/:id/import', () => HttpResponse.json(body, { status })));
+    const user = userEvent.setup();
+    await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Agenda (.ics)');
+    await user.upload(
+      await screen.findByLabelText('Fichier : Agenda (.ics)'),
+      new File(['BEGIN:VCALENDAR\r\nEND:VCALENDAR'], 'a.ics'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Importer : Agenda (.ics)' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(text);
+  });
+
   it('refuses a file that is not an iCalendar, before sending anything', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');

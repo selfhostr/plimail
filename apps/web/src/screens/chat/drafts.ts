@@ -3,7 +3,7 @@
 // same user (app/leave.ts). While the user looks elsewhere there is a copy of the texts in this browser too: this tab
 // may be too slow to answer the one that signs them out, or be thrown away by the browser to save memory.
 import { chatDraftsKey, chatDraftsKeys } from '../../app/storedKeys.ts';
-import { onAway, registerUnsaved, TAB } from '../../app/unsaved.ts';
+import { nameTab, onAway, openTabs, registerUnsaved, TAB } from '../../app/unsaved.ts';
 
 /** The text of each conversation, and the title of a post being written, kept the same way. */
 export const drafts = new Map<string, string>();
@@ -56,9 +56,11 @@ function drop() {
   } catch {}
 }
 onAway(() => {
-  if (owner === null || kept) return;
-  if (hasText()) write(owner, false);
-  else drop();
+  if (owner === null || kept) return false;
+  if (hasText()) return write(owner, false);
+  // Sent since.
+  drop();
+  return false;
 }, drop);
 
 function take(key: string) {
@@ -80,12 +82,10 @@ function copyAt(key: string): Copy {
   }
 }
 
-const lockOf = (tab: string) => `plimail.chat.${tab}`;
-
 /** Takes back what a dead session kept, once: from then on this page holds it. */
 export function takeKept(user: string | undefined): void {
   if (!user) return;
-  if (owner === null) void navigator.locks?.request(lockOf(TAB), () => new Promise(() => {})).catch(() => {});
+  nameTab();
   owner = user;
   kept = false;
   for (const key of chatDraftsKeys(user)) if (copyAt(key).left) take(key);
@@ -93,8 +93,8 @@ export function takeKept(user: string | undefined): void {
 
 /** And what a tab the browser threw away had written down. Known only where tabs can hold a lock. */
 export async function takeOrphans(user: string | undefined): Promise<void> {
-  if (!user || !navigator.locks) return;
-  const { held = [] } = await navigator.locks.query();
-  const open = new Set([lockOf(TAB), ...held.map((l) => l.name ?? '')]);
-  for (const key of chatDraftsKeys(user)) if (!open.has(lockOf(key.split('.').at(-1) ?? ''))) take(key);
+  if (!user) return;
+  const open = await openTabs();
+  if (!open) return;
+  for (const key of chatDraftsKeys(user)) if (!open(key.split('.').at(-1) ?? '')) take(key);
 }

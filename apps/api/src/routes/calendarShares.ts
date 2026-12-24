@@ -8,8 +8,10 @@ import { PROOF_VALID_MS } from '../accounts/addressVerification.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
+import { syncAndTell } from '../calendar/shareHolders.ts';
 import {
   EMAIL_RE,
+  giveToNewHolder,
   insertShare,
   isOwnAddress,
   mergeIcs,
@@ -23,7 +25,6 @@ import {
   sharesOf,
   sharing,
   strangersTo,
-  syncSharesFor,
   viewShares,
 } from '../calendar/shares.ts';
 import { UUID_RE } from '../calendar/store.ts';
@@ -122,6 +123,8 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
       .returning(['id', 'email', 'permission', 'status'])
       .executeTakeFirst();
     if (!row) return notFound(c);
+    // The owner's answer when somebody else proved the address since: the share is for them, who accept it or not.
+    if (body.toNewHolder && (await giveToNewHolder(db, c.get('userId'), row.id))) row.status = 'pending';
     const [view] = await viewShares(db, c.get('userId'), [row]);
     return c.json(view as NonNullable<typeof view>, 200);
   });
@@ -259,7 +262,7 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
 
   api.route(R['calendar.listSharedWithMe'], async (c) => {
     // Shares that wait for a proof this user now holds are bound first; a failure there never fails the list.
-    await syncSharesFor(db, c.get('userId')).catch((err: unknown) => {
+    await syncAndTell(deps, c.get('userId')).catch((err: unknown) => {
       deps.log.warn({ err }, 'calendar share bindings not brought up to date');
     });
     const rows = await sharedWithUser(db, c.get('userId'));

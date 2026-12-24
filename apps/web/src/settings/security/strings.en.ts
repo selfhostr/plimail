@@ -165,6 +165,7 @@ export const sec: Shape<typeof fr> = {
       reply_to: 'Reply-to address',
       assistant: 'Assistant server',
     },
+    otherKind: 'Other access',
   },
   events: {
     title: 'Account activity',

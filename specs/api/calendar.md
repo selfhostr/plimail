@@ -1032,6 +1032,21 @@ or an address a CalDAV server lists grants nothing.
   that expired or an account address changed since hides it. A binding to a user who does not prove the
   address (the `0019` backfill bound shares to holders of typed addresses; `0063` removes those bindings, and a share left unbound is pending again) gives way to the one other user who
   proves it, and the share is `pending` again; an address several users prove binds nobody new.
+- **An address that changes hands** (`apps/api/src/calendar/shareHolders.ts`). Two people who read one mailbox and both prove
+  its address keep what they have: a proof takes nothing from anybody by itself, and nothing moves without one. When
+  somebody proves an address, whoever else has calendars shared with it is checked, after the answer, by one sign-in to
+  the server of each of their accounts on that address:
+  - the server refuses the password: their proof ends (a corrected password proves it again), and the share goes to the
+    one other user who proves the address, `pending`, by the rule above;
+  - it opens the mailbox, on the server the address was just proved on: nothing changes;
+  - anything else changes nothing either, and the owner of the calendar is asked: no answer, a refusal for now
+    (`[UNAVAILABLE]`, too many logins), a mailbox on another server, or an account that signs in without a password (OAuth,
+    JMAP) with no session open.
+    Whoever removed their account on the address has no proof any more, and is not checked.
+- The owner of a calendar is told in their [notifications](notifications.md) (`calendar_share`) when its share goes from
+  one person to another, or when they are asked. They answer in the share dialog: a share says `newHolder` when somebody
+  the owner may know of proved its address after the person who has it, and `calendar.updateShare` with `toNewHolder` gives it
+  to them, `pending`.
 - To an owner who is external in an organisation of the team chat ([chat.md#external-people](chat.md#external-people)),
   a user they share no conversation or voice room with (a direct message counts once the other opened it or wrote in
   it) there is no user: `calendar.shareTargets` leaves them out, a share to their address is not
@@ -1059,7 +1074,9 @@ the user's.
 
 ## calendar.updateShare
 
-`PATCH .../shares/:shareId` `{ permission }`. Only `read` is accepted today (400 `write_unavailable`).
+`PATCH .../shares/:shareId` `{ permission, toNewHolder? }`. Only `read` is accepted today (400 `write_unavailable`).
+`toNewHolder: true` gives the share to the last person who proved its address after the one who has it (`newHolder` of the
+share), `pending` for them; when there is nobody, nothing changes.
 
 ## calendar.removeShare
 

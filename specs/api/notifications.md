@@ -21,6 +21,13 @@ Kinds:
 - `security`: the ways into the account changed ([security notices](auth.md#security-notices)). `ref` says what
   (`password_changed`, `passkey_added`, `totp_enabled`, `totp_disabled`, `still_acting`) and the client words it;
   `detail` is the address it came from, or for `still_acting` how many things there are to look at.
+- `calendar_share`: a calendar the user shares by address ([calendar.md](calendar.md#sharing)). `title` is the calendar's
+  name, `detail` the address, `ref` what happened and the calendar's id: `moved:<id>`, the share went to another person who
+  proved the address; `ask:<id>`, somebody else proved it and whether the first one still holds it could not be told. The
+  client words it in one line.
+
+A client that does not know a `kind` (an open tab older than the server) still lists the notification: a neutral title,
+the server's `title` and `detail`, no link.
 
 Storage: `user_notifications` (migration `0013_user_notifications`, a new table the old backend ignores).
 Kept 30 days and at most 200 per user (expired ones are deleted before a new one is added, the oldest past

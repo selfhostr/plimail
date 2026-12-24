@@ -21689,6 +21689,9 @@
                 "properties": {
                   "permission": {
                     "$ref": "#/components/schemas/SharePermission"
+                  },
+                  "toNewHolder": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -57405,7 +57408,8 @@
           "rule_failed",
           "ai_quota",
           "new_sign_in",
-          "security"
+          "security",
+          "calendar_share"
         ]
       },
       "OAuthClientSettings": {
@@ -62724,6 +62728,20 @@
             "enum": [
               "active",
               "pending"
+            ]
+          },
+          "newHolder": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name"
             ]
           }
         },

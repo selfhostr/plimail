@@ -14,6 +14,8 @@ import { tc } from './strings.ts';
  * a notch (away), a dot with a bar (do not disturb), a hollow ring (offline, only in the list of statuses to pick).
  */
 export function Presence({ status }: { status: Status }) {
+  // A status a later server added has no shape here: no dot rather than a nameless one.
+  if (!(status in tc.statuses)) return null;
   return (
     <span
       className={cx(s.presence, s[`presence_${status}`])}

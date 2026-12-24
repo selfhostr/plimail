@@ -7,6 +7,7 @@ import {
   PROBE_TIMEOUT_MS,
   STALE_AFTER_MS,
   type WebSocketLike,
+  type WsManagerOptions,
 } from './ws.ts';
 
 class FakeSocket implements WebSocketLike {
@@ -48,7 +49,7 @@ function last(): FakeSocket {
   return s;
 }
 
-function setup() {
+function setup(over: Partial<WsManagerOptions> = {}) {
   const onEvent = vi.fn();
   const invalidateAll = vi.fn();
   const onInvalidFrame = vi.fn();
@@ -63,6 +64,7 @@ function setup() {
     onSessionRefused,
     onStatus: (s) => statuses.push(s),
     random: () => 1,
+    ...over,
   });
   return { manager, onEvent, invalidateAll, onInvalidFrame, onSessionRefused, statuses };
 }
@@ -109,6 +111,48 @@ describe('createWsManager', () => {
     expect(onEvent).toHaveBeenCalledTimes(1);
     expect(onEvent).toHaveBeenCalledWith({ type: 'folder_counts', accountId: 'a1' });
     expect(onInvalidFrame).toHaveBeenCalledTimes(2);
+  });
+
+  describe('values a later server added', () => {
+    const later = [
+      { type: 'notification', id: 'n1', kind: 'later_kind' },
+      { type: 'chat', kind: 'later_kind', conversationId: 'c1' },
+      { type: 'accounts_changed', kind: 'later_kind' },
+      { type: 'account_error', accountId: 'a1', error: 'refused', code: 'later_code' },
+      { type: 'chat', kind: 'presence', presence: { userId: 'u1', status: 'later_status', source: 'auto' } },
+    ];
+    const receive = (frames: unknown[], over?: Partial<WsManagerOptions>) => {
+      const s = setup(over);
+      s.manager.start();
+      last().open();
+      for (const f of frames) last().receive(f);
+      return s;
+    };
+
+    it('are refused by default, as in our own tests', () => {
+      const { onEvent, onInvalidFrame } = receive(later);
+      expect(onEvent).not.toHaveBeenCalled();
+      expect(onInvalidFrame).toHaveBeenCalledTimes(later.length);
+    });
+
+    it('leave the event applied in the shipped client', () => {
+      const { onEvent, onInvalidFrame } = receive(later, { unknownValues: 'apply' });
+      expect(onEvent.mock.calls.map(([e]) => e)).toEqual(later);
+      expect(onInvalidFrame).not.toHaveBeenCalled();
+    });
+
+    it('do not let through an unknown type, a missing field or a wrong one', () => {
+      const wrong = [
+        { type: 'later_type' },
+        { type: 'notification', id: 'n1' },
+        { type: 'notification', kind: 'later_kind' },
+        { type: 'notification', id: 'n1', kind: 3 },
+        { type: 'account_error', accountId: 1, error: 'refused', code: 'later_code' },
+      ];
+      const { onEvent, onInvalidFrame } = receive(wrong, { unknownValues: 'apply' });
+      expect(onEvent).not.toHaveBeenCalled();
+      expect(onInvalidFrame).toHaveBeenCalledTimes(wrong.length);
+    });
   });
 
   it('reconnects with growing backoff and invalidates every query once the server accepts again', () => {

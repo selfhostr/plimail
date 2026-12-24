@@ -71,6 +71,8 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
         sync.setStatus(status);
         setPushUp(status === 'open');
       },
+      // As the answers (api.ts): strict in dev and tests, tolerant of a later server in the shipped app.
+      unknownValues: import.meta.env.PROD ? 'apply' : 'refuse',
       onInvalidFrame: (raw, reason) => console.warn(`ws: ignored frame (${reason})`, raw),
     });
     const revive = () => {

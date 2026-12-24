@@ -91,7 +91,8 @@ export type ClientOptions = {
   fetch?: typeof fetch;
   /**
    * What a 2xx body that breaks the contract does: `throw` (dev and tests) or `report` (production: the
-   * body is still returned, `onMismatch` is called). Never silent.
+   * body is still returned, `onMismatch` is called). Never silent. A list that holds one item of a kind this version
+   * does not know so stays whole in production, and the screens word what they do not know.
    */
   onResponseMismatch?: 'throw' | 'report';
   onMismatch?: (error: ResponseMismatchError) => void;
@@ -135,7 +136,6 @@ async function readBody(res: Response, binary: boolean): Promise<unknown> {
 export function createClient(options: ClientOptions = {}): Client {
   const baseUrl = options.baseUrl ?? '';
   const doFetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-  const mode = options.onResponseMismatch ?? 'throw';
 
   async function call(route: RouteContract, input?: CallInput<RouteContract>, init?: CallInit) {
     const { params, query, body } = (input ?? {}) as {
@@ -181,7 +181,7 @@ export function createClient(options: ClientOptions = {}): Client {
       res.status,
       parsed.error.issues as readonly z.core.$ZodIssue[],
     );
-    if (mode === 'throw') throw mismatch;
+    if ((options.onResponseMismatch ?? 'throw') === 'throw') throw mismatch;
     options.onMismatch?.(mismatch);
     return data;
   }

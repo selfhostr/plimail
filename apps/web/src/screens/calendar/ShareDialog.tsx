@@ -112,6 +112,15 @@ export function ShareDialog({ calendar, close }: { calendar: Calendar; close: ()
                         key={s.id}
                         share={s}
                         onPermission={(p) => void run(update.mutateAsync({ shareId: s.id, permission: p }))}
+                        onGive={() =>
+                          void run(
+                            update.mutateAsync({
+                              shareId: s.id,
+                              permission: s.permission,
+                              toNewHolder: true,
+                            }),
+                          )
+                        }
                         onRemove={() => void run(remove.mutateAsync(s.id))}
                       />
                     ))}
@@ -234,7 +243,13 @@ export function ShareDialog({ calendar, close }: { calendar: Calendar; close: ()
   );
 }
 
-function PersonRow(props: { share: ShareT; onPermission: (p: Permission) => void; onRemove: () => void }) {
+function PersonRow(props: {
+  share: ShareT;
+  onPermission: (p: Permission) => void;
+  /** The calendar is for whoever proved the address since. */
+  onGive: () => void;
+  onRemove: () => void;
+}) {
   const { share: s } = props;
   const label = s.name ?? s.email;
   return (
@@ -246,6 +261,14 @@ function PersonRow(props: { share: ShareT; onPermission: (p: Permission) => void
           {s.kind === 'user' ? tc.share.instanceUser : tc.share.byMail}
           {s.status === 'pending' ? `, ${tc.share.pending}` : ''}
         </span>
+        {s.newHolder && (
+          <span className={d.muted}>
+            {tc.share.alsoProven(s.newHolder.name ?? tc.share.someoneElse)}{' '}
+            <AriaButton className={d.mini} onPress={props.onGive}>
+              {tc.share.giveToThem}
+            </AriaButton>
+          </span>
+        )}
       </span>
       <select
         className={d.smallSelect}

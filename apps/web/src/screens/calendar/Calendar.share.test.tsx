@@ -91,6 +91,35 @@ describe('sharing a calendar', () => {
     );
   });
 
+  it('says who else proved the address, and gives them the calendar when its owner says so', async () => {
+    const bodies: unknown[] = [];
+    const share = {
+      id: 's1',
+      kind: 'user' as const,
+      email: 'info@example.org',
+      name: 'Sophie Martin',
+      permission: 'read' as const,
+      status: 'active' as const,
+    };
+    let newHolder: { name: string | null } | undefined = { name: null };
+    server.use(
+      http.get(at(shRoutes.list.path), () =>
+        HttpResponse.json({ shares: [{ ...share, ...(newHolder ? { newHolder } : {}) }], publicLink: null }),
+      ),
+      http.patch(at(shRoutes.update.path), async ({ request }) => {
+        bodies.push(await request.json());
+        newHolder = undefined;
+        return HttpResponse.json({ ...share, status: 'pending' });
+      }),
+    );
+    const u = user();
+    const dialog = await openShare(u);
+    expect(await within(dialog).findByText(/Quelqu'un d'autre a aussi prouvé cette adresse\./)).toBeTruthy();
+    await u.click(within(dialog).getByRole('button', { name: "Lui donner l'agenda" }));
+    await waitFor(() => expect(bodies).toEqual([{ permission: 'read', toNewHolder: true }]));
+    await waitFor(() => expect(within(dialog).queryByText(/a aussi prouvé/)).toBeNull());
+  });
+
   it('offers no sharing on a read-only calendar', async () => {
     server.use(
       http.get('*/api/calendar/calendars', () =>

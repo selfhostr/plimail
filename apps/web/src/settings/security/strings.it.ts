@@ -168,6 +168,7 @@ export const sec: Shape<typeof fr> = {
       reply_to: 'Indirizzo di risposta',
       assistant: 'Server dell’assistente',
     },
+    otherKind: 'Altro accesso',
   },
   events: {
     title: 'Attività dell’account',

@@ -1346,7 +1346,8 @@
             "rule_failed",
             "ai_quota",
             "new_sign_in",
-            "security"
+            "security",
+            "calendar_share"
           ]
         }
       },

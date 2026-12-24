@@ -122,7 +122,8 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
       patchAccount(cache, e.accountId, () => ({ sync_error: e.error, sync_error_code: e.code })),
   }),
   // An administrator changed an account, the verification of an address moved on, or a calendar or CardDAV account ended its first sync.
-  accounts_changed: (e) => ({ invalidate: [groupOf(ACCOUNT_GROUPS[e.kind])] }),
+  // A kind this version does not know: every query.
+  accounts_changed: (e) => ({ invalidate: [groupOf(ACCOUNT_GROUPS[e.kind] ?? '')] }),
   folders_synced: (e) => ({ invalidate: [foldersOf(e.accountId)], synced: e.accountId }),
   sync_complete: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),
   flags_synced: (e) => ({ invalidate: mailOf(e.accountId), synced: e.accountId }),

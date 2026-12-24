@@ -161,6 +161,47 @@ describe('the routes that lead to a confirmation', () => {
     expect(await set(self)).toMatchObject(REAUTH);
   });
 
+  it('what cannot be taken back, or lowers the guard for everyone, asks too', async () => {
+    const self = await user('root', { admin: true });
+    const other = await user('other');
+    const call = await open(self, 'root', true);
+    const now = async () =>
+      (await t.pool.query('SELECT key, value FROM system_settings ORDER BY key')).rows as unknown[];
+    const before = await now();
+    const settings = {
+      registration_open: true,
+      api_tokens_enabled: true,
+      internal_auth_disabled: false,
+      auth_max_attempts: 100,
+      auth_window_minutes: 1,
+      allow_private_hosts: true,
+      allow_insecure_tls: true,
+      allow_nonstandard_ports: true,
+      mfa_enforcement: 'off',
+      mfa_device_trust: 'permanent',
+    };
+    const asked: [string, string, unknown][] = [
+      ...Object.entries(settings).map(
+        // Beside a key that asks nothing: neither is saved.
+        ([key, value]) =>
+          ['PATCH', '/api/admin/settings', { [key]: value, custom_css: 'a{}' }] as [string, string, unknown],
+      ),
+      ['DELETE', '/api/admin/system-email', undefined],
+      ['POST', `/api/admin/users/${other}/sessions/revoke`, undefined],
+      ['DELETE', `/api/admin/users/${other}`, undefined],
+    ];
+    for (const [method, path, body] of asked)
+      expect(await call(method, path, body), JSON.stringify([path, body])).toMatchObject(REAUTH);
+    expect(await now()).toEqual(before);
+    expect(await row(other)).toBeTruthy();
+    expect((await call('PATCH', '/api/admin/settings', { custom_css: 'b{}' })).status).toBe(200);
+
+    await call('POST', '/api/admin/backup/confirm', { password: PASSWORD });
+    for (const [method, path, body] of asked)
+      expect((await call(method, path, body)).status, JSON.stringify([path, body])).toBe(200);
+    expect(await t.db.selectFrom('users').select('id').execute()).toEqual([{ id: self }]);
+  });
+
   it('leave the everyday ones as they were', async () => {
     const self = await user('root', { admin: true });
     const other = await user('other');

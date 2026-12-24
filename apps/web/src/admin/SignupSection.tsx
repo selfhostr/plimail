@@ -17,6 +17,7 @@ import {
 import { k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
 import { copy, InviteDialog } from './InviteDialog.tsx';
+import { useIdentity } from './person/identity.tsx';
 import type { InviteRow, RegistrationMode } from './proposedRoutes.ts';
 import {
   errorText,
@@ -37,7 +38,8 @@ export function inviteLink(token: string): string {
 function Mode({ onForbidden }: { onForbidden: () => void }) {
   const g = ad.signup;
   const settings = useAdminSettings();
-  const save = useSetRegistrationMode();
+  const { guard, dialog } = useIdentity();
+  const save = useSetRegistrationMode(guard);
   useAnnounce(save.isSuccess && g.saved);
   useEffect(() => {
     if (isForbidden(settings.error)) onForbidden();
@@ -60,6 +62,7 @@ function Mode({ onForbidden }: { onForbidden: () => void }) {
         />
       </Row>
       {save.error && <ErrorText>{errorText(save.error)}</ErrorText>}
+      {dialog}
     </>
   );
 }

@@ -1,7 +1,9 @@
 // The fresh confirmation of who is there (« confirm it is you »), kept in the browser session for five minutes. It
 // is given by the password or the two-factor code (`admin.backupConfirm`) or by a passkey (`passkeys.confirmVerify`).
 // Every administrator route that would lead to a backup asks for it (`unconfirmedAdmin`): backups, restores, the
-// accounts of another person, passwords, administrators, recovery addresses, the server that carries reset links.
+// accounts of another person, passwords, administrators, recovery addresses, the server that carries reset links. So
+// does what cannot be taken back or lowers the guard for everyone: deleting a user, ending their sign-ins (their
+// passkeys go too), removing the system email, the settings of sign-in and of connections.
 import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
 

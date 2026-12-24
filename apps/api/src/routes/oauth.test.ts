@@ -62,8 +62,8 @@ function build(opts: { appUrl?: string; oauth?: boolean; realAccounts?: boolean 
   return { deps, app: createTestApp(deps).app, idp };
 }
 
-async function session(ctx: Ctx, userId: string, id = `s-${Math.random()}`) {
-  return { id, cookie: await loginCookie(ctx.deps, { userId }, id) };
+async function session(ctx: Ctx, userId: string, data: object = {}, id = `s-${Math.random()}`) {
+  return { id, cookie: await loginCookie(ctx.deps, { userId, ...data }, id) };
 }
 
 const get = (ctx: Ctx, path: string, cookie?: string) =>
@@ -790,7 +790,9 @@ describe('review follow-ups', () => {
       )
     ).rows[0].id;
     ctx.deps.users.add(admin, true);
-    const adm = await session(ctx, admin);
+    const adm = await session(ctx, admin, {
+      backupConfirmation: { userId: admin, until: Date.now() + 60_000 },
+    });
     ctx.idp.answers.push({ body: {} });
     const res = await ctx.app.request(`/api/admin/users/${victim}`, {
       method: 'DELETE',

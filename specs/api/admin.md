@@ -84,6 +84,7 @@ Source: `backend/src/routes/admin.js:100-189`
 `DELETE /api/admin/users/:id`.
 
 - Self: `400 "Cannot delete your own account"`. Missing: `404 "User not found"`.
+- It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`.
 - Stop the user's mail connections first (they look up the user's accounts), then delete the user:
   the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
 - New: the user's sessions are also ended (the store's `destroyUser`, beyond the cascade) and their sockets
@@ -179,6 +180,10 @@ so a refused key after an accepted one leaves the earlier ones saved.
 | `mfa_enforcement`                                                      | `off`, `required`, unless null                                                                                                            | `"mfa_enforcement must be \"off\" or \"required\""`                                                                                                                                                                                                              |
 | `mfa_device_trust`                                                     | `never`, `7d`, `30d`, `permanent`, unless null                                                                                            | `"mfa_device_trust must be \"never\", \"7d\", \"30d\", or \"permanent\""`                                                                                                                                                                                        |
 | `custom_css`                                                           | string up to 50000 characters, NUL removed                                                                                                | not a string: `"custom_css must be a string"`; longer: `"custom_css must not exceed 50,000 characters"`                                                                                                                                                          |
+
+Every key but `backup_include_mail` and `custom_css` decides who gets in or how the servers are reached: a request that
+holds one of them (not null) needs the administrator's [confirmation](#adminbackupconfirm), checked before the first key
+is saved, else `403 reauth_required`.
 
 Booleans are stored as `'true'` / `'false'`, numbers as their decimal string. Side effects: new rate
 limit values apply at once (no restart); turning `internal_auth_disabled` on or `mfa_enforcement` to
@@ -318,7 +323,7 @@ Source: `backend/src/routes/admin.js:667-698`
 
 ## admin.deleteSystemEmail
 
-`DELETE /api/admin/system-email`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
+`DELETE /api/admin/system-email`. It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:700-703`
 
@@ -357,7 +362,10 @@ The same confirmation is asked, with `403 { "error": "Confirm your identity firs
 every administrator route that would otherwise lead around it: [admin.setUserPassword](#adminsetuserpassword),
 [admin.disableUserTotp](#admindisableusertotp), [admin.createUser](#admincreateuser) for an administrator,
 [admin.updateUser](#adminupdateuser) for `isAdmin` and `recoveryEmail`, [admin.saveSystemEmail](#adminsavesystememail)
-and the writes of [the accounts of a person](#admin-user-accounts). With a device token, whose session is never
+and the writes of [the accounts of a person](#admin-user-accounts). It is asked too by what cannot be taken back or
+lowers the guard for everyone: [admin.deleteUser](#admindeleteuser), [admin.revokeUserSessions](#adminrevokeusersessions),
+[admin.deleteSystemEmail](#admindeletesystememail) and the sign-in and connection keys of
+[admin.updateSettings](#adminupdatesettings). With a device token, whose session is never
 stored: `403 { "error": "Only in a browser", "code": "browser_only" }`.
 
 It is given by [admin.backupConfirm](#adminbackupconfirm), or by a passkey
@@ -669,7 +677,8 @@ deleted in the same transaction as the epoch move, and so are the user's API tok
 epoch), their passkeys, reset links, emailed codes and the recovery address still waiting for its link. A mail tells
 the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
-your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
+your own sessions.` for the admin's own id; **404** `User not found`. It needs the administrator's
+[confirmation](#adminbackupconfirm): else **403** `reauth_required`. Logged as `admin_sessions_revoke`.
 
 ## admin.verifyAllAddresses
 

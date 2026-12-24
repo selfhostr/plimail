@@ -249,6 +249,7 @@ async function setUp(): Promise<void> {
   const password = `soak-${runId}-pw`;
   const admin = new HttpClient(baseUrl);
   must('register admin', await admin.post('/api/auth/register', { username: 'soakadmin', password }));
+  must('confirm', await admin.post('/api/admin/backup/confirm', { password }));
   must(
     'admin settings',
     await admin.patch('/api/admin/settings', {

@@ -73,6 +73,8 @@ export async function prepare(
   if (login.status === 401)
     login = must('register (is the backend fresh?)', await api.call('POST', '/api/auth/register', creds));
   must('login', login);
+  // Asked before the settings; the old backend, without the route, needs none.
+  await api.call('POST', '/api/admin/backup/confirm', { password: admin.password });
   must(
     'admin settings',
     await api.call('PATCH', '/api/admin/settings', {

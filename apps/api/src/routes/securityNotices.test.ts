@@ -226,6 +226,7 @@ describe('what still acts for the user', () => {
         expect(r.status).toBe(200);
       } else {
         const root = await user({ admin: true });
+        await root.call('POST', '/api/admin/backup/confirm', { password: PASSWORD });
         expect((await root.call('POST', `/api/admin/users/${ann.id}/sessions/revoke`)).status).toBe(200);
       }
       expect(await told(ann.id)).toContain('still_acting');

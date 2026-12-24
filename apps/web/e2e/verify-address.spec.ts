@@ -1,7 +1,7 @@
 // Réglages > Comptes: an account whose address is not proved yet. « ··· » > Vérifier l'adresse has the server send
 // itself a code and read it back: the row says so and there is nothing to type. The code is typed only when the
 // server did not find it. A server without its own email says why instead of staying silent. The kit's other
-// dialogs (Modifier, Supprimer) open over the settings window too: they used to be drawn behind it, in the DOM and
+// dialogs (Modifier, Supprimer) open over the settings too: they used to be drawn behind it, in the DOM and
 // "visible" but out of sight.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -26,7 +26,7 @@ async function openVerify(page: Page, name: string) {
 
 /**
  * The dialog is painted above every other layer of the page. toBeVisible() does not see a dialog drawn
- * behind another one, and hit tests go through the settings window once React Aria hides it, so this
+ * behind another one, and hit tests go through the settings once React Aria hides it, so this
  * compares the stacking of the page's top-level layers: z-index first, then the order in the document.
  */
 async function expectOnTop(dialog: Locator) {
@@ -92,7 +92,7 @@ test('a server without its own email says so', async ({ page }) => {
   );
 });
 
-test('Modifier and Supprimer open their dialogs over the settings window', async ({ page }) => {
+test('Modifier and Supprimer open their dialogs over the settings', async ({ page }) => {
   await openAccounts(page);
   await page.getByRole('button', { name: "Plus d'actions : Perso" }).click();
   await page.getByRole('menuitem', { name: 'Modifier' }).click();

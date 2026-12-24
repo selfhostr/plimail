@@ -10,6 +10,8 @@ import {
   Group,
   List,
   Loading,
+  Manage,
+  Panel,
   Row,
   Status,
   TextButton,
@@ -30,7 +32,7 @@ import { n } from './strings.ts';
 import { usePatchRules, useRules } from './useRules.ts';
 
 /** Senders whose mail always notifies. */
-export function Vips() {
+function Vips() {
   const rules = useRules();
   const patch = usePatchRules();
   const [draft, setDraft] = useState('');
@@ -48,7 +50,7 @@ export function Vips() {
     patch.mutate({ notifyVips: addVip(vips, address) });
   };
   return (
-    <Group title={n.vipsTitle}>
+    <Group title={n.vipsTitle} bare>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && vips.length === 0 && <Empty>{n.vipsEmpty}</Empty>}
@@ -91,12 +93,12 @@ export function Vips() {
 }
 
 /** Threads whose new mail does not notify; they are muted from the reading pane. */
-export function MutedThreads() {
+function MutedThreads() {
   const rules = useRules();
   const patch = usePatchRules();
   const threads = rules.data?.mutedThreads ?? [];
   return (
-    <Group title={n.threadsTitle}>
+    <Group title={n.threadsTitle} bare>
       {rules.isPending && <Loading />}
       {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
       {rules.data && threads.length === 0 && <Empty>{n.threadsEmpty}</Empty>}
@@ -130,9 +132,10 @@ const TIMES = Array.from({ length: 48 }, (_, i) => {
 });
 
 /** From when to when nothing notifies, and on which days. Kept in the zone the browser had when it was set. */
-export function QuietHoursGroup({ now = new Date() }: { now?: Date }) {
+function QuietHours({ now }: { now: Date }) {
   const rules = useRules();
   const patch = usePatchRules();
+  const [open, setOpen] = useState(false);
   const q = rules.data?.quietHours ?? defaultQuietHours();
   // A change is saved in this browser's zone: what the user sees is what the server applies.
   const save = (next: Partial<typeof q>) =>
@@ -143,63 +146,75 @@ export function QuietHoursGroup({ now = new Date() }: { now?: Date }) {
     a.value.localeCompare(b.value),
   );
   return (
-    <Group title={n.quietTitle} bare>
-      {rules.isPending && <Loading />}
-      {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
-      {rules.data && (
-        <>
-          <Row
-            label={n.quietRow}
-            hint={
-              q.enabled ? (
-                <Status tone={inQuietHours(q, now) ? 'warn' : 'ok'}>
-                  {inQuietHours(q, now) ? n.quietNow : n.quietNotNow}
-                </Status>
-              ) : undefined
-            }
-          >
-            <Toggle aria-label={n.quietRow} checked={q.enabled} onChange={(enabled) => save({ enabled })} />
-          </Row>
-          {q.enabled && (
-            <>
-              <Row label={n.quietFrom}>
-                <Select
-                  aria-label={n.quietFrom}
-                  value={q.start}
-                  options={times}
-                  onChange={(start) => save({ start })}
-                />
-              </Row>
-              <Row label={n.quietTo}>
-                <Select
-                  aria-label={n.quietTo}
-                  value={q.end}
-                  options={times}
-                  onChange={(end) => save({ end })}
-                />
-              </Row>
-              <fieldset className={s.days}>
-                <legend className={s.legend}>{n.quietDays}</legend>
-                <span className={s.dayList}>
-                  {ALL_DAYS.map((d) => (
-                    <Check
-                      key={d}
-                      label={n.days[d] ?? ''}
-                      checked={q.days.includes(d)}
-                      onChange={(on) =>
-                        save({
-                          days: on ? [...q.days.filter((x) => x !== d), d] : q.days.filter((x) => x !== d),
-                        })
-                      }
-                    />
-                  ))}
-                </span>
-              </fieldset>
-            </>
-          )}
-        </>
-      )}
+    <>
+      <Row label={n.quietRow} hint={q.enabled ? n.quietRange(q.start, q.end) : undefined}>
+        {q.enabled && (
+          <>
+            <Status tone={inQuietHours(q, now) ? 'warn' : 'ok'}>
+              {inQuietHours(q, now) ? n.quietNow : n.quietNotNow}
+            </Status>
+            <TextButton aria-label={`${k.edit} : ${n.quietRow}`} onPress={() => setOpen(true)}>
+              {k.edit}
+            </TextButton>
+          </>
+        )}
+        <Toggle
+          aria-label={n.quietRow}
+          checked={q.enabled}
+          disabled={!rules.data}
+          onChange={(enabled) => save({ enabled })}
+        />
+      </Row>
+      <Panel open={open} title={n.quietRow} onClose={() => setOpen(false)}>
+        <Row label={n.quietFrom}>
+          <Select
+            aria-label={n.quietFrom}
+            value={q.start}
+            options={times}
+            onChange={(start) => save({ start })}
+          />
+        </Row>
+        <Row label={n.quietTo}>
+          <Select aria-label={n.quietTo} value={q.end} options={times} onChange={(end) => save({ end })} />
+        </Row>
+        <fieldset className={s.days}>
+          <legend className={s.legend}>{n.quietDays}</legend>
+          <span className={s.dayList}>
+            {ALL_DAYS.map((d) => (
+              <Check
+                key={d}
+                label={n.days[d] ?? ''}
+                checked={q.days.includes(d)}
+                onChange={(on) =>
+                  save({
+                    days: on ? [...q.days.filter((x) => x !== d), d] : q.days.filter((x) => x !== d),
+                  })
+                }
+              />
+            ))}
+          </span>
+        </fieldset>
+      </Panel>
       {patch.isError && <ErrorText>{k.saveError}</ErrorText>}
+    </>
+  );
+}
+
+/** Réglages > Notifications > Tranquillité: when nothing notifies, who always does, what never does. */
+export function QuietGroup({ now = new Date() }: { now?: Date }) {
+  const rules = useRules();
+  const vips = rules.data?.notifyVips?.length ?? 0;
+  const threads = rules.data?.mutedThreads?.length ?? 0;
+  return (
+    <Group title={n.calmTitle}>
+      {rules.isError && <ErrorText>{k.loadError}</ErrorText>}
+      <QuietHours now={now} />
+      <Manage label={n.vipsTitle} hint={rules.data && n.vipsCount(vips)}>
+        <Vips />
+      </Manage>
+      <Manage label={n.threadsTitle} hint={rules.data && n.threadsCount(threads)}>
+        <MutedThreads />
+      </Manage>
     </Group>
   );
 }

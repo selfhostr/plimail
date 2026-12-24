@@ -60,7 +60,8 @@ export function useSetCalendarPref() {
     error: patch.isError,
     setTimezone: (calendarTimezone: string) => patch.mutate({ calendarTimezone }),
     setUpcoming: (upcomingEnabled: boolean) => patch.mutate({ upcomingEnabled }),
-    setUpcomingCalendar: (upcomingCalendarId: string) => patch.mutate({ upcomingCalendarId }),
+    /** Shows the events of one calendar, or of all of them (an empty id). */
+    showUpcoming: (upcomingCalendarId: string) => patch.mutate({ upcomingEnabled: true, upcomingCalendarId }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     setWorkingHours: (workingHours: WorkingHours) => patch.mutate({ workingHours }),
     setEventReminder: (eventReminderMinutes: number) => patch.mutate({ eventReminderMinutes }),

@@ -5,5 +5,5 @@ export const p = defineStrings('pwa.strings.p', {
   reload: 'Recharger',
   hideContentRow: 'Masquer l’expéditeur et l’objet',
   badgeRow: 'Pastille sur l’icône de l’app',
-  tabBadgeRow: 'Pastille de l’onglet',
+  tabBadgeRow: 'Pastille sur l’onglet du navigateur',
 });

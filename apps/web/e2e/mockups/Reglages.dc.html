@@ -2,136 +2,244 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Plimail, réglages</title>
+<title>Réglages</title>
 <script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
-body{margin:0;background:#07080a}
-a{color:#eceef1}a:hover{color:#ffffff}
-.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.item{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;border-radius:8px;color:#8a919c;font-size:13px;text-decoration:none}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;min-height:56px;padding:8px 0;border-bottom:1px solid #16191e}
-.lbl{display:flex;flex-direction:column;gap:2px;font-size:13px;color:#eceef1}
-.hint{font-size:12px;color:#8a919c;line-height:1.45}
-.seg{display:inline-flex;padding:2px 4px;border-radius:9px;background:#111419;gap:2px}
-.seg label{display:flex;align-items:center;height:28px;padding:0 12px;border-radius:7px;font-size:13px;color:#8a919c;cursor:pointer}
-.seg input{position:absolute;opacity:0;width:1px;height:1px}
-.sel{height:32px;padding:0 12px;border:1px solid #23272e;border-radius:8px;background:#111419;color:#eceef1;font:13px Inter,sans-serif}
-.tog{position:relative;width:38px;height:22px}
-.tog input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
-.tog span{position:absolute;inset:0;border-radius:11px;background:#23272e;pointer-events:none}
-.tog span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#8a919c}
-.tog.on span{background:#eceef1}
-.tog.on span::after{left:19px;background:#07080a}
-.railbtn{width:40px;height:40px;border:0;border-radius:11px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+body{margin:0}
 </style>
 </helmet>
-<div style="display: flex; width: 100%; height: 900px; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; overflow: hidden">
-
-  <nav aria-label="Applications" style="position: relative; z-index: 3; display: flex; flex-direction: column; flex-shrink: 0; align-items: center; gap: 4px; width: 48px; box-sizing: border-box; padding: 14px 0; border-right: 1px solid #16191e; background: #0d1014">
-    <button class="railbtn" aria-label="Courrier" style="color: #eceef1; background: #23272e"><svg class="ico" style="width: 22px; height: 22px" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></button>
-    <span style="position: relative; display: inline-flex"><button class="railbtn" aria-label="Discussions"><svg class="ico" style="width: 22px; height: 22px" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"></path><path d="M19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4"></path></svg></button><span aria-hidden="true" style="position: absolute; top: 0; right: 0; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border: 2px solid #0d1014; border-radius: 8px; background: #eceef1; color: #07080a; font-size: 10px; font-weight: 600; line-height: 12px; text-align: center">8</span></span>
-    <button class="railbtn" aria-label="Agenda"><svg class="ico" style="width: 22px; height: 22px" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg></button>
-    <span style="flex: 1"></span>
-    <button class="railbtn" aria-label="Assistant"><svg class="ico" style="width: 22px; height: 22px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"></path></svg></button>
-    <button aria-label="Profil et réglages" style="display: flex; margin-top: 4px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #eceef1; cursor: pointer"><span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">N</span></button>
-  </nav>
-
-  <aside style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
-    <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px">
-      <a href="#" class="item" style="color: #eceef1; margin-bottom: 8px; height: 40px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>Réglages</a>
-      <sc-for list="{{sections}}" as="s" hint-placeholder-count="10">
-        <a class="item" href="#" style="{{s.style}}"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="{{s.icon}}"></path></svg><span style="flex: 1">{{s.name}}</span></a>
+<div style="display: flex; flex-wrap: wrap; min-height: 100vh; background: {{c.surface}}; color: {{c.ink}}; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.35">
+  <div style="display: flex; flex: 1 0 288px; min-height: 100%">
+    <nav aria-label="Applications" style="display: flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; box-sizing: border-box; padding: 12px 6px; background: {{c.rail}}; border-right: 1px solid {{c.line}}">
+      <sc-for list="{{ apps }}" as="a" hint-placeholder-count="3">
+        <button type="button" aria-label="{{ a.name }}" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: {{c.ink2}}">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{ a.d }}"></path></svg>
+        </button>
+      </sc-for>
+      <span style="flex: 1"></span>
+      <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #7d3f2c; color: #ffffff; font-size: 18px; line-height: 1; font-weight: 600">N</span>
+    </nav>
+    <div style="display: flex; flex-direction: column; flex: 1; min-width: 0; box-sizing: border-box; padding: 12px; background: {{c.canvas}}; border-right: 1px solid {{c.line}}">
+      <button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 8px; border: 0; border-radius: 8px; background: transparent; color: {{c.ink}}; font: 600 16px Inter, system-ui, sans-serif; text-align: left">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>
+        Réglages
+      </button>
+      <label style="display: flex; align-items: center; gap: 10px; height: 36px; margin: 8px 0 12px; padding: 0 12px; border-radius: 8px; background: {{c.surface2}}; color: {{c.ink2}}">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4"></path></svg>
+        <input type="search" aria-label="Rechercher un réglage" placeholder="Rechercher un réglage" style="flex: 1; min-width: 0; border: 0; outline-offset: 6px; background: transparent; color: {{c.ink}}; font: 14px Inter, system-ui, sans-serif">
+      </label>
+      <sc-for list="{{ nav }}" as="g" hint-placeholder-count="5">
+        <div style="display: flex; flex-direction: column; gap: 2px; padding: {{ g.pad }}; border-top: {{ g.line }}">
+          <sc-if value="{{ g.title }}" hint-placeholder-val="{{ false }}">
+            <span style="padding: 0 12px 6px; color: {{c.ink2}}; font-size: 12px; font-weight: 500">{{ g.title }}</span>
+          </sc-if>
+          <sc-for list="{{ g.items }}" as="i" hint-placeholder-count="3">
+            <button type="button" onClick="{{ i.go }}" aria-current="{{ i.current }}" style="display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: {{ i.bg }}; color: {{ i.ink }}; font: {{ i.weight }} 14px Inter, system-ui, sans-serif; text-align: left; cursor: pointer">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0"><path d="{{ i.d }}"></path></svg>
+              {{ i.name }}
+            </button>
+          </sc-for>
+        </div>
       </sc-for>
     </div>
-  </aside>
+  </div>
 
-  <main style="flex: 1; min-width: 0; overflow: auto; padding: 36px 40px 48px">
-    <div style="width: 100%; display: flex; flex-direction: column">
-      <h1 style="margin: 0 0 4px; font-size: 18px; font-weight: 600">Général</h1>
-      <p style="margin: 0 0 20px; font-size: 13px; color: #8a919c">S'applique à tous tes comptes, sur cet appareil et les autres.</p>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 12px 32px 40px">
+    <h1 style="margin: 0 0 12px; font-size: 22px; line-height: 40px; font-weight: 600">{{ title }}</h1>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px 48px; align-items: start">
-      <section style="display: flex; flex-direction: column">
-      <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Affichage</h2>
-      <div class="row">
-        <span class="lbl">Thème<span class="hint">Chaque mail garde son propre bouton clair / sombre.</span></span>
-        <fieldset class="seg" style="border: 0; margin: 0">
-          <legend style="position: absolute; width: 1px; height: 1px; overflow: hidden">Thème</legend>
-          <label style="background: #23272e; color: #eceef1"><input type="radio" name="theme" checked="">Sombre</label>
-          <label><input type="radio" name="theme">Clair</label>
-          <label><input type="radio" name="theme">Système</label>
-        </fieldset>
+    <sc-if value="{{ isUsers }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px">
+        <input type="search" aria-label="Rechercher un utilisateur" placeholder="Rechercher parmi 7 utilisateurs" style="flex: 1 1 260px; max-width: 480px; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: {{c.surface2}}; color: {{c.ink}}; font: 14px Inter, system-ui, sans-serif">
+        <span style="flex: 1"></span>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 1px solid {{c.line2}}; border-radius: 8px; background: transparent; color: {{c.ink}}; font: 500 14px Inter, system-ui, sans-serif">Inviter</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: {{c.ink}}; color: {{c.surface}}; font: 600 14px Inter, system-ui, sans-serif">Créer un utilisateur</button>
       </div>
-      <div class="row">
-        <span class="lbl">Langue</span>
-        <select class="sel" aria-label="Langue"><option>Français</option><option>English</option><option>Deutsch</option></select>
+      <div style="overflow-x: auto; border: 1px solid {{c.line}}; border-radius: 12px; background: {{c.raised}}">
+        <table style="width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0">
+          <thead><tr><th scope="col" style="width: 18%; text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 500">Nom</th><th scope="col" style="width: 26%; text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 500">Adresse</th><th scope="col" style="width: 18%; text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 500">Rôle</th><th scope="col" style="width: 18%; text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 500">Dernière visite</th><th scope="col" style="width: 20%; text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 500">Double authentification</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">noe</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">noe@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Administrateur</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Il y a 1 min</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Activée</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">theo</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">theo@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Administrateur</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Il y a 42 min</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Activée</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">claire</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">claire@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Membre</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Il y a 3 h</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Activée</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">julien</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">julien@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Membre</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Hier</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.warn}}">Absente</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">atelier</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">contact@atelier.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Membre</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Il y a 4 jours</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.warn}}">Absente</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">marie</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">marie@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Désactivé</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">12 décembre</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Activée</span></td></tr>
+            <tr><th scope="row" style="text-align: left; font-weight: 500; border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px">sam</th><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">sam@exemple.test</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Membre</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.ink2}}">Jamais</span></td><td style="border-top: 1px solid rgba(128, 128, 128, 0.22); padding: 14px 16px"><span style="color: {{c.warn}}">Absente</span></td></tr>
+          </tbody>
+        </table>
       </div>
-      <div class="row">
-        <span class="lbl">Regrouper en fils de discussion<span class="hint">Les réponses s'empilent sous le premier mail.</span></span>
-        <span class="tog on"><input type="checkbox" checked="" aria-label="Regrouper en fils de discussion"><span></span></span>
-      </div>
+    </sc-if>
 
-      </section>
-      <section style="display: flex; flex-direction: column">
-      <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Lecture</h2>
-      <div class="row">
-        <span class="lbl">Marquer comme lu</span>
-        <select class="sel" aria-label="Marquer comme lu"><option>À l'ouverture</option><option>Après 2 secondes</option><option>Jamais automatiquement</option></select>
-      </div>
-      <div class="row">
-        <span class="lbl">Images distantes<span class="hint">Les bloquer empêche l'expéditeur de savoir que tu as ouvert le mail.</span></span>
-        <select class="sel" aria-label="Images distantes"><option>Demander</option><option>Toujours afficher</option><option>Ne jamais afficher</option></select>
-      </div>
-
-      </section>
-      <section style="display: flex; flex-direction: column">
-      <h2 style="margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #8a919c">Envoi</h2>
-      <div class="row">
-        <span class="lbl">Annuler l'envoi<span class="hint">Délai pendant lequel « Annuler » reste possible.</span></span>
-        <select class="sel" aria-label="Annuler l'envoi"><option>10 secondes</option><option>5 secondes</option><option>30 secondes</option><option>Désactivé</option></select>
-      </div>
-      <div class="row">
-        <span class="lbl">Répondre par défaut</span>
-        <fieldset class="seg" style="border: 0; margin: 0">
-          <legend style="position: absolute; width: 1px; height: 1px; overflow: hidden">Répondre par défaut</legend>
-          <label style="background: #23272e; color: #eceef1"><input type="radio" name="reply" checked="">Répondre</label>
-          <label><input type="radio" name="reply">Répondre à tous</label>
-        </fieldset>
-      </div>
-      <div class="row" style="border-bottom: 0">
-        <span class="lbl">Raccourcis clavier<span class="hint">Appuie sur ? n'importe où pour les voir.</span></span>
-        <span class="tog on"><input type="checkbox" checked="" aria-label="Raccourcis clavier"><span></span></span>
-      </div>
-      </section>
-      </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(420px, calc(50% - 12px))), 1fr)); gap: 24px">
+      <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+        <section aria-label="{{ g.label }}" style="display: flex; flex-direction: column; min-width: 0; grid-row: span {{ g.span }}">
+          <sc-if value="{{ g.title }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin-bottom: 8px">
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">{{ g.title }}</h2>
+              <sc-if value="{{ g.action }}" hint-placeholder-val="{{ false }}">
+                <button type="button" style="height: 34px; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: transparent; color: {{c.ink}}; font: 500 13px Inter, system-ui, sans-serif">{{ g.action }}</button>
+              </sc-if>
+            </div>
+          </sc-if>
+          <div style="flex: 1; border: 1px solid {{c.line}}; border-radius: 12px; background: {{c.raised}}; overflow: hidden">
+            <sc-if value="{{ g.preview }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 8px">
+                <sc-for list="{{ mails }}" as="m" hint-placeholder-count="4">
+                  <div style="display: flex; gap: 12px; padding: {{ pv.pad }} 12px; border-radius: 8px; background: {{ m.bg }}; font-size: {{ pv.size }}">
+                    <span aria-hidden="true" style="flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: {{c.selected}}; font-size: 13px; font-weight: 600">{{ m.i }}</span>
+                    <span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between; gap: 12px"><strong style="font-weight: 600">{{ m.from }}</strong><span style="color: {{c.ink2}}">{{ m.at }}</span></span><span style="color: {{c.ink2}}">{{ m.subject }}</span></span>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ g.matrix }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; align-items: center; gap: 12px; min-height: 56px; box-sizing: border-box; padding: 0 16px; color: {{c.ink2}}; font-size: 13px"><span style="flex: 1"></span><span style="width: 76px; text-align: center">Ordinateur</span><span style="width: 76px; text-align: center">Téléphone</span></div>
+            </sc-if>
+            <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="4">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 56px; box-sizing: border-box; padding: 7px 16px; border-top: {{ r.line }}">
+                <sc-if value="{{ r.dot }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 3px; background: {{ r.dot }}"></span></sc-if>
+                <span style="flex: 1 1 160px; min-width: 0"><span style="display: block; color: {{ r.ink }}; font-weight: {{ r.weight }}">{{ r.label }}</span><sc-if value="{{ r.hint }}" hint-placeholder-val="{{ false }}"><span style="display: block; color: {{c.ink2}}; font-size: 13px">{{ r.hint }}</span></sc-if></span>
+                <sc-if value="{{ r.status }}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; gap: 8px; color: {{c.ink2}}; font-size: 13px"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 50%; background: {{ r.tone }}"></span>{{ r.status }}</span></sc-if>
+                <sc-if value="{{ r.field }}" hint-placeholder-val="{{ false }}"><input type="text" aria-label="{{ r.label }}" placeholder="{{ r.field }}" style="width: 220px; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: {{c.surface2}}; color: {{c.ink}}; font: 14px Inter, system-ui, sans-serif"></sc-if>
+                <sc-if value="{{ r.choice }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ r.next }}" aria-label="{{ r.choiceLabel }}" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 220px; height: 36px; box-sizing: border-box; padding: 0 10px 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: {{c.surface2}}; color: {{c.ink}}; font: 14px Inter, system-ui, sans-serif; cursor: pointer">{{ r.choice }}<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg></button></sc-if>
+                <sc-if value="{{ r.seg }}" hint-placeholder-val="{{ false }}"><span style="display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: {{c.surface2}}"><sc-for list="{{ r.seg }}" as="o" hint-placeholder-count="3"><button type="button" onClick="{{ o.pick }}" aria-pressed="{{ o.on }}" style="height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: {{ o.bg }}; color: {{ o.ink }}; font: {{ o.weight }} 14px Inter, system-ui, sans-serif; cursor: pointer">{{ o.name }}</button></sc-for></span></sc-if>
+                <sc-for list="{{ r.btns }}" as="b" hint-placeholder-count="0"><button type="button" onClick="{{ b.go }}" style="height: 34px; padding: 0 12px; border: 1px solid {{c.line2}}; border-radius: 8px; background: transparent; color: {{ b.ink }}; font: 500 13px Inter, system-ui, sans-serif; cursor: pointer">{{ b.name }}</button></sc-for>
+                <sc-for list="{{ r.toggles }}" as="t" hint-placeholder-count="0"><span style="display: flex; justify-content: center; width: {{ t.w }}"><button type="button" role="switch" onClick="{{ t.flip }}" aria-checked="{{ t.on }}" aria-label="{{ t.label }}" style="display: flex; justify-content: {{ t.side }}; align-items: center; width: 40px; height: 24px; box-sizing: border-box; padding: 3px; border: 0; border-radius: 12px; background: {{ t.bg }}; cursor: pointer"><span style="width: 18px; height: 18px; border-radius: 50%; background: {{ t.knob }}"></span></button></span></sc-for>
+                <sc-if value="{{ r.more }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{ r.moreLabel }}" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: {{c.ink2}}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"></path></svg></button></sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+      </sc-for>
     </div>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"page":{"editor":"enum","default":"general","options":["general","accounts","mail","calendar","notifications","ai","security","help","users","signup","orgs","bots","services","email","health","backup","audit"]},"theme":{"editor":"enum","default":"Sombre","options":["Sombre","Clair"]},"$preview":{"width":1440,"height":900}}'>
+const DARK = { canvas: '#07080a', rail: '#0d1014', surface: '#0b0d10', raised: '#0d0f12', surface2: '#15181e', line: '#1b1f25', line2: '#2b3038', selected: '#1f242c', ink: '#eceef1', ink2: '#979eaa', soft: '#c9cdd3', off: '#2b3038', good: '#2fd17c', warn: '#f2b033', bad: '#ff8a8a' };
+const LIGHT = { canvas: '#fafafa', rail: '#f1f1f1', surface: '#fcfcfc', raised: '#ffffff', surface2: '#efefef', line: '#e4e4e4', line2: '#cfcfcf', selected: '#e6e6e6', ink: '#0a0a0a', ink2: '#525252', soft: '#333333', off: '#8f8f8f', good: '#0c7a41', warn: '#8f5a00', bad: '#b01f1f' };
+const I = {
+  general: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  accounts: 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
+  mail: 'M3 6h18v13H3zM3 7l9 6 9-6', calendar: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4',
+  notifications: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4', chat: 'M4 5h12v9H9l-3 3v-3H4zM19 9h2v9h-2v3l-3-3h-5',
+  ai: 'M12 3l1.8 4.7L18 9.5l-4.2 1.8L12 16l-1.8-4.7L6 9.5l4.2-1.8zM19 16v4M17 18h4', security: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.1',
+  users: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 20c1-3.5 3.5-5 7-5s6 1.5 7 5M16 5a3.5 3.5 0 0 1 0 7M18 15.5c2 .6 3.3 2 4 4.5',
+  signup: 'M13 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM6 20c1-3.5 3.5-5 7-5s6 1.5 7 5M5 8v6M2 11h6', orgs: 'M4 21V5h9v16M13 10h7v11M2 21h20M7 9h3M7 13h3M7 17h3',
+  bots: 'M5 9h14v10H5zM12 5v4M9 14v.1M15 14v.1M12 5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z', services: 'M15 14a5 5 0 1 0-4.6-3L4 17.5V20h3v-2h2v-2h2l1.2-1.2',
+  email: 'M3 6h18v13H3zM3 7l9 6 9-6', health: 'M3 12h4l3-7 4 14 3-7h4', backup: 'M12 4v11M7 11l5 5 5-5M5 20h14', audit: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7',
+};
+const T = (label, on = true, x = {}) => ({ label, t: [on], ...x });
+const S = (label, opts, x = {}) => ({ label, opts, ...x });
+const B = (label, btns, x = {}) => ({ label, b: btns, ...x });
+const M = (label, hint, dot, x = {}) => ({ label, hint, dot, more: true, ...x });
+const BOX = [['Perso', 'noe@perso.test', '#4d86ff'], ['selfhostr', 'noe@selfhostr.test', '#e0654a'], ['Gmail', 'noe@gmail.test', '#30a46c'], ['Association', 'noe@asso.test', '#dfa32f']];
+const PAGES = {
+  general: ['Général', [
+    { title: 'Affichage', rows: [{ label: 'Thème', seg: ['Sombre', 'Clair', 'Système'] }, { label: 'Taille du texte', seg: ['Petite', 'Normale', 'Grande'], at: 1 }, { label: 'Espacement', seg: ['Compact', 'Normal', 'Aéré'], at: 1 }] },
+    { title: 'Aperçu', preview: true, rows: [] },
+    { title: 'Langue et clavier', rows: [S('Langue', ['Français', 'English', 'Deutsch', 'Italiano']), { label: 'Format de l’heure', seg: ['Automatique', '24 h', '12 h'] }, T('Raccourcis clavier', true, { b: ['Personnaliser'] })] },
+    { title: 'Mon profil dans la Messagerie', rows: [{ label: 'Nom', field: 'Noé' }, B('Photo', ['Changer'])] },
+  ]],
+  accounts: ['Comptes', [
+    { title: 'Comptes mail', action: 'Ajouter un compte', span: 2, rows: BOX.map((a) => M(...a)) },
+    { title: 'Agendas', action: 'Ajouter un agenda', rows: [M('Radicale', '4 agendas')] },
+    { title: 'Contacts', action: 'Ajouter un carnet', rows: [M('Contacts perso', '84 contacts')] },
+  ]],
+  mail: ['Courrier', [
+    { title: 'Liste des mails', rows: [T('Regrouper les mails par conversation', false), T('Afficher « Toutes les boîtes »'), T('Couleur des comptes dans la liste'), T('Couleur des comptes dans la colonne de gauche'), T('Proposer « Annuler » après une action'), S('Après suppression ou archivage', ['Revenir à la liste', 'Ouvrir le mail suivant'])] },
+    { title: 'Lecture', rows: [T('Afficher l’adresse de l’expéditeur'), S('Marquer comme lu', ['À l’ouverture', 'Après 3 secondes', 'Jamais']), S('Afficher les images', ['Si l’expéditeur est connu', 'Toujours demander', 'Toujours', 'Jamais']), S('Envoyer un accusé de lecture', ['Me demander', 'Toujours', 'Jamais']), B('Toujours afficher les images de', ['Gérer'])] },
+    { title: 'Écriture', rows: [S('Police', ['Par défaut', 'Arial', 'Georgia']), S('Taille', ['Par défaut', 'Grande']), S('Couleur du texte', ['Par défaut', 'Bleu']), S('Délai pour annuler un envoi', ['10 secondes', '20 secondes', '30 secondes', 'Aucun']), T('Envoyer sans mise en forme', false), B('Modèles de réponse', ['Gérer'])] },
+    { title: 'Signatures', action: 'Nouvelle signature', rows: [M('Perso', 'Noé, à bientôt'), M('Travail', 'Noé Martin, selfhostr'), ...BOX.map(([n, h, d], i) => S(`Compte ${n}`, i ? ['Aucune', 'Perso', 'Travail'] : ['Perso', 'Travail', 'Aucune'], { dot: d }))] },
+    { title: 'Étiquettes', action: 'Nouvelle étiquette', rows: [M('Factures', '', '#4d86ff'), M('Voyage', '', '#30a46c'), M('Famille', '', '#dfa32f')] },
+    { title: 'Tri et réponse automatiques', rows: [T('Réponse automatique', false), B('Règles', ['Gérer']), B('Adresses bloquées', ['Gérer']), B('Filtres du serveur de mail', ['Gérer'])] },
+  ]],
+  calendar: ['Agenda et contacts', [
+    { title: 'Mes agendas', rows: [['Perso', '#4d86ff'], ['selfhostr', '#30a46c'], ['Famille', '#dfa32f'], ['Jours fériés', '#9aa0a8']].map(([n, d]) => T(n, true, { dot: d, more: true })) },
+    { title: 'Affichage', rows: [S('Premier jour de la semaine', ['Lundi', 'Dimanche']), S('Heures de travail', ['8:00 à 18:00', '9:00 à 17:00']), S('Fuseau horaire', ['Europe/Zurich', 'Europe/London']), S('« À venir » dans le Courrier', ['Tous les agendas', 'Perso', 'Masqué'])] },
+    { title: 'Nouveaux événements', rows: [S('Agenda', ['Le dernier utilisé', 'Perso', 'Famille']), S('Ajouter un rappel', ['1 heure avant', '10 minutes avant', 'Aucun'])] },
+    { title: 'Contacts', rows: [B('Contacts perso', ['Synchroniser'], { hint: '84 contacts' })] },
+  ]],
+  notifications: ['Notifications', [
+    { title: 'Me prévenir pour', matrix: true, span: 3, rows: [{ label: 'Courrier', head: true }, ...BOX.map(([n, , d]) => ({ label: n, dot: d, t: [true, true], w: 1 })), { label: 'Messagerie', head: true }, { label: 'Toutes les conversations', t: [true, true], w: 1 }, { label: 'Appels', t: [true, true], w: 1 }, { label: 'Agenda', head: true }, { label: 'Rappels', t: [true, true], w: 1 }] },
+    { title: 'Sur cet ordinateur', rows: [{ label: 'Notifications dans ce navigateur', status: 'Autorisées', good: true }, T('Masquer l’expéditeur et l’objet', false)] },
+    { title: 'Sons et pastilles', rows: [S('Son d’un nouveau mail', ['Tri-ton', 'Cloche', 'Aucun']), T('Pastille sur l’icône de l’app'), T('Pastille sur l’onglet du navigateur')] },
+    { title: 'Tranquillité', rows: [T('Heures calmes', false), B('Toujours me prévenir pour', ['Gérer'], { hint: 'Personne' }), B('Conversations muettes', ['Gérer'], { hint: 'Aucune' })] },
+  ]],
+  ai: ['Assistant IA', [
+    { title: 'Assistant', rows: [T('Activer l’assistant IA', true, { hint: 'Ce qu’il lit pour répondre est envoyé au fournisseur.' }), S('Traduire vers', ['Français', 'Anglais', 'Allemand'])] },
+    { title: 'Fournisseur', rows: [S('Service', ['Mistral AI', 'Celui du serveur']), { label: 'Modèle', field: 'mistral-small-latest' }, B('Clé API', ['Remplacer', '!Supprimer'], { hint: 'Une clé est enregistrée.' })] },
+  ]],
+  security: ['Sécurité et données', [
+    { title: 'Connexion', rows: [B('Mot de passe', ['Changer']), B('Double authentification', ['!Désactiver'], { status: 'Activée', good: true }), B('Codes de secours', ['Régénérer'], { status: '7 restants', good: true }), B('Clés d’accès', ['Ajouter'], { hint: 'Portable, clé USB' })] },
+    { title: 'Appareils connectés', action: 'Connecter un téléphone', rows: [{ label: 'Firefox sur Linux', hint: 'Actif à l’instant', status: 'Cet appareil', good: true }, M('Safari sur iOS', 'Actif il y a 3 h'), M('Pixel 9', 'Actif il y a 2 jours'), B('Autres navigateurs', ['!Tout déconnecter'])] },
+    { title: 'Verrouillage', rows: [B('Code PIN', ['Changer', '!Retirer']), S('Verrouiller automatiquement', ['Jamais', 'Après 5 minutes', 'Après 1 heure'])] },
+    { title: 'Avancé', rows: [B('Chiffrement des mails (PGP)', ['Ouvrir']), B('Jetons d’API', ['Ouvrir'])] },
+    { title: 'Mes données', rows: [B('Activité du compte', ['Afficher']), B('Exporter ou importer', ['Exporter', 'Importer']), B('Supprimer mon compte Plimail', ['!Supprimer'])] },
+  ]],
+  help: ['Aide et à propos', [
+    { title: 'Aide', rows: [B('Aide', ['Ouvrir']), B('Documentation', ['Ouvrir']), B('Signaler un problème', ['Ouvrir'])] },
+    { title: 'À propos', rows: [B('Version 0.1.0', ['Vérifier'], { status: 'À jour', good: true }), B('Code source', ['Ouvrir']), B('Licences', ['Ouvrir'])] },
+    { title: 'En cas de problème', rows: [B('Vérifier les nouveaux mails', ['Vérifier']), B('Actualiser la liste des dossiers', ['Actualiser']), B('Réparer la recherche', ['Réparer']), B('Rapport de diagnostic', ['Générer'], { hint: 'Sans mot de passe, adresse ni message.' })] },
+  ]],
+  users: ['Utilisateurs', []],
+  signup: ['Inscriptions', [{ title: 'Nouveaux comptes', rows: [{ label: 'Qui peut créer un compte', seg: ['Tout le monde', 'Sur invitation', 'Personne'], at: 1 }] }, { title: 'Invitations en attente', action: 'Inviter', rows: [M('lea@exemple.test', 'Expire dans 5 jours')] }]],
+  orgs: ['Organisations', [{ title: 'Organisations', action: 'Nouvelle organisation', rows: [M('selfhostr', '5 membres'), M('Association', '3 membres')] }]],
+  bots: ['Bots', [{ title: 'Bots de la Messagerie', action: 'Nouveau bot', rows: [M('Alertes serveur', 'Écrit dans #technique')] }]],
+  services: ['Services et clés', [
+    { title: 'Assistant IA', rows: [S('Fournisseur', ['Mistral AI', 'OpenAI', 'Autre']), { label: 'Clé API', field: 'Coller la clé' }, { label: 'Modèle', field: 'mistral-small-latest' }, T('Autoriser chacun à utiliser son propre compte')] },
+    { title: 'Microsoft 365', action: 'Guide', rows: [{ label: 'État', hint: 'Pour les comptes professionnels', status: 'Inactif' }, { label: 'ID de l’application', field: 'Coller l’ID' }, B('Adresse à donner à Microsoft', ['Copier'])] },
+    { title: 'Transcription des notes vocales', rows: [S('Service', ['Comme l’assistant', 'Autre']), { label: 'Modèle', field: 'whisper-1' }] },
+    { title: 'Messagerie', rows: [{ label: 'Clé Giphy (GIF)', field: 'Coller la clé' }, T('Aperçus des liens')] },
+    { title: 'Développeurs', rows: [T('Autoriser les jetons d’API', false)] },
+  ]],
+  email: ['Mails automatiques', [{ title: 'Compte d’envoi', rows: [{ label: 'Serveur', field: 'smtp.exemple.test' }, { label: 'Port', field: '587' }, { label: 'Adresse', field: 'plimail@exemple.test' }, { label: 'Mot de passe', field: 'Enregistré' }, B('Essai', ['Envoyer un mail d’essai'])] }]],
+  health: ['État du serveur', [{ title: 'Services', rows: ['Plimail', 'Base de données', 'Appels'].map((n) => ({ label: n, status: 'Tout va bien', good: true })) }, { title: 'Comptes mail', rows: BOX.map(([n, h, d]) => ({ label: n, hint: h, dot: d, status: 'À jour', good: true })) }]],
+  backup: ['Sauvegarde', [{ title: 'Télécharger', rows: [{ label: 'Phrase secrète', field: 'À garder en lieu sûr' }, B('Sauvegarde des réglages', ['Télécharger'], { hint: 'Les mails n’y sont pas.' })] }, { title: 'Restaurer', rows: [B('Depuis un fichier', ['!Choisir un fichier'], { hint: 'Remplace tout ce qui est sur ce serveur.' })] }]],
+  audit: ['Journal d’activité', [{ title: 'Aujourd’hui', rows: [{ label: 'theo s’est connecté', hint: '09:12' }, { label: 'noe a créé l’utilisateur sam', hint: '08:40' }] }, { title: 'Hier', rows: [{ label: 'noe a changé la clé de l’assistant', hint: '17:05' }] }]],
+};
+const NAV = [[null, ['general', 'accounts']], [null, ['mail', 'calendar']], [null, ['notifications', 'ai']], [null, ['security', 'help']], ['Administration', ['users', 'signup', 'orgs', 'bots']], [null, ['services', 'email']], [null, ['health', 'backup', 'audit']]];
+
 class Component extends DCLogic {
+  state = { page: null, theme: null, v: {} };
   renderVals() {
-    const active = 'background: #16191e; color: #eceef1; font-weight: 500';
+    const page = this.state.page ?? this.props.page ?? 'general';
+    const theme = this.state.theme ?? this.props.theme ?? 'Sombre';
+    const c = theme === 'Clair' ? LIGHT : DARK;
+    const v = this.state.v;
+    const set = (k, x) => this.setState((s) => ({ v: { ...s.v, [k]: x } }));
+    const [title, groups] = PAGES[page];
+    const go = (p) => () => this.setState({ page: p });
+    const row = (g, r, i) => {
+      const key = `${page}/${g.title}/${r.label}`;
+      const isTheme = key === 'general/Affichage/Thème';
+      const at = isTheme ? r.seg.indexOf(theme) : (v[key] ?? r.at ?? 0);
+      const n = v[key] ?? 0;
+      return {
+        label: r.label, hint: r.hint || '', dot: r.dot || '', field: r.field || '', more: !!r.more, moreLabel: `Plus d’actions : ${r.label}`,
+        line: i || g.matrix ? `1px solid ${c.line}` : '0', ink: r.head ? c.ink2 : c.ink, weight: r.head ? 500 : 400,
+        status: r.status || '', tone: r.good ? c.good : c.ink2,
+        choice: r.opts ? r.opts[n % r.opts.length] : '', choiceLabel: r.opts ? `${r.label} : ${r.opts[n % r.opts.length]}` : '', next: () => set(key, n + 1),
+        seg: r.seg ? r.seg.map((name, k) => ({ name, on: k === at, bg: k === at ? c.selected : 'transparent', ink: k === at ? c.ink : c.ink2, weight: k === at ? 500 : 400, pick: () => (isTheme ? this.setState({ theme: name }) : set(key, k)) })) : null,
+        btns: (r.b || []).map((b) => ({ name: b.replace('!', ''), ink: b[0] === '!' ? c.bad : c.ink, go: () => {} })),
+        toggles: (r.t || []).map((d, k) => { const id = `${key}/${k}`; const on = v[id] ?? d; return { on, w: r.w ? '76px' : 'auto', side: on ? 'flex-end' : 'flex-start', bg: on ? c.ink : c.off, knob: on ? c.surface : '#ffffff', label: r.w ? `${r.label}, ${k ? 'téléphone' : 'ordinateur'}` : r.label, flip: () => set(id, !on) }; }),
+      };
+    };
+    const size = v['general/Affichage/Taille du texte'] ?? 1;
+    const gap = v['general/Affichage/Espacement'] ?? 1;
     return {
-      sections: [
-        { name: 'Général', style: active, icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.8H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.8-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
-        { name: 'Comptes', style: '', icon: 'M3 7h18v12H3zM3 7l9 6 9-6' },
-        { name: 'Signatures', style: '', icon: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16' },
-        { name: 'Règles et filtres', style: '', icon: 'M4 5h16l-6 8v6l-4-2v-4z' },
-        { name: 'Notifications', style: '', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
-        { name: 'Agenda', style: '', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4' },
-        { name: 'Contacts', style: '', icon: 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6' },
-        { name: 'Sécurité', style: '', icon: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z' },
-        { name: 'Assistant IA', style: '', icon: 'M12 3l1.8 4.7L18 9.5l-4.2 1.8L12 16l-1.8-4.7L6 9.5l4.2-1.8zM19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z' },
-        { name: 'Avancé', style: '', icon: 'M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14' }
-      ]
+      c, title, isUsers: page === 'users',
+      apps: [['Courrier', I.mail], ['Messagerie', I.chat], ['Agenda', I.calendar]].map(([name, d]) => ({ name, d })),
+      nav: NAV.map(([t, ids], k) => ({ title: t || '', line: t ? `1px solid ${c.line}` : '0', pad: t ? '14px 0 0' : '0', items: ids.map((id) => ({ name: PAGES[id][0], d: I[id], go: go(id), current: id === page ? 'page' : undefined, bg: id === page ? c.selected : 'transparent', ink: id === page ? c.ink : c.soft, weight: id === page ? 500 : 400 })) })).map((g, k) => ({ ...g, pad: g.title ? '14px 0 10px' : '0 0 10px' })),
+      groups: groups.map((g) => ({ title: g.title || '', label: g.title || title, action: g.action || '', matrix: !!g.matrix, span: g.span || 1, preview: !!g.preview, rows: g.rows.map((r, i) => row(g, r, i)) })),
+      pv: { size: ['13px', '14px', '16px'][size], pad: ['5px', '9px', '14px'][gap] },
+      mails: [['Claire Martin', 'Réunion de lundi', '09:52', 1], ['Théo Rossier', 'Photos du week-end', '09:14', 0], ['Association', 'Compte rendu de la séance', 'Hier', 0]].map(([from, subject, at, on]) => ({ from, subject, at, i: from[0], bg: on ? c.surface2 : 'transparent' })),
     };
   }
 }

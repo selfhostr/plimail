@@ -24,7 +24,7 @@
   padding: 0 var(--space-6);
   border-radius: var(--radius-chip);
   color: var(--c-ink-2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   cursor: pointer;
 }
 
@@ -52,27 +52,49 @@
   opacity: 0;
 }
 
+/* One width for every choice, the arrow at its end whatever the browser draws. */
+.box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 220px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.box > svg {
+  position: absolute;
+  right: 12px;
+  color: var(--c-ink);
+  pointer-events: none;
+}
+
 .sel {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
   height: var(--size-control);
-  padding: 0 var(--space-6);
+  padding: 0 32px 0 12px;
   border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-item);
   background: var(--c-surface-2);
   color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
+  font: var(--fs-lg) var(--font-ui);
+  text-overflow: ellipsis;
 }
 
 .tog {
   position: relative;
-  width: 38px;
-  height: 22px;
+  flex-shrink: 0;
+  width: 40px;
+  height: 24px;
 }
 
 .tog input {
   position: absolute;
-  inset: -5px 0;
+  inset: -4px 0;
   width: 100%;
-  height: calc(100% + 10px);
+  height: calc(100% + 8px);
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -81,20 +103,20 @@
 .tog span {
   position: absolute;
   inset: 0;
-  border-radius: 11px;
-  background: var(--c-line-strong);
+  border-radius: 12px;
+  background: var(--c-switch-off);
   pointer-events: none;
 }
 
 .tog span::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
+  top: 3px;
+  left: 3px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--c-ink-2);
+  background: var(--c-switch-knob);
 }
 
 .tog:has(input:checked) span {
@@ -102,14 +124,14 @@
 }
 
 .tog:has(input:checked) span::after {
-  left: 18px;
+  left: 19px;
   background: var(--c-canvas);
 }
 
 .tog:has(input:focus-visible) {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .error {

@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useRef } from 'react';
 import { emitCommand } from '../palette/bus.ts';
 import { toggleLayer } from '../palette/openState.ts';
 import { typingIn } from '../screens/mail/keyboard.ts';
+import { isSettingsPath } from '../settings/background.ts';
 import { shortcutsEnabled } from './enabled.ts';
 import { lookup, type Scope, scopeOf } from './registry.ts';
 
@@ -14,6 +15,9 @@ const SEQUENCE_MS = 1200;
 
 const SEARCH_FIELD =
   'main input[type="search"], main [role="searchbox"], main input[placeholder*="echerch" i]';
+
+/** The keys that also work in the settings: the help and the search. */
+const IN_SETTINGS = new Set(['?', '/']);
 
 const GO: Record<string, string> = {
   'go.mail': '/mail',
@@ -77,14 +81,16 @@ export function GlobalKeys() {
         el.blur();
       return;
     }
-    // Ctrl or ⌘ and a comma opens the settings window, even from a field, as in most desktop apps.
+    // Ctrl or ⌘ and a comma opens the settings, even from a field, as in most desktop apps.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ',') {
       e.preventDefault();
-      if (!pathname.startsWith('/settings')) void navigate({ to: '/settings' });
+      if (!isSettingsPath(pathname)) void navigate({ to: '/settings' });
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || !shortcutsEnabled() || typingIn(e.target)) return;
     if (e.key.length !== 1) return;
+    // Something may be half filled in: in the settings no single key goes elsewhere.
+    if (isSettingsPath(pathname) && !IN_SETTINGS.has(e.key)) return;
     const scope = scopeOf(pathname);
     clearTimeout(timer.current);
     let seq = [...typed.current, e.key];

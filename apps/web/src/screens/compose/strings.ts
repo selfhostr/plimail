@@ -44,7 +44,7 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   sendAnyway: 'Envoyer',
   scheduleAnyway: 'Programmer',
   templates: 'Modèles',
-  noTemplates: 'Aucun modèle. Créez-en dans Réglages, Signatures.',
+  noTemplates: 'Aucun modèle. Créez-en dans Réglages, Courrier.',
   options: 'Options du message',
   optionsTitle: 'Options',
   priorityTitle: 'Priorité',

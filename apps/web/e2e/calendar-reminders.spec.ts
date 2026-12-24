@@ -55,7 +55,7 @@ for (const theme of ['dark', 'light'] as const) {
     test('default reminder of a calendar', async ({ page }) => {
       await open(page, '/calendar?week=2026-11-30');
       await page.getByRole('button', { name: "Options de l'agenda Perso" }).click();
-      await page.getByRole('menuitem', { name: 'Ajouter un rappel à chaque événement' }).click();
+      await page.getByRole('menuitem', { name: 'Rappel par défaut' }).click();
       const dialog = page.getByRole('dialog', { name: 'Rappel par défaut de Perso' });
       await dialog.getByLabel('Rappel', { exact: true }).selectOption('10 minutes avant');
       await shot(page, `default-${theme}`);

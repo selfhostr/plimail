@@ -66,7 +66,12 @@ function useDownload(filter: AuthEventFilter) {
 }
 
 function EventRow({ event: e }: { event: Event }) {
-  const by = e.actor_username && e.actor_username !== e.username ? a.by(e.actor_username) : null;
+  const by = e.actor_username && e.actor_username !== e.username && (
+    <>
+      <span className={kit.column}>{a.by('')}</span>
+      {e.actor_username}
+    </>
+  );
   return (
     <Row
       label={
@@ -75,12 +80,8 @@ function EventRow({ event: e }: { event: Event }) {
           {e.username && <span className={s.who}>{e.username}</span>}
         </>
       }
-      hint={
-        <>
-          {[dayTime(e.created_at), by, e.ip].filter(Boolean).join(' · ')}
-          {e.detail && <span className={s.detail}>{e.detail}</span>}
-        </>
-      }
+      cells={[dayTime(e.created_at), by, e.ip]}
+      hint={e.detail || undefined}
     >
       <Status tone={e.success ? 'ok' : 'bad'}>{e.success ? a.ok : a.failed}</Status>
     </Row>
@@ -124,12 +125,7 @@ export function AuditSection({ onForbidden }: { onForbidden: () => void }) {
           {date(x.from, from, setFrom, { max: to || undefined })}
           {date(x.to, to, setTo, { min: from || undefined })}
         </span>
-      </div>
-      <Group
-        title={a.title}
-        bare
-        action={
-          total > 0 &&
+        {total > 0 &&
           (download.isPending ? (
             <TextButton isDisabled>{x.downloading}</TextButton>
           ) : (
@@ -140,10 +136,9 @@ export function AuditSection({ onForbidden }: { onForbidden: () => void }) {
                 { id: 'json', label: x.json, onAction: () => download.mutate('json') },
               ]}
             />
-          ))
-        }
-        wide
-      >
+          ))}
+      </div>
+      <Group title={a.title} bare wide>
         {download.isError && (
           <ErrorText>
             {download.error instanceof DownloadError && download.error.status === 429 ? x.tooMany : x.failed}
@@ -159,7 +154,11 @@ export function AuditSection({ onForbidden }: { onForbidden: () => void }) {
         ) : rows.length === 0 ? (
           <Empty>{a.none}</Empty>
         ) : (
-          <List label={a.title}>
+          <List
+            label={a.title}
+            columns="minmax(280px, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto"
+            head={x.columns}
+          >
             {rows.map((e) => (
               <li key={String(e.id)}>
                 <EventRow event={e} />

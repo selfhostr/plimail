@@ -3,6 +3,7 @@ import { API_TOKEN_SCOPES } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { adx } from '../../admin/extra.ts';
 import { api, useMe } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
 import {
@@ -181,7 +182,7 @@ export function TokensGroup() {
   /** The switch is of the whole server: Administration > Services et clés has it. */
   const openSwitch = () => {
     void navigate({ to: '/settings/admin/$page', params: { page: 'services' } });
-    void import('../search/reveal.ts').then(({ reveal }) => reveal({ name: t.allow, group: t.allow }));
+    void import('../search/reveal.ts').then(({ reveal }) => reveal({ name: t.allow, group: adx.developers }));
   };
   const list = useQuery({ queryKey: KEY, queryFn: ({ signal }) => listTokens(signal) });
   const [creating, setCreating] = useState(false);
@@ -195,6 +196,7 @@ export function TokensGroup() {
   return (
     <Group
       title={t.title}
+      bare
       action={canCreate ? <TextButton onPress={() => setCreating(true)}>{t.create}</TextButton> : undefined}
     >
       {list.isPending ? (

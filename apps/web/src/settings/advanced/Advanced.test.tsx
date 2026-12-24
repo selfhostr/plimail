@@ -14,9 +14,13 @@ beforeEach(() => resetAdvancedMocks());
 
 /** The button of a row: « Vérifier » is the word of two of them. */
 const inRow = async (label: string, name: string) =>
-  within((await screen.findByText(label)).closest('[data-setting]') as HTMLElement).getByRole('button', {
-    name,
-  });
+  within(
+    await waitFor(() => {
+      const row = document.querySelector<HTMLElement>(`div[data-setting="${label}"]`);
+      if (!row) throw new Error(`no row ${label}`);
+      return row;
+    }),
+  ).getByRole('button', { name });
 
 describe('settings advanced', () => {
   it('shows that it is up to date', async () => {
@@ -45,7 +49,7 @@ describe('settings advanced', () => {
     await screen.findByText('À jour');
     const before = advancedMock.updateChecks;
     expect(screen.queryByText(/^Vérifié à /)).toBeNull();
-    await user.click(await inRow('Mises à jour', 'Vérifier'));
+    await user.click(await inRow('Version', 'Vérifier'));
     await waitFor(() => expect(advancedMock.updateChecks).toBe(before + 1));
     // The same answer as before, so the time of the check is what shows it ran.
     expect(await screen.findByText(/^Vérifié à \d{2}:\d{2}:\d{2}$/)).toBeTruthy();
@@ -70,13 +74,15 @@ describe('settings advanced', () => {
   it('asks before rebuilding the index, and says what it costs', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/advanced');
-    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche de Perso' }));
+    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/peut durer longtemps/)).toBeTruthy();
+    // Several accounts: which one is asked there.
+    expect(within(dialog).getByRole('combobox', { name: 'Compte à réparer' })).toBeTruthy();
+    expect(within(dialog).getByText(/Perso.*peut durer longtemps/)).toBeTruthy();
     expect(advancedMock.reindexes).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
     expect(advancedMock.reindexes).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Réparer la recherche de Perso' }));
+    await user.click(screen.getByRole('button', { name: 'Réparer la recherche' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Réparer' }));
     expect(await screen.findByText('Réparation lancée')).toBeTruthy();
     expect(advancedMock.reindexes).toEqual([fx.accounts[0]?.id]);
@@ -86,7 +92,7 @@ describe('settings advanced', () => {
     advancedMock.reindexRunning.add(fx.accounts[0]?.id ?? '');
     const user = userEvent.setup();
     await renderApp('/settings/advanced');
-    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche de Perso' }));
+    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Réparer' }));
     expect(await screen.findByText('Déjà en cours')).toBeTruthy();
   });
@@ -95,7 +101,7 @@ describe('settings advanced', () => {
     advancedMock.reindexFails = true;
     const user = userEvent.setup();
     await renderApp('/settings/advanced');
-    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche de Perso' }));
+    await user.click(await screen.findByRole('button', { name: 'Réparer la recherche' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Réparer' }));
     expect(await screen.findByText(/Impossible de lancer la réparation/)).toBeTruthy();
   });

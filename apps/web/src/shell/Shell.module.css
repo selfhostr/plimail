@@ -18,6 +18,17 @@
   border-right: 1px solid var(--c-line);
 }
 
+.sidebar[hidden] {
+  display: none;
+}
+
+/* On a phone the settings have the whole screen: their own cross is the way out. */
+@media (max-width: 640px) {
+  .app[data-settings] > [data-rail] {
+    display: none;
+  }
+}
+
 .sidebar[data-gliding] {
   transition: width var(--motion-slow) var(--motion-standard);
 }

@@ -6,7 +6,17 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useAccounts } from '../../app/api.ts';
-import { ConfirmDialog, ErrorText, Field, FormDialog, Group, Note, Row, TextButton } from '../kit/Kit.tsx';
+import {
+  ConfirmDialog,
+  ErrorText,
+  Field,
+  FormDialog,
+  Group,
+  Loading,
+  Note,
+  Row,
+  TextButton,
+} from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { statusOf } from './errors.ts';
 import { PasskeyConfirm } from './PasskeyConfirm.tsx';
@@ -169,32 +179,40 @@ export function RecoveryGroup({ hasPassword }: { hasPassword: boolean }) {
   const close = () => setDialog(null);
   const data = recovery.data;
   return (
-    <Group title={r.title} hint={r.intro}>
+    <Group title={r.title} info={r.intro}>
       {recovery.isPending ? (
-        <Row label={r.current} hint={k.loading} />
+        <Loading />
       ) : recovery.isError || !data ? (
         <ErrorText>{r.loadError}</ErrorText>
       ) : (
         <>
-          <Row label={r.current} hint={data.email ?? r.none} stacked={data.email !== null}>
+          <Row label={r.current} hint={data.email ?? r.none}>
             {data.email === null ? (
-              <TextButton onPress={() => setDialog('add')}>{r.add}</TextButton>
+              <TextButton aria-label={r.add} onPress={() => setDialog('add')}>
+                {k.add}
+              </TextButton>
             ) : (
               <>
-                <TextButton onPress={() => setDialog('change')}>{r.change}</TextButton>
-                <TextButton danger onPress={() => setDialog('remove')}>
-                  {r.remove}
+                <TextButton aria-label={r.change} onPress={() => setDialog('change')}>
+                  {sec.password.change}
+                </TextButton>
+                <TextButton danger aria-label={r.remove} onPress={() => setDialog('remove')}>
+                  {r.removeConfirm}
                 </TextButton>
               </>
             )}
           </Row>
           {data.pendingEmail !== null && (
-            <Row label={r.pendingLabel} hint={r.pending(data.pendingEmail)} stacked>
+            <Row label={r.pendingLabel} hint={r.pending(data.pendingEmail)}>
               <TextButton isDisabled={cancel.isPending} onPress={() => setDialog('resend')}>
                 {r.resend}
               </TextButton>
-              <TextButton isDisabled={cancel.isPending} onPress={() => cancel.mutate()}>
-                {r.cancelPending}
+              <TextButton
+                aria-label={r.cancelPending}
+                isDisabled={cancel.isPending}
+                onPress={() => cancel.mutate()}
+              >
+                {k.cancel}
               </TextButton>
             </Row>
           )}

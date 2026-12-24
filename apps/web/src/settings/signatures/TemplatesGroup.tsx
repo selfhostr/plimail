@@ -1,5 +1,4 @@
-// Réglages > Signatures: the reply templates, next to the signatures they resemble.
-
+// Réglages > Courrier > Écriture > Modèles de réponse.
 import { useState } from 'react';
 import { uuid } from '../../app/uuid.ts';
 import {
@@ -31,6 +30,7 @@ export function TemplatesGroup() {
   return (
     <Group
       title={sg.templates}
+      bare
       action={
         list.length < TEMPLATES_MAX ? (
           <TextButton onPress={() => setDialog({ kind: 'form', template: null })}>

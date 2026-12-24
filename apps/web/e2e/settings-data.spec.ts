@@ -12,7 +12,7 @@ async function open(page: Page, theme: string) {
   await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
   await page.goto('/settings/data');
   await page.evaluate(() => document.fonts.ready);
-  await expect(page.getByRole('heading', { level: 1, name: 'Comptes' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sécurité et données' })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('status', { name: 'Chargement…' })).toHaveCount(0);
 }
@@ -54,7 +54,7 @@ for (const theme of ['dark', 'light'] as const) {
   test(`${theme} données: delete my account dialog`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, theme);
-    await page.getByRole('button', { name: 'Supprimer…', exact: true }).click();
+    await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Supprimer votre compte' })).toBeVisible();
     await page.screenshot({ path: join(outDir, `dialog-delete-${theme}.png`) });
     expect(await violations(page)).toEqual([]);

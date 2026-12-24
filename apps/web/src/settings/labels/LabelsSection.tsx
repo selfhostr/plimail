@@ -10,7 +10,6 @@ import {
   ConfirmDialog,
   Empty,
   ErrorText,
-  Grid,
   Group,
   List,
   Loading,
@@ -34,45 +33,44 @@ export function LabelsSection() {
   const close = () => setDialog(null);
   return (
     <>
-      <Grid>
-        <Group
-          title={lb.settings.group}
-          action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{lb.settings.new}</TextButton>}
-        >
-          {labels.isPending ? (
-            <Loading />
-          ) : labels.isError ? (
-            <ErrorText>{k.loadError}</ErrorText>
-          ) : labels.data.length === 0 ? (
-            <Empty>{lb.settings.empty}</Empty>
-          ) : (
-            <List label={lb.settings.list}>
-              {labels.data.map((label) => (
-                <li key={label.id}>
-                  <Row label={label.name} lead={<Swatch color={label.color} />}>
-                    <RowMenu
-                      label={lb.settings.menu(label.name)}
-                      actions={[
-                        {
-                          id: 'edit',
-                          label: lb.settings.edit,
-                          onAction: () => setDialog({ kind: 'edit', label }),
-                        },
-                        {
-                          id: 'remove',
-                          label: lb.settings.remove,
-                          danger: true,
-                          onAction: () => setDialog({ kind: 'delete', label }),
-                        },
-                      ]}
-                    />
-                  </Row>
-                </li>
-              ))}
-            </List>
-          )}
-        </Group>
-      </Grid>
+      <Group
+        title={lb.settings.group}
+        at="labels"
+        action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{lb.settings.new}</TextButton>}
+      >
+        {labels.isPending ? (
+          <Loading />
+        ) : labels.isError ? (
+          <ErrorText>{k.loadError}</ErrorText>
+        ) : labels.data.length === 0 ? (
+          <Empty>{lb.settings.empty}</Empty>
+        ) : (
+          <List label={lb.settings.list}>
+            {labels.data.map((label) => (
+              <li key={label.id}>
+                <Row label={label.name} lead={<Swatch color={label.color} />}>
+                  <RowMenu
+                    label={lb.settings.menu(label.name)}
+                    actions={[
+                      {
+                        id: 'edit',
+                        label: lb.settings.edit,
+                        onAction: () => setDialog({ kind: 'edit', label }),
+                      },
+                      {
+                        id: 'remove',
+                        label: lb.settings.remove,
+                        danger: true,
+                        onAction: () => setDialog({ kind: 'delete', label }),
+                      },
+                    ]}
+                  />
+                </Row>
+              </li>
+            ))}
+          </List>
+        )}
+      </Group>
       {dialog?.kind === 'new' && <LabelFormDialog key="new" onClose={close} />}
       {dialog?.kind === 'edit' && (
         <LabelFormDialog key={dialog.label.id} label={dialog.label} onClose={close} />

@@ -10,6 +10,7 @@ export const ad: Shape<typeof fr> = {
 
   users: {
     list: 'Utenti',
+    columns: ['Nome', 'Indirizzo', 'Ruolo', 'Ultima visita', 'Autenticazione a due fattori'],
     search: (n: number | null) => (n ? `Cerca tra ${n} utenti` : 'Cerca un utente'),
     create: 'Crea un utente',
     invite: 'Invita',
@@ -17,11 +18,15 @@ export const ad: Shape<typeof fr> = {
     none: 'Nessun utente corrisponde alla ricerca.',
     you: 'tu',
     admin: 'Amministratore',
+    member: 'Membro',
     disabled: 'Disattivato',
     active: 'Attivo',
     totp: 'Autenticazione a due fattori',
+    totpOn: 'Attiva',
+    totpOff: 'Assente',
     noTotp: 'Senza autenticazione a due fattori',
     lastSeen: (when: string | null) => (when ? `Visto ${when}` : 'Mai connesso'),
+    never: 'Mai',
     created: (when: string) => `Creato ${when}`,
     actions: (name: string) => `Azioni per ${name}`,
     makeAdmin: 'Rendi amministratore',
@@ -101,10 +106,11 @@ export const ad: Shape<typeof fr> = {
   },
 
   signup: {
-    mode: 'Chi può creare un account',
+    mode: 'Creazione di account',
+    accounts: 'Nuovi account',
     modes: { open: 'Tutti', invite: 'Su invito', closed: 'Nessuno' },
     saved: 'Salvato.',
-    newInvite: 'Nuovo invito',
+    newInvite: 'Invita',
     pending: 'Inviti in attesa',
     history: 'Usati o scaduti',
     noPending: 'Nessun invito in attesa.',
@@ -148,6 +154,8 @@ export const ad: Shape<typeof fr> = {
 
   email: {
     title: 'Account di invio',
+    sender: 'Mittente',
+    trial: 'Prova',
     host: 'Server SMTP',
     port: 'Porta',
     portHint: '465: TLS. Qualsiasi altra porta: STARTTLS.',
@@ -166,7 +174,7 @@ export const ad: Shape<typeof fr> = {
     passAgain: 'Inserisci di nuovo la password: il server, la porta o l’utente è cambiato.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
-    fromEmailHint: 'Per impostazione predefinita, il nome utente.',
+    fromEmailHint: 'Il nome utente',
     save: 'Salva',
     saved: 'Impostazioni salvate.',
     testOk: 'Connessione al server SMTP riuscita: credenziali accettate. Nessuna email inviata.',
@@ -176,7 +184,7 @@ export const ad: Shape<typeof fr> = {
     noStarttls: 'questo server non offre la connessione cifrata (STARTTLS), quindi non viene inviato nulla.',
     noStarttlsOut:
       'Scegli un server che cifra (porta 587 o 465), oppure attiva più sotto «Accetta i server di posta senza cifratura» (solo per un server della tua rete).',
-    notConfigured: 'Gli inviti e le reimpostazioni della password non partono.',
+    notConfigured: 'Gli inviti non partono.',
     remove: 'Rimuovi la configurazione',
     removeConfirm: {
       title: "Rimuovere la configurazione dell'email di sistema?",
@@ -190,17 +198,17 @@ export const ad: Shape<typeof fr> = {
 
   backup: {
     confirmTitle: 'Conferma la tua identità',
-    confirmedUntil: (time: string) => `Identità confermata fino alle ${time}.`,
     password: 'Password',
     totp: 'Codice di autenticazione a due fattori',
     confirm: 'Conferma',
     totpSetup:
-      "L'istanza richiede l'autenticazione a due fattori e tu non l'hai ancora attivata. Attivala in Impostazioni, Sicurezza, poi torna qui.",
+      "L'istanza richiede l'autenticazione a due fattori e tu non l'hai ancora attivata. Attivala in Impostazioni, Sicurezza e dati, poi torna qui.",
     oidc: "Il tuo account non ha una password (o l'accesso con password è disattivato): da questo account non è possibile fare un backup né un ripristino.",
-    needConfirm: 'Conferma prima la tua identità.',
 
-    exportTitle: 'Scarica un backup',
-    exportInfo: 'La posta non è inclusa.',
+    exportTitle: 'Scarica',
+    exportRow: 'Backup delle impostazioni',
+    exportStart: 'Scarica',
+    exportInfo: 'I messaggi non ci sono.',
     secrets: 'Includi password e chiavi',
     secretsHint: 'Senza di essi, ogni password di posta andrà reinserita dopo il ripristino.',
     passphrase: 'Frase segreta',
@@ -218,7 +226,9 @@ export const ad: Shape<typeof fr> = {
     withSecrets: 'Con i segreti',
     withoutSecrets: 'Senza i segreti',
 
-    restoreTitle: 'Ripristina un backup',
+    restoreTitle: 'Ripristina',
+    restoreRow: 'Da un file',
+    restoreStart: 'Scegli un file',
     restoreInfo: 'Sostituisce tutto ciò che è su questo server.',
     file: 'File di backup',
     restorePassphrase: 'Frase segreta del backup',
@@ -339,7 +349,7 @@ export const ad: Shape<typeof fr> = {
 
   ai: {
     title: 'Assistente IA',
-    environmentNote: 'Letto dalla configurazione del server, fino alla prima modifica fatta qui.',
+    environmentNote: 'Letto dalla configurazione del server',
     missingProvider: 'Nessun provider',
     missingAddress: 'Indirizzo mancante',
     missingModel: 'Modello mancante',

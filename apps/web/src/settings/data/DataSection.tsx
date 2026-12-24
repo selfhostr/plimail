@@ -1,6 +1,8 @@
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { t } from '../../strings.ts';
-import { Grid, Group, MenuButton, Panel, Row } from '../kit/Kit.tsx';
+import { Group, MenuButton, Panel, Row, TextButton } from '../kit/Kit.tsx';
+import { sec } from '../security/strings.ts';
 import { DeleteAccount } from './Accounts.tsx';
 import { CalendarExport, ContactsExport, MailExport, SettingsExport } from './Export.tsx';
 import { FullExport } from './FullExport.tsx';
@@ -23,15 +25,27 @@ const imports = {
 
 type Open = { kind: 'export'; id: keyof typeof exports } | { kind: 'import'; id: keyof typeof imports };
 
-/** Comptes > Données: one menu to export, one to import (each item opens its own dialog), and leaving Plimail. */
-export function DataSection() {
+/**
+ * Sécurité et données > Mes données: what happened with the account, one menu to export, one to import (each item opens
+ * its own dialog), and leaving Plimail.
+ */
+export function DataGroup() {
+  const navigate = useNavigate();
   const [open, setOpen] = useState<Open | null>(null);
   const current =
     open?.kind === 'export' ? exports[open.id] : open?.kind === 'import' ? imports[open.id] : null;
   const Body = current?.Body;
   return (
-    <Grid>
-      <Group title={t.parts.data}>
+    <>
+      <Group title={t.parts.data} at="data">
+        <Row label={sec.events.title}>
+          <TextButton
+            aria-label={`${sec.events.open} : ${sec.events.title}`}
+            onPress={() => void navigate({ to: '/settings/security/journal' })}
+          >
+            {sec.events.open}
+          </TextButton>
+        </Row>
         <Row label={d.dataTitle}>
           <MenuButton
             label={d.exportTitle}
@@ -55,6 +69,6 @@ export function DataSection() {
       <Panel open={current != null} title={current?.label ?? ''} onClose={() => setOpen(null)}>
         {Body && <Body />}
       </Panel>
-    </Grid>
+    </>
   );
 }

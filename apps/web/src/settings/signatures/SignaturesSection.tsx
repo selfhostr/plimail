@@ -1,23 +1,19 @@
 import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { Select, Toggle } from '../Controls.tsx';
 import {
   ConfirmDialog,
-  Empty,
   ErrorText,
   Field,
   FormDialog,
-  Grid,
   Group,
-  kit,
   List,
   Loading,
   Note,
   Row,
   RowMenu,
-  Status,
   Swatch,
   TextButton,
 } from '../kit/Kit.tsx';
@@ -27,7 +23,6 @@ import { hasUneditableContent, plainPreview } from './preview.ts';
 import { SignatureEditor } from './SignatureEditor.tsx';
 import s from './Signatures.module.css';
 import { sg } from './strings.ts';
-import { TemplatesGroup } from './TemplatesGroup.tsx';
 import { SignatureThumbs } from './Thumbs.tsx';
 
 type Sig = { id: string; name: string; html: string };
@@ -67,62 +62,50 @@ export function SignaturesSection() {
 
   return (
     <>
-      <Grid>
-        <Group
-          title={sg.library}
-          action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{sg.newSignature}</TextButton>}
-        >
-          {sigs.isPending ? (
-            <Loading />
-          ) : sigs.isError ? (
-            <ErrorText>{k.loadError}</ErrorText>
-          ) : sigs.data.length === 0 ? (
-            <Empty>{sg.empty}</Empty>
-          ) : (
-            <List label={sg.listLabel}>
-              {sigs.data.map((sig) => {
-                const users = usersOf(sig.id, accounts.data ?? []);
-                return (
-                  <li key={sig.id}>
-                    <Row
-                      label={sig.name}
-                      hint={
-                        <>
-                          {plainPreview(sig.html) || (shownImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
-                          <SignatureThumbs html={sig.html} />
-                        </>
-                      }
-                    >
-                      <Status tone="muted" text>
-                        {users.length ? sg.usedBy(users.length) : sg.unused}
-                      </Status>
-                      <RowMenu
-                        label={sg.menu(sig.name)}
-                        actions={[
-                          { id: 'edit', label: sg.edit, onAction: () => setDialog({ kind: 'edit', sig }) },
-                          {
-                            id: 'rename',
-                            label: sg.rename,
-                            onAction: () => setDialog({ kind: 'rename', sig }),
-                          },
-                          {
-                            id: 'remove',
-                            label: sg.remove,
-                            danger: true,
-                            onAction: () => setDialog({ kind: 'delete', sig }),
-                          },
-                        ]}
-                      />
-                    </Row>
-                  </li>
-                );
-              })}
-            </List>
-          )}
-        </Group>
+      <Group
+        title={sg.library}
+        at="signatures"
+        action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{sg.newSignature}</TextButton>}
+      >
+        {sigs.isPending ? (
+          <Loading />
+        ) : sigs.isError ? (
+          <ErrorText>{k.loadError}</ErrorText>
+        ) : sigs.data.length === 0 ? (
+          <Row label={sg.empty} />
+        ) : (
+          <List label={sg.listLabel}>
+            {sigs.data.map((sig) => (
+              <li key={sig.id}>
+                <Row
+                  label={sig.name}
+                  hint={
+                    <>
+                      {plainPreview(sig.html) || (shownImages(sig.html).length ? '' : sg.emptyPreview)}{' '}
+                      <SignatureThumbs html={sig.html} />
+                    </>
+                  }
+                >
+                  <RowMenu
+                    label={sg.menu(sig.name)}
+                    actions={[
+                      { id: 'edit', label: sg.edit, onAction: () => setDialog({ kind: 'edit', sig }) },
+                      { id: 'rename', label: sg.rename, onAction: () => setDialog({ kind: 'rename', sig }) },
+                      {
+                        id: 'remove',
+                        label: sg.remove,
+                        danger: true,
+                        onAction: () => setDialog({ kind: 'delete', sig }),
+                      },
+                    ]}
+                  />
+                </Row>
+              </li>
+            ))}
+          </List>
+        )}
         <Assignments accounts={accounts} sigs={sigs.data ?? []} />
-        <TemplatesGroup />
-      </Grid>
+      </Group>
       {dialog?.kind === 'new' && <SignatureForm key="new" mode="new" onClose={close} />}
       {dialog?.kind === 'edit' && (
         <SignatureForm key={dialog.sig.id} mode="edit" sig={dialog.sig} onClose={close} />
@@ -214,6 +197,7 @@ function DeleteDialog({ sig, users, onClose }: { sig: Sig; users: string[]; onCl
 
 const hasSignature = (a: Account) => !!a.signature_id || a.aliases.some((al) => al.signature_id);
 
+/** The signature each account and each of its other addresses sends with. */
 function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccounts>; sigs: readonly Sig[] }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -247,51 +231,49 @@ function Assignments({ accounts, sigs }: { accounts: ReturnType<typeof useAccoun
     ...sigs.map((x) => ({ value: x.id, label: x.name })),
   ];
 
+  if (accounts.isPending) return <Loading />;
+  if (accounts.isError) return <ErrorText>{k.loadError}</ErrorText>;
   return (
-    <Group title={sg.assignments}>
-      {accounts.isPending ? (
-        <Loading />
-      ) : accounts.isError ? (
-        <ErrorText>{k.loadError}</ErrorText>
-      ) : accounts.data.length === 0 ? (
-        <Empty>{sg.noAccounts}</Empty>
-      ) : (
-        accounts.data.map((a) => (
-          <fieldset key={a.id} aria-label={a.name} className={`${kit.flush} ${s.account}`}>
-            <Row label={a.name} hint={a.email_address} lead={<Swatch color={a.color} />}>
-              <Select
-                aria-label={sg.accountSignature(a.name)}
-                value={a.signature_id ?? ''}
-                options={options(sg.none)}
-                onChange={(v) => choose(a, v || null)}
+    <>
+      {accounts.data.map((a) => (
+        <Fragment key={a.id}>
+          <Row label={sg.account(a.name)} setting={sg.assignments} lead={<Swatch color={a.color} />}>
+            <Select
+              aria-label={sg.accountSignature(a.name)}
+              value={a.signature_id ?? ''}
+              options={options(sg.none)}
+              onChange={(v) => choose(a, v || null)}
+            />
+          </Row>
+          {/* Nothing to switch while the account has no signature. */}
+          {hasSignature(a) && (
+            <Row label={sg.addSignatureTo(a.name)} setting={sg.assignments}>
+              <Toggle
+                aria-label={sg.addSignatureLabel(a.name)}
+                checked={a.signature_enabled}
+                onChange={(enabled) => toggle.mutate({ id: a.id, enabled })}
               />
             </Row>
-            {/* Nothing to switch while the account has no signature. */}
-            {hasSignature(a) && (
-              <Row label={sg.addSignature}>
-                <Toggle
-                  aria-label={sg.addSignatureLabel(a.name)}
-                  checked={a.signature_enabled}
-                  onChange={(enabled) => toggle.mutate({ id: a.id, enabled })}
-                />
-              </Row>
-            )}
-            {a.aliases.map((al) => (
-              <div key={al.id} className={s.alias}>
-                <Row label={al.email} hint={sg.identity}>
-                  <Select
-                    aria-label={sg.aliasSignature(al.email)}
-                    value={al.signature_id ?? ''}
-                    options={options(sg.likeAccount)}
-                    onChange={(v) => choose(a, v || null, al.id)}
-                  />
-                </Row>
-              </div>
-            ))}
-          </fieldset>
-        ))
-      )}
+          )}
+          {a.aliases.map((al) => (
+            <Row
+              key={al.id}
+              label={al.email}
+              hint={sg.identity}
+              setting={sg.assignments}
+              lead={<Swatch color={a.color} />}
+            >
+              <Select
+                aria-label={sg.aliasSignature(al.email)}
+                value={al.signature_id ?? ''}
+                options={options(sg.likeAccount)}
+                onChange={(v) => choose(a, v || null, al.id)}
+              />
+            </Row>
+          ))}
+        </Fragment>
+      ))}
       {error && <ErrorText>{error}</ErrorText>}
-    </Group>
+    </>
   );
 }

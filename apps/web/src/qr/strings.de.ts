@@ -18,7 +18,7 @@ export const qr: Shape<typeof fr> = {
     rate: 'Zu viele Codes angefordert. In ein paar Minuten erneut versuchen.',
     busy: 'Der Server ist ausgelastet. In einer Minute erneut versuchen.',
     mfa: 'Zum Verbinden eines Geräts zuerst die Zwei-Faktor-Authentifizierung aktivieren.',
-    devices: 'Zu viele Geräte sind verbunden. In den Einstellungen > Sicherheit eines abmelden.',
+    devices: 'Zu viele Geräte sind verbunden. In den Einstellungen > Sicherheit und Daten eines abmelden.',
     other: 'Der Code konnte nicht angezeigt werden. Gleich noch einmal versuchen.',
   },
   pair: {

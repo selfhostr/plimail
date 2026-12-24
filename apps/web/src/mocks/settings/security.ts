@@ -330,7 +330,14 @@ export const securityHandlers: RequestHandler[] = [
     return { ok: true };
   }),
   mockRoute(route('auth.sessions'), () => ({ sessions: security.sessions })),
-  mockRoute(route('auth.stillActing'), () => ({ items: security.stillActing })),
+  mockRoute(route('auth.stillActing'), () => ({
+    items: (globalThis as { __mockStillActing?: boolean }).__mockStillActing
+      ? [
+          { kind: 'forward' as const, name: 'Copie', target: 'ailleurs@exemple.test' },
+          { kind: 'public_link' as const, name: 'Famille', target: null },
+        ]
+      : security.stillActing,
+  })),
   mockRoute(route('auth.events'), ({ request }) => {
     const url = new URL(request.url);
     const limit = Math.min(Number(url.searchParams.get('limit') ?? 50), 100);

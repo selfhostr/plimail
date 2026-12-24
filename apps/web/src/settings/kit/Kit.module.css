@@ -2,17 +2,33 @@
    (rows, groups, selects) and Main.dc.html (the AI menu, text buttons). No new look: same tokens,
    radii and sizes. */
 
-/* Groups one under the other: side by side they left gaps whenever one was taller than its neighbour. */
-.grid {
+/* The groups of a page: two columns where there is room, never more, one below. A row of the grid is as high as its
+   tallest group and the cards fill it, so that side by side they start and end on the same lines. */
+.groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-12);
-  align-items: start;
 }
 
-/* One group across the whole width, for long lists (accounts, rules, sessions). */
+/* What a page says between its groups (an error) takes the width. */
+.groups > :not(section) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .wide {
   grid-column: 1 / -1;
+}
+
+@container (min-width: 864px) {
+  .groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* As high as the groups beside it: `--span` of them. */
+  .span {
+    grid-row: span var(--span);
+  }
 }
 
 .group {
@@ -26,15 +42,16 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-6);
-  min-height: 22px;
+  /* As tall with a button as without. */
+  min-height: 36px;
   margin: 0 0 var(--space-4);
 }
 
 .groupTitle {
   margin: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  color: var(--c-ink);
+  font-size: var(--fs-message);
+  font-weight: var(--fw-semibold);
 }
 
 .groupHead[hidden] {
@@ -74,27 +91,6 @@
   transform: rotate(180deg);
 }
 
-.grid[hidden] {
-  display: none;
-}
-
-.groupHead:has(+ .groupHint) {
-  margin-bottom: var(--space-2);
-}
-
-.groupHint {
-  margin: 0 0 var(--space-4);
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
-.groupActions {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
 .groupTitleLine {
   display: inline-flex;
   align-items: center;
@@ -102,8 +98,10 @@
   min-width: 0;
 }
 
-/* The rounded card a group's rows sit in (Réglages en fenêtre): rows separated by a line, content padded. */
+/* The rounded card a group's rows sit in: rows separated by a line, content padded. */
 .card {
+  flex: 1;
+  box-sizing: border-box;
   min-width: 0;
   border: 1px solid var(--c-line);
   border-radius: var(--radius-card);
@@ -111,27 +109,28 @@
   overflow: hidden;
 }
 
-/* A row of Reglages.dc.html: label and hint on the left, the control on the right. */
+/* Label and hint on the left, the control on the right. One height for all (`--row`, the settings' own), and what
+   does not fit beside its label goes under it. */
 .row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  min-height: var(--size-control);
+  gap: var(--space-2) var(--space-6);
+  box-sizing: border-box;
+  min-height: var(--row, 48px);
   padding: var(--density-row) 16px;
   border-bottom: 1px solid var(--c-line);
 }
 
 .stacked {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-4);
   padding-block: var(--space-6);
 }
 
-.stacked > .trail {
-  flex-wrap: wrap;
-  justify-content: flex-start;
+.stacked > .lead {
+  flex: none;
 }
 
 /* Whatever else a card holds next to its rows (a note, an empty state, a form, a button) sits inset
@@ -150,7 +149,15 @@
   border: 0;
 }
 
+/* Alone in its card, it is as high as a row. */
+.card > .empty:only-child {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--row, 48px) - 24px);
+}
+
 .card > .row:last-child,
+.card > .row:has(+ :global(.sr-only):last-child),
 .list > li:last-child > .row {
   border-bottom: 0;
 }
@@ -166,40 +173,139 @@
   list-style: none;
 }
 
-/* A long list in a wide group flows into as many columns as 520 px each allows, so a row never
-   stretches over the whole width of a 2560 px screen with its status far from its name. */
-.wide > .list {
+/* The data of a row: under its label in a narrow page, a column each in a wide one (`.table` below). */
+.row:has(> .cells) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
-  column-gap: 0;
+  grid-template-areas:
+    "lead trail"
+    "cells trail";
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+
+.row > .cells {
+  grid-area: cells;
+}
+
+.row:has(> .cells) > .lead {
+  grid-area: lead;
+}
+
+.row:has(> .cells) > .trail {
+  grid-area: trail;
+}
+
+.cells {
+  min-width: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cell:not(:empty) ~ .cell:not(:empty)::before {
+  content: " · ";
+}
+
+/* The names of the columns: above them where there are columns, else before the cells that need theirs. */
+.tableHead {
+  display: none;
+}
+
+/* A list as wide as the page: what its rows say lines up, so the eye goes along a row and down a column. */
+@container (min-width: 864px) {
+  .table {
+    display: grid;
+    grid-template-columns: var(--columns);
+  }
+
+  .table > li,
+  .table > li > .row,
+  .table > .tableHead {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-areas: none;
+    grid-template-columns: subgrid;
+  }
+
+  .table > li > .row,
+  .table > .tableHead {
+    gap: 0 var(--space-8);
+  }
+
+  .table > .tableHead {
+    align-items: center;
+    height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--c-line);
+    color: var(--c-ink);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+  }
+
+  .table > li > .row > .lead {
+    grid-area: auto;
+  }
+
+  .table > li > .row > .cells {
+    display: contents;
+  }
+
+  .table > li > .row > .trail {
+    grid-area: auto;
+    grid-column: -2 / -1;
+    justify-content: flex-end;
+  }
+
+  .table .cell {
+    overflow: hidden;
+    color: var(--c-ink-2);
+    font-size: var(--fs-lg);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .table .cell::before {
+    display: none;
+  }
+
+  /* Said to a screen reader all the same. */
+  .table .column {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table > li:hover > .row {
+    background: var(--c-surface-2);
+  }
 }
 
 .lead {
   display: flex;
+  flex: 1 1 160px;
   align-items: center;
   gap: var(--space-6);
   min-width: 0;
 }
 
+/* A label is read whole: it wraps rather than being cut. */
 .lbl {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
   color: var(--c-ink);
-  font-size: var(--fs-md);
-}
-
-.lbl > span:first-child:not([data-info]) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-lg);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .hint {
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
+  font-size: var(--fs-md);
+  line-height: 1.35;
   /* A server's address has no space to break at: it breaks anywhere rather than run past the row. */
   overflow-wrap: anywhere;
 }
@@ -209,10 +315,56 @@
   font-size: var(--fs-sm);
 }
 
+/* A live status with nothing to say yet: no gap for it, but still there for a screen reader. */
+.trail > :empty:not(input) {
+  position: absolute;
+}
+
 .trail {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-4) var(--space-6);
+  max-width: 100%;
+}
+
+/* A field is as wide as a choice (Fields.module.css), so that their left edges are one line down the card. */
+.trail > input:not([type="checkbox"], [type="radio"], [type="range"]),
+.pair2 {
+  box-sizing: border-box;
+  width: 220px;
+  max-width: 100%;
+}
+
+/* In a row it is read at the size of its label, as a choice is. */
+.row .input {
+  font-size: var(--fs-lg);
+}
+
+/* Two choices that are one setting (from, to), in the width of one. */
+.pair2 {
+  display: flex;
   gap: var(--space-4);
+}
+
+.pair2 > * {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A field and the button that saves it, there once something is typed: the button on the left, the field stays put. */
+.saving {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-4);
+}
+
+.saving > input {
+  box-sizing: border-box;
+  width: 220px;
+  max-width: 100%;
 }
 
 /* The account colour or a calendar colour: a small square like the mockups' avatars. */
@@ -229,7 +381,7 @@
   align-items: center;
   gap: var(--space-4);
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   white-space: nowrap;
 }
 
@@ -285,6 +437,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  box-sizing: border-box;
   height: var(--size-app-button);
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
@@ -454,8 +607,8 @@
   font-size: var(--fs-md);
 }
 
-/* Dialogs: the confirm of the mail screen, wider for forms. Most of them open from inside the settings
-   window (z-index 60, SettingsPage.module.css), so they sit above it; below it they were drawn behind. */
+/* Dialogs: the confirm of the mail screen, wider for forms. Most of them open from the settings: over
+   the whole app, its compose windows (z-index 30) included. */
 .overlay {
   position: fixed;
   inset: 0;
@@ -478,6 +631,21 @@
 
 .modalWide {
   width: min(560px, calc(100vw - 32px));
+}
+
+.modalLarge {
+  width: min(760px, calc(100vw - 32px));
+}
+
+/* What « Gérer » opens: whole groups, one under the other, the button of each on its line. */
+.managed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.managed .card {
+  flex: none;
 }
 
 .dialog {
@@ -599,33 +767,4 @@
 .row[data-found],
 .group[data-found] > .card {
   background: var(--c-selected);
-}
-
-/* On a phone a label is read whole: it wraps, and a choice that does not fit beside it goes under it. */
-@media (max-width: 640px) {
-  .lbl > span:first-child:not([data-info]) {
-    white-space: normal;
-  }
-
-  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    padding-block: var(--space-4);
-  }
-
-  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) > .lead {
-    flex: 1 1 auto;
-    max-width: 100%;
-  }
-
-  .row:has(> .trail > :is(select, fieldset, :nth-child(4))) > .trail {
-    max-width: 100%;
-    margin-left: auto;
-  }
-
-  .trail > select {
-    min-width: 0;
-    max-width: 100%;
-  }
 }

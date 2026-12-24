@@ -30,7 +30,7 @@ export const tb = defineStrings('screens.chat.moreStrings.tb', {
   sendHere: 'Envoyer ici quand même',
   // Administration of the bots.
   manage: 'Gérer les bots',
-  manageTitle: 'Bots de l’organisation',
+  manageTitle: 'Bots de la Messagerie',
   newBot: 'Nouveau bot',
   name: 'Nom',
   prefixField: 'Préfixe des commandes',

@@ -25,6 +25,8 @@
   --c-warning: #ff5c5c;
   --c-warning-ink: #ff8a8a;
   --c-info: #7da9ff;
+  --c-switch-off: #2b3038;
+  --c-switch-knob: #ffffff;
   --paper-sheet: #ffffff;
   --paper-ink: #000000;
   --paper-ink-2: #555555;
@@ -123,6 +125,8 @@
   --c-warning: #d12a2a;
   --c-warning-ink: #b01f1f;
   --c-info: #1f5fc4;
+  --c-switch-off: #8f8f8f;
+  --c-switch-knob: #ffffff;
   --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(0 0 0 / 0.12);
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.1), 0 24px 48px -16px rgb(0 0 0 / 0.2);
   --shadow-panel: -24px 0 48px rgb(0 0 0 / 0.1);
@@ -155,6 +159,8 @@
     --c-warning: #d12a2a;
     --c-warning-ink: #b01f1f;
     --c-info: #1f5fc4;
+    --c-switch-off: #8f8f8f;
+    --c-switch-knob: #ffffff;
     --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(0 0 0 / 0.12);
     --shadow-float: 0 2px 8px rgb(0 0 0 / 0.1), 0 24px 48px -16px rgb(0 0 0 / 0.2);
     --shadow-panel: -24px 0 48px rgb(0 0 0 / 0.1);
@@ -187,6 +193,8 @@
   --c-warning: #ff5c5c;
   --c-warning-ink: #ff8a8a;
   --c-info: #7da9ff;
+  --c-switch-off: #2b3038;
+  --c-switch-knob: #ffffff;
   --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.02) inset, 0 1px 2px rgb(0 0 0 / 0.5);
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 24px 48px -16px rgb(0 0 0 / 0.8);
   --shadow-panel: -24px 0 48px rgb(0 0 0 / 0.45);
@@ -218,6 +226,8 @@
   --c-warning: #d12a2a;
   --c-warning-ink: #b01f1f;
   --c-info: #1f5fc4;
+  --c-switch-off: #8f8f8f;
+  --c-switch-knob: #ffffff;
   --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(0 0 0 / 0.12);
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.1), 0 24px 48px -16px rgb(0 0 0 / 0.2);
   --shadow-panel: -24px 0 48px rgb(0 0 0 / 0.1);

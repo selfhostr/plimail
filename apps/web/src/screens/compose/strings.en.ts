@@ -40,7 +40,7 @@ export const tc: Shape<typeof fr> = {
   sendAnyway: 'Send',
   scheduleAnyway: 'Schedule',
   templates: 'Templates',
-  noTemplates: 'No templates. Create some in Settings, Signatures.',
+  noTemplates: 'No templates. Create some in Settings, Mail.',
   options: 'Message options',
   optionsTitle: 'Options',
   priorityTitle: 'Priority',

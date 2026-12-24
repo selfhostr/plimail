@@ -128,7 +128,7 @@ export const a: Shape<typeof fr> = {
     format: 'Il codice deve avere da 4 a 6 cifre.',
     mismatch: 'I due codici non corrispondono.',
     expired:
-      'Il tempo è scaduto. Scegli il codice in Impostazioni > Sicurezza, oppure accedi di nuovo per farlo qui.',
+      'Il tempo è scaduto. Scegli il codice in Impostazioni > Sicurezza e dati, oppure accedi di nuovo per farlo qui.',
   },
 
   errors: {

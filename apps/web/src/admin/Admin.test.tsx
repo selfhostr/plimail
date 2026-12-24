@@ -8,6 +8,7 @@ import { setMyChatRole } from '../mocks/chat.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { mockRoute } from '../mocks/settings/route.ts';
+import { settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { midnight } from './AuditSection.tsx';
 import { listUsersRoute, statusRoute } from './proposedRoutes.ts';
@@ -32,7 +33,7 @@ function rowOf(name: string): HTMLElement {
   const list = screen.getByRole('list', { name: 'Utilisateurs' });
   const item = within(list)
     .getAllByRole('listitem')
-    .find((li) => li.textContent?.startsWith(name.charAt(0).toUpperCase() + name));
+    .find((li) => li.querySelector('a')?.textContent === name);
   if (!item) throw new Error(`no row for ${name}`);
   return item;
 }
@@ -71,7 +72,7 @@ describe('admin: access', () => {
   it('gives an admin of the organisation who is not one of the instance the bots, and nothing else', async () => {
     notAdmin();
     await renderApp('/settings/admin/bots');
-    await screen.findByRole('dialog', { name: 'Bots' });
+    await settingsPage('Bots');
     // The page of the bots is a chunk of its own: its first load takes longer than a render.
     expect(await screen.findByRole('button', { name: 'Nouveau bot' }, { timeout: 5000 })).toBeTruthy();
     const group = await waitFor(() => {
@@ -111,15 +112,15 @@ describe('admin: access', () => {
       ['Utilisateurs', '/settings/admin/users'],
       ['Inscriptions', '/settings/admin/signup'],
       ['Organisations', '/settings/admin/chat'],
+      ['Bots', '/settings/admin/bots'],
       ['Services et clés', '/settings/admin/services'],
       ['Mails automatiques', '/settings/admin/email'],
-      ['Bots', '/settings/admin/bots'],
       ['État du serveur', '/settings/admin/health'],
       ['Sauvegarde', '/settings/admin/backup'],
       ['Journal d’activité', '/settings/admin/audit'],
     ]);
     await user.click(within(group).getByRole('link', { name: 'État du serveur' }));
-    await screen.findByRole('dialog', { name: 'État du serveur' });
+    await settingsPage('État du serveur');
     expect(router.state.location.pathname).toBe('/settings/admin/health');
     // Another route draws the window again: the group is looked up anew.
     const after = adminGroup();
@@ -150,7 +151,7 @@ describe('admin: access', () => {
 
   it('opens the old addresses of the administration on the same page of Réglages', async () => {
     const { router } = await renderApp('/admin/backup');
-    await screen.findByRole('dialog', { name: 'Sauvegarde' });
+    await settingsPage('Sauvegarde');
     expect(router.state.location.pathname).toBe('/settings/admin/backup');
   });
 
@@ -170,7 +171,9 @@ describe('admin: users', () => {
     expect(within(rowOf('noe')).getByText('vous')).toBeTruthy();
     expect(within(rowOf('theo')).getByText('Administrateur')).toBeTruthy();
     expect(within(rowOf('marie')).getByText('Désactivé')).toBeTruthy();
-    expect(within(rowOf('julien')).getByText(/Sans double authentification/)).toBeTruthy();
+    expect(within(rowOf('julien')).getByText('Absente')).toBeTruthy();
+    expect(within(rowOf('claire')).getByText('Membre')).toBeTruthy();
+    expect(within(rowOf('claire')).getByText('Activée')).toBeTruthy();
   });
 
   it('searches by name or recovery address', async () => {
@@ -320,14 +323,14 @@ describe('admin: sign-up', () => {
     // The past is folded: it is looked up, not read.
     expect(screen.queryByText('sam@example.org')).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Afficher : Utilisées ou expirées/ }));
-    const past = screen.getByRole('list', { name: 'Utilisées ou expirées' });
+    const past = await screen.findByRole('list', { name: 'Utilisées ou expirées' });
     expect(within(past).getByText(/Utilisée par sam/)).toBeTruthy();
     expect(within(past).getByText('paul.n@outlook.com')).toBeTruthy();
   });
 
   it('creates an invite with its expiry and says the mail did not leave', async () => {
     const { user } = await open('signup', 'Inscriptions');
-    await user.click(await screen.findByRole('button', { name: 'Nouvelle invitation' }));
+    await user.click(await screen.findByRole('button', { name: 'Inviter' }));
     const d = await screen.findByRole('dialog', { name: 'Inviter quelqu’un' });
     await user.type(within(d).getByLabelText('Adresse e-mail'), 'nina@example.org');
     await user.selectOptions(within(d).getByRole('combobox', { name: 'Expiration' }), '30 jours');
@@ -398,7 +401,8 @@ describe('admin: audit log', () => {
     const { user } = await open('audit', 'Journal d’activité');
     const list = await screen.findByRole('list', { name: 'Événements' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(11);
-    expect(within(list).getByText(/par theo/)).toBeTruthy();
+    const reset = within(list).getByText('2FA réinitialisée').closest('li');
+    expect(reset?.textContent).toMatch(/par theo/);
     // What an action on someone's account was about.
     expect(within(list).getByText(/claire@asso-riviere\.ch · auth_pass, imap_host/)).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Échecs' }));

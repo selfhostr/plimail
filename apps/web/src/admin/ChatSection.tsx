@@ -19,6 +19,7 @@ import {
   Field,
   FormDialog,
   Group,
+  Groups,
   List,
   Loading,
   Row,
@@ -149,22 +150,18 @@ function AddMemberDialog({
       ) : (
         <>
           <Row label={g.pickUser}>
-            <span className={s.pick}>
-              <Select
-                aria-label={g.pickUser}
-                value={picked}
-                options={free.map((u) => ({ value: u.id, label: u.username }))}
-                onChange={(v) => {
-                  setUserId(v);
-                  setError(null);
-                }}
-              />
-            </span>
+            <Select
+              aria-label={g.pickUser}
+              value={picked}
+              options={free.map((u) => ({ value: u.id, label: u.username }))}
+              onChange={(v) => {
+                setUserId(v);
+                setError(null);
+              }}
+            />
           </Row>
           <Row label={g.role}>
-            <span className={s.pick}>
-              <Select aria-label={g.role} value={role} options={roleOptions()} onChange={setRole} />
-            </span>
+            <Select aria-label={g.role} value={role} options={roleOptions()} onChange={setRole} />
           </Row>
         </>
       )}
@@ -241,24 +238,22 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
         ) : rows.length === 0 ? (
           <Empty>{g.noMembers}</Empty>
         ) : (
-          <List label={g.members}>
+          <List label={g.members} columns="minmax(200px, 1fr) minmax(0, 1fr) auto">
             {rows.map((m) => {
               const name = m.displayName ?? m.username;
               return (
                 <li key={m.userId}>
-                  <Row label={name} hint={`@${m.username}`}>
-                    <span className={s.pick}>
-                      <Select
-                        aria-label={g.roleLabel(name)}
-                        value={m.role}
-                        options={roleOptions()}
-                        onChange={(role) => {
-                          if (role === m.role) return;
-                          if (role === 'external') setLeaving({ userId: m.userId, name, bots: !!m.bots });
-                          else setRole.mutate({ userId: m.userId, role });
-                        }}
-                      />
-                    </span>
+                  <Row label={name} cells={[`@${m.username}`]}>
+                    <Select
+                      aria-label={g.roleLabel(name)}
+                      value={m.role}
+                      options={roleOptions()}
+                      onChange={(role) => {
+                        if (role === m.role) return;
+                        if (role === 'external') setLeaving({ userId: m.userId, name, bots: !!m.bots });
+                        else setRole.mutate({ userId: m.userId, role });
+                      }}
+                    />
                     <TextButton
                       danger
                       aria-label={g.removeLabel(name)}
@@ -328,16 +323,14 @@ function FileSpace() {
   const now = space.data.limitGb;
   const choices = [...new Set([...SPACES, now])].sort((a, b) => a - b);
   return (
-    <Group title={g.files} wide>
+    <Group title={g.files}>
       <Row label={g.fileSpace}>
-        <span className={s.pick}>
-          <Select
-            aria-label={g.fileSpace}
-            value={now}
-            options={choices.map((n) => ({ value: n, label: g.gigabytes(formatNumber(n)) }))}
-            onChange={(n) => save.mutate(n)}
-          />
-        </span>
+        <Select
+          aria-label={g.fileSpace}
+          value={now}
+          options={choices.map((n) => ({ value: n, label: g.gigabytes(formatNumber(n)) }))}
+          onChange={(n) => save.mutate(n)}
+        />
       </Row>
       {save.isError && <ErrorText>{g.failed}</ErrorText>}
     </Group>
@@ -351,33 +344,33 @@ function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: str
   // Back from an organisation: on its line again.
   useEffect(() => last.current?.focus(), []);
   return (
-    <Group
-      title={g.orgs}
-      bare
-      action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>}
-      wide
-    >
-      {orgs.length === 0 ? (
-        <Empty>{g.noOrgs}</Empty>
-      ) : (
-        <List label={g.orgs}>
-          {orgs.map((o) => (
-            <li key={o.id}>
-              <Link ref={o.id === cameFrom ? last : undefined} {...ORGS} hash={o.id} className={s.orgLink}>
-                <span className={s.orgName}>{o.name}</span>
-                <span className={s.orgCount}>
-                  {[g.memberCount(o.memberCount), o.fileBytes ? sizeOf(o.fileBytes) : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                <IconChevronRight width={16} height={16} aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
-        </List>
-      )}
+    <Groups>
+      <Group title={g.orgs} action={<TextButton onPress={() => setCreating(true)}>{g.newOrg}</TextButton>}>
+        {orgs.length === 0 ? (
+          <Empty>{g.noOrgs}</Empty>
+        ) : (
+          <List label={g.orgs}>
+            {orgs.map((o) => (
+              <li key={o.id}>
+                <Link ref={o.id === cameFrom ? last : undefined} {...ORGS} hash={o.id} className={s.orgLink}>
+                  <span className={s.orgText}>
+                    <span className={s.orgName}>{o.name}</span>
+                    <span className={s.orgCount}>
+                      {[g.memberCount(o.memberCount), o.fileBytes ? sizeOf(o.fileBytes) : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                  <IconChevronRight width={16} height={16} aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </List>
+        )}
+      </Group>
+      {orgs.length > 0 && <FileSpace />}
       {creating && <OrgDialog onClose={() => setCreating(false)} />}
-    </Group>
+    </Groups>
   );
 }
 
@@ -395,11 +388,5 @@ export function ChatSection({ onForbidden }: { onForbidden: () => void }) {
   if (orgs.isPending) return <Loading />;
   if (orgs.isError) return isForbidden(orgs.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
   const open = orgs.data.orgs.find((o) => o.id === hash);
-  if (open) return <OrgPage key={open.id} org={open} />;
-  return (
-    <>
-      <Orgs orgs={orgs.data.orgs} cameFrom={cameFrom} />
-      {orgs.data.orgs.length > 0 && <FileSpace />}
-    </>
-  );
+  return open ? <OrgPage key={open.id} org={open} /> : <Orgs orgs={orgs.data.orgs} cameFrom={cameFrom} />;
 }

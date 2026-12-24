@@ -14,7 +14,7 @@ const sections = [
   ['accounts', 'Comptes'],
   ['mail', 'Courrier'],
   ['calendar', 'Agenda et contacts'],
-  ['security', 'Sécurité'],
+  ['security', 'Sécurité et données'],
   ['system', 'Aide et à propos'],
 ] as const;
 
@@ -59,7 +59,7 @@ for (const theme of themes) {
     expect(await violations(page)).toEqual([]);
     await page.keyboard.press('Escape');
 
-    await open(page, 'security', 'Sécurité', theme);
+    await open(page, 'security', 'Sécurité et données', theme);
     await page
       .getByRole('region', { name: 'Connexion' })
       .getByRole('button', { name: 'Désactiver', exact: true })

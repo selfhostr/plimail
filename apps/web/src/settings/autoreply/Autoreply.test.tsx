@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { autoreplyHandlers, autoreplySaves, resetAutoreplyMocks } from '../../mocks/settings/autoreply.ts';
+import { openManaged } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -15,7 +16,8 @@ beforeEach(() => {
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/autoreply');
-  const group = await screen.findByRole('region', { name: 'Réponse automatique' });
+  // The first account answers: « Modifier » is there.
+  const group = await openManaged(user, 'Réponse automatique', 'Modifier');
   await within(group).findByRole('textbox', { name: 'Message' });
   return { user, group };
 }
@@ -23,7 +25,6 @@ async function open() {
 describe('Réponse automatique', () => {
   it('shows the reply of the first account, what few change behind « Avancé »', async () => {
     const { user, group } = await open();
-    expect(screen.getByRole('heading', { level: 1, name: 'Courrier' })).toBeTruthy();
     expect(within(group).getByRole('switch', { name: 'Réponse automatique' })).toHaveProperty(
       'checked',
       true,
@@ -125,6 +126,31 @@ describe('Réponse automatique', () => {
     expect(autoreplySaves[0]?.body).toMatchObject({ enabled: false, subject: 'Absent jusqu’au 4 janvier' });
   });
 
+  it('is one switch in the page: off, it stops the reply and keeps what was written', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/autoreply');
+    const toggle = await screen.findByRole('switch', { name: 'Réponse automatique' });
+    await waitFor(() => expect(toggle).toHaveProperty('checked', true));
+    await user.click(toggle);
+    await waitFor(() => expect(autoreplySaves).toHaveLength(1));
+    expect(autoreplySaves[0]).toMatchObject({
+      accountId: fx.accounts[0]?.id,
+      body: { enabled: false, subject: 'Absent jusqu’au 4 janvier' },
+    });
+    await waitFor(() => expect(toggle).toHaveProperty('checked', false));
+    expect(screen.queryByRole('button', { name: 'Modifier : Réponse automatique' })).toBeNull();
+    // On again: the reply to read and save, not on before that.
+    await user.click(toggle);
+    const dialog = await screen.findByRole('dialog', { name: 'Réponse automatique' });
+    expect(await within(dialog).findByRole('switch', { name: 'Réponse automatique' })).toHaveProperty(
+      'checked',
+      true,
+    );
+    expect(autoreplySaves).toHaveLength(1);
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(autoreplySaves[1]?.body).toMatchObject({ enabled: true }));
+  });
+
   it('says when the reply is off here but the server could not be changed yet', async () => {
     server.use(
       http.get('*/api/autoreply/:accountId', ({ params }) =>
@@ -148,7 +174,9 @@ describe('Réponse automatique', () => {
       ),
     );
     await renderApp('/settings/autoreply');
-    const group = await screen.findByRole('region', { name: 'Réponse automatique' });
-    expect(await within(group).findByText(/reste active jusqu'à ce que Plimail y parvienne/)).toBeTruthy();
+    const group = await screen.findByRole('region', { name: 'Tri et réponse automatiques' });
+    expect(
+      await within(group).findAllByText(/reste active jusqu'à ce que Plimail y parvienne/),
+    ).not.toHaveLength(0);
   });
 });

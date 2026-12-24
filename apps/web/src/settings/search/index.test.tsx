@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminSectionIds } from '../../admin/sections.ts';
+import { settingsPage } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { sectionIds } from '../sections.tsx';
 import { allSettings, findSettings, hrefOf, whereIs } from './index.ts';
@@ -10,19 +11,8 @@ import { allSettings, findSettings, hrefOf, whereIs } from './index.ts';
 beforeEach(() => localStorage.setItem('plimail.mock.bots', '1'));
 afterEach(cleanup);
 
-/** Rows named after what the user has, not settings: a signature per account, a state, a preview. */
-const NOT_SETTINGS = new Set([
-  // The accounts and identities of « Signature de chaque compte ».
-  'Perso',
-  'selfhostr',
-  'Gmail',
-  'Proton',
-  'Association',
-  'Factures',
-  'Ajouter la signature',
-  // The account the filters or the automatic reply below are of.
-  'Compte',
-]);
+/** Rows that hold no setting: a list of what is past. */
+const NOT_SETTINGS = new Set(['Utilisées ou expirées']);
 
 const all = () => true;
 const names = (query: string, mayOpen = all) => findSettings(query, mayOpen).map((s) => s.name);
@@ -32,7 +22,9 @@ describe('the index of the settings', () => {
     'has every setting of /settings/%s',
     async (page) => {
       await renderApp(`/settings/${page}`);
-      const dialog = await screen.findByRole('dialog');
+      const dialog = (await screen.findByRole('heading', { level: 1 })).closest(
+        '[data-settings-page]',
+      ) as HTMLElement;
       const content = dialog.querySelector('[data-settings-content]') as HTMLElement;
       await waitFor(() => expect(content.querySelector('[data-setting]')).toBeTruthy(), { timeout: 10_000 });
       await waitFor(() => expect(content.querySelector('[aria-busy="true"]')).toBeNull(), {
@@ -63,14 +55,14 @@ describe('the index of the settings', () => {
     ['notification', 'Notifications dans ce navigateur'],
     ['mot de passe', 'Mot de passe'],
     // The names these settings had: what someone remembers still finds them.
-    ['images distantes', 'Images dans les mails'],
+    ['images distantes', 'Afficher les images'],
     ['densité', 'Espacement'],
     ['caldav', 'Agendas'],
     ['répondeur', 'Réponse automatique'],
     ['sessions actives', 'Appareils connectés'],
     ['jetons', "Jetons d'API"],
-    ['jetons', "Autoriser les jetons d'API sur ce serveur"],
-    ['discussions', 'Comptes et conversations'],
+    ['jetons', 'Autoriser les jetons d’API'],
+    ['discussions', 'Me prévenir pour'],
     ['discussions', 'Aperçus des liens'],
     ['index', 'Réparer la recherche'],
     ['mail pas reçu', 'Vérifier les nouveaux mails'],
@@ -100,7 +92,7 @@ describe('the search of the settings', () => {
   it('opens the page of a result and lights its row, the control focused', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/settings/general');
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await settingsPage('Général');
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'badge');
     const results = await screen.findByRole('list', { name: 'Réglages trouvés' });
     const link = within(results).getByRole('link', { name: /Pastille sur l’icône de l’app/ });
@@ -114,15 +106,14 @@ describe('the search of the settings', () => {
     );
   });
 
-  it('opens « Avancé » for a setting that is folded there', async () => {
+  it('finds what is behind a button by its row, the button focused', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/general');
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await settingsPage('Général');
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'pgp');
     const results = await screen.findByRole('list', { name: 'Réglages trouvés' });
-    await user.click(within(results).getByRole('link', { name: /Mes clés de chiffrement/ }));
-    const group = await screen.findByRole('region', { name: 'Mes clés de chiffrement (PGP)' });
-    await waitFor(() => expect(group.hasAttribute('data-found')).toBe(true));
-    expect(screen.getByRole('button', { name: 'Avancé' }).getAttribute('aria-expanded')).toBe('true');
+    await user.click(within(results).getByRole('link', { name: /Chiffrement des mails/ }));
+    const button = await screen.findByRole('button', { name: 'Ouvrir : Chiffrement des mails (PGP)' });
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });

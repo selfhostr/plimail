@@ -2,20 +2,16 @@
 // the texts of the pages (`strings.ts`), which load with the administration's chunk. Their names in the navigation
 // are `t.admin` of the shell's strings.
 
-/** In the order of the navigation: people, services, maintenance (SettingsNav.tsx). */
-export const adminSectionIds = [
-  'users',
-  'signup',
-  'chat',
-  'services',
-  'email',
-  'bots',
-  'health',
-  'backup',
-  'audit',
+/** In the order of the navigation (SettingsNav.tsx): people, what the server sends and pays for, its health. */
+export const adminSectionGroups = [
+  ['users', 'signup', 'chat', 'bots'],
+  ['services', 'email'],
+  ['health', 'backup', 'audit'],
 ] as const;
 
-export type AdminSectionId = (typeof adminSectionIds)[number];
+export type AdminSectionId = (typeof adminSectionGroups)[number][number];
+
+export const adminSectionIds: readonly AdminSectionId[] = adminSectionGroups.flat();
 
 /**
  * Whether the user may open a page: the instance's admins all of them but the bots, which belong to an organisation

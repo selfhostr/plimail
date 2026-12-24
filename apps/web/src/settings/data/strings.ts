@@ -73,8 +73,8 @@ export const d = defineStrings('settings.data.strings.d', {
   destRefused: "Le serveur de cette destination a refusé l'import.",
   importBusy: "Un import est déjà en cours. Attendez qu'il finisse.",
   deleteTitle: 'Supprimer mon compte Plimail',
-  deleteRow: 'Supprimer mon compte',
-  deleteAction: 'Supprimer…',
+  deleteRow: 'Supprimer mon compte Plimail',
+  deleteAction: 'Supprimer',
   deleteDialogTitle: 'Supprimer votre compte Plimail ?',
   deleteDialogIntro:
     'Cela supprime votre compte Plimail et ses données sur ce serveur. Vos mails restent chez votre fournisseur (Gmail, OVH…), vos boîtes ne sont pas supprimées. Les filtres et la réponse d’absence que Plimail a mis sur vos serveurs de mail seront arrêtés. Pensez à exporter vos données avant.',

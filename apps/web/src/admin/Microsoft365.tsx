@@ -56,13 +56,14 @@ function ReturnAddress({ url }: { url: string }) {
 
 export function Microsoft365() {
   const { state, save } = useMicrosoftApp();
-  if (state.isPending) return <Loading />;
-  if (!state.data) return isForbidden(state.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
+  if (!state.data)
+    return isForbidden(state.error) ? null : (
+      <Group title={m.title}>{state.isPending ? <Loading /> : <ErrorText>{k.loadError}</ErrorText>}</Group>
+    );
   const { clientId, secretSet, tenantId, configured, source, redirectUri } = state.data.microsoft;
   return (
     <Group
       title={m.title}
-      wide
       action={
         <a className={kit.textBtn} href={GUIDE} target="_blank" rel="noreferrer noopener">
           {m.guide}
@@ -85,9 +86,9 @@ export function Microsoft365() {
           {configured ? x.active : clientId ? x.incomplete : x.off}
         </Status>
       </Row>
-      {redirectUri && <ReturnAddress url={redirectUri} />}
       <TextSetting
         label={m.clientId}
+        placeholder={m.pasteId}
         value={clientId ?? ''}
         onSave={(id) => (id || source === 'settings') && save.mutate({ clientId: id })}
       />
@@ -107,6 +108,7 @@ export function Microsoft365() {
           />
         </>
       )}
+      {redirectUri && <ReturnAddress url={redirectUri} />}
       {save.isError && <ErrorText>{errorText(save.error)}</ErrorText>}
     </Group>
   );

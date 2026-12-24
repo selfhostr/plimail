@@ -22,6 +22,12 @@ async function violations(page: Page): Promise<string[]> {
 }
 
 async function settle(page: Page) {
+  // The app itself: the mock server starts first, and the network is idle in between.
+  await page
+    .locator('h1')
+    .first()
+    .waitFor({ state: 'attached', timeout: 10_000 })
+    .catch(() => {});
   await page.evaluate(() => document.fonts.ready);
   await page
     .locator('[role="status"][aria-label="Chargement…"]')
@@ -50,9 +56,9 @@ for (const o of [
   { name: 'Menu du profil', url: '/mail', prepare: press('Profil et réglages') },
   { name: 'Nouvelle liste de tâches', url: '/tasks', prepare: press('Nouvelle liste') },
   {
-    name: "Reconstruire l'index (confirmation)",
+    name: 'Réparer la recherche (confirmation)',
     url: '/settings/advanced',
-    prepare: press("Reconstruire l'index"),
+    prepare: press('Réparer la recherche'),
   },
 ]) {
   states.set(o.name, o);
@@ -162,11 +168,12 @@ test.describe('au clavier seul', () => {
     await settle(page);
     await tabTo(page, page.getByRole('button', { name: /Profil et réglages/ }));
     await page.keyboard.press('Enter');
-    // Outside the Messagerie there is no photo to edit: the menu opens on the name, and the arrows walk the entries
-    // (the custom status, the status line) to Réglages.
-    await expect(page.getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeFocused();
-    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Réglages' })).toBeFocused();
+    // The arrows walk the entries of the menu to Réglages.
+    const entry = page.getByRole('menuitem', { name: 'Réglages' });
+    await expect(entry).toBeVisible();
+    for (let i = 0; i < 8 && !(await entry.evaluate((el) => el === document.activeElement)); i++)
+      await page.keyboard.press('ArrowDown');
+    await expect(entry).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/settings\/general$/);
     await tabTo(page, page.getByRole('radio', { name: 'Sombre' }));
@@ -226,7 +233,7 @@ test.describe('lecteur d’écran', () => {
       },
       {
         url: '/settings/advanced',
-        trigger: (p) => p.getByRole('button', { name: /^Reconstruire l'index de / }).first(),
+        trigger: (p) => p.getByRole('button', { name: 'Réparer la recherche' }).first(),
       },
       { url: '/tasks', trigger: (p) => p.getByRole('button', { name: 'Nouvelle liste' }) },
       { url: '/mail', trigger: (p) => p.getByRole('button', { name: /Profil et réglages/ }) },

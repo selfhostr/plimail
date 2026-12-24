@@ -3,9 +3,8 @@ import type { y as fr } from './strings.ts';
 
 export const y: Shape<typeof fr> = {
   diagTitle: 'Diagnostic report',
-  diagInfo: 'It holds no password, address or message.',
-  diagMake: 'Generate report',
-  diagRefresh: 'Generate again',
+  diagInfo: 'No password, address or message in it.',
+  diagMake: 'Generate',
   diagCopy: 'Copy report',
   diagCopied: 'Report copied.',
   diagCopyFailed: 'The browser refused the copy: select the text and copy it by hand.',

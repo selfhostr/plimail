@@ -18,7 +18,7 @@ function rowOf(root: ParentNode, { name, group }: Pick<Setting, 'name' | 'group'
 
 let current = 0;
 
-export function reveal(setting: Pick<Setting, 'name' | 'group' | 'advanced'>): void {
+export function reveal(setting: Pick<Setting, 'name' | 'group'>): void {
   const turn = ++current;
   const until = Date.now() + WAIT_MS;
   const look = () => {
@@ -26,9 +26,6 @@ export function reveal(setting: Pick<Setting, 'name' | 'group' | 'advanced'>): v
     const root = document.querySelector('[data-settings-content]');
     const row = root && rowOf(root, setting);
     if (!row) {
-      // Folded under « Avancé »: opened, then looked for again.
-      if (setting.advanced)
-        root?.querySelector<HTMLElement>('[data-advanced][aria-expanded="false"]')?.click();
       if (Date.now() < until) setTimeout(look, 60);
       return;
     }

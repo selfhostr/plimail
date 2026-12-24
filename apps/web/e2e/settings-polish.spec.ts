@@ -3,6 +3,7 @@
 // offers « Vérifier », and a signature's data: logo shows in the editor. 1440×900, dark and light, axe on each.
 import { createRequire } from 'node:module';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -11,7 +12,7 @@ async function violations(page: Page) {
   return page.evaluate(async () => {
     const axe = (window as unknown as { axe: { run: (c: Element) => Promise<{ violations: unknown[] }> } })
       .axe;
-    return (await axe.run(document.querySelector('[role="dialog"]') as Element)).violations;
+    return (await axe.run(document.querySelector('[data-settings-page]') as Element)).violations;
   });
 }
 
@@ -42,7 +43,7 @@ for (const theme of ['dark', 'light'] as const) {
       );
       await page
         .getByRole('navigation', { name: 'Sections des réglages' })
-        .getByRole('link', { name: 'Sécurité' })
+        .getByRole('link', { name: 'Sécurité et données' })
         .click();
       await expect(page).toHaveURL(/\/settings\/security$/);
       await expect(page.getByRole('navigation', { name: 'Sections des réglages' })).toHaveAttribute(
@@ -52,27 +53,29 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await page.evaluate(() => (window as unknown as { __navAnim: number }).__navAnim)).toBe(0);
     });
 
-    test('Sécurité: three groups, the rest behind « Avancé », the activity on its own page', async ({
-      page,
-    }) => {
+    test('Sécurité: its groups, the keys behind a button, the activity on its own page', async ({ page }) => {
       await page.goto('/settings/security');
-      const dialog = page.getByRole('dialog', { name: 'Sécurité' });
+      const dialog = settingsPage(page, 'Sécurité et données');
       const titles = dialog.getByRole('heading', { level: 2 });
-      await expect(titles).toHaveText(['Connexion', 'Appareils connectés', 'Verrouillage']);
+      await expect(titles).toHaveText([
+        'Connexion',
+        'Appareils connectés',
+        'Adresse de secours',
+        'Verrouillage',
+        'Avancé',
+        'Mes données',
+      ]);
       // The theme of the preferences comes after the page: axe would read the colours halfway.
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(300);
       await expect(dialog.getByRole('list', { name: 'Navigateurs connectés' })).toBeVisible();
-      expect(await violations(page)).toEqual([]);
-      await dialog.getByRole('button', { name: 'Avancé' }).click();
-      await expect(titles).toHaveCount(6);
       expect(await violations(page)).toEqual([]);
       await expect(dialog.getByRole('list', { name: 'Activité du compte' })).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Afficher : Activité du compte' }).click();
       await expect(page).toHaveURL(/\/settings\/security\/journal$/);
       await expect(page.getByRole('list', { name: 'Activité du compte' })).toBeVisible();
       expect(await violations(page)).toEqual([]);
-      await page.getByRole('link', { name: 'Retour à la sécurité' }).click();
+      await page.getByRole('link', { name: 'Retour à Sécurité et données' }).click();
       await expect(page).toHaveURL(/\/settings\/security$/);
       await expect(dialog.getByRole('button', { name: 'Afficher : Activité du compte' })).toBeVisible();
     });

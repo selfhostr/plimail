@@ -125,7 +125,8 @@ export const a: Shape<typeof fr> = {
     later: 'Later',
     format: 'The code must be 4 to 6 digits.',
     mismatch: 'The two codes do not match.',
-    expired: 'The time is up. Choose the code in Settings > Security, or sign in again to do it here.',
+    expired:
+      'The time is up. Choose the code in Settings > Security and data, or sign in again to do it here.',
   },
 
   errors: {

@@ -133,7 +133,6 @@ function DavGroup({
 
   return (
     <Group
-      wide
       title={kind.title}
       action={unavailable ? undefined : <TextButton onPress={() => setDialog('new')}>{kind.add}</TextButton>}
     >

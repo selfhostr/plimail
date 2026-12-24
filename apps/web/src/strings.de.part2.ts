@@ -355,6 +355,7 @@ export const part2: Pick<
     allowed: (what: string) => `Inhalte von ${what} werden immer angezeigt.`,
     allowError: 'Der Absender konnte nicht zu den vertrauenswürdigen Absendern hinzugefügt werden.',
     trusted: 'Bilder immer anzeigen von',
+    trustedNone: 'Noch niemand.',
     trustedAddress: 'Vertrauenswürdiger Absender',
     trustedDomain: 'Vertrauenswürdige Domain',
     remove: (what: string) => `${what} entfernen`,

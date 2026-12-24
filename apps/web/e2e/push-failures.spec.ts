@@ -70,7 +70,7 @@ for (const [theme, width] of [
     await expect(page.getByText(/Brave coupe son service/)).toBeVisible();
     await paint();
     await shot('settings');
-    expect(await violations(page, '[role="dialog"]')).toEqual([]);
+    expect(await violations(page, '[data-settings-page]')).toEqual([]);
 
     await page.goto('/chat');
     await expect(page.getByRole('textbox', { name: /Écrire/ })).toBeVisible();

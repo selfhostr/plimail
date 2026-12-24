@@ -1,28 +1,30 @@
-import { IconClose } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
-import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { type AdminSectionId, mayOpen } from '../admin/sections.ts';
 import { useMe } from '../app/api.ts';
-import { AdminPage, SettingsDock } from '../app/lazy.ts';
-import { useActiveCall } from '../rooms/callStore.ts';
+import { AdminPage } from '../app/lazy.ts';
 import { useChatMe } from '../screens/chat/me.ts';
 import { t } from '../strings.ts';
 import { backgroundView } from './background.ts';
-import { type Part, sectionContent } from './content.tsx';
+import { sectionContent } from './content.tsx';
+import { useWayBack } from './focus.ts';
 import { Loading } from './kit/Kit.tsx';
 import { SettingsNav } from './SettingsNav.tsx';
 import s from './SettingsPage.module.css';
-import { type PartId, type SectionId, sectionName } from './sections.tsx';
+import { type PartId, partAnchor, type SectionId, sectionName } from './sections.tsx';
 import { EventsGroup } from './security/EventsGroup.tsx';
 import { sec } from './security/strings.ts';
 
+/** What Escape means something else in: it leaves a field (shortcuts/GlobalKeys.tsx), closes a menu or a dialog. */
+const KEEPS_ESCAPE =
+  'select, textarea, [contenteditable], input:not([type="checkbox"], [type="radio"], [type="range"]), [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 /**
- * The settings as a window over the app (900 x 640, centred, the view they were opened from dimmed behind). The
- * address still names the tab and the page (`/settings/about`, or the `#rules` of an older address); closing
- * (the cross, Échap, a click on the dim) goes back to the view the user came from, or to the mail.
- * A tab with several pages stacks their groups, one list of groups with one level of titles; `part` is the page to
- * bring into view.
+ * The settings, a page of the app: their own column in place of the app's, the page of the tab beside it over the
+ * whole width. The address names the tab and the page (`/settings/about`, or the `#rules` of an older address); the
+ * arrow above the column and Échap go back to the view the user came from, or to the mail, and so does the browser's
+ * own way back.
+ * `part` is the page of a tab to bring into view.
  * `admin` names a page of the administration (`/settings/admin/users`), which an admin finds in the same
  * navigation; it shows instead of the tab.
  */
@@ -38,22 +40,32 @@ export function SettingsPage({
   /** A page below a tab, with its own title and a way back (`/settings/security/journal`). */
   sub?: 'journal';
 }) {
-  const content = sectionContent[section];
   const me = useMe().data?.user;
   const chatRole = useChatMe().data?.role;
-  const calling = useActiveCall() !== null;
   const router = useRouter();
-  const titleId = useId();
   const [query, setQuery] = useState('');
-  const dialogRef = useRef<HTMLElement>(null);
-  // The window is modal: React Aria hides the rest from assistive tech, this says so on the dialog itself.
-  useEffect(() => dialogRef.current?.setAttribute('aria-modal', 'true'));
+  const pageRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shown = admin ? `admin/${admin}` : sub ? `${section}/${sub}` : section;
+  useWayBack(titleRef, shown);
   useEffect(() => {
     if (!part) return;
-    document.getElementById(`settings-${part}`)?.scrollIntoView?.({ block: 'start' });
+    document.getElementById(`settings-${partAnchor(part)}`)?.scrollIntoView?.({ block: 'start' });
   }, [part]);
-  const parts: Part[] | null = admin || sub ? null : Array.isArray(content) ? content : null;
-  const Single = admin || sub || Array.isArray(content) ? null : content;
+  const close = () => router.history.push(backgroundView());
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    const at = e.target instanceof Element ? e.target : null;
+    if (at && at !== document.body && !pageRef.current?.contains(at)) return;
+    if (at?.closest(KEEPS_ESCAPE)) return;
+    close();
+  });
+  // On the window: whatever takes its own Escape (a tip, a menu, a key being chosen) has done so by then.
+  useEffect(() => {
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const Tab = admin || sub ? null : sectionContent[section].Content;
   // Who may not open an admin page never sees its name, only « Accès réservé » under this title.
   const title = admin
     ? me && !mayOpen(admin, me.isAdmin, chatRole)
@@ -63,75 +75,35 @@ export function SettingsPage({
       ? sec.events.title
       : sectionName(section);
   return (
-    <ModalOverlay
-      isOpen
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) router.history.push(backgroundView());
-      }}
-      className={s.overlay}
-    >
-      <Modal className={calling ? `${s.modal} ${s.modalCall}` : s.modal}>
-        <Dialog aria-labelledby={titleId} data-settings-window="" ref={dialogRef} className={s.dialog}>
-          {({ close }) => (
+    <div ref={pageRef} data-settings-page="" className={s.settings}>
+      <SettingsNav section={section} admin={admin} query={query} onQuery={setQuery} onClose={close} />
+      <div className={s.scroll} data-settings-content="">
+        <h1 ref={titleRef} tabIndex={-1} className={s.title}>
+          {title}
+        </h1>
+        {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
+        <div key={shown} className="motion-fade-in">
+          {admin && (
+            <Suspense fallback={<Loading />}>
+              <AdminPage section={admin} />
+            </Suspense>
+          )}
+          {sub && (
             <>
-              {calling && (
-                <Suspense fallback={null}>
-                  <SettingsDock />
-                </Suspense>
-              )}
-              <SettingsNav section={section} admin={admin} query={query} onQuery={setQuery} />
-              <div className={s.content}>
-                <header className={s.head}>
-                  <h1 id={titleId} className={s.title}>
-                    {title}
-                  </h1>
-                  <button
-                    type="button"
-                    className={s.closeBtn}
-                    aria-label={t.settingsPage.close}
-                    onClick={close}
-                  >
-                    <IconClose width={18} height={18} aria-hidden="true" />
-                  </button>
-                </header>
-                <div className={s.scroll} data-settings-content="">
-                  {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
-                  <div
-                    key={admin ? `admin/${admin}` : sub ? `${section}/${sub}` : section}
-                    className={`${s.column} motion-fade-in`}
-                  >
-                    {admin && (
-                      <Suspense fallback={<Loading />}>
-                        <AdminPage section={admin} />
-                      </Suspense>
-                    )}
-                    {sub && (
-                      <>
-                        <Link
-                          to="/settings/$section"
-                          params={{ section }}
-                          className={s.back}
-                          aria-label={sec.events.backLabel}
-                        >
-                          <span aria-hidden="true">‹</span> {sec.events.back}
-                        </Link>
-                        <EventsGroup />
-                      </>
-                    )}
-                    {Single && <Single />}
-                    {parts?.map(({ id, Content }) => (
-                      <div key={id} id={`settings-${id}`} className={s.part}>
-                        <Content />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <Link
+                to="/settings/$section"
+                params={{ section }}
+                className={s.back}
+                aria-label={sec.events.backLabel}
+              >
+                <span aria-hidden="true">‹</span> {sec.events.back}
+              </Link>
+              <EventsGroup />
             </>
           )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          {Tab && <Tab />}
+        </div>
+      </div>
+    </div>
   );
 }

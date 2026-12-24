@@ -1,9 +1,8 @@
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
-import { ComposePart } from './ComposePart.tsx';
 import { Row, Select, Toggle } from './Controls.tsx';
 import { ImageWhitelist } from './ImageWhitelist.tsx';
-import { ErrorText, Grid, Group } from './kit/Kit.tsx';
+import { ErrorText, Group } from './kit/Kit.tsx';
 import {
   type AfterRemove,
   type ImagesMode,
@@ -13,12 +12,12 @@ import {
   useGeneral,
 } from './prefs.ts';
 
-/** Courrier, its first groups: how the mail shows and answers an action, then what a new message starts with. */
-export function BehaviourPart() {
+/** Courrier > Liste des mails: what the list and its column show, and how they answer an action. */
+export function ListGroup() {
   const h = useGeneral();
   return (
-    <Grid>
-      <Group title={t.groups.reading}>
+    <>
+      <Group title={t.groups.list} at="behaviour">
         <Row label={t.general.together}>
           {(aria) => (
             <Toggle
@@ -57,59 +56,6 @@ export function BehaviourPart() {
             />
           )}
         </Row>
-        <Row label={t.general.senderAddress}>
-          {(aria) => (
-            <Toggle
-              {...aria}
-              checked={h.general.senderAddress}
-              onChange={(showSenderAddress) => h.patch.mutate({ showSenderAddress })}
-            />
-          )}
-        </Row>
-        <Row label={t.general.images} info={t.general.imagesHint}>
-          {(aria) => (
-            <Select<ImagesMode>
-              {...aria}
-              value={h.general.images}
-              onChange={(mode) => h.patch.mutate(imagesPatch(mode))}
-              options={[
-                { value: 'unknown', label: t.general.imagesUnknown },
-                { value: 'block', label: t.general.imagesBlock },
-                { value: 'always', label: t.general.imagesAlways },
-                { value: 'never', label: t.general.imagesNever },
-              ]}
-            />
-          )}
-        </Row>
-        <ImageWhitelist />
-        <Row label={t.general.markRead}>
-          {(aria) => (
-            <Select<MarkRead>
-              {...aria}
-              value={h.general.markRead}
-              onChange={h.setMarkRead}
-              options={[
-                { value: 'immediate', label: t.general.markReadOptions.immediate },
-                { value: 'delay', label: t.general.markReadOptions.delay(h.general.markReadDelay) },
-                { value: 'manual', label: t.general.markReadOptions.manual },
-              ]}
-            />
-          )}
-        </Row>
-        <Row label={t.general.receipt}>
-          {(aria) => (
-            <Select<ReceiptMode>
-              {...aria}
-              value={h.general.receipts}
-              onChange={(readReceiptReply) => h.patch.mutate({ readReceiptReply })}
-              options={[
-                { value: 'ask', label: t.general.receiptAsk },
-                { value: 'always', label: t.general.receiptAlways },
-                { value: 'never', label: t.general.receiptNever },
-              ]}
-            />
-          )}
-        </Row>
         <Row label={t.general.undoNotices}>
           {(aria) => (
             <Toggle
@@ -134,11 +80,75 @@ export function BehaviourPart() {
           )}
         </Row>
       </Group>
-      <ComposePart />
       {h.query.isError && (
         <LoadError message={t.settingsPage.prefsError} onRetry={() => void h.query.refetch()} />
       )}
       {h.patch.isError && <ErrorText>{t.settingsPage.saveError}</ErrorText>}
-    </Grid>
+    </>
+  );
+}
+
+/** Courrier > Lecture: an open mail. */
+export function ReadingGroup() {
+  const h = useGeneral();
+  return (
+    <>
+      <Group title={t.groups.reading}>
+        <Row label={t.general.senderAddress}>
+          {(aria) => (
+            <Toggle
+              {...aria}
+              checked={h.general.senderAddress}
+              onChange={(showSenderAddress) => h.patch.mutate({ showSenderAddress })}
+            />
+          )}
+        </Row>
+        <Row label={t.general.markRead}>
+          {(aria) => (
+            <Select<MarkRead>
+              {...aria}
+              value={h.general.markRead}
+              onChange={h.setMarkRead}
+              options={[
+                { value: 'immediate', label: t.general.markReadOptions.immediate },
+                { value: 'delay', label: t.general.markReadOptions.delay(h.general.markReadDelay) },
+                { value: 'manual', label: t.general.markReadOptions.manual },
+              ]}
+            />
+          )}
+        </Row>
+        <Row label={t.general.images} info={t.general.imagesHint}>
+          {(aria) => (
+            <Select<ImagesMode>
+              {...aria}
+              value={h.general.images}
+              onChange={(mode) => h.patch.mutate(imagesPatch(mode))}
+              options={[
+                { value: 'unknown', label: t.general.imagesUnknown },
+                { value: 'block', label: t.general.imagesBlock },
+                { value: 'always', label: t.general.imagesAlways },
+                { value: 'never', label: t.general.imagesNever },
+              ]}
+            />
+          )}
+        </Row>
+        <Row label={t.general.receipt}>
+          {(aria) => (
+            <Select<ReceiptMode>
+              {...aria}
+              value={h.general.receipts}
+              onChange={(readReceiptReply) => h.patch.mutate({ readReceiptReply })}
+              options={[
+                { value: 'ask', label: t.general.receiptAsk },
+                { value: 'always', label: t.general.receiptAlways },
+                { value: 'never', label: t.general.receiptNever },
+              ]}
+            />
+          )}
+        </Row>
+        <ImageWhitelist />
+      </Group>
+      {h.patch.isError && <ErrorText>{t.settingsPage.saveError}</ErrorText>}
+    </>
   );
 }

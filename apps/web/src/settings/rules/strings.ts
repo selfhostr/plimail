@@ -3,6 +3,7 @@ import { defineStrings } from '../../i18n/core.ts';
 export const rt = defineStrings('settings.rules.strings.rt', {
   // Règles de Plimail
   rules: 'Règles',
+  automatic: 'Tri et réponse automatiques',
   rulesList: 'Règles',
   newRule: 'Nouvelle règle',
   runNow: 'Appliquer maintenant',

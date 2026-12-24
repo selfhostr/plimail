@@ -1,7 +1,6 @@
 import { formatDate, type Shape } from '../../i18n/core.ts';
 import type { a as fr } from './strings.ts';
 export const a: Shape<typeof fr> = {
-  update: 'Updates',
   check: 'Check',
   checking: 'Checking…',
   upToDate: 'Up to date',
@@ -21,7 +20,6 @@ export const a: Shape<typeof fr> = {
   indexEmpty: 'No mail account yet.',
   indexAccount: 'Account to repair',
   rebuild: 'Repair',
-  rebuildLabel: (name: string) => `Repair the search of ${name}`,
   confirmTitle: 'Repair the search?',
   confirmBody: (name: string) =>
     `Plimail reads all the mail of ${name} again. This can take a long time. Your mail does not change.`,

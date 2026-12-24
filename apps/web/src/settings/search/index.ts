@@ -15,6 +15,7 @@ import { at } from '../autoreply/strings.ts';
 import { c } from '../calendar/strings.ts';
 import { t as ct } from '../contacts/strings.ts';
 import { d } from '../data/strings.ts';
+import { k } from '../kit/strings.ts';
 import { n } from '../notifications/strings.ts';
 import { rt } from '../rules/strings.ts';
 import { type PartId, type SectionId, sectionName } from '../sections.tsx';
@@ -34,8 +35,6 @@ export type Setting = {
   group: string;
   topic?: Topic | undefined;
   place: Place;
-  /** Folded under « Avancé » at the foot of its page. */
-  advanced?: boolean;
 };
 
 /** `[title of the group, topic of the group, [name of a row, its topic when it has its own]...]`. */
@@ -52,22 +51,72 @@ function page(place: Place, ...groups: Lines[]): Setting[] {
   ]);
 }
 
+const calendar = (name: string): [string, Topic] => [name, 'calendar'];
+
 /** Read at each use: the words are those of the language in force. */
 export function allSettings(): Setting[] {
   const g = t.general;
   const st = ta.settings;
   const x = adx.setting;
   const list = [
-    ...page({ section: 'general' }, [
-      t.sections.general,
+    ...page(
+      { section: 'general' },
+      [t.groups.display, null, [g.theme, 'theme'], [g.textSize, 'size'], [g.density, 'density']],
+      [t.groups.keyboard, null, [g.language, 'language'], [g.timeFormat, 'time'], [g.shortcuts, 'keys']],
+      [a.profile.title, 'profile', a.profile.label, a.profile.photo],
+    ),
+    ...page(
+      { section: 'accounts' },
+      [a.mail.title, 'accounts'],
+      [a.dav.cal.title, 'caldav'],
+      [a.dav.card.title, 'carddav'],
+    ),
+    ...page({ section: 'mail', part: 'behaviour' }, [
+      t.groups.list,
       null,
-      [g.theme, 'theme'],
-      [g.language, 'language'],
-      [g.timeFormat, 'time'],
-      [g.textSize, 'size'],
-      [g.density, 'density'],
-      [g.shortcuts, 'keys'],
+      [g.together, 'threads'],
+      [g.allInboxes, 'inboxes'],
+      [g.accountColors, 'colors'],
+      [g.sidebarColors, 'colors'],
+      [g.undoNotices, 'undo'],
+      [g.afterRemove, 'after'],
     ]),
+    ...page({ section: 'mail' }, [
+      t.groups.reading,
+      null,
+      [g.senderAddress, 'sender'],
+      [g.markRead, 'read'],
+      [g.images, 'images'],
+      [g.receipt, 'receipt'],
+      [t.images.trusted, 'images'],
+    ]),
+    ...page({ section: 'mail', part: 'compose' }, [
+      t.parts.compose,
+      'compose',
+      g.composeFont,
+      g.composeSize,
+      g.composeColor,
+      [g.undo, 'undo'],
+      [g.composePlain, 'plain'],
+      [sg.templates, 'templates'],
+    ]),
+    ...page({ section: 'mail', part: 'signatures' }, [sg.library, 'signature', sg.assignments]),
+    ...page({ section: 'mail', part: 'labels' }, [lb.settings.group, 'labels']),
+    ...page({ section: 'mail', part: 'rules' }, [
+      rt.automatic,
+      null,
+      [at.reply, 'autoreply'],
+      [rt.rules, 'rules'],
+      [rt.blocked, 'blocked'],
+      [rt.server, 'rules'],
+    ]),
+    ...page({ section: 'calendar', part: 'calendar' }, [c.calendarsTitle, 'calendar']),
+    ...page(
+      { section: 'calendar' },
+      [c.prefsTitle, null, ...([c.weekStart, c.workHours, c.timezone, c.upcoming] as const).map(calendar)],
+      [c.newEvents, null, [c.defaultCalendar, 'calendar'], [c.defaultReminder, 'reminder']],
+    ),
+    ...page({ section: 'calendar', part: 'contacts' }, [ct.title, 'carddav']),
     ...page(
       { section: 'notifications' },
       [n.table.title, 'sources'],
@@ -77,84 +126,16 @@ export function allSettings(): Setting[] {
         null,
         [n.soundsLabel, 'sound'],
         [n.soundLabel, 'sound'],
-        [n.volumeLabel, 'sound'],
-        [n.previewLabel, 'sound'],
         [p.badgeRow, 'badge'],
         [p.tabBadgeRow, 'tab'],
       ],
-      [n.quietTitle, 'quiet'],
-      [n.vipsTitle, 'vip'],
-      [n.threadsTitle, 'muted'],
+      [n.calmTitle, null, [n.quietRow, 'quiet'], [n.vipsTitle, 'vip'], [n.threadsTitle, 'muted']],
     ),
     ...page(
-      { section: 'accounts', part: 'accounts' },
-      [t.sections.accounts, null, [a.profile.label, 'profile']],
-      [a.mail.title, 'accounts'],
-      [a.dav.cal.title, 'caldav'],
-      [a.dav.card.title, 'carddav'],
+      { section: 'ai' },
+      [st.assistant, null, [st.enable, 'ai'], [st.translateTo, 'language']],
+      [st.provider, 'ai', st.service, st.model, st.key],
     ),
-    ...page({ section: 'accounts', part: 'data' }, [
-      t.parts.data,
-      null,
-      [d.dataTitle, 'data'],
-      [d.deleteRow, 'leave'],
-    ]),
-    ...page(
-      { section: 'mail', part: 'behaviour' },
-      [
-        t.groups.reading,
-        null,
-        [g.together, 'threads'],
-        [g.allInboxes, 'inboxes'],
-        [g.accountColors, 'colors'],
-        [g.sidebarColors, 'colors'],
-        [g.senderAddress, 'sender'],
-        [g.images, 'images'],
-        [t.images.trusted, 'images'],
-        [g.markRead, 'read'],
-        [g.receipt, 'receipt'],
-        [g.undoNotices, 'undo'],
-        [g.afterRemove, 'after'],
-      ],
-      [
-        t.parts.compose,
-        'compose',
-        g.composeFont,
-        g.composeSize,
-        g.composeColor,
-        [g.composePlain, 'plain'],
-        [g.undo, 'undo'],
-      ],
-    ),
-    ...page(
-      { section: 'mail', part: 'signatures' },
-      [sg.library, 'signature'],
-      [sg.assignments, 'signature'],
-      [sg.templates, 'templates'],
-    ),
-    ...page({ section: 'mail', part: 'autoreply' }, [at.reply, 'autoreply']),
-    ...page(
-      { section: 'mail', part: 'rules' },
-      [rt.rules, 'rules'],
-      [rt.blocked, 'blocked'],
-      [rt.server, 'rules'],
-    ),
-    ...page({ section: 'mail', part: 'labels' }, [lb.settings.group, 'labels']),
-    ...page(
-      { section: 'calendar', part: 'calendar' },
-      [
-        c.prefsTitle,
-        'calendar',
-        c.timezone,
-        c.weekStart,
-        c.workHours,
-        c.defaultCalendar,
-        c.upcoming,
-        c.upcomingSource,
-      ],
-      [c.remindersTitle, 'reminder', c.defaultReminder, c.desktop],
-    ),
-    ...page({ section: 'calendar', part: 'contacts' }, [ct.title, 'carddav']),
     ...page(
       { section: 'security' },
       [
@@ -164,38 +145,21 @@ export function allSettings(): Setting[] {
         [sec.totp.label, 'totp'],
         [sec.recovery.label, 'totp'],
         [sec.passkeys.title, 'passkey'],
-        [sec.address.current, 'recoveryAddress'],
-        [sec.events.title, 'journal'],
       ],
-      [sec.sessions.title, 'sessions'],
+      [sec.sessions.title, 'sessions', sec.sessions.others],
+      [sec.address.title, 'recoveryAddress', sec.address.current],
       [sec.lock.title, null, [sec.lock.pin, 'lock'], [sec.lock.delay, 'lock']],
+      [k.advanced, null, [pgp.settings.row, 'pgp'], [sec.tokens.title, 'tokens']],
     ),
-    ...page(
-      { section: 'security' },
-      [sec.tokens.title, 'tokens'],
-      [pgp.settings.ownTitle, 'pgp'],
-      [pgp.settings.ringTitle, 'pgp'],
-    ).map((one) => ({ ...one, advanced: true })),
-    ...page({ section: 'ai' }, [
-      t.sections.ai,
+    ...page({ section: 'security', part: 'data' }, [
+      t.parts.data,
       null,
-      [st.enable, 'ai'],
-      [st.provider, 'ai'],
-      [st.model, 'ai'],
-      [st.key, 'ai'],
-      [st.translateTo, 'language'],
+      [sec.events.title, 'journal'],
+      [d.dataTitle, 'data'],
+      [d.deleteRow, 'leave'],
     ]),
-    ...page({ section: 'system', part: 'about' }, [
-      t.sections.system,
-      null,
-      [y.version, 'about'],
-      [adv.update, 'about'],
-      [y.help, 'about'],
-      [y.docs, 'about'],
-      [y.issues, 'about'],
-      [y.source, 'about'],
-      [y.licenses, 'about'],
-    ]),
+    ...page({ section: 'system' }, [y.help, 'about', y.docs, y.issues]),
+    ...page({ section: 'system', part: 'about' }, [t.parts.about, 'about', y.version, y.source, y.licenses]),
     ...page({ section: 'system', part: 'advanced' }, [
       t.parts.advanced,
       null,
@@ -205,14 +169,18 @@ export function allSettings(): Setting[] {
       [y.diagTitle, 'report'],
     ]),
     ...page({ admin: 'users' }, [t.admin.pages.users, 'users']),
-    ...page({ admin: 'signup' }, [ad.signup.mode, 'users'], [ad.signup.pending, 'users']),
+    ...page(
+      { admin: 'signup' },
+      [ad.signup.accounts, null, [ad.signup.mode, 'users']],
+      [ad.signup.pending, 'users'],
+    ),
     ...page({ admin: 'chat' }, [t.admin.pages.chat, 'users'], [adx.orgs.files, null, adx.orgs.fileSpace]),
     ...page(
       { admin: 'services' },
       [
         ad.ai.title,
         null,
-        ...([ad.ai.provider, x.key, x.model, ad.ai.dailyLimit, ad.ai.allowPersonal] as const).map(
+        ...([ad.ai.provider, x.key, x.model, ad.ai.dailyLimit, ad.ai.allowPersonal, x.state] as const).map(
           (s): [string, Topic] => [s, 'ai'],
         ),
       ],
@@ -226,29 +194,20 @@ export function allSettings(): Setting[] {
         adx.microsoft.secret,
         adx.microsoft.tenant,
       ],
-      [sec.tokens.allow, 'tokens'],
+      [adx.developers, null, [sec.tokens.allow, 'tokens']],
     ),
     ...page(
       { admin: 'email' },
-      [
-        ad.email.title,
-        'server',
-        ad.email.host,
-        ad.email.port,
-        ad.email.user,
-        ad.email.pass,
-        ad.email.fromName,
-        ad.email.fromEmail,
-      ],
+      [ad.email.title, 'server', ad.email.host, ad.email.port, ad.email.user, ad.email.pass, ad.email.trial],
+      [ad.email.sender, 'server', ad.email.fromName, ad.email.fromEmail],
       [ad.email.servers, 'server', ad.email.localAllow, ad.email.plainAllow],
     ),
     ...page({ admin: 'bots' }, [tb.manageTitle, 'users']),
     ...page({ admin: 'health' }, [t.admin.pages.health, 'about']),
     ...page(
       { admin: 'backup' },
-      [ad.backup.confirmTitle, null, [ad.backup.password, 'backup']],
-      [ad.backup.exportTitle, 'backup'],
-      [ad.backup.restoreTitle, 'backup'],
+      [ad.backup.exportTitle, null, [ad.backup.exportRow, 'backup']],
+      [ad.backup.restoreTitle, null, [ad.backup.restoreRow, 'backup']],
     ),
     ...page({ admin: 'audit' }, [t.admin.pages.audit, 'journal']),
   ];

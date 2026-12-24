@@ -37,11 +37,11 @@ async function ready(page: Page) {
  * `path` through the app switcher: the mock server keeps the preference only while the page lives. Contacts is
  * not in the switcher since 60485a402: it opens from the profile menu.
  */
-async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Aide et à propos') {
+async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Système') {
   await open(page, '/settings/general');
-  await page.getByRole('dialog').locator('label').getByText(theme, { exact: true }).click();
+  await page.locator('[data-settings-page] label').getByText(theme, { exact: true }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-settings-page]')).toHaveCount(0);
   const link = appLink[path];
   if (path === '/contacts') {
     await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
@@ -82,7 +82,7 @@ for (const path of screens) {
 
 test('system follows prefers-color-scheme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await openWithTheme(page, '/mail', 'Aide et à propos');
+  await openWithTheme(page, '/mail', 'Système');
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
     'rgb(252, 252, 252)',
   );

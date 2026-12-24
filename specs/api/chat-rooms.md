@@ -156,9 +156,10 @@ organisation, the last change always sent. Who speaks is not sent here: livekit-
 
 - The left column of the chat lists each room with who is in it, in the server's order (arrival). For the room the user
   is in, muted, sharing and speaking come from the call itself. None of them moves a row.
-- A call has one panel (room, microphone, sound, screen, leave) at the foot of the left column on every screen, a narrow
-  one when the column is folded, and over the settings window. It says when the call is joining, reconnecting or
-  failed, and why. It is hidden while the room itself is open, whose own bar has the same controls.
+- A call has one panel (room, microphone, sound, screen, leave) at the foot of the left column on every screen, a
+  narrow one when the column is folded, and at the foot of the column of the settings. It says when the call is
+  joining, reconnecting or failed, and why. It is hidden while the room itself is open, whose own bar has the same
+  controls.
 - A person in a room has a menu: their volume on this device, a message, and for who may manage the room their microphone
   and their place in it. There is none on oneself. A room has one too: enter or leave, and for who may manage it change
   or delete.

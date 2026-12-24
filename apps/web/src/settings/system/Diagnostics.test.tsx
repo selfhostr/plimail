@@ -8,7 +8,7 @@ import { renderApp } from '../../test/renderApp.tsx';
 const generate = async () => {
   const user = userEvent.setup();
   await renderApp('/settings/about');
-  await user.click(await screen.findByRole('button', { name: 'Générer le rapport' }));
+  await user.click(await screen.findByRole('button', { name: 'Générer' }));
   const box = (await screen.findByRole('textbox', {
     name: 'Rapport de diagnostic',
   })) as HTMLTextAreaElement;

@@ -11,6 +11,7 @@ import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { leave, setEngineFactory } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
+import { settingsPage } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // The whole app and its lazy pages load in these tests: a second is not enough on a busy machine.
@@ -179,7 +180,7 @@ describe('the administration of the bots', () => {
     const { router } = await renderApp(`/chat?c=${BOT_CHANNEL_ID}`);
     await user.click(await screen.findByRole('button', { name: 'Aide des commandes' }));
     await user.click(await screen.findByRole('button', { name: 'Gérer les bots' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Bots' });
+    const dialog = await settingsPage('Bots');
     expect(router.state.location.pathname).toBe('/settings/admin/bots');
     await user.click(await within(dialog).findByRole('button', { name: 'Nouveau bot' }));
     const form = await screen.findByRole('dialog', { name: 'Nouveau bot' });

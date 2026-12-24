@@ -9,8 +9,9 @@ import {
   ConfirmDialog,
   ErrorText,
   Field,
-  Grid,
+  FormDialog,
   Group,
+  Groups,
   kit,
   List,
   Loading,
@@ -54,68 +55,36 @@ const clock = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-dig
 
 // ── 1. Confirming who is asking ─────────────────────────────────────────────
 
-function Confirm({
-  kind,
-  until,
-  newUntil,
-}: {
-  kind: string;
-  until: string | null;
-  newUntil?: string | undefined;
-}) {
+/** The password or the code of who is asking, before the first of the two forms opens. */
+function Confirm({ kind, onClose }: { kind: string; onClose: () => void }) {
   const confirm = useBackupConfirm();
   const [secret, setSecret] = useState('');
   const totp = kind === 'totp';
-  const submit = (ev: FormEvent) => {
-    ev.preventDefault();
-    if (!secret.trim()) return;
-    confirm.mutate(totp ? { totpCode: secret.trim() } : { password: secret }, {
-      onSuccess: () => setSecret(''),
-    });
-  };
-  // The passkey's success refreshes the state this section reads.
-  const passkey = <PasskeyConfirm onDone={() => setSecret('')} />;
-  if (kind === 'totpSetup')
-    return (
-      <>
-        <Note>{b.totpSetup}</Note>
-        {passkey}
-      </>
-    );
-  if (kind === 'oidc') return <Note>{b.oidc}</Note>;
-  // Set less than an hour ago: said before asking, with the hour, rather than after a refusal.
-  if (newUntil && (kind === 'totp' || kind === 'password'))
-    return (
-      <>
-        <Note>{tooNewText(kind, newUntil)}</Note>
-        {passkey}
-      </>
-    );
   return (
-    <form className={s.rows} onSubmit={submit} aria-label={b.confirmTitle}>
-      <Setting
+    <FormDialog
+      open
+      title={b.confirmTitle}
+      submitLabel={b.confirm}
+      pending={confirm.isPending}
+      canSubmit={secret.trim() !== ''}
+      error={confirm.error ? backupError(confirm.error) : null}
+      onSubmit={() =>
+        confirm.mutate(totp ? { totpCode: secret.trim() } : { password: secret }, { onSuccess: onClose })
+      }
+      onClose={onClose}
+      // Its success refreshes the state the page reads.
+      extraAction={<PasskeyConfirm onDone={onClose} />}
+    >
+      <Field
         label={totp ? b.totp : b.password}
-        hint={until ? b.confirmedUntil(clock(until)) : undefined}
-        error={confirm.error ? backupError(confirm.error) : null}
-      >
-        {(aria) => (
-          <span className={s.keyForm}>
-            <TextInput
-              {...aria}
-              type={totp ? 'text' : 'password'}
-              value={secret}
-              onChange={setSecret}
-              autoComplete={totp ? 'one-time-code' : 'current-password'}
-              inputMode={totp ? 'numeric' : undefined}
-            />
-            <PrimaryButton type="submit" isDisabled={confirm.isPending || !secret.trim()}>
-              {confirm.isPending ? k.pending : b.confirm}
-            </PrimaryButton>
-            {passkey}
-          </span>
-        )}
-      </Setting>
-    </form>
+        type={totp ? 'text' : 'password'}
+        value={secret}
+        onChange={setSecret}
+        autoComplete={totp ? 'one-time-code' : 'current-password'}
+        {...(totp && { inputMode: 'numeric' as const })}
+        autoFocus
+      />
+    </FormDialog>
   );
 }
 
@@ -480,22 +449,47 @@ export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
     return () => clearTimeout(timer);
   }, [until, refetch]);
   const confirmed = !!until && Date.parse(until) > now;
+  const [asking, setAsking] = useState(false);
 
   if (reauth.isPending) return <Loading />;
   if (reauth.isError) return isForbidden(reauth.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
-  const locked = !confirmed;
+  const { reauth: kind, newUntil } = reauth.data;
+  // This account cannot confirm who it is, or not yet (set less than an hour ago, with the hour it can): why, instead
+  // of a dialog that would lead nowhere.
+  const tooNew = newUntil && (kind === 'totp' || kind === 'password') ? tooNewText(kind, newUntil) : null;
+  const why = confirmed ? null : kind === 'totpSetup' ? b.totpSetup : kind === 'oidc' ? b.oidc : tooNew;
   return (
-    <Grid>
-      <Group title={b.confirmTitle} wide>
-        <Confirm kind={reauth.data.reauth} until={confirmed ? until : null} newUntil={reauth.data.newUntil} />
+    <Groups>
+      <Group title={b.exportTitle}>
+        {confirmed ? (
+          <Export />
+        ) : (
+          <Row label={b.exportRow} hint={b.exportInfo}>
+            <TextButton isDisabled={!!why} onPress={() => setAsking(true)}>
+              {b.exportStart}
+            </TextButton>
+          </Row>
+        )}
+        {why && <Note>{why}</Note>}
+        {why && kind !== 'oidc' && (
+          <div className={s.passkey}>
+            <PasskeyConfirm onDone={() => setAsking(false)} />
+          </div>
+        )}
       </Group>
-      <Group title={b.exportTitle} hint={b.exportInfo} wide>
-        {locked ? <Note>{b.needConfirm}</Note> : <Export />}
+      <Group title={b.restoreTitle}>
+        {!confirmed && last && <ErrorText>{last.error}</ErrorText>}
+        {confirmed ? (
+          <Restore last={last} />
+        ) : (
+          <Row label={b.restoreRow} hint={b.restoreInfo}>
+            <TextButton danger isDisabled={!!why} onPress={() => setAsking(true)}>
+              {b.restoreStart}
+            </TextButton>
+          </Row>
+        )}
       </Group>
-      <Group title={b.restoreTitle} hint={b.restoreInfo} wide>
-        {locked && last && <ErrorText>{last.error}</ErrorText>}
-        {locked ? <Note>{b.needConfirm}</Note> : <Restore last={last} />}
-      </Group>
-    </Grid>
+      {asking && <Confirm kind={kind} onClose={() => setAsking(false)} />}
+    </Groups>
   );
 }

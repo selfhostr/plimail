@@ -14,7 +14,7 @@ export const adu = defineStrings('admin.person.strings.adu', {
   mfaActive: 'Activée',
   mfaFailed: 'Le réglage n’a pas pu être enregistré.',
   totpSetup:
-    'Cette instance exige la double authentification : activez d’abord la vôtre dans Réglages, Sécurité.',
+    'Cette instance exige la double authentification : activez d’abord la vôtre dans Réglages, Sécurité et données.',
   noPassword: 'Votre compte n’a pas de mot de passe : cette action n’est pas possible depuis ce compte.',
   tooNew: {
     password: (time: string) =>

@@ -9,21 +9,3 @@
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);
 }
-
-.account {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-/* The last row of the card has no line under it, wherever it is nested. */
-.account:last-of-type > :last-child,
-.account:last-of-type > .alias:last-child > :last-child {
-  border-bottom: 0;
-}
-
-/* An identity sits under its account, a step in. */
-.alias {
-  padding-left: var(--space-8);
-}

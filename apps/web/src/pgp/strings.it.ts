@@ -5,6 +5,7 @@ export const pgp: Shape<typeof fr> = {
   title: 'PGP',
   settings: {
     ownTitle: 'Le mie chiavi di cifratura (PGP)',
+    row: 'Cifratura dei messaggi (PGP)',
     ownInfo: 'Senza la loro passphrase nessuno può leggere le tue mail cifrate, nemmeno tu.',
     ownList: 'Le mie chiavi PGP',
     ownEmpty: 'Nessuna chiave. Importane una o genera una coppia di chiavi.',
@@ -121,7 +122,7 @@ export const pgp: Shape<typeof fr> = {
     submit: 'Crea la chiave e continua',
     wrong: 'Password errata.',
     noPassword:
-      'Il tuo account non ha una password: crea la tua chiave in Impostazioni, Sicurezza, con una passphrase.',
+      'Il tuo account non ha una password: crea la tua chiave in Impostazioni, Sicurezza e dati, con una passphrase.',
     tooMany: 'Troppi tentativi. Riprova tra un attimo.',
     error: 'Impossibile creare la chiave. Il messaggio non è stato inviato.',
     cancelled: 'La chiave non è stata creata: il messaggio non è stato inviato.',
@@ -140,9 +141,9 @@ export const pgp: Shape<typeof fr> = {
     copyNotDeleted:
       'Non è stato possibile eliminare la copia già salvata nelle bozze. Verrà eliminata all’invio.',
     notScheduled: 'Un messaggio firmato o cifrato non può essere programmato: invialo subito.',
-    noOwnKey: 'Nessuna chiave PGP per questo indirizzo. Aggiungine una in Impostazioni, Sicurezza.',
+    noOwnKey: 'Nessuna chiave PGP per questo indirizzo. Aggiungine una in Impostazioni, Sicurezza e dati.',
     needKeys: (emails: string[]) =>
-      `Nessuna chiave pubblica per ${emails.join(', ')}. Importale in Impostazioni, Sicurezza.`,
+      `Nessuna chiave pubblica per ${emails.join(', ')}. Importale in Impostazioni, Sicurezza e dati.`,
     checking: 'Ricerca delle chiavi…',
     lookupFailed: 'Impossibile cercare le chiavi. Riprova tra un attimo.',
     forwarded:

@@ -1,8 +1,6 @@
 import { IconClose } from '@plimail/ui';
-import { useState } from 'react';
 import { t } from '../strings.ts';
-import { ErrorText, IconButton, Panel, Row, TextButton } from './kit/Kit.tsx';
-import { k } from './kit/strings.ts';
+import { Empty, ErrorText, Group, IconButton, Manage, Row } from './kit/Kit.tsx';
 import { type Prefs, usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 type Whitelist = NonNullable<Prefs['imageWhitelist']>;
@@ -20,9 +18,8 @@ function clean(list: string[] | undefined, domain: boolean): string[] {
   return [...seen];
 }
 
-/** The senders and domains whose images always show (`imageWhitelist`): a button opens the list, each entry removable. */
+/** The senders and domains whose images always show (`imageWhitelist`), each removable. */
 export function ImageWhitelist() {
-  const [open, setOpen] = useState(false);
   const prefs = usePreferencesQuery();
   const patch = usePatchPreferences();
   const stored = prefs.data?.imageWhitelist;
@@ -39,17 +36,9 @@ export function ImageWhitelist() {
     patch.mutate({ imageWhitelist: next });
   };
   return (
-    <>
-      <Row label={t.images.trusted}>
-        <TextButton
-          aria-label={`${t.images.trusted} (${entries.length})`}
-          isDisabled={entries.length === 0}
-          onPress={() => setOpen(true)}
-        >
-          {k.foldShow(entries.length)}
-        </TextButton>
-      </Row>
-      <Panel open={open && entries.length > 0} title={t.images.trusted} onClose={() => setOpen(false)}>
+    <Manage label={t.images.trusted}>
+      <Group title={t.images.trusted} bare>
+        {entries.length === 0 && <Empty>{t.images.trustedNone}</Empty>}
         {entries.map((e) => (
           <Row
             key={`${e.kind}:${e.value}`}
@@ -64,7 +53,7 @@ export function ImageWhitelist() {
           </Row>
         ))}
         {patch.isError ? <ErrorText>{t.images.removeError}</ErrorText> : null}
-      </Panel>
-    </>
+      </Group>
+    </Manage>
   );
 }

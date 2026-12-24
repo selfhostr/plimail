@@ -286,7 +286,7 @@ describe('Réglages > Notifications, the state of this browser', () => {
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Non activées')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Activer' }));
-    expect(await screen.findByText('Activées')).toBeTruthy();
+    expect(await screen.findByText('Autorisées')).toBeTruthy();
   });
 
   it('says blocked by the browser, and how to allow them', async () => {

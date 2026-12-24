@@ -38,26 +38,26 @@ for (const theme of ['dark', 'light'] as const) {
     await band.getByRole('button', { name: 'Toujours afficher pour cet expéditeur' }).click();
     await expect(band).toBeHidden();
     await goTo(page, '/settings/mail');
-    await page.getByRole('button', { name: 'Toujours afficher les images de (1)' }).click();
+    await page.getByRole('button', { name: 'Gérer : Toujours afficher les images de' }).click();
     const box = page.getByRole('dialog', { name: 'Toujours afficher les images de' });
     await expect(box.getByText('hello@recraft.ai')).toBeVisible();
     await page.screenshot({ path: join(outDir, `settings-${theme}.png`) });
     await box.getByRole('button', { name: 'Retirer hello@recraft.ai' }).click();
-    await expect(box).toHaveCount(0);
+    await expect(box.getByText('Personne pour l’instant.')).toBeVisible();
   });
 }
 
 test('Réglages: unknown senders blocked by default, every sender or none on request', async ({ page }) => {
   await page.clock.setFixedTime(NOW);
   await page.goto('/settings/mail');
-  const images = page.getByRole('combobox', { name: 'Images dans les mails' });
+  const images = page.getByRole('combobox', { name: 'Afficher les images' });
   await expect(images).toHaveValue('unknown');
-  await expect(images.locator('option:checked')).toHaveText('Demander si l’expéditeur est inconnu');
+  await expect(images.locator('option:checked')).toHaveText('Si l’expéditeur est connu');
   await expect(images.locator('option')).toHaveText([
-    'Demander si l’expéditeur est inconnu',
+    'Si l’expéditeur est connu',
     'Toujours demander',
-    'Toujours afficher',
-    'Ne jamais afficher',
+    'Toujours',
+    'Jamais',
   ]);
   const saved = page.waitForRequest((r) => r.url().endsWith('/api/auth/preferences') && r.method() !== 'GET');
   await images.selectOption('block');

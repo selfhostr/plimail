@@ -246,7 +246,7 @@ export function KeySetting({
       {(aria) =>
         editing || !hasKey ? (
           <form
-            className={s.keyForm}
+            className={kit.saving}
             onSubmit={(e) => {
               e.preventDefault();
               if (!key.trim()) return;
@@ -259,15 +259,18 @@ export function KeySetting({
               {...aria}
               type="password"
               autoComplete="off"
+              placeholder={x.keyPaste}
               // biome-ignore lint/a11y/noAutofocus: « Remplacer » was just pressed, and it is gone
               autoFocus={editing}
               value={key}
               onChange={setKey}
               onBlur={() => !key && setEditing(false)}
             />
-            <TextButton type="submit" aria-label={x.keySaveLabel} isDisabled={!key.trim()}>
-              {x.keySave}
-            </TextButton>
+            {key.trim() && (
+              <TextButton type="submit" aria-label={x.keySaveLabel}>
+                {x.keySave}
+              </TextButton>
+            )}
           </form>
         ) : (
           <span className={s.buttons}>

@@ -1,16 +1,14 @@
-/** Réglages > Comptes: the mail accounts with their sync state, then CalDAV calendars and CardDAV books. */
-import { Grid } from '../kit/Kit.tsx';
+/** Réglages > Comptes: the mail accounts with their sync state, then the calendars and the address books. */
+import { Groups } from '../kit/Kit.tsx';
 import { CaldavGroup, CarddavGroup } from './DavAccounts.tsx';
 import { MailAccounts } from './MailAccounts.tsx';
-import { ProfileGroup } from './ProfileGroup.tsx';
 
 export function AccountsSection() {
   return (
-    <Grid>
-      <ProfileGroup />
-      <MailAccounts />
+    <Groups>
+      <MailAccounts span={2} />
       <CaldavGroup />
       <CarddavGroup />
-    </Grid>
+    </Groups>
   );
 }

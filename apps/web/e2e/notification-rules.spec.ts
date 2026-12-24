@@ -57,14 +57,24 @@ for (const theme of ['dark', 'light'] as const) {
       page.getByRole('button', { name: /Dossiers qui notifient pour Perso : Réception, Archives/ }),
     ).toBeVisible();
 
-    const vips = page.getByRole('region', { name: 'Toujours me prévenir pour' });
+    await page.getByRole('button', { name: 'Gérer : Toujours me prévenir pour' }).click();
+    const vips = page.getByRole('dialog', { name: 'Toujours me prévenir pour' });
     await vips.getByRole('textbox', { name: 'Adresse' }).fill('boss@corp.test');
     await vips.getByRole('button', { name: 'Ajouter' }).click();
     await expect(vips.getByText('boss@corp.test')).toBeVisible();
+    await axe(page);
+    await shot(page, `${theme}-always`);
+    await page.keyboard.press('Escape');
+    await expect(vips).toHaveCount(0);
+    await expect(page.getByText('1 adresse', { exact: true })).toBeVisible();
 
-    const quiet = page.getByRole('region', { name: 'Heures calmes' });
-    await quiet.getByRole('switch', { name: 'Heures calmes' }).click();
+    await page.getByRole('switch', { name: 'Heures calmes' }).click();
+    await page.getByRole('button', { name: 'Modifier : Heures calmes' }).click();
+    const quiet = page.getByRole('dialog', { name: 'Heures calmes' });
     await expect(quiet.getByRole('combobox', { name: 'De' })).toBeVisible();
+    await axe(page);
+    await shot(page, `${theme}-quiet`);
+    await page.keyboard.press('Escape');
     await axe(page);
     await shot(page, `${theme}-settings`);
     await page.mouse.wheel(0, 900);
@@ -82,6 +92,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.getByText('Cette conversation ne notifiera plus.')).toBeVisible();
 
     await go(page, '/settings/notifications');
+    await page.getByRole('button', { name: 'Gérer : Conversations muettes' }).click();
     await expect(
       page.getByRole('list', { name: 'Conversations muettes' }).getByText("Calendrier de l'Avent"),
     ).toBeVisible();

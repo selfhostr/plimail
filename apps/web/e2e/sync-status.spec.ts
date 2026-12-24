@@ -45,7 +45,7 @@ for (const theme of ['dark', 'light'] as const) {
     await trouble(page);
     if (theme === 'light') {
       await light(page);
-      // The status page has no entry in the settings window any more: go there as the router does, so that
+      // The status page has no entry in the settings any more: go there as the router does, so that
       // the light theme (kept only while the page lives) stays.
       await page.evaluate(() => {
         window.history.pushState({}, '', '/status');

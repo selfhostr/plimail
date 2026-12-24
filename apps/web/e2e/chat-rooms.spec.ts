@@ -169,7 +169,7 @@ for (const light of [false, true]) {
     await expect(page.getByRole('menuitem', { name: 'Envoyer un message' })).toBeVisible();
     await shot(page, `menu-people-${theme}`);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouveau message' }).click();
     await shot(page, `menu-new-${theme}`);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
@@ -177,7 +177,7 @@ for (const light of [false, true]) {
     await shot(page, `menu-profile-${theme}`);
     await page.keyboard.press('Escape');
 
-    // The same place, and in reach, on every screen; over the settings too, whose window covers the column.
+    // The same place, and in reach, on every screen; at the foot of the settings' own column too.
     for (const [path, name] of [
       ['/mail', 'mail'],
       ['/calendar', 'calendar'],
@@ -189,22 +189,18 @@ for (const light of [false, true]) {
         dispatchEvent(new PopStateEvent('popstate'));
       }, path);
       await expect(page).toHaveURL(new RegExp(path));
-      await expect(panel.last()).toBeVisible();
+      await expect(panel).toBeVisible();
       await page.mouse.move(700, 5);
       await page.waitForTimeout(400);
       await shot(page, `over-${name}-${theme}`);
-      // The settings window draws it again at the same place: the one beneath is out of reach.
-      const mine =
-        name === 'settings'
-          ? page.getByRole('dialog').getByRole('region', { name: 'Appel en cours' })
-          : panel;
-      const here = await mine.boundingBox();
+      await expect(panel).toHaveCount(1);
+      const here = await panel.boundingBox();
       expect([here?.x, (here?.y ?? 0) + (here?.height ?? 0)]).toEqual([
         place?.x,
         (place?.y ?? 0) + (place?.height ?? 0),
       ]);
-      await mine.getByRole('button', { name: 'Couper le micro' }).click();
-      await mine.getByRole('button', { name: 'Réactiver le micro' }).click();
+      await panel.getByRole('button', { name: 'Couper le micro' }).click();
+      await panel.getByRole('button', { name: 'Réactiver le micro' }).click();
       await expect(page).toHaveURL(new RegExp(path));
     }
   });
@@ -234,7 +230,7 @@ for (const light of [false, true]) {
   test(`the dialog of a room (${theme})`, async ({ page }) => {
     await start(page, light);
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouveau message' }).click();
     await page.getByRole('menuitem', { name: 'Nouveau salon vocal' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Nom du salon').fill('Projet');

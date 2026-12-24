@@ -128,7 +128,7 @@ export const a = defineStrings('screens.auth.strings.a', {
     format: 'Le code doit faire 4 à 6 chiffres.',
     mismatch: 'Les deux codes ne sont pas identiques.',
     expired:
-      'Le délai est dépassé. Choisissez le code dans Réglages > Sécurité, ou reconnectez-vous pour le faire ici.',
+      'Le délai est dépassé. Choisissez le code dans Réglages > Sécurité et données, ou reconnectez-vous pour le faire ici.',
   },
 
   errors: {

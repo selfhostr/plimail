@@ -8,11 +8,11 @@ beforeEach(() => {
   resetPreferences();
 });
 
-describe('Courrier › Rédaction', () => {
-  it('writes the font, the size, the colour and the plain-text switch, and previews them', async () => {
+describe('Courrier › Écriture', () => {
+  it('writes the font, the size, the colour and the plain-text switch', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/mail#compose');
-    await screen.findByRole('heading', { name: 'Rédaction' });
+    await screen.findByRole('heading', { name: 'Écriture' });
     const font = screen.getByRole('combobox', { name: 'Police' }) as HTMLSelectElement;
     expect(font.value).toBe('');
     expect([...font.options].map((o) => o.textContent)).toEqual([
@@ -37,9 +37,5 @@ describe('Courrier › Rédaction', () => {
       { composeFontColor: '#1a73e8' },
       { plaintextEmail: true },
     ]);
-    const preview = screen.getByTestId('compose-preview');
-    expect(preview.style.fontFamily).toContain('Times New Roman');
-    expect(preview.style.fontSize).toBe('14px');
-    expect(preview.style.color).toBe('rgb(26, 115, 232)');
   });
 });

@@ -42,14 +42,18 @@ const providers: AiSettingsData['providers'] = [
   },
 ];
 
-/** The browser mock reads this once, so a capture can show the administrator's switch (users.ai_enabled). */
-const adminOff = (() => {
+function stored(key: string): string | null {
   try {
-    return globalThis.localStorage?.getItem('plimail.mock.aiAdminOff') === '1';
+    return globalThis.localStorage?.getItem(key) ?? null;
   } catch {
-    return false;
+    return null;
   }
-})();
+}
+
+/** The browser mock reads these once, so a capture can show the administrator's switch (users.ai_enabled)... */
+const adminOff = stored('plimail.mock.aiAdminOff') === '1';
+/** ...and who transcribes the voice notes. */
+const voiceNotes = stored('plimail.mock.voiceNotes');
 
 const initial: AiSettingsData = {
   enabled: !adminOff,
@@ -60,6 +64,7 @@ const initial: AiSettingsData = {
   baseUrl: null,
   hasKey: true,
   translateTo: 'en',
+  ...(voiceNotes && { voiceNotes: { label: voiceNotes, local: false } }),
   providers: adminOff ? [] : providers,
 };
 

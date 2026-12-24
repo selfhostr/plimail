@@ -10,6 +10,7 @@ export const part3: Pick<
   | 'parts'
   | 'admin'
   | 'groups'
+  | 'sampleMails'
   | 'general'
   | 'folders'
   | 'tasksScreen'
@@ -24,10 +25,10 @@ export const part3: Pick<
 > = {
   settingsPage: {
     nav: 'Settings sections',
+    title: 'Settings',
     search: 'Search settings',
     noMatch: 'No setting matches.',
     close: 'Close settings',
-    accountsCount: (n: number) => (n === 1 ? '1 account' : `${n} accounts`),
     saveError: 'Could not save this setting.',
     prefsError: 'Could not load the settings.',
   },
@@ -91,14 +92,14 @@ export const part3: Pick<
     accounts: 'Accounts',
     mail: 'Mail',
     calendar: 'Calendar and contacts',
-    security: 'Security and privacy',
+    security: 'Security and data',
     ai: 'AI assistant',
     system: 'Help and about',
   },
   /** The pages a tab stacks, under their own titles. */
   parts: {
     behaviour: 'Reading and writing',
-    compose: 'Composing',
+    compose: 'Writing',
     accounts: 'Accounts',
     data: 'My data',
     signatures: 'Signatures',
@@ -124,7 +125,18 @@ export const part3: Pick<
       bots: 'Bots',
     },
   },
-  groups: { reading: 'Reading' },
+  groups: { display: 'Display', keyboard: 'Language and keyboard', list: 'Mail list', reading: 'Reading' },
+  /** The sample mails of Général > Aperçu. */
+  sampleMails: {
+    title: 'Preview',
+    club: 'Sports club',
+    yesterday: 'Yesterday',
+    subjects: ['Monday’s meeting', 'Photos of the weekend', 'Minutes of the meeting'] as [
+      string,
+      string,
+      string,
+    ],
+  },
   general: {
     theme: 'Theme',
     themeDark: 'Dark',
@@ -139,8 +151,6 @@ export const part3: Pick<
     composeColor: 'Text color',
     composeColorDefault: 'Default',
     composePlain: 'Send without formatting',
-    composePreview: 'Preview',
-    composePreviewText: 'Hello, this is a preview of the text of your messages. 0123456789',
     timeFormat: 'Time format',
     timeAuto: 'Automatic',
     time24: '24-hour',
@@ -162,20 +172,20 @@ export const part3: Pick<
     markReadOptions: {
       immediate: 'When opened',
       delay: (seconds: number) => (seconds === 1 ? 'After 1 second' : `After ${seconds} seconds`),
-      manual: 'Never automatically',
+      manual: 'Never',
     },
-    images: 'Images in mail',
+    images: 'Show images',
     imagesHint: 'An image can tell the sender that you opened their mail.',
-    imagesUnknown: 'Ask if the sender is unknown',
+    imagesUnknown: 'If the sender is known',
     imagesBlock: 'Always ask',
-    imagesAlways: 'Always show',
-    imagesNever: 'Never show',
+    imagesAlways: 'Always',
+    imagesNever: 'Never',
     receipt: 'Send read receipts',
     receiptAsk: 'Ask me',
     receiptAlways: 'Always',
     receiptNever: 'Never',
     undo: 'Time to undo a send',
-    undoDelays: { 10: '10 seconds', 5: '5 seconds', 30: '30 seconds', 0: 'Off' },
+    undoDelays: { 10: '10 seconds', 5: '5 seconds', 30: '30 seconds', 0: 'None' },
     reply: 'Default reply',
     replyOne: 'Reply',
     replyAll: 'Reply all',

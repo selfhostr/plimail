@@ -10,6 +10,7 @@ import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { join, leave, setEngineFactory, toggleDeafen, useCall } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
+import { settingsPage } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const ATELIER = fx.id(7101);
@@ -160,7 +161,7 @@ describe('a room and the call panel', () => {
     const bar = await screen.findByRole('region', { name: 'Appel en cours' });
     await waitFor(() => expect(within(bar).getByText('Connecté')).toBeTruthy());
     expect(within(bar).getByRole('link', { name: /Atelier/ })).toBeTruthy();
-    // In the left column, on every screen, and in the settings window, whose dialog leaves nothing else in reach.
+    // In the left column, on every screen, and at the foot of the settings' own column.
     expect(document.getElementById('app-nav')?.contains(bar)).toBe(true);
     for (const to of ['/calendar', '/contacts', '/chat'] as const) {
       await act(() => router.navigate({ to }));
@@ -168,7 +169,7 @@ describe('a room and the call panel', () => {
       expect(document.getElementById('app-nav')?.contains(there)).toBe(true);
     }
     await act(() => router.navigate({ to: '/settings/$section', params: { section: 'general' } }));
-    const settings = await screen.findByRole('dialog', { name: 'Général' });
+    const settings = await settingsPage('Général');
     expect(await within(settings).findByRole('button', { name: 'Couper le micro' })).toBeTruthy();
     await act(() => router.navigate({ to: '/mail' }));
     await screen.findByRole('region', { name: 'Appel en cours' });

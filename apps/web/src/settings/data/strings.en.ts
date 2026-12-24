@@ -74,8 +74,8 @@ export const d: Shape<typeof fr> = {
   destRefused: 'The server of this destination refused the import.',
   importBusy: 'An import is already running. Wait for it to finish.',
   deleteTitle: 'Delete my Plimail account',
-  deleteRow: 'Delete my account',
-  deleteAction: 'Delete…',
+  deleteRow: 'Delete my Plimail account',
+  deleteAction: 'Delete',
   deleteDialogTitle: 'Delete your Plimail account?',
   deleteDialogIntro:
     'This deletes your Plimail account and its data on this server. Your mail stays with your provider (Gmail, OVH…), your mailboxes are not deleted. The filters and the out-of-office reply Plimail put on your mail servers will be stopped. Remember to export your data first.',

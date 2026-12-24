@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../app/api.ts';
 import { preferencePatches, resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
+import { mockRoute } from '../mocks/settings/route.ts';
 import { shortcutsEnabled } from '../shortcuts/enabled.ts';
+import { openManaged, settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -43,7 +45,7 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const { user } = await openMail();
     await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Images dans les mails' }), 'always');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Afficher les images' }), 'always');
     await waitFor(() =>
       expect(bodies).toEqual([{ keepConversationsTogether: true }, { remoteImages: 'always' }]),
     );
@@ -53,7 +55,7 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const { user } = await openMail();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Délai pour annuler un envoi' }), '30');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Images dans les mails' }), 'never');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Afficher les images' }), 'never');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'delay');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Marquer comme lu' }), 'manual');
     await waitFor(() => expect(bodies).toHaveLength(4));
@@ -63,19 +65,19 @@ describe('settings saving', () => {
       { markReadBehavior: 'delay', markReadDelay: '2' },
       { markReadBehavior: 'manual' },
     ]);
-    expect(screen.getByRole('combobox', { name: 'Images dans les mails' })).toHaveProperty('value', 'never');
+    expect(screen.getByRole('combobox', { name: 'Afficher les images' })).toHaveProperty('value', 'never');
   });
 
   it('offers to block unknown senders (the default), every sender, none, or with no way to show them', async () => {
     const bodies = preferencePatches;
     const { user } = await openMail();
-    const images = screen.getByRole('combobox', { name: 'Images dans les mails' });
+    const images = screen.getByRole('combobox', { name: 'Afficher les images' });
     expect(images).toHaveProperty('value', 'unknown');
     expect([...(images as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
-      'Demander si l’expéditeur est inconnu',
+      'Si l’expéditeur est connu',
       'Toujours demander',
-      'Toujours afficher',
-      'Ne jamais afficher',
+      'Toujours',
+      'Jamais',
     ]);
     await user.selectOptions(images, 'block');
     await user.selectOptions(images, 'unknown');
@@ -107,8 +109,7 @@ describe('settings saving', () => {
     preferencePatches.length = 0;
     const user = userEvent.setup();
     await renderApp('/settings/mail');
-    await user.click(await screen.findByRole('button', { name: 'Toujours afficher les images de (3)' }));
-    const box = await screen.findByRole('dialog', { name: 'Toujours afficher les images de' });
+    const box = await openManaged(user, 'Toujours afficher les images de');
     expect(
       within(box)
         .getAllByRole('button', { name: /^Retirer / })
@@ -126,10 +127,10 @@ describe('settings saving', () => {
     expect(preferencePatches[1]).toEqual({ imageWhitelist: { addresses: [], domains: ['cdn.example'] } });
   });
 
-  it('keeps the button of the senders whose images always show disabled while there is none', async () => {
-    await openMail();
-    const button = await screen.findByRole('button', { name: 'Toujours afficher les images de (0)' });
-    expect(button.hasAttribute('disabled')).toBe(true);
+  it('says so when there is no sender whose images always show', async () => {
+    const { user } = await openMail();
+    const box = await openManaged(user, 'Toujours afficher les images de');
+    expect(within(box).getByText('Personne pour l’instant.')).toBeTruthy();
   });
 
   it('turns the keyboard shortcuts off for real, and back on', async () => {
@@ -215,76 +216,84 @@ describe('settings page', () => {
         .map((a) => a.textContent),
     ).toEqual([
       'Général',
-      'Notifications',
       'Comptes',
       'Courrier',
       'Agenda et contacts',
-      'Sécurité',
+      'Notifications',
       'Assistant IA',
+      'Sécurité et données',
       'Aide et à propos',
     ]);
     expect(within(nav).getByRole('link', { name: 'Général' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('is a modal dialog named by its title, with the avatar and the account count at the bottom of the nav', async () => {
+  it('is a page of the app: no dialog, its own column in place of the app’s, the rail still there', async () => {
     await renderApp('/settings/general');
-    const dialog = await screen.findByRole('dialog', { name: 'Général' });
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(within(dialog).getByRole('button', { name: 'Fermer les réglages' })).toBeTruthy();
-    expect(await within(dialog).findByText(/^\d+ comptes?$/)).toBeTruthy();
-    // The avatar is on the colour of the user, as in the rail.
-    expect(within(dialog).getByText('N').getAttribute('style')).toBeNull();
+    const settings = await settingsPage('Général');
+    expect(screen.getByRole('main').contains(settings)).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(settings.closest('[aria-modal]')).toBeNull();
+    expect(within(settings).getByRole('button', { name: 'Fermer les réglages' })).toBeTruthy();
+    expect(document.getElementById('app-nav')?.hidden).toBe(true);
+    expect(screen.getByRole('link', { name: /^Courrier, / }).hasAttribute('aria-current')).toBe(false);
   });
 
-  it('opens over the mail when the address is typed, and Échap goes back to the mail', async () => {
+  it('opens on the address typed, and Échap goes to the mail', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/settings/security');
-    await screen.findByRole('dialog', { name: 'Sécurité' });
-    // The app stays mounted behind the window.
-    expect(document.querySelector('[data-settings-backdrop]')).toBeTruthy();
+    await settingsPage('Sécurité et données');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('[data-settings-page]')).toBeNull();
+    expect(document.getElementById('app-nav')?.hidden).toBe(false);
   });
 
-  it('closes with the cross, back to the view it opened over', async () => {
+  it('closes with the arrow above its column, back to the view it opened from', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar');
     await screen.findByRole('main', { hidden: true });
     await act(() => router.navigate({ to: '/settings/$section', params: { section: 'mail' } }));
-    const dialog = await screen.findByRole('dialog', { name: 'Courrier' });
-    expect(document.querySelector('[data-settings-backdrop]')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Fermer les réglages' }));
+    const settings = await settingsPage('Courrier');
+    await user.click(within(settings).getByRole('button', { name: 'Fermer les réglages' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
-    expect(document.querySelector('[data-settings-backdrop]')).toBeNull();
   });
 
-  it('keeps the focus inside the window and gives it back to the opener when it closes', async () => {
+  it('starts the keyboard at the title and gives it back to what opened the settings', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');
     await screen.findByRole('main', { hidden: true });
     const opener = document.createElement('button');
-    opener.textContent = 'opener';
     document.body.append(opener);
     opener.focus();
     await act(() => router.navigate({ to: '/settings/$section', params: { section: 'general' } }));
-    const dialog = await screen.findByRole('dialog', { name: 'Général' });
-    for (let i = 0; i < 60; i++) {
-      await user.tab();
-      expect(dialog.contains(document.activeElement)).toBe(true);
-    }
-    // On an (i), the first Escape closes the tip the focus opened; the next one closes the window.
-    if (document.activeElement?.hasAttribute('data-infotip')) await user.keyboard('{Escape}');
+    await settingsPage('Général');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Général' })),
+    );
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));
     opener.remove();
+  });
+
+  it('does not close on the Échap that leaves a field, nor go elsewhere on a single key', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/settings/general');
+    const field = await screen.findByRole('textbox', { name: 'Nom' });
+    await user.type(field, ' M.');
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(document.body);
+    expect(router.state.location.pathname).toBe('/settings/general');
+    await user.keyboard('gm');
+    expect(router.state.location.pathname).toBe('/settings/general');
+    expect(field).toHaveProperty('value', 'Noé M.');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
 
   it('filters the tabs and their pages by label from the search field', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/general');
-    const dialog = await screen.findByRole('dialog', { name: 'Général' });
+    const dialog = await settingsPage('Général');
     const nav = within(dialog).getByRole('navigation', { name: 'Sections des réglages' });
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'secu');
     // The settings it finds have their own list (search/index.test.tsx).
@@ -293,7 +302,7 @@ describe('settings page', () => {
         .getAllByRole('link')
         .filter((a) => !a.closest('ul'))
         .map((a) => a.textContent);
-    expect(tabs()).toEqual(['Sécurité']);
+    expect(tabs()).toEqual(['Sécurité et données']);
     await user.clear(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }));
     // A page of a tab is found under its tab.
     await user.type(within(dialog).getByRole('searchbox', { name: 'Rechercher un réglage' }), 'signature');
@@ -313,29 +322,47 @@ describe('settings page', () => {
     await screen.findByRole('main', { hidden: true });
     await user.keyboard('{Control>},{/Control}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/general'));
-    expect(await screen.findByRole('dialog', { name: 'Général' })).toBeTruthy();
+    expect(await settingsPage('Général')).toBeTruthy();
   });
 
-  it('has one level of titles: none in Général, one per group in Courrier', async () => {
+  it('has one level of titles, one per group, in the order they are read', async () => {
+    const titles = () => screen.getAllByRole('heading').map((h) => `${h.tagName} ${h.textContent}`);
     const { unmount } = await renderApp('/settings/general');
-    await screen.findByRole('heading', { level: 1, name: 'Général' });
-    expect(screen.queryAllByRole('heading', { level: 2 })).toEqual([]);
-    expect(screen.getByRole('switch', { name: 'Raccourcis clavier' })).toHaveProperty('checked', true);
+    await screen.findByRole('heading', { name: 'Mon profil dans la Messagerie' });
+    expect(titles()).toEqual([
+      'H1 Général',
+      'H2 Affichage',
+      'H2 Aperçu',
+      'H2 Langue et clavier',
+      'H2 Mon profil dans la Messagerie',
+    ]);
     unmount();
     await openMail();
-    expect(screen.getAllByRole('heading').map((h) => `${h.tagName} ${h.textContent}`)).toEqual([
+    expect(titles()).toEqual([
       'H1 Courrier',
+      'H2 Liste des mails',
       'H2 Lecture',
-      'H2 Rédaction',
+      'H2 Écriture',
       'H2 Signatures',
-      'H2 Signature de chaque compte',
-      'H2 Modèles de réponse',
-      'H2 Réponse automatique',
-      'H2 Règles',
-      'H2 Adresses bloquées',
-      'H2 Filtres du serveur de mail',
       'H2 Étiquettes',
+      'H2 Tri et réponse automatiques',
     ]);
+  });
+
+  it('shows a few sample mails with the hours as they are chosen, and says nothing of them to a screen reader', async () => {
+    const { user } = await openGeneral();
+    const sample = document.querySelector('[data-preview]') as HTMLElement;
+    expect(sample.closest('[aria-hidden="true"]')).toBeTruthy();
+    expect(sample.textContent).toContain('09:52');
+    await user.click(screen.getByRole('radio', { name: '12 h' }));
+    await waitFor(() => expect(sample.textContent).toMatch(/9:52\s?AM/i));
+  });
+
+  it('has no name nor photo to set for who is not in the Messagerie', async () => {
+    server.use(mockRoute(route('chat.me'), () => HttpResponse.json({ error: 'x' }, { status: 404 })));
+    await openGeneral();
+    expect(screen.queryByRole('textbox', { name: 'Nom' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Mon profil dans la Messagerie' })).toBeNull();
   });
 
   it('offers the language, and no control that changes nothing (Réponse par défaut)', async () => {
@@ -359,7 +386,9 @@ describe('settings page', () => {
       ['signatures', 'mail', 'signatures'],
       ['rules', 'mail', 'rules'],
       ['contacts', 'calendar', 'contacts'],
-      ['data', 'accounts', 'data'],
+      ['data', 'security', 'data'],
+      ['accounts#data', 'security', 'data'],
+      ['autoreply', 'mail', 'autoreply'],
       ['advanced', 'system', 'advanced'],
     ] as const) {
       const { router, unmount } = await renderApp(`/settings/${old}`);

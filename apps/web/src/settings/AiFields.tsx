@@ -3,16 +3,15 @@
 // comes back: the page only knows whether one is stored.
 
 import { ApiError } from '@plimail/client';
-import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { plainError } from '../app/plain/plain.ts';
 import a from '../screens/ai/Ai.module.css';
 import { isAvailable, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
-import { t } from '../strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
-import { Empty, ErrorText, Group } from './kit/Kit.tsx';
+import { Empty, ErrorText, Group, Groups, kit, PrimaryButton, TextButton } from './kit/Kit.tsx';
+import { k } from './kit/strings.ts';
 
 const st = ta.settings;
 
@@ -40,7 +39,7 @@ export function AiFields() {
   );
   if (!isAvailable(data)) {
     return (
-      <Group title={t.sections.ai} bare>
+      <Group title={st.assistant}>
         <Empty>{st.adminOff}</Empty>
         {voice}
       </Group>
@@ -58,96 +57,97 @@ export function AiFields() {
       // Back on the instance's account, the user's own key is no business of the page.
       onSuccess: (next) => setCleared(data.hasKey && !next.hasKey && next.source === 'personal'),
     });
+  const translate = (
+    <Row label={st.translateTo}>
+      {(aria) => (
+        <Select<string>
+          {...aria}
+          value={data.translateTo}
+          onChange={(translateTo) => update.mutate({ translateTo })}
+          options={languages.map((l) => ({
+            value: l.tag,
+            label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
+          }))}
+        />
+      )}
+    </Row>
+  );
   return (
-    <>
-      <Group title={t.sections.ai} bare>
-        <Row label={st.enable} info={st.enableHint}>
+    <Groups>
+      <Group title={st.assistant}>
+        <Row label={st.enable} hint={st.enableHint}>
           {(aria) => (
             <Toggle {...aria} checked={data.enabled} onChange={(enabled) => update.mutate({ enabled })} />
           )}
         </Row>
-
+        {translate}
         {!showProvider && data.instance && (
           <Row label={st.provider}>{() => <span>{nameOf(data.instance)}</span>}</Row>
         )}
-        {showProvider && (
-          <>
-            <Row label={st.provider} hint={personal && data.hasKey ? st.providerKeyWarning : undefined}>
-              {(aria) =>
-                data.providers.length === 0 && data.instance ? (
-                  <span>{st.instanceOption(data.instance.label)}</span>
-                ) : (
-                  <Select<string>
-                    {...aria}
-                    value={personal ? (data.provider ?? '') : ''}
-                    onChange={(id) => moveAway({ provider: id || null })}
-                    options={[
-                      ...(data.instance
-                        ? [{ value: '', label: st.instanceOption(data.instance.label) }]
-                        : personal
-                          ? []
-                          : [{ value: '', label: st.chooseProvider }]),
-                      ...data.providers.map((p) => ({
-                        value: p.id,
-                        label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
-                      })),
-                    ]}
-                  />
-                )
-              }
-            </Row>
-            {!personal && data.instance ? (
-              <Row label={st.model} hint={st.instanceModel}>
-                {() => <code>{data.instance?.model}</code>}
-              </Row>
-            ) : null}
-            {provider ? (
-              <Fragment key={provider.id}>
-                {provider.needsBaseUrl ? (
-                  <TextRow
-                    label={st.baseUrl}
-                    placeholder="https://"
-                    value={data.baseUrl ?? ''}
-                    onSave={(v) => moveAway({ baseUrl: v || null })}
-                  />
-                ) : null}
-                <TextRow
-                  label={st.model}
-                  value={data.model ?? ''}
-                  prefill={provider.defaultModel ?? ''}
-                  placeholder={provider.defaultModel ? undefined : st.modelRequired}
-                  onSave={(v) => update.mutate({ model: v || null })}
-                />
-                {provider.needsKey ? (
-                  <KeyRow
-                    hasKey={data.hasKey}
-                    onSave={(apiKey) => {
-                      setCleared(false);
-                      update.mutate({ apiKey });
-                    }}
-                  />
-                ) : null}
-              </Fragment>
-            ) : null}
-          </>
-        )}
-
-        {voice}
-
-        <Row label={st.translateTo}>
-          {(aria) => (
-            <Select<string>
-              {...aria}
-              value={data.translateTo}
-              onChange={(translateTo) => update.mutate({ translateTo })}
-              options={languages.map((l) => ({
-                value: l.tag,
-                label: l.label.charAt(0).toUpperCase() + l.label.slice(1),
-              }))}
-            />
-          )}
-        </Row>
+        {!showProvider && voice}
       </Group>
+      {showProvider && (
+        <Group title={st.provider}>
+          <Row label={st.service} hint={personal && data.hasKey ? st.providerKeyWarning : undefined}>
+            {(aria) =>
+              data.providers.length === 0 && data.instance ? (
+                <span>{st.instanceOption(data.instance.label)}</span>
+              ) : (
+                <Select<string>
+                  {...aria}
+                  value={personal ? (data.provider ?? '') : ''}
+                  onChange={(id) => moveAway({ provider: id || null })}
+                  options={[
+                    ...(data.instance
+                      ? [{ value: '', label: st.instanceOption(data.instance.label) }]
+                      : personal
+                        ? []
+                        : [{ value: '', label: st.chooseProvider }]),
+                    ...data.providers.map((p) => ({
+                      value: p.id,
+                      label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
+                    })),
+                  ]}
+                />
+              )
+            }
+          </Row>
+          {!personal && data.instance ? (
+            <Row label={st.model} hint={st.instanceModel}>
+              {() => <code>{data.instance?.model}</code>}
+            </Row>
+          ) : null}
+          {provider ? (
+            <Fragment key={provider.id}>
+              {provider.needsBaseUrl ? (
+                <TextRow
+                  label={st.baseUrl}
+                  placeholder="https://"
+                  value={data.baseUrl ?? ''}
+                  onSave={(v) => moveAway({ baseUrl: v || null })}
+                />
+              ) : null}
+              <TextRow
+                label={st.model}
+                value={data.model ?? ''}
+                prefill={provider.defaultModel ?? ''}
+                placeholder={provider.defaultModel ? undefined : st.modelRequired}
+                onSave={(v) => update.mutate({ model: v || null })}
+              />
+              {provider.needsKey ? (
+                <KeyRow
+                  hasKey={data.hasKey}
+                  onSave={(apiKey) => {
+                    setCleared(false);
+                    update.mutate({ apiKey });
+                  }}
+                />
+              ) : null}
+            </Fragment>
+          ) : null}
+          {voice}
+        </Group>
+      )}
       {cleared && !data.hasKey ? (
         <p role="status" className={a.ok}>
           {st.keyCleared}
@@ -161,7 +161,7 @@ export function AiFields() {
             : st.saveError}
         </ErrorText>
       ) : null}
-    </>
+    </Groups>
   );
 }
 
@@ -187,7 +187,7 @@ function TextRow({
       {(aria) => (
         <input
           {...aria}
-          className={a.settingInput}
+          className={kit.input}
           value={draft}
           placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
@@ -202,14 +202,14 @@ function TextRow({
 
 /** The key is typed, sent, and forgotten by the page. */
 function KeyRow({ hasKey, onSave }: { hasKey: boolean; onSave: (key: string | null) => void }) {
-  const [editing, setEditing] = useState(!hasKey);
+  const [editing, setEditing] = useState(false);
   const [key, setKey] = useState('');
   return (
-    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone}>
+    <Row label={st.key} hint={hasKey ? st.keyStored : undefined}>
       {(aria) =>
         editing || !hasKey ? (
           <form
-            className={a.keyForm}
+            className={kit.saving}
             onSubmit={(e) => {
               e.preventDefault();
               if (!key.trim()) return;
@@ -220,23 +220,30 @@ function KeyRow({ hasKey, onSave }: { hasKey: boolean; onSave: (key: string | nu
           >
             <input
               {...aria}
-              className={a.settingInput}
+              className={kit.input}
               type="password"
               autoComplete="off"
+              // biome-ignore lint/a11y/noAutofocus: « Remplacer » was just pressed, and it is gone
+              autoFocus={editing}
               spellCheck={false}
               placeholder={st.keyPlaceholder}
               value={key}
               onChange={(e) => setKey(e.target.value)}
+              onBlur={() => !key && setEditing(false)}
             />
-            <Button type="submit" isDisabled={!key.trim()}>
-              {st.keySave}
-            </Button>
+            {key.trim() && (
+              <PrimaryButton type="submit" aria-label={st.keySave}>
+                {k.save}
+              </PrimaryButton>
+            )}
           </form>
         ) : (
-          <div className={a.keyForm}>
-            <Button onPress={() => setEditing(true)}>{st.keyReplace}</Button>
-            <Button onPress={() => onSave(null)}>{st.keyDelete}</Button>
-          </div>
+          <>
+            <TextButton onPress={() => setEditing(true)}>{st.keyReplace}</TextButton>
+            <TextButton danger aria-label={st.keyDelete} onPress={() => onSave(null)}>
+              {k.remove}
+            </TextButton>
+          </>
         )
       }
     </Row>

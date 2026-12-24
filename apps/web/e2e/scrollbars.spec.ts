@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const outDir = join(import.meta.dirname, '..', 'test-results', 'scrollbars');
 const NOW = new Date('2026-12-01T09:00:00+01:00');
@@ -103,14 +104,14 @@ const screens: {
     id: 'settings-general',
     open: async (p) => {
       await p.goto('/settings/general');
-      await expect(p.getByRole('dialog', { name: 'Général' })).toBeVisible();
+      await expect(settingsPage(p, 'Général')).toBeVisible();
     },
   },
   {
     id: 'settings-accounts',
     open: async (p) => {
       await p.goto('/settings/accounts');
-      await expect(p.getByRole('dialog')).toBeVisible();
+      await expect(settingsPage(p, 'Comptes')).toBeVisible();
     },
   },
   {

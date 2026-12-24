@@ -129,7 +129,7 @@ test.describe('motion on', () => {
     await ready(page);
     await page.goto('/settings');
     await page.waitForTimeout(500);
-    await page.getByRole('link', { name: 'Sécurité' }).first().click();
+    await page.getByRole('link', { name: 'Sécurité et données' }).first().click();
     expect(await page.evaluate(() => document.querySelectorAll('.motion-fade-in').length)).toBe(1);
   });
 });

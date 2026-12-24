@@ -1,48 +1,50 @@
-// What each settings tab shows under its title: one page, or several whose groups follow each other. Each page
-// lives in its own folder.
+// What each settings tab shows under its title: its groups, in the order they are read, laid two by two where there is
+// room (kit `Groups`). Each group lives in its own folder.
 import type { ComponentType } from 'react';
 import { AiFields } from './AiFields.tsx';
 import { AccountsSection } from './accounts/AccountsSection.tsx';
-import { AdvancedSection } from './advanced/AdvancedSection.tsx';
-import { AutoreplySection } from './autoreply/AutoreplySection.tsx';
-import { BehaviourPart } from './BehaviourPart.tsx';
-import { CalendarSection } from './calendar/CalendarSection.tsx';
+import { ListGroup, ReadingGroup } from './BehaviourPart.tsx';
+import { ComposePart } from './ComposePart.tsx';
+import { CalendarDisplay, Calendars, NewEvents } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
-import { DataSection } from './data/DataSection.tsx';
 import { GeneralFields } from './GeneralFields.tsx';
+import { Groups } from './kit/Kit.tsx';
 import { LabelsSection } from './labels/LabelsSection.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
-import { RulesSection } from './rules/RulesSection.tsx';
+import { AutomaticGroup } from './rules/AutomaticGroup.tsx';
 import type { PartId, SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
-import { AboutPart } from './system/AboutPart.tsx';
+import { SystemSection } from './system/SystemSection.tsx';
 
-export type Part = { id: PartId; Content: ComponentType };
+const Mail = () => (
+  <Groups>
+    <ListGroup />
+    <ReadingGroup />
+    <ComposePart />
+    <SignaturesSection />
+    <LabelsSection />
+    <AutomaticGroup />
+  </Groups>
+);
 
-/** A tab with one page shows it directly; a tab with several gives each its address. */
-export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
-  general: GeneralFields,
-  notifications: NotificationsSection,
-  accounts: [
-    { id: 'accounts', Content: AccountsSection },
-    { id: 'data', Content: DataSection },
-  ],
-  mail: [
-    { id: 'behaviour', Content: BehaviourPart },
-    { id: 'signatures', Content: SignaturesSection },
-    { id: 'autoreply', Content: AutoreplySection },
-    { id: 'rules', Content: RulesSection },
-    { id: 'labels', Content: LabelsSection },
-  ],
-  calendar: [
-    { id: 'calendar', Content: CalendarSection },
-    { id: 'contacts', Content: ContactsSection },
-  ],
-  security: SecuritySection,
-  ai: AiFields,
-  system: [
-    { id: 'about', Content: AboutPart },
-    { id: 'advanced', Content: AdvancedSection },
-  ],
+const Calendar = () => (
+  <Groups>
+    <Calendars />
+    <CalendarDisplay />
+    <NewEvents />
+    <ContactsSection />
+  </Groups>
+);
+
+/** `parts`: the pages of the tab that have a name of their own, for the search of the navigation. */
+export const sectionContent: Record<SectionId, { Content: ComponentType; parts?: PartId[] }> = {
+  general: { Content: GeneralFields },
+  accounts: { Content: AccountsSection },
+  mail: { Content: Mail, parts: ['behaviour', 'signatures', 'autoreply', 'rules', 'labels'] },
+  calendar: { Content: Calendar, parts: ['calendar', 'contacts'] },
+  notifications: { Content: NotificationsSection },
+  ai: { Content: AiFields },
+  security: { Content: SecuritySection, parts: ['data'] },
+  system: { Content: SystemSection, parts: ['about', 'advanced'] },
 };

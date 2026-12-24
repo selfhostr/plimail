@@ -2,7 +2,7 @@ import { route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { api } from '../../app/api.ts';
-import { Group, List, Row, TextButton } from '../kit/Kit.tsx';
+import { Group, List, Note, Row, TextButton } from '../kit/Kit.tsx';
 import { sec } from './strings.ts';
 
 const t = sec.stillActing;
@@ -31,7 +31,8 @@ export function StillActingGroup() {
   const items = list.data?.items ?? [];
   if (items.length === 0) return null;
   return (
-    <Group title={t.title} hint={t.hint}>
+    <Group title={t.title}>
+      <Note>{t.hint}</Note>
       <List label={t.title}>
         {items.map((i) => {
           const section = PAGE[i.kind];

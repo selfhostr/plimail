@@ -1,11 +1,11 @@
 import { useMe } from '../../app/api.ts';
 import { HideContent } from '../../pwa/HideContent.tsx';
-import { Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
+import { Group, Groups, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { pt } from './copy.ts';
 import { CopyBraveAddress, PushProblem } from './PushProblem.tsx';
 import { usePushState } from './pushStore.ts';
-import { MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
+import { QuietGroup } from './Rules.tsx';
 import { SoundGroup } from './Sound.tsx';
 import { SourcesTable } from './SourcesTable.tsx';
 import { n } from './strings.ts';
@@ -58,13 +58,11 @@ function BrowserPush() {
 /** Réglages > Notifications: everything that notifies, in one place. */
 export function NotificationsSection() {
   return (
-    <Grid>
+    <Groups>
       <SourcesTable />
       <BrowserPush />
       <SoundGroup />
-      <QuietHoursGroup />
-      <Vips />
-      <MutedThreads />
-    </Grid>
+      <QuietGroup />
+    </Groups>
   );
 }

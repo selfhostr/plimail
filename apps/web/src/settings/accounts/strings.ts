@@ -2,7 +2,10 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const a = defineStrings('settings.accounts.strings.a', {
   profile: {
-    label: 'Mon nom dans la messagerie',
+    label: 'Nom',
+    title: 'Mon profil dans la Messagerie',
+    photo: 'Photo',
+    change: 'Changer',
     placeholder: (username: string) => username,
     save: 'Enregistrer',
     saved: 'Nom enregistré.',

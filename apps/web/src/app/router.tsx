@@ -334,15 +334,15 @@ const settings = createRoute({
 });
 
 /**
- * The settings window, one layout for every page under /settings (tabs and administration alike). It stays
- * mounted from a tab to an administration page, so the left menu keeps its scroll and does not play its
- * entrance again; the child routes only guard, redirect and preload, and the window reads their params.
+ * The settings, one layout for every page under /settings (tabs and administration alike). It stays mounted from a
+ * tab to an administration page, so the left menu keeps its scroll and what is typed in the search; the child routes
+ * only guard, redirect and preload, and the page reads their params.
  */
-const settingsWindow = createRoute({
+const settingsLayout = createRoute({
   getParentRoute: () => root,
-  id: 'settings-window',
+  id: 'settings-layout',
   wrapInSuspense: true,
-  component: function SettingsWindow() {
+  component: function SettingsLayout() {
     const params = useParams({ strict: false }) as { section?: string; page?: string };
     const hash = useRouterState({ select: (state) => state.location.hash });
     const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -355,7 +355,7 @@ const settingsWindow = createRoute({
 });
 
 const settingsSection = createRoute({
-  getParentRoute: () => settingsWindow,
+  getParentRoute: () => settingsLayout,
   path: '/settings/$section',
   beforeLoad: ({ params, location }) => {
     if (params.section === 'admin') {
@@ -366,6 +366,10 @@ const settingsSection = createRoute({
     // The notifications were a page of « Courrier » until they got their own tab.
     if (params.section === 'mail' && location.hash === 'notifications') {
       throw redirect({ to: '/settings/$section', params: { section: 'notifications' } });
+    }
+    // So was « Mes données », of « Comptes ».
+    if (params.section === 'accounts' && location.hash === 'data') {
+      throw redirect({ to: '/settings/$section', params: { section: 'security' }, hash: 'data' });
     }
     const legacy = legacySections[params.section];
     // `/settings/rules` and the like: the page is now stacked in a tab, whose address carries it as a hash.
@@ -394,15 +398,15 @@ const about = createRoute({
 });
 /** The security log, a page of the Security tab with its own address and a way back. */
 const settingsJournal = createRoute({
-  getParentRoute: () => settingsWindow,
+  getParentRoute: () => settingsLayout,
   path: '/settings/security/journal',
   loader: () => load(SettingsPage),
   component: () => null,
 });
 
-/** A page of the administration, in the settings window: the server refuses its routes to anyone but an admin. */
+/** A page of the administration, in the settings: the server refuses its routes to anyone but an admin. */
 const settingsAdmin = createRoute({
-  getParentRoute: () => settingsWindow,
+  getParentRoute: () => settingsLayout,
   path: '/settings/admin/$page',
   beforeLoad: ({ params }) => {
     const page = adminSection(params.page);
@@ -413,7 +417,7 @@ const settingsAdmin = createRoute({
   component: () => null,
 });
 
-// The administration was a page of its own: its addresses open the same page in the settings window.
+// The administration was a page of its own: its addresses open the same page in the settings.
 const admin = createRoute({
   getParentRoute: () => root,
   path: '/admin',
@@ -460,7 +464,7 @@ export const routeTree = top.addChildren([
     contacts,
     chat,
     settings,
-    settingsWindow.addChildren([settingsSection, settingsJournal, settingsAdmin]),
+    settingsLayout.addChildren([settingsSection, settingsJournal, settingsAdmin]),
     help,
     about,
     admin,

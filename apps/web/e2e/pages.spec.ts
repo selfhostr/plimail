@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { settingsPage } from './settingsPage.ts';
 
 const require = createRequire(import.meta.url);
 const outDir = join(import.meta.dirname, '..', 'test-results', 'pages');
@@ -26,10 +27,9 @@ async function start(page: Page, theme: 'dark' | 'light') {
     await page.getByText('Clair', { exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
-  // Settings open as a window over the app, which stays inert behind it: leave it.
-  await expect(page.getByRole('dialog', { name: 'Général' })).toBeVisible();
+  await expect(settingsPage(page, 'Général')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-settings-page]')).toHaveCount(0);
 }
 
 /** Aide is opened from Réglages > Aide et à propos, no longer from the profile menu (33f253c9b). */

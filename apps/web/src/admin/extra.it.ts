@@ -3,6 +3,7 @@ import type { adx as fr } from './extra.ts';
 
 export const adx: Shape<typeof fr> = {
   notConnected: 'Non connesso',
+  developers: 'Sviluppatori',
 
   orgs: {
     orgs: 'Organizzazioni',
@@ -52,6 +53,7 @@ export const adx: Shape<typeof fr> = {
     saved: 'Salvato, in uso',
     key: 'Chiave API',
     keyStored: 'Salvata',
+    keyPaste: 'Incolla la chiave',
     keySave: 'Salva',
     keySaveLabel: 'Salva la chiave',
     keyReplace: 'Sostituisci',
@@ -89,9 +91,9 @@ export const adx: Shape<typeof fr> = {
   transcription: {
     title: 'Trascrizione delle note vocali',
     service: 'Servizio',
-    shared: "Stesso account dell'assistente",
+    shared: 'Come l’assistente',
     environment: 'Quello della configurazione del server',
-    other: 'Un altro servizio',
+    other: 'Altro',
     disabled: 'Disattivata',
     address: 'Indirizzo',
     none: "L'account dell'assistente non trascrive. Scegli un altro servizio.",
@@ -101,7 +103,7 @@ export const adx: Shape<typeof fr> = {
   chat: { title: 'Chat', linkPreviews: 'Anteprime dei link' },
   microsoft: {
     title: 'Microsoft 365',
-    guide: 'Guida di Microsoft',
+    guide: 'Guida',
     purpose: 'Per gli account di lavoro',
     needsHttps: 'L’indirizzo di Plimail deve essere in https',
     environment: 'Letto dalla configurazione del server',
@@ -109,18 +111,20 @@ export const adx: Shape<typeof fr> = {
     copy: 'Copia',
     copied: 'Copiato',
     clientId: 'ID applicazione',
+    pasteId: 'Incolla l’ID',
     secret: 'Segreto dell’applicazione',
     tenant: 'ID della directory',
     anyTenant: 'Tutte le organizzazioni',
   },
   gif: {
-    key: 'Chiave Giphy (ricerca GIF)',
+    key: 'Chiave Giphy (GIF)',
     environment: 'Letta dalla configurazione del server',
     none: 'Gratuita su developers.giphy.com',
   },
   audit: {
     from: 'Dal',
     to: 'al',
+    columns: ['Evento', 'Data', 'Da', 'Indirizzo IP'],
     download: 'Scarica',
     downloading: 'Preparazione…',
     csv: 'CSV (foglio di calcolo)',

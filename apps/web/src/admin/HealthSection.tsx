@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import {
   Empty,
   ErrorText,
-  Grid,
   Group,
+  Groups,
   List,
   Loading,
   Note,
@@ -40,9 +40,13 @@ export function failing(a: {
   return a.problem || a.lastError || (a.connected ? null : adx.notConnected);
 }
 
+/** Past this many accounts, only those in trouble are named, and the others counted. */
+const NAMED = 10;
+
 function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
   const h = ad.health;
   const bad = lines.filter((l) => l.cause);
+  const shown = total <= NAMED ? [...bad, ...lines.filter((l) => !l.cause)] : bad;
   return (
     <Group
       title={h.accountsTitle}
@@ -53,47 +57,37 @@ function Accounts({ lines, total }: { lines: AccountLine[]; total: number }) {
           </Status>
         )
       }
-      wide
     >
-      {total === 0 ? (
-        <Empty>{h.noAccounts}</Empty>
-      ) : bad.length === 0 ? (
-        <Row label={h.accountsOk(total)}>
+      {total === 0 && <Empty>{h.noAccounts}</Empty>}
+      {shown.length > 0 && (
+        <List label={h.accountsTitle}>
+          {shown.map((l) => (
+            <li key={l.id}>
+              <Row
+                label={l.owner ? `${l.name} (${l.owner})` : l.name}
+                hint={
+                  <>
+                    {l.cause && <span className={s.cause}>{l.cause}</span>}
+                    {[l.mode && (h.mode[l.mode] ?? l.mode), h.lastSync(ago(l.lastSyncAt))]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </>
+                }
+              >
+                <Status tone={l.cause ? 'bad' : 'ok'} text>
+                  {l.cause ? h.states.down : h.states.ok}
+                </Status>
+              </Row>
+            </li>
+          ))}
+        </List>
+      )}
+      {total > shown.length && (
+        <Row label={h.accountsOk(total - shown.length)}>
           <Status tone="ok" text>
             {h.states.ok}
           </Status>
         </Row>
-      ) : (
-        <>
-          <List label={h.accountsFailing(bad.length)}>
-            {bad.map((l) => (
-              <li key={l.id}>
-                <Row
-                  label={l.owner ? `${l.name} (${l.owner})` : l.name}
-                  hint={
-                    <>
-                      <span className={s.cause}>{l.cause}</span>
-                      {[l.mode && (h.mode[l.mode] ?? l.mode), h.lastSync(ago(l.lastSyncAt))]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </>
-                  }
-                >
-                  <Status tone="bad" text>
-                    {h.states.down}
-                  </Status>
-                </Row>
-              </li>
-            ))}
-          </List>
-          {total > bad.length && (
-            <Row label={h.accountsOk(total - bad.length)}>
-              <Status tone="ok" text>
-                {h.states.ok}
-              </Status>
-            </Row>
-          )}
-        </>
       )}
     </Group>
   );
@@ -112,7 +106,31 @@ function Full({
   const diskLow = st.disk && st.disk.freeBytes / st.disk.totalBytes < 0.1;
   const started = Date.parse(st.startedAt);
   return (
-    <Grid>
+    <Groups>
+      <Group title={h.servicesTitle}>
+        <List label={h.servicesTitle}>
+          {st.services.map((sv) => (
+            <li key={sv.id}>
+              <Row label={h.services[sv.id] ?? sv.id} hint={sv.detail ?? undefined}>
+                <Status tone={tone[sv.state]} text>
+                  {h.states[sv.state]}
+                </Status>
+              </Row>
+            </li>
+          ))}
+        </List>
+      </Group>
+      <Accounts
+        total={st.accounts.length}
+        lines={st.accounts.map((a) => ({
+          id: a.accountId,
+          name: a.email,
+          owner: a.username,
+          mode: a.mode,
+          lastSyncAt: a.lastSyncAt,
+          cause: failing(a),
+        }))}
+      />
       <Group
         title={h.instanceTitle}
         action={
@@ -156,31 +174,7 @@ function Full({
           </Row>
         )}
       </Group>
-      <Group title={h.servicesTitle}>
-        <List label={h.servicesTitle}>
-          {st.services.map((sv) => (
-            <li key={sv.id}>
-              <Row label={h.services[sv.id] ?? sv.id} hint={sv.detail ?? undefined}>
-                <Status tone={tone[sv.state]} text>
-                  {h.states[sv.state]}
-                </Status>
-              </Row>
-            </li>
-          ))}
-        </List>
-      </Group>
-      <Accounts
-        total={st.accounts.length}
-        lines={st.accounts.map((a) => ({
-          id: a.accountId,
-          name: a.email,
-          owner: a.username,
-          mode: a.mode,
-          lastSyncAt: a.lastSyncAt,
-          cause: failing(a),
-        }))}
-      />
-    </Grid>
+    </Groups>
   );
 }
 
@@ -193,7 +187,7 @@ function Fallback() {
   return (
     <>
       <Note>{h.noDetail}</Note>
-      <Grid>
+      <Groups>
         <Group title={h.instanceTitle}>
           <Row label={h.overall}>
             {health.data ? (
@@ -231,7 +225,7 @@ function Fallback() {
             }))}
           />
         )}
-      </Grid>
+      </Groups>
     </>
   );
 }

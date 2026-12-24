@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { aiSettings, resetAiMock } from '../mocks/aiFixtures.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
+import { settingsPage } from '../test/dialogs.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 /** Bodies of every settings update. */
@@ -24,7 +25,7 @@ beforeEach(() => {
 
 async function open() {
   await renderApp('/settings/ai');
-  const main = screen.getByRole('dialog', { name: 'Assistant IA' });
+  const main = await settingsPage('Assistant IA');
   await within(main).findByRole('switch', { name: "Activer l'assistant IA" });
   return { main, user: userEvent.setup() };
 }
@@ -48,7 +49,7 @@ describe('Réglages › Assistant IA', () => {
     resetAiMock({ provider: null, instance: { provider: 'p', label, model: 'm', local } }, 0);
     const { main } = await open();
     expect(await within(main).findByText(said)).toBeTruthy();
-    expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+    expect(within(main).queryByRole('combobox', { name: 'Service' })).toBeNull();
   });
 
   it.each([
@@ -68,7 +69,7 @@ describe('Réglages › Assistant IA', () => {
 
   it('asks for the address of a provider that has one, and for no key it does not need', async () => {
     const { main, user } = await open();
-    await user.selectOptions(within(main).getByRole('combobox', { name: 'Fournisseur' }), 'ollama');
+    await user.selectOptions(within(main).getByRole('combobox', { name: 'Service' }), 'ollama');
     expect(await within(main).findByRole('textbox', { name: 'Adresse du serveur' })).toBeTruthy();
     expect(within(main).queryByLabelText('Clé API')).toBeNull();
   });
@@ -85,7 +86,8 @@ describe('Réglages › Assistant IA', () => {
     expect(document.body.innerHTML).not.toContain('sk-secret-123');
     expect(within(main).getByText(/Une clé est enregistrée\./)).toBeTruthy();
     await user.click(within(main).getByRole('button', { name: 'Supprimer la clé' }));
-    await within(main).findByRole('button', { name: 'Enregistrer la clé' });
+    // The field to type another one is back.
+    await waitFor(() => expect(within(main).getByLabelText('Clé API').tagName).toBe('INPUT'));
     expect(puts.at(-1)).toEqual({ apiKey: null });
   });
 
@@ -119,7 +121,7 @@ describe('Réglages › Assistant IA', () => {
   it('warns that changing provider or address erases the key, then says it did', async () => {
     const { main, user } = await open();
     expect(within(main).getByText('En changer efface la clé enregistrée.')).toBeTruthy();
-    await user.selectOptions(within(main).getByRole('combobox', { name: 'Fournisseur' }), 'anthropic');
+    await user.selectOptions(within(main).getByRole('combobox', { name: 'Service' }), 'anthropic');
     await waitFor(() => expect(aiSettings().hasKey).toBe(false));
     expect(await within(main).findByText(/La clé enregistrée a été effacée/)).toBeTruthy();
   });
@@ -143,7 +145,7 @@ describe('Réglages › Assistant IA', () => {
   it('says the administrator turned the assistant off when no provider is offered', async () => {
     resetAiMock({ enabled: false, providers: [] }, 0);
     await renderApp('/settings/ai');
-    const main = screen.getByRole('dialog', { name: 'Assistant IA' });
+    const main = await settingsPage('Assistant IA');
     expect(await within(main).findByText('L’assistant IA est désactivé par l’administrateur.')).toBeTruthy();
     expect(within(main).queryByRole('switch')).toBeNull();
   });
@@ -159,7 +161,7 @@ describe('Réglages › Assistant IA', () => {
     it('is offered first, with the model the administrator imposes and no field to change it', async () => {
       resetAiMock({ provider: null, hasKey: false, instance: instanceAccount }, 0);
       const { main, user } = await open();
-      const select = within(main).getByRole('combobox', { name: 'Fournisseur' }) as HTMLSelectElement;
+      const select = within(main).getByRole('combobox', { name: 'Service' }) as HTMLSelectElement;
       expect(select.value).toBe('');
       expect(select.options[0]?.textContent).toBe('Celui du serveur, Compatible OpenAI');
       expect(within(main).getByText('mistralai/mistral-small-3.2-24b-instruct')).toBeTruthy();
@@ -182,7 +184,7 @@ describe('Réglages › Assistant IA', () => {
       try {
         const { main } = await open();
         expect(within(main).getByRole('combobox', { name: 'Traduire vers' })).toBeTruthy();
-        expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+        expect(within(main).queryByRole('combobox', { name: 'Service' })).toBeNull();
         expect(within(main).queryByText('mistralai/mistral-small-3.2-24b-instruct')).toBeNull();
         expect(within(main).queryByLabelText('Clé API')).toBeNull();
       } finally {
@@ -193,7 +195,7 @@ describe('Réglages › Assistant IA', () => {
     it('is the only choice when the administrator does not allow personal accounts', async () => {
       resetAiMock({ provider: null, hasKey: false, instance: instanceAccount, providers: [] }, 0);
       const { main } = await open();
-      expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+      expect(within(main).queryByRole('combobox', { name: 'Service' })).toBeNull();
       expect(within(main).getByText('Celui du serveur, Compatible OpenAI')).toBeTruthy();
       expect(within(main).queryByRole('textbox')).toBeNull();
     });

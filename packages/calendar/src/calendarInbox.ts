@@ -84,7 +84,7 @@ const roleOfFolder = (row: { special_use?: string | null }): string =>
     .replaceAll('\\', '')
     .toLowerCase();
 /** What the server filed as junk says nothing of a meeting: it neither lists, changes nor withdraws one. */
-const inJunk = (row: Pick<MailInviteRow, 'special_use' | 'junk'>): boolean =>
+export const inJunk = (row: Pick<MailInviteRow, 'special_use' | 'junk'>): boolean =>
   row.junk === true || roleOfFolder(row) === 'junk' || roleOfFolder(row) === 'spam';
 /** The bin: the user saw that mail, so it still counts as a revision, and is not shown. */
 const hiddenFolder = (row: { special_use?: string | null }): number =>
@@ -236,7 +236,13 @@ export function invitations({
     // Only the organizer revises or cancels a meeting (RFC 5546 3.2, RFC 6047 3), and a UID belongs to the
     // organizer of the event in the calendar, else of the invitation that arrived first (the date is the
     // server's): a mail failing either is no revision of it.
-    const known = copy ?? received.filter((m) => m.method === 'REQUEST').sort(byArrival)[0];
+    // Without a copy in the calendar, the mail whose card is open comes before the first one: a meeting handed to another
+    // organizer keeps its UID, and the new one's card must be answered to them. Only when nothing denies its sender.
+    const requests = received.filter((m) => m.method === 'REQUEST');
+    const opened = requests.find(
+      (m) => m.row.message_id === chosen && !inJunk(m.row) && fromOrganizer(m.row, m.ev),
+    );
+    const known = copy ?? opened ?? requests.sort(byArrival)[0];
     const same = received.filter((m) => !known || sameOrganizer(m.ev, known.ev));
     const trusted = same.filter((m) => fromOrganizer(m.row, m.ev) || m.row.message_id === chosen);
     // Unverified mail alone is still shown, flagged, when nothing else knows the meeting: a new invitation

@@ -7,6 +7,7 @@ import {
   type Invitation,
   type InvitationSources,
   type InviteReplyRow,
+  inJunk,
   invitationOf,
   invitations,
   inviteKey,
@@ -200,14 +201,17 @@ export class InvitationService {
     // Who may send this (RFC 5546 3.2, RFC 6047 3): the ORGANIZER for a REQUEST or CANCEL, the
     // answering ATTENDEE for a REPLY. Anyone else's is shown as unverified, read from this mail alone.
     const replier = method === 'REPLY' ? replyingAttendee(message, ev) : null;
-    const senderOk = method === 'REPLY' ? Boolean(replier) : fromOrganizer(message, ev);
+    const sources = await this.#sources(userId, messageId);
+    // Nothing vouches for a mail the server, or the user, put in Junk.
+    const junk = (sources.mail ?? []).some((m) => m.message_id === messageId && inJunk(m));
+    const senderOk = !junk && (method === 'REPLY' ? Boolean(replier) : fromOrganizer(message, ev));
 
     // A REQUEST still open is the one the invitations list shows, with its answer and its calendar copy.
     let base: Record<string, unknown> | null = null;
     let conflicts: { summary: string; start: string; end: string }[] = [];
     if (method === 'REQUEST') {
       // What an answer from this card would be about (`find`), or nothing: then the mail itself is shown.
-      const inv = invitationOf(await this.#sources(userId, messageId), uid, ev.recurrenceId, messageId);
+      const inv = invitationOf(sources, uid, ev.recurrenceId, messageId);
       if (inv) {
         // The words are about this mail: nothing vouches for its sender, although the meeting is a known one.
         base = { ...publicInvitation(inv), verified: inv.verified && senderOk };

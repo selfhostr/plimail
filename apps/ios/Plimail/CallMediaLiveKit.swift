@@ -455,7 +455,6 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         guard livekit.connectionState == .connected else { return nil }
         let (cameras, screens) = lock.withLock { (visibleCameras, watching) }
         var videos: [CallVideoSample] = []
-        var liveVideos = Set<ObjectIdentifier>()
         var remoteMics = 0
         var remoteCameras = 0
         var remoteReceived: UInt64 = 0
@@ -473,7 +472,6 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                     videos.append(unread)
                     continue
                 }
-                liveVideos.insert(ObjectIdentifier(track))
                 let frames = counter(for: track)
                 readStatistics(of: track)
                 guard let packets = track.statistics?.inboundRtpStream.first?.packetsReceived else {
@@ -498,12 +496,6 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 remoteReceived += packets
                 if open { remoteMics += 1 }
             }
-        }
-        // The counters of pictures that are gone are let go.
-        let gone = lock.withLock { frameCounters.filter { !liveVideos.contains($0.key) } }
-        for (id, entry) in gone {
-            entry.track.remove(videoRenderer: entry.counter)
-            lock.withLock { _ = frameCounters.removeValue(forKey: id) }
         }
         // For our own tracks, statistics that were read and list no outbound stream mean nothing sent, not « unknown »: behind an
         // offer that was never answered the SDK sends no other, and the track never gets a stream.
@@ -542,13 +534,23 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// that was let go here would never come back (same wait as on Android).
     private static let resubscribeGap = Duration.milliseconds(700)
 
-    /// Takes the frame counters off, at the end of the call.
-    private func dropCounters() {
-        let all = lock.withLock { () -> [(counter: FrameCounter, track: VideoTrack)] in
-            defer { frameCounters = [:] }
-            return Array(frameCounters.values)
+    /// Takes the frame counters off the pictures that are gone (their track replaced, unsubscribed, or its owner left), so that
+    /// the old track is freed at once; all of them at the end of the call.
+    private func dropCounters(all: Bool = false) {
+        var live = Set<ObjectIdentifier>()
+        if !all {
+            for remote in livekit.remoteParticipants.values {
+                for publication in remote.videoTracks {
+                    if let track = publication.track { live.insert(ObjectIdentifier(track)) }
+                }
+            }
         }
-        for entry in all { entry.track.remove(videoRenderer: entry.counter) }
+        let gone = lock.withLock { () -> [(counter: FrameCounter, track: VideoTrack)] in
+            let gone = frameCounters.filter { !live.contains($0.key) }
+            for id in gone.keys { frameCounters[id] = nil }
+            return Array(gone.values)
+        }
+        for entry in gone { entry.track.remove(videoRenderer: entry.counter) }
     }
 
     func resubscribeVideo(key: String) async {
@@ -576,7 +578,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         _ = try? await flipInProgress()?.value
         // Leaving, or being removed, ends the sharing too: the red pill must not stay behind a call that is over.
         if BroadcastManager.shared.isBroadcasting { BroadcastManager.shared.requestStop() }
-        dropCounters()
+        dropCounters(all: true)
         await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()
@@ -676,6 +678,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 self.publishPeers(force: tick % 5 == 0)
                 self.applyAudio()
                 self.applyScreens()
+                self.dropCounters()
             }
         }
         lock.withLock { heartbeat = task }
@@ -722,7 +725,10 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     }
 
     func room(_ room: Room, participantDidConnect participant: RemoteParticipant) { publishPeers() }
-    func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { publishPeers() }
+    func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
+        publishPeers()
+        dropCounters()
+    }
     func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { publishPeers() }
     func room(_ room: Room, participant: Participant, didUpdateName name: String) { publishPeers() }
     /// A track that starts playing gets the person's volume, the silence of deafening and the watched screens at once, not
@@ -732,6 +738,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         applyScreens()
         applyCameras()
         applyVisibleCameras()
+        dropCounters()
     }
     /// A camera published by the SDK itself (the republish after a full reconnection) while the call wants it off is closed at
     /// once, not at the next beat.
@@ -740,6 +747,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     }
     func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
         applyCameras()
+        dropCounters()
     }
     func room(
         _ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool

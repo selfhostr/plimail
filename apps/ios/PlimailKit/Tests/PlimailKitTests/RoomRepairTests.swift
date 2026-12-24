@@ -981,6 +981,124 @@ import Testing
         #expect(box.listReads == 2 && connects(media) == 1)
     }
 
+    // MARK: The room disappears
+
+    /// The states of a repair in which the server can end the call.
+    enum Moment: CaseIterable, Sendable {
+        case healthy, stuckNotice, listRead, reconnecting, newConnection, microphoneOpening, cameraOpening, resubscribing
+    }
+
+    /// Brings a call to `moment`; what is still running there, and the gate that holds it.
+    private func call(at moment: Moment) async -> (RoomCallController, FakeCallMedia, Box, Task<Void, Never>?, DeafenGate) {
+        let gate = DeafenGate()
+        let (controller, media, box) = await started()
+        let hold: @Sendable () async -> Void = { await gate.wait() }
+        var running: Task<Void, Never>?
+        switch moment {
+        case .healthy:
+            for t in 0..<5 { await tick(controller, box, health: health(sent: UInt64(t) * 3), media: media) }
+        case .stuckNotice:
+            for _ in 0..<60 { await tick(controller, box, health: health(sent: 100), media: media) }
+            #expect(controller.state.notice == .stuck)
+        case .listRead:
+            await controller.toggleMicrophone()
+            await controller.toggleCamera()
+            box.serverCamera = false
+            for _ in 0..<12 { await tick(controller, box, health: health(sent: 0, camera: 0), media: media) }
+            #expect(box.listReads == 1)
+        case .reconnecting:
+            media.send(.reconnecting)
+        case .newConnection:
+            media.connectGate = hold
+            running = Task { await controller.rejoin(byUser: false) }
+        case .microphoneOpening:
+            media.microphoneGate = hold
+            running = Task { await controller.rejoin(byUser: false) }
+        case .cameraOpening:
+            await controller.toggleCamera()
+            media.cameraGate = hold
+            running = Task { await controller.rejoin(byUser: false) }
+        case .resubscribing:
+            for t in 0..<5 {
+                await tick(controller, box, health: health(sent: UInt64(t) * 3, videos: [video(packets: UInt64(t) * 20)]), media: media)
+            }
+        }
+        await settle()
+        #expect(controller.state.isActive, "\(moment)")
+        return (controller, media, box, running, gate)
+    }
+
+    @Test(arguments: Moment.allCases, [CallDisconnectCause.roomDeleted, .removed, .lost])
+    func aRoomThatDisappearsEndsTheCallOnceAndNothingMovesAfterwards(moment: Moment, cause: CallDisconnectCause) async {
+        let (controller, media, box, running, gate) = await call(at: moment)
+        var changes = 0
+        controller.onChange = { changes += 1 }
+        let joins = box.joins
+        media.send(.disconnected(cause))
+        await settle()
+        gate.open()
+        await running?.value
+        await controller.settled()
+        await settle()
+        // One change says the call is over; a removal may be explained once more by the room list.
+        #expect(changes >= 1 && changes <= (cause == .removed ? 2 : 1), "\(moment): \(changes) changes")
+        let ended = controller.state
+        #expect(ended.endReason != nil && ended.peers.isEmpty && ended.notice == nil && !ended.micEnabled && !ended.cameraBusy)
+        let seen = changes
+        let (reads, asked, lists) = (media.healthReads, media.calls.count, box.listReads)
+        for _ in 0..<120 { await tick(controller, box, health: health(sent: 100, camera: 0), media: media) }
+        await controller.rejoin()
+        await controller.rejoin(byUser: false)
+        #expect(changes == seen && controller.state == ended, "\(moment): the state goes on changing")
+        #expect(box.joins == joins && box.listReads == lists, "a room that is gone is not asked for again")
+        #expect(media.healthReads == reads && media.calls.count == asked)
+    }
+
+    @Test func aRoomDeletedWhileTheRepairAsksToJoinEndsTheCallInOneChange() async {
+        let gate = DeafenGate()
+        let tries = Box()
+        let (controller, media, box) = await started(join: { _ in
+            tries.joins += 1
+            if tries.joins == 1 { return ChatRoomJoin(url: "wss://rtc.example.org", token: "tok", identity: "me") }
+            await gate.wait()
+            throw ChatAPIError(status: 404, code: "chat_not_found")
+        })
+        let rejoining = Task { await controller.rejoin(byUser: false) }
+        await settle()
+        var changes = 0
+        controller.onChange = { changes += 1 }
+        gate.open()
+        await rejoining.value
+        for _ in 0..<60 { await tick(controller, box, health: health(sent: 100), media: media) }
+        #expect(changes == 1 && box.joins == 2 && controller.state.phase == .ended(.notFound))
+    }
+
+    /// The real loop, with its own sleep: it reads at its pace while the call lasts, and no more once the room is gone.
+    @Test func theWatchStopsWithTheCallAndNeverSpins() async throws {
+        let media = FakeCallMedia()
+        let controller = RoomCallController(
+            makeMedia: { media }, join: { _ in ChatRoomJoin(url: "wss://rtc.example.org", token: "tok", identity: "me") },
+            askMicrophone: { true })
+        controller.healthPeriod = 0.02
+        await controller.start(roomId: "r1", roomName: "Cafe")
+        media.send(.peers([me, camille]))
+        await settle()
+        var changes = 0
+        controller.onChange = { changes += 1 }
+        let begin = ContinuousClock.now
+        let before = media.healthReads
+        try await Task.sleep(for: .milliseconds(300))
+        let took = begin.duration(to: .now)
+        let read = media.healthReads - before
+        #expect(read >= 1 && read <= Int(took / .milliseconds(20)) + 1)
+        #expect(changes == 0, "a media without statistics changes nothing on screen")
+        media.send(.disconnected(.roomDeleted))
+        await settle()
+        let reads = media.healthReads
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(media.healthReads == reads && changes == 1)
+    }
+
     // MARK: Never judged
 
     @Test func notDuringAPhoneCallAReconnectionOrWithoutANetwork() async {

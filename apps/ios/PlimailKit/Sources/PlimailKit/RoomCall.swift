@@ -534,13 +534,17 @@ public final class RoomCallController {
         await connectRoom(roomId, attempt: mine, isRejoin: true)
     }
 
-    /// The call is over because it could not be joined.
-    private func couldNotJoin(_ reason: CallEndReason) {
+    /// The call is over: only the reason stays on screen, in one change of the state. A notice or an interruption of the call that
+    /// was there says nothing any more, and its button (« Rejoindre », « Reprendre l'audio ») would do nothing.
+    private func showEnded(_ reason: CallEndReason) {
         rejoining = false
         rejoinCamera = false
         var next = state
         next.peers = []
         next.watching = nil
+        next.notice = nil
+        next.interrupted = false
+        next.screenShareAvailable = false
         next.micEnabled = false
         next.cameraEnabled = false
         next.cameraBusy = false
@@ -555,7 +559,7 @@ public final class RoomCallController {
             granted = try await join(roomId)
         } catch {
             guard mine == attempt else { return }
-            couldNotJoin(CallEndReason.forJoin(error))
+            showEnded(CallEndReason.forJoin(error))
             return
         }
         guard mine == attempt else { return }
@@ -576,7 +580,7 @@ public final class RoomCallController {
             guard mine == attempt else { return }
             await stopMedia()
             guard mine == attempt else { return }
-            couldNotJoin(.unreachable)
+            showEnded(.unreachable)
             return
         }
         guard mine == attempt else {
@@ -636,11 +640,7 @@ public final class RoomCallController {
         let mine = attempt
         await stopMedia()
         guard mine == attempt else { return }
-        state.peers = []
-        state.watching = nil
-        state.cameraEnabled = false
-        state.cameraBusy = false
-        state.phase = .ended(reason)
+        showEnded(reason)
     }
 
     /// Clears an ended call once the user has read why.
@@ -1263,8 +1263,6 @@ public final class RoomCallController {
             }
             attempt += 1
             let mine = attempt
-            rejoining = false
-            rejoinCamera = false
             dropDeafenAnnouncement()
             healthTask?.cancel()
             healthTask = nil
@@ -1274,14 +1272,10 @@ public final class RoomCallController {
             eventsTask = nil
             let identity = state.me?.identity
             let roomId = state.roomId
-            state.peers = []
-            state.watching = nil
-            state.cameraEnabled = false
-            state.cameraBusy = false
             cameraRequest += 1
             cameraBeforeBackground = false
             cameraWanted = false
-            state.phase = .ended(reason)
+            showEnded(reason)
             Task { await old?.disconnect() }
             if reason == .removed, let readRooms, let roomId, let identity {
                 removalTask = Task { [weak self] in

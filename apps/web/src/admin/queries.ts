@@ -109,12 +109,17 @@ export function useSetRegistrationMode(guard: Guard) {
   });
 }
 
-/** `allow_insecure_tls`: whether a mail server that cannot encrypt may be used at all. */
-export function useAllowPlainServers(guard: Guard) {
+/**
+ * What Plimail may connect to: a mail server that cannot encrypt (`allow_insecure_tls`), a machine of the instance's own
+ * network (`allow_private_hosts`).
+ */
+export type ServerPolicy = 'allow_insecure_tls' | 'allow_private_hosts';
+
+export function useServerPolicy(key: ServerPolicy, guard: Guard) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (on: boolean) =>
-      guard(() => api.call(route('admin.updateSettings'), { body: { allow_insecure_tls: on } })),
+      guard(() => api.call(route('admin.updateSettings'), { body: { [key]: on } })),
     onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSettings'] }),
   });
 }

@@ -2,6 +2,7 @@
 
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
 import { server } from '../mocks/server.ts';
@@ -97,6 +98,26 @@ describe('admin: system email', () => {
     adminMock.systemEmailTestError = 'Invalid login: 535 Authentication failed';
     await user.click(screen.getByRole('button', { name: 'Tester' }));
     expect(await screen.findByText(/Le test a échoué : Invalid login: 535/)).toBeTruthy();
+  });
+
+  it('names the switch when the server is on the local network, and asks who is there before turning it on', async () => {
+    server.use(
+      http.post('*/api/admin/system-email', () =>
+        HttpResponse.json({ error: 'Host cannot be a private or reserved IP address' }, { status: 400 }),
+      ),
+    );
+    adminMock.askIdentity = true;
+    const user = await open();
+    await user.type(screen.getByLabelText('Serveur SMTP', { selector: 'input' }), '192.168.1.20');
+    await user.type(screen.getByLabelText("Nom d'utilisateur"), 'plimail');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText(/^Ce serveur est sur un réseau local/)).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Autoriser les serveurs du réseau local' }));
+    const d = await screen.findByRole('dialog', { name: 'Confirmer votre identité' });
+    expect(adminMock.settings.allow_private_hosts).toBeUndefined();
+    await user.type(await within(d).findByLabelText('Mot de passe'), adminMock.reauthSecret);
+    await user.click(within(d).getByRole('button', { name: 'Confirmer' }));
+    await waitFor(() => expect(adminMock.settings.allow_private_hosts).toBe('true'));
   });
 
   it('accepts mail servers without encryption, or not', async () => {

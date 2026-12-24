@@ -18,10 +18,11 @@ import { useIdentity } from './person/identity.tsx';
 import {
   errorText,
   isForbidden,
+  type ServerPolicy,
   useAdminSettings,
-  useAllowPlainServers,
   useDeleteSystemEmail,
   useSaveSystemEmail,
+  useServerPolicy,
   useSystemEmail,
   useTestSystemEmail,
 } from './queries.ts';
@@ -33,6 +34,12 @@ const x = adx.setting;
 const DEFAULT_PORT = '587';
 
 type Config = { host: string; port: number; user: string; pass: string; fromName: string; fromEmail: string };
+
+/** A server of the local network is refused until the switch of this page allows them: the error names it. */
+function relayText(err: unknown): string {
+  const local = /private or reserved|cannot be a local address/i;
+  return err instanceof Error && local.test(err.message) ? e.localRefused : errorText(err);
+}
 
 function SmtpForm({ config }: { config: Config | null }) {
   const { guard, dialog } = useIdentity();
@@ -93,7 +100,7 @@ function SmtpForm({ config }: { config: Config | null }) {
                 {e.testOk}
               </Status>
             ) : (
-              <ErrorText>{e.testFailed(errorText(test.error))}</ErrorText>
+              <ErrorText>{e.testFailed(relayText(test.error))}</ErrorText>
             )}
           </div>
         )}
@@ -145,7 +152,7 @@ function SmtpForm({ config }: { config: Config | null }) {
             {save.isPending ? k.pending : e.save}
           </PrimaryButton>
         </div>
-        {save.error && <ErrorText>{errorText(save.error)}</ErrorText>}
+        {save.error && <ErrorText>{relayText(save.error)}</ErrorText>}
       </form>
       <ConfirmDialog
         open={removing}
@@ -178,19 +185,19 @@ function SmtpForm({ config }: { config: Config | null }) {
   );
 }
 
-/** For every mail server Plimail connects to, not only this one. */
-function PlainServers() {
+/** For every server Plimail connects to, not only this one. */
+function ServerSwitch({ name, label, hint }: { name: ServerPolicy; label: string; hint: string }) {
   const settings = useAdminSettings();
   const { guard, dialog } = useIdentity();
-  const save = useAllowPlainServers(guard);
+  const save = useServerPolicy(name, guard);
   if (!settings.data) return settings.isPending ? <Loading /> : null;
   return (
     <>
-      <Setting label={e.plainAllow} hint={e.plainHint}>
+      <Setting label={label} hint={hint}>
         {(aria) => (
           <Toggle
             {...aria}
-            checked={save.isPending ? save.variables : settings.data.settings.allow_insecure_tls === 'true'}
+            checked={save.isPending ? save.variables : settings.data.settings[name] === 'true'}
             onChange={(on) => save.mutate(on)}
           />
         )}
@@ -220,8 +227,9 @@ export function EmailSection({ onForbidden }: { onForbidden: () => void }) {
           <SmtpForm key={mail.data.config ? 'set' : 'unset'} config={mail.data.config} />
         )}
       </Group>
-      <Group title={e.plainAllow} bare wide>
-        <PlainServers />
+      <Group title={e.servers} wide>
+        <ServerSwitch name="allow_private_hosts" label={e.localAllow} hint={e.localHint} />
+        <ServerSwitch name="allow_insecure_tls" label={e.plainAllow} hint={e.plainHint} />
       </Group>
     </Grid>
   );

@@ -154,6 +154,12 @@ export const ad: Shape<typeof fr> = {
     user: 'Nome utente',
     pass: 'Password',
     passStored: 'Salvata',
+    servers: 'Server accettati',
+    localAllow: 'Consenti i server della rete locale',
+    localHint:
+      'Tutti gli utenti potranno allora far collegare Plimail ai dispositivi della tua rete (posta, calendari, contatti): attivalo solo se uno dei tuoi server si trova lì.',
+    localRefused:
+      'Questo server è in una rete locale. Attiva prima «Consenti i server della rete locale» qui sotto.',
     plainAllow: 'Accetta i server di posta senza cifratura',
     plainHint:
       'Per un server della tua rete che non sa cifrare. Per un server su Internet, anche ogni account deve accettarlo: password e posta viaggiano allora in chiaro.',

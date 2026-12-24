@@ -195,6 +195,10 @@ class PinVault(
     @Synchronized
     fun spent(device: String): Boolean = record(device).let { it.checking && it.tries >= MAX_TRIES }
 
+    /** The wrong tries since the last right one. */
+    @Synchronized
+    fun tries(device: String): Int = record(device).tries.coerceAtLeast(0)
+
     @Synchronized
     fun hasVerifier(device: String): Boolean = record(device).sealed != null
 

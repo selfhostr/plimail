@@ -92,6 +92,18 @@ class LockViewModelTest {
     }
 
     @Test
+    fun `a new start with tries used says how many are left, at once and while typing`() = runTest {
+        val pins = io.selfhostr.plimail.core.auth.PinVault.inMemory(rounds = 1_000).apply { repeat(4) { begin("d1") } }
+        val lock = AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC(), pins = pins).apply { onForeground() }
+        val vm = LockViewModel(lock, sessions, mock.api<AuthApi>())
+        assertEquals(1, vm.state.value.triesLeft)
+        assertEquals(null, vm.state.value.error)
+        vm.digit(1)
+        assertEquals(1, vm.state.value.triesLeft)
+        assertEquals(0, this@LockViewModelTest.vm.state.value.triesLeft)
+    }
+
+    @Test
     fun `an unknown length grows the dots and waits for Deverrouiller`() = runTest {
         type("12345")
         val s = vm.state.value

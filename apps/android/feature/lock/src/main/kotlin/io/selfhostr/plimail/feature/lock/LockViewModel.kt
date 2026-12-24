@@ -29,7 +29,7 @@ data class LockUiState(
     val entered: Int = 0,
     val busy: Boolean = false,
     val error: LockError? = null,
-    /** After a wrong PIN: the tries left before the phone signs out and erases its mail; 0 when not known. */
+    /** The tries left before the phone signs out and erases its mail; 0 when none was used, or not known. */
     val triesLeft: Int = 0,
     val biometric: Boolean = false,
     val signingOut: Boolean = false,
@@ -75,7 +75,10 @@ class LockViewModel @Inject constructor(
         }
         viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
         // The server refused, late, the PIN the phone had accepted: the lock is back, and says why.
-        viewModelScope.launch { appLock.refusedLate.collect { late -> if (late) _state.update { it.copy(error = LockError.WrongPin) } } }
+        viewModelScope.launch { appLock.refusedLate.collect { late -> if (late) _state.update { it.copy(error = LockError.WrongPin, triesLeft = appLock.triesLeft()) } } }
+        // From the first drawing, and at each lock: this model outlives the screen.
+        viewModelScope.launch { appLock.locked.collect { locked -> if (locked) _state.update { it.copy(triesLeft = appLock.triesLeft()) } } }
+        _state.update { it.copy(triesLeft = appLock.triesLeft()) }
         _state.update { it.copy(initial = sessions.session?.username?.firstOrNull()?.uppercase().orEmpty()) }
     }
 
@@ -106,7 +109,7 @@ class LockViewModel @Inject constructor(
                     triesLeft = when (result) {
                         is UnlockResult.WrongPin -> result.triesLeft
                         is UnlockResult.WrongPinOffline -> result.triesLeft
-                        else -> 0
+                        else -> appLock.triesLeft()
                     },
                     entered = 0,
                     error = when (result) {

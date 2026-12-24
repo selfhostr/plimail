@@ -3,6 +3,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="lock_title">Plimail est verrouillé</string>
     <string name="lock_prompt">Saisissez votre code PIN</string>
+    <!-- Tries were used before this screen: before the app was killed, or before a fingerprint that proves less. -->
+    <string name="lock_prompt_left">Saisissez votre code PIN. Encore %d essais avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
+    <string name="lock_prompt_last">Saisissez votre code PIN. Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone.</string>
     <string name="lock_dots">%1$d chiffres sur %2$d saisis</string>
     <string name="lock_dots_open">%d chiffres saisis</string>
     <string name="lock_biometric">Empreinte ou visage</string>

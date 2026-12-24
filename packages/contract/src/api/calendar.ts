@@ -840,6 +840,7 @@ export const calendarRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: CodedError,
+      429: ErrorBody,
     },
     spec: `${SPEC}#calendaraddshare`,
   },

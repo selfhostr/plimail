@@ -1017,7 +1017,9 @@ the user's.
 ## calendar.addShare
 
 `POST /api/calendar/calendars/:id/shares` `{ email, permission }`. 400 `invalid_email`, `own_address`,
-`write_unavailable`; 409 `already_shared`; 404.
+`write_unavailable`; 409 `already_shared`; 404. Counted in the limit of
+[calendar.shareTargets](#calendarsharetargets), since the answer names the account behind the address: 429 with
+`Retry-After`.
 
 ## calendar.updateShare
 

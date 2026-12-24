@@ -3,7 +3,6 @@ package io.selfhostr.plimail.core.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,11 +33,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -46,6 +50,7 @@ import androidx.compose.ui.geometry.Size as GeometrySize
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +69,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.LocalToastSpace
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Symbols
+import android.os.Build
+import android.view.accessibility.AccessibilityManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -88,6 +96,19 @@ private val FlingAway = 90.dp
 @Composable
 fun ActionToastHost(center: UndoCenter, modifier: Modifier = Modifier) {
     val toast by center.toast.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    DisposableEffect(center, context) {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        center.timeout = { base, undoable ->
+            if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                base
+            } else {
+                val flags = AccessibilityManager.FLAG_CONTENT_TEXT or (if (undoable) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0)
+                manager.getRecommendedTimeoutMillis(base.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), flags).toLong()
+            }
+        }
+        onDispose { center.timeout = { base, _ -> base } }
+    }
     val space = LocalToastSpace.current
     val visible = toast != null
     LaunchedEffect(space, visible) { space.shown = visible }
@@ -123,9 +144,17 @@ fun ActionToastView(
     modifier: Modifier = Modifier,
     onDismiss: () -> Unit = onTimeout,
 ) {
-    val left = remember(toast.id) { Animatable(1f) }
+    var left by remember(toast.id) { mutableFloatStateOf(1f) }
     LaunchedEffect(toast.id) {
-        left.animateTo(0f, tween(toast.durationMs.toInt(), easing = LinearEasing))
+        // The time of the toast is real time, whatever the animator scale: only the ring is drawn by frames, and it
+        // stays full when animations are off. « Annuler » lasts exactly as long as the toast.
+        val ring = if (this.coroutineContext[MotionDurationScale]?.scaleFactor == 0f) null else launch {
+            val start = withFrameNanos { it }
+            while (true) withFrameNanos { now -> left = (1f - (now - start) / (toast.durationMs * 1_000_000f)).coerceIn(0f, 1f) }
+        }
+        delay(toast.durationMs)
+        ring?.cancel()
+        left = 0f
         onTimeout()
     }
     ToastCard(
@@ -133,7 +162,7 @@ fun ActionToastView(
         onDismiss = onDismiss,
         modifier = modifier,
         onUndo = if (toast.undoable) onUndo else null,
-        remaining = { left.value },
+        remaining = { left },
     )
 }
 

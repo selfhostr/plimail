@@ -10,6 +10,7 @@ import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
 import { googleStep } from './GoogleStep.tsx';
+import { jmapAddressNeeded } from './jmapAddress.ts';
 import { MicrosoftBlockedDialog, MicrosoftNewDialog } from './MicrosoftSignIn.tsx';
 import { ProviderChoice } from './ProviderChoice.tsx';
 import { BackButton, StepDialog } from './StepDialog.tsx';
@@ -99,6 +100,7 @@ function MailAccountDialog({
     redirecting,
   } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
+  const { jmapAddress } = f;
   // Adding an IMAP account starts with the address alone: the rest of the form follows the lookup.
   const addressStep = adding && step === 'address';
   const submitLabel = addressStep
@@ -282,6 +284,7 @@ function MailAccountDialog({
                   value={draft.jmapUrl}
                   onChange={(v) => set('jmapUrl', v)}
                   hint={a.form.jmapUrlHint}
+                  error={jmapAddress ? a.form.jmapUrlNeeded(jmapAddress.host, jmapAddress.url) : null}
                   autoComplete="off"
                 />
               )}
@@ -340,10 +343,21 @@ function probeLine(label: string, probe: Probe, okText?: string) {
 
 function TestResult({ test }: { test: Test }) {
   if (test.state === 'jmap') {
+    const needsAddress = !test.probe.ok && jmapAddressNeeded(test.probe.error) !== null;
     return (
       <ul className={s.probes} aria-label={a.test.title}>
-        {probeLine(a.test.jmap, test.probe, a.test.jmapOk)}
-        {test.sessionUrl && <li className={s.hintBox}>{a.test.jmapSession(test.sessionUrl)}</li>}
+        {needsAddress ? (
+          <li className={s.probe}>
+            <Status tone="bad" text>
+              {a.test.jmapAddressNeeded}
+            </Status>
+          </li>
+        ) : (
+          probeLine(a.test.jmap, test.probe, a.test.jmapOk)
+        )}
+        {test.sessionUrl && !needsAddress && (
+          <li className={s.hintBox}>{a.test.jmapSession(test.sessionUrl)}</li>
+        )}
       </ul>
     );
   }

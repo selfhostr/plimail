@@ -155,6 +155,8 @@ export const a = defineStrings('settings.accounts.strings.a', {
     protocol: 'Protocole',
     jmapUrl: 'URL de session JMAP (facultatif)',
     jmapUrlHint: "Laisser vide pour la découverte automatique à partir de l'adresse.",
+    jmapUrlNeeded: (host: string, url: string) =>
+      `Saisissez l’adresse du serveur. Celui trouvé pour votre adresse (${host}) est d’un autre domaine : Plimail ne lui envoie rien sans votre accord. Si c’est celui de votre fournisseur, saisissez ${url}.`,
     jmapAuth: 'Connexion',
     jmapPassword: "Nom d'utilisateur et mot de passe",
     jmapToken: "Jeton d'API",
@@ -227,6 +229,7 @@ export const a = defineStrings('settings.accounts.strings.a', {
   test: {
     jmap: 'Compte JMAP',
     jmapOk: 'Connecté, le serveur a accepté la connexion.',
+    jmapAddressNeeded: 'Compte JMAP : l’adresse du serveur est à saisir.',
     jmapSession: (u: string) => `Session trouvée : ${u}`,
     title: 'Test de connexion',
     running: 'Test de la connexion…',

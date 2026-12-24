@@ -86,6 +86,7 @@ import {
   transcriberOf,
   transcriptionKeyTarget,
 } from '../ai/transcription.ts';
+import { whereOf } from '../ai/where.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { DEFAULT_WORKING_HOURS, sanitizeWorkingHours } from '../auth/preferences.ts';
@@ -150,9 +151,7 @@ function view(
   return {
     enabled: s.enabled && available(policy),
     source: sourceOf(policy, s),
-    instance: i
-      ? { provider: i.provider.id, label: i.provider.label, model: i.model, local: i.provider.local }
-      : null,
+    instance: i ? { provider: i.provider.id, model: i.model, ...whereOf(i.provider, i.baseUrl) } : null,
     provider: s.provider,
     model: s.model,
     baseUrl: s.baseUrl,
@@ -223,7 +222,7 @@ export function registerAiRoutes(api: Api): void {
     const resolved = await transcriptionNow(deps);
     if (!resolved) return undefined;
     const eff = effectiveInstance(config(), await loadInstance(deps.db, deps.log));
-    return transcriberOf(resolved, instanceProvider(config(), eff) ?? null);
+    return transcriberOf(resolved, instanceProvider(config(), eff));
   }
 
   api.route(ai.getSettings, async (c) => {

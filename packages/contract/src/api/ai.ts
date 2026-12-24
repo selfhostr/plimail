@@ -59,6 +59,7 @@ export type AiProvider = z.infer<typeof AiProvider>;
 /** The instance's account as a user sees it: who gets the text and the model, never its key or address. */
 export const AiInstanceAccount = z.object({
   provider: z.string(),
+  /** Who gets the text: the vendor, or the host of a compatible service (`openrouter.ai`). */
   label: z.string(),
   /** Imposed by the admin: a user cannot change it. */
   model: z.string(),

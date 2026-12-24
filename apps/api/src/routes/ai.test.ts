@@ -388,6 +388,21 @@ describe("the instance's account and personal accounts", () => {
     expect(sentBody(1).model).toBe('mistralai/mistral-medium-3');
   });
 
+  it('names the host that gets the text, not the protocol it is sent with, to every user', async () => {
+    const address = 'https://openrouter.ai/api/v1';
+    for (const [env, typed] of [
+      // Set by the environment, then typed by an administrator.
+      [{ AI_PROVIDERS: 'openai-compatible', AI_OPENAI_COMPATIBLE_URL: address }, {}],
+      [{}, { provider: 'openai-compatible', baseUrl: address }],
+    ] as const) {
+      const a = await admin(env);
+      await instance(a, { ...typed, model: 'm', apiKey: INSTANCE_KEY });
+      const view = await jsonOf(await call(await peer(a), 'GET', '/api/ai/settings'));
+      expect(view.instance).toMatchObject({ label: 'openrouter.ai', local: false });
+      await t.pool.query("DELETE FROM system_settings WHERE key = 'ai_instance'");
+    }
+  });
+
   it("refuses a user who changes the instance's account or its model", async () => {
     const a = await admin(prodEnv());
     await instance(a, { apiKey: INSTANCE_KEY, model: 'imposed-model' });

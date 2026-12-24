@@ -5,11 +5,11 @@
 // account when it speaks the OpenAI protocol; none of them when the admin turned it off. Nothing is required: without any, voice notes go without text.
 import type { Database, Logger } from '@plimail/core';
 import type { Generated } from 'kysely';
-import { validateHostLiteral } from '../accounts/hosts.ts';
-import type { AiConfig } from './config.ts';
+import type { AiConfig, AiProviderConfig } from './config.ts';
 import { effectiveInstance, type InstanceState, instanceKeyTarget, instanceProvider } from './instance.ts';
 import { type AiKeyTarget, openAiKey } from './key.ts';
 import type { TranscriptionFallback, TranscriptionTarget } from './transcribe.ts';
+import { publicHost, type Where, whereOf } from './where.ts';
 
 export const TRANSCRIPTION_SETTING = 'ai_transcription';
 export const TRANSCRIPTION_KEY_NAME = 'ai_transcription_key';
@@ -175,18 +175,11 @@ export function resolveTranscription(
   };
 }
 
-/**
- * The service as the people whose notes go to it are told: the provider of the instance's account, else the host of the
- * address. A host of the operator's own network is not named.
- */
-export function transcriberOf(
-  r: Resolved,
-  account: { label: string; local: boolean } | null,
-): { label: string; local: boolean } {
-  if (r.via === 'instance' && account) return { label: account.label, local: account.local };
-  const host = hostOf(r.target.baseUrl)?.replace(/^\[|\]$/g, '') ?? '';
-  const inside = r.via === 'environment' && (!/[.:]/.test(host) || validateHostLiteral(host) !== null);
-  return inside ? { label: '', local: true } : { label: host, local: false };
+/** The service as the people whose notes go to it are told. One of the operator's own network has no name here. */
+export function transcriberOf(r: Resolved, account: AiProviderConfig | undefined): Where {
+  if (r.via === 'instance' && account) return whereOf(account, r.target.baseUrl);
+  const host = publicHost(r.target.baseUrl);
+  return { label: host ?? '', local: host === null };
 }
 
 /** Where a transcription would be sent, whether or not its key is there; null when nothing could take it. */

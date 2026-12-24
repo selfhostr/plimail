@@ -169,7 +169,7 @@ The [instance's account](#instance-account) needs no migration either:
   "source": "personal",
   "instance": {
     "provider": "openai-compatible",
-    "label": "OpenAI-compatible",
+    "label": "openrouter.ai",
     "model": "mistralai/mistral-small-3.2-24b-instruct",
     "local": false
   },
@@ -201,8 +201,9 @@ The [instance's account](#instance-account) needs no migration either:
 
 - `source`: the account the runs use, `personal` when `provider` is set and `providers` is not empty, else
   `instance` (see [Instance account](#instance-account)).
-- `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Never its
-  key or address.
+- `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Its
+  `label` says who gets the text: the vendor, or, for `openai-compatible` and `ollama` at an address of the internet, its
+  host. An address of the operator's own network is not given out, nor ever the key.
 - `providers`: the providers this user may connect an account of their own to, in `AI_PROVIDERS` order;
   empty when the admin does not allow personal accounts, when the instance offers nothing, or when an admin
   turned AI off for the user (`instance` is then null too). The frontend hides the assistant when both are

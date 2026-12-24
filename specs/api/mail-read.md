@@ -918,7 +918,7 @@ All attachments in one ZIP.
 
 - **200.** `Content-Type: application/zip`, `Content-Disposition` as above with the name
   `<subject, at most 100 chars, or "attachments">-attachments.zip` (a cut never splits an emoji).
-  Streamed, deflate level 6. The 150 MB total is checked first, over every known size, then
+  Streamed, the files stored without compression, `Content-Length` known. The 150 MB total is checked first, over every known size, then
   attachments over 50 MiB are skipped. Entry names are cleaned like download names (path separators
   become `_`, control and bidi characters removed). Duplicate names get ` (2)`, ` (3)`... before the
   extension (the new backend compares them case-insensitively).
@@ -929,7 +929,7 @@ All attachments in one ZIP.
   (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension: `nul.txt` becomes `nul_.txt`).
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Too many attachments (max 100)" }`.
 - **429.** `{ "error": "A ZIP is already being prepared, try again shortly" }`: one ZIP at a time per user
-  (the ZIP is built in memory; the slot is per process and freed when the request ends).
+  (its files are read in memory before the first byte is sent; the slot is per process and freed once they are).
 - **404.** `{ "error": "Message not found" }`, `{ "error": "No attachments" }`,
   `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachments" }`.
 - **413.** `{ "error": "Total attachment size exceeds the 150 MB ZIP limit." }`,

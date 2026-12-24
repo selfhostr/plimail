@@ -57,6 +57,53 @@ export async function reactionsOf(
 }
 
 /**
+ * The reactions of one message as each of `viewerIds` sees them, in a few queries whatever their number. The names a
+ * viewer is given depend on one thing, whether they are external (`reactionsOf`): one reading serves each of the two
+ * kinds, and only `me` is set per person.
+ */
+export async function reactionsForEach(
+  db: Database,
+  orgId: string,
+  messageId: string,
+  viewerIds: readonly string[],
+): Promise<Map<string, ChatReaction[]>> {
+  // One moment for all the readings: nobody changes kind between them.
+  return db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .execute((trx) => readForEach(trx, orgId, messageId, viewerIds));
+}
+
+async function readForEach(
+  db: Database,
+  orgId: string,
+  messageId: string,
+  viewerIds: readonly string[],
+): Promise<Map<string, ChatReaction[]>> {
+  const { rows } = await sql<{ id: string; external: boolean; mine: string[] }>`
+    SELECT v.id,
+      EXISTS (SELECT 1 FROM chat_org_people p WHERE p.user_id = v.id AND p.external) AS external,
+      ARRAY(SELECT r.emoji FROM chat_reactions r WHERE r.org_id = ${orgId}::uuid
+        AND r.message_id = ${messageId}::uuid AND r.user_id = v.id) AS mine
+    FROM unnest(${[...viewerIds]}::uuid[]) AS v(id)`.execute(db);
+  const out = new Map<string, ChatReaction[]>();
+  for (const external of [false, true]) {
+    const viewers = rows.filter((r) => r.external === external);
+    const first = viewers[0];
+    if (!first) continue;
+    const seen = (await reactionsOf(db, orgId, [messageId], first.id)).get(messageId) ?? [];
+    for (const v of viewers) {
+      const mine = new Set(v.mine);
+      out.set(
+        v.id,
+        seen.map((r) => ({ ...r, me: mine.has(r.emoji) })),
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * Puts the caller's emoji on the message; false when it was already there. Throws ReactionLimitError past
  * CHAT_REACTIONS_PER_USER (the caller's emoji on the message) or CHAT_REACTIONS_PER_MESSAGE (distinct emoji).
  */

@@ -50,6 +50,7 @@ import { systemCategoryListDeps } from './categories/sources.ts';
 import { createBotPolls } from './chat/bots.ts';
 import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
+import { chatPushReads } from './chat/pushReads.ts';
 import { activeSessionIds } from './chat/roomSessions.ts';
 import { createRooms } from './chat/rooms.ts';
 import { settingsOf as conversationSettings } from './chat/settings.ts';
@@ -399,24 +400,20 @@ send.scheduler.start();
 // Chat pushes (specs/api/chat.md#push-notifications): to the native apps through the relay, to installs that
 // declared `chat`, and by Web Push to the browser subscriptions. A member in do-not-disturb (chosen status or a
 // meeting in progress) gets none.
+const chatReads = chatPushReads(db, chatPresence);
 const chatPush = createChatPusher({
   ...(vapid && relay
     ? { fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log } }
     : {}),
-  ...(vapid ? { web: { store: new PushStore(db), send: webPushSender(vapid, relay) } } : {}),
+  ...(vapid ? { web: { store: chatReads, send: webPushSender(vapid, relay) } } : {}),
   live: livePush,
   log,
   attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
   settings: (conversationId) => conversationSettings(db, conversationId),
-  isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
-  rules: (userId) => new PushStore(db).notifyRules(userId),
-  badge: async (userId) => {
-    const [mail, chat] = await Promise.all([
-      new PushStore(db).unreadCount(userId),
-      unreadTotalOfUser(db, userId),
-    ]);
-    return mail + chat;
-  },
+  reachable: chatReads.reachable,
+  isDoNotDisturb: chatReads.isDoNotDisturb,
+  rules: chatReads.rules,
+  badge: chatReads.badge,
 });
 // Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays
 // off by itself (full-text search only).

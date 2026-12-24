@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
-import { createDb, EventBus, netMeter } from '@plimail/core';
+import { createDb, EventBus, mailServerMemory, netMeter, usableMemory } from '@plimail/core';
 import { createMailEngine, senderStats } from '@plimail/imap';
 import { guardedTransport, JmapMailEngine } from '@plimail/jmap';
 import {
@@ -161,6 +161,19 @@ const NET_METER_LOG_MS = 10 * 60_000;
 // is installed below, and exits 1. Earlier, nothing is held yet: exit 1 at once.
 let shutdown: ((code?: number) => void) | undefined;
 installCrashHandlers(process, log, (code) => (shutdown ? shutdown(code) : process.exit(code)));
+{
+  const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+  const { bytes, from } = usableMemory();
+  log.info(
+    {
+      usableMb: mb(bytes),
+      from,
+      totalMb: mb(mailServerMemory.total),
+      perUserMb: mb(mailServerMemory.perOwner),
+    },
+    'memory for the answers of mail servers',
+  );
+}
 const { db, pool } = createDb(config, log);
 try {
   await ensureBaseSchema(db, log);

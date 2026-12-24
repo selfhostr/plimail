@@ -140,6 +140,52 @@ describe('Connector.open', () => {
     expect(c.admission.inUse('imap.example.org:143')).toBe(0);
   });
 
+  it('after a restart, one user with six accounts at two providers has them all within seconds', async () => {
+    const f = fakeFactory();
+    const c = new Connector({
+      timings: defaultTimings,
+      lookup: publicLookup,
+      factory: (o) => {
+        const client = f.factory(o);
+        // a login takes a second
+        const connect = client.connect.bind(client);
+        client.connect = () => new Promise<void>((r) => setTimeout(r, 1_000)).then(connect);
+        return client;
+      },
+    });
+    const from = Date.now();
+    const open = (host: string, n: number, kind: 'persistent' | 'pool') =>
+      c
+        .open({ ...creds, host, user: `${n}`, ownerId: 'ann' }, kind, profiles.generic)
+        .then(() => Date.now() - from);
+    const providers = ['imap.one.example', 'imap.two.example'];
+    // the sessions that bring the mail, then one more each to read it
+    const mail = providers.flatMap((h) => [1, 2, 3].map((n) => open(h, n, 'persistent')));
+    const more = providers.flatMap((h) => [1, 2, 3].map((n) => open(h, n, 'pool')));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(Math.max(...(await Promise.all(mail)))).toBeLessThanOrEqual(2_000);
+    expect(Math.max(...(await Promise.all(more)))).toBeLessThanOrEqual(3_000);
+  });
+
+  it('a login that fails gives its place back at once', async () => {
+    const { c, created } = connector(['hang', 'hang', new Error('Invalid credentials'), 'ok']);
+    const open = (ownerId: string) =>
+      c.open({ ...creds, ownerId }, 'pool', profiles.generic).then(
+        () => 'ok',
+        () => 'failed',
+      );
+    void open('a');
+    void open('a');
+    const refused = open('b');
+    const next = open('b');
+    // no time passes: the third place is free as soon as the server refused
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(4);
+    expect(await Promise.all([refused, next])).toEqual(['failed', 'ok']);
+    expect(c.admission.inUse('imap.example.org:993')).toBe(2);
+    await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
+  });
+
   it('requires STARTTLS and verifies the certificate unless the policy allows insecure TLS', async () => {
     const { c, created } = connector();
     await c.open({ ...creds, port: 143, secure: false, skipTlsVerify: true }, 'pool', profiles.generic);

@@ -14,6 +14,10 @@ import Testing
         #expect(place("10.0.0.1", "https://evil.test") == "evil.test")
         #expect(place("bob@example.org", "mailto:eve@evil.test") == "eve@evil.test")
         // Letters that do not show change nothing.
+        for dot in ["\u{3002}", "\u{FF0E}", "\u{FF61}", "\u{2024}"] {
+            #expect(place("example\(dot)org", "https://evil.test") == "evil.test")
+        }
+        #expect(place("https://mail.example.zip/x", "https://evil.test") == "evil.test")
         #expect(place("exam\u{200B}ple.org", "https://evil.test") == "evil.test")
     }
 
@@ -25,6 +29,8 @@ import Testing
         #expect(place("www.example.org", "https://example.org") == nil)
         #expect(place("example.org", "https://docs.example.org") == nil)
         #expect(place("rapport.pdf", "https://example.org/f/rapport.pdf") == nil)
+        #expect(place("Node.js", "https://nodejs.org/en") == nil)
+        #expect(place("rapport.zip", "https://example.org/d/42") == nil)
         #expect(place("version 0.1.36", "https://example.org") == nil)
         #expect(place("bob@example.org", "mailto:bob@example.org?subject=x") == nil)
         #expect(place("Écrire à Bob", "mailto:bob@example.org") == nil)

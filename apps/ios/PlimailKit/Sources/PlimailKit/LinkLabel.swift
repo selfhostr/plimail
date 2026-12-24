@@ -14,23 +14,27 @@ public enum LinkLabel {
             return places(in: shown).isEmpty ? nil : address
         }
         guard let host = target.host()?.lowercased(), !host.isEmpty else { return nil }
-        // « rapport.pdf » is the file the link opens, not a site: only with an ending no site has.
-        if shown == target.lastPathComponent.lowercased(), files.contains(target.pathExtension.lowercased()) { return nil }
         return places(in: shown).contains { !covers($0, host: host) } ? host : nil
     }
 
+    /// « rapport.zip », « Node.js »: a file or a product, written alone, not a site.
     private static let files: Set<String> = [
-        "pdf", "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "html", "htm", "png", "jpg", "jpeg", "gif", "ics", "json", "log",
+        "zip", "js", "ts", "css", "xml", "yml", "yaml", "mov", "mp3", "mp4", "webp", "svg", "eml", "pdf", "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "html", "htm", "png", "jpg", "jpeg", "gif", "ics", "json", "log",
     ]
 
     /// The names of sites a text shows: `example.org`, the host of an address, both sides of an `@`.
     static func places(in text: String) -> [String] {
         text.split(whereSeparator: \.isWhitespace).flatMap { word -> [String] in
             var word = Substring(word)
+            let isAddress = word.contains("://") || word.contains("@") || word.contains("/")
             if let scheme = word.range(of: "://") { word = word[scheme.upperBound...] }
             word = word.prefix { !"/?#\\".contains($0) }
-            return word.split(separator: "@").map { part in
+            let names = word.split(separator: "@").map { part in
                 String(part.prefix { $0 != ":" }).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!()[]<>\"'«»…"))
+            }
+            return names.filter { name in
+                let labels = name.split(separator: ".")
+                return isAddress || labels.count != 2 || !files.contains(String(labels[1]))
             }
         }
         .filter { name in
@@ -54,9 +58,9 @@ public enum LinkLabel {
         return bare(a) == bare(b)
     }
 
-    /// Lower case, without what does not show.
+    /// Lower case, without what does not show, the full stops and letters of other widths as a browser reads them.
     private static func clean(_ text: String) -> String {
-        FileNames.visible(text).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        FileNames.visible(text).precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "\u{3002}", with: ".").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }
 

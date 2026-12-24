@@ -109,10 +109,10 @@ export async function deleteUserAccount(
   }
   await deps.sessions.destroyUser(userId);
   deps.hub.closeUser(userId);
-  // The account is gone, and so is its membership: whoever it was in a voice room is disconnected.
   for (const [orgId, botIds] of done.bots) {
     await cutBots(deps, orgId, botIds).catch((err) => log.warn({ err }, 'bots of a deleted account not cut'));
   }
+  // The account is gone, and so is its membership: whoever it was in a voice room is disconnected.
   void deps.rooms
     ?.recheck()
     .catch((err) => log.warn({ err }, 'voice rooms not checked after an account deletion'));

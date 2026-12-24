@@ -155,6 +155,15 @@ export default defineFixtures({
     w({ name: 'not a boolean', body: { enabled: 'no' }, invalidInput: true, expectStatus: 400 }),
     notAdmin(undefined, { enabled: true }),
   ],
+  'chatAdmin.getFiles': [
+    { name: 'ok', legacySkip: NEW },
+    { name: 'not an instance admin', client: asOutsider, expectStatus: 403, legacySkip: NEW },
+  ],
+  'chatAdmin.setFiles': [
+    w({ name: 'ok', body: { limitGb: 20 } }),
+    w({ name: 'no room at all', body: { limitGb: 0 }, invalidInput: true, expectStatus: 400 }),
+    notAdmin(undefined, { limitGb: 20 }),
+  ],
   'chatAdmin.setMember': [
     w({
       name: 'the admin as org admin',

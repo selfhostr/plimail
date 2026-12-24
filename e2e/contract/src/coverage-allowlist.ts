@@ -103,6 +103,27 @@ const justified: readonly Exemption[] = [
       }),
     ),
   ),
+  ...(
+    [
+      'chat.createTeam',
+      'chat.updateTeam',
+      'chat.openDirect',
+      'chat.send',
+      'chat.editMessage',
+      'chat.deleteMessage',
+      'chat.removePreview',
+      'chat.addReaction',
+      'chat.removeReaction',
+      'chat.getAttachment',
+    ] as const
+  ).map(
+    (route): Exemption => ({
+      route,
+      want: 429,
+      reason:
+        'a limit per person far above what the run does, which would spend it for its own user: apps/api routes/chatLimits.test.ts covers it',
+    }),
+  ),
   {
     route: 'chat.uploadAttachment',
     want: 409,

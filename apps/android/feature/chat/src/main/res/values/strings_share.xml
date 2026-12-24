@@ -32,6 +32,7 @@
         <item quantity="other">Et %d autres partages</item>
     </plurals>
     <string name="share_failed_large">Non envoyé à %1$s : un fichier dépasse la taille maximale.</string>
+    <string name="share_failed_files_full">Non envoyé à %1$s : l\'espace de l\'organisation pour les fichiers est plein. Demandez à son administrateur.</string>
     <string name="share_failed_storage">Non envoyé à %1$s : trop de fichiers en attente sur le serveur.</string>
     <string name="share_failed_closed">Non envoyé à %1$s : cette personne n’est plus dans la conversation.</string>
     <string name="share_failed_gone">Non envoyé à %1$s : la conversation ou le fichier n’existe plus.</string>

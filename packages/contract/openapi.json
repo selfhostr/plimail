@@ -15375,6 +15375,9 @@
                     ],
                     "maxLength": 40
                   },
+                  "messageId": {
+                    "type": "string"
+                  },
                   "calendarId": {
                     "type": "string"
                   }
@@ -15528,6 +15531,9 @@
                       "DECLINED",
                       "TENTATIVE"
                     ]
+                  },
+                  "messageId": {
+                    "type": "string"
                   },
                   "calendarId": {
                     "type": "string"
@@ -25463,6 +25469,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -25546,6 +25562,16 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "encrypted",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
@@ -38388,6 +38414,9 @@
               "string",
               "null"
             ]
+          },
+          "encrypted": {
+            "type": "boolean"
           }
         }
       },
@@ -40350,6 +40379,40 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "trackersBlockedByKind": {
+            "type": "object",
+            "properties": {
+              "pixels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "links": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "pixels",
+              "links"
+            ]
+          },
+          "senderVerified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "senderFailed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "senderWarning": {
+            "type": "boolean"
+          },
           "senderEmail": {
             "type": [
               "string",
@@ -40359,12 +40422,6 @@
           "senderName": {
             "type": [
               "string",
-              "null"
-            ]
-          },
-          "senderVerified": {
-            "type": [
-              "boolean",
               "null"
             ]
           },
@@ -41205,6 +41262,9 @@
             "items": {
               "$ref": "#/components/schemas/Attendee"
             }
+          },
+          "guestsImported": {
+            "type": "boolean"
           },
           "reminderMinutes": {
             "type": [
@@ -44569,6 +44629,9 @@
           },
           "existingAccountId": {
             "type": "string"
+          },
+          "existingEncrypted": {
+            "type": "boolean"
           },
           "attachments": {
             "maxItems": 100,

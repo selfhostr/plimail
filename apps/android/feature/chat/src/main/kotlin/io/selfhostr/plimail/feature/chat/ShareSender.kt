@@ -257,6 +257,7 @@ internal class ShareSender(
 
 /** Why trying again by itself is no use, or null when it is (too many requests, a server in trouble, a session to renew). */
 internal fun ApiException.permanent(): ShareFailure? = when {
+    payload?.code == "chat_files_full" -> ShareFailure.FilesFull
     payload?.code == "chat_attachment_storage_full" -> ShareFailure.StorageFull
     status == 413 -> ShareFailure.TooLarge
     payload?.code == "chat_direct_closed" -> ShareFailure.Closed

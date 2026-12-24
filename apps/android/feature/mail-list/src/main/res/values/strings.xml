@@ -20,6 +20,7 @@
     <string name="mail_yesterday">Hier</string>
     <string name="mail_compose">Nouveau message</string>
     <string name="mail_no_subject">(sans objet)</string>
+    <string name="mail_encrypted_message">Message chiffré</string>
     <string name="mail_unknown_sender">(Expéditeur inconnu)</string>
     <string name="mail_to_name">À : %1$s</string>
     <string name="mail_empty">Aucun message.</string>

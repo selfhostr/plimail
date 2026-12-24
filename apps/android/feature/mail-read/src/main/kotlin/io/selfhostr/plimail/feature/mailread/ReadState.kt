@@ -84,7 +84,16 @@ data class ReaderBody(
     val imagesHidden: Boolean,
     /** Loaded with `remoteImages=1` (the user asked to see the images). */
     val remoteImagesRequested: Boolean = false,
-)
+    /** The server blocks the remote images of this message (`remoteImagesBlocked`): after a tap it means the user's own setting says never. */
+    val remoteImagesBlocked: Boolean = false,
+    /** `senderWarning`: the server could not confirm that the mail comes from its address. Absent on an older server: false. */
+    val senderWarning: Boolean = false,
+    /** `pgp` is `encrypted`: the phone has no key, the body is not shown. */
+    val encrypted: Boolean = false,
+) {
+    /** The images are still hidden after the user asked for them: the setting « never » wins, nothing to tap. */
+    val imagesRefused: Boolean get() = imagesHidden && remoteImagesRequested && remoteImagesBlocked
+}
 
 sealed interface BodyState {
     data object Loading : BodyState
@@ -200,6 +209,9 @@ internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
     attachments = attachments.map { it.toReader() },
     imagesHidden = hasBlockedRemoteImages,
     remoteImagesRequested = remoteImagesRequested,
+    remoteImagesBlocked = remoteImagesBlocked,
+    senderWarning = senderWarning == true,
+    encrypted = pgp == MessageBody.Pgp.ENCRYPTED,
 )
 
 /** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */

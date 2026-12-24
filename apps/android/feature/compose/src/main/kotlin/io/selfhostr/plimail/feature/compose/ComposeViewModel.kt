@@ -534,8 +534,13 @@ class ComposeViewModel @Inject constructor(
             true
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            _state.update { it.copy(draftStatus = DraftStatus.Failed) }
+        } catch (e: Exception) {
+            if (e.isDraftEncrypted()) {
+                // Never tried again, and not a lost draft: the encrypted copy stays as it is; the next save is a new copy.
+                _state.update { it.copy(draftStatus = DraftStatus.Failed, draft = null, error = ComposeError.DraftEncrypted) }
+            } else {
+                _state.update { it.copy(draftStatus = DraftStatus.Failed) }
+            }
             false
         }
     }
@@ -562,7 +567,7 @@ class ComposeViewModel @Inject constructor(
                 val cut = async { cutUploads.first { it > 0 }; false }
                 select { all.onAwait { it }; cut.onAwait { it } }.also { all.cancel(); cut.cancel() }
             }
-            if (done && saveDraft()) close() else _state.update { it.copy(error = ComposeError.SaveFailed) }
+            if (done && saveDraft()) close() else _state.update { it.copy(error = if (it.error == ComposeError.DraftEncrypted) it.error else ComposeError.SaveFailed) }
         }
     }
 
@@ -581,8 +586,10 @@ class ComposeViewModel @Inject constructor(
                         repo.deleteDraft(ref)
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                        _state.update { it.copy(error = ComposeError.DeleteFailed, draft = ref) }
+                    } catch (e: Exception) {
+                        // An encrypted draft is never deleted from here, and not asked again.
+                        if (e.isDraftEncrypted()) _state.update { it.copy(error = ComposeError.DraftEncrypted, draft = null) }
+                        else _state.update { it.copy(error = ComposeError.DeleteFailed, draft = ref) }
                         return@launch
                     }
                 }
@@ -873,6 +880,8 @@ class ComposeViewModel @Inject constructor(
             draft = b.draft,
         )
     }
+
+    private fun Throwable.isDraftEncrypted() = this is ApiException && status == 409 && payload?.code == "draft_encrypted"
 
     private fun Throwable.toScheduleError(): ComposeError = when {
         this is ApiException && payload?.code == "too_far" -> ComposeError.ScheduleTooFar

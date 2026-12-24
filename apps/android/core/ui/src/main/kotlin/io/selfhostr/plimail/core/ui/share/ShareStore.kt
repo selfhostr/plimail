@@ -33,7 +33,7 @@ data class SkippedFile(val name: String, val reason: SkipReason)
 
 /** Why a share to a conversation will not go without the user: said on screen, with « Réessayer » and « Supprimer ». */
 @Serializable
-enum class ShareFailure { TooLarge, StorageFull, Closed, Gone, Refused, Unknown, TooSlow }
+enum class ShareFailure { TooLarge, StorageFull, Closed, Gone, Refused, Unknown, TooSlow, FilesFull }
 
 /**
  * A message that was handed to the server without an answer yet: [afterSeq] is the newest message just before it, so a

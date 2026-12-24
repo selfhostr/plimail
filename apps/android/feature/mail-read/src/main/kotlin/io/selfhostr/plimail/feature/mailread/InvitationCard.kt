@@ -1,0 +1,232 @@
+package io.selfhostr.plimail.feature.mailread
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.models.CalendarGetMessageInvitation200ResponseInvitation as Invitation
+import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
+import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.network.bodyOrThrow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+
+/** What the card of one mail's invitation (`calendar.getMessageInvitation`) shows. */
+data class InvitationCardState(
+    val invitation: Invitation? = null,
+    val busy: Boolean = false,
+    /** The answer could not be sent. */
+    val failed: Boolean = false,
+)
+
+/**
+ * The invitation an iMIP mail carries, above its body, as on the web: its own card, so a change from a sender nothing
+ * vouches for can be read and answered here (`messageId` of `calendar.replyInvitation`), never applied by itself.
+ * An older server, or a failed read, shows no card.
+ */
+@HiltViewModel
+class InvitationCardViewModel @Inject constructor(private val calendar: CalendarApi) : ViewModel() {
+    private val _state = MutableStateFlow(InvitationCardState())
+    val state: StateFlow<InvitationCardState> = _state.asStateFlow()
+    private var messageId: String? = null
+
+    fun load(id: String) {
+        if (messageId == id) return
+        messageId = id
+        read(id)
+    }
+
+    private fun read(id: String) {
+        viewModelScope.launch {
+            try {
+                val found = calendar.calendarGetMessageInvitation(id).bodyOrThrow().invitation
+                _state.update { it.copy(invitation = found) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // No card: the mail reads as it did.
+            }
+        }
+    }
+
+    fun answer(status: CalendarReplyInvitationRequest.Status) {
+        val id = messageId ?: return
+        val i = _state.value.invitation ?: return
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, failed = false) }
+        viewModelScope.launch {
+            try {
+                calendar.calendarReplyInvitation(
+                    CalendarReplyInvitationRequest(
+                        uid = i.uid,
+                        status = status,
+                        recurrenceId = i.recurrenceId,
+                        calendarId = i.calendarId,
+                        messageId = id,
+                        timezone = ZoneId.systemDefault().id,
+                    ),
+                ).bodyOrThrow()
+                _state.update { it.copy(busy = false) }
+                read(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(busy = false, failed = true) }
+            }
+        }
+    }
+}
+
+@Composable
+fun InvitationCard(messageId: String, viewModel: InvitationCardViewModel = hiltViewModel(key = "invitation-$messageId")) {
+    LaunchedEffect(messageId) { viewModel.load(messageId) }
+    val state by viewModel.state.collectAsState()
+    state.invitation?.let { InvitationCardContent(it, state.busy, state.failed, viewModel::answer) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun InvitationCardContent(
+    i: Invitation,
+    busy: Boolean,
+    failed: Boolean,
+    onAnswer: (CalendarReplyInvitationRequest.Status) -> Unit,
+) {
+    val colors = PlimailTheme.colors
+    val cancelled = i.method == Invitation.Method.CANCEL
+    val heading = when {
+        cancelled -> R.string.invite_cancelled
+        i.method == Invitation.Method.REPLY -> R.string.invite_reply
+        i.updated -> R.string.invite_updated
+        else -> R.string.invite_request
+    }
+    val small = TextStyle(fontSize = FontSize.sm)
+    val medium = TextStyle(fontSize = FontSize.md)
+    Column(
+        Modifier.fillMaxWidth().background(colors.surfaceRaised, RoundedCornerShape(14.dp)).border(1.dp, colors.line, RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(stringResource(heading), style = TextStyle(fontSize = FontSize.sm, fontWeight = FontWeight.Medium), color = colors.ink2)
+        Text(
+            i.summary.ifBlank { stringResource(R.string.invite_untitled) },
+            style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.Medium), color = colors.ink,
+        )
+        Text(invitationWhen(i.start, i.allDay), style = medium, color = colors.ink2)
+        if (i.updated && !cancelled) {
+            i.previousStart?.let { Text(stringResource(R.string.invite_previous, invitationWhen(it, i.allDay)), style = medium, color = colors.ink2) }
+        }
+        i.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = medium, color = colors.ink2) }
+        val name = i.organizer.name?.takeIf { it.isNotBlank() }
+        val email = i.organizer.email?.takeIf { it.isNotBlank() }
+        // The address beside the name: the name is only what the mail says.
+        val who = if (name != null && email != null) "$name ($email)" else name ?: email
+        if (who != null) Text(stringResource(R.string.invite_from, who), style = medium, color = colors.ink2)
+        if (!i.verified) {
+            val why = when (i.method) {
+                Invitation.Method.REQUEST -> R.string.invite_unverified_request
+                Invitation.Method.CANCEL -> R.string.invite_unverified_cancel
+                Invitation.Method.REPLY -> R.string.invite_unverified_reply
+            }
+            Text(stringResource(why), style = small, color = colors.warningInk)
+        }
+        if (i.method == Invitation.Method.REPLY) {
+            i.replier?.let {
+                val who2 = it.name?.takeIf { n -> n.isNotBlank() } ?: it.email
+                Text(stringResource(R.string.invite_replier, who2, replierWord(it.status)), style = medium, color = colors.ink2)
+            }
+        }
+        if (!cancelled && i.conflicts.isNotEmpty()) {
+            Text(stringResource(R.string.invite_conflicts, i.conflicts.joinToString(", ") { it.summary }), style = small, color = colors.ink2)
+        }
+        if (i.method == Invitation.Method.REQUEST) {
+            val can = !busy && !i.readOnly
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Answer(R.string.invite_accept, i.status == Invitation.Status.ACCEPTED, primary = true, enabled = can) { onAnswer(CalendarReplyInvitationRequest.Status.ACCEPTED) }
+                Answer(R.string.invite_maybe, i.status == Invitation.Status.TENTATIVE, primary = false, enabled = can) { onAnswer(CalendarReplyInvitationRequest.Status.TENTATIVE) }
+                Answer(R.string.invite_decline, i.status == Invitation.Status.DECLINED, primary = false, enabled = can) { onAnswer(CalendarReplyInvitationRequest.Status.DECLINED) }
+            }
+            val answered = when (i.status) {
+                Invitation.Status.ACCEPTED -> R.string.invite_answered_accepted
+                Invitation.Status.TENTATIVE -> R.string.invite_answered_maybe
+                Invitation.Status.DECLINED -> R.string.invite_answered_declined
+                Invitation.Status.NEEDS_ACTION -> null
+            }
+            if (answered != null) Text(stringResource(answered), style = small, color = colors.ink2)
+        }
+        if (failed) Text(stringResource(R.string.invite_failed), style = small, color = colors.warningInk)
+    }
+}
+
+@Composable
+private fun replierWord(status: String): String = stringResource(
+    when (status) {
+        "ACCEPTED" -> R.string.invite_replier_accepted
+        "TENTATIVE" -> R.string.invite_replier_maybe
+        "DECLINED" -> R.string.invite_replier_declined
+        else -> R.string.invite_replier_other
+    },
+)
+
+@Composable
+private fun Answer(label: Int, current: Boolean, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Box(
+        Modifier.heightIn(min = 48.dp)
+            .background(if (primary) colors.primary else Color.Transparent, RoundedCornerShape(8.dp))
+            .border(if (primary) 0.dp else 1.dp, if (current) colors.ink else colors.lineStrong, RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(label), style = TextStyle(fontSize = FontSize.md, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (primary) colors.onPrimary else colors.ink,
+        )
+    }
+}
+
+private val DayTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.FRENCH)
+private val DayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale.FRENCH)
+
+/** « jeudi 3 décembre 2026, 10:00 » in the phone's zone, or the day alone for an all-day event. */
+internal fun invitationWhen(start: String, allDay: Boolean, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (allDay) runCatching { LocalDate.parse(start.take(10)) }.getOrNull()?.let { return it.format(DayOnly) }
+    return runCatching { Instant.parse(start).atZone(zone).format(DayTime) }.getOrDefault(start)
+}

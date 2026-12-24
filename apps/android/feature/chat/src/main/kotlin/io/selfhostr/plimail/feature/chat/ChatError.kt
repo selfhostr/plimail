@@ -51,6 +51,9 @@ enum class ChatError(@StringRes val message: Int) {
     /** `chat_attachment_too_large`, or a file over the server's limit before it is sent. */
     TooLarge(R.string.chat_error_too_large),
     TooMany(R.string.chat_error_too_many),
+
+    /** `chat_files_full` (413): the organisation has no room left for chat files; not a file over the limit, not retried. */
+    FilesFull(R.string.chat_error_files_full),
     Open(R.string.chat_error_open),
     Gifs(R.string.chat_error_gifs),
     Profile(R.string.chat_error_profile),
@@ -88,6 +91,7 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_message_deleted" -> ChatError.MessageDeleted
         payload?.code == "chat_message_empty" -> ChatError.MessageEmpty
         payload?.code == "chat_reply_to_invalid" || payload?.code == "chat_reply_in_posts" -> ChatError.ReplyGone
+        payload?.code == "chat_files_full" -> ChatError.FilesFull
         // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.
         payload?.code == "chat_attachment_storage_full" -> fallback
         payload?.code == "ai_disabled" || payload?.code == "ai_not_configured" -> ChatError.SummaryDisabled

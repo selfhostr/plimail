@@ -317,6 +317,7 @@ internal fun errorText(error: ComposeError): String = when (error) {
     ComposeError.StorageFull -> stringResource(R.string.compose_error_storage_full)
     is ComposeError.UploadFailed -> stringResource(R.string.compose_error_upload, error.name)
     ComposeError.RateLimited -> stringResource(R.string.compose_error_rate_limited)
+    ComposeError.DraftEncrypted -> stringResource(R.string.compose_error_draft_encrypted)
     ComposeError.SmtpDisabled -> stringResource(R.string.compose_error_smtp_disabled)
     is ComposeError.SendFailed ->
         error.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.compose_error_send_detail, it) }

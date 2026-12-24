@@ -65,6 +65,7 @@
     <string name="event_cancelled">Annulé</string>
     <string name="event_delete_title">Supprimer l\'événement ?</string>
     <string name="event_delete_body">Les participants recevront une annulation.</string>
+    <string name="event_delete_body_imported">Les participants venus d\'un fichier importé ne seront pas prévenus.</string>
     <string name="undo_deleted">Événement supprimé</string>
     <string name="undo_deleted_one">Occurrence supprimée</string>
     <string name="undo_answered">Réponse : %1$s</string>
@@ -139,7 +140,7 @@
     <string name="invitations_later_section">Mises de côté</string>
     <string name="invitations_from">De %1$s</string>
     <string name="invitations_conflict">En même temps que : %1$s</string>
-    <string name="invitations_unverified">Expéditeur non vérifié</string>
+    <string name="invitations_unverified">Expéditeur non vérifié. Rien ne confirme que ce message vient de l\'organisateur. Si l\'événement est déjà dans votre agenda, il n\'y change que si vous répondez ici.</string>
 
     <!-- Reminders -->
     <string name="editor_color">Couleur</string>

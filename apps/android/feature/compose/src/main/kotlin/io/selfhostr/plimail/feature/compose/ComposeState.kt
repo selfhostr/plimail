@@ -38,6 +38,9 @@ sealed interface ComposeError {
     data object StorageFull : ComposeError
     data class UploadFailed(val name: String) : ComposeError
     data object RateLimited : ComposeError
+
+    /** `409 draft_encrypted`: the saved copy is encrypted and this app has no key; nothing was stored or deleted. */
+    data object DraftEncrypted : ComposeError
     data object SmtpDisabled : ComposeError
     data class SendFailed(val detail: String? = null) : ComposeError
     data object SendUnknown : ComposeError

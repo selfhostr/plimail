@@ -14,6 +14,9 @@
     <string name="read_header_cc">Cc</string>
     <string name="read_images_hidden">Images masquées pour protéger votre vie privée.</string>
     <string name="read_images_blocked">Images masquées par vos réglages.</string>
+    <string name="read_sender_unconfirmed">Le serveur n\'a pas pu confirmer que ce mail vient bien de cette adresse.</string>
+    <string name="read_encrypted">Message chiffré</string>
+    <string name="read_draft_encrypted">Ce brouillon est chiffré. Ouvrez-le dans Plimail sur le web, avec votre clé.</string>
     <string name="read_images_show">Afficher</string>
     <string name="read_empty_body">Ce message n\'a pas de contenu.</string>
     <string name="read_body_failed">Le contenu de ce message n\'a pas pu être chargé.</string>
@@ -87,4 +90,27 @@
     <string name="read_notice_save_failed">Le fichier n\'a pas pu être enregistré.</string>
     <string name="read_thread_title">Conversation · %1$d mails</string>
     <string name="read_thread_show_all">Afficher les %1$d mails</string>
+    <string name="invite_request">Invitation à un événement</string>
+    <string name="invite_updated">Événement modifié</string>
+    <string name="invite_cancelled">Événement annulé</string>
+    <string name="invite_reply">Réponse à une invitation</string>
+    <string name="invite_untitled">Sans titre</string>
+    <string name="invite_previous">Avant : %1$s</string>
+    <string name="invite_from">De la part de %1$s</string>
+    <string name="invite_unverified_request">Expéditeur non vérifié. Rien ne confirme que ce message vient de l\'organisateur. Si l\'événement est déjà dans votre agenda, il n\'y change que si vous répondez ici.</string>
+    <string name="invite_unverified_cancel">Expéditeur non vérifié. Rien ne confirme que ce message vient de l\'organisateur. Votre agenda n\'a pas été modifié.</string>
+    <string name="invite_unverified_reply">Expéditeur non vérifié. Rien ne confirme que ce message vient de cette personne.</string>
+    <string name="invite_conflicts">En même temps que : %1$s</string>
+    <string name="invite_accept">Accepter</string>
+    <string name="invite_maybe">Peut-être</string>
+    <string name="invite_decline">Refuser</string>
+    <string name="invite_answered_accepted">Vous avez accepté</string>
+    <string name="invite_answered_maybe">Vous avez répondu peut-être</string>
+    <string name="invite_answered_declined">Vous avez refusé</string>
+    <string name="invite_replier">%1$s %2$s</string>
+    <string name="invite_replier_accepted">a accepté</string>
+    <string name="invite_replier_maybe">a répondu peut-être</string>
+    <string name="invite_replier_declined">a refusé</string>
+    <string name="invite_replier_other">a répondu</string>
+    <string name="invite_failed">La réponse n\'a pas pu être envoyée.</string>
 </resources>

@@ -674,7 +674,12 @@ private fun PromptDialog(state: AgendaUiState, actions: AgendaActions) {
     when (prompt) {
         Prompt.ConfirmDelete -> ThemedConfirmation(
             title = stringResource(R.string.event_delete_title),
-            message = if (state.detail?.organizerIsMe == true && state.detail.attendees.isNotEmpty()) stringResource(R.string.event_delete_body) else null,
+            message = when {
+                // Guests that came with an imported file get no cancellation: never say they are told.
+                state.detail?.guestsImported == true -> stringResource(R.string.event_delete_body_imported)
+                state.detail?.organizerIsMe == true && state.detail.attendees.isNotEmpty() -> stringResource(R.string.event_delete_body)
+                else -> null
+            },
             actions = listOf(MenuAction(stringResource(R.string.event_delete), destructive = true) { actions.delete(EditScope.All) }),
             cancel = cancel,
             onDismiss = actions::dismissPrompt,

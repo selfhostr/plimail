@@ -3,6 +3,7 @@
 // here; CSV has its own small reader (csv.ts), which keeps values as written.
 import { parseCsv } from './csv.ts';
 import { decodeText } from './decode.ts';
+import { listZip, unfoldZip } from './zip.ts';
 
 export const MAX_ROWS = 1000;
 export const MAX_COLS = 50;
@@ -40,7 +41,20 @@ export function csvTable(bytes: Uint8Array, name = 'CSV'): SheetTable {
   return tableOf(name, rows, totalRows);
 }
 
-export async function workbookTables(bytes: Uint8Array): Promise<SheetTable[]> {
+/** A .xlsx unfolded within the cap of zip.ts, for SheetJS to inflate nothing itself; other formats as they are. */
+async function safeWorkbook(bytes: Uint8Array): Promise<Uint8Array> {
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes;
+  // Apple's Numbers packs a second level of compression, which SheetJS would unfold without a limit. Its names are
+  // compared without these characters.
+  const packed = /(^|\/)(index\.zip|[^/]*\.iwa)$/i;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the ones SheetJS leaves out
+  if (listZip(bytes).some((e) => packed.test(e.name.replace(/[\u0000-\u0006!]/g, ''))))
+    throw new Error('not a workbook');
+  return unfoldZip(bytes);
+}
+
+export async function workbookTables(file: Uint8Array): Promise<SheetTable[]> {
+  const bytes = await safeWorkbook(file);
   const XLSX = await import('xlsx');
   // `sheetRows` stops the parser a row after the cap; no formulas, styles or HTML are built.
   const wb = XLSX.read(bytes, {
@@ -57,8 +71,13 @@ export async function workbookTables(bytes: Uint8Array): Promise<SheetTable[]> {
   return (names.length ? names : wb.SheetNames).map((name) => {
     const ws = wb.Sheets[name];
     if (!ws) return tableOf(name, []);
+    // Only the cells shown: one value in the last column would otherwise fill 16384 of them in each row.
+    const shown = XLSX.utils.decode_range(ws['!ref'] ?? 'A1');
+    shown.e.r = Math.min(shown.e.r, shown.s.r + MAX_ROWS - 1);
+    shown.e.c = Math.min(shown.e.c, shown.s.c + MAX_COLS - 1);
     const rows = XLSX.utils.sheet_to_json<string[]>(ws, {
       header: 1,
+      range: shown,
       raw: false,
       blankrows: true,
       defval: '',

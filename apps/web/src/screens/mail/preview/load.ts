@@ -20,10 +20,10 @@ export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024;
 export type NonImageKind = 'pdf' | 'docx' | 'sheet' | 'csv' | 'pptx' | 'text' | 'markdown' | 'eml';
 
 export async function docxHtml(bytes: Uint8Array): Promise<string> {
+  const { safeDocx } = await import('./docx.ts');
+  const arrayBuffer = await safeDocx(bytes);
   const mammoth = await import('mammoth');
-  const { value } = await mammoth.convertToHtml({
-    arrayBuffer: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
-  });
+  const { value } = await mammoth.convertToHtml({ arrayBuffer });
   return sanitizePreviewHtml(value);
 }
 

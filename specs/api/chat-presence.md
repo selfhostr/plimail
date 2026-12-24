@@ -16,7 +16,8 @@ Contract: `packages/contract/src/api/chat-presence.ts`. Server: `apps/api/src/ro
 - **Sockets.** A member with an open `/ws` socket on this process (any tab or app) is connected.
 - **Effective status**, the first rule that holds:
   1. not connected: `offline`, source `auto`;
-  2. chosen `offline`: `offline`, source `manual`;
+  2. chosen `offline`: `offline`, source `manual` for the member alone. Everyone else is told `auto`, as for a member who
+     is not connected, so that nothing tells when someone who appears offline comes and goes;
   3. `calendarDnd` on and an event in progress: `dnd`, source `calendar`;
   4. a chosen status: that status, source `manual`;
   5. otherwise `online`, source `auto`.
@@ -40,7 +41,8 @@ Contract: `packages/contract/src/api/chat-presence.ts`. Server: `apps/api/src/ro
 - `ChatPresence`: `{ userId, status: "online" | "away" | "dnd" | "offline", source: "manual" | "auto" |
   "calendar" }`.
 - `ChatPresenceSettings`: `{ status: "online" | "away" | "dnd" | "offline" | null, calendarDnd: boolean,
-  effective: ChatPresence }`. `status` is the chosen one (`null`: automatic); `effective` is what the others see.
+  effective: ChatPresence }`. `status` is the chosen one (`null`: automatic); `effective` is what the others see
+  (but for the source of a chosen `offline`, above).
 
 Every route below needs a session (`401` otherwise), and the write needs `X-Requested-With` like every write.
 
@@ -71,8 +73,8 @@ is not do-not-disturb. A read that fails counts as not in do-not-disturb.
 ## WebSocket
 
 `{ "type": "chat", "kind": "presence", "presence": ChatPresence }` ([ws.md](../ws.md#chat)), to every member of
-the organisation (the member's own sockets too), each time the effective status of a member changes: their first
-socket opens or their last one closes, they change their settings, an event of their calendar starts or ends. The
+the organisation (the member's own sockets too), each time what the others see of a member changes (never for one who
+appears offline and opens or closes the app): their first socket opens or their last one closes, they change their settings, an event of their calendar starts or ends. The
 status is chosen through REST, never on the socket. On a reconnect the web reads `chat.presence` again.
 
 An [external person](chat.md#external-people) reads, and is told of, the people they know only.

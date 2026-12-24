@@ -126,6 +126,15 @@ export type ChatAttention = 'active' | 'foreground';
  */
 export const WS_STALE_MS = 75_000;
 
+/** The path and the query of a request target as sent. It never throws, whatever the client wrote. */
+function targetOf(req: IncomingMessage): { path: string; query: URLSearchParams } {
+  const target = req.url ?? '/';
+  const at = target.indexOf('?');
+  return at < 0
+    ? { path: target, query: new URLSearchParams() }
+    : { path: target.slice(0, at), query: new URLSearchParams(target.slice(at + 1)) };
+}
+
 /** A session that ended (`sessionId`), or every session of a user but one (`userId`, `exceptSessionId`). */
 export type SessionEnd = { sessionId: string } | { userId: string; exceptSessionId?: string };
 
@@ -169,13 +178,19 @@ export class WsHub {
   /** Handles upgrades on `path` of the HTTP server; any other upgrade path is refused. */
   attach(server: Server, path = '/ws'): void {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-      const url = new URL(req.url ?? '/', 'http://x');
-      if (url.pathname !== path) {
+      // Nothing may throw here: this runs before any sign-in, outside every handler, and Node took its own error listener
+      // off the socket. So the request target, which can be anything, is cut and compared, never parsed as a URL.
+      socket.on('error', () => socket.destroy());
+      if (targetOf(req).path !== path) {
+        socket.once('finish', () => socket.destroy());
         socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
         return;
       }
       this.wss.handleUpgrade(req, socket, head, (ws) => {
-        void this.accept(ws, req);
+        this.accept(ws, req).catch((err: unknown) => {
+          this.opts.log.error({ err }, 'websocket upgrade failed');
+          ws.terminate();
+        });
       });
     });
     if (!this.recheckTimer) {
@@ -444,7 +459,7 @@ export class WsHub {
     }
 
     // `?uid=`: the user the page shows. Another user's session (switched meanwhile in another tab) is refused.
-    const expected = new URL(req.url ?? '/', 'http://x').searchParams.get('uid');
+    const expected = targetOf(req).query.get('uid');
     if (expected && expected !== userId) {
       ws.close(WsCloseCode.policy, WsCloseReason.unauthorized);
       return;

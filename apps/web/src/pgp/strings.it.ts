@@ -132,6 +132,13 @@ export const pgp: Shape<typeof fr> = {
     signInfo:
       'Dimostra che il messaggio proviene da te e non è stato alterato. La tua chiave viene creata al primo utilizzo.',
     encryptNeedsRecipients: 'Aggiungi prima un destinatario.',
+    close: 'Chiudi',
+    notKept: 'Questa bozza non viene salvata.',
+    copiesDeleted: 'Ciò che era stato salvato in chiaro è stato eliminato.',
+    copyLeft: 'Una copia in chiaro è rimasta nelle tue bozze: eliminala tu.',
+    closeLoses: 'Un messaggio da cifrare non viene salvato da nessuna parte: se lo chiudi, va perso.',
+    copyNotDeleted:
+      'Non è stato possibile eliminare la copia già salvata nelle bozze. Verrà eliminata all’invio.',
     notScheduled: 'Un messaggio firmato o cifrato non può essere programmato: invialo subito.',
     noOwnKey: 'Nessuna chiave PGP per questo indirizzo. Aggiungine una in Impostazioni, Sicurezza.',
     needKeys: (emails: string[]) =>

@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@plimail/core';
 import { createNewMailNotifier, MAX_PUSH_SUBSCRIPTIONS, PushStore } from '@plimail/push';
 import { afterAll, describe, expect, it } from 'vitest';
+import { PgSessionStore } from '../src/pgSessionStore.ts';
+import { SESSION_IDLE_MS } from '../src/session.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
 const url = testDatabaseUrl();
@@ -19,6 +21,22 @@ describe.skipIf(!url)('push store (postgres)', () => {
   const accountId = randomUUID();
   const stamp = userId.slice(0, 8);
 
+  const signIns = new Map<string, { sessionId: string }>();
+  /** One session per user, still there: the subscriptions belong to it. */
+  const signIn = async (user: string) => {
+    let s = signIns.get(user);
+    if (!s) {
+      s = { sessionId: `push-${user}` };
+      signIns.set(user, s);
+      await new PgSessionStore(db).create(
+        s.sessionId,
+        { userId: user },
+        new Date(Date.now() + SESSION_IDLE_MS),
+      );
+    }
+    return s;
+  };
+
   afterAll(async () => {
     await testDb.close();
   });
@@ -28,9 +46,9 @@ describe.skipIf(!url)('push store (postgres)', () => {
       .insertInto('users')
       .values({ id: userId, username: `push-${stamp}` })
       .execute();
-    await store.upsert(userId, 'https://push.test/a', 'k1', 'a1');
-    await store.upsert(userId, 'https://push.test/b', 'k2', 'a2');
-    await store.upsert(userId, 'https://push.test/a', 'k1b', 'a1b');
+    await store.upsert(userId, 'https://push.test/a', 'k1', 'a1', await signIn(userId));
+    await store.upsert(userId, 'https://push.test/b', 'k2', 'a2', await signIn(userId));
+    await store.upsert(userId, 'https://push.test/a', 'k1b', 'a1b', await signIn(userId));
     const subs = await store.list(userId);
     expect(subs.map((s) => [s.endpoint, s.p256dh, s.auth])).toEqual([
       ['https://push.test/a', 'k1b', 'a1b'],
@@ -49,7 +67,7 @@ describe.skipIf(!url)('push store (postgres)', () => {
     try {
       // The cap runs on another user, so this user's subscription is untouched for the next tests.
       for (let i = 0; i < MAX_PUSH_SUBSCRIPTIONS + 3; i++) {
-        await store.upsert(other, `https://push.test/cap-${i}`, 'k', 'a');
+        await store.upsert(other, `https://push.test/cap-${i}`, 'k', 'a', await signIn(other));
       }
       const subs = (await store.list(other)).map((s) => s.endpoint);
       expect(subs).toHaveLength(MAX_PUSH_SUBSCRIPTIONS);
@@ -57,7 +75,7 @@ describe.skipIf(!url)('push store (postgres)', () => {
       expect(subs).toContain('https://push.test/cap-3');
       expect(subs.at(-1)).toBe(`https://push.test/cap-${MAX_PUSH_SUBSCRIPTIONS + 2}`);
       // Refreshing an existing one adds no row and drops nothing.
-      await store.upsert(other, 'https://push.test/cap-3', 'k2', 'a2');
+      await store.upsert(other, 'https://push.test/cap-3', 'k2', 'a2', await signIn(other));
       expect(await store.list(other)).toHaveLength(MAX_PUSH_SUBSCRIPTIONS);
       expect((await store.list(userId)).map((s) => s.endpoint)).toEqual(['https://push.test/a']);
     } finally {
@@ -149,7 +167,7 @@ describe.skipIf(!url)('push store (postgres)', () => {
   });
 
   it('prunes an expired subscription after a 410 and sends nothing while muted', async () => {
-    await store.upsert(userId, 'https://push.test/gone', 'k', 'a');
+    await store.upsert(userId, 'https://push.test/gone', 'k', 'a', await signIn(userId));
     const sent: string[] = [];
     const notifier = createNewMailNotifier({
       store,

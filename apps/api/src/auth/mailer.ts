@@ -3,7 +3,7 @@
 // the SystemMailer for a recorder, or give SettingsMailer a fake transport; nothing here is ever
 // pointed at a real server from the tests.
 import { isIP } from 'node:net';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, type Logger, plainTextAllowed } from '@plimail/core';
 import {
   accountTransportOptions,
   createSmtpTransport,
@@ -13,7 +13,7 @@ import {
 } from '@plimail/smtp';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
-import { publicAddresses, type Resolver } from './hosts.ts';
+import { addressesOf, publicAddresses, type Resolver } from './hosts.ts';
 import { readSettings } from './settings.ts';
 
 export type SystemMail = {
@@ -139,6 +139,17 @@ export class SettingsMailer implements SystemMailer {
     return isIP(name) ? { host: address } : { host: address, servername: name };
   }
 
+  /** Where `target` leads, to know a server of the instance's own network: looked up only when it can matter. */
+  private async reached(
+    host: string,
+    target: { host: string; servername?: string },
+    allowInsecureTls: boolean,
+  ): Promise<string[]> {
+    return allowInsecureTls && target.servername === undefined
+      ? addressesOf(host, this.resolve)
+      : [target.host];
+  }
+
   /** The system email transport, or SystemEmailNotConfigured / a host refusal. */
   private async systemTransport(): Promise<Prepared> {
     const s = await readSettings(this.db, [
@@ -152,15 +163,18 @@ export class SettingsMailer implements SystemMailer {
     if (!cfg.host || !cfg.user || !pass) throw new SystemEmailNotConfigured();
     const target = await this.target(cfg.host, s.allow_private_hosts === 'true');
     const port = cfg.port || 587;
+    const allowInsecureTls = s.allow_insecure_tls === 'true';
+    const addresses = await this.reached(cfg.host, target, allowInsecureTls);
     return {
       // Implicit TLS on 465, else STARTTLS; certificates always verified. A server that does not offer STARTTLS
-      // (or whose offer was removed on the way) gets neither the password nor a reset link in clear, unless the
-      // administrator allowed insecure TLS, the rule of the users' accounts (accountTransportOptions).
+      // (or whose offer was removed on the way) gets neither the password nor a reset link in clear, unless it is on
+      // the instance's own network and the administrator allowed insecure TLS: the rule of the users' accounts
+      // (core's plainTextAllowed), without an account to choose more.
       options: {
         host: target.host,
         port,
         secure: port === 465,
-        requireTLS: port !== 465 && s.allow_insecure_tls !== 'true',
+        requireTLS: port !== 465 && !plainTextAllowed({ allowInsecureTls }, {}, addresses),
         auth: { user: cfg.user, pass },
         tls: { rejectUnauthorized: true, ...(target.servername ? { servername: target.servername } : {}) },
         ...TIMEOUTS,
@@ -183,9 +197,11 @@ export class SettingsMailer implements SystemMailer {
     if (!account?.smtp_host) return null;
     const s = await readSettings(this.db, ['allow_private_hosts', 'allow_insecure_tls']);
     const target = await this.target(account.smtp_host, s.allow_private_hosts === 'true');
+    const allowInsecureTls = s.allow_insecure_tls === 'true';
+    const addresses = await this.reached(account.smtp_host, target, allowInsecureTls);
     const options = accountTransportOptions(
       account,
-      { allowInsecureTls: s.allow_insecure_tls === 'true' },
+      { allowInsecureTls, addresses },
       (v) => this.decrypt(v),
       {},
       target.servername,

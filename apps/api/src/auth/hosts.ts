@@ -57,6 +57,12 @@ export async function publicAddresses(
   return addresses.some((address) => isBlockedAddress(address)) ? null : addresses;
 }
 
+/** The addresses of a host the administrator lets be private: no check, a literal is its own answer. */
+export async function addressesOf(host: string, resolve: Resolver = resolveAll): Promise<string[]> {
+  const bare = hostName(host).replace(/^\[|\]$/g, '');
+  return isIP(bare) ? [bare] : resolve(bare);
+}
+
 /**
  * False for a local name (`localhost`, `*.local`, `*.internal`), a private or reserved literal, or a
  * name that resolves to one. A name that does not resolve passes, as with the old backend: the

@@ -853,13 +853,24 @@ Rules: higher SEQUENCE wins, then DTSTAMP; at equal revision CANCEL beats REQUES
 dropped when it is at least as new as the calendar's copy; own organized meetings, read-only copies, past
 meetings and meetings with the user not invited are dropped.
 
-Sender checks (RFC 5546 3.2, RFC 6047 3): a mailed REQUEST or CANCEL counts as a revision of a meeting only
-when the message's From or Sender is the ORGANIZER's address or its `SENT-BY`, and, when the calendars hold
-a copy with that UID, when the copy has the same ORGANIZER (a mail reusing the UID of another organizer's
-event, or of the user's own, never revises, cancels or takes it over). Mail failing either is ignored
-whenever the meeting is otherwise known. A meeting known only from such mail is still listed, with
-`verified: false`, built from that mail alone; an unverified CANCEL withdraws nothing. No
-Authentication-Results verdict is stored for messages, so DKIM is not part of the check.
+<a id="sender-checks"></a>Sender checks (RFC 5546 3.2, RFC 6047 3): a mail speaks for the ORGANIZER of a meeting (`verified`) only when its
+From is the ORGANIZER's address and the server that received it does not report a failure for it (`senderState` of
+[mail-sender-verified.md](mail-sender-verified.md#three-states) is not `failed`; `unknown`: the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
+
+- Only a verified mail revises or cancels a meeting already known, and only one of the same ORGANIZER: the calendar
+  copy's, else that of the invitation that arrived first. Any other mail changes nothing in the list; its own card
+  ([calendar.getMessageInvitation](#calendargetmessageinvitation)) shows it with `verified: false`, and the person
+  decides (`messageId` of [calendar.replyInvitation](#calendarreplyinvitation)).
+- A meeting known only from unverified mail is listed with `verified: false`, from the mail that arrived first and
+  its copies: a later unverified mail replaces it no more than a verified one. An unverified CANCEL withdraws nothing.
+- A calendar copy is `verified` unless the mails of that same revision are all unverified (it was put there from one).
+- Clients say `verified: false` in words.
+
+In practice: an invitation, update or cancellation from Outlook, Google or Apple whose From is the organizer is
+verified, also when an assistant sent it on their behalf (From the organizer, Sender the assistant). Unverified: an
+invitation forwarded as it is, one an assistant sends from their own address (`SENT-BY`), one sent by a service or
+for a shared calendar, and any mail that failed the check of the receiving server (a forged From, or a mailing list that
+changed the mail).
 
 Response 200:
 
@@ -901,12 +912,13 @@ part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
   is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
   `previousStart` is the start of that revision; otherwise `false` and `null`.
 - `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`:
-  the one whose address or `SENT-BY` is the mail's From or Sender, else (unverified) the first attendee not
+  the one who sent the mail, else (unverified) the first attendee not
   the user; otherwise `null`. A REPLY is only shown: nothing writes its PARTSTAT anywhere.
-- `verified`: a `REQUEST` or `CANCEL` sent by its ORGANIZER (From, Sender or `SENT-BY`) and not reusing the
-  UID of a calendar copy run by another organizer; a `REPLY` sent by the attendee it answers for. When
-  false the card is read from the mail alone: it is linked to no calendar copy and no earlier revision, and
-  is not taken for the meeting the list shows unless the list holds this very mail.
+- `verified`: a `REQUEST` or `CANCEL` from its ORGANIZER ([sender checks](#sender-checks)) and not reusing the
+  UID of a calendar copy run by another organizer; a `REPLY` from the attendee it answers for, by the same
+  checks. When false the card is read from the mail alone, and is not taken for the meeting the list shows unless
+  the list holds this very mail. `eventId` and `previousStart` still say which event of the same organizer it
+  would change.
 
 An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
 `messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or
@@ -922,8 +934,8 @@ Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
 `POST /api/calendar/invitations/add`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39): "Add to
 calendar" without answering.
 
-Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `calendarId` (optional, a
-writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `messageId` (optional, as in
+`calendar.replyInvitation`), `calendarId` (optional, a writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
 lock of `calendar.replyInvitation` (409 `busy`).
 
 The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
@@ -943,7 +955,7 @@ came from a mail or from a calendar.
 
 Body: `uid` (string, 1..1000), `recurrenceId` (string max 40 or null, default null), `status`
 (`ACCEPTED`|`DECLINED`|`TENTATIVE`), `calendarId` (uuid, optional: where to put a mail-only invitation),
-`timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
+`messageId` (uuid, optional: the mail whose card the answer is given from), `timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
 `Invalid calendar`, `Invalid time zone`.
 
 Behaviour:
@@ -952,9 +964,15 @@ Behaviour:
   gets 409 `{ error, code: "busy" }`.
 - The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
   code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
+- `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
+  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. It is `gone`
+  when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer. Without it
+  (older apps) the answer is to the known meeting, never to such a mail.
 - Source `calendar`: same as `calendar.replyEvent` (the calendar copy is answered, REPLY mailed in mail mode),
   for the occurrence if `recurrenceId` is given.
-- Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address if it is
+- Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address (when the
+  sender listed several of the user's: the one the mail was delivered to, an alias first, else one of its To or Cc, else the
+  account's) if it is
   one of the user's accounts or aliases, else from the account the invitation arrived in; no such sender: 400
   `{ code: "no_sender" }`. Then the answer is recorded (`calendar_invite_replies`, per sequence, so a later
   revision asks again), then the event is written into a calendar: over the existing copy brought up to the
@@ -980,7 +998,8 @@ in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calenda
 to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
 owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
 `400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
-`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed. The test is on the
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL`, or with any class other than `PUBLIC` (one that is not known is private,
+RFC 5545 3.8.1.3), are left out of shared calendars and of the public feed. The test is on the
 whole stored resource: when the series or any of its exceptions (`RECURRENCE-ID` overrides) carries such a class,
 every event of the resource is left out, exceptions without a class of their own included.
 
@@ -1002,7 +1021,8 @@ or an address a CalDAV server lists grants nothing.
   a user they share no conversation or voice room with there is no user: `calendar.shareTargets` leaves them out, a share to their address is not
   bound, and one bound before reads as `email`, without a name, `pending`.
 - `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
-  owner is shown to the recipient by an address the owner proved, else by user name.
+  owner is shown to the recipient by an address the owner proved, else by user name (`ownerEmail`, told apart by
+  `ownerEmailVerified`), always beside the display name, which is free text.
   `kind` is `user`
   when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
   (`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
@@ -1017,7 +1037,9 @@ the user's.
 ## calendar.addShare
 
 `POST /api/calendar/calendars/:id/shares` `{ email, permission }`. 400 `invalid_email`, `own_address`,
-`write_unavailable`; 409 `already_shared`; 404.
+`write_unavailable`; 409 `already_shared`; 404. Counted in the limit of
+[calendar.shareTargets](#calendarsharetargets), since the answer names the account behind the address: 429 with
+`Retry-After`.
 
 ## calendar.updateShare
 
@@ -1115,6 +1137,23 @@ weekdays.
   `recurrence`.
 - **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.
 
+## What others wrote
+
+An invitation or an imported file is an object someone else wrote (`apps/api/src/calendar/received.ts`, `mailer.ts`):
+
+- **Recipients.** An ORGANIZER or ATTENDEE that is not exactly one address (a list, a name with an address) is never
+  mailed: it counts as refused (`502` for an answer). One mail goes to 200 guests at most.
+- **Guests of an imported file.** Each gets `X-PLIMAIL-IMPORTED=1` on its ATTENDEE and is never mailed by Plimail: no
+  update, no cancellation, even when the file names the user as organizer. Guests the user adds afterwards are.
+  `Occurrence.guestsImported` (optional) says so, and the delete dialog of the web too.
+- **Several organizers.** An object whose VEVENTs name different ORGANIZERs is mailed to no guest (`inviteError`).
+- **Alarms.** Those of an invitation are dropped; the ones the user set on their copy stay. An import keeps at most 5 on
+  each VEVENT, `DISPLAY` and `AUDIO` only.
+- **File name.** A UID that is no plain file name (`[A-Za-z0-9@._-]`, 150 characters) is replaced by its hash in the
+  URL of the object, as in an import.
+- **Junk.** An invitation in the Junk folder lists, changes and withdraws nothing. One in Trash still counts as a
+  revision the user has seen.
+
 ## calendar.importIcs
 
 `POST /api/calendar/calendars/:id/import`. Auth: session. New in the rewrite (asked by the web on #49,
@@ -1150,7 +1189,7 @@ Duplicates: an event whose UID is already in the calendar's local copy (`calenda
 `<calendar>/<uid>.ics` (or a SHA-256 of the UID when it is not a safe path segment) with `If-None-Match: *`,
 like `calendar.createEvent`, and stores what the server holds (the sent text when the server returns an ETag,
 else re-read). A `412` (an object of that name is already on the server, not yet synced) counts as skipped. No
-mail is ever sent: ORGANIZER and ATTENDEE are kept, and on a server that schedules itself (RFC 6638) they get
+mail is ever sent, then or later ([what others wrote](#what-others-wrote)): ORGANIZER and ATTENDEE are kept, and on a server that schedules itself (RFC 6638) they get
 `SCHEDULE-AGENT=CLIENT` so the server does not invite anyone either; `Schedule-Reply: F` is sent too. An event
 the server refuses goes to `failed` with the server's reason and the others go on; after 5 refusals in a row
 with nothing created, the rest are reported `Not attempted` and the import stops. When nothing was created
@@ -1177,7 +1216,7 @@ filename*=UTF-8''<name>.ics` (the display name, else the name; control and path 
 characters, non-ASCII as `_` in `filename`), `Cache-Control: no-store`. The body is one VCALENDAR
 (`PRODID:-//Plimail//Calendar//EN`, `X-WR-CALNAME`, no `METHOD`) with every VTIMEZONE once and every VEVENT of
 the calendar's local copy as the server sent it: series with their exceptions and `EXDATE`, `VALARM`,
-attendees. Unlike `calendar.publicFeed`, private (`CLASS:PRIVATE` or `CONFIDENTIAL`) events are kept: this is
+attendees. Unlike `calendar.publicFeed`, private (any `CLASS` other than `PUBLIC`) events are kept: this is
 the owner's own copy. Importing the export into the same calendar skips every event (same UIDs).
 
 ## calendar.subscribeIcs

@@ -1,7 +1,6 @@
 // The reading pane: body, headers, Bcc, attachments, ZIP and raw source (specs/api/mail-read.md).
 // The body comes from Postgres when stored, else from the engine, then is sanitized and stored.
-import { deflateRawSync } from 'node:zlib';
-import type { MessageRef } from '@plimail/contract';
+import { type MessageRef, senderState } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
@@ -39,7 +38,7 @@ import type { MailOps } from './engine.ts';
 import { type ImageSigner, sniffImageType } from './imageProxy.ts';
 import { type InlineImageSigner, type InlineImageUrl, inlineImageUrl } from './inlineImageUrls.ts';
 import { paintsItsOwnColors } from './render.ts';
-import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
+import { FOLDER_UID_VALIDITY, IN_JUNK, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -76,6 +75,9 @@ export type BodyRow = {
   bcc_addresses: unknown;
   sender_email: string | null;
   sender_verified?: boolean | null;
+  sender_failed?: boolean | null;
+  /** Has the headers of a mailing list or of bulk mail. */
+  is_bulk?: boolean | null;
   sender_name: string | null;
   forwarded_from_email: string | null;
   forwarded_from_name: string | null;
@@ -91,6 +93,7 @@ export type BodyRow = {
   uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
+  in_junk?: boolean;
   /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
   inline_images?: ReadonlyMap<string, InlineImage>;
   /** Those served by URL (`withBodyImages` with a signer): the table holds them, their bytes are not read. */
@@ -118,6 +121,8 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.bcc_addresses',
       'm.sender_email',
       'm.sender_verified',
+      'm.sender_failed',
+      'm.is_bulk',
       'm.sender_name',
       'm.forwarded_from_email',
       'm.forwarded_from_name',
@@ -129,7 +134,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.in_reply_to',
       'm.thread_references',
     ])
-    .select(sql<boolean>`${IS_DRAFT}`.as('is_draft'))
+    .select([sql<boolean>`${IS_DRAFT}`.as('is_draft'), sql<boolean>`${IN_JUNK}`.as('in_junk')])
     .select(FOLDER_UID_VALIDITY.as('uid_validity'))
     .where('m.id', '=', id)
     .where('a.user_id', '=', userId)
@@ -308,17 +313,23 @@ export async function knownSender(db: Database, userId: string, email: string | 
 
 /**
  * The image preferences of one body: `senderKnown` is looked up only when it can change the answer (images
- * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted).
+ * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted). A draft is the user's own, but
+ * the pictures it quotes are of the mail it answers: its From says nothing about them. In Junk no From is
+ * believed, the trusted senders' neither. When the server reports a failure of the sender, a known one is not
+ * recognized; a sender the user listed as trusted still is, and one the server says nothing of too.
  */
 export async function bodyImagePrefs(
   db: Database,
   userId: string,
-  sender: string | null,
+  row: Pick<BodyRow, 'from_email' | 'is_draft' | 'in_junk' | 'sender_verified' | 'sender_failed'>,
   forceShow: boolean,
 ): Promise<{ prefs: ImagePrefs; senderKnown: boolean }> {
-  const prefs = await imagePrefs(db, userId);
-  const asks = prefs.known !== false && imagesBlocked(prefs, sender, forceShow);
-  return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, sender) : false };
+  const stored = await imagePrefs(db, userId);
+  const prefs = row.in_junk ? { ...stored, known: false, addresses: [], domains: [] } : stored;
+  const failed = senderState(row.sender_verified, row.sender_failed) === 'failed';
+  const asks =
+    !row.is_draft && !failed && prefs.known !== false && imagesBlocked(prefs, row.from_email, forceShow);
+  return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, row.from_email) : false };
 }
 
 /**
@@ -339,7 +350,8 @@ export const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
 /** All the inline images of one body together. */
 export const MAX_INLINE_TOTAL_BYTES = 30 * 1024 * 1024;
 
-const HTTP_IMAGE = /<img\b[^>]*\bsrc\s*=\s*["']?\s*http:\/\//i;
+// One place for each run of white space, and no `<` inside a tag (stored bodies escape it): linear on any body.
+const HTTP_IMAGE = /<img\b[^<>]*\bsrc\s*=\s*(?:["']\s*)?http:\/\//i;
 
 /** A stored body worth fetching again: unresolved cid: images, http images from before, image parts. */
 export function needsRepair(row: BodyRow): boolean {
@@ -654,6 +666,9 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     trackersBlocked: pixels + links,
     trackersBlockedByKind: { pixels, links },
     senderVerified: row.sender_verified ?? null,
+    senderFailed: row.sender_failed ?? null,
+    // A list changes the mails it passes on, and their signature then fails: nothing is said of those.
+    senderWarning: senderState(row.sender_verified, row.sender_failed) === 'failed' && row.is_bulk !== true,
     senderEmail: sender ? row.sender_email : null,
     senderName: sender ? row.sender_name : null,
     forwardedFromEmail: row.forwarded_from_email,
@@ -910,63 +925,4 @@ export function uniqueNames(names: string[]): string[] {
       }
     }
   });
-}
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-export function crc32(data: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const byte of data) c = (CRC_TABLE[(c ^ byte) & 0xff] as number) ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/** A ZIP archive (deflate level 6, UTF-8 names), built in memory: the input is capped at 150 MB. */
-export function buildZip(files: Array<{ name: string; content: Uint8Array }>): Uint8Array {
-  const chunks: Buffer[] = [];
-  const central: Buffer[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const name = Buffer.from(file.name, 'utf8');
-    const data = deflateRawSync(file.content, { level: 6 });
-    const crc = crc32(file.content);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(file.content.length, 22);
-    local.writeUInt16LE(name.length, 26);
-    chunks.push(local, name, data);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(20, 4);
-    entry.writeUInt16LE(20, 6);
-    entry.writeUInt16LE(0x0800, 8);
-    entry.writeUInt16LE(8, 10);
-    entry.writeUInt32LE(crc, 16);
-    entry.writeUInt32LE(data.length, 20);
-    entry.writeUInt32LE(file.content.length, 24);
-    entry.writeUInt16LE(name.length, 28);
-    entry.writeUInt32LE(offset, 42);
-    central.push(entry, name);
-    offset += local.length + name.length + data.length;
-  }
-  const centralSize = central.reduce((n, b) => n + b.length, 0);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(centralSize, 12);
-  end.writeUInt32LE(offset, 16);
-  return new Uint8Array(Buffer.concat([...chunks, ...central, end]));
 }

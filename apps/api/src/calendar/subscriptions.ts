@@ -210,6 +210,7 @@ export async function fetchFeed(
     headersTimeoutMs: HEADERS_TIMEOUT_MS,
     timeoutMs: FETCH_TIMEOUT_MS,
     signal,
+    anyPort: true,
   }).catch(outboundFailure);
   if (res.status === 304 && (v.etag || v.lastModified)) {
     res.cancel();

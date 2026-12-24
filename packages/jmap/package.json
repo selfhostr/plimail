@@ -18,7 +18,7 @@
     "@plimail/core": "workspace:*",
     "@plimail/imap": "workspace:*",
     "@plimail/mime": "workspace:*",
-    "kysely": "^0.29.9"
+    "kysely": "^0.29.10"
   },
   "devDependencies": {
     "@plimail/lab": "workspace:*",

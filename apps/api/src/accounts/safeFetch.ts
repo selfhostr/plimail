@@ -5,7 +5,7 @@
 import dns from 'node:dns';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress } from '@plimail/core';
 import { validateHostLiteral } from './hosts.ts';
 
 export const FETCH_TIMEOUT_MS = 6000;
@@ -37,7 +37,9 @@ export function guardedLookup(
     };
     resolve(hostname, { all: true }, (err, addresses) => {
       if (err) return callback(err);
-      if (!allowPrivate && addresses.some((a) => isBlockedAddress(a.address))) {
+      if (
+        addresses.some((a) => isMetadataAddress(a.address) || (!allowPrivate && isBlockedAddress(a.address)))
+      ) {
         return callback(
           Object.assign(new Error('Host resolves to a private or reserved IP address'), {
             code: 'ERR_BLOCKED_PRIVATE_IP',
@@ -63,7 +65,7 @@ function once(
 ): Promise<Hop> {
   return new Promise<Hop>((resolve, reject) => {
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(host) && !allowPrivate && validateHostLiteral(host)) {
+    if (isIP(host) && (isMetadataAddress(host) || (!allowPrivate && validateHostLiteral(host)))) {
       return reject(new Error('Host is a private or reserved IP address'));
     }
     const req = request(

@@ -2,8 +2,15 @@ import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import d from './CalendarManage.module.css';
 import { writeError } from './errors.ts';
+import type { SharedWithMeT } from './localRoutes.ts';
 import { tc } from './moreStrings.ts';
 import { useAnswerShare, useLeaveShare, useSharedWithMe } from './shareQueries.ts';
+
+/** The owner's name is free text: what they proved, or the user name they sign in with, is always beside it. */
+function ownerOf(c: SharedWithMeT): string {
+  const who = c.ownerEmailVerified === false ? tc.share.userName(c.ownerEmail) : c.ownerEmail;
+  return c.ownerName ? `${c.ownerName} (${who})` : who;
+}
 
 /** The calendars others share with the user: to accept or decline when pending, to stop following when active. */
 export function SharedWithMe() {
@@ -36,7 +43,7 @@ export function SharedWithMe() {
             <span aria-hidden="true" className={d.swatchDot} style={{ background: c.color }} />
             <span className={d.sharedName}>
               <span>{c.name}</span>
-              <span className={d.muted}>{tc.share.by(c.ownerName ?? c.ownerEmail)}</span>
+              <span className={d.muted}>{tc.share.by(ownerOf(c))}</span>
             </span>
             {c.status === 'pending' ? (
               <span className={d.answers}>

@@ -59,6 +59,13 @@ function RevokeDialog({ session, onClose }: { session: SessionItem; onClose: () 
 
 function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  // API tokens are not signed out with the devices: said to who has some.
+  const tokens = useQuery({
+    queryKey: ['apiTokens.list'],
+    queryFn: ({ signal }) => api.call(route('apiTokens.list'), {}, { signal }),
+    retry: false,
+  });
+  const keepsTokens = tokens.data?.enabled === true && tokens.data.tokens.some((x) => !x.expired);
   const revoke = useMutation({
     mutationFn: () => api.call(route('auth.revokeOtherSessions')),
     onSuccess: () => {
@@ -70,7 +77,7 @@ function RevokeOthersDialog({ onClose }: { onClose: () => void }) {
     <ConfirmDialog
       open
       title={t.revokeOthersTitle}
-      body={t.revokeOthersBody}
+      body={keepsTokens ? `${t.revokeOthersBody} ${t.revokeOthersTokens}` : t.revokeOthersBody}
       confirmLabel={t.revokeOthers}
       pending={revoke.isPending}
       error={revoke.isError ? t.error : null}

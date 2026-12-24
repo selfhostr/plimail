@@ -75,3 +75,26 @@ key found there is saved to the keyring with source `wkd`). Answers `{ results: 
 error? } } }` keyed by the lowercase address, and also by the address as sent when it differs.
 `error: true` means the directory could not be asked, not that there is no key. At most 120 directory
 lookups per user per 10 minutes (`429 rate_limited` with `Retry-After`).
+What a directory answered is remembered per user, so the speed of an answer says nothing of the other users.
+
+## What a good signature covers
+
+A client says that a signature is good only when it covers everything the reader is shown. When it covers a part
+only, or when the source can be read in two ways, the client says "partly signed" and does not check it further.
+The web does this in `apps/web/src/pgp/mime.ts` (tests: `apps/web/src/pgp/coverage.test.ts`).
+
+- **PGP/MIME (RFC 3156).** The root is `multipart/signed` with `protocol="application/pgp-signature"` and exactly two
+  parts: the signed one, and one of type `application/pgp-signature` that holds the armored signature and nothing else.
+  Each delimiter is alone on its line, nothing starts like it elsewhere, and none follows the closing one. The text
+  before the first delimiter and after the last one is shown by nobody and does not count.
+- **One reading.** The root and the signature part have one `Content-Type` and at most one
+  `Content-Transfer-Encoding`; the root has one `boundary`, written as RFC 2046 says; every header line is one.
+- **Below another part.** A signed part inside a `multipart/mixed` (the footer of a mailing list) is partly signed. A
+  mail forwarded inside a signed one is covered by the outer signature. A signed mail forwarded as a file says nothing
+  about the mail that carries it.
+- **Inline.** The root is `text/plain`, and the signed block is its whole text. The headers of the signature's armor
+  (`Comment:`, `Version:`) are not signed: when there are any, the signed text is shown in place of the body.
+- **Encrypted.** Only the decrypted content is shown. The signature of the OpenPGP message covers all of it; without
+  one, the rules above apply to the decrypted entity.
+
+The Subject, the date and the other headers of a mail are outside of every signature.

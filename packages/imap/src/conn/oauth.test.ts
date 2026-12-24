@@ -1,4 +1,4 @@
-import { ImapFlow } from 'imapflow';
+import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Connector, forceClose } from './connect.ts';
 import { defaultTimings } from './constants.ts';
@@ -10,6 +10,8 @@ import type { ConnEvent, ImapCredentials } from './types.ts';
 import { startXoauthServer, type XoauthServer } from './xoauthServer.testkit.ts';
 
 const policy = { allowInsecureTls: true, allowPrivateHosts: true };
+/** The fake provider speaks plain text, which the connector never allows a token to go over. */
+const plainText = (o: ImapFlowOptions) => new ImapFlow({ ...o, doSTARTTLS: false });
 let server: XoauthServer | null = null;
 afterEach(async () => {
   await server?.close();
@@ -48,7 +50,7 @@ function fakeTokens(current: string, refreshed: string[] = [], refreshError?: st
 
 const connector = (tokens?: TokenProvider) =>
   new Connector({
-    factory: (o) => new ImapFlow(o),
+    factory: plainText,
     timings: defaultTimings,
     policy,
     ...(tokens ? { tokens } : {}),
@@ -205,6 +207,7 @@ describe('ConnectionManager with OAuth', () => {
       credentials: async () => oauthCreds(port, 'microsoft'),
       tokens,
       policy,
+      createClient: plainText,
     });
     m.on((e) => events.push(e));
     try {
@@ -237,6 +240,7 @@ describe('ConnectionManager with OAuth', () => {
       credentials: async () => oauthCreds(port, 'microsoft'),
       tokens,
       policy,
+      createClient: plainText,
     });
     m.on((e) => events.push(e));
     try {

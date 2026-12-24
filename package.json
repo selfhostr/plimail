@@ -16,6 +16,8 @@
     "test": "turbo run test",
     "check": "biome check . && turbo run typecheck test --affected",
     "licenses:check": "node scripts/licenses.mjs check",
+    "deps:audit": "node scripts/osv-check.mjs",
+    "deps:audit:test": "node --test scripts/osv-check.test.mjs",
     "lab:up": "docker compose -f lab/compose.yml up -d --wait",
     "lab:down": "docker compose -f lab/compose.yml down -v",
     "lab:testdb": "scripts/lab-testdb.sh",

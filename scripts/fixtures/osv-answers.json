@@ -1,0 +1,137 @@
+{
+  "recorded": "2026-12-24 from api.osv.dev",
+  "batch": {
+    "npm domutils@4.0.2": ["GHSA-42h4-gpjh-8xhf"],
+    "npm hono@4.13.23": ["GHSA-fchq-xxfc-3c5m"],
+    "Maven org.jetbrains.kotlin:kotlin-gradle-plugin@2.2.0": ["GHSA-r937-wjx7-w2jp"]
+  },
+  "records": {
+    "GHSA-42h4-gpjh-8xhf": {
+      "id": "GHSA-42h4-gpjh-8xhf",
+      "summary": "domutils: Many nodes from deeply nested or wide documents cause excessive CPU use in removeSubsets()",
+      "database_specific": {
+        "severity": "HIGH"
+      },
+      "affected": [
+        {
+          "package": {
+            "name": "domutils",
+            "ecosystem": "npm",
+            "purl": "pkg:npm/domutils"
+          },
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "1.3.0"
+                },
+                {
+                  "fixed": "4.1.0"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "GHSA-r937-wjx7-w2jp": {
+      "id": "GHSA-r937-wjx7-w2jp",
+      "summary": "JetBrains Kotlin: Unsafe Deserialization in Kotlin Build Cache Enables Code Execution",
+      "database_specific": {
+        "severity": "MODERATE"
+      },
+      "affected": [
+        {
+          "package": {
+            "name": "org.jetbrains.kotlin:kotlin-gradle-plugin",
+            "ecosystem": "Maven",
+            "purl": "pkg:maven/org.jetbrains.kotlin/kotlin-gradle-plugin"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.4.20-Beta1"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "GHSA-fchq-xxfc-3c5m": {
+      "id": "GHSA-fchq-xxfc-3c5m",
+      "summary": "Hono: AWS Lambda adapters put the `Host` header into the request URL without a check, leading to path confusion behind an Application Load Balancer",
+      "database_specific": {
+        "severity": "LOW"
+      },
+      "affected": [
+        {
+          "package": {
+            "name": "@hono/aws-lambda",
+            "ecosystem": "npm",
+            "purl": "pkg:npm/%40hono/aws-lambda"
+          },
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.0.3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "@hono/lambda-edge",
+            "ecosystem": "npm",
+            "purl": "pkg:npm/%40hono/lambda-edge"
+          },
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.0.3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "hono",
+            "ecosystem": "npm",
+            "purl": "pkg:npm/hono"
+          },
+          "ranges": [
+            {
+              "type": "SEMVER",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "4.13.26"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

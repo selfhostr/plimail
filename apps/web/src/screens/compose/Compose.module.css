@@ -507,6 +507,13 @@
   font-size: var(--fs-sm);
 }
 
+.unkept {
+  flex-shrink: 0;
+  margin: var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
 .textBtn {
   display: flex;
   align-items: center;
@@ -815,6 +822,12 @@
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-item);
+}
+
+.prose img[data-held] {
+  min-width: 20px;
+  min-height: 20px;
+  outline: 1px dashed var(--c-line-strong);
 }
 
 .prose img:global(.ProseMirror-selectednode) {

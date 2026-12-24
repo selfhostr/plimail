@@ -1,13 +1,13 @@
 // A ManageSieve client (RFC 5804). Written here rather than taken from npm: the published clients
 // are young, single-maintainer, or treat STARTTLS as optional.
 //
-// The password leaves only over TLS, unless the administrator allows plain text (the same
-// `HostPolicy` as IMAP). Every read has a deadline; a session that fails or times out is destroyed,
+// The password leaves only over TLS, unless core's `plainTextAllowed` lets this account do without (the same
+// rule as IMAP). Every read has a deadline; a session that fails or times out is destroyed,
 // never logged out, since a hung transport cannot be talked out of. Commands run one at a time.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, Socket } from 'node:net';
 import { type TLSSocket, connect as tlsConnect } from 'node:tls';
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, plainTextAllowed } from '@plimail/core';
 import type { HostPolicy } from '@plimail/imap';
 import { SieveError } from './errors.ts';
 import {
@@ -15,15 +15,18 @@ import {
   checkScriptName,
   encodeString,
   parseCapabilities,
-  parseLine,
-  parseResponse,
   type Response,
+  ResponseReader,
 } from './protocol.ts';
 
 export const MANAGESIEVE_PORT = 4190;
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** Largest response accepted: well above any script a server stores (Dovecot's default limit is 1 MiB). */
 const DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+/** Every answer but a script: the capabilities, the list of scripts (thousands of them), a status line. */
+const SHORT_RESPONSE_BYTES = 256 * 1024;
+/** A session is up to ten commands; its connection, and the lock of the account, are held until its end. */
+const SESSION_MS = 60_000;
 
 export type Address = { address: string; family: number };
 export type Lookup = (host: string) => Promise<Address[]>;
@@ -37,13 +40,15 @@ export type ManageSieveOptions = {
   pass: string;
   /** Authorization identity for SASL PLAIN (admin acting for a user); usually left out. */
   authzid?: string;
-  /** Same rules as IMAP: plain text and skipped certificate checks need `allowInsecureTls`. */
+  /** Same rules as IMAP: skipped certificate checks and plain text (core's `plainTextAllowed`). */
   policy?: HostPolicy;
   /** Skip certificate checks; honoured only when the policy also allows insecure TLS. */
   skipTlsVerify?: boolean;
   /** Deadline of the connection and of each command. */
   timeoutMs?: number;
   maxResponseBytes?: number;
+  /** Deadline of the whole session, whatever each command took. */
+  sessionMs?: number;
   lookup?: Lookup;
   /** Extra trusted CA certificates (tests, private CAs). */
   ca?: string | Buffer | Array<string | Buffer>;
@@ -61,23 +66,27 @@ type Challenge = { challenge: string };
 /** Reads responses from one socket (then from its TLS replacement after STARTTLS). */
 class Wire {
   socket: Socket;
-  private buf: Buffer = Buffer.alloc(0);
+  private readonly reader = new ResponseReader();
   private waiter: {
     resolve: (r: Response | Challenge) => void;
     reject: (e: SieveError) => void;
     sasl: boolean;
+    maxBytes: number;
   } | null = null;
   private failure: SieveError | null = null;
   private readonly maxBytes: number;
+  /** When the whole session has to be over. */
+  private readonly until: number;
   private readonly onData = (chunk: Buffer) => this.data(chunk);
   private readonly onError = (err: Error) =>
     this.fail(new SieveError('closed', `ManageSieve connection error: ${err.message}`, { cause: err }));
   private readonly onClose = () =>
     this.fail(new SieveError('closed', 'ManageSieve server closed the connection'));
 
-  constructor(socket: Socket, maxBytes: number) {
+  constructor(socket: Socket, maxBytes: number, until: number) {
     this.socket = socket;
     this.maxBytes = maxBytes;
+    this.until = until;
     this.attach(socket);
   }
 
@@ -92,7 +101,7 @@ class Wire {
    * STARTTLS OK would be read as if they came over TLS (command injection), so they are refused.
    */
   release(): Socket {
-    if (this.buf.length > 0) {
+    if (this.reader.pending > 0) {
       this.fail(new SieveError('protocol', 'ManageSieve server sent data before the TLS handshake'));
       throw this.failure;
     }
@@ -113,68 +122,52 @@ class Wire {
 
   private data(chunk: Buffer) {
     if (this.failure) return;
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    this.reader.push(chunk);
     this.pump();
   }
 
   private pump() {
-    if (!this.waiter || this.buf.length === 0) {
-      if (this.buf.length > this.maxBytes + 64 * 1024) {
-        this.fail(new SieveError('protocol', 'ManageSieve response too large'));
+    const max = this.waiter?.maxBytes ?? this.maxBytes;
+    if (this.waiter && this.reader.pending > 0) {
+      let res: Response | Challenge | null;
+      try {
+        res = this.reader.next(max, this.waiter.sasl);
+      } catch (err) {
+        this.fail(err instanceof SieveError ? err : new SieveError('protocol', errText(err)));
+        return;
       }
-      return;
-    }
-    let res: Response | null;
-    try {
-      if (this.waiter.sasl) {
-        // during AUTHENTICATE a line that is only a string is a SASL continuation (RFC 5804 2.1)
-        const line = parseLine(this.buf, 0, this.maxBytes);
-        const [only, ...more] = line?.tokens ?? [];
-        if (line && only?.kind === 'string' && more.length === 0) {
-          this.buf = this.buf.subarray(line.next);
-          const w = this.waiter;
-          this.waiter = null;
-          w.resolve({ challenge: only.value });
+      if (res) {
+        if ('status' in res && res.status === 'BYE') {
+          this.fail(
+            new SieveError('closed', res.text || 'ManageSieve server ended the session', {
+              serverCode: res.code,
+            }),
+          );
           return;
         }
+        const w = this.waiter;
+        this.waiter = null;
+        w.resolve(res);
+        return;
       }
-      res = parseResponse(this.buf, this.maxBytes);
-    } catch (err) {
-      this.fail(err instanceof SieveError ? err : new SieveError('protocol', errText(err)));
-      return;
     }
-    if (!res) {
-      if (this.buf.length > this.maxBytes + 64 * 1024) {
-        this.fail(new SieveError('protocol', 'ManageSieve response too large'));
-      }
-      return;
-    }
-    this.buf = this.buf.subarray(res.consumed);
-    if (res.status === 'BYE') {
-      this.fail(
-        new SieveError('closed', res.text || 'ManageSieve server ended the session', {
-          serverCode: res.code,
-        }),
-      );
-      return;
-    }
-    const w = this.waiter;
-    this.waiter = null;
-    w.resolve(res);
+    if (this.reader.pending > max + 64 * 1024)
+      this.fail(new SieveError('protocol', 'ManageSieve response too large'));
   }
 
   /** The next response, or a SieveError; a deadline that passes destroys the connection. */
-  read(timeoutMs: number): Promise<Response> {
-    return this.wait(timeoutMs, false) as Promise<Response>;
+  read(timeoutMs: number, maxBytes = SHORT_RESPONSE_BYTES): Promise<Response> {
+    return this.wait(timeoutMs, false, Math.min(maxBytes, this.maxBytes)) as Promise<Response>;
   }
 
   /** The answer to AUTHENTICATE: its final response, or a continuation from the server. */
   readAuth(timeoutMs: number): Promise<Response | Challenge> {
-    return this.wait(timeoutMs, true);
+    return this.wait(timeoutMs, true, Math.min(SHORT_RESPONSE_BYTES, this.maxBytes));
   }
 
-  private wait(timeoutMs: number, sasl: boolean): Promise<Response | Challenge> {
+  private wait(commandMs: number, sasl: boolean, maxBytes: number): Promise<Response | Challenge> {
     if (this.failure) return Promise.reject(this.failure);
+    const timeoutMs = Math.max(0, Math.min(commandMs, this.until - Date.now()));
     return new Promise<Response | Challenge>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.fail(
@@ -194,6 +187,7 @@ class Wire {
           reject(e);
         },
         sasl,
+        maxBytes,
       };
       this.pump();
     });
@@ -237,7 +231,7 @@ export class ManageSieveSession {
   }
 
   /** Runs one command; an answer other than OK throws `rejected` with the server's code and text. */
-  private command(parts: Array<string | Buffer>, what: string): Promise<Response> {
+  private command(parts: Array<string | Buffer>, what: string, maxBytes?: number): Promise<Response> {
     const run = async () => {
       if (this.ended) throw new SieveError('closed', 'ManageSieve session already closed');
       const line = Buffer.concat([
@@ -248,7 +242,7 @@ export class ManageSieveSession {
         Buffer.from('\r\n'),
       ]);
       this.wire.write(line);
-      const res = await this.wire.read(this.timeoutMs);
+      const res = await this.wire.read(this.timeoutMs, maxBytes);
       if (res.status !== 'OK') {
         throw new SieveError('rejected', res.text || `${what} was refused`, { serverCode: res.code });
       }
@@ -279,7 +273,7 @@ export class ManageSieveSession {
   /** The script's text; `rejected` with serverCode `NONEXISTENT` when there is none. */
   async getScript(name: string): Promise<string> {
     checkScriptName(name);
-    const res = await this.command(['GETSCRIPT', encodeString(name)], 'GETSCRIPT');
+    const res = await this.command(['GETSCRIPT', encodeString(name)], 'GETSCRIPT', Number.POSITIVE_INFINITY);
     const first = res.lines[0]?.[0];
     if (first?.kind !== 'string') throw new SieveError('protocol', 'GETSCRIPT answered without the script');
     return first.value;
@@ -389,6 +383,9 @@ async function resolve(host: string, policy: HostPolicy, lookup: Lookup): Promis
   if (addresses.length === 0) throw new SieveError('unreachable', `ManageSieve host ${host} did not resolve`);
   if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
     throw new SieveError('host_refused', `ManageSieve host ${host} resolves to a private address`);
+  }
+  if (addresses.some((a) => isMetadataAddress(a.address))) {
+    throw new SieveError('host_refused', `${host} is not a mail server address`);
   }
   return addresses;
 }
@@ -502,6 +499,7 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
   const policy = opts.policy ?? {};
   const port = opts.port ?? MANAGESIEVE_PORT;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const until = Date.now() + (opts.sessionMs ?? SESSION_MS);
   const implicit = opts.tls === 'implicit';
   const tlsP: TlsParams = {
     servername: isIP(opts.host) ? undefined : opts.host,
@@ -511,11 +509,13 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
   };
   const addresses = await resolve(opts.host, policy, opts.lookup ?? defaultLookup);
 
+  let plainOk = false;
   let socket: Socket | null = null;
   let lastErr: unknown = null;
   for (const a of addresses) {
     try {
       socket = await dial(a.address, port, implicit, tlsP, timeoutMs);
+      plainOk = plainTextAllowed(policy, opts, [a.address]);
       break;
     } catch (err) {
       lastErr = err;
@@ -525,7 +525,7 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
   }
   if (!socket) throw lastErr;
 
-  const wire = new Wire(socket, opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES);
+  const wire = new Wire(socket, opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, until);
   try {
     let greeting = await wire.read(timeoutMs);
     if (greeting.status !== 'OK')
@@ -547,14 +547,14 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
           throw new SieveError('closed', greeting.text || 'ManageSieve refused after TLS');
         caps = parseCapabilities(greeting.lines);
         secure = true;
-      } else if (!policy.allowInsecureTls) {
+      } else if (!plainOk) {
         throw new SieveError(
           'no_starttls',
           `${opts.host} offers ManageSieve without STARTTLS; plain text is disabled`,
         );
       }
     }
-    if (!secure && !policy.allowInsecureTls) {
+    if (!secure && !plainOk) {
       throw new SieveError('no_starttls', 'Plain-text ManageSieve is disabled by the administrator');
     }
     if (!caps.sasl.includes('PLAIN')) {

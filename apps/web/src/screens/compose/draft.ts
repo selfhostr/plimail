@@ -79,6 +79,8 @@ export type ComposeDraft = {
   subject: string;
   /** The editor's HTML. */
   html: string;
+  /** Where the editor shows the remote pictures of `html` from: this server's proxy, by their own address. */
+  images?: Record<string, string>;
   /** The editor's text, to tell an empty body from a written one. */
   text: string;
   attachments: Attachment[];
@@ -94,6 +96,13 @@ export type ComposeDraft = {
   priority: Priority;
   /** Asks the recipient's mail program for a read receipt (`Disposition-Notification-To`). */
   readReceipt: boolean;
+  /**
+   * « Chiffrer avec PGP » and « Signer avec PGP » as chosen: they follow the message wherever it comes back from (an
+   * undone or failed send, a window of its own, a reload). While `encrypt` is on, nothing of it is written in the
+   * clear, neither in Drafts nor in this browser (localDraft.ts).
+   */
+  encrypt?: boolean;
+  sign?: boolean;
 };
 
 export type Priority = 'high' | 'normal' | 'low';
@@ -198,6 +207,9 @@ export function isBlank(d: ComposeDraft): boolean {
     !d.text.trim()
   );
 }
+
+/** Something would be lost with it: a picture alone counts, which `isBlank` does not see. */
+export const hasContent = (d: ComposeDraft): boolean => !isBlank(d) || /<img\b/i.test(d.html);
 
 /**
  * Without the NUL characters some apps put in copied text: the server refuses any input holding one (Postgres

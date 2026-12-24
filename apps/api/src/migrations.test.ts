@@ -652,6 +652,7 @@ describe('MIGRATIONS', () => {
     // 0102 adds a nullable column to `messages` and to `email_accounts`, tables of the old backend, and three tables
     // of this one: the old backend never names the columns (its inserts list theirs), so it still runs after a rollback.
     // 0103 adds two tables of this backend and changes nothing else.
+    // 0105 adds a second nullable column to `messages`, which the old backend never names either.
     // 0092: one statement points the foreign keys of the chat tables at chat_org_people instead of chat_org_members.
     // It drops and adds constraints of tables of this backend, no column and no row; the rest of 0092 is held to the
     // list like any other.
@@ -662,7 +663,7 @@ describe('MIGRATIONS', () => {
     let repointed = 0;
     // 0101 adds a column with a constant default to chat_conversation_settings, a table of this backend (0095); 0102 adds two nullable columns.
     for (const m of MIGRATIONS.filter(
-      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103)_/.test(x.name),
+      (x) => !/^(000[34]|0063|0064|0066|0085|0089|0098|0100|0101|0102|0103|0105)_/.test(x.name),
     )) {
       for (const s of m.statements) {
         if (m.name === '0092_chat_externals' && repoint(s)) repointed++;
@@ -813,6 +814,7 @@ describe('applying to a database in each state', () => {
       'pending_flag_pushes',
       'push_device_features',
       'push_devices',
+      'push_subscription_sign_ins',
       'recovery_email_changes',
       'send_idempotency',
       'sender_account_state',
@@ -829,20 +831,27 @@ describe('applying to a database in each state', () => {
       'user_session_epochs',
       'user_totp_steps',
     ]);
-    // The only changes to tables of the old backend: a nullable column each, last, with no default (0089 fills its own
+    // The only changes to tables of the old backend: nullable columns, last, with no default (0089 fills its own
     // by a trigger, 0102 leaves NULL for « not looked at »), so what the old backend reads and writes is as it was.
-    const added: Record<string, [string, string]> = {
-      users: ['avatar_color', 'smallint'],
-      email_accounts: ['trusted_authserv_id', 'text'],
-      messages: ['sender_verified', 'boolean'],
+    const added: Record<string, [string, string][]> = {
+      users: [['avatar_color', 'smallint']],
+      email_accounts: [['trusted_authserv_id', 'text']],
+      messages: [
+        ['sender_verified', 'boolean'],
+        ['sender_failed', 'boolean'],
+      ],
     };
     const after = await Promise.all(old.map((t) => columnsOf(client, t)));
     const expected = shapes.map((shape, i) => {
-      const column = added[old[i] as string];
-      if (!column) return shape;
+      const columns = added[old[i] as string] ?? [];
       return [
         ...shape,
-        { column_name: column[0], data_type: column[1], is_nullable: 'YES', column_default: null },
+        ...columns.map(([column_name, data_type]) => ({
+          column_name,
+          data_type,
+          is_nullable: 'YES',
+          column_default: null,
+        })),
       ];
     });
     expect(after).toEqual(expected);

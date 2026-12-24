@@ -68,6 +68,11 @@ export class Cooldowns {
     return l && l.until > this.now() ? l.until : 0;
   }
 
+  /** Until when a refused password is not tried again, or 0. */
+  authUntil(accountId: string): number {
+    return this.live.get(accountId)?.kind === 'auth' ? this.liveUntil(accountId) : 0;
+  }
+
   secondaryUntil(accountId: string): number {
     const s = this.secondary.get(accountId);
     return s && s.until > this.now() ? s.until : 0;

@@ -49,7 +49,12 @@ export type AuthStamp = {
   /** How many Authentication-Results lines the block has (`entries` keeps the first four). */
   arCount: number;
   entries: ArEntry[];
+  /** Put in the mailbox by an import (`IMPORTED_HEADER`): no server received it, its headers are a file's. */
+  imported?: boolean;
 };
+
+/** Written by the import on top of each message. A sender who writes it only makes his own mail unverified. */
+export const IMPORTED_HEADER = 'X-Plimail-Imported';
 
 const MAX_ENTRIES = 4;
 const MAX_HEADER_LINES = 400;
@@ -86,9 +91,22 @@ function hostOf(value: string): string {
   return HOST.test(host) && /[a-z]/.test(host.slice(host.lastIndexOf('.') + 1)) ? host : '';
 }
 
+/** `value` with a space for each `( ... )`. One pass: a sender may write thousands of `(` that nothing closes. */
+function withoutComments(value: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = value.indexOf('(', from);
+    const close = open < 0 ? -1 : value.indexOf(')', open + 1);
+    if (close < 0) return out + value.slice(from);
+    out += `${value.slice(from, open)} `;
+    from = close + 1;
+  }
+}
+
 /** `by <host>` of a Received header ('' when it names none, like Google's `by 2002:a17:...`). */
 function receivedByOf(value: string): string {
-  const m = /\bby\s+([^\s;()]+)/i.exec(value.replace(/\([^)]*\)/g, ' '));
+  const m = /\bby\s+([^\s;()]+)/i.exec(withoutComments(value));
   return m?.[1] ? hostOf(m[1]) : '';
 }
 
@@ -257,6 +275,7 @@ export function authSenderOf(value: string, by: string): string | null {
 /** The summary of a raw header block. `fromEmail` is the address of the From header. */
 export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStamp {
   const lines = orderedHeaders(block);
+  const imported = lines.some((l) => l.name === IMPORTED_HEADER.toLowerCase());
   const hosts: string[] = [];
   const entries: ArEntry[] = [];
   let arCount = 0;
@@ -288,7 +307,9 @@ export function stampOf(block: Uint8Array | string, fromEmail: string): AuthStam
           .toLowerCase() || null
       : null;
   return {
-    receivedBy,
+    ...(imported ? { imported } : {}),
+    // Not a vote for the name of the account's server either.
+    receivedBy: imported ? null : receivedBy,
     firstReceivedBy: hosts[0] ?? null,
     receivedCount: hosts.length,
     authSender,
@@ -311,7 +332,8 @@ export type SenderReason =
   | 'unreadable'
   | 'not_top'
   | 'no_receipt'
-  | 'authenticated';
+  | 'authenticated'
+  | 'imported';
 
 export type SenderVerdict = {
   /** True: the server vouches for the From domain. False: it does not. Null: nothing can be said yet. */
@@ -393,6 +415,7 @@ export function judgeSender(
 ): SenderVerdict {
   const no = (reason: SenderReason, failed = false): SenderVerdict => ({ verified: false, reason, failed });
   if (ctx.junk) return no('junk');
+  if (stamp.imported) return no('imported');
   if (!ctx.trusted) return { verified: null, reason: 'unknown_server', failed: false };
   const trusted = ctx.trusted;
   const names = [trusted, ...(ctx.hosts ?? [])];
@@ -487,10 +510,17 @@ export function authenticatedAs(
   );
 }
 
-/** Relaxed alignment (RFC 7489): both names belong to one organisation, and neither is a public suffix. */
+/**
+ * Both names belong to one organisation (relaxed alignment, RFC 7489), and one is the other or above it. Two names
+ * side by side (`a.uk.com`, `b.uk.com`) are not enough: under a suffix that a company sells names of, and which the
+ * ICANN part of the list does not have, they are two strangers.
+ */
 export function aligned(a: string, b: string): boolean {
-  const x = registrableDomain(a.replace(/\.$/, '').toLowerCase());
-  return x !== null && x === registrableDomain(b.replace(/\.$/, '').toLowerCase());
+  const x = a.replace(/\.$/, '').toLowerCase();
+  const y = b.replace(/\.$/, '').toLowerCase();
+  if (x !== y && !x.endsWith(`.${y}`) && !y.endsWith(`.${x}`)) return false;
+  const domain = registrableDomain(x);
+  return domain !== null && domain === registrableDomain(y);
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');

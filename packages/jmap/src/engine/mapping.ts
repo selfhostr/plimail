@@ -14,7 +14,7 @@ import {
   headerFields,
   type MessageRow,
 } from '@plimail/imap';
-import { parseHeadersOnly } from '@plimail/mime';
+import { boundHeaderBlock, parseHeadersOnly } from '@plimail/mime';
 
 const SYSTEM: Record<string, string> = {
   $seen: '\\Seen',
@@ -86,7 +86,7 @@ export type LightEmail = Pick<JmapEmail, 'id' | 'mailboxIds' | 'keywords'>;
 /** The header block the Email's raw header fields make up, as UTF-8 bytes. */
 export function headerBlock(email: Pick<JmapEmail, 'headers'>): Uint8Array {
   const lines = (email.headers ?? []).map((h) => `${h.name}:${h.value}`);
-  return new TextEncoder().encode(`${lines.join('\r\n')}\r\n\r\n`);
+  return boundHeaderBlock(new TextEncoder().encode(`${lines.join('\r\n')}\r\n\r\n`));
 }
 
 const noNul = (s: string): string => s.replaceAll('\u0000', '');
@@ -161,23 +161,31 @@ export function specialUseOf(role: string | null | undefined): string | null {
   return `\\${role.charAt(0).toUpperCase()}${role.slice(1)}`;
 }
 
+/** Mailboxes of one account, and characters of a path: the read model indexes paths, a longer one cannot be stored. */
+export const MAX_MAILBOXES = 10_000;
+export const MAX_PATH_CHARS = 2_000;
+
 /**
  * The folder of each mailbox. A parent that is not in the list (or a cycle) makes a mailbox top level. Two
- * mailboxes that would get the same path (a `/` in a name) keep it apart with the mailbox id.
+ * mailboxes that would get the same path (a `/` in a name) keep it apart with the mailbox id. Throws past
+ * MAX_MAILBOXES or MAX_PATH_CHARS.
  */
 export function mailboxFolders(list: readonly JmapMailbox[]): MailboxFolder[] {
+  if (list.length > MAX_MAILBOXES) throw new Error(`the server lists more than ${MAX_MAILBOXES} mailboxes`);
   const byId = new Map(list.map((m) => [m.id, m]));
   const memo = new Map<string, string>();
   const pathOf = (m: JmapMailbox, seen: Set<string>): string => {
     const known = memo.get(m.id);
     if (known !== undefined) return known;
+    // A level takes two characters at least ("a/"): a deeper tree cannot fit, and is not walked.
+    if (seen.size * 2 > MAX_PATH_CHARS) throw new Error('the server nests its mailboxes too deep');
     let path: string;
     if (m.role === 'inbox') path = 'INBOX';
     else {
       const parent = m.parentId ? byId.get(m.parentId) : undefined;
-      path =
-        parent && !seen.has(parent.id) ? `${pathOf(parent, new Set([...seen, m.id]))}/${m.name}` : m.name;
+      path = parent && !seen.has(parent.id) ? `${pathOf(parent, seen.add(m.id))}/${m.name}` : m.name;
     }
+    if (path.length > MAX_PATH_CHARS) throw new Error('a mailbox of the server has a name too long');
     memo.set(m.id, path);
     return path;
   };

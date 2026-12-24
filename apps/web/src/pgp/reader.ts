@@ -33,16 +33,23 @@ export function verdictOf(signature: Signature, senderKeys: readonly SenderKey[]
   return row?.verified ? 'verified' : 'good';
 }
 
-async function verifySigned(analyzed: Analyzed, senderKeys: readonly SenderKey[]): Promise<Verdict> {
+/** `text`: what the signature covers, when the body as the server gives it shows more than that. */
+type Checked = { verdict: Verdict; text: string | null };
+
+async function verifySigned(analyzed: Analyzed, senderKeys: readonly SenderKey[]): Promise<Checked> {
   const armored = senderKeys.map((k) => k.armored);
-  if (analyzed.kind === 'partlySigned') return 'partial';
+  if (analyzed.kind === 'partlySigned') return { verdict: 'partial', text: null };
   if (analyzed.kind === 'signed') {
-    return verdictOf(await verifyDetached(analyzed.signedBytes, analyzed.signature, armored), senderKeys);
+    const signature = await verifyDetached(analyzed.signedBytes, analyzed.signature, armored);
+    return { verdict: verdictOf(signature, senderKeys), text: null };
   }
   if (analyzed.kind === 'inlineSigned') {
-    return verdictOf((await verifyCleartext(analyzed.cleartext, armored)).signature, senderKeys);
+    const { text, signature } = await verifyCleartext(analyzed.cleartext, armored);
+    const verdict = verdictOf(signature, senderKeys);
+    const more = signature.state === 'good' && (await mime()).hasArmorHeaders(analyzed.cleartext);
+    return { verdict, text: more ? text : null };
   }
-  return 'none';
+  return { verdict: 'none', text: null };
 }
 
 /** The user's keys that may open the message, best first: the ones it names, else (hidden recipients) all of them. */
@@ -73,7 +80,13 @@ export type EncryptedPhase = 'checking' | 'locked' | 'decrypting' | 'noKey' | 'f
 
 export type PgpReading =
   | { kind: 'none' }
-  | { kind: 'signed'; verdict: Verdict | 'checking'; signer: string | null }
+  | {
+      kind: 'signed';
+      verdict: Verdict | 'checking';
+      signer: string | null;
+      /** Shown in place of the body: the signed text alone, when the body holds lines nobody signed. */
+      text: string | null;
+    }
   | {
       kind: 'encrypted';
       phase: EncryptedPhase;
@@ -207,6 +220,7 @@ export function usePgpReading(
                 senderKeys,
               );
             }
+            if (sig === 'none' && opened.partlySigned) sig = 'partial';
             setPlain({ opened, verdict: sig, signer: from });
             setPhase('ready');
             return;
@@ -248,10 +262,10 @@ export function usePgpReading(
     };
   }
   if (analyzed.data) {
-    if (verdict.data !== undefined) return { kind: 'signed', verdict: verdict.data, signer: from };
-    if (verdict.isError) return { kind: 'signed', verdict: 'none', signer: from };
-    return { kind: 'signed', verdict: 'checking', signer: from };
+    if (verdict.data !== undefined) return { kind: 'signed', ...verdict.data, signer: from };
+    if (verdict.isError) return { kind: 'signed', verdict: 'none', signer: from, text: null };
+    return { kind: 'signed', verdict: 'checking', signer: from, text: null };
   }
   if (analyzed.isError || raw.isError) return { kind: 'none' };
-  return { kind: 'signed', verdict: 'checking', signer: from };
+  return { kind: 'signed', verdict: 'checking', signer: from, text: null };
 }

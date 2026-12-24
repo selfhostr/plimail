@@ -1,3 +1,14 @@
+export { type SenderState, senderState } from '@plimail/contract';
+export {
+  BudgetExceededError,
+  type BudgetLease,
+  FairSlots,
+  mailServerMemory,
+  memoryShare,
+  SharedBudget,
+  SlotTimeoutError,
+  usableMemory,
+} from './budget.ts';
 export { type Config, ConfigError, loadConfig, parseConfig } from './config.ts';
 export { decrypt, decryptBytes, deriveKey, encrypt, encryptBytes } from './crypto.ts';
 export { createDb, createPool, type Database, type DB } from './db.ts';
@@ -16,6 +27,7 @@ export {
   SEARCH_INDEXES,
   searchSetupGaps,
 } from './migrations.ts';
-export { isBlockedAddress } from './net/blockedRanges.ts';
+export { isBlockedAddress, isMetadataAddress } from './net/blockedRanges.ts';
+export { plainTextAllowed } from './net/mailTls.ts';
 export { type NetKind, NetMeter, type NetSummary, netMeter } from './netMeter.ts';
 export { redactHref, scrubEmails, scrubLogText } from './redact.ts';

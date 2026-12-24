@@ -286,6 +286,14 @@ export const IN_TRASH = sql<boolean>`EXISTS (
       WHERE uf.account_id = m.account_id AND uf.path = ea.folder_mappings->>'trash' AND uf.no_select = false
     ), ${TRASH_RULE}))`;
 
+/** In a Junk folder of its account (the usable mapping alone when there is one). */
+export const IN_JUNK = sql<boolean>`EXISTS (
+  SELECT 1 FROM folders f WHERE f.account_id = m.account_id AND f.path = m.folder
+    AND coalesce(f.path = (
+      SELECT uf.path FROM folders uf JOIN email_accounts ea ON ea.id = uf.account_id
+      WHERE uf.account_id = m.account_id AND uf.path = ea.folder_mappings->>'spam' AND uf.no_select = false
+    ), ${SPAM_RULE}))`;
+
 /** A snooze record (alias `sm`) counts while its message is still in the snoozed folder. */
 export const LIVE_SNOOZE = sql<boolean>`EXISTS (
   SELECT 1 FROM messages lm WHERE lm.account_id = sm.account_id AND lm.message_id = sm.message_id_header

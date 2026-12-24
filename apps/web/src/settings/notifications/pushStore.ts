@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   type BrowserPushState,
+  claimBrowserPush,
   disableBrowserPush,
   enableBrowserPush,
   pushChoice,
@@ -48,8 +49,14 @@ async function refresh(userId: string) {
   }
 }
 
+/** The page left this sign-in (expired, locked): the next one registers the browser again, under its own session. */
+export function forgetPushSync(userId: string) {
+  synced.delete(userId);
+}
+
 /** Reads the state; then, once per page load and user, puts right what they turned on. */
 export async function startPush(userId: string) {
+  await claimBrowserPush(userId).catch((err) => console.warn('push: subscription not checked', err));
   await refresh(userId);
   const { kind } = snap.state;
   const wanted = kind === 'on' || kind === 'open' || (kind === 'off' && pushChoice(userId) === 'on');

@@ -129,6 +129,8 @@ export const Occurrence = z.object({
   status: z.string().nullable(),
   organizer: Person.nullable(),
   attendees: z.array(Attendee),
+  /** Guests of this event came with an imported file: they are told of no change and no cancellation. */
+  guestsImported: z.boolean().optional(),
   reminderMinutes: z.number().int().nullable(),
   /** The event's own colour (iCalendar COLOR, RFC 7986) as `#rrggbb`; null: it wears its calendar's. */
   color: z.string().nullable(),
@@ -202,8 +204,8 @@ export const Invitation = z.object({
   calendarId: Uuid.nullable(),
   readOnly: z.boolean(),
   /**
-   * False when the mail did not come from the ORGANIZER (for a REPLY: from the attendee it answers for).
-   * Such an invitation is shown flagged and never revises, cancels or takes over a known meeting.
+   * False when nothing vouches that the mail comes from the ORGANIZER (for a REPLY: from the attendee it answers
+   * for). To be said in words; such a mail never revises, cancels or takes over a known meeting by itself.
    */
   verified: z.boolean(),
 });
@@ -299,7 +301,9 @@ export const SharedWithMe = z.object({
   name: z.string(),
   color: z.string(),
   ownerName: z.string().nullable(),
+  /** An address the owner proved, else their user name (`ownerEmailVerified` false), which may look like one. */
   ownerEmail: z.string(),
+  ownerEmailVerified: z.boolean().optional(),
   permission: SharePermission,
   status: z.enum(['active', 'pending']),
 });
@@ -766,6 +770,8 @@ export const calendarRoutes = defineRoutes([
     body: z.object({
       uid: z.string().min(1).max(1000),
       recurrenceId: z.string().max(40).nullable().optional(),
+      /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
+      messageId: Uuid.optional(),
       calendarId: Uuid.optional(),
     }),
     responses: {
@@ -789,6 +795,8 @@ export const calendarRoutes = defineRoutes([
       uid: z.string().min(1).max(1000),
       recurrenceId: z.string().max(40).nullable().optional(),
       status: Partstat,
+      /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
+      messageId: Uuid.optional(),
       calendarId: Uuid.optional(),
       ...MailOptions,
     }),
@@ -840,6 +848,7 @@ export const calendarRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: CodedError,
+      429: ErrorBody,
     },
     spec: `${SPEC}#calendaraddshare`,
   },

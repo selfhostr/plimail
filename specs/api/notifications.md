@@ -11,7 +11,9 @@ Kinds:
   `onRuleProblem` hook (`@plimail/imap`, `RuleProblem`), turned into a notification by
   `ruleProblemNotifier` (`apps/api/src/notifications/store.ts`): a stored regex the engine refuses to run
   (unsafe, or too many patterns; said once per rule, pattern and reason per process), a move the server
-  refused or that failed (the destination folder in `detail`), a forward rule with no forward sender.
+  refused or that failed (the destination folder in `detail`), a forward rule with no forward sender, and
+  a forward not sent because a machine wrote the message or the rule reached its hourly cap (at most once an hour
+  per rule and cause).
 - `ai_quota`: reserved for the AI assistant (a provider or instance limit reached); nothing produces it yet.
 - `new_sign_in`: a device or a browser was signed in with a QR code ([QR sign-in](auth.md#qr-sign-in)).
   `title` "New sign-in from a QR code", `detail` the device or browser and its address, `ref` null. Added

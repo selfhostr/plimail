@@ -47,7 +47,9 @@ describe('mbox entries of a folder export', () => {
     if (!p.ok) return;
     expect(p.flags.sort()).toEqual(['\\Answered', '\\Flagged', '\\Seen']);
     expect(p.messageId).toBe('<rt@x>');
-    expect(p.raw.toString('latin1')).toBe(`Status: RO\r\nX-Status: AF\r\n${raw.toString('latin1')}`);
+    expect(p.raw.toString('latin1').replace(/^X-Plimail-Imported: .*\r\n/, '')).toBe(
+      `Status: RO\r\nX-Status: AF\r\n${raw.toString('latin1')}`,
+    );
   });
 
   it('names the file after the folder and the day, without path separators', () => {

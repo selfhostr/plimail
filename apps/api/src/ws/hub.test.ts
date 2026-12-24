@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import type { EngineEvent } from '@plimail/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
@@ -119,6 +119,44 @@ describe('WsHub handshake', () => {
     const err = await new Promise<Error>((r) => o.ws.on('error', r));
     expect(err.message).toMatch(/404/);
   });
+
+  it.each(['//', '//[', '//a:b', '/%', '*', '/ws?uid=%', 'http://', '//ws'])(
+    'refuses an upgrade on the target %j without a throw, and goes on serving',
+    async (target) => {
+      const { url, deps } = await start();
+      const thrown = vi.fn();
+      process.on('uncaughtException', thrown);
+      process.on('unhandledRejection', thrown);
+      try {
+        const { hostname, port } = new URL(url);
+        const upgrade = (end: 'read' | 'reset') =>
+          new Promise<string>((resolve) => {
+            const socket = connect(Number(port), hostname, () => {
+              socket.write(
+                `GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+              );
+              if (end === 'reset') setImmediate(() => socket.resetAndDestroy());
+            });
+            let got = '';
+            socket.on('data', (d) => {
+              got += d.toString('latin1');
+              if (got.includes('\r\n\r\n')) socket.destroy();
+            });
+            socket.on('error', () => {});
+            socket.on('close', () => resolve(got));
+          });
+        const answer = await upgrade('read');
+        expect(answer).toMatch(target.startsWith('/ws?') ? /^HTTP\/1\.1 101/ : /^HTTP\/1\.1 40[04]/);
+        for (let i = 0; i < 20; i++) await upgrade('reset');
+        const o = await connected(url, await loginCookie(deps, { userId: 'u1' }));
+        o.ws.close();
+        expect(thrown).not.toHaveBeenCalled();
+      } finally {
+        process.off('uncaughtException', thrown);
+        process.off('unhandledRejection', thrown);
+      }
+    },
+  );
 
   it('answers ping with pong and ignores everything else', async () => {
     const { url, deps } = await start();

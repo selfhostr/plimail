@@ -1,9 +1,12 @@
 import '../../../test/pgpRealm.ts';
 // The safety signs in the reading pane, against the MSW mailbox's "Exemples" folder (safetyFixtures.ts).
-import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { route } from '@plimail/client';
+import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id } from '../../../mocks/fixtures.ts';
+import { findMail, body as mailBody } from '../../../mocks/mailFixtures.ts';
 import {
   ENCRYPTED,
   NAMESAKE,
@@ -12,6 +15,7 @@ import {
   SCANNED,
   SIGNED,
 } from '../../../mocks/safetyFixtures.ts';
+import { server } from '../../../mocks/server.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
 
 const selfhostr = accounts[1]?.id as string;
@@ -75,6 +79,25 @@ describe('sender', () => {
     const details = await screen.findByRole('dialog', { name: "Sécurité de l'expéditeur" });
     expect(within(details).getByText('Authentification vérifiée par mx.selfhostr.test')).toBeTruthy();
     expect(within(details).getAllByText('échoué')).toHaveLength(3);
+  });
+
+  it('says in one plain line that the server could not confirm the sender, and nothing without that', async () => {
+    const line = 'Le serveur n’a pas pu confirmer que ce mail vient bien de cette adresse.';
+    const mail = findMail(SCANNED);
+    if (!mail) throw new Error('no such mail');
+    const plain = { ...mailBody(mail), authentication: null, firstContact: null };
+    const answer = (extra: Record<string, unknown>) =>
+      server.use(http.get(`*${route('mail.getBody').path}`, () => HttpResponse.json({ ...plain, ...extra })));
+    answer({ senderWarning: true, senderVerified: false, senderFailed: true });
+    await open(SCANNED);
+    const said = await within(reading()).findByText(line);
+    expect(said.parentElement?.getAttribute('data-tone')).toBe('advisory');
+    cleanup();
+    // Not verified is not a failure: a server that said nothing.
+    answer({ senderWarning: false, senderVerified: false, senderFailed: false });
+    await open(SCANNED);
+    await within(reading()).findByTitle('Contenu du mail');
+    expect(within(reading()).queryByText(line)).toBeNull();
   });
 
   it("warns when a contact's name comes from another address, even when that address passes", async () => {

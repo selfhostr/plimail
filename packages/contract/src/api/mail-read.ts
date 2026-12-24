@@ -71,6 +71,11 @@ export const MessageRowBase = z.object({
    */
   sender_verified: z.boolean().nullable().optional(),
   /**
+   * The server that received the mail checked its sender and reports a failure. Null or absent: unknown. Read both
+   * through `senderState`: only a failure is said to the user, « not verified » alone is not one.
+   */
+  sender_failed: z.boolean().nullable().optional(),
+  /**
    * New backend only: ids of the user's labels on the message (`labels.list`), the labels whose IMAP keyword
    * the message carries. Absent from the old backend: a client reads absent as none.
    */
@@ -132,6 +137,7 @@ export const ThreadListItem = MessageRowBase.extend({
   reply_from_email: z.string().nullable(),
   /** `sender_verified` of the newest message (`reply_from_email`); the row's own is the opener's. */
   reply_sender_verified: z.boolean().nullable().optional(),
+  reply_sender_failed: z.boolean().nullable().optional(),
   reply_subject: z.string().nullable(),
   category: StoredCategory,
   ...Unsubscribe,
@@ -397,6 +403,10 @@ export const MessageBody = z.object({
   trackersBlockedByKind: z.object({ pixels: z.int().min(0), links: z.int().min(0) }).optional(),
   /** As `sender_verified` of the rows, for the message read. Absent: unknown. */
   senderVerified: z.boolean().nullable().optional(),
+  /** As `sender_failed` of the rows. Absent or null: unknown. */
+  senderFailed: z.boolean().nullable().optional(),
+  /** True: a client says in one plain line that the server could not confirm the sender. Anything else: nothing. */
+  senderWarning: z.boolean().optional(),
   senderEmail: z.string().nullable(),
   senderName: z.string().nullable(),
   forwardedFromEmail: z.string().nullable(),

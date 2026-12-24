@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { SieveError } from './errors.ts';
-import { checkScriptName, encodeString, parseCapabilities, parseResponse } from './protocol.ts';
+import {
+  checkScriptName,
+  encodeString,
+  parseCapabilities,
+  parseResponse,
+  ResponseReader,
+} from './protocol.ts';
 
 const b = (s: string) => Buffer.from(s, 'utf8');
 
@@ -109,5 +115,49 @@ describe('checkScriptName', () => {
       expect(() => checkScriptName(bad)).toThrow(SieveError);
     }
     expect(() => checkScriptName('', { allowEmpty: true })).not.toThrow();
+  });
+});
+
+describe('ResponseReader', () => {
+  const list = Array.from({ length: 8_000 }, (_, i) => `"script ${i}"\r\n`).join('');
+
+  it('reads no byte again because another one came', () => {
+    const reader = new ResponseReader();
+    reader.push(Buffer.from(list));
+    expect(reader.next()).toBeNull();
+    const from = performance.now();
+    // the end of the answer, a byte at a time, line breaks included
+    for (let i = 0; i < 20_000; i++) {
+      reader.push(Buffer.from(i % 2 ? '\n' : '\r'));
+      expect(reader.next()).toBeNull();
+    }
+    reader.push(Buffer.from('OK\r\n'));
+    expect(reader.next()).toMatchObject({ status: 'OK', lines: { length: 8_000 } });
+    expect(performance.now() - from).toBeLessThan(3_000);
+  });
+
+  it('waits for the whole literal of a script, however it is cut', () => {
+    const script = 'keep;\n'.repeat(100_000);
+    const bytes = Buffer.from(`{${script.length}}\r\n${script}\r\nOK (WARNINGS) "done"\r\n"next"\r\nNO\r\n`);
+    const reader = new ResponseReader();
+    let res: ReturnType<ResponseReader['next']> = null;
+    for (let i = 0; i < bytes.length && !res; i += 7) {
+      reader.push(bytes.subarray(i, i + 7));
+      res = reader.next();
+    }
+    expect(res).toMatchObject({ status: 'OK', code: 'WARNINGS', text: 'done' });
+    expect(res && 'lines' in res && res.lines).toEqual([[{ kind: 'string', value: script }]]);
+  });
+
+  it('gives up on a line made to be read again and again', () => {
+    const reader = new ResponseReader();
+    expect(() => {
+      for (let i = 0; i < 100_000; i++) {
+        reader.push(Buffer.from(`${'a '.repeat(500)}{1}\r\n`));
+        reader.next();
+        reader.push(Buffer.from('x'));
+        reader.next();
+      }
+    }).toThrow(/too many pieces/);
   });
 });

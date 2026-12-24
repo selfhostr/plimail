@@ -413,6 +413,27 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       },
@@ -14784,6 +14805,9 @@
                       "p256dh",
                       "auth"
                     ]
+                  },
+                  "renew": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -14800,7 +14824,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkBody"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "renewed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -20898,6 +20934,9 @@
                     ],
                     "maxLength": 40
                   },
+                  "messageId": {
+                    "type": "string"
+                  },
                   "calendarId": {
                     "type": "string"
                   }
@@ -21051,6 +21090,9 @@
                       "DECLINED",
                       "TENTATIVE"
                     ]
+                  },
+                  "messageId": {
+                    "type": "string"
                   },
                   "calendarId": {
                     "type": "string"
@@ -21388,6 +21430,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again, when the server knows it.",
+                "schema": {
+                  "description": "Seconds to wait before trying again, when the server knows it.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -55909,6 +55972,15 @@
               "null"
             ]
           },
+          "senderFailed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "senderWarning": {
+            "type": "boolean"
+          },
           "senderEmail": {
             "type": [
               "string",
@@ -56072,6 +56144,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -56263,6 +56341,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -56841,6 +56925,9 @@
             "items": {
               "$ref": "#/components/schemas/Attendee"
             }
+          },
+          "guestsImported": {
+            "type": "boolean"
           },
           "reminderMinutes": {
             "type": [
@@ -59932,6 +60019,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -61059,6 +61152,9 @@
               "$ref": "#/components/schemas/Attendee"
             }
           },
+          "guestsImported": {
+            "type": "boolean"
+          },
           "reminderMinutes": {
             "type": [
               "integer",
@@ -61290,6 +61386,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -61933,6 +62035,9 @@
           },
           "ownerEmail": {
             "type": "string"
+          },
+          "ownerEmailVerified": {
+            "type": "boolean"
           },
           "permission": {
             "$ref": "#/components/schemas/SharePermission"
@@ -63600,6 +63705,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64447,6 +64558,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64469,6 +64586,12 @@
             ]
           },
           "reply_sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reply_sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -64683,6 +64806,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"

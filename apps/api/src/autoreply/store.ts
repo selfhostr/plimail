@@ -269,19 +269,6 @@ export async function releaseReply(
   }
 }
 
-/** Whether `sender` got a reply within `days` (a cheap check before the headers are fetched). */
-export async function repliedWithin(
-  db: Database,
-  accountId: string,
-  sender: string,
-  days: number,
-): Promise<boolean> {
-  const { rows } = await sql<{ n: number }>`
-    SELECT 1 AS n FROM mail_autoreply_log WHERE account_id = ${accountId} AND sender = ${sender}
-      AND last_replied_at > NOW() - make_interval(days => ${days})`.execute(db);
-  return rows.length > 0;
-}
-
 /** Removes log rows older than 30 days (the longest window): they can no longer hold a reply back. */
 export async function pruneLog(db: Database): Promise<void> {
   await sql`DELETE FROM mail_autoreply_log WHERE last_replied_at < NOW() - interval '31 days'`.execute(db);

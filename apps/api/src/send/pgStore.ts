@@ -1,5 +1,4 @@
 // SendStore on the current Postgres schema.
-
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { compactHtml, parseMessage, savingImages } from '@plimail/mime';
@@ -270,7 +269,6 @@ export class PgSendStore implements SendTables {
   }
 
   async recordSeal(userId: string, seal: Seal): Promise<void> {
-    // The seal vouches for From: an account or an alias is typed freely, so only for an address the user has proven.
     if (!(await isVerifiedAddressOf(this.db, userId, seal.from))) return;
     await this.db
       .insertInto('sent_seals')

@@ -31,16 +31,13 @@ import {
   conversationMemberIds,
   findMentions,
   insertMessage,
-  messageOf,
-  NO_VIEWER,
   orgMemberUserIds,
-  quoteOf,
   SenderGoneError,
 } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import { refusalLog } from '../refusalLog.ts';
 import type { Api } from '../route.ts';
-import { notFound, pushMessage, tell, tellChanged, tellConversations } from './chat.ts';
+import { notFound, pushMessage, tell, tellChanged, tellConversations, tellEach } from './chat.ts';
 import { tellBots } from './chatBots.ts';
 
 export const BOT_TOKEN_INVALID = 'bot_token_invalid';
@@ -257,26 +254,15 @@ export function registerBotApiRoutes(api: Api): void {
       tellChanged(deps, bot.orgId, channelId, params.id, 'edit'),
     );
     // Everyone in the channel sees the change, nobody is notified: an ordinary `edit` event, no push.
-    const message = await messageOf(db, bot.orgId, channelId, params.id, NO_VIEWER);
-    if (!message) return notFound(c);
-    // One reading for everyone; only a message with reactions needs one per member (each sees their own `me`).
     const members = (await botChannelMemberIds(db, bot.orgId, channelId)).map((p) => p.id);
-    const quote = (await quoteOf(db, bot.orgId, channelId, params.id)) ?? undefined;
-    if (message.reactions.length === 0) {
-      tell(deps, members, { type: 'chat', kind: 'edit', conversationId: channelId, message, quote });
-    } else {
-      for (const userId of members) {
-        const shown = await messageOf(db, bot.orgId, channelId, params.id, userId);
-        if (shown)
-          tell(deps, [userId], {
-            type: 'chat',
-            kind: 'edit',
-            conversationId: channelId,
-            message: shown,
-            quote,
-          });
-      }
-    }
+    const message = await tellEach(deps, bot.orgId, channelId, params.id, members, (shown, quote) => ({
+      type: 'chat',
+      kind: 'edit',
+      conversationId: channelId,
+      message: shown,
+      quote,
+    }));
+    if (!message) return notFound(c);
     readNew();
     return c.json({ message }, 200);
   });

@@ -27,10 +27,12 @@ export type RuleForwardRequest = {
 };
 
 /**
- * Sends one rule forward (the SMTP side owns it). Resolves 'sent', or 'loop' when the message is one of this
- * mailbox's own forwards coming back and nothing was sent. Throws when nothing was sent, SMTP_DISABLED included.
+ * Sends one rule forward (the SMTP side owns it). Resolves 'sent', or, when nothing was sent on purpose:
+ * 'loop' (one of this mailbox's own forwards coming back), 'automated' (a machine wrote the message) or
+ * 'capped' (the rule sent all it may for now). Throws when nothing was sent, SMTP_DISABLED included.
  */
-export type RuleForwarder = (request: RuleForwardRequest) => Promise<'sent' | 'loop'>;
+export type RuleForwarder = (request: RuleForwardRequest) => Promise<RuleForwardResult>;
+export type RuleForwardResult = 'sent' | 'loop' | 'automated' | 'capped';
 
 export type RulesDeps = {
   db: Database;
@@ -55,11 +57,17 @@ export type RulesDeps = {
   onRuleProblem?: (problem: RuleProblem) => void;
 };
 
-/** Why a rule did not act: a regex it may not run, a move the server refused, a forward with no sender. */
+/** Why a rule did not act: a regex it may not run, a move the server refused, a forward that was not sent. */
 export type RuleProblem = {
   accountId: string;
   ruleId: string;
-  kind: 'unsafe_regex' | 'too_many_regex' | 'move_failed' | 'forward_unavailable';
+  kind:
+    | 'unsafe_regex'
+    | 'too_many_regex'
+    | 'move_failed'
+    | 'forward_unavailable'
+    | 'forward_automated'
+    | 'forward_capped';
   /** The pattern refused, or the destination folder. */
   detail: string | null;
 };
@@ -126,6 +134,19 @@ function reportSkipped(
   reported.add(key);
   log.warn({ accountId, ruleId, pattern: skipped.pattern, reason: skipped.reason }, message);
   return true;
+}
+
+// (rule, kind) -> when a forward left out was last said: a run over a whole inbox can leave hundreds out.
+const forwardTold = new Map<string, number>();
+const FORWARD_TOLD_EVERY_MS = 3_600_000;
+
+function tellForward(deps: RulesDeps, problem: RuleProblem): void {
+  const key = `${problem.ruleId}\u0000${problem.kind}`;
+  const now = Date.now();
+  if (now - (forwardTold.get(key) ?? 0) < FORWARD_TOLD_EVERY_MS) return;
+  if (forwardTold.size >= 10_000) forwardTold.clear();
+  forwardTold.set(key, now);
+  tell(deps, problem);
 }
 
 // Rows being handled by a run in this process: a second run for the same rows leaves them alone.
@@ -320,7 +341,8 @@ class Applier {
     }
     let keepInPlace = false;
     for (const f of plan.forwards) {
-      if (!(await this.forwardOnce(c, f.ruleId, f.recipient))) keepInPlace = true;
+      if (!(await this.forwardOnce(c, f.ruleId, f.recipient, plan.destinations.length > 0)))
+        keepInPlace = true;
     }
     if (plan.markRead) {
       await this.store.markRead(c.id);
@@ -420,7 +442,12 @@ class Applier {
   }
 
   /** True when the forward is done (now or before); false keeps the message where it is. */
-  private async forwardOnce(c: CandidateRow, ruleId: string, recipient: string): Promise<boolean> {
+  private async forwardOnce(
+    c: CandidateRow,
+    ruleId: string,
+    recipient: string,
+    filed: boolean,
+  ): Promise<boolean> {
     // Never log the recipient or the error text: both can carry the address or the message.
     const fields = { accountId: this.accountId, messageRowId: c.id, ruleId };
     if (!this.deps.forward) {
@@ -434,7 +461,7 @@ class Applier {
       this.deps.log.warn(fields, 'inbox rules: forward pending elsewhere, destinations suppressed');
       return false;
     }
-    let result: 'sent' | 'loop';
+    let result: RuleForwardResult;
     try {
       result = await this.deps.forward({ accountId: this.accountId, ruleId, messageRowId: c.id, recipient });
     } catch {
@@ -446,6 +473,21 @@ class Applier {
       await this.store.releaseForward(reservation.id);
       this.deps.log.warn(fields, 'inbox rules: forwarding loop, not forwarded');
       return true;
+    }
+    if (result !== 'sent') {
+      // Nobody got the message: it must not go to the trash (or a folder) as if somebody had.
+      await this.store.releaseForward(reservation.id);
+      this.deps.log.warn({ ...fields, result }, 'inbox rules: not forwarded, destinations suppressed');
+      // An automated mail that stays where it would have stayed anyway needs no word.
+      if (filed || result === 'capped') {
+        tellForward(this.deps, {
+          accountId: this.accountId,
+          ruleId,
+          kind: result === 'capped' ? 'forward_capped' : 'forward_automated',
+          detail: null,
+        });
+      }
+      return false;
     }
     // Sent: if recording it fails the reservation stays pending, which blocks a resend rather than allowing one.
     await this.store.forwardSent(reservation.id).catch((err: unknown) => {

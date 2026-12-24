@@ -57,9 +57,8 @@ the decoration of the sender of a mail only when the server says the sender is v
   photo.
 - The names of the images come from the fixed list above, never from a client: a name outside it is `400`.
 - Personal API tokens reach none of these routes (none is in the allowlist, [api-tokens.md](api-tokens.md)).
-- A user outside the organisation's circle (an external person of the coming `chat-external` work) must be sent only
-  the decorations and addresses of the people they share a conversation with: `directoryOf` and the member queries are
-  the places to filter, next to the profile filtering.
+- An [external person](chat.md#external-people) gets the decorations of the people they know of, as for the profiles,
+  and no address but their own: `address` is null for everyone else.
 
 Every route below needs a session (`401` otherwise), and the writes need `X-Requested-With` like every write.
 

@@ -48,7 +48,8 @@ A token ends:
 
 New: the old backend kept the tokens on a password change by the user, so a token an intruder had made kept
 working after the victim changed the password. Signing out the other sessions (`auth.revokeOtherSessions`)
-still leaves the tokens: they are listed beside them and revoked one by one.
+still leaves the tokens: they are listed beside them and revoked one by one. The web says so in the confirmation
+when the user has a token in force.
 
 ## Scopes
 

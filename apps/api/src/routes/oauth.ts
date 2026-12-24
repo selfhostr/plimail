@@ -11,6 +11,7 @@ import { scrubEmails } from '@plimail/core';
 import type { Context } from 'hono';
 import { addressVerifier } from '../accounts/autoVerify.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
+import { logAdminChange } from '../auth/adminAudit.ts';
 import { checkDevice } from '../auth/deviceTokens.ts';
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
@@ -130,6 +131,7 @@ export function registerOAuthRoutes(api: Api): void {
 
   // ── The clients in use, and the instance's own Microsoft app ──
   const ADMIN: RouteOptions = { guard: 'admin' };
+  const NOBODY = { id: null, username: '' };
 
   api.route(pick('integrations.list'), (c) => c.json(deps.oauthSettings.view(), 200), ADMIN);
 
@@ -139,6 +141,7 @@ export function registerOAuthRoutes(api: Api): void {
       const out = await deps.oauthSettings.saveMicrosoft(body);
       if ('error' in out) return c.json(out, 400);
       deps.log.info({ by: c.get('userId') }, 'Microsoft app saved');
+      await logAdminChange(deps, c, 'admin_microsoft_update', NOBODY, { detail: body.clientId });
       return c.json(out, 200);
     },
     ADMIN,
@@ -149,6 +152,7 @@ export function registerOAuthRoutes(api: Api): void {
     async (c) => {
       const out = await deps.oauthSettings.removeMicrosoft();
       deps.log.info({ by: c.get('userId') }, 'Microsoft app removed');
+      await logAdminChange(deps, c, 'admin_microsoft_delete', NOBODY);
       return c.json(out, 200);
     },
     ADMIN,

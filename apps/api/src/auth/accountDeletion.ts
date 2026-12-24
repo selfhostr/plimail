@@ -28,13 +28,38 @@ export async function otherAdminRemains(db: Kysely<DB>, userId: string): Promise
   return rows.length > 0;
 }
 
+/**
+ * Locks every administrator's row, always in the same order, so that two requests that each leave the server to the
+ * other's administrator come one after the other. Their ids, as they are once the lock is held.
+ */
+export async function lockAdmins(trx: Kysely<DB>): Promise<string[]> {
+  const rows = await trx
+    .selectFrom('users')
+    .select('id')
+    .where('is_admin', '=', true)
+    .orderBy('id')
+    .forUpdate()
+    .execute();
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Whether `actorId` may still take `targetId`'s role or account away: still an administrator now that the rows are
+ * locked. Since nobody does it to themselves here, one administrator always remains.
+ */
+export async function stillAdmin(trx: Kysely<DB>, actorId: string): Promise<boolean> {
+  return (await lockAdmins(trx)).includes(actorId);
+}
+
 export type DeleteOutcome =
   | { outcome: 'deleted'; username: string }
   | { outcome: 'gone' }
   /** Only with `due`: the user is the last administrator, nothing was deleted. */
   | { outcome: 'last_admin'; username: string }
   /** Only with `due`: the deletion was cancelled, or is not due yet. */
-  | { outcome: 'not_due' };
+  | { outcome: 'not_due' }
+  /** Only with `by`: that administrator no longer is one, nothing was deleted. */
+  | { outcome: 'not_admin' };
 
 /**
  * Deletes the user. Their mail accounts are stopped first (stopping looks them up), then the user row goes in one
@@ -42,12 +67,13 @@ export type DeleteOutcome =
  * sockets closed, and their Google grants revoked.
  *
  * `due` is the tick's: the user's pending deletion must still be there and due at that time (it is locked, so a
- * cancellation that commits first wins), and the user must not be the last administrator.
+ * cancellation that commits first wins), and the user must not be the last administrator. `by` is the administrator
+ * who deletes someone else: still one when it happens, so two of them cannot remove each other.
  */
 export async function deleteUserAccount(
   deps: DeletionDeps,
   userId: string,
-  opts: { due?: Date } = {},
+  opts: { due?: Date; by?: string } = {},
 ): Promise<DeleteOutcome> {
   const { db, log } = deps;
   const user = await db
@@ -66,7 +92,7 @@ export async function deleteUserAccount(
     return null;
   });
   await deps.auth.mail.disconnectUser(userId);
-  const done = await deleteUserRow(db, userId, opts.due).catch((err: unknown) => {
+  const done = await deleteUserRow(db, userId, opts).catch((err: unknown) => {
     // The account stays: its mail accounts must not stay stopped behind a failed delete.
     deps.auth.mail.connectUser(userId);
     throw err;
@@ -87,8 +113,9 @@ export async function deleteUserAccount(
 }
 
 /** The user row, under the checks of `due` (see deleteUserAccount), in one transaction. */
-function deleteUserRow(db: Kysely<DB>, userId: string, due: Date | undefined) {
+function deleteUserRow(db: Kysely<DB>, userId: string, { due, by }: { due?: Date; by?: string }) {
   return db.transaction().execute(async (trx) => {
+    if (by && !(await stillAdmin(trx, by))) return 'not_admin' as const;
     if (due) {
       const pending = await sql`
         SELECT user_id FROM account_deletions
@@ -96,13 +123,8 @@ function deleteUserRow(db: Kysely<DB>, userId: string, due: Date | undefined) {
          FOR UPDATE`.execute(trx);
       if (pending.rows.length === 0) return 'not_due' as const;
       // Every admin row locked: two admins due at once are not both deleted.
-      const admins = await trx
-        .selectFrom('users')
-        .select('id')
-        .where('is_admin', '=', true)
-        .forUpdate()
-        .execute();
-      if (admins.some((a) => a.id === userId) && !(await otherAdminRemains(trx, userId))) {
+      const admins = await lockAdmins(trx);
+      if (admins.includes(userId) && !(await otherAdminRemains(trx, userId))) {
         return 'last_admin' as const;
       }
     }

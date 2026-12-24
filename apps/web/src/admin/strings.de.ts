@@ -72,7 +72,7 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `2FA von ${name} zurücksetzen?`,
-      body: 'Die Zwei-Faktor-Authentifizierung und die API-Token werden gelöscht. Die Anmeldung ist dann nur mit dem Passwort möglich, danach lässt sich 2FA wieder aktivieren.',
+      body: 'Die Zwei-Faktor-Authentifizierung und die API-Token werden gelöscht, alle Geräte werden abgemeldet. Die Anmeldung ist dann nur mit dem Passwort möglich, danach lässt sich 2FA wieder aktivieren.',
       action: 'Zurücksetzen',
     }),
     logout: (name: string) => ({
@@ -373,6 +373,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Passwort festgelegt',
       admin_settings_update: 'Instanzeinstellungen aktualisiert',
       admin_ai_update: 'KI-Assistent der Instanz geändert',
+      admin_system_email_update: 'System-Mail geändert',
+      admin_system_email_delete: 'System-Mail entfernt',
+      admin_microsoft_update: 'Microsoft-App geändert',
+      admin_microsoft_delete: 'Microsoft-App entfernt',
       admin_invite_create: 'Einladung erstellt',
       admin_invite_delete: 'Einladung widerrufen',
       admin_audit_export: 'Protokoll heruntergeladen',

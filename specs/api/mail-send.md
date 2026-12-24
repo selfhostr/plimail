@@ -166,7 +166,10 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   not resolve answers `502`. Calendar invitations (iTIP) go through the same connector. Plain-text SMTP (`smtp_tls` not `SSL`/`STARTTLS`) is refused with
   `403 Plain-text SMTP is not allowed: admin must enable "Allow insecure TLS"` unless the policy
   allows insecure TLS. `secure` when `smtp_tls = 'SSL'` or port 465 (and not `none`); otherwise
-  `requireTLS` unless insecure TLS is allowed, so a stripped STARTTLS never sends credentials in clear.
+  `requireTLS`, so a stripped STARTTLS never sends credentials in clear. A server without STARTTLS is used in
+  plain text only with `allow_insecure_tls` and either the account's `imap_skip_tls_verify` or a server whose
+  addresses are all on the instance's own network (core's `plainTextAllowed`, the same rule for IMAP and
+  ManageSieve). An OAuth account always gets TLS and a checked certificate, whatever its row says.
   Certificate checks stay on unless both the policy allows insecure TLS and the account skips TLS
   verification.
 - **EHLO name**: `SMTP_EHLO_NAME`, else the host name of `APP_URL` when it is a dotted name and not an
@@ -410,10 +413,12 @@ when, and keeps the (rule, message) ledger in `inbox_rule_forwards`; this side i
   received well-formed tokens and its own (at most 10), so tokens a sender adds cannot stop a forward and a
   loop through up to ten mailboxes is caught.
 - **Machine mail and cap**: a forward carries `Auto-Submitted: auto-forwarded` (RFC 3834). A message that
-  has `Auto-Submitted` other than `no`, or `Precedence: bulk`, `list` or `junk`, is not forwarded: `'loop'`,
+  has `Auto-Submitted` other than `no`, or `Precedence: bulk`, `list` or `junk`, is not forwarded: `'automated'`,
   nothing sent. Each rule sends at most 30 forwards per hour (sliding window, in memory, per process: a
-  restart resets it); past that the answer is `'loop'` (the engine's only "do not retry" result) and a
-  warning is logged. A forward that fails does not use a slot.
+  restart resets it); past that the answer is `'capped'` and a
+  warning is logged. A forward that fails does not use a slot. After either answer the engine leaves the message
+  in the inbox, whatever else the rule does with it (move, archive, delete), and tells the user
+  (`rule_failed`); running the rules again tries it again. Only `'loop'` counts as done.
 - **Transport**: the account's SMTP connector (admin policy, retry, failover, `guard.ts`); a refused
   recipient at RCPT throws. Logs carry the rule and message ids only, never the recipient or error text.
 

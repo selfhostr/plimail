@@ -1,7 +1,10 @@
+import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { parseCsv } from './csv.ts';
 import { csvTable, MAX_COLS, MAX_ROWS, tableOf, workbookTables } from './sheet.ts';
+import { listZip, readZipEntry } from './zip.ts';
+import { makeZip } from './zipFixture.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -64,6 +67,13 @@ describe('workbookTables', () => {
     return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
   };
 
+  const filesOf = async (zip: Uint8Array) => {
+    const files: Record<string, string> = {};
+    for (const e of listZip(zip))
+      files[e.name] = new TextDecoder().decode(await readZipEntry(zip, e, 1_000_000));
+    return files;
+  };
+
   it('reads every sheet with formatted text', async () => {
     const tables = await workbookTables(
       book({
@@ -86,5 +96,39 @@ describe('workbookTables', () => {
     const [t] = await workbookTables(book({ Big: rows }));
     expect(t?.rows).toHaveLength(MAX_ROWS);
     expect(t?.totalRows).toBe(MAX_ROWS + 50);
+  });
+
+  it('refuses a small workbook that unfolds to too much', async () => {
+    const files = await filesOf(book({ A: [['a']] }));
+    expect(await workbookTables(makeZip(files, { deflate: deflateRawSync }))).toHaveLength(1);
+    files['xl/sharedStrings.xml'] = `<sst>${'<si><t>a</t></si>'.repeat(3_000_000)}</sst>`;
+    const bomb = makeZip(files, { deflate: deflateRawSync });
+    expect(bomb.length).toBeLessThan(400_000);
+    await expect(workbookTables(bomb)).rejects.toThrow('too large');
+  });
+
+  it('refuses a workbook packed inside another', async () => {
+    const inner = new TextDecoder('latin1').decode(book({ A: [['a']] }));
+    for (const name of ['Index.zip', 'Index\u0001.zip', 'Index/Document.iwa'])
+      await expect(workbookTables(makeZip({ [name]: inner })), name).rejects.toThrow('not a workbook');
+  });
+
+  it('reads the shown columns only, and still tells the real width', async () => {
+    const files = await filesOf(book({ A: [['a']], B: [['a']], C: [['a']], D: [['a']] }));
+    const rows = Array.from(
+      { length: MAX_ROWS },
+      (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>1</v></c></row>`,
+    );
+    rows[0] = '<row r="1"><c r="A1"><v>7</v></c><c r="XFD1"><v>9</v></c></row>';
+    for (let i = 1; i <= 4; i++)
+      files[`xl/worksheets/sheet${i}.xml`] =
+        `<worksheet><dimension ref="A1:XFD${MAX_ROWS}"/><sheetData>${rows.join('')}</sheetData></worksheet>`;
+    const file = makeZip(files, { deflate: deflateRawSync });
+    const started = performance.now();
+    const tables = await workbookTables(file);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(tables[0]).toMatchObject({ totalRows: MAX_ROWS, totalCols: 16_384 });
+    expect(tables[0]?.rows[0]).toHaveLength(MAX_COLS);
+    expect(tables[0]?.rows[0]?.[0]).toBe('7');
   });
 });

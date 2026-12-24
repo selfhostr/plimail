@@ -16,7 +16,11 @@ type Tick = { accountId: string; reason: string; mode: string; client: ImapFlow 
  * `refuse` makes the next logins fail with a connection refusal whatever the password.
  */
 function fakeServer() {
-  const server = { accept: new Set(['secret']), refuse: 0, failed: 0, failedAt: [] as number[] };
+  const refusal = (): Error =>
+    Object.assign(serverError('Authentication failed.', 'AUTHENTICATIONFAILED'), {
+      authenticationFailed: true,
+    });
+  const server = { accept: new Set(['secret']), refuse: 0, failed: 0, failedAt: [] as number[], refusal };
   const created: FakeImap[] = [];
   const inbox: FakeInbox = { messages: 0, uidNext: 1 };
   const factory = (options: ImapFlowOptions): ImapFlow => {
@@ -25,9 +29,7 @@ function fakeServer() {
       server.refuse--;
       behaviour = serverError('Too many simultaneous connections', 'UNAVAILABLE');
     } else if (!options.auth?.accessToken && !server.accept.has(String(options.auth?.pass)))
-      behaviour = Object.assign(serverError('Authentication failed.', 'AUTHENTICATIONFAILED'), {
-        authenticationFailed: true,
-      });
+      behaviour = server.refusal();
     if (behaviour !== 'ok') {
       server.failed++;
       server.failedAt.push(Date.now());
@@ -470,6 +472,79 @@ describe('SharedConnections', () => {
     expect(session?.closed).toBe(true);
     for (const id of ['a', 'b'])
       expect(s.of(id).filter((e) => e.type === 'account_error')).toMatchObject([{ code: 'auth_failed' }]);
+    await s.conn.shutdown();
+  });
+
+  it('a password changed in the account settings (stop, forget, start) has the old secret checked at once', async () => {
+    const s = setup({ accounts: { owner: creds({ pass: 'old' }), other: creds({ pass: 'old' }) } });
+    s.server.accept.add('old');
+    await s.conn.start('owner');
+    await s.conn.start('other');
+    const [session] = s.persistent();
+    s.server.accept = new Set(['new']);
+    s.events.length = 0;
+    await s.conn.stop('owner');
+    s.accounts.owner = creds({ pass: 'new' });
+    s.conn.forgetAccountError('owner');
+    await s.conn.start('owner');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session?.closed).toBe(true);
+    expect(s.conn.health('other').connected).toBe(false);
+    expect(s.of('other').some((e) => e.type === 'account_connected')).toBe(false);
+    expect(s.of('other').filter((e) => e.type === 'account_error')).toMatchObject([{ code: 'auth_failed' }]);
+    expect(s.conn.health('owner').connected).toBe(true);
+    await s.conn.shutdown();
+  });
+
+  it('a login refused twice in words we do not know ends the shared session', async () => {
+    const s = setup({ accounts: { a: creds(), b: creds() } });
+    await s.conn.start('a');
+    await s.conn.start('b');
+    const [session] = s.persistent();
+    s.server.accept.clear();
+    s.server.refusal = () =>
+      Object.assign(serverError('Password expired', 'EXPIRED'), { authenticationFailed: true });
+    await s.conn.reverifyAll();
+    expect(session?.closed).toBe(false);
+    await s.conn.reverifyAll();
+    expect(session?.closed).toBe(true);
+    for (const id of ['a', 'b']) expect(s.conn.health(id).connected).toBe(false);
+    // and the reconnects wait as for any refused password
+    const failed = s.server.failed;
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(s.server.failed).toBe(failed);
+    await s.conn.shutdown();
+  });
+
+  it('a password refused to a one-off login ends the session of an account alone, with few failed logins', async () => {
+    const s = setup({ accounts: { a: creds() } });
+    await s.conn.start('a');
+    const [session] = s.persistent();
+    s.server.accept.clear();
+    // the staleness probe's login, every 3 minutes
+    for (let i = 0; i < 20; i++) {
+      await s.conn.withFreshLogin('a', async () => {}).catch(() => {});
+      await vi.advanceTimersByTimeAsync(180_000);
+    }
+    expect(session?.closed).toBe(true);
+    expect(s.conn.health('a').connected).toBe(false);
+    expect(s.of('a').filter((e) => e.type === 'account_error')).toMatchObject([{ code: 'auth_failed' }]);
+    // an hour: the refusal, its confirmation, then the auth ladder (5, 10, 20 min...)
+    expect(s.server.failed).toBeLessThanOrEqual(6);
+    await s.conn.shutdown();
+  });
+
+  it('one refused login that a second one does not confirm leaves the session alone', async () => {
+    const s = setup({ accounts: { a: creds() } });
+    await s.conn.start('a');
+    const [session] = s.persistent();
+    s.server.accept.clear();
+    const refused = s.conn.withFreshLogin('a', async () => {}).catch(() => {});
+    s.server.accept.add('secret');
+    await refused;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session?.closed).toBe(false);
+    expect(s.of('a').some((e) => e.type === 'account_error')).toBe(false);
     await s.conn.shutdown();
   });
 

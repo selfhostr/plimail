@@ -25,7 +25,10 @@ export const PAUSE_POLL_MS = 10 * 1000;
 export const LOG_EVERY_MS = 10 * 60 * 1000;
 /** A hit scoring this much under the best one is left out. */
 export const RELATIVE_MARGIN = 0.06;
-const COUNTS_EVERY_MS = 60 * 1000;
+/** Counting reads every message of the instance: in between, the numbers follow what this process stores. */
+export const COUNTS_EVERY_MS = 15 * 60 * 1000;
+/** How soon it counts again when the numbers are known to be wrong (more to do than they say, a new account). */
+const STALE_COUNTS_EVERY_MS = 60 * 1000;
 /** Characters of a body given to the tokenizer: far above what 256 tokens hold. */
 const BODY_CHARS = 4000;
 
@@ -94,6 +97,8 @@ export class SemanticService {
   private warned = new Set<string>();
   private counts = new Map<string, { filled: number; total: number }>();
   private countsAt = 0;
+  private accountsAt = 0;
+  private countsStale = false;
   private cursor: { date: string | null; id: string } | null = null;
   private state: 'idle' | 'running' | 'paused' = 'idle';
   private abort: AbortController | null = null;
@@ -272,6 +277,8 @@ export class SemanticService {
     const rows =
       counted && !ready.some((id) => this.hasBacklog(id)) ? [] : await this.candidates(cfg.batch, ready);
     if (rows.length === 0) {
+      // The end of the queue, and the numbers still name a rest: mail deleted since they were read.
+      if (!counted && ready.some((id) => this.hasBacklog(id))) await this.recount();
       this.cursor = null;
       this.state = 'idle';
       return 0;
@@ -296,7 +303,8 @@ export class SemanticService {
       SET model = EXCLUDED.model, dims = EXCLUDED.dims, vec = EXCLUDED.vec, embedded_at = now()`.execute(db);
     for (const r of rows) {
       const c = this.counts.get(r.account_id);
-      if (c) c.filled = Math.min(c.total, c.filled + 1);
+      if (c && c.filled < c.total) c.filled++;
+      else this.countsStale = true;
     }
     this.logProgress();
     return rows.length;
@@ -344,17 +352,34 @@ export class SemanticService {
     return c !== undefined && c.filled < c.total;
   }
 
-  /** True when the counts were read from the database by this call (not served from the last minute's). */
+  /** True when the counts were read from the database by this call (not served from an earlier one). */
   private async refreshCounts(force = false): Promise<boolean> {
-    const { db, cfg } = this.deps;
     const now = (this.deps.now ?? Date.now)();
-    if (!force && now - this.countsAt < COUNTS_EVERY_MS && this.counts.size > 0) return false;
-    this.countsAt = now;
-    const accounts = await db.selectFrom('email_accounts').select('id').where('enabled', '=', true).execute();
+    if (force || now - this.accountsAt >= STALE_COUNTS_EVERY_MS || this.accountIds.length === 0)
+      await this.refreshAccounts(now);
+    const every = this.countsStale || this.counts.size === 0 ? STALE_COUNTS_EVERY_MS : COUNTS_EVERY_MS;
+    if (!force && now - this.countsAt < every) return false;
+    await this.recount();
+    return true;
+  }
+
+  private async refreshAccounts(now: number): Promise<void> {
+    this.accountsAt = now;
+    const accounts = await this.deps.db
+      .selectFrom('email_accounts')
+      .select('id')
+      .where('enabled', '=', true)
+      .execute();
+    const known = new Set(this.accountIds);
     this.accountIds = accounts.map((a) => String(a.id));
-    this.bodyOffAccounts = this.deps.bodyIndexOff
-      ? accounts.map((a) => String(a.id)).filter(this.deps.bodyIndexOff)
-      : [];
+    if (this.accountIds.some((id) => !known.has(id))) this.countsStale = true;
+    this.bodyOffAccounts = this.deps.bodyIndexOff ? this.accountIds.filter(this.deps.bodyIndexOff) : [];
+  }
+
+  private async recount(): Promise<void> {
+    const { db, cfg } = this.deps;
+    this.countsAt = (this.deps.now ?? Date.now)();
+    this.countsStale = false;
     const { rows } = await sql<{ account_id: string; total: string; filled: string }>`
       SELECT m.account_id, count(*) AS total, count(e.message_id) AS filled
       FROM messages m JOIN email_accounts a ON a.id = m.account_id
@@ -364,7 +389,6 @@ export class SemanticService {
     this.counts = new Map(
       rows.map((r) => [r.account_id, { filled: Number(r.filled), total: Number(r.total) }]),
     );
-    return true;
   }
 
   private logProgress(): void {

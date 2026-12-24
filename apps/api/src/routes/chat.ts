@@ -9,6 +9,7 @@ import {
   type ChatConversation,
   type ChatMember,
   type ChatMessage,
+  type ChatReplyTo,
   type ChatTeam,
   chatRoutes,
   type WsServerEvent,
@@ -23,6 +24,7 @@ import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { linkPreviews } from '../chat/linkPreviews.ts';
 import { presenceTracker } from '../chat/presence.ts';
+import { reactionsForEach } from '../chat/reactions.ts';
 import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
@@ -54,6 +56,8 @@ import {
   MessageChangeError,
   markRead,
   messageOf,
+  NO_VIEWER,
+  NotInTeamError,
   type OrgSeat,
   openDirect,
   placeOf,
@@ -99,9 +103,13 @@ export const adminStays = (c: Ctx) =>
 export const CHAT_TEAM_MANAGER_REQUIRED = 'chat_team_manager_required';
 const managerRequired = (c: Ctx) =>
   c.json({ error: 'Team creator or organisation admin required', code: CHAT_TEAM_MANAGER_REQUIRED }, 403);
-/** A team is managed (renamed, its members changed, deleted) by its creator and the organisation admins. */
+/**
+ * A team is managed (renamed, its members changed, deleted) by the organisation admins, and by its creator while they
+ * are in it: taken out, they do not put themselves back.
+ */
 const mayManage = (seat: OrgSeat, team: ChatTeam) =>
-  !seat.external && (seat.role === 'admin' || team.createdBy === seat.userId);
+  !seat.external &&
+  (seat.role === 'admin' || (team.createdBy === seat.userId && team.memberIds.includes(seat.userId)));
 
 /** Sends one event to each user; a failure to send never fails the request. */
 export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
@@ -181,18 +189,39 @@ export async function tellChanged(
   messageId: string,
   kind: 'edit' | 'delete',
 ): Promise<void> {
-  const quote = (await quoteOf(deps.db, orgId, conversationId, messageId)) ?? undefined;
-  for (const userId of await conversationMemberIds(deps.db, orgId, conversationId)) {
-    const message = await messageOf(deps.db, orgId, conversationId, messageId, userId);
-    if (!message) return;
-    tell(
-      deps,
-      [userId],
-      kind === 'edit'
-        ? { type: 'chat', kind, conversationId, message, quote }
-        : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
-    );
+  const memberIds = await conversationMemberIds(deps.db, orgId, conversationId);
+  await tellEach(deps, orgId, conversationId, messageId, memberIds, (message, quote) =>
+    kind === 'edit'
+      ? { type: 'chat', kind, conversationId, message, quote }
+      : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
+  );
+}
+
+/**
+ * Reads the message once and sends each user the event of it as they see it: only the reactions differ from one to
+ * another. The message is the last thing read before the events go: any read in between (the members, so asked for
+ * first) is time for a delete to be told, and for the old text to come back after it. Null when it is not there.
+ */
+export async function tellEach(
+  deps: AppDeps,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  userIds: readonly string[],
+  eventOf: (message: ChatMessage, quote: ChatReplyTo | undefined) => WsServerEvent,
+): Promise<ChatMessage | null> {
+  const [quote, message, each] = await Promise.all([
+    quoteOf(deps.db, orgId, conversationId, messageId),
+    messageOf(deps.db, orgId, conversationId, messageId, NO_VIEWER),
+    reactionsForEach(deps.db, orgId, messageId, userIds),
+  ]);
+  if (!message) return null;
+  for (const userId of userIds) {
+    // A message read without reactions (deleted meanwhile, say) is sent without any.
+    const reactions = message.reactions.length > 0 ? (each.get(userId) ?? []) : [];
+    tell(deps, [userId], eventOf({ ...message, reactions }, quote ?? undefined));
   }
+  return message;
 }
 
 export function registerChatRoutes(api: Api): void {
@@ -357,8 +386,10 @@ export function registerChatRoutes(api: Api): void {
         before.id,
         { name: body.name, memberIds: ids, posts: body.posts },
         seat.role === 'admin',
+        seat.role === 'admin' ? null : seat.userId,
       );
     } catch (err) {
+      if (err instanceof NotInTeamError) return managerRequired(c);
       if (err instanceof TeamExistsError) return teamExists(c);
       if (err instanceof ExternalRefusedError) return adminRequired(c);
       if (err instanceof AdminStaysError) return adminStays(c);

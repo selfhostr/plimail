@@ -1,6 +1,6 @@
 import { route } from '@plimail/client';
 import { PLIMAIL_SIEVE_SCRIPT } from '@plimail/contract';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useFolders } from '../../app/api.ts';
 import { Select } from '../Controls.tsx';
@@ -53,18 +53,49 @@ export function ServerFiltersBody({
       </>
     );
   }
+  const other = status.active && status.active !== PLIMAIL_SIEVE_SCRIPT ? status.active : null;
   const unmanaged = status.plimail.exists && !status.plimail.managed;
   return (
     <>
       {status.otherActive && status.canInclude !== false && (
         <Note>{rt.otherActiveInfo(status.otherActive)}</Note>
       )}
+      {other && status.placement === 'included' && <Note>{rt.alsoActiveInfo(other)}</Note>}
+      {other && <OtherScript key={`${accountId}/${other}`} accountId={accountId} name={other} />}
       {unmanaged ? (
         <UnmanagedScript key={accountId} accountId={accountId} status={status} />
       ) : (
         <FilterEditor key={accountId} accountId={accountId} status={status} />
       )}
     </>
+  );
+}
+
+/** The active script Plimail did not write, on demand: a redirect in it must not be out of the user's sight. */
+function OtherScript({ accountId, name }: { accountId: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const script = useQuery({
+    queryKey: ['sieve.script', { accountId, name }],
+    queryFn: ({ signal }) => api.call(route('sieve.getScript'), { params: { accountId, name } }, { signal }),
+    enabled: open,
+  });
+  if (!open) {
+    return (
+      <div className={s.actions}>
+        <TextButton onPress={() => setOpen(true)}>{rt.otherScriptShow}</TextButton>
+      </div>
+    );
+  }
+  if (script.isPending) return <Loading />;
+  if (script.isError) return <ErrorText>{sieveErrorText(script.error)}</ErrorText>;
+  return (
+    <textarea
+      readOnly
+      className={`${kit.textarea} ${kit.mono}`}
+      aria-label={rt.otherScriptLabel(name)}
+      rows={Math.min(14, script.data.content.split('\n').length + 1)}
+      value={script.data.content}
+    />
   );
 }
 

@@ -270,7 +270,7 @@ describe('session routes', () => {
     expect(await sub(`https://push.example.com/${'x'.repeat(2048)}`)).toEqual({
       error: 'Push subscription is too long.',
     });
-    expect(await sub('https://push.example.com/x')).toEqual({ ok: true });
+    // One that passes is stored with its sign-in: pushSignIn.test.ts, on a real database.
     const vapid = await app.request('/api/auth/push/vapid-key', { headers: { Cookie } });
     expect(vapid.status).toBe(503);
   });

@@ -45,14 +45,6 @@ const seals = async () =>
     recipients: string[];
     user_id: string;
   }[];
-/** Whether the user has proven the address of the account. */
-const proven = (yes: boolean) =>
-  t.pool.query(
-    `INSERT INTO email_account_verifications (account_id, user_id, address, account_email, verified_at)
-     VALUES ($1, $2, 'a@example.test', 'a@example.test', now())
-     ON CONFLICT (account_id) DO UPDATE SET verified_at = ${yes ? 'now()' : 'NULL'}`,
-    [accountId, userId],
-  );
 const messageIdOf = (mail: unknown) =>
   String((mail as { messageId?: string }).messageId ?? '').replace(/^<|>$/g, '');
 
@@ -60,6 +52,7 @@ beforeAll(async () => {
   t = await createTestDb();
   const log = createLogger({ logLevel: 'silent' });
   deps = createTestDeps({}, t.db);
+  (deps.mailAccounts as { store: unknown }).store = new PgAccountStore(t.db);
   const accounts = new PgAccountStore(t.db);
   const store = sendStore(accountsOf(accounts), new PgSendStore(t.db));
   send = createSendServices({
@@ -113,7 +106,11 @@ beforeAll(async () => {
       signature_enabled: false,
     })
   ).id;
-  await proven(true);
+  await t.pool.query(
+    `INSERT INTO email_account_verifications (account_id, user_id, address, account_email, verified_at)
+     VALUES ($1, $2, 'a@example.test', 'a@example.test', now())`,
+    [accountId, userId],
+  );
 });
 afterAll(async () => {
   await t.close();
@@ -133,21 +130,6 @@ describe('the seal on the real send paths', () => {
     expect(seal?.message_id).toBe(messageIdOf(deps.smtp.sent[0]?.mail));
     expect(seal?.user_id).toBe(userId);
     expect(seal?.recipients).toEqual([addressHash(RCPT)]);
-  });
-
-  it('a mail whose From the user has not proven, account or alias, leaves without a seal', async () => {
-    const plain = { accountId, to: [RCPT], subject: 'now', body: 'b' };
-    await proven(false);
-    expect((await call('POST', '/api/mail/send', plain)).status).toBe(200);
-    await proven(true);
-    const alias = await t.pool.query(
-      `INSERT INTO account_aliases (account_id, name, email) VALUES ($1, 'Boss', 'boss@example.test') RETURNING id`,
-      [accountId],
-    );
-    const sent = await call('POST', '/api/mail/send', { ...plain, aliasId: alias.rows[0].id });
-    expect(sent.status).toBe(200);
-    expect(deps.smtp.sent).toHaveLength(2);
-    expect(await seals()).toEqual([]);
   });
 
   it('a send held for the undo window records its seal when it leaves, and a cancelled one never does', async () => {
@@ -179,6 +161,24 @@ describe('the seal on the real send paths', () => {
       cancelled: true,
     });
     await send.outbox.held.flush(1000);
+    expect(await seals()).toHaveLength(1);
+  });
+
+  it('records none for a From the user has not verified: an alias, or an account whose proof is gone', async () => {
+    const alias = (await (
+      await call('POST', `/api/accounts/${accountId}/aliases`, { name: 'Boss', email: 'boss@example.test' })
+    ).json()) as { id: string };
+    const send = async (more = {}) =>
+      (await call('POST', '/api/mail/send', { accountId, to: [RCPT], subject: 's', body: 'b', ...more }))
+        .status;
+    expect(await send({ aliasId: alias.id })).toBe(200);
+    expect(JSON.stringify(deps.smtp.sent[0]?.mail.from)).toContain('boss@example.test');
+    expect(await seals()).toEqual([]);
+    await t.pool.query('UPDATE email_account_verifications SET verified_at = NULL');
+    expect(await send()).toBe(200);
+    expect(await seals()).toEqual([]);
+    await t.pool.query('UPDATE email_account_verifications SET verified_at = now()');
+    expect(await send()).toBe(200);
     expect(await seals()).toHaveLength(1);
   });
 

@@ -69,10 +69,6 @@ const WRITTEN_REFERENCE = /plimail-inline:(?=~*[0-9a-f]{64})/g;
 /** What an image that is gone becomes for a client: a URL that loads nothing. */
 export const MISSING_IMAGE = 'data:,';
 
-export function inlineImageHash(type: string, content: Uint8Array): string {
-  return createHash('sha256').update(type).update('\0').update(content).digest('hex');
-}
-
 /** One image from its URI. The bytes are not kept unless `content` is read. */
 function imageOf(hash: string, type: string, uri: string): InlineImage {
   let content: Buffer | undefined;

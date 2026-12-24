@@ -765,8 +765,9 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
       ok: true,
     });
     expect(deps.auth.mailer.sent.at(-1)?.to).toBe('new@example.com');
-    // The checked password counts as a fresh re-authentication for the next minutes.
-    expect((await patch({ email: null })).body).toEqual({ ok: true });
+    // The password just checked does not stand for the next change.
+    expect((await patch({ email: null })).body.code).toBe('reauth_required');
+    expect((await patch({ email: null, currentPassword: 'password-123' })).body).toEqual({ ok: true });
     const row = await db.selectFrom('users').select('recovery_email').executeTakeFirstOrThrow();
     expect(row.recovery_email).toBeNull();
   });

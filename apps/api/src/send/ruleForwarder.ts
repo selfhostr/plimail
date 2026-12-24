@@ -4,7 +4,8 @@
 // SMTP connector (so `SMTP_DISABLED`, the admin connection policy and the 421 retry apply as for any send).
 import { createHmac } from 'node:crypto';
 import { type Database, deriveKey, type Logger } from '@plimail/core';
-import { parseMessage, sanitizeEmail, withoutDarkScheme } from '@plimail/mime';
+import type { RuleForwardResult } from '@plimail/imap';
+import { boundHeaderBlock, parseMessage, sanitizeEmail, withoutDarkScheme } from '@plimail/mime';
 import {
   assertSmtpEnabled,
   headerSafe,
@@ -56,7 +57,7 @@ export type RuleForwarder = (req: {
   ruleId: string;
   messageRowId: string;
   recipient: string;
-}) => Promise<'sent' | 'loop'>;
+}) => Promise<RuleForwardResult>;
 
 export type RuleForwarderDeps = {
   store: Pick<SendStore, 'account' | 'message'>;
@@ -96,11 +97,16 @@ export function loopToken(key: string, accountEmail: string): string {
     .slice(0, 16);
 }
 
+/** The header block of a whole message, unfolded, each field at a size a reader can afford. */
+function headOf(raw: Uint8Array): string {
+  const text = Buffer.from(boundHeaderBlock(raw)).toString('latin1');
+  const end = text.search(/\r?\n\r?\n/);
+  return (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+}
+
 /** The well-formed tokens of the `X-Plimail-Loop` header(s) of a raw message. */
 export function receivedLoopTokens(raw: Uint8Array): string[] {
-  const text = Buffer.from(raw).toString('latin1');
-  const end = text.search(/\r?\n\r?\n/);
-  const head = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+  const head = headOf(raw);
   const tokens: string[] = [];
   for (const line of head.split(/\r?\n/)) {
     const m = /^x-plimail-loop:(.*)$/i.exec(line);
@@ -111,9 +117,7 @@ export function receivedLoopTokens(raw: Uint8Array): string[] {
 
 /** True for a message that says a machine wrote it: `Auto-Submitted` other than `no` (RFC 3834), or `Precedence: bulk|list|junk`. */
 export function isAutomated(raw: Uint8Array): boolean {
-  const text = Buffer.from(raw).toString('latin1');
-  const end = text.search(/\r?\n\r?\n/);
-  const head = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
+  const head = headOf(raw);
   for (const line of head.split(/\r?\n/)) {
     const auto = /^auto-submitted:(.*)$/i.exec(line);
     if (auto && (auto[1] ?? '').split(';')[0]?.trim().toLowerCase() !== 'no') return true;
@@ -154,13 +158,14 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
 
     if (isAutomated(raw)) {
       deps.log?.info({ ruleId, messageRowId }, 'rule forward: automated message, not forwarded');
-      return 'loop';
+      return 'automated';
     }
 
     const parsed = await parseMessage(raw);
     const h = parsed.headers;
     const html = parsed.html ? withoutDarkScheme(sanitizeEmail(parsed.html)) : null;
-    const plain = parsed.text ?? (html ? composeHtmlToText(html) : '');
+    const plain =
+      parsed.text ?? (html ? composeHtmlToText(sanitizeEmail(html, { onWarning: () => {} })) : '');
 
     // Attachments: every listed part, within 25 MB together. An inline image the HTML refers to by cid keeps
     // its cid. A part that cannot be fetched stops the forward: a copy missing a file is a silent loss.
@@ -227,7 +232,7 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     // The connector refuses with SMTP_DISABLED, the admin policy and a missing server before sending.
     if (!limiter.take(ruleId)) {
       deps.log?.warn({ ruleId, messageRowId }, 'rule forward: hourly cap reached, not forwarded');
-      return 'loop';
+      return 'capped';
     }
     let send: Awaited<ReturnType<typeof deps.smtp>>;
     try {

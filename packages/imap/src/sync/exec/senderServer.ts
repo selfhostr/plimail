@@ -51,7 +51,7 @@ export function majorityHost(hosts: readonly string[]): string | null {
 async function resetVerdicts(tx: Database, accountId: string): Promise<void> {
   await tx
     .updateTable('messages')
-    .set({ sender_verified: null })
+    .set({ sender_verified: null, sender_failed: null })
     .where('account_id', '=', accountId)
     .where('sender_verified', 'is not', null)
     .where('date', '>', sql<Date>`now() - make_interval(days => ${RESET_DAYS})`)

@@ -46,8 +46,19 @@ export function replaceElements(
 // A URL attribute as the browser reads it: the URL standard drops every tab and line break inside
 // it and trims C0 controls and spaces from both ends.
 export function asBrowserUrl(value: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the C0 range is what the URL standard trims
-  return value.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+|[\u0000- ]+$/g, '');
+  return trimChars(value.replace(/[\t\n\r]/g, ''), (c) => c <= 0x20);
+}
+
+/**
+ * `value` without the characters `drop` names (by code) at both ends. A loop, not a `[...]+$` pattern: that one starts
+ * again at each character of a long run in the middle, and a stranger chooses the value.
+ */
+export function trimChars(value: string, drop: (code: number) => boolean): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && drop(value.charCodeAt(start))) start++;
+  while (end > start && drop(value.charCodeAt(end - 1))) end--;
+  return value.slice(start, end);
 }
 
 export const upgradeHttp = (url: string): string =>

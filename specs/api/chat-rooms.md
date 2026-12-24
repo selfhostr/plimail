@@ -34,7 +34,8 @@ config error. A plain `ws://` address on a host that is not loopback or private 
 - Any member of the organisation creates a room. Its creator and the organisation admins manage it (`403
   chat_room_manager_required` otherwise). An [organisation admin](chat.md#organisation-admins) is a member of every
   `members` or `hidden` room, so sees, enters and manages them all. The creator of a `members` or `hidden` room is
-  always a member of it, for as long as they are in the organisation.
+  always a member of it, for as long as they are in the organisation; removed from it and added again, they are not its
+  creator any more.
 - An [external person](chat.md#external-people) sees and enters only the `members` and `hidden` rooms an organisation
   admin put them in, and creates none.
 - Losing access (removed from the room or the organisation, access narrowed, account disabled or deleted) takes the

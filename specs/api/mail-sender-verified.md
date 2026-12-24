@@ -10,9 +10,34 @@ it. This page says what the server records, from what, and what it does not clai
 conversation and the message (a conversation row: the opener's; `reply_sender_verified`: the newest message's), and as
 `senderVerified` by `mail.getBody`. `true`: the server that received the mail vouches for the From domain, or the mail
 is one this instance sent (below). `false`: it does not. `null`: not looked at yet, or nothing can be said. A client
-treats everything but `true` as no, and draws nothing else for it: no mark, no warning.
+treats everything but `true` as no, and draws nothing else for it: no mark, no warning. Only a
+failure is said in words ([three states](#three-states)), as on an invitation ([calendar.md](calendar.md#sender-checks)).
 
 It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes.
+
+## Three states
+
+`sender_verified` false says two different things: the server reported a failure, or it said nothing that counts (no
+header, `none` results, as Microsoft 365 writes between two people of one organisation). `messages.sender_failed` (nullable
+boolean, migration `0105_sender_failed`) keeps them apart: true when the server's own header reports a failure (`fail`,
+`softfail`, `hardfail`, `permerror` or `policy` for DMARC or a DKIM signature) and the mail is not verified. It is given beside
+the other as `sender_failed`, `reply_sender_failed` and `senderFailed` (`mail.getBody`), optional and nullable. Mail judged before the
+column has null and stays so: no backfill.
+
+One function reads the two, `senderState(verified, failed)` of `packages/contract/src/senderState.ts`:
+
+| State | When | What a client or the server does |
+|---|---|---|
+| `verified` | `sender_verified` true | may say so |
+| `failed` | not verified, `sender_failed` true | the only one that refuses something or shows a warning |
+| `unknown` | anything else, null included | no badge, no warning, no refusal that was not there before |
+
+`mail.getBody` also gives `senderWarning`: true when the state is `failed` and the mail has no header of a mailing list
+or of bulk mail (`List-Id`, `List-Post`, `List-Unsubscribe`, `Precedence: list` or `bulk`). A list changes the mails it
+passes on, and their signature fails for that alone. A client then shows one plain line under the sender, « Le serveur
+n'a pas pu confirmer que ce mail vient bien de cette adresse. », without the look of an alarm, the user's own address
+included. For anything else, absent included, it shows nothing. The images of a known sender wait for a click whenever
+the state is `failed`, list or not ([mail-read.md](mail-read.md#mailgetbody)); the server does that by itself.
 
 ## From the header of the receiving server
 
@@ -28,9 +53,12 @@ Only an `Authentication-Results` header (RFC 8601) written by the server that re
 - Everything above that header in the block was written by the same server: a `Received` line of another host above
   it means the header was there before the server took the mail in.
 - Verified is `dmarc=pass` (with `header.from`, when given, of the From's organisation), or `dkim=pass` for a domain of
-  the From domain's organisation (relaxed alignment). `spf=pass` alone is not enough. A failure of the server's own
+  the From domain's organisation (relaxed alignment), the From domain itself or a name above or below it: two names
+  side by side may be two customers of one suffix (`a.uk.com`, `b.uk.com`). `spf=pass` alone is not enough. A failure of the server's own
   header is never turned into a yes by anything else.
-- A mail in the account's Junk folder is never verified.
+- A mail in the account's Junk folder is never verified, nor one put there by an import (`X-Plimail-Imported`, written
+  on top by [mailTransfer.import](mail-transfer.md#mailtransferimport)): its headers are those of a file. It is no
+  vote for the name of the server either.
 
 Only the header block is read, never the body, and nothing is fetched beyond what the sync already asks for.
 
@@ -45,9 +73,8 @@ can still be recognised, without ever believing an address:
 
 - Before the message leaves (`SendBookkeeping.recordSeal`), `sent_seals` gets a row: its Message-ID, a SHA-256
   fingerprint of Message-ID, From, To, Cc, Date (second) and Subject, the sending user, and the SHA-256 of every address
-  of the SMTP envelope (To, Cc and Bcc). Only when From is an address the sending user has proven at that moment
-  ([accounts](accounts.md#address-verification)): an account or an alias can be typed with any address, and the seal
-  would vouch for it. Without the proof the mail leaves as usual, with no seal.
+  of the SMTP envelope (To, Cc and Bcc). Only when the From is an address the sending user has verified (accounts.md,
+  address verification): an account or an alias takes any address, so the seal of an unproved one would vouch for it.
 - At sync, a mail that is not verified by its header (and was not reported as failed by it, nor is junk) is verified when
   a seal of the last 30 days has its Message-ID and the fingerprint recomputed from its own headers, and the hash of THIS
   account's address is among the envelope recipients. Somebody who got a copy outside the envelope never matches.
@@ -71,5 +98,5 @@ accounts do not read the header block in order, so they stay `null`.
 
 Once a day the API logs, per account (its id, never an address or a subject), how many mails were verified, not
 verified and left unknown since the last line, and why (`ok`, `sealed`, `junk`, `unknown_server`, `no_header`,
-`other_server`, `no_pass`, `not_aligned`): `sender check, last day`. It exists so an administrator can see whether a
+`other_server`, `no_pass`, `not_aligned`, `imported`): `sender check, last day`. It exists so an administrator can see whether a
 server gives what is needed, without anybody reading a mail.

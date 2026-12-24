@@ -96,11 +96,32 @@ export class Outbox {
     return Math.max(0, Date.parse(sendAt) - this.now());
   }
 
+  /** `settled` is called once, when nothing of this send is in memory any more: refused, sent, failed or undone. */
   async send(
     userId: string,
     body: unknown,
     idempotencyHeader: unknown,
     prepare: Prepare,
+    settled: () => void = () => {},
+  ): Promise<SendAnswer> {
+    let kept = false;
+    try {
+      return await this.sendOrHold(userId, body, idempotencyHeader, prepare, () => {
+        kept = true;
+        return settled;
+      });
+    } finally {
+      if (!kept) settled();
+    }
+  }
+
+  /** `keep` is called when the job is held: what it returns is then called at the end of the job. */
+  private async sendOrHold(
+    userId: string,
+    body: unknown,
+    idempotencyHeader: unknown,
+    prepare: Prepare,
+    keep: () => () => void,
   ): Promise<SendAnswer> {
     const missing = missingSendFields(body);
     if (missing) return { status: 400, body: { error: missing } };
@@ -192,6 +213,7 @@ export class Outbox {
 
     const ms = holdMs(b.undoSeconds);
     if (ms > 0) {
+      const done = keep();
       const { id, sendAt } = this.held.hold({
         userId,
         delayMs: ms,
@@ -202,6 +224,7 @@ export class Outbox {
           // client reopens the message) and the key is freed for the retry.
           if (stored && !(await this.markStarted(userId, key, { ...stored, started: true }))) {
             await free();
+            done();
             throw new HeldStartError();
           }
           try {
@@ -213,10 +236,15 @@ export class Outbox {
           } catch (err) {
             if (await settleFailure(err)) throw new MaybeSentError(err);
             throw err;
+          } finally {
+            done();
           }
         },
         // Undo frees the key, so the reopened message can be sent again.
-        onCancel: free,
+        onCancel: () => {
+          done();
+          return free();
+        },
       });
       const answer: HeldAnswer = {
         ok: true,

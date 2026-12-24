@@ -155,7 +155,7 @@ export function registerTotpRoutes(api: Api): void {
     const userId = c.get('userId');
     const user = await deps.db
       .selectFrom('users')
-      .select(['password_hash', 'totp_enabled', 'totp_secret'])
+      .select(['username', 'password_hash', 'totp_enabled', 'totp_secret'])
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user) return c.json({ error: 'User not found' }, 401);
@@ -199,6 +199,14 @@ export function registerTotpRoutes(api: Api): void {
         .execute();
       await deleteRecoveryCodes(trx, userId);
     });
+    if (user.totp_enabled) {
+      void logAuthEvent(deps.db, deps.log, 'totp_disabled', {
+        username: user.username,
+        userId,
+        ip: clientIp(c),
+        success: true,
+      });
+    }
     return c.json({ ok: true as const });
   });
 

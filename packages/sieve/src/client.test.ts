@@ -367,3 +367,35 @@ describe('ManageSieveSession commands', () => {
     expect(s.usable).toBe(false);
   });
 });
+
+describe('a server that talks without end', () => {
+  it('is left at the deadline of the session, however fast each answer comes', async () => {
+    const f = await fake();
+    const from = Date.now();
+    const code = await codeOf(
+      withManageSieve(base(f.port, { sessionMs: 400 }), async (s) => {
+        for (;;) {
+          await s.noop();
+          await new Promise((r) => setTimeout(r, 10));
+        }
+      }),
+    );
+    expect(code).toBe('timeout');
+    expect(Date.now() - from).toBeLessThan(3_000);
+  });
+
+  it('may send a large script, not a large list', async () => {
+    const script = 'keep;\n'.repeat(100_000);
+    const f = await fake({
+      handler: (cmd) =>
+        cmd.startsWith('GETSCRIPT')
+          ? `{${script.length}}\r\n${script}\r\nOK\r\n`
+          : cmd === 'LISTSCRIPTS'
+            ? `${'"a script"\r\n'.repeat(100_000)}OK\r\n`
+            : undefined,
+    });
+    const s = await openManageSieve(base(f.port));
+    expect(await s.getScript('x')).toBe(script);
+    expect(await codeOf(s.listScripts())).toBe('protocol');
+  });
+});

@@ -1,3 +1,4 @@
+import { FairSlots } from '@plimail/core';
 import { TimeoutError } from './errors.ts';
 
 type Waiter = { grant: () => void; timer: ReturnType<typeof setTimeout> | undefined };
@@ -81,5 +82,38 @@ export class KeyedSemaphore {
   private dropIfEmpty(key: string): void {
     const s = this.slots.get(key);
     if (s && s.held === 0 && s.queue.length === 0) this.slots.delete(key);
+  }
+}
+
+/** Places per key (a server), shared between owners (users): see FairSlots. Empty keys are dropped. */
+export class KeyedFairSlots {
+  private readonly keys = new Map<string, FairSlots>();
+  private readonly opts: { total: number; perOwner: number };
+
+  constructor(opts: { total: number; perOwner: number }) {
+    this.opts = opts;
+  }
+
+  /** Resolves with a release function, which is safe to call twice. */
+  async acquire(key: string, owner: string): Promise<() => void> {
+    let slots = this.keys.get(key);
+    if (!slots) {
+      slots = new FairSlots(this.opts);
+      this.keys.set(key, slots);
+    }
+    const mine = slots;
+    const release = await mine.acquire(owner);
+    return () => {
+      release();
+      if (mine.inUse() === 0 && this.keys.get(key) === mine) this.keys.delete(key);
+    };
+  }
+
+  inUse(key: string): number {
+    return this.keys.get(key)?.inUse() ?? 0;
+  }
+
+  waiting(key: string, owner: string): number {
+    return this.keys.get(key)?.waiting(owner) ?? 0;
   }
 }

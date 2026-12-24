@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type CalendarCopyRow,
   fromOrganizer,
+  invitationOf,
   invitations,
   type MailInviteRow,
   publicInvitation,
@@ -25,7 +26,7 @@ const mailRow = (over: Partial<MailInviteRow> = {}): MailInviteRow => ({
   special_use: null,
   date: '2026-11-10T09:16:00Z',
   from_email: 'carla@partner.example.com',
-  sender_email: null,
+  sender_verified: null,
   ...over,
 });
 
@@ -152,21 +153,107 @@ describe('iMIP sender checks', () => {
     read_only: false,
   };
   const cancel = (seq: number) => revision(REQUEST, seq).replace('METHOD:REQUEST', 'METHOD:CANCEL');
+  const sentBy = (ics: string) => ics.replace('ORGANIZER;CN=', `ORGANIZER;SENT-BY="mailto:${SPOOF}";CN=`);
   const spoofed = (over: Partial<MailInviteRow>) =>
     mailRow({ message_id: 'f0000000-0000-4000-8000-000000000001', from_email: SPOOF, ...over });
 
-  it('matches From, Sender or SENT-BY against the ORGANIZER', () => {
+  it('takes the From that is the ORGANIZER, never the Sender or SENT-BY the mail brings', () => {
     const [ev] = itipObjects(REQUEST).events;
     if (!ev) throw new Error('no event');
-    expect(fromOrganizer({ from_email: 'Carla@Partner.example.com' }, ev)).toBe(true);
-    expect(fromOrganizer({ from_email: SPOOF, sender_email: 'carla@partner.example.com' }, ev)).toBe(true);
-    expect(fromOrganizer({ from_email: SPOOF }, ev)).toBe(false);
+    const carla = 'Carla@Partner.example.com';
+    expect(fromOrganizer({ from_email: carla }, ev)).toBe(true);
+    expect(fromOrganizer({ from_email: carla, sender_verified: true }, ev)).toBe(true);
+    // The server that received the mail reports a failure, or says nothing (or did before it was kept).
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: true }, ev)).toBe(false);
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: false }, ev)).toBe(true);
+    expect(fromOrganizer({ from_email: carla, sender_verified: false, sender_failed: null }, ev)).toBe(true);
+    expect(fromOrganizer({ from_email: SPOOF, sender_email: carla } as never, ev)).toBe(false);
+    expect(fromOrganizer({ from_email: SPOOF, sender_verified: true }, ev)).toBe(false);
     expect(fromOrganizer({}, ev)).toBe(false);
-    const delegated = itipObjects(
-      REQUEST.replace('ORGANIZER;CN=', 'ORGANIZER;SENT-BY="mailto:assistant@partner.example.com";CN='),
-    ).events[0];
+    expect(fromOrganizer({ from_email: '' }, { organizer: { email: '', name: null } })).toBe(false);
+    const [delegated] = itipObjects(sentBy(REQUEST)).events;
     if (!delegated) throw new Error('no event');
-    expect(fromOrganizer({ from_email: 'assistant@partner.example.com' }, delegated)).toBe(true);
+    expect(fromOrganizer({ from_email: SPOOF, sender_verified: true }, delegated)).toBe(false);
+  });
+
+  it('a mail that names itself SENT-BY neither replaces nor hides the known meeting', () => {
+    const moved = sentBy(revision(REQUEST, 7)).replaceAll('20261203T1', '20261204T1');
+    const update = spoofed({ ical: moved, sender_verified: true });
+    const withdraw = spoofed({ ical: sentBy(cancel(7)), method: 'CANCEL', sender_verified: true });
+    for (const calendar of [[], [copy]]) {
+      const list = invitations({ mail: [mailRow(), update, withdraw], calendar, myEmails: ME, nowMs: NOW });
+      expect(list).toMatchObject([{ sequence: 0, start: '2026-12-03T09:00:00.000Z', verified: true }]);
+      expect(list[0]?.messageIds).toEqual([mailRow().message_id]);
+    }
+    // Nor does a mail that forges the From, as the receiving server says.
+    const forged = mailRow({ message_id: 'f1', ical: cancel(7), method: 'CANCEL', sender_failed: true });
+    expect(invitations({ mail: [mailRow(), forged], myEmails: ME, nowMs: NOW })).toHaveLength(1);
+  });
+
+  it('a sender who names themselves the organizer does not take the UID of an invitation received before', () => {
+    const own = (ics: string) => ics.replaceAll('carla@partner.example.com', SPOOF);
+    const later = { date: '2026-11-12T09:00:00Z' };
+    const list = invitations({
+      mail: [
+        spoofed({ ...later, ical: own(revision(REQUEST, 9)) }),
+        spoofed({ ...later, message_id: 'f2', ical: own(cancel(9)), method: 'CANCEL' }),
+        mailRow(),
+      ],
+      myEmails: ME,
+      nowMs: NOW,
+    });
+    expect(list).toMatchObject([{ sequence: 0, organizer: { email: 'carla@partner.example.com' } }]);
+  });
+
+  it('among mails nothing vouches for, the first stays and the next is taken only when named', () => {
+    const first = mailRow({ sender_failed: true });
+    const again = mailRow({ message_id: 'a2', sender_failed: true, date: '2026-11-10T10:00:00Z' });
+    const update = mailRow({
+      message_id: 'a3',
+      sender_failed: true,
+      date: '2026-11-12T09:00:00Z',
+      ical: revision(REQUEST, 1).replaceAll('20261203T1', '20261204T1'),
+    });
+    const sources = { mail: [update, again, first], myEmails: ME, nowMs: NOW };
+    expect(invitations(sources)).toMatchObject([
+      { sequence: 0, verified: false, messageIds: ['a2', first.message_id] },
+    ]);
+    expect(invitationOf(sources, UID, null)).toMatchObject({ sequence: 0 });
+    expect(invitationOf(sources, UID, null, 'a2')).toMatchObject({ sequence: 0 });
+    expect(invitationOf(sources, UID, null, 'a3')).toMatchObject({
+      sequence: 1,
+      verified: false,
+      messageId: 'a3',
+      start: '2026-12-04T09:00:00.000Z',
+    });
+  });
+
+  it('an unverified update is answered only from its own card, and never after or instead of the real one', () => {
+    const update = spoofed({ ical: sentBy(revision(REQUEST, 3)).replaceAll('20261203T1', '20261204T1') });
+    const id = update.message_id;
+    const base = { mail: [mailRow(), update], calendar: [copy], myEmails: ME, nowMs: NOW };
+    expect(invitationOf(base, UID, null)).toMatchObject({ source: 'calendar', sequence: 0 });
+    expect(invitationOf(base, UID, null, mailRow().message_id)).toMatchObject({ source: 'calendar' });
+    expect(invitationOf(base, UID, null, id)).toMatchObject({
+      source: 'mail',
+      sequence: 3,
+      verified: false,
+      eventId: copy.id,
+    });
+    // Taken into the calendar from that mail: the copy, which nothing vouches for either.
+    const taken = { ...copy, ical: update.ical.replace('METHOD:REQUEST\r\n', '') };
+    const after = { ...base, mail: [update], calendar: [taken] };
+    expect(invitationOf(after, UID, null, id)).toMatchObject({ source: 'calendar', verified: false });
+    // The known meeting has the same revision and says otherwise.
+    const real = { ...copy, ical: revision(copy.ical, 3) };
+    expect(invitationOf({ ...base, calendar: [real] }, UID, null, id)).toBeUndefined();
+    // Cancelled by its organizer since, or someone else's meeting.
+    const cancelled = mailRow({ message_id: 'c1', ical: cancel(4), method: 'CANCEL' });
+    expect(
+      invitationOf({ ...base, calendar: [], mail: [...base.mail, cancelled] }, UID, null, id),
+    ).toBeUndefined();
+    const other = { ...copy, ical: copy.ical.replaceAll('carla@partner.example.com', 'zoe@example.org') };
+    expect(invitationOf({ ...base, calendar: [other] }, UID, null, id)).toBeUndefined();
   });
 
   it('a CANCEL not from the organizer withdraws nothing', () => {
@@ -256,12 +343,11 @@ describe('iMIP sender checks', () => {
       status: 'ACCEPTED',
     });
     expect(replyingAttendee({ from_email: SPOOF }, ev)).toBeNull();
-    const forSomeone = itipObjects(
+    expect(replyingAttendee({ from_email: 'theo@example.org', sender_failed: true }, ev)).toBeNull();
+    const [forSomeone] = itipObjects(
       reply.replace('PARTSTAT=ACCEPTED', 'PARTSTAT=ACCEPTED;SENT-BY="mailto:delegate@example.org"'),
-    ).events[0];
+    ).events;
     if (!forSomeone) throw new Error('no event');
-    expect(replyingAttendee({ from_email: 'delegate@example.org' }, forSomeone)?.email).toBe(
-      'theo@example.org',
-    );
+    expect(replyingAttendee({ from_email: 'delegate@example.org' }, forSomeone)).toBeNull();
   });
 });

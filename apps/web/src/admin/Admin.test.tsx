@@ -212,6 +212,16 @@ describe('admin: users', () => {
     expect(adminMock.users.find((u) => u.username === 'julien')?.disabledAt).toBeNull();
   });
 
+  it('does not offer to disable an account on a server that cannot', async () => {
+    for (const u of adminMock.users) delete u.disabledAt;
+    const { user } = await open();
+    await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');
+    await user.click(within(rowOf('julien')).getByRole('button', { name: 'Actions pour julien' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: /^(Désactiver|Réactiver)/ })).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: /^Supprimer/ })).toBeTruthy();
+  });
+
   it('resets 2FA, forces a sign-out and changes the role after a confirmation', async () => {
     const { user } = await open();
     await screen.findByPlaceholderText('Rechercher parmi 7 utilisateurs');

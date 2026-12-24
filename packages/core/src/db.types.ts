@@ -389,6 +389,7 @@ export interface Messages {
   provider_msgid: string | null;
   reaction_emoji: string | null;
   sender_verified: boolean | null;
+  sender_failed: boolean | null;
   reaction_parts: Json | null;
   read_changed_at: Timestamp | null;
   reply_to: Generated<Json | null>;
@@ -480,6 +481,13 @@ export interface PgpPublicKeys {
   source: string;
   user_id: string;
   verified: Generated<boolean>;
+}
+
+export interface PushSubscriptionSignIns {
+  device_token_id: string | null;
+  legacy_until: Timestamp | null;
+  session_hash: string | null;
+  subscription_id: number;
 }
 
 export interface PushSubscriptions {
@@ -717,6 +725,7 @@ export interface DB {
   password_reset_tokens: PasswordResetTokens;
   pgp_keys: PgpKeys;
   pgp_public_keys: PgpPublicKeys;
+  push_subscription_sign_ins: PushSubscriptionSignIns;
   push_subscriptions: PushSubscriptions;
   scheduled_message_attachments: ScheduledMessageAttachments;
   scheduled_messages: ScheduledMessages;

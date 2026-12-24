@@ -12,6 +12,8 @@ export const notificationsMock = {
   places: new Map<string, NotificationPlaces>(),
   /** The server answers 503 to the VAPID key when push is not configured. */
   vapidMissing: false,
+  /** The endpoints the server already has for this user (`renew`). */
+  known: [] as string[],
   subscribes: [] as Sub[],
   unsubscribes: [] as { endpoint: string }[],
 };
@@ -43,8 +45,10 @@ export const notificationsHandlers: RequestHandler[] = [
       : { publicKey: 'BHVhcGlkLXRlc3Qta2V5' },
   ),
   mockRoute(route('auth.pushSubscribe'), async ({ request }) => {
-    notificationsMock.subscribes.push(await body<Sub>(request));
-    return { ok: true };
+    const sent = await body<Sub & { renew?: boolean }>(request);
+    if (sent.renew && !notificationsMock.known.includes(sent.endpoint)) return { ok: true, renewed: false };
+    notificationsMock.subscribes.push(sent);
+    return sent.renew ? { ok: true, renewed: true } : { ok: true };
   }),
   mockRoute(route('auth.pushUnsubscribe'), async ({ request }) => {
     notificationsMock.unsubscribes.push(await body<{ endpoint: string }>(request));
@@ -57,5 +61,6 @@ export function resetNotificationsMocks() {
   notificationsMock.places.clear();
   notificationsMock.vapidMissing = false;
   notificationsMock.subscribes.length = 0;
+  notificationsMock.known.length = 0;
   notificationsMock.unsubscribes.length = 0;
 }

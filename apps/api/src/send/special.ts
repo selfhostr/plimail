@@ -2,6 +2,7 @@
 // (RFC 9078 plus Gmail's JSON part) and a read receipt (RFC 8098). nodemailer writes and encodes the
 // headers; the structure below replaces its Content-Type and body.
 import { randomBytes } from 'node:crypto';
+import { boundHeaderBlock } from '@plimail/mime';
 import { type BuiltMessage, newMessageId, renderRaw, type SmtpSend } from '@plimail/smtp';
 import { MAILER } from './sending.ts';
 import type { MessageRow, StoredAddress } from './store.ts';
@@ -184,7 +185,7 @@ export const receiptMode = (prefs: Record<string, unknown>): ReceiptMode =>
 
 /** The header block of a raw message: lower-cased names, folded lines joined, repeats joined by `\n`. */
 export function headerMap(raw: Uint8Array): Map<string, string> {
-  const text = Buffer.from(raw).toString('latin1');
+  const text = Buffer.from(boundHeaderBlock(raw)).toString('latin1');
   const end = text.search(/\r?\n\r?\n/);
   const block = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
   const out = new Map<string, string>();
@@ -198,10 +199,16 @@ export function headerMap(raw: Uint8Array): Map<string, string> {
   return out;
 }
 
+/** Longer than any real list of one or two addresses; a stranger writes it, and the expressions below reread it. */
+const MAX_MAILBOX_LIST = 4_096;
+
 /** The addresses of a mailbox list header, lower-cased. */
 export function addressesIn(value: string): string[] {
   const out: string[] = [];
-  for (const part of value.replace(/"(?:[^"\\]|\\.)*"/g, '').split(',')) {
+  for (const part of value
+    .slice(0, MAX_MAILBOX_LIST)
+    .replace(/"(?:[^"\\]|\\.)*"/g, '')
+    .split(',')) {
     const m = /<([^<>\s]*)>/.exec(part);
     const addr = (m?.[1] ?? part.replace(/\([^)]*\)/g, '')).trim().toLowerCase();
     if (addr.includes('@')) out.push(addr);

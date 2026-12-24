@@ -906,6 +906,39 @@ describe('ImapMailEngine guarantees', () => {
     await t.engine.shutdown();
   });
 
+  it('fetchParts reads the parts of one mail up to 150 MB together, whatever the server says of their size', async () => {
+    const { client } = fakeClient({
+      folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },
+      uidValidity: { INBOX: 7 },
+    });
+    const MB = 1024 * 1024;
+    const piece = Buffer.alloc(MB);
+    let sizes: Record<string, number> = {};
+    let sent = 0;
+    const node = (part: string) => ({ part, type: 'application/pdf', size: 1 });
+    Object.assign(client, {
+      fetchOne: async () => ({ uid: 1, bodyStructure: { childNodes: [node('1'), node('2')] } }),
+      download: async (_uid: string, part: string) => ({
+        content: (async function* () {
+          for (let i = 0; i < (sizes[part] ?? 0); i++) {
+            sent++;
+            yield piece;
+          }
+        })(),
+      }),
+    });
+    const t = setup({ client });
+    await t.engine.start('a');
+    sizes = { '1': 50, '2': 50 };
+    const parts = await t.engine.fetchParts(ref(1, '<a@x>', 7), ['1', '2']);
+    expect(parts.map((p) => p.data.byteLength)).toEqual([50 * MB, 50 * MB]);
+    sent = 0;
+    sizes = { '1': 100, '2': 10_000 };
+    await expect(t.engine.fetchParts(ref(1, '<a@x>', 7), ['1', '2'])).rejects.toThrow(/larger than a mail/);
+    expect(sent).toBe(151);
+    await t.engine.shutdown();
+  });
+
   it('readPartWindow reads one window of a part, BINARY when asked, with the part meta and the ref checks', async () => {
     const { client } = fakeClient({
       folders: { INBOX: [{ uid: 1, messageId: '<a@x>' }] },

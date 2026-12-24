@@ -867,6 +867,15 @@ struct ReadView: View {
         downloading = attachment.part
         defer { downloading = nil }
         do {
+            // The copy this phone kept comes first: it opens with no network, or with a server that does not answer.
+            if let kept = await store.cache?.keptAttachment(messageId: current.id, part: attachment.part), !kept.isEmpty {
+                return try AttachmentFile.write(
+                    kept, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)
+            }
+            if store.isOffline {
+                store.show(String(localized: "Cette pièce jointe n'est pas gardée sur le téléphone."), isError: true)
+                return nil
+            }
             let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
             guard !data.isEmpty else { throw URLError(.zeroByteResource) }
             return try AttachmentFile.write(

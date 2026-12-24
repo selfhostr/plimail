@@ -251,6 +251,8 @@ internal class CallManager(
             listening.cancel()
             eng.disconnect()
             if (engine === eng) engine = null
+            // What it heard of a phone call ends with it: the next engine says how things are ([syncFocus]).
+            focusCarried = focusLost
             // Whatever the media client says (no network, a token refused): the audio server cannot be entered.
             throw if (e is CancellationException) e else java.io.IOException(e)
         }
@@ -373,9 +375,9 @@ internal class CallManager(
                     }
                     StuckCallDetector.Verdict.GiveUp -> {
                         android.util.Log.w("RoomEngine", "call connected but nothing passes after ${StuckCallDetector.MAX_REPAIRS} repairs, saying so")
-                        _state.update { it.copy(notice = CallNotice.Stuck) }
+                        _state.update { it.copy(notice = if (stuck.cameraBlamed) CallNotice.StuckCamera else CallNotice.StuckMic) }
                     }
-                    StuckCallDetector.Verdict.Clear -> _state.update { if (it.notice == CallNotice.Stuck) it.copy(notice = null) else it }
+                    StuckCallDetector.Verdict.Clear -> _state.update { if (it.notice?.stuck == true) it.copy(notice = null) else it }
                 }
             }
         }
@@ -418,7 +420,7 @@ internal class CallManager(
         _state.update {
             val notice = when {
                 s.sharing -> CallNotice.ShareStopped
-                it.notice == CallNotice.Stuck -> null
+                it.notice?.stuck == true -> null
                 else -> it.notice
             }
             it.copy(phase = CallPhase.Reconnecting, problem = null, notice = notice, sharing = false, shares = it.shares.filter { share -> !share.local }, people = it.people.map { p -> if (p.local) p.copy(sharing = false) else p }, cameraBusy = it.camera, routes = emptyList())
@@ -729,7 +731,8 @@ internal class CallManager(
                 // The publication is back: open it for real (this also lifts a device-level mute made during the outage).
                 applyMic(true)
             } else if (me.muted) {
-                if (micBusy == 0) muted = true
+                // Down, the engine still shows what was closed before (a phone call that is over): the return opens it again.
+                if (micBusy == 0 && engineUp) muted = true
             } else if (micBusy == 0 && (s.micMuted || !s.micAllowed)) {
                 applyMic(false)
             }
@@ -796,6 +799,8 @@ internal class CallManager(
     // A phone call or another app took the sound: the microphone closes, and comes back with it.
     private fun onAudioFocus(lost: Boolean) {
         focusCarried = false
+        // The new engine of a rejoin tells of the phone call the old one had told of: what the user did since stands.
+        if (lost && focusLost && rejoining) return
         focusLost = lost
         val s = _state.value
         if (!s.active) return

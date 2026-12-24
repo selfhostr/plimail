@@ -69,6 +69,9 @@ internal class StuckCallDetector(private val clock: () -> Long) {
     /** What the repairs being counted, and the notice, are about: only its own recovery, or closing it, ends them. */
     private var blamed: Sign? = null
 
+    /** The notice is about the camera (else the microphone). */
+    val cameraBlamed: Boolean get() = blamed == Sign.Camera
+
     /** The notice was asked for and not taken back. */
     private var told = false
 

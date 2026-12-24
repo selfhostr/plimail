@@ -83,6 +83,13 @@ internal class LiveKitRoomEngine(
         r.audioTrackCaptureDefaults = captureOptions(noiseReduction)
         watch = scope.launch { r.events.events.collect(::onEvent) }
         watchAudio(r)
+        // Before connecting: a phone call may begin and end while the connection is being made.
+        phoneWatch = scope.launch {
+            while (isActive) {
+                phone.edge(audioTaken())?.let { bus.tryEmit(EngineEvent.AudioFocus(lost = it)) }
+                delay(WATCH_PERIOD_MS)
+            }
+        }
         try {
             r.connect(url, token)
         } catch (e: CancellationException) {
@@ -92,12 +99,10 @@ internal class LiveKitRoomEngine(
             throw e
         }
         publish()
-        phone.edge(audioTaken())
         videoWatch = scope.launch {
             while (isActive) {
                 delay(WATCH_PERIOD_MS)
                 runCatching { watchVideos() }
-                phone.edge(audioTaken())?.let { bus.tryEmit(EngineEvent.AudioFocus(lost = it)) }
             }
         }
         // The microphone is not opened here: the manager does it once connected, with what the user asked meanwhile.
@@ -112,8 +117,9 @@ internal class LiveKitRoomEngine(
 
     /**
      * A call of the phone, beside the audio focus: a connection made during one is refused the focus, and Android then never
-     * says that it ended. Edges only, the first reading being the manager's ([audioTaken]).
+     * says that it ended.
      */
+    private var phoneWatch: Job? = null
     private val phone = PhoneCallWatch()
 
     override fun audioTaken(): Boolean =
@@ -448,6 +454,7 @@ internal class LiveKitRoomEngine(
     private fun release() {
         watch?.cancel()
         videoWatch?.cancel()
+        phoneWatch?.cancel()
         cameraClosed = true
         closeCamera()
         val r = room

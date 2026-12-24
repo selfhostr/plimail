@@ -16,6 +16,7 @@ import {
   type Query,
   type QueryClient,
 } from '@tanstack/react-query';
+import { shortenLists } from './longLists.ts';
 
 /** How long events wait for others before they are applied. */
 export const BATCH_MS = 50;
@@ -71,6 +72,7 @@ export function createEventBatcher(
       for (const q of queries) held.add(q);
       return;
     }
+    if (cancelRefetch) shortenLists(queryClient, (q) => queries.has(q));
     void queryClient.invalidateQueries({ predicate: (q) => queries.has(q) }, { cancelRefetch });
     for (const q of queries) if (q.state.fetchStatus === 'fetching') ours.add(q.queryHash);
   };

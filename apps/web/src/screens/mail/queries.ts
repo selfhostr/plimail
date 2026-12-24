@@ -147,6 +147,12 @@ export function useMessageList(scope: Scope, enabled = true, together = false) {
   });
 }
 
+/** The key of the list `useMessageList` shows. */
+export function useListKey(scope: Scope, together: boolean) {
+  const { data } = usePreferences();
+  return listOptions(scope, data?.listSort, together).queryKey;
+}
+
 export function threadQuery(threadId: string, unified: boolean) {
   const query = { id: threadId, ...(unified ? { unified: 'true' } : {}) };
   return {

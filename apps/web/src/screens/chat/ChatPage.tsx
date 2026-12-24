@@ -7,9 +7,20 @@ import type { ChatConversation, ChatMessage } from '@plimail/contract';
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconChevronLeft, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
-import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
+import { registerLongList } from '../../app/longLists.ts';
 import { BigEmoji, isFresh } from '../../emoji/BigEmoji.tsx';
 import { emojiOnly } from '../../emoji/emojiOnly.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -19,6 +30,7 @@ import { AuthorAvatar, AuthorName } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
   flatten,
+  messagesKey,
   statusOfMember,
   useChatMe,
   useConversationMembers,
@@ -204,6 +216,9 @@ function Conversation({
   const seqs = useMemo(() => messages.map((m) => m.seq), [messages]);
   const view = useScrollView({ key: `chat:${id}`, scroller, attr: 'data-seq', ids: seqs, hold: !!target });
   const stick = view.stuck;
+  // After a lost connection the conversation is read again: only its newest messages, for who is at its end.
+  const atEnd = useEffectEvent(() => stick.current && !around && editingId === null);
+  useEffect(() => registerLongList({ queryKey: messagesKey(id), pages: 1, atStart: () => atEnd() }), [id]);
   const last = messages.at(-1);
 
   // The read mark follows the last message shown, once per message.

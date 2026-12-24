@@ -13,6 +13,7 @@ import { createEventBatcher } from './eventBatch.ts';
 import { whenFirstScreenReady } from './firstScreen.ts';
 import { desktopPush, reminderNotify } from './lazy.ts';
 import { liveTap } from './liveTap.ts';
+import { shortenLists } from './longLists.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -63,6 +64,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       },
       invalidateAll: () => {
         batcher.flush();
+        shortenLists(queryClient, () => true);
         void queryClient.invalidateQueries();
       },
       // Ended or locked elsewhere: the gate shows the sign-in page or the lock at once.

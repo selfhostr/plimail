@@ -8,6 +8,7 @@ import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { useAccounts, useFolders } from '../../app/api.ts';
 import { useFirstScreenDrawn } from '../../app/firstScreen.ts';
 import { ReadingPane } from '../../app/lazy.ts';
+import { registerLongList } from '../../app/longLists.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
 import { highlightTerms } from '../../search/query.ts';
@@ -49,6 +50,7 @@ import {
   requireNetwork,
   type Scope,
   type ThreadTarget,
+  useListKey,
   useMailActions,
   useMessage,
   useMessageList,
@@ -173,11 +175,8 @@ export function MailScreen({
   // asked twice.
   const keepTogether = preferences?.keepConversationsTogether !== false;
   const together = keepTogether && !searching && !scope.snoozed && !scope.label && !inDrafts;
-  const folderList = useMessageList(
-    cat ? { ...listScope, category: cat } : listScope,
-    !searching && (unified || !folders.isPending),
-    together,
-  );
+  const folderScope = cat ? { ...listScope, category: cat } : listScope;
+  const folderList = useMessageList(folderScope, !searching && (unified || !folders.isPending), together);
   const listSort = preferences?.listSort;
   const known = preferences !== undefined;
   useEffect(() => {
@@ -268,6 +267,20 @@ export function MailScreen({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+
+  // Back at the top of a list scrolled far, a new mail reads its first pages again, not all of them.
+  const listScroller = useRef<HTMLDivElement>(null);
+  const listKey = JSON.stringify(useListKey(folderScope, together));
+  const atTop = useEffectEvent((n: number) => {
+    if (searching || listScroller.current?.scrollTop !== 0 || dragging || pendingDelete) return false;
+    const near = new Set((pages ?? []).slice(0, n).flatMap((p) => p.messages.map((m) => m.id)));
+    const far = new Set(orderIds.filter((id) => !near.has(id)));
+    return ![cursorId, shownId, openId, ...selection.ids].some((id) => id !== undefined && far.has(id));
+  });
+  useEffect(
+    () => registerLongList({ queryKey: JSON.parse(listKey), pages: 2, atStart: (n) => atTop(n) }),
+    [listKey],
+  );
 
   const open = useMessage(openId);
   const openEntry = open.data && open.data.id === openId ? entryOfDetail(open.data) : undefined;
@@ -689,6 +702,7 @@ export function MailScreen({
             </div>
             <MessageList
               items={items}
+              scroller={listScroller}
               status={list.status}
               onRetry={() => void list.refetch()}
               errorText={searching && list.isError ? searchErrorText(list.error) : undefined}

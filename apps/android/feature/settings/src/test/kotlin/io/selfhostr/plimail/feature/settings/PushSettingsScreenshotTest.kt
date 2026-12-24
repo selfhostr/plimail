@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.settings
 
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertFalse
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +43,7 @@ class PushSettingsScreenshotTest {
     }
 
     private fun screen(push: PushUiState, blocked: Boolean = false) =
-        shot(push.availability.name.lowercase() + (if (push.enabled) "_on" else "") + (if (blocked) "_blocked" else "")) {
+        shot(push.availability.name.lowercase() + (if (push.enabled) "_on" else "") + (if (blocked) "_blocked" else "") + (push.problem?.let { "_" + it.name.lowercase() } ?: "")) {
             NotificationsScreen(accounts, object : AccountsActions {}, push, object : PushActions {}, blocked)
         }
 
@@ -62,4 +64,15 @@ class PushSettingsScreenshotTest {
 
     @Test
     fun failed() = screen(PushUiState(PushAvailability.Failed, error = PushError.Network))
+
+    @Test
+    fun lost() = screen(PushUiState(PushAvailability.Ready, enabled = true, problem = io.selfhostr.plimail.core.push.PushProblem.NotRegistered))
+
+    @Test
+    fun removed() = screen(PushUiState(PushAvailability.Ready, problem = io.selfhostr.plimail.core.push.PushProblem.Removed)).also {
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText("Ce téléphone a été retiré", substring = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertFalse("the sentence is cut", layouts.single().hasVisualOverflow)
+    }
 }

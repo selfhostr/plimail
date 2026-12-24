@@ -380,6 +380,9 @@
     <string name="settings_quiet_note">Pendant les heures calmes, Plimail n’envoie aucune notification.</string>
     <string name="settings_push_no_relay">Le serveur n’envoie pas encore de notifications push.</string>
     <string name="settings_push_no_app_config">Cette version de l’app ne reçoit pas de notifications push.</string>
+    <string name="settings_push_lost">Ce téléphone ne reçoit plus les notifications.</string>
+    <string name="settings_push_removed">Ce téléphone a été retiré des notifications depuis un autre appareil.</string>
+    <string name="settings_push_repair">Réactiver</string>
     <string name="settings_push_blocked">Notifications bloquées par Android</string>
     <string name="settings_push_blocked_supporting">Autorisez les notifications de Plimail dans les réglages du téléphone.</string>
     <string name="settings_push_error_too_many">Trop d’appareils reçoivent déjà vos notifications : retirez-en un dans Sessions et appareils.</string>

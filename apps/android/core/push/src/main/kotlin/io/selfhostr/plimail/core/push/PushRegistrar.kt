@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.core.push
 
+import io.selfhostr.plimail.core.network.NetworkMonitor
+import java.time.Clock
+import java.time.Instant
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CurrentServer
@@ -29,7 +32,7 @@ data class PushAppInfo(val version: String, val locale: String) {
 }
 
 /** The user's choices on this phone, read without the network. */
-data class PushChoice(val enabled: Boolean, val previews: Boolean, val senderOnly: Boolean = false) {
+data class PushChoice(val enabled: Boolean, val previews: Boolean, val senderOnly: Boolean = false, val problem: PushProblem? = null) {
     val preview: NotificationPreview get() = NotificationPreview.of(previews, senderOnly)
 }
 
@@ -76,6 +79,8 @@ class PushRegistrar @Inject constructor(
     private val fcm: FcmTokens,
     private val current: CurrentServer,
     private val app: PushAppInfo,
+    private val clock: Clock = Clock.systemUTC(),
+    private val network: NetworkMonitor? = null,
 ) {
     private val mutex = Mutex()
 
@@ -89,7 +94,7 @@ class PushRegistrar @Inject constructor(
 
     suspend fun choice(): PushChoice = io {
         val state = store.read()
-        PushChoice(enabled = state?.enabled == true && fcm.available, previews = state?.previews == true, senderOnly = state?.senderOnly == true)
+        PushChoice(enabled = state?.enabled == true && fcm.available, previews = state?.previews == true, senderOnly = state?.senderOnly == true, problem = state?.problem)
     }
 
     suspend fun serverPush(): ServerPush = io {
@@ -100,22 +105,28 @@ class PushRegistrar @Inject constructor(
     /** "Sur ce téléphone" on. Throws [PushNotConfiguredException] when the instance cannot push to apps. */
     suspend fun enable(previews: Boolean): Unit = locked {
         check(fcm.available) { "no Firebase project in this build" }
-        val state = (store.read() ?: PushState.fresh()).copy(previews = previews)
-        register(state.copy(enabled = true), fcm.token())
+        val state = asked(store.read() ?: PushState.fresh()).copy(previews = previews)
+        register(state.copy(enabled = true), token(state))
     }
+
+    /** The user asks: whoever took this phone off before, it goes back on. */
+    private fun asked(state: PushState) = state.copy(registration = state.registration?.copy(gone = false))
+
+    /** « Réactiver », when the settings say that this phone gets nothing any more. Throws as [enable]. */
+    suspend fun repair() = enable(previews = choice().previews)
 
     /** "Sur ce téléphone" off: the instance first (it must stop pushing), then the relay, best effort. */
     suspend fun disable(): Unit = locked {
         val state = store.read() ?: return@locked
         state.registration?.let { unregister(it, strict = true) }
-        store.write(state.copy(enabled = false, registration = null))
+        store.write(state.copy(enabled = false, registration = null, problem = null, lost = 0))
         bestEffort { fcm.delete() }
     }
 
     /** "Afficher l'expéditeur et l'objet": registered again so the instance knows. */
     suspend fun setPreviews(on: Boolean): Unit = locked {
         val state = store.read() ?: PushState.fresh()
-        if (state.enabled && fcm.available) register(state.copy(previews = on), fcm.token())
+        if (state.enabled && fcm.available) register(asked(state).copy(previews = on), fcm.token())
         else store.write(state.copy(previews = on))
     }
 
@@ -126,7 +137,7 @@ class PushRegistrar @Inject constructor(
     suspend fun setPreview(preview: NotificationPreview): Unit = locked {
         val state = store.read() ?: PushState.fresh()
         val next = state.copy(previews = preview.asksServerForPreviews, senderOnly = preview == NotificationPreview.Sender)
-        if (next.previews != state.previews && state.enabled && fcm.available) register(next, fcm.token()) else store.write(next)
+        if (next.previews != state.previews && state.enabled && fcm.available) register(asked(next), fcm.token()) else store.write(next)
     }
 
     /** The choice the notifications follow, read at each push. */
@@ -147,21 +158,114 @@ class PushRegistrar @Inject constructor(
         val state = store.read() ?: return@locked
         if (!state.enabled || current.bearer == null) return@locked
         if (state.registration?.fcmToken == token && state.registration.server == current.url?.toString()) return@locked
-        register(state, token)
+        if (offline || tooSoon(state)) return@locked
+        attempt(state) { token }
     }
 
     /**
-     * At start and on each return to the app: registers again when the FCM token changed while the app was not
-     * told, when an earlier registration did not finish, or when it was made without today's [PUSH_FEATURES]. Nothing on the network otherwise.
+     * At start, on each return to the app and every few hours ([PushCheck]): registers again when the FCM token or the
+     * server changed, when an earlier registration did not finish or was made without today's [PUSH_FEATURES]. Otherwise,
+     * once a week and after an update, asks the instance whether it still holds the registration ([check]). Nothing on
+     * the network the rest of the time, nor offline, nor within an hour of the last time.
      */
     suspend fun refresh(): Unit = locked {
         if (!fcm.available || current.bearer == null) return@locked
         val state = store.read() ?: return@locked
-        if (!state.enabled) return@locked
+        if (!state.enabled || offline || tooSoon(state)) return@locked
+        val reg = state.registration
+        val token = try {
+            fcm.token()
+        } catch (e: FcmUnavailableException) {
+            // A registration in place still works without the services answering now.
+            if (works(state, null)) return@locked
+            attempt(state) { throw e }
+            return@locked
+        }
+        when {
+            !works(state, token) || reg?.previews != state.previews || reg.features != PUSH_FEATURES -> attempt(state) { token(state) }
+            checkDue(state) -> check(state, reg)
+        }
+    }
+
+    private val offline: Boolean get() = network?.online?.value == false
+
+    /** A clock set back does not hold anything up. */
+    private fun tooSoon(state: PushState): Boolean = clock.millis() - state.triedAt in 0 until HOUR_MS
+
+    private fun checkDue(state: PushState): Boolean =
+        state.checkedVersion != app.version || state.nextCheckAt - clock.millis() !in 1..WEEK_MS
+
+    /** As far as this phone knows: registered on this server, with [token] (null: not known now). */
+    private fun works(state: PushState, token: String?): Boolean = state.registration.let {
+        it != null && !it.stale && it.server == current.url?.toString() && (token == null || it.fcmToken == token)
+    }
+
+    /** The FCM token; a new one when a registration with this one was lost twice in a row: FCM itself no longer knows it. */
+    private suspend fun token(state: PushState): String {
         val token = fcm.token()
         val reg = state.registration
-        if (reg != null && reg.fcmToken == token && reg.server == current.url?.toString() && reg.previews == state.previews && reg.features == PUSH_FEATURES) return@locked
-        register(state, token)
+        if (state.lost < 2 || reg?.stale != true || reg.fcmToken != token) return token
+        bestEffort { fcm.delete() }
+        return fcm.token()
+    }
+
+    /**
+     * One registration made by the app itself; noted before it starts, so that nothing makes it try twice in an hour. A
+     * failure is kept for the settings when this phone gets nothing meanwhile.
+     */
+    private suspend fun attempt(state: PushState, token: suspend () -> String) {
+        val trying = state.copy(triedAt = clock.millis())
+        store.write(trying)
+        try {
+            register(trying, token())
+        } catch (e: RemovedElsewhereException) {
+            store.write(trying.copy(enabled = false, registration = null, lost = 0, problem = PushProblem.Removed))
+            state.registration?.let { r -> bestEffort { relay.unregister(r.relayUrl, r.relayToken, r.fcmToken) } }
+            bestEffort { fcm.delete() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (state.registration == null || state.registration.stale || state.registration.server != current.url?.toString()) {
+                store.write(trying.copy(problem = PushProblem.NotRegistered))
+            }
+            throw e
+        }
+    }
+
+    /**
+     * One call: what the instance holds. It drops an install in silence when the relay or FCM says it is gone, and keeps
+     * one that its new push key or relay no longer reaches (an older server does not say those two).
+     */
+    private suspend fun check(state: PushState, reg: PushRegistration) {
+        val asking = state.copy(triedAt = clock.millis())
+        store.write(asking)
+        val held = devices.list().bodyOrThrow()
+        val mine = held.devices.firstOrNull { it.id == reg.installId }
+        val stale = asking.copy(registration = reg.copy(stale = true, gone = mine == null))
+        if (mine == null) {
+            val lost = stale.copy(lost = state.lost + 1)
+            // Kept at once: whatever happens next, the phone knows that it gets nothing.
+            store.write(lost)
+            return attempt(lost) { token(lost) }
+        }
+        val said = held.vapidPublicKey != null && held.relayUrl != null
+        val moved = said && (held.relayUrl != reg.relayUrl || reg.vapid != null && held.vapidPublicKey != reg.vapid)
+        if (moved) {
+            store.write(stale)
+            return attempt(stale) { token(stale) }
+        }
+        val pushed = mine.lastPushAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0
+        // The relay forgets a registration nothing goes through: a quiet one is made again, which it takes for a use.
+        val unsure = said && reg.vapid == null
+        if (unsure || mine.previews != state.previews || clock.millis() - maxOf(pushed, reg.registeredAt) > QUIET_MS) return attempt(asking) { token(asking) }
+        store.write(
+            asking.copy(
+                nextCheckAt = clock.millis() + WEEK_MS,
+                checkedVersion = app.version,
+                lost = if (pushed > reg.registeredAt) 0 else state.lost,
+                problem = null,
+            ),
+        )
     }
 
     /** Before `auth.logout`, still signed in: unregistered everywhere, keys forgotten. Never throws. */
@@ -187,6 +291,10 @@ class PushRegistrar @Inject constructor(
     /** The keys a push decrypts with, while push is on. */
     fun decryptionKeys(): PushKeys? = readOrNull()?.takeIf { it.enabled }?.keys()
 
+    /**
+     * When the instance no longer had this phone ([PushRegistration.gone]), the relay tells why: it gives a phone it still knows the
+     * endpoint it had. Then nobody found it dead, it was taken off on purpose, and stays off ([RemovedElsewhereException]).
+     */
     private suspend fun register(state: PushState, token: String) {
         val config = api.pushConfig().bodyOrThrow()
         val relayUrl = config.relayUrl?.takeIf { it.isNotBlank() }
@@ -195,6 +303,7 @@ class PushRegistrar @Inject constructor(
         val server = current.url?.toString() ?: throw IllegalStateException("signed out")
         val keys = state.keys()
         val onRelay = relay.register(relayUrl, token, vapid)
+        if (state.registration?.gone == true && state.registration.relayToken == onRelay.token) throw RemovedElsewhereException()
         val device = try {
             devices.register(
                 RegisterDeviceBody(
@@ -215,7 +324,16 @@ class PushRegistrar @Inject constructor(
             throw e
         }
         val old = state.registration
-        store.write(state.copy(registration = PushRegistration(server, token, relayUrl, onRelay.token, device.id, state.previews, PUSH_FEATURES)))
+        val now = clock.millis()
+        store.write(
+            state.copy(
+                registration = PushRegistration(server, token, relayUrl, onRelay.token, device.id, state.previews, PUSH_FEATURES, vapid, now),
+                // One made again after a loss is looked at sooner.
+                nextCheckAt = now + if (state.lost > 0) DAY_MS else WEEK_MS,
+                checkedVersion = app.version,
+                problem = null,
+            ),
+        )
         // The token rotated: the old endpoint is dead; drop its install and its relay entry rather than wait for a 410.
         if (old != null && old.relayToken != onRelay.token) {
             if (old.installId != device.id) bestEffort { api.pushUnregisterDevice(old.installId).bodyOrThrow() }
@@ -267,4 +385,16 @@ class PushRegistrar @Inject constructor(
             // Best effort: what is left over is dropped by the other side on its next 404 or 410.
         }
     }
+
+    private companion object {
+        const val HOUR_MS = 3_600_000L
+        const val DAY_MS = 24 * HOUR_MS
+        const val WEEK_MS = 7 * DAY_MS
+
+        /** Well before the relay's 60 days for a registration that never got a push. */
+        const val QUIET_MS = 30 * DAY_MS
+    }
 }
+
+/** The user took this phone off the notifications, from another device. */
+private class RemovedElsewhereException : Exception()

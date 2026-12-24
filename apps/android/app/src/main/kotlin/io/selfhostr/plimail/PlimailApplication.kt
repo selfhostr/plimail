@@ -17,6 +17,7 @@ import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.push.NewMailListener
+import io.selfhostr.plimail.core.push.PushCheck
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
@@ -76,6 +77,8 @@ class PlimailApplication : Application() {
                 signedOut = it is AuthState.SignedOut
             }
         }
+        // The push registration, looked after without the app being opened. Nothing is concluded from a session not readable now.
+        scope.launch { sessions.state.collect { if (it !is AuthState.Unavailable) PushCheck.follow(this@PlimailApplication, it is AuthState.SignedIn) } }
         // The agenda widgets: read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
         // The recent mail kept on the phone: in the background too, and erased with the session.

@@ -3,6 +3,7 @@ package io.selfhostr.plimail.core.push
 import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
 
 /**
@@ -12,7 +13,18 @@ import retrofit2.http.POST
 interface PushDeviceApi {
     @POST("api/push/devices")
     suspend fun register(@Body body: RegisterDeviceBody): Response<RegisteredDevice>
+
+    /** `push.listDevices`: what the instance holds. */
+    @GET("api/push/devices")
+    suspend fun list(): Response<PushInstalls>
 }
+
+/** [vapidPublicKey] and [relayUrl] as in `push.config`; null on an older server, which says neither here. */
+@Serializable
+data class PushInstalls(val devices: List<PushInstall>, val vapidPublicKey: String? = null, val relayUrl: String? = null)
+
+@Serializable
+data class PushInstall(val id: String, val previews: Boolean = false, val lastPushAt: String? = null)
 
 @Serializable
 data class RegisterDeviceBody(

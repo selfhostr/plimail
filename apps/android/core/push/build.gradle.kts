@@ -35,6 +35,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.firebase.messaging)
+    // The registration checked now and then without the app being opened.
+    implementation(libs.work.runtime)
     testImplementation(project(":core:testing"))
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage.engine)

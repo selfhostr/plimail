@@ -1,5 +1,10 @@
 package io.selfhostr.plimail.core.push
 
+import io.selfhostr.plimail.core.testing.TestNetwork
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.testing.MockServer
@@ -66,13 +71,28 @@ fun device(id: String, previews: Boolean = false) = """
      "previews":$previews,"createdAt":"2026-12-04T10:00:00.000Z","updatedAt":"2026-12-04T10:00:00.000Z","lastPushAt":null}}
 """.trimIndent()
 
+private const val HOUR = 3_600_000L
+private const val DAY = 24 * HOUR
+
+class MovingClock(var now: Long = 1_798_000_000_000) : Clock() {
+    override fun millis() = now
+    override fun instant(): Instant = Instant.ofEpochMilli(now)
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?) = this
+}
+
 class PushRegistrarTest {
     private val mock = MockServer(token = "plmd_t")
     private val routes = PushRoutes(mock)
     private val relayUrl = mock.server.url("/").toString().trimEnd('/')
     private val store = InMemoryPushStore()
     private val fcm = FakeFcm()
-    private val registrar = PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo("0.1.0", "fr-CH"))
+    private val clock = MovingClock()
+    private val network = TestNetwork()
+    private val registrar = phone("0.1.0")
+
+    private fun phone(version: String) =
+        PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo(version, "fr-CH"), clock, network)
 
     @AfterEach
     fun close() = mock.close()
@@ -112,7 +132,7 @@ class PushRegistrarTest {
         assertEquals(listOf("calendar_reminder", "chat", "chat_read"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
 
         assertTrue(state.enabled)
-        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true, listOf("calendar_reminder", "chat", "chat_read")), state.registration)
+        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true, listOf("calendar_reminder", "chat", "chat_read"), VAPID, clock.now), state.registration)
         assertNotNull(registrar.decryptionKeys())
     }
 
@@ -307,5 +327,165 @@ class PushRegistrarTest {
         assertTrue(registrar.hidesContent())
         store.state = PushState.fresh().copy(previews = true, senderOnly = true)
         assertFalse(registrar.hidesContent())
+    }
+
+    // ---- Kept alive ------------------------------------------------------------------------------------------------
+
+    private val check = "GET /api/push/devices"
+
+    /** What the instance holds; [keys]: a server that also says its key and relay. */
+    private fun holds(vararg ids: String, lastPush: Long? = null, keys: String = "") {
+        val devices = ids.joinToString(",") { """{"id":"$it","platform":"android","previews":false,"lastPushAt":${lastPush?.let { t -> "\"${Instant.ofEpochMilli(t)}\"" }}}""" }
+        routes.on(check, 200, """{"devices":[$devices]$keys}""")
+    }
+
+    /** The relay has forgotten this phone: it gives another endpoint. */
+    private fun relayForgot(n: Int) {
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-$n","token":"rt-$n"}""")
+        routes.on("POST /api/push/devices", 200, device("i-$n"))
+    }
+
+    private suspend fun later(ms: Long): List<String> {
+        clock.now += ms
+        val before = routes.asked.size
+        runCatching { registrar.refresh() }
+        return routes.asked.drop(before)
+    }
+
+    @Test
+    fun `a registration in place costs one call a week, and one after an update`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds("i-1", lastPush = clock.now + 5 * DAY)
+        assertEquals(emptyList<String>(), later(6 * DAY))
+        assertEquals(listOf(check), later(DAY + 1))
+        assertEquals(emptyList<String>(), later(2 * HOUR))
+        val before = routes.asked.size
+        clock.now += 2 * HOUR
+        repeat(2) { phone("0.2.0").refresh() }
+        assertEquals(listOf(check), routes.asked.drop(before))
+        assertNull(registrar.choice().problem)
+    }
+
+    @Test
+    fun `nothing is asked offline, and the check is done once the network is back`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds("i-1")
+        network.online.value = false
+        assertEquals(emptyList<String>(), later(8 * DAY))
+        network.online.value = true
+        assertEquals(listOf(check), later(1))
+    }
+
+    @Test
+    fun `a phone the relay forgot registers again by itself`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        relayForgot(2)
+        assertEquals(listOf(check, "GET /api/push/config", "POST /register", "POST /api/push/devices"), later(8 * DAY).take(4))
+        val state = store.state!!
+        assertEquals("i-2", state.registration!!.installId)
+        assertFalse(state.registration.stale)
+        assertNull(state.problem)
+        assertEquals(0, fcm.deleted)
+        // Looked at a day later, not a week; then as usual once a push came through.
+        holds("i-2", lastPush = clock.now + HOUR)
+        assertEquals(listOf(check), later(DAY + 1))
+        assertEquals(0, store.state!!.lost)
+        assertEquals(emptyList<String>(), later(2 * DAY))
+    }
+
+    @Test
+    fun `a phone taken off from another device stays off, and says so`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        // The relay still knows it: the same endpoint comes back.
+        holds()
+        assertFalse("POST /api/push/devices" in later(8 * DAY))
+        assertEquals(PushProblem.Removed, registrar.choice().problem)
+        assertFalse(registrar.choice().enabled)
+        assertEquals(emptyList<String>(), later(30 * DAY))
+        // « Réactiver ».
+        registrar.repair()
+        assertTrue(registrar.choice().enabled)
+        assertNull(registrar.choice().problem)
+        assertEquals("i-1", store.state!!.registration!!.installId)
+    }
+
+    @Test
+    fun `the reason is still asked when the relay did not answer the first time`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        routes.on("POST /register", 503, "{}")
+        later(8 * DAY)
+        assertEquals(PushProblem.NotRegistered, registrar.choice().problem)
+        routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-1","token":"rt-1"}""")
+        assertFalse("POST /api/push/devices" in later(2 * HOUR))
+        assertEquals(PushProblem.Removed, registrar.choice().problem)
+    }
+
+    @Test
+    fun `a repair that fails is said, and tried again once an hour at most, whatever asks`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        routes.on("POST /register", 503, "{}")
+        assertEquals(listOf(check, "GET /api/push/config", "POST /register"), later(8 * DAY))
+        assertEquals(PushProblem.NotRegistered, registrar.choice().problem)
+        assertTrue(registrar.choice().enabled)
+        repeat(20) { assertEquals(emptyList<String>(), later(60_000)) }
+        fcm.current = "fcm-2"
+        val before = routes.asked.size
+        registrar.onNewToken("fcm-2")
+        assertEquals(before, routes.asked.size)
+        assertEquals(2, later(HOUR).size)
+        // The person's own tap does not wait.
+        relayForgot(3)
+        registrar.repair()
+        assertNull(registrar.choice().problem)
+        assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
+    }
+
+    @Test
+    fun `lost twice in a row, the phone takes a new FCM token`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds()
+        relayForgot(2)
+        later(8 * DAY)
+        assertEquals(0, fcm.deleted)
+        relayForgot(3)
+        later(DAY + 1)
+        assertEquals(1, fcm.deleted)
+        assertEquals(2, store.state!!.lost)
+        assertEquals("i-3", store.state!!.registration!!.installId)
+    }
+
+    @Test
+    fun `a server that changed its key or its relay gets a new registration`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds("i-1", lastPush = clock.now + 7 * DAY, keys = ""","vapidPublicKey":"$VAPID","relayUrl":"$relayUrl"""")
+        assertEquals(listOf(check), later(8 * DAY))
+        holds("i-1", lastPush = clock.now, keys = ""","vapidPublicKey":"other","relayUrl":"$relayUrl"""")
+        relayForgot(2)
+        val asked = later(8 * DAY)
+        assertTrue("POST /api/push/devices" in asked)
+        // The old install would only fail.
+        assertTrue("DELETE /api/push/devices/i-1" in asked)
+        assertEquals("i-2", store.state!!.registration!!.installId)
+    }
+
+    @Test
+    fun `a quiet registration is made again before the relay forgets it`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        holds("i-1")
+        repeat(4) { assertEquals(listOf(check), later(7 * DAY + 1)) }
+        assertTrue("POST /register" in later(7 * DAY + 1))
+        assertEquals(clock.now, store.state!!.registration!!.registeredAt)
     }
 }

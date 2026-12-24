@@ -62,6 +62,7 @@ import io.selfhostr.plimail.core.push.FcmUnavailableException
 import io.selfhostr.plimail.core.push.NotificationPreview
 import io.selfhostr.plimail.core.push.PushChoice
 import io.selfhostr.plimail.core.push.PushNotConfiguredException
+import io.selfhostr.plimail.core.push.PushProblem
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.push.ServerPush
 import kotlinx.coroutines.CancellationException
@@ -106,6 +107,8 @@ data class PushUiState(
     /** A registration or unregistration under way: the switches wait. */
     val busy: Boolean = false,
     val error: PushError? = null,
+    /** This phone gets nothing any more and could not put it right by itself: a sentence and « Réactiver ». */
+    val problem: PushProblem? = null,
 )
 
 /** "Sur ce téléphone" and « Aperçu des notifications » (`PushRegistrar`). */
@@ -125,8 +128,10 @@ class PushSettingsViewModel @Inject constructor(private val push: PushRegistrar)
         }
         _state.update { it.copy(availability = PushAvailability.Loading, error = null) }
         viewModelScope.launch {
-            val choice = guard { push.choice() }.getOrDefault(PushChoice(enabled = false, previews = false))
-            _state.update { it.copy(enabled = choice.enabled, preview = choice.preview) }
+            readChoice()
+            // At most once an hour, whoever asks; what it puts right is never shown.
+            guard { push.refresh() }
+            readChoice()
             guard { push.serverPush() }
                 .onSuccess { server ->
                     val availability = if (server == ServerPush.Ready) PushAvailability.Ready else PushAvailability.NoServerRelay
@@ -136,8 +141,19 @@ class PushSettingsViewModel @Inject constructor(private val push: PushRegistrar)
         }
     }
 
+    private suspend fun readChoice() {
+        val choice = guard { push.choice() }.getOrDefault(PushChoice(enabled = false, previews = false))
+        _state.update { it.copy(enabled = choice.enabled, preview = choice.preview, problem = choice.problem) }
+    }
+
+    /** « Réactiver ». */
+    fun repair() = change({ it }, { it }) {
+        push.repair()
+        readChoice()
+    }
+
     /** Registers this phone (the caller has the notification permission) or unregisters it. */
-    fun setEnabled(on: Boolean) = change({ it.copy(enabled = on) }, { it.copy(enabled = !on) }) {
+    fun setEnabled(on: Boolean) = change({ it.copy(enabled = on, problem = null) }, { it.copy(enabled = !on) }) {
         if (on) push.enable(_state.value.preview.asksServerForPreviews) else push.disable()
     }
 
@@ -190,6 +206,7 @@ interface PushActions {
     fun setEnabled(on: Boolean) {}
     fun setPreview(preview: NotificationPreview) {}
     fun retry() {}
+    fun repair() {}
     fun openSystemSettings() {}
 }
 
@@ -225,6 +242,7 @@ fun NotificationsRoute(
 
         override fun setPreview(preview: NotificationPreview) = pushViewModel.setPreview(preview)
         override fun retry() = pushViewModel.load()
+        override fun repair() = pushViewModel.repair()
         override fun openSystemSettings() {
             val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -268,6 +286,8 @@ fun NotificationsScreen(
             push.enabled && blocked -> PushError.PermissionDenied
             else -> null
         }
+        // Android's own refusal first: nothing the app repairs would show.
+        if (push.problem != null && warning == null && push.availability == PushAvailability.Ready) PushLost(push, pushActions::repair)
         if (warning != null) {
             SystemBlocked(pushActions::openSystemSettings)
         } else if (push.error != null && push.availability != PushAvailability.Failed) {
@@ -514,6 +534,30 @@ private fun PushRow(push: PushUiState, actions: PushActions) {
                 trailing = { TextButton(onClick = actions::retry) { Text(stringResource(R.string.settings_retry)) } },
             )
             RowLine()
+        }
+    }
+}
+
+/** This phone gets nothing any more: one sentence and the button that puts it right. */
+@Composable
+private fun PushLost(push: PushUiState, onRepair: () -> Unit) {
+    IosCard {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(if (push.problem == PushProblem.Removed) R.string.settings_push_removed else R.string.settings_push_lost),
+                style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                color = PlimailTheme.colors.warningInk,
+                modifier = Modifier.weight(1f),
+            )
+            if (push.busy) {
+                CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(18.dp), strokeWidth = 2.dp)
+            } else {
+                TextButton(onClick = onRepair) { Text(stringResource(R.string.settings_push_repair)) }
+            }
         }
     }
 }

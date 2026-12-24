@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir -p contract-logs
           SESSION_SECRET="$(openssl rand -hex 32)" ENCRYPTION_KEY="$(openssl rand -hex 32)" \
-            APP_URL="http://localhost:$PORT" TRUST_PROXY_HOPS=0 \
+            APP_URL="http://localhost:$PORT" TRUST_PROXY_HOPS=0 SETUP_CODE=lab-setup-code \
             nohup pnpm --filter @plimail/api start > contract-logs/api.log 2>&1 &
           for _ in $(seq 60); do
             curl -fsS "http://localhost:$PORT/api/health" >/dev/null 2>&1 && exit 0

@@ -81,6 +81,12 @@ export const a: Shape<typeof fr> = {
     title: 'Crea un account',
     hint: 'Scegli il tuo nome utente e la tua password.',
     inviteFor: (email: string) => `Invito per ${email}.`,
+    setupHint: 'Questo server non ha ancora un amministratore: lo sarà questo primo account.',
+    setupCode: 'Codice di installazione',
+    setupWhere:
+      'È scritto nel registro del server. Con Docker: «docker compose logs plimail», la riga «Setup code».',
+    setupNeeded: 'Inserisci il codice di installazione.',
+    setupWrong: 'Questo codice non è corretto. Cambia a ogni avvio del server: prendi l’ultimo nel registro.',
     submit: 'Crea l’account',
     closedTitle: 'Registrazione chiusa',
     closedHint: 'Questo server accetta nuovi account solo su invito. Chiedi un link al tuo amministratore.',

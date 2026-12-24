@@ -89,6 +89,9 @@ DB_PASSWORD=      # openssl rand -hex 24
 APP_URL=https://mail.example.com
 ```
 
+The first account created becomes the administrator. The sign-up page asks for a setup code, written in the server log:
+`docker compose logs plimail`.
+
 This is the bare minimum configuration required. See the [documentation](https://selfhostr.io/plimail/docs/) for more.
 
 3. Bring up your stack by running

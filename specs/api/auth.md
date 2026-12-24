@@ -545,7 +545,7 @@ The remaining OIDC routes are below, marked `V1.1-empty`.
 
 `POST /api/auth/register`. Auth: none. Rate limit: sign-in budget.
 
-Body: `{ username: string, password: string, inviteToken?: string }`.
+Body: `{ username: string, password: string, inviteToken?: string, setupCode?: string }`.
 
 Checks, in order:
 
@@ -556,7 +556,12 @@ Checks, in order:
 
 Then, in one transaction serialized by a Postgres advisory lock (the old code used key `7936352`):
 
-- If no user exists yet, this one becomes **admin** and `registration_open` is set to `'false'`.
+- If no user exists yet, this one becomes **admin** and `registration_open` is set to `'false'`. New: it needs the
+  **setup code**, else whoever reaches a new server first would administer it. Missing:
+  `403 { "error", "code": "setup_code_required" }`; wrong: `403 { "error", "code": "setup_code_wrong" }` (counted by the
+  sign-in budget). The code is new at each start and written in the server log before the port opens, or chosen with
+  `SETUP_CODE` (then not echoed); case, spaces and hyphens do not matter. Once there is a user it is neither asked nor
+  logged, and one that is sent is ignored.
 - Otherwise: `internal_auth_disabled = 'true'` gives
   `403 "Password-based registration is disabled. Please sign in with your SSO provider."`.
   With `registration_open` not `'true'`, an `inviteToken` is required
@@ -1179,8 +1184,9 @@ Source: `backend/src/routes/auth.js:743-747`
 
 `GET /api/auth/registration-status`. Auth: none.
 
-`200 { "open": boolean, "internalAuthDisabled": boolean }`, each `true` only when the setting is the
-string `'true'`. The login page shows the register link when `open` or with an invite, and hides the
+`200 { "open": boolean, "internalAuthDisabled": boolean, "setup"?: true }`, the first two `true` only when the setting
+is the string `'true'`. `setup`, present only while the server has no user: the first account needs the setup code
+([auth.register](#authregister)), and `open` is then always `true`. The login page shows the register link when `open` or with an invite, and hides the
 password form when `internalAuthDisabled`.
 
 Source: `backend/src/routes/auth.js:749-760`

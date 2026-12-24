@@ -62,6 +62,8 @@ export function registerError(err: unknown): string {
   const s = status(err);
   const text = err instanceof Error ? err.message : '';
   if (s === 409) return a.errors.usernameTaken;
+  if (err instanceof ApiError && err.code === 'setup_code_required') return a.register.setupNeeded;
+  if (err instanceof ApiError && err.code === 'setup_code_wrong') return a.register.setupWrong;
   if (s === 403) return /invite/i.test(text) ? a.register.badInvite : a.errors.registerClosed;
   if (s === 400) {
     if (/at least/i.test(text)) return a.errors.passwordShort;

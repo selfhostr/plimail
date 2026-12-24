@@ -28,7 +28,8 @@ Against the new backend (`apps/api` on the host, a lab database at the current s
 
 ```bash
 DATABASE_URL=postgres://plimail:plimail@localhost:5433/<db> SESSION_SECRET=... ENCRYPTION_KEY=... \
-  PORT=13100 APP_URL=http://localhost:13100 TRUST_PROXY_HOPS=0 pnpm --filter @plimail/api start
+  PORT=13100 APP_URL=http://localhost:13100 TRUST_PROXY_HOPS=0 SETUP_CODE=lab-setup-code \
+  pnpm --filter @plimail/api start
 CONTRACT_TARGET=new CONTRACT_BASE_URL=http://localhost:13100 CONTRACT_MAIL_HOST=127.0.0.1 \
   CONTRACT_SEED=0 pnpm test:contract
 ```
@@ -261,7 +262,7 @@ docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres psql -q -U
 # the new backend on the host, serving the frontend of the old image:
 cid=$(docker create <old-backend-image>) && docker cp $cid:/app/public /tmp/plimail-public && docker rm $cid
 DATABASE_URL=postgres://plimail:plimail@localhost:15535/smoke SESSION_SECRET=... ENCRYPTION_KEY=... \
-  PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 ALLOW_PRIVATE_IMAP_HOSTS=true \
+  PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 SETUP_CODE=lab-setup-code ALLOW_PRIVATE_IMAP_HOSTS=true \
   PLIMAIL_STATIC_DIR=/tmp/plimail-public pnpm --filter @plimail/api start
 BASE_URL=http://localhost:13300 LAB_USER=u7 LAB_IMAP_PORT=21243 \
   LAB_BACKEND_IMAP_HOST=127.0.0.1 LAB_BACKEND_IMAP_PORT=21243 LAB_BACKEND_SMTP_HOST=127.0.0.1 \

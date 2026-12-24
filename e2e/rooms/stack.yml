@@ -54,6 +54,7 @@ services:
       SESSION_SECRET: ${ROOMS_SESSION_SECRET:?}
       ENCRYPTION_KEY: ${ROOMS_ENCRYPTION_KEY:?}
       APP_URL: http://localhost:3000
+      SETUP_CODE: lab-setup-code
       LIVEKIT_URL: http://livekit:7880
       LIVEKIT_PUBLIC_URL: ws://livekit:7880
       LIVEKIT_API_KEY: labkey

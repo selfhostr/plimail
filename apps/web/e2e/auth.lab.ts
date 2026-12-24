@@ -52,7 +52,12 @@ const used = new Set<string>();
 test.beforeAll(async ({ playwright, baseURL }) => {
   // The test account: the first user of an empty database, then its authenticator.
   const request = await playwright.request.newContext({ baseURL });
-  await call(request, 'POST', '/api/auth/register', { username, password });
+  await call(request, 'POST', '/api/auth/register', {
+    username,
+    password,
+    // The API is started with SETUP_CODE (e2e/README.md).
+    setupCode: process.env.SETUP_CODE ?? 'lab-setup-code',
+  });
   ({ secret } = await call(request, 'GET', '/api/totp/setup'));
   await call(request, 'POST', '/api/totp/enable', { code: await freshCode(secret, used), password });
   await call(request, 'POST', '/api/auth/logout', {});

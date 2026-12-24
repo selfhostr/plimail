@@ -64,6 +64,8 @@ export type ApiConfig = {
   chatAttachmentMaxBytes?: number;
   /** `GIPHY_API_KEY`: fallback of the key set in the administration. Neither: GIF search is off. Never logged. */
   giphyApiKey?: string | null;
+  /** `SETUP_CODE` (auth/setupCode.ts); null: a new code at each start. */
+  setupCode?: string | null;
   /**
    * The LiveKit server of the voice rooms (`LIVEKIT_*`, specs/api/chat-rooms.md#media-server). Null or left out:
    * no rooms. Never logged: `apiSecret`.

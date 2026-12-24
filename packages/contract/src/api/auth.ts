@@ -451,11 +451,18 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/register',
     auth: 'none',
-    body: z.object({ username: z.string(), password: z.string(), inviteToken: z.string().optional() }),
+    body: z.object({
+      username: z.string(),
+      password: z.string(),
+      inviteToken: z.string().optional(),
+      /** For the first account of a server only (`setup` of `auth.registrationStatus`). */
+      setupCode: z.string().optional(),
+    }),
     responses: {
       200: SignedInBody,
       400: ErrorBody,
-      403: ErrorBody,
+      /** `code`: `setup_code_required` or `setup_code_wrong`, for the first account only. */
+      403: ErrorBody.extend({ code: z.string().optional() }),
       409: ErrorBody,
       429: ErrorBody,
       500: ErrorBody,
@@ -759,7 +766,14 @@ export const authRoutes = defineRoutes([
     method: 'GET',
     path: '/api/auth/registration-status',
     auth: 'none',
-    responses: { 200: z.object({ open: z.boolean(), internalAuthDisabled: z.boolean() }) },
+    responses: {
+      200: z.object({
+        open: z.boolean(),
+        internalAuthDisabled: z.boolean(),
+        /** The server has no user yet: the first account asks for the setup code. Absent otherwise. */
+        setup: z.literal(true).optional(),
+      }),
+    },
     spec: `${SPEC}#authregistrationstatus`,
   },
   {

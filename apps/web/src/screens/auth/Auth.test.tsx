@@ -643,6 +643,37 @@ describe('registration', () => {
     expect(sent).toEqual({ username: 'marc', password: 'long enough', inviteToken: 'invitation' });
   });
 
+  it('asks for the setup code on a server without a user, and says where to find it', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      mock('auth.registrationStatus', () => ({ open: true, internalAuthDisabled: false, setup: true })),
+      http.post('*/api/auth/register', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ error: 'no', code: 'setup_code_wrong' }, { status: 403 });
+      }),
+    );
+    await renderApp('/register');
+    expect(await screen.findByText(/n’a pas encore d’administrateur/)).toBeTruthy();
+    expect(screen.getByText(/docker compose logs plimail/)).toBeTruthy();
+    const u = user();
+    await u.type(screen.getByLabelText("Nom d'utilisateur"), 'root');
+    await u.type(screen.getByLabelText('Mot de passe'), 'long enough');
+    await u.type(screen.getByLabelText('Confirmez le mot de passe'), 'long enough');
+    await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
+    expect(await screen.findByText('Saisissez le code d’installation.')).toBeTruthy();
+    expect(sent).toEqual([]);
+    await u.type(screen.getByLabelText('Code d’installation'), 'ABCD-EFGH-JKMN');
+    await u.click(screen.getByRole('button', { name: 'Créer le compte' }));
+    expect(await screen.findByText(/Ce code n’est pas le bon/)).toBeTruthy();
+    expect(sent).toEqual([{ username: 'root', password: 'long enough', setupCode: 'ABCD-EFGH-JKMN' }]);
+  });
+
+  it('asks for no setup code once the server has a user', async () => {
+    await renderApp('/register');
+    expect(await screen.findByLabelText("Nom d'utilisateur")).toBeTruthy();
+    expect(screen.queryByLabelText('Code d’installation')).toBeNull();
+  });
+
   it('says a dead invitation link plainly', async () => {
     await renderApp('/register?invite=nope');
     await heading('Inscriptions fermées');

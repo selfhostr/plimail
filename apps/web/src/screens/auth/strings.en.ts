@@ -81,6 +81,13 @@ export const a: Shape<typeof fr> = {
     title: 'Create an account',
     hint: 'Choose your username and your password.',
     inviteFor: (email: string) => `Invitation for ${email}.`,
+    setupHint: 'This server has no administrator yet: this first account will be it.',
+    setupCode: 'Setup code',
+    setupWhere:
+      'It is written in the server log. With Docker: “docker compose logs plimail”, the line “Setup code”.',
+    setupNeeded: 'Enter the setup code.',
+    setupWrong:
+      'This code is not right. It changes each time the server starts: take the last one in the log.',
     submit: 'Create the account',
     closedTitle: 'Registration closed',
     closedHint: 'This server accepts new accounts by invitation. Ask your administrator for a link.',

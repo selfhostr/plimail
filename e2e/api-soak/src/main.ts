@@ -148,6 +148,9 @@ const apiLog = { error: 0, warn: 0, fatal: 0, byMsg: new Map<string, number>() }
 /** pino levels, written as numbers or as labels depending on the logger's formatter. */
 const LEVELS: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 };
 
+/** The first account's (specs/api/auth.md#authregister). */
+const SETUP_CODE = 'soak-setup-code';
+
 function startApi(): ChildProcess {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -157,6 +160,7 @@ function startApi(): ChildProcess {
     PORT: String(opt.apiPort),
     APP_URL: baseUrl,
     TRUST_PROXY_HOPS: '0',
+    SETUP_CODE,
     HEALTH_TOKEN: healthToken,
     ALLOW_PRIVATE_IMAP_HOSTS: 'true',
     // The shadow safeguards, except IMAP_READ_ONLY: the soak writes to the lab mailboxes on purpose.
@@ -248,7 +252,10 @@ function must(step: string, r: HttpResponse): HttpResponse {
 async function setUp(): Promise<void> {
   const password = `soak-${runId}-pw`;
   const admin = new HttpClient(baseUrl);
-  must('register admin', await admin.post('/api/auth/register', { username: 'soakadmin', password }));
+  must(
+    'register admin',
+    await admin.post('/api/auth/register', { username: 'soakadmin', password, setupCode: SETUP_CODE }),
+  );
   must('confirm', await admin.post('/api/admin/backup/confirm', { password }));
   must(
     'admin settings',

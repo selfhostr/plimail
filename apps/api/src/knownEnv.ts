@@ -15,6 +15,7 @@ export const KNOWN_ENV = [
   'PG_POOL_MAX',
   'PG_STATEMENT_TIMEOUT_MS',
   'APP_URL',
+  'SETUP_CODE',
   'FRONTEND_URL',
   'PORT',
   'TRUST_PROXY_HOPS',

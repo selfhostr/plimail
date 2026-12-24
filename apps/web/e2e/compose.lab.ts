@@ -19,7 +19,11 @@ const headers = { 'X-Requested-With': 'Plimail' };
 
 async function signIn(request: APIRequestContext) {
   let res = await request.post('/api/auth/login', { data: USER, headers });
-  if (res.status() === 401) res = await request.post('/api/auth/register', { data: USER, headers });
+  if (res.status() === 401) {
+    // The API is started with SETUP_CODE (e2e/README.md).
+    const data = { ...USER, setupCode: process.env.SETUP_CODE ?? 'lab-setup-code' };
+    res = await request.post('/api/auth/register', { data, headers });
+  }
   expect(res.status(), await res.text()).toBe(200);
 }
 

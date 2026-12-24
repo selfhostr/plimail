@@ -76,6 +76,7 @@ import {
   sessionEpochSql,
 } from '../auth/sessionEpoch.ts';
 import { deviceTrustMs, passwordLoginDisabled, readSetting, readSettings } from '../auth/settings.ts';
+import { hasNoUser, setupCodeMatches } from '../auth/setupCode.ts';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -153,9 +154,11 @@ async function invalidLink(c: Ctx) {
 
 class Refusal extends Error {
   readonly status: 403 | 409;
-  constructor(status: 403 | 409, message: string) {
+  readonly code: string | undefined;
+  constructor(status: 403 | 409, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -320,7 +323,7 @@ export function registerAuthRoutes(api: Api): void {
   api.route(loose(R['auth.register']), async (c, { body }) => {
     const budget = await signInBudgetHit(c);
     if (budget instanceof Response) return budget;
-    const { username, password, inviteToken } = body;
+    const { username, password, inviteToken, setupCode } = body;
     if (!username || !password || typeof username !== 'string') {
       return c.json({ error: 'Username and password required' }, 400);
     }
@@ -340,6 +343,12 @@ export function registerAuthRoutes(api: Api): void {
           .select((eb) => eb.fn.countAll<string>().as('count'))
           .executeTakeFirstOrThrow();
         const first = Number(count) === 0;
+        // The first account administers the server: only someone who can read its log takes it.
+        if (first && deps.auth.setupCode && !setupCodeMatches(deps.auth.setupCode, setupCode)) {
+          throw setupCode
+            ? new Refusal(403, 'This setup code is not right.', 'setup_code_wrong')
+            : new Refusal(403, 'Enter the setup code written in the server log.', 'setup_code_required');
+        }
         if (!first) {
           const s = await readSettings(trx, ['registration_open', 'internal_auth_disabled']);
           if (s.internal_auth_disabled === 'true') {
@@ -402,7 +411,9 @@ export function registerAuthRoutes(api: Api): void {
           .executeTakeFirst();
       });
     } catch (err) {
-      if (err instanceof Refusal) return c.json({ error: err.message }, err.status);
+      if (err instanceof Refusal) {
+        return c.json({ error: err.message, ...(err.code && { code: err.code }) }, err.status);
+      }
       if ((err as { code?: string }).code === '23505')
         return c.json({ error: 'Username already taken' }, 409);
       deps.log.error({ err }, 'registration failed');
@@ -928,9 +939,13 @@ export function registerAuthRoutes(api: Api): void {
 
   api.route(R['auth.registrationStatus'], async (c) => {
     const s = await readSettings(deps.db, ['registration_open', 'internal_auth_disabled']);
+    // Asked before every sign-in page: one row at most is read.
+    const setup = deps.auth.setupCode !== null && (await hasNoUser(deps.db));
     return c.json({
-      open: s.registration_open === 'true',
+      // The first account is always accepted, whatever an earlier life of the database left in the setting.
+      open: s.registration_open === 'true' || setup,
       internalAuthDisabled: s.internal_auth_disabled === 'true',
+      ...(setup && { setup: true as const }),
     });
   });
 

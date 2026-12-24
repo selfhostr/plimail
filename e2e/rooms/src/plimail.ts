@@ -19,7 +19,11 @@ export async function adminSession(): Promise<APIRequestContext> {
   const a = await api();
   const body = { username: ADMIN_USER, password: ADMIN_PASSWORD };
   let res = await a.post('/api/auth/login', { data: body });
-  if (!res.ok()) res = await a.post('/api/auth/register', { data: body });
+  if (!res.ok())
+    res = await a.post('/api/auth/register', {
+      // SETUP_CODE of stack.yml and stack.dev.yml.
+      data: { ...body, setupCode: process.env.SETUP_CODE ?? 'lab-setup-code' },
+    });
   if (!res.ok()) throw new Error(`cannot sign the instance admin in or register it: ${res.status()}`);
   return a;
 }

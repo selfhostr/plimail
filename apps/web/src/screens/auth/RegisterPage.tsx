@@ -35,20 +35,37 @@ export function RegisterPage() {
       </AuthPage>
     );
   }
-  return <RegisterForm invite={invite} inviteEmail={inviteInfo.data?.email} />;
+  return (
+    <RegisterForm invite={invite} inviteEmail={inviteInfo.data?.email} setup={status.data?.setup === true} />
+  );
 }
 
-function RegisterForm({ invite, inviteEmail }: { invite?: string; inviteEmail?: string }) {
+function RegisterForm({
+  invite,
+  inviteEmail,
+  setup,
+}: {
+  invite?: string;
+  inviteEmail?: string;
+  /** The server has no user yet: the first account asks for the code of its log. */
+  setup: boolean;
+}) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [setupCode, setSetupCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const finish = useFinishSignIn();
 
   const register = useMutation({
     mutationFn: () =>
       api.call(route('auth.register'), {
-        body: { username: username.trim(), password, ...(invite ? { inviteToken: invite } : {}) },
+        body: {
+          username: username.trim(),
+          password,
+          ...(invite ? { inviteToken: invite } : {}),
+          ...(setup ? { setupCode: setupCode.trim() } : {}),
+        },
       }),
     onSuccess: () => void finish(),
     onError: (err) => setError(registerError(err)),
@@ -59,6 +76,10 @@ function RegisterForm({ invite, inviteEmail }: { invite?: string; inviteEmail?: 
       setError(a.errors.required);
       return;
     }
+    if (setup && setupCode.trim() === '') {
+      setError(a.register.setupNeeded);
+      return;
+    }
     const problem = passwordProblem(password, confirm);
     setError(problem);
     if (!problem) register.mutate();
@@ -67,7 +88,7 @@ function RegisterForm({ invite, inviteEmail }: { invite?: string; inviteEmail?: 
   return (
     <AuthPage
       title={a.register.title}
-      hint={inviteEmail ? a.register.inviteFor(inviteEmail) : a.register.hint}
+      hint={setup ? a.register.setupHint : inviteEmail ? a.register.inviteFor(inviteEmail) : a.register.hint}
     >
       <Form onSubmit={submit}>
         <Field
@@ -98,6 +119,18 @@ function RegisterForm({ invite, inviteEmail }: { invite?: string; inviteEmail?: 
           onChange={(e) => setConfirm(e.target.value)}
           autoComplete="new-password"
         />
+        {setup ? (
+          <Field
+            label={a.register.setupCode}
+            name="setup-code"
+            value={setupCode}
+            onChange={(e) => setSetupCode(e.target.value)}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            hint={a.register.setupWhere}
+          />
+        ) : null}
         <FormAlert message={error} />
         <Button type="submit" variant="primary" className={s.submit} isDisabled={register.isPending}>
           {a.register.submit}

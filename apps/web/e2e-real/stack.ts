@@ -21,6 +21,8 @@ export const baseURL = `http://localhost:${port}`;
 /** What `apps/api/src/main.ts` logs while it runs the in-memory engine instead of IMAP (until #149). */
 const FAKE_ENGINE_LINE = 'fake mail engine';
 
+/** The first account's (specs/api/auth.md#authregister), given to the API below. */
+const SETUP_CODE = 'web-e2e-setup-code';
 export const admin = { username: 'web-e2e', password: 'web-e2e-password-0123456789' };
 
 /** The headers the web app sends on a mutating call (CSRF guard of the API). */
@@ -120,6 +122,7 @@ export async function startStack(workerIndex: number): Promise<Stack> {
     PORT: String(port),
     APP_URL: baseURL,
     TRUST_PROXY_HOPS: '0',
+    SETUP_CODE,
     // The lab: 127.0.0.1, non-standard ports, no TLS.
     ALLOW_PRIVATE_IMAP_HOSTS: 'true',
     ALLOW_NONSTANDARD_PORTS: 'true',
@@ -130,7 +133,7 @@ export async function startStack(workerIndex: number): Promise<Stack> {
   try {
     await api.start();
     const http = await request.newContext({ baseURL, extraHTTPHeaders: xhr });
-    const registered = await http.post('/api/auth/register', { data: admin });
+    const registered = await http.post('/api/auth/register', { data: { ...admin, setupCode: SETUP_CODE } });
     if (!registered.ok()) {
       throw new Error(`register of the first user: ${registered.status()} ${await registered.text()}`);
     }

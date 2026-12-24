@@ -38,7 +38,7 @@ export function createTestAuthServices(now: () => number = Date.now): TestAuthSe
   const mailer = new RecordingMailer();
   const mail = new RecordingMailConnections();
   return {
-    ...createAuthServices(mailer, mail, now),
+    ...createAuthServices(mailer, mail, null, now),
     mailer,
     mail,
     // No DNS in unit tests: literals and local names only.

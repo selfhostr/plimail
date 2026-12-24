@@ -14195,6 +14195,9 @@
                   },
                   "inviteToken": {
                     "type": "string"
+                  },
+                  "setupCode": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -14231,7 +14234,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
                 }
               }
             }
@@ -16516,6 +16530,10 @@
                     },
                     "internalAuthDisabled": {
                       "type": "boolean"
+                    },
+                    "setup": {
+                      "type": "boolean",
+                      "description": "Always `true`."
                     }
                   },
                   "required": [

@@ -20,6 +20,8 @@ export type AuthServices = {
   /** SSRF guard for push endpoints (hosts.ts); tests replace the DNS lookup. */
   isPublicHost: (host: string) => Promise<boolean>;
   now: () => number;
+  /** What the first sign-up must give while there is no user (setupCode.ts). Null, not asked: tests only. */
+  setupCode: string | null;
 };
 
 /** Starts and stops each enabled account of the user on the engine. */
@@ -100,6 +102,7 @@ export class RecordingMailer implements SystemMailer {
 export function createAuthServices(
   mailer: SystemMailer,
   mail: MailConnections,
+  setupCode: string | null,
   now: () => number = Date.now,
 ): AuthServices & { prune(): void } {
   const limiter = new MemoryRateLimiter(now);
@@ -111,6 +114,7 @@ export function createAuthServices(
     mail,
     isPublicHost,
     now,
+    setupCode,
     prune() {
       limiter.prune();
       once.prune();

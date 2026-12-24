@@ -16,7 +16,11 @@ async function signIn(http: HttpClient, env: ContractEnv): Promise<string | numb
   const credentials = { username: env.adminUser, password: env.adminPassword };
   let response = await http.post('/api/auth/login', credentials);
   if (response.status === 401) {
-    response = await http.post('/api/auth/register', credentials);
+    response = await http.post('/api/auth/register', {
+      ...credentials,
+      // The backend is started with SETUP_CODE (e2e/README.md); the old one ignores it.
+      setupCode: process.env.SETUP_CODE ?? 'lab-setup-code',
+    });
     if (response.status !== 200) fail('register of the first user (is this backend fresh?)', response);
   } else if (response.status !== 200) {
     fail('login', response);

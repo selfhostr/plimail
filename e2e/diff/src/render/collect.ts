@@ -71,7 +71,14 @@ export async function prepare(
   const creds = { username: admin.user, password: admin.password };
   let login = await api.call('POST', '/api/auth/login', creds);
   if (login.status === 401)
-    login = must('register (is the backend fresh?)', await api.call('POST', '/api/auth/register', creds));
+    login = must(
+      'register (is the backend fresh?)',
+      // The backend is started with SETUP_CODE (e2e/README.md); the old one ignores it.
+      await api.call('POST', '/api/auth/register', {
+        ...creds,
+        setupCode: process.env.SETUP_CODE ?? 'lab-setup-code',
+      }),
+    );
   must('login', login);
   // Asked before the settings; the old backend, without the route, needs none.
   await api.call('POST', '/api/admin/backup/confirm', { password: admin.password });

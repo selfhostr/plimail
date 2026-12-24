@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { deviceLifetimesFromEnv } from './auth/deviceTokens.ts';
+import { setupCodeFromEnv } from './auth/setupCode.ts';
 import type { LiveKitConfig } from './chat/livekit.ts';
 import type { ApiConfig } from './env.ts';
 
@@ -145,6 +146,7 @@ export function apiConfigFromEnv(
     CHAT_ATTACHMENT_MAX_BYTES_DEFAULT,
   );
   const livekit = read(() => liveKitFromEnv(env), null);
+  const setupCode = read(() => setupCodeFromEnv(env.SETUP_CODE), null);
   if (issues.length > 0 || !deviceLifetimes) throw new ApiConfigError(issues);
   // Trimmed like packages/push `loadVapid`, so a blank value does not count as a key.
   const vapidPublic = env.VAPID_PUBLIC_KEY?.trim();
@@ -166,6 +168,7 @@ export function apiConfigFromEnv(
     chatAttachmentMaxBytes: chatMax,
     giphyApiKey: env.GIPHY_API_KEY?.trim() || null,
     livekit,
+    setupCode,
   };
 }
 

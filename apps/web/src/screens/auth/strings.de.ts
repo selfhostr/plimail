@@ -81,6 +81,13 @@ export const a: Shape<typeof fr> = {
     title: 'Konto erstellen',
     hint: 'Benutzernamen und Passwort wählen.',
     inviteFor: (email: string) => `Einladung für ${email}.`,
+    setupHint: 'Dieser Server hat noch keinen Administrator: Dieses erste Konto wird es sein.',
+    setupCode: 'Einrichtungscode',
+    setupWhere:
+      'Er steht im Protokoll des Servers. Mit Docker: „docker compose logs plimail“, die Zeile „Setup code“.',
+    setupNeeded: 'Geben Sie den Einrichtungscode ein.',
+    setupWrong:
+      'Dieser Code stimmt nicht. Er ändert sich bei jedem Start des Servers: Nehmen Sie den letzten im Protokoll.',
     submit: 'Konto erstellen',
     closedTitle: 'Registrierung geschlossen',
     closedHint:

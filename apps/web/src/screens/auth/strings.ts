@@ -80,6 +80,13 @@ export const a = defineStrings('screens.auth.strings.a', {
     title: 'Créer un compte',
     hint: "Choisissez votre nom d'utilisateur et votre mot de passe.",
     inviteFor: (email: string) => `Invitation pour ${email}.`,
+    setupHint: 'Ce serveur n’a pas encore d’administrateur : ce premier compte le sera.',
+    setupCode: 'Code d’installation',
+    setupWhere:
+      'Il est écrit dans le journal du serveur. Avec Docker : « docker compose logs plimail », la ligne « Setup code ».',
+    setupNeeded: 'Saisissez le code d’installation.',
+    setupWrong:
+      'Ce code n’est pas le bon. Il change à chaque démarrage du serveur : prenez le dernier du journal.',
     submit: 'Créer le compte',
     closedTitle: 'Inscriptions fermées',
     closedHint:

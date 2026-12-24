@@ -121,6 +121,8 @@ export type VoiceTarget = {
   transcript: ChatVoiceTranscript;
   /** The sender, whose quota a transcription uses. */
   uploadedBy: string | null;
+  /** The bytes of its audio. */
+  size: number;
 };
 
 /** The voice notes of a sent message, with what the jobs need. */
@@ -130,10 +132,10 @@ export async function voiceNotesOfMessage(
   messageId: string,
 ): Promise<VoiceTarget[]> {
   const { rows } = await sql<
-    VoiceRow & { message_id: string; conversation_id: string; uploaded_by: string | null }
+    VoiceRow & { message_id: string; conversation_id: string; uploaded_by: string | null; size: string }
   >`
     SELECT v.attachment_id, v.duration_ms, v.waveform, v.status, v.transcript, v.language, v.words, v.summary,
-      false AS lost, a.message_id, a.conversation_id, a.uploaded_by
+      false AS lost, a.message_id, a.conversation_id, a.uploaded_by, a.size::text AS size
     FROM chat_voice_notes v JOIN chat_attachments a ON a.id = v.attachment_id
     WHERE a.org_id = ${orgId}::uuid AND a.message_id = ${messageId}::uuid
     ORDER BY a.created_at, a.id`.execute(db);
@@ -144,6 +146,7 @@ export async function voiceNotesOfMessage(
     durationMs: r.duration_ms,
     transcript: transcriptOf(r),
     uploadedBy: r.uploaded_by,
+    size: Number(r.size),
   }));
 }
 

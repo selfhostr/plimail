@@ -4,6 +4,7 @@
 import type { DB } from '@plimail/core';
 import { type Kysely, sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
+import { cutBots } from '../routes/chatBots.ts';
 import { logAuthEvent } from './events.ts';
 
 /** How long a user's own deletion waits, during which the account works and the deletion can be cancelled. */
@@ -13,7 +14,10 @@ export const ACCOUNT_DELETION_TICK_MS = 10 * 60 * 1000;
 /** Deletions run by one tick, one after the other; the rest wait for the next. */
 const PER_TICK = 20;
 
-export type DeletionDeps = Pick<AppDeps, 'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth' | 'rooms'>;
+export type DeletionDeps = Pick<
+  AppDeps,
+  'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth' | 'rooms' | 'botPolls'
+>;
 
 /**
  * Whether an administrator other than `userId` stays: one whose own deletion is not pending. Without one, the
@@ -64,7 +68,8 @@ export type DeleteOutcome =
 /**
  * Deletes the user. Their mail accounts are stopped first (stopping looks them up), then the user row goes in one
  * transaction and the `ON DELETE CASCADE` of every table takes the rest; then their sessions are ended and their
- * sockets closed, and their Google grants revoked.
+ * sockets closed, and their Google grants revoked. The chat bots they made are disabled first (they know their tokens),
+ * as when they leave the organisation.
  *
  * `due` is the tick's: the user's pending deletion must still be there and due at that time (it is locked, so a
  * cancellation that commits first wins), and the user must not be the last administrator. `by` is the administrator
@@ -97,7 +102,7 @@ export async function deleteUserAccount(
     deps.auth.mail.connectUser(userId);
     throw err;
   });
-  if (done !== 'deleted') {
+  if (typeof done === 'string') {
     // The account stays: its mail accounts run again.
     if (done !== 'gone') deps.auth.mail.connectUser(userId);
     return done === 'last_admin' ? { outcome: done, username } : { outcome: done };
@@ -105,6 +110,9 @@ export async function deleteUserAccount(
   await deps.sessions.destroyUser(userId);
   deps.hub.closeUser(userId);
   // The account is gone, and so is its membership: whoever it was in a voice room is disconnected.
+  for (const [orgId, botIds] of done.bots) {
+    await cutBots(deps, orgId, botIds).catch((err) => log.warn({ err }, 'bots of a deleted account not cut'));
+  }
   void deps.rooms
     ?.recheck()
     .catch((err) => log.warn({ err }, 'voice rooms not checked after an account deletion'));
@@ -112,7 +120,7 @@ export async function deleteUserAccount(
   return { outcome: 'deleted', username };
 }
 
-/** The user row, under the checks of `due` (see deleteUserAccount), in one transaction. */
+/** The user row, under the checks of `due` (see deleteUserAccount), in one transaction; the bots disabled, by org. */
 function deleteUserRow(db: Kysely<DB>, userId: string, { due, by }: { due?: Date; by?: string }) {
   return db.transaction().execute(async (trx) => {
     if (by && !(await stillAdmin(trx, by))) return 'not_admin' as const;
@@ -128,8 +136,15 @@ function deleteUserRow(db: Kysely<DB>, userId: string, { due, by }: { due?: Date
         return 'last_admin' as const;
       }
     }
+    // Held first: a bot being made at this moment is either seen below, or not made.
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().execute();
+    const { rows } = await sql<{ id: string; org_id: string }>`UPDATE chat_bots SET enabled = FALSE
+      WHERE created_by = ${userId}::uuid AND enabled RETURNING id, org_id`.execute(trx);
     const gone = await trx.deleteFrom('users').where('id', '=', userId).returning('id').execute();
-    return gone.length > 0 ? ('deleted' as const) : ('gone' as const);
+    if (gone.length === 0) return 'gone' as const;
+    const bots = new Map<string, string[]>();
+    for (const b of rows) bots.set(b.org_id, [...(bots.get(b.org_id) ?? []), b.id]);
+    return { bots };
   });
 }
 

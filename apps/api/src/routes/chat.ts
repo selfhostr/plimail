@@ -114,7 +114,7 @@ const mayManage = (seat: OrgSeat, team: ChatTeam) =>
   (seat.role === 'admin' || (team.createdBy === seat.userId && team.memberIds.includes(seat.userId)));
 
 /** Sends one event to each user; a failure to send never fails the request. */
-export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
+export function tell(deps: Pick<AppDeps, 'hub' | 'log'>, userIds: Iterable<string>, event: WsServerEvent): void {
   for (const id of new Set(userIds)) {
     try {
       deps.hub.send(id, event);

@@ -127,8 +127,8 @@ async function world(opts: Options = {}) {
       ...(voice?.wave ? { 'x-voice-waveform': voice.wave } : {}),
     });
   /** Uploads a voice note and sends it; returns the message as sent. */
-  const sendVoice = async (who: string, conv: string, text = '') => {
-    const res = await upload(who, conv, WEBM);
+  const sendVoice = async (who: string, conv: string, text = '', audio: Buffer = WEBM) => {
+    const res = await upload(who, conv, audio);
     expect(res.status).toBe(201);
     const { attachment } = await jsonOf(res);
     return (
@@ -407,6 +407,26 @@ describe('voice notes: transcription', () => {
     expect(third.attachments[0]?.voice).toMatchObject({ transcript: { status: 'pending' } });
     await w.settled(third.attachments[0]?.id as string);
     expect(sttRequests()).toHaveLength(2);
+  });
+
+  it('a note costs as much as it is heavy, whatever length it says; a quota too small for it lets one through', async () => {
+    const w = await world({ env: { AI_TRANSCRIPTION_URL: fake.origin, AI_RUNS_PER_HOUR: '6' } });
+    const a = await w.org('Heavy');
+    whisper('un');
+    // Two and a half megabytes: three units, two notes an hour.
+    const heavy = Buffer.concat([WEBM, Buffer.alloc(2.5 * 1024 * 1024)]);
+    const statuses: unknown[] = [];
+    for (let i = 0; i < 3; i++) {
+      const message = await w.sendVoice(a.m1, a.team, '', heavy);
+      statuses.push(message.attachments[0]?.voice?.transcript?.status);
+      if (statuses[i] === 'pending') await w.settled(message.attachments[0]?.id as string);
+    }
+    expect(statuses).toEqual(['pending', 'pending', 'unavailable']);
+    const small = await world({ env: { AI_TRANSCRIPTION_URL: fake.origin, AI_RUNS_PER_HOUR: '1' } });
+    const b = await small.org('Heavy2');
+    const only = await small.sendVoice(b.m1, b.team, '', heavy);
+    expect(only.attachments[0]?.voice).toMatchObject({ transcript: { status: 'pending' } });
+    await small.settled(only.attachments[0]?.id as string);
   });
 
   it('a note still pending after ten minutes (lost with its process) is reported failed', async () => {

@@ -4,12 +4,14 @@
 // audio or the text, stored as `failed` and pushed to the conversation.
 import type { ChatAttachment, ChatMessage, ChatVoiceTranscript, WsServerEvent } from '@plimail/contract';
 import { AI_OFF } from '../ai/config.ts';
+import { AiFailure } from '../ai/errors.ts';
 import { loadInstance } from '../ai/instance.ts';
 import { countWords, transcribeNote } from '../ai/transcribe.ts';
 import { loadTranscription, type Resolved, resolveTranscription } from '../ai/transcription.ts';
+import type { RateLimiter } from '../auth/limits.ts';
 import type { AppDeps } from '../env.ts';
 import { conversationMemberIds } from './store.ts';
-import { audioOf, setVoiceDone, setVoiceStatus, voiceNotesOfMessage } from './voice.ts';
+import { audioOf, setVoiceDone, setVoiceStatus, type VoiceTarget, voiceNotesOfMessage } from './voice.ts';
 
 const HOUR_MS = 3_600_000;
 
@@ -24,6 +26,22 @@ export async function transcriptionNow(deps: AppDeps): Promise<Resolved | null> 
 }
 
 type Notify = (userIds: Iterable<string>, event: WsServerEvent) => void;
+
+/**
+ * The units of the sender's hourly AI quota a note costs: one per started megabyte. Its length is only what the recorder
+ * says, its size is what the service is given; five minutes of any of our recorders are a few megabytes.
+ */
+const unitsOf = (note: { size: number }): number => Math.max(1, Math.ceil(note.size / (1024 * 1024)));
+
+/** Takes the units of the quota, all of them or none. */
+function charge(limiter: RateLimiter, key: string, units: number, perHour: number): boolean {
+  for (let taken = 1; taken <= units; taken++) {
+    if (!limiter.consume(key, perHour, HOUR_MS).limited) continue;
+    for (; taken > 0; taken--) limiter.release(key);
+    return false;
+  }
+  return units > 0;
+}
 
 /** Per sender: the end of the last job queued, so the next one starts after it. */
 const tails = new Map<string, Promise<void>>();
@@ -45,7 +63,9 @@ async function runJob(
   deps: AppDeps,
   notify: Notify,
   orgId: string,
-  note: { attachmentId: string; messageId: string; conversationId: string; uploadedBy: string | null },
+  note: VoiceTarget,
+  /** The units of quota it took. */
+  units: number,
 ): Promise<void> {
   const services = deps.ai;
   const fail = async () => {
@@ -89,8 +109,10 @@ async function runJob(
     if (t)
       await pushTranscript(deps, notify, orgId, note.conversationId, note.messageId, note.attachmentId, t);
   } catch (err) {
-    // The quota unit goes back: nothing was transcribed.
-    if (note.uploadedBy) services?.limiter.release(`ai:${note.uploadedBy}`);
+    // The quota goes back: nothing was transcribed. Not after a service that took too long: it has done the work.
+    if (note.uploadedBy && !(err instanceof AiFailure && err.timedOut)) {
+      for (let i = 0; i < units; i++) services?.limiter.release(`ai:${note.uploadedBy}`);
+    }
     deps.log.warn(
       { err: err instanceof Error ? err.message : 'unknown', attachmentId: note.attachmentId },
       'voice note transcription failed',
@@ -120,10 +142,10 @@ export async function queueVoiceNotes(
     for (const note of notes) {
       const sender = note.uploadedBy;
       let usable = resolved !== null && deps.ai !== undefined && sender !== null;
-      if (usable && deps.ai && sender) {
-        const quota = deps.ai.limiter.consume(`ai:${sender}`, deps.ai.config.runsPerHour, HOUR_MS);
-        usable = !quota.limited;
-      }
+      const perHour = deps.ai?.config.runsPerHour ?? 0;
+      // A quota smaller than one note still lets one through.
+      const units = Math.min(unitsOf(note), perHour);
+      if (usable && deps.ai && sender) usable = charge(deps.ai.limiter, `ai:${sender}`, units, perHour);
       const t = await setVoiceStatus(
         deps.db,
         orgId,
@@ -134,7 +156,7 @@ export async function queueVoiceNotes(
       if (t) status.set(note.attachmentId, t);
       if (usable && sender) {
         const prev = tails.get(sender) ?? Promise.resolve();
-        const next = prev.then(() => runJob(deps, notify, orgId, note));
+        const next = prev.then(() => runJob(deps, notify, orgId, note, units));
         tails.set(sender, next);
         void next.finally(() => {
           if (tails.get(sender) === next) tails.delete(sender);

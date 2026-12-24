@@ -71,7 +71,8 @@ member of the organisation », it is not them, except as said here.
 - **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
   they are in no room, and no answer or event sent to an external person says that someone is external.
 - **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they
-  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has.
+  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has. A direct
+  message counts once the member opened it or wrote in it, not when the external person alone did.
 - **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
 - **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
   ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin

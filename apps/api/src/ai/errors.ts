@@ -12,6 +12,8 @@ export class AiFailure extends Error {
   readonly upstream: number | null;
   /** What the provider's own words said it was, where they were read (ai/reasons.ts). */
   reason: AiTestReason | null = null;
+  /** The provider was asked and did not answer in time: it may well have done, and billed, the work. */
+  timedOut = false;
   constructor(
     status: AiFailure['status'],
     code: AiFailure['code'],
@@ -89,8 +91,11 @@ export function failureOfHttp(err: unknown): AiFailure {
     if (err.reason === 'refused') {
       return new AiFailure(502, 'ai_unreachable', 'The AI provider address is not allowed on this server');
     }
-    if (err.reason === 'timeout')
-      return new AiFailure(502, 'ai_unreachable', 'The AI provider did not answer in time');
+    if (err.reason === 'timeout') {
+      const failure = new AiFailure(502, 'ai_unreachable', 'The AI provider did not answer in time');
+      failure.timedOut = true;
+      return failure;
+    }
   }
   return new AiFailure(502, 'ai_unreachable', 'The AI provider could not be reached');
 }

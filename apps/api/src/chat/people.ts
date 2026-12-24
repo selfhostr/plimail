@@ -92,9 +92,26 @@ async function peopleAmong(
 export const knownIds = (db: Database, viewer: Viewer, userIds: readonly string[]) =>
   peopleAmong(db, viewer, userIds, knownTo(viewer, 'p.user_id'));
 
-/** The ids among `userIds` of people of the viewer's org they share a conversation or a voice room with. */
-export const metIds = (db: Database, viewer: Viewer, userIds: readonly string[]) =>
-  peopleAmong(db, viewer, userIds, metBy(viewer, 'p.user_id'));
+/**
+ * The ids among `userIds` of people of the viewer's org who are in a team or a voice room with the viewer, or who opened
+ * or answered a direct message with them; not the ones the viewer only wrote to. For what an external person learns of
+ * a member beyond their chat profile, which opening a conversation by themselves must not give.
+ */
+export const acquaintedIds = (db: Database, viewer: Viewer, userIds: readonly string[]) =>
+  peopleAmong(
+    db,
+    viewer,
+    userIds,
+    sql`(p.user_id = ${viewer.userId}::uuid
+      OR EXISTS (SELECT 1 FROM chat_conversation_members ca
+        JOIN chat_conversation_members cb ON cb.conversation_id = ca.conversation_id AND cb.user_id = p.user_id
+        JOIN chat_conversations c ON c.id = ca.conversation_id
+        WHERE ca.user_id = ${viewer.userId}::uuid AND (c.kind <> 'direct' OR c.created_by = p.user_id
+          OR EXISTS (SELECT 1 FROM chat_messages x
+            WHERE x.conversation_id = c.id AND x.author_id = p.user_id)))
+      OR EXISTS (SELECT 1 FROM chat_room_members ra JOIN chat_room_members rb ON rb.room_id = ra.room_id
+        WHERE ra.user_id = ${viewer.userId}::uuid AND rb.user_id = p.user_id))`,
+  );
 
 /**
  * Who may be told of each of these people of the org (`knownTo`, the other way round): every member, and the external

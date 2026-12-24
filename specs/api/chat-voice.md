@@ -55,12 +55,13 @@ When a message with a voice note is sent, the server queues one background job p
 [chat.send](chat.md#chatsend):
 
 1. No speech-to-text service ([below](#the-transcription-service)): `unavailable` at once.
-2. The sender's hourly AI quota (`ai.runsPerHour`, the same counter as the assistant) is charged one unit. Over
+2. The sender's hourly AI quota (`ai.runsPerHour`, the same counter as the assistant) is charged one unit per started MiB of the
+   audio (its declared length is not trusted; a note never costs more than the whole hourly quota). Over
    it: `unavailable`. The quota is the sender's, not the readers'.
 3. Otherwise `pending`; the audio goes to `POST {base}/audio/transcriptions` (multipart: `file`, `model`,
    `response_format=json`; no `language`, so the provider detects the language of the note). The answer's `text`
    (and `language` when given) is stored, status `done`; any failure is logged without the audio and stored as
-   `failed`, and the quota unit is given back.
+   `failed`, and the quota is given back, except when the service did not answer in time (it may have done the work).
 4. Each change of status is pushed to every member of the conversation as a [WebSocket](#websocket) event.
 
 A job is lost when the process stops: on read, a note still `pending` after 10 minutes is reported `failed`. At

@@ -652,6 +652,22 @@ describe('what a bot reads and writes', () => {
     expect(Date.now() - next).toBeLessThan(2000);
   });
 
+  it('disables the bots of a person whose account is deleted, and ends their polls at once', async () => {
+    const w = await world();
+    const o = await w.org('gone');
+    const b = await w.makeBot(o);
+    const started = Date.now();
+    const waiting = w.bot(b.token, 'GET', '/api/bot/messages?after=0&wait=20');
+    await sleep(150);
+    await w.ok(w.root, 'DELETE', `/api/admin/users/${o.admin}`);
+    expect((await waiting).status).toBe(401);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect((await w.bot(b.token, 'GET', '/api/bot/me')).status).toBe(401);
+    // The bot stays, disabled: another admin of the organisation may enable it again.
+    const { bots } = await w.ok(o.m1, 'GET', '/api/chat/bots');
+    expect(bots.map((x: Row) => [x.id, x.enabled])).toEqual([[b.id, false]]);
+  });
+
   it('holds two long polls per bot at once, the third gets 429', async () => {
     const w = await world();
     const o = await w.org('two');

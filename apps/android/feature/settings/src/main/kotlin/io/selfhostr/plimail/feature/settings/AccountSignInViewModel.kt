@@ -343,9 +343,15 @@ class AccountSignInViewModel @Inject constructor(
         clipboard?.forgetCode()
     }
 
+    /**
+     * The window is hidden before a secret step is published (it is never drawn without the flag), and shown again only
+     * after a step that is not secret has replaced it. In doubt the flag stays.
+     */
     private fun show(step: SignInStep) {
+        val secret = step is SignInStep.Code || step is SignInStep.Password
+        if (secret) hideSecret(step)
         _state.update { it.copy(step = step) }
-        hideSecret()
+        if (!secret) hideSecret(step)
     }
 
     /**
@@ -353,8 +359,7 @@ class AccountSignInViewModel @Inject constructor(
      * screen that is open. Going to the background does not close the screen, so the flag stays; closing it, or a late
      * answer after the model is gone, never leaves it set.
      */
-    private fun hideSecret() {
-        val step = _state.value.step
+    private fun hideSecret(step: SignInStep = _state.value.step) {
         appLock.setSecret(this, !gone && screenOpen && (step is SignInStep.Code || step is SignInStep.Password))
     }
 

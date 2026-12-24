@@ -89,18 +89,20 @@ struct ApproveView: View {
             .foregroundStyle(Color.ink2)
             .tint(Color.ink2)
         }
-        if request.pinRequired {
-            FieldBox(label: "Votre code PIN") {
-                SecureField("", text: $pin)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .accessibilityIdentifier("approvePinField")
-            }
-        }
     }
 
+    /// The PIN with them: at the end of the page it slid under the buttons, and « Approuver » stayed grey for no visible
+    /// reason.
     private var buttons: some View {
         VStack(spacing: 12) {
+            if request?.pinRequired == true {
+                FieldBox(label: "Votre code PIN") {
+                    SecureField("", text: $pin)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
+                        .accessibilityIdentifier("approvePinField")
+                }
+            }
             Button {
                 Task { await approve() }
             } label: {

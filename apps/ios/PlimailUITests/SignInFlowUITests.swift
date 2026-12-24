@@ -283,6 +283,8 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lausanne, Suisse"].exists)
         XCTAssertFalse(app.buttons["approveButton"].isEnabled, "the PIN comes first")
         let approvePin = app.secureTextFields["approvePinField"]
+        XCTAssertLessThan(
+            approvePin.frame.maxY, app.buttons["approveButton"].frame.minY, "the PIN is in sight, not under the buttons")
         tap(approvePin, in: app)
         approvePin.typeText("1234")
         screenshot("17-approuver")

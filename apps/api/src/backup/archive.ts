@@ -21,11 +21,14 @@ export type OverLimit = { what: 'file' | 'content'; size: number; max: number; s
 export class BackupFileError extends Error {
   readonly code: string;
   readonly over: OverLimit | undefined;
-  constructor(code: string, message: string, over?: OverLimit) {
+  /** The names the message is about. */
+  readonly items: string[] | undefined;
+  constructor(code: string, message: string, over?: OverLimit, items?: string[]) {
     super(message);
     this.name = 'BackupFileError';
     this.code = code;
     this.over = over;
+    this.items = items;
   }
 }
 

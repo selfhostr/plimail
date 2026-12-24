@@ -6,6 +6,7 @@ import { type Database, encrypt, encryptBytes } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { type RawBuilder, sql } from 'kysely';
 import type { z } from 'zod';
+import { BACKFILL_KEY } from '../mail/inlineImagesBackfill.ts';
 import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
 import {
   type BackupKeys,
@@ -332,9 +333,13 @@ function checkSecretFields(
  * backup it may have been sent or deleted, here or on the server the backup comes from, and nothing in the
  * backup tells. Its owner decides, after a confirmation (send/scheduled.ts, `confirm_restored`).
  */
+const PASSWORDS_OFF = 'internal_auth_disabled';
+
 function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
   if (r.kind === 'user' && !row.totp_secret) return { ...row, totp_enabled: false };
   if (r.kind === 'oidcProvider' && !includesSecrets) return { ...row, enabled: false };
+  // There is no single sign-on to take over from passwords: without them nobody could sign in (routes/adminSettings.ts).
+  if (r.kind === 'systemSetting' && row.key === PASSWORDS_OFF) return { ...row, value: 'false' };
   if (r.kind === 'scheduledMessage')
     return { ...row, status: 'paused', pause_reason: 'restored', status_before: null };
   return row;
@@ -379,7 +384,10 @@ export type InstanceState = {
   settings: Record<string, string>;
   /** Organisations of the team chat: no backup holds them, a restore deletes them. */
   chatOrgs: number;
+  /** Everything here: whether a backup already restored is still what the server holds. */
   fingerprint: string;
+  /** What people did: whether the plan they were shown still holds. */
+  planFingerprint: string;
 };
 
 /** The addresses an inbox rule forwards mail to; none while it is off. */
@@ -393,12 +401,15 @@ function forwardsOf(rule: { enabled?: unknown; actions?: unknown }): string[] {
 /** What a restore would replace, and a hash of it: the plan hash changes when any of it does. */
 export async function instanceState(db: Database): Promise<InstanceState> {
   const counts: Record<string, number> = {};
+  // Without what the server adds or removes by itself: a plan is refused for what someone did, not for a mail that came.
+  const byPeople: Record<string, number> = {};
   for (const r of RECORDS) {
     const where = r.where ? sql` WHERE ${sql.raw(r.where)}` : sql``;
-    const { rows } = await sql<{
-      n: string | number;
-    }>`SELECT count(*) AS n FROM ${sql.table(r.table)}${where}`.execute(db);
+    const { rows } = await sql<{ n: string | number; p: string | number }>`
+      SELECT count(*) AS n, count(*) FILTER (WHERE ${sql.raw(r.byPeople ?? 'true')}) AS p
+        FROM ${sql.table(r.table)}${where}`.execute(db);
     counts[r.table] = Number(rows[0]?.n ?? 0);
+    byPeople[r.table] = Number(rows[0]?.p ?? 0);
   }
   // Also what a restore turns back for each person: a password changed since the dry run changes the plan.
   const users = await db
@@ -422,13 +433,26 @@ export async function instanceState(db: Database): Promise<InstanceState> {
   const settingRows = await db
     .selectFrom('system_settings')
     .select(['key', 'value'])
-    .where('key', '<>', RESTORED_MARKER)
+    .where('key', 'not in', [RESTORED_MARKER, BACKFILL_KEY])
     .orderBy('key')
     .execute();
   const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  // One setting less than the rows there are: the walk over the old mails writes its own (inlineImagesBackfill.ts).
+  counts.system_settings = settingRows.length;
+  byPeople.system_settings = settingRows.length;
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
+  const planFingerprint = sha256Hex(JSON.stringify({ counts: byPeople, users, settings }));
   const { rows: orgs } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM chat_orgs`.execute(db);
-  return { counts, users, forwards, marker, settings, chatOrgs: Number(orgs[0]?.n ?? 0), fingerprint };
+  return {
+    counts,
+    users,
+    forwards,
+    marker,
+    settings,
+    chatOrgs: Number(orgs[0]?.n ?? 0),
+    fingerprint,
+    planFingerprint,
+  };
 }
 
 export type RestorePlan = {
@@ -470,7 +494,7 @@ function sensitiveChanges(backup: ParsedBackup, state: InstanceState): string[] 
   const out: string[] = [];
   for (const key of SENSITIVE_SETTINGS) {
     const now = state.settings[key];
-    const next = incoming.get(key);
+    const next = key === PASSWORDS_OFF && incoming.has(key) ? 'false' : incoming.get(key);
     // The system email settings cannot be compared (the password is sealed differently): named when present.
     if (key === SYSTEM_EMAIL_KEY ? now !== undefined || next !== undefined : now !== next) out.push(key);
   }
@@ -488,16 +512,41 @@ const named = (items: string[]) =>
     ? `${items.slice(0, NAMED_MAX).join(', ')} and ${items.length - NAMED_MAX} more`
     : items.join(', ');
 
+const secretOf = (backup: ParsedBackup, v: unknown): string | null => {
+  const id = (v as { $secret?: unknown } | null | undefined)?.$secret;
+  const secret = typeof id === 'string' ? backup.secrets.get(id) : undefined;
+  return secret && 's' in secret ? secret.s : null;
+};
+
+/**
+ * The administrators of the backup, and those of them who can sign in after it is restored. Only a password does:
+ * passkeys are not carried, there is no single sign-on, and a reset link is only sent to who has a password. Where
+ * two-factor is required, a person without it who has a recovery address needs the code this server mails there.
+ */
+function signInsBack(backup: ParsedBackup, sendsMail: boolean): { admins: string[]; able: Set<string> } {
+  const settings = new Map((backup.records.get('systemSetting') ?? []).map((r) => [r.key, r.value]));
+  const mail = settings.get(SYSTEM_EMAIL_KEY) as
+    | { host?: unknown; user?: unknown; pass?: unknown }
+    | null
+    | undefined;
+  const mails =
+    sendsMail && typeof mail === 'object' && Boolean(mail?.host && mail.user && secretOf(backup, mail.pass));
+  const required = settings.get('mfa_enforcement') === 'required';
+  const admins = (backup.records.get('user') ?? []).filter((u) => u.is_admin === true);
+  const able = admins.filter((u) => {
+    if (!backup.includesSecrets || !secretOf(backup, u.password_hash)) return false;
+    const twoFactor = u.totp_enabled === true && Boolean(u.totp_secret);
+    return twoFactor || !required || !u.recovery_email || mails;
+  });
+  const nameOf = (u: Row) => String(u.username);
+  return { admins: admins.map(nameOf), able: new Set(able.map(nameOf)) };
+}
+
 /** What the restore turns back to the day of the backup, person by person: nothing of it may come as a surprise. */
 function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   const byId = new Map(state.users.map((u) => [u.id, u]));
   const byName = new Map(state.users.map((u) => [u.username.toLowerCase(), u]));
   const nowOf = (row: Row) => byId.get(String(row.id)) ?? byName.get(String(row.username).toLowerCase());
-  const secretOf = (v: unknown): string | null => {
-    const id = (v as { $secret?: unknown } | null | undefined)?.$secret;
-    const secret = typeof id === 'string' ? backup.secrets.get(id) : undefined;
-    return secret && 's' in secret ? secret.s : null;
-  };
   const users: string[] = [];
   const admins: string[] = [];
   const passwords: string[] = [];
@@ -516,7 +565,7 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
     if ((row.recovery_email ?? null) !== now.recovery_email) recovery.push(name);
     // Without secrets everyone loses both: `no_secrets` says it.
     if (!backup.includesSecrets) continue;
-    if (secretOf(row.password_hash) !== now.password_hash) passwords.push(name);
+    if (secretOf(backup, row.password_hash) !== now.password_hash) passwords.push(name);
     if (now.totp_enabled && !(row.totp_enabled && row.totp_secret)) twoFactorOff.push(name);
   }
   const forwards: string[] = [];
@@ -551,8 +600,14 @@ function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
   return out;
 }
 
+const isRestored = (backup: ParsedBackup, state: InstanceState) =>
+  state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
+
+/** « Nothing to do » is part of the plan: it never turns into a restore by itself. */
 export const planHashOf = (backup: ParsedBackup, state: InstanceState) =>
-  sha256Hex(`${backup.fileSha256}:replace:${state.fingerprint}:${state.marker?.backupId ?? ''}`);
+  sha256Hex(
+    `${backup.fileSha256}:replace:${state.planFingerprint}:${state.marker?.backupId ?? ''}:${isRestored(backup, state)}`,
+  );
 
 /** The user of the backup the restoring admin's session moves to, if any. */
 export function restoredAdmin(backup: ParsedBackup, username: string): Row | undefined {
@@ -567,12 +622,43 @@ export function planRestore(
   state: InstanceState,
   admin: { id: string; username: string },
   appVersion: string,
+  /** Whether this server may send mail at all. */
+  sendsMail = true,
 ): RestorePlan {
-  const alreadyRestored =
-    state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
+  const alreadyRestored = isRestored(backup, state);
   const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
+  const { admins, able } = signInsBack(backup, sendsMail);
+  if (!staysSignedIn && able.size === 0 && !alreadyRestored) {
+    throw new BackupFileError(
+      'nobody_back',
+      `After this restore nobody could administer this server: no administrator of the backup could sign in, and none has your name. Make a backup with its passwords and keys${
+        admins.length
+          ? `, or create on this server an administrator with the name of one in the backup (${named(admins)}) and restore signed in as them`
+          : ' that has an administrator'
+      }.`,
+      undefined,
+      admins,
+    );
+  }
   const warnings: Warning[] = alreadyRestored ? [] : comesBack(backup, state);
+  // Without secrets it is everyone, and `no_secrets` says it.
+  if (backup.includesSecrets && !alreadyRestored) {
+    const out = admins.filter((name) => !able.has(name));
+    if (able.size === 0) {
+      warnings.push({
+        code: 'only_you',
+        message:
+          'After this restore no administrator can sign in again. You stay signed in: before you sign out, set your password in the list of users and check the system email.',
+      });
+    } else if (out.length) {
+      warnings.push({
+        code: 'admins_no_way',
+        message: `Administrators who will not be able to sign in: ${named(out)}.`,
+        items: out,
+      });
+    }
+  }
   if (!backup.includesSecrets) {
     warnings.push({
       code: 'no_secrets',
@@ -769,10 +855,7 @@ export async function executeRestore(
       await sql`SET LOCAL lock_timeout = '30s'`.execute(trx);
       const state = await instanceState(trx);
       if (planHashOf(backup, state) !== opts.planHash) throw new PlanChanged();
-      if (
-        state.marker?.backupId === backup.manifest.backupId &&
-        state.marker.fingerprint === state.fingerprint
-      ) {
+      if (isRestored(backup, state)) {
         return { rows: 0, counts: backup.counts, alreadyRestored: true };
       }
 

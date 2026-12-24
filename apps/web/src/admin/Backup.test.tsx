@@ -124,6 +124,20 @@ describe('admin: backup, over the size a restore takes', () => {
     expect(screen.getByRole('link', { name: 'Télécharger la sauvegarde' })).toBeTruthy();
   });
 
+  it('says why a restore that nobody would come back from is refused, and what to do', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    server.use(
+      http.post('*/api/admin/backup/restore', () =>
+        HttpResponse.json({ error: 'x', code: 'nobody_back', items: ['rox', 'zoe'] }, { status: 400 }),
+      ),
+    );
+    const user = await open();
+    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+    await user.click(screen.getByRole('button', { name: 'Analyser' }));
+    expect(await screen.findByText(/plus personne ne pourrait administrer.*\(rox, zoe\)/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Restaurer…' })).toBeNull();
+  });
+
   it('says it when the restore refuses the file', async () => {
     adminMock.confirmedUntil = inFiveMinutes();
     server.use(

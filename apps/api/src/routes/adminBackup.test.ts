@@ -873,6 +873,121 @@ describe('admin backup refusals', () => {
     ).toBe(0);
   });
 
+  it('keeps the plan through what the server writes by itself, and drops it for what a person writes', async () => {
+    const q = (text: string, values: unknown[] = []) => b.pool.query(text, values);
+    const rox = (await q(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const book = async (name: string) =>
+      (await q(`INSERT INTO address_books (user_id, name) VALUES ($1, $2) RETURNING id`, [rox, name])).rows[0]
+        .id;
+    const contact = (bookId: string, auto: boolean) =>
+      q(
+        `INSERT INTO contacts (address_book_id, user_id, uid, display_name, primary_email, is_auto) VALUES ($1, $2, $3, 'Paul', $4, $5)`,
+        [bookId, rox, randomUUID(), `${randomUUID()}@example.com`, auto],
+      );
+    const walked = (at: string) =>
+      q(
+        `INSERT INTO system_settings (key, value) VALUES ('inline_images_backfill', $1) ON CONFLICT (key) DO UPDATE SET value = $1`,
+        [JSON.stringify({ cursor: at, done_at: null })],
+      );
+    const first = await jsonOf(await restore(br, file, 'dryRun=1'));
+    await walked('a');
+    const personal = await book('Personal');
+    await contact(personal, true);
+    const same = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(same.planHash).toBe(first.planHash);
+    await contact(personal, false);
+    const stale = await restore(br, file, `planHash=${first.planHash}`);
+    expect(await codeOf(stale)).toBe('plan_changed');
+
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    await walked('b');
+    const run = await restore(br, file, `planHash=${plan.planHash}`);
+    expect(run.status).toBe(200);
+    await run.text();
+    // The walk goes on after the restore: the server still holds this backup.
+    await walked('c');
+    const again = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(again.alreadyRestored).toBe(true);
+    // Something came by itself: no longer the same, and « nothing to do » is not a plan to replace it.
+    const owner = (await q(`SELECT id, user_id FROM address_books LIMIT 1`)).rows[0];
+    await q(
+      `INSERT INTO contacts (address_book_id, user_id, uid, display_name, primary_email, is_auto) VALUES ($1, $2, $3, 'Eve', 'eve@example.com', true)`,
+      [owner.id, owner.user_id, randomUUID()],
+    );
+    expect(await codeOf(await restore(br, file, `planHash=${again.planHash}&confirm=wipe`))).toBe(
+      'plan_changed',
+    );
+  });
+
+  it('refuses, at the plan already, a restore after which no administrator could sign in', async () => {
+    const q = (text: string, values: unknown[] = []) => a.pool.query(text, values);
+    const A = instance(a, KEY_A);
+    const rox = (await q(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const own = await confirmed(A, rox, 'rox');
+    const zoe = await confirmed(B, await addUser(b, 'zoe', true), 'zoe');
+    const planOf = async (admin: typeof br, backup: Buffer) => {
+      const res = await restore(admin, backup, 'dryRun=1');
+      const body = (await jsonOf(res)) as {
+        code?: string;
+        error?: string;
+        items?: string[];
+        planHash: string;
+        warnings?: { code: string; items?: string[] }[];
+      };
+      return { status: res.status, ...body, codes: (body.warnings ?? []).map((w) => w.code) };
+    };
+
+    // No secrets: nobody has a password. Zoe is not in the backup, rox is and stays signed in.
+    const bare = await backupOf(own, { passphrase: PASSPHRASE, includeSecrets: false });
+    const refused = await planOf(zoe, bare);
+    expect(refused).toMatchObject({ status: 400, code: 'nobody_back', items: ['rox'] });
+    expect(refused.error).toMatch(/passwords and keys, or create .*\(rox\)/);
+    expect((await planOf(br, bare)).codes).toContain('no_secrets');
+    const forced = await restore(zoe, bare, `planHash=${'0'.repeat(64)}&confirm=wipe`);
+    expect(await codeOf(forced)).toBe('nobody_back');
+    expect((await b.pool.query(`SELECT 1 FROM users WHERE username = 'zoe'`)).rows).toHaveLength(1);
+
+    // With secrets rox has a password: Zoe is signed out, and rox can sign in.
+    expect((await planOf(zoe, await backupOf(own))).codes).toEqual(expect.arrayContaining(['signed_out']));
+
+    // Two-factor required, by a code to an address, on a server whose system email is not set up.
+    await q(`DELETE FROM system_settings WHERE key IN ('system_email_config', 'mfa_enforcement')`);
+    await q(`INSERT INTO system_settings (key, value) VALUES ('mfa_enforcement', 'required')`);
+    await q(
+      `UPDATE users SET totp_enabled = false, totp_secret = NULL, recovery_email = 'rox@example.com' WHERE id = $1`,
+      [rox],
+    );
+    const coded = await backupOf(own);
+    expect((await planOf(zoe, coded)).code).toBe('nobody_back');
+    expect((await planOf(br, coded)).codes).toContain('only_you');
+
+    // Another administrator without a password is only named.
+    await q(`DELETE FROM system_settings WHERE key = 'mfa_enforcement'`);
+    await addUser(a, 'sso', true, { password_hash: null });
+    const mixed = await planOf(zoe, await backupOf(own));
+    expect(mixed.status).toBe(200);
+    expect(mixed.warnings?.find((w) => w.code === 'admins_no_way')?.items).toEqual(['sso']);
+
+    // The one with a password gone, passkeys and single sign-on bring nobody back.
+    await q(`UPDATE users SET password_hash = NULL WHERE id = $1`, [rox]);
+    expect((await planOf(zoe, await backupOf(own))).items?.sort()).toEqual(['rox', 'sso']);
+  });
+
+  it('never restores the switch that turns password sign-in off', async () => {
+    const rox = (await a.pool.query(`SELECT id FROM users WHERE username = 'rox'`)).rows[0].id;
+    const own = await confirmed(instance(a, KEY_A), rox, 'rox');
+    await a.pool.query(
+      `INSERT INTO system_settings (key, value) VALUES ('internal_auth_disabled', 'true') ON CONFLICT (key) DO UPDATE SET value = 'true'`,
+    );
+    const backup = await backupOf(own);
+    const plan = await jsonOf(await restore(br, backup, 'dryRun=1'));
+    const run = await restore(br, backup, `planHash=${plan.planHash}`);
+    expect(run.status).toBe(200);
+    await run.text();
+    const now = await b.pool.query(`SELECT value FROM system_settings WHERE key = 'internal_auth_disabled'`);
+    expect(now.rows).toEqual([{ value: 'false' }]);
+  });
+
   it('runs one job at a time', async () => {
     const [r1, r2] = await Promise.all([restore(br, file, 'dryRun=1'), restore(br, file, 'dryRun=1')]);
     expect([r1.status, r2.status].sort()).toEqual([200, 409]);

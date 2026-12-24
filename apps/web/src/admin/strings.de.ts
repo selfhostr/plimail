@@ -268,6 +268,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 
+    nobodyBack: (names: string) =>
+      `Wiederherstellung abgelehnt: Danach könnte niemand mehr diesen Server verwalten. Kein Administrator aus dem Backup könnte sich anmelden, und keiner trägt Ihren Benutzernamen. Erstellen Sie ein Backup mit Passwörtern und Schlüsseln${names ? `, oder legen Sie auf diesem Server einen Administrator mit dem Namen eines Administrators aus dem Backup an (${names}) und stellen Sie dann mit diesem Konto wieder her` : ''}.`,
     overLimit: (content: boolean, size: string, max: string, setting: string) =>
       `${content ? 'Der Inhalt dieser Sicherung' : 'Diese Datei'} ist ${size} gross, und dieser Server stellt höchstens ${max} wieder her. Um sie wiederherstellen zu können, setzen Sie ${setting} (oder mehr) in der Konfiguration des Servers (.env) und starten Sie ihn neu.`,
     named: (text: string, names: string, more: number) =>
@@ -309,6 +311,9 @@ export const ad: Shape<typeof fr> = {
         'Diese Datei stammt aus einer älteren Version: Kontakte, Kalender und die Benutzerliste sind darin ohne Passphrase lesbar. Erstellen Sie nach der Wiederherstellung eine neue Sicherung und löschen Sie diese Datei.',
       scheduled_paused:
         'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
+      only_you:
+        'Nach der Wiederherstellung kann sich kein Administrator mehr anmelden. Sie bleiben angemeldet: Legen Sie vor dem Abmelden unter Benutzer Ihr Passwort fest und prüfen Sie die System-E-Mail.',
+      admins_no_way: 'Administratoren, die sich nicht anmelden können',
       chat_deleted: 'Alle Chat-Unterhaltungen werden endgültig gelöscht: Backups enthalten sie nicht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },

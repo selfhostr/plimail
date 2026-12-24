@@ -186,6 +186,15 @@ export const part2: Pick<
     sentContentGone: 'Inviato: il contenuto è stato cancellato dal server.',
     sendNow: 'Invia ora',
     sendNowFor: (subject: string) => `Invia ora: ${subject}`,
+    keepDate: 'Mantieni questa data',
+    keepDateFor: (subject: string) => `Mantieni la data: ${subject}`,
+    pickDate: 'Scegli una data',
+    pickDateFor: (subject: string) => `Scegli un’altra data: ${subject}`,
+    dateLabel: 'Data di invio',
+    schedule: 'Programma',
+    confirmDateTitle: 'Programmare comunque?',
+    confirmDateBody:
+      'Questa email potrebbe essere già partita: se il vecchio server è ancora attivo, può inviarla anche lui. Da qui partirà alla data scelta.',
     cancel: 'Annulla invio',
     cancelFor: (subject: string) => `Annulla invio: ${subject}`,
     restore: 'Ripristina',
@@ -193,7 +202,11 @@ export const part2: Pick<
     confirmTitle: 'Inviare comunque?',
     confirmBody:
       'Questo messaggio potrebbe essere già stato inviato durante un tentativo precedente. Inviarlo ora potrebbe creare un duplicato.',
-    done: { sending: 'Invio tra 10 secondi.', cancelled: 'Invio annullato.' },
+    done: {
+      scheduled: 'Invio programmato.',
+      sending: 'Invio tra 10 secondi.',
+      cancelled: 'Invio annullato.',
+    },
     status: {
       sendingNow: 'Invio imminente',
       sending: 'Invio in corso',
@@ -209,6 +222,7 @@ export const part2: Pick<
     },
     errors: {
       state: 'Lo stato di questo messaggio è cambiato nel frattempo. L’elenco è stato ricaricato.',
+      date: 'Questa data è passata o troppo lontana. Scegline un’altra.',
       smtpOff: 'L’invio è disattivato su questo server.',
       gone: 'Questo invio non esiste più.',
       generic: 'Impossibile completare l’azione.',

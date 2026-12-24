@@ -4,6 +4,7 @@
 // across processes. Nothing here logs or stores a passphrase or a secret.
 import { randomBytes } from 'node:crypto';
 import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
+import { smtpDisabled } from '@plimail/smtp';
 import { ADMIN_CONFIRMATION_MS, adminConfirmedUntil, confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, reauthAttempt, tooMany } from '../auth/http.ts';
@@ -356,7 +357,7 @@ export function registerAdminBackupRoutes(api: Api): void {
         const backup = await readBackup(upload, passphrase, restoreLimits(max));
         const admin = { id: c.get('userId'), username: String(c.get('session').data.username ?? '') };
         const state = await instanceState(deps.db);
-        const plan = planRestore(backup, state, admin, deps.system.version);
+        const plan = planRestore(backup, state, admin, deps.system.version, !smtpDisabled());
         if (query.dryRun === '1' || query.dryRun === 'true') return c.json(plan);
         if (!query.planHash) {
           return c.json(
@@ -473,7 +474,15 @@ export function registerAdminBackupRoutes(api: Api): void {
       } catch (err) {
         if (err instanceof BackupFileError) {
           deps.log.warn({ code: err.code }, `restore refused: ${err.message}`);
-          return c.json({ error: err.message, code: err.code, ...(err.over ? { over: err.over } : {}) }, 400);
+          return c.json(
+            {
+              error: err.message,
+              code: err.code,
+              ...(err.over && { over: err.over }),
+              ...(err.items && { items: err.items }),
+            },
+            400,
+          );
         }
         if (err instanceof BackupJobBusy) return c.json(JOB_RUNNING, 409);
         if (err instanceof PlanChanged) {

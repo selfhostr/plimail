@@ -66,6 +66,25 @@ describe('first run', () => {
     expect(router.state.location.pathname).toBe('/mail');
   });
 
+  it('leaves a person on the page they asked for', async () => {
+    await renderApp('/settings/admin/backup');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sauvegarde' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeNull();
+  });
+
+  it('is not back at the next load once put aside', async () => {
+    const user = userEvent.setup();
+    const first = await renderApp('/mail');
+    await user.click(await screen.findByRole('button', { name: 'Passer' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeNull());
+    first.unmount();
+    await renderApp('/mail');
+    expect(await screen.findByRole('navigation', { name: 'Boîtes aux lettres' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Bienvenue sur Plimail' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ajouter un compte mail' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Comptes' })).toBeTruthy();
+  });
+
   it('lets the user skip the account, then asks for the theme, applies it at once, and opens the mail', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');

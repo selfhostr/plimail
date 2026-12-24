@@ -41,7 +41,8 @@ import {
   unreadText,
 } from '../accounts/unread.ts';
 import { useReorderAccounts } from '../accounts/useOrder.ts';
-import { type Account, type Folder, useAccounts, useFolders, useUnreadCounts } from '../app/api.ts';
+import { type Account, type Folder, useAccounts, useFolders, useMe, useUnreadCounts } from '../app/api.ts';
+import { welcomeAside } from '../onboarding/welcome.ts';
 import { NewButton } from '../screens/compose/NewButton.tsx';
 import { openCompose } from '../screens/compose/store.ts';
 import { DRAG_TYPE as MESSAGES_DRAG, setFolderDragImage } from '../screens/mail/dnd.ts';
@@ -131,6 +132,7 @@ export function folderHref(accountId: string, path: string): string {
 
 export function MailNav({ compact = false }: { compact?: boolean }) {
   const accounts = useAccounts();
+  const userId = useMe().data?.user.id;
   const unread = useUnreadCounts();
   const { health } = useAccountHealths();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
@@ -222,7 +224,21 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
         ) : accounts.isError ? (
           <LoadError message={t.accountsError} onRetry={() => void accounts.refetch()} />
         ) : accounts.data.length === 0 ? (
-          <EmptyState level={2} title={t.noAccounts} description={t.noAccountsHint} />
+          <EmptyState
+            level={2}
+            title={t.noAccounts}
+            description={t.noAccountsHint}
+            // Before that, the inbox opens on the welcome itself (onboarding/FirstRun.tsx).
+            action={
+              welcomeAside(userId) ? (
+                <Button
+                  onPress={() => void navigate({ to: '/settings/$section', params: { section: 'accounts' } })}
+                >
+                  {t.onboarding.welcome.start}
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           ordered.map((a, i) => (
             <AccountFolders

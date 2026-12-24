@@ -547,6 +547,7 @@ export const t = defineStrings('shell', {
       sentAt: (when: string) => `Envoyé ${when}`,
       paused: 'En pause',
       reauth: 'En pause : le compte doit être reconnecté.',
+      restored: 'En pause : le serveur a été restauré, ce mail est peut-être déjà parti.',
       failed: 'Échec.',
       uncertain: "Envoi incertain : le serveur n'a pas confirmé.",
     },

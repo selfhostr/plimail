@@ -1,14 +1,24 @@
 // Reads, checks and restores a `plimail-backup` archive (specs/api/admin.md#adminbackuprestore). Every
 // check runs before the first write: the archive, each checksum, the passphrase, the manifest's MAC, each
 // sealed secret and each record. The write is one transaction: everything or nothing.
-import { BACKUP_FORMAT, BackupManifest, BackupRecord } from '@plimail/contract';
+import { BACKUP_FORMAT, BackupEnvelope, BackupManifest, BackupRecord } from '@plimail/contract';
 import { type Database, encrypt, encryptBytes } from '@plimail/core';
 import { PURPOSE as SCHEDULED_PURPOSE } from '@plimail/smtp';
 import { type RawBuilder, sql } from 'kysely';
 import type { z } from 'zod';
 import { type ArchiveLimits, BackupFileError, sha256Hex, unpackArchive } from './archive.ts';
-import { checkPassphrase, deriveKeys, macMatches, type Sealed, unseal } from './crypto.ts';
 import {
+  type BackupKeys,
+  checkPassphrase,
+  deriveKeys,
+  type Kdf,
+  macMatches,
+  openArchive,
+  type Sealed,
+  unseal,
+} from './crypto.ts';
+import {
+  ARCHIVE_FILE,
   BACKUP_LOCK_KEY,
   BackupJobBusy,
   FILE_MAX_BYTES,
@@ -41,19 +51,75 @@ export type ParsedBackup = {
   secrets: Map<string, SecretValue>;
   /** The manifest's `includesSecrets`: false forces every secret field to its "without" value. */
   includesSecrets: boolean;
+  /** False for a file of format 1: everything but its secrets can be read without the passphrase. */
+  encrypted: boolean;
   counts: Record<string, number>;
 };
 
 const tampered = (what: string) =>
   new BackupFileError('tampered', `${what} does not match its checksum: the backup was changed or damaged.`);
 
-/** Checks and decodes an uploaded archive. Throws BackupFileError for anything wrong with it. */
+type OpenedKeys = { backupId: string; kdf: Kdf; keys: BackupKeys };
+
+/** The keys of a passphrase, or the refusal of a missing or a wrong one. */
+async function openKeys(
+  passphrase: string | undefined,
+  backupId: string,
+  kdf: Kdf,
+  check: Sealed,
+): Promise<BackupKeys> {
+  if (!passphrase) {
+    throw new BackupFileError('passphrase_required', 'Enter the passphrase of this backup.');
+  }
+  const keys = await deriveKeys(passphrase, kdf);
+  if (!checkPassphrase(keys, backupId, check)) {
+    throw new BackupFileError('wrong_passphrase', 'The passphrase is wrong.');
+  }
+  return keys;
+}
+
+/** The archive of the records inside a format 2 file, and the keys that opened it. */
+export async function openEnvelope(
+  entries: Map<string, Buffer>,
+  raw: unknown,
+  passphrase: string | undefined,
+): Promise<{ archive: Buffer; opened: OpenedKeys }> {
+  const parsed = BackupEnvelope.safeParse(raw);
+  if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
+  const { backupId, encryption } = parsed.data;
+  const sealed = entries.get(ARCHIVE_FILE);
+  if (encryption.file !== ARCHIVE_FILE || !sealed || entries.size !== 2) {
+    throw new BackupFileError('invalid_backup', 'The backup does not hold the files its manifest names.');
+  }
+  const keys = await openKeys(passphrase, backupId, encryption.kdf, encryption.check);
+  const archive = openArchive(keys, backupId, sealed);
+  if (!archive) throw new BackupFileError('tampered', 'The backup does not open: it was changed or damaged.');
+  return { archive, opened: { backupId, kdf: encryption.kdf, keys } };
+}
+
+/** Checks and decodes an uploaded backup file. Throws BackupFileError for anything wrong with it. */
 export async function readBackup(
   upload: Buffer,
   passphrase: string | undefined,
   limits?: ArchiveLimits,
 ): Promise<ParsedBackup> {
+  const fileSha256 = sha256Hex(upload);
   const entries = await unpackArchive(upload, limits);
+  const raw = readManifest(entries);
+  // Format 1, made before the whole file was encrypted: the upload is the archive of the records itself.
+  if (raw.format !== BACKUP_FORMAT) {
+    return { ...(await readContent(entries, raw, passphrase)), fileSha256, encrypted: false };
+  }
+  const { archive, opened } = await openEnvelope(entries, raw, passphrase);
+  // The encrypted copy is done with: it would stay in memory beside the archive and its records.
+  entries.clear();
+  const inner = await unpackArchive(archive, limits);
+  const content = await readContent(inner, readManifest(inner), passphrase, opened);
+  return { ...content, fileSha256, encrypted: true };
+}
+
+/** The manifest as parsed JSON, once it says it is a backup of a format this server reads. */
+export function readManifest(entries: Map<string, Buffer>): { format?: unknown } {
   const manifestBytes = entries.get('manifest.json');
   if (!manifestBytes)
     throw new BackupFileError('invalid_backup', 'The file is not a Plimail backup (no manifest).');
@@ -73,9 +139,22 @@ export async function readBackup(
       `This backup was made by a newer Plimail (format ${head.format}); this server reads format ${BACKUP_FORMAT}.`,
     );
   }
+  return head;
+}
+
+/** Checks and decodes the archive that holds the records (format 1). */
+async function readContent(
+  entries: Map<string, Buffer>,
+  raw: unknown,
+  passphrase: string | undefined,
+  opened?: OpenedKeys,
+): Promise<Omit<ParsedBackup, 'fileSha256' | 'encrypted'>> {
   const parsed = BackupManifest.safeParse(raw);
   if (!parsed.success) throw new BackupFileError('invalid_backup', 'The backup manifest is not valid.');
   const manifest = parsed.data;
+  if (opened && opened.backupId !== manifest.backupId) {
+    throw new BackupFileError('invalid_backup', 'The backup holds the archive of another one.');
+  }
 
   // Every entry is named by the manifest, and every named entry is there with its checksum.
   const known = new Set<string>(['manifest.json']);
@@ -95,22 +174,19 @@ export async function readBackup(
       throw new BackupFileError('invalid_backup', `The backup has no ${f.path}.`);
     if (bytes.length > FILE_MAX_BYTES) throw new BackupFileError('too_large', `${f.path} is too large.`);
     if (sha256Hex(bytes) !== f.sha256) throw tampered(f.path);
-    files.set(f.path, bytes);
+    // A copy: a view would keep the whole archive in memory through the restore.
+    files.set(f.path, Buffer.from(bytes));
     known.add(f.path);
   }
 
-  // Every format-1 backup is signed with its passphrase (with or without secrets): nothing below is
+  // Every archive is signed with its passphrase (with or without secrets): nothing below is
   // trusted before the MAC of the manifest, which holds every checksum, matches.
   const secrets = new Map<string, SecretValue>();
   {
     const block = manifest.secrets;
-    if (!passphrase) {
-      throw new BackupFileError('passphrase_required', 'Enter the passphrase of this backup.');
-    }
-    const keys = await deriveKeys(passphrase, block.kdf);
-    if (!checkPassphrase(keys, manifest.backupId, block.check)) {
-      throw new BackupFileError('wrong_passphrase', 'The passphrase is wrong.');
-    }
+    // The envelope's keys, when the archive was sealed with the same derivation: scrypt runs once.
+    const same = opened && JSON.stringify(opened.kdf) === JSON.stringify(block.kdf);
+    const keys = same ? opened.keys : await openKeys(passphrase, manifest.backupId, block.kdf, block.check);
     const unsigned = structuredClone(raw) as { secrets: { mac: string } };
     unsigned.secrets.mac = '';
     if (!macMatches(keys, Buffer.from(JSON.stringify(unsigned), 'utf8'), block.mac)) {
@@ -195,7 +271,6 @@ export async function readBackup(
   }
   return {
     manifest,
-    fileSha256: sha256Hex(upload),
     records,
     files,
     secrets,
@@ -252,26 +327,29 @@ function checkSecretFields(
 }
 
 /**
- * What a backup without secrets restores as, whatever its records say: no two-factor without a secret, no
- * single sign-on provider enabled without its client secret.
+ * What a record restores as, whatever it says. Without secrets: no two-factor without a secret, no single
+ * sign-on provider enabled without its client secret. A scheduled message always comes back paused: since the
+ * backup it may have been sent or deleted, here or on the server the backup comes from, and nothing in the
+ * backup tells. Its owner decides, after a confirmation (send/scheduled.ts, `confirm_restored`).
  */
 function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
   if (r.kind === 'user' && !row.totp_secret) return { ...row, totp_enabled: false };
   if (r.kind === 'oidcProvider' && !includesSecrets) return { ...row, enabled: false };
+  if (r.kind === 'scheduledMessage')
+    return { ...row, status: 'paused', pause_reason: 'restored', status_before: null };
   return row;
 }
 
 function* lines(bytes: Buffer, file: string): Generator<unknown> {
-  const text = bytes.toString('utf8');
   let start = 0;
-  while (start < text.length) {
-    let end = text.indexOf('\n', start);
-    if (end === -1) end = text.length;
-    const line = text.slice(start, end);
+  while (start < bytes.length) {
+    let end = bytes.indexOf(0x0a, start);
+    if (end === -1) end = bytes.length;
+    if (end - start > LINE_MAX_BYTES)
+      throw new BackupFileError('too_large', `A line of ${file} is too long.`);
+    const line = bytes.toString('utf8', start, end);
     start = end + 1;
     if (!line.trim()) continue;
-    if (Buffer.byteLength(line) > LINE_MAX_BYTES)
-      throw new BackupFileError('too_large', `A line of ${file} is too long.`);
     try {
       yield JSON.parse(line);
     } catch {
@@ -286,7 +364,16 @@ export type RestoreMarker = { backupId: string; fingerprint: string; at: string 
 
 export type InstanceState = {
   counts: Record<string, number>;
-  users: Array<{ id: string; username: string; is_admin: boolean }>;
+  users: Array<{
+    id: string;
+    username: string;
+    is_admin: boolean;
+    password_hash: string | null;
+    totp_enabled: boolean;
+    recovery_email: string | null;
+  }>;
+  /** The addresses active mail rules forward to, by rule id. */
+  forwards: Map<string, string[]>;
   marker: RestoreMarker | null;
   /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
   settings: Record<string, string>;
@@ -294,6 +381,14 @@ export type InstanceState = {
   chatOrgs: number;
   fingerprint: string;
 };
+
+/** The addresses an inbox rule forwards mail to; none while it is off. */
+function forwardsOf(rule: { enabled?: unknown; actions?: unknown }): string[] {
+  if (rule.enabled === false || !Array.isArray(rule.actions)) return [];
+  return rule.actions.flatMap((a: { type?: unknown; value?: unknown } | null) =>
+    a?.type === 'forward' && typeof a.value === 'string' && a.value.trim() ? [a.value.trim()] : [],
+  );
+}
 
 /** What a restore would replace, and a hash of it: the plan hash changes when any of it does. */
 export async function instanceState(db: Database): Promise<InstanceState> {
@@ -305,7 +400,14 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     }>`SELECT count(*) AS n FROM ${sql.table(r.table)}${where}`.execute(db);
     counts[r.table] = Number(rows[0]?.n ?? 0);
   }
-  const users = await db.selectFrom('users').select(['id', 'username', 'is_admin']).orderBy('id').execute();
+  // Also what a restore turns back for each person: a password changed since the dry run changes the plan.
+  const users = await db
+    .selectFrom('users')
+    .select(['id', 'username', 'is_admin', 'password_hash', 'totp_enabled', 'recovery_email'])
+    .orderBy('id')
+    .execute();
+  const rules = await db.selectFrom('inbox_rules').select(['id', 'enabled', 'actions']).execute();
+  const forwards = new Map(rules.map((x) => [x.id, forwardsOf(x)]));
   const markerRow = await db
     .selectFrom('system_settings')
     .select('value')
@@ -326,7 +428,7 @@ export async function instanceState(db: Database): Promise<InstanceState> {
   const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
   const { rows: orgs } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM chat_orgs`.execute(db);
-  return { counts, users, marker, settings, chatOrgs: Number(orgs[0]?.n ?? 0), fingerprint };
+  return { counts, users, forwards, marker, settings, chatOrgs: Number(orgs[0]?.n ?? 0), fingerprint };
 }
 
 export type RestorePlan = {
@@ -358,6 +460,7 @@ const SENSITIVE_SETTINGS = [
   'allow_nonstandard_ports',
   'api_tokens_enabled',
   'custom_css',
+  'ai_instance',
   SYSTEM_EMAIL_KEY,
 ];
 
@@ -375,6 +478,76 @@ function sensitiveChanges(backup: ParsedBackup, state: InstanceState): string[] 
   if (providers.length)
     out.push(`single sign-on providers (${providers.map((p) => String(p.issuer_url)).join(', ')})`);
   if ((backup.records.get('instanceKey') ?? []).length) out.push('instance keys');
+  return out;
+}
+
+/** As many names as a warning's sentence holds; its `items` has them all. */
+const NAMED_MAX = 20;
+const named = (items: string[]) =>
+  items.length > NAMED_MAX
+    ? `${items.slice(0, NAMED_MAX).join(', ')} and ${items.length - NAMED_MAX} more`
+    : items.join(', ');
+
+/** What the restore turns back to the day of the backup, person by person: nothing of it may come as a surprise. */
+function comesBack(backup: ParsedBackup, state: InstanceState): Warning[] {
+  const byId = new Map(state.users.map((u) => [u.id, u]));
+  const byName = new Map(state.users.map((u) => [u.username.toLowerCase(), u]));
+  const nowOf = (row: Row) => byId.get(String(row.id)) ?? byName.get(String(row.username).toLowerCase());
+  const secretOf = (v: unknown): string | null => {
+    const id = (v as { $secret?: unknown } | null | undefined)?.$secret;
+    const secret = typeof id === 'string' ? backup.secrets.get(id) : undefined;
+    return secret && 's' in secret ? secret.s : null;
+  };
+  const users: string[] = [];
+  const admins: string[] = [];
+  const passwords: string[] = [];
+  const twoFactorOff: string[] = [];
+  const recovery: string[] = [];
+  const names = new Map<string, string>();
+  for (const row of backup.records.get('user') ?? []) {
+    const name = String(row.username);
+    names.set(String(row.id), name);
+    const now = nowOf(row);
+    if (row.is_admin === true && !now?.is_admin) admins.push(name);
+    if (!now) {
+      users.push(name);
+      continue;
+    }
+    if ((row.recovery_email ?? null) !== now.recovery_email) recovery.push(name);
+    // Without secrets everyone loses both: `no_secrets` says it.
+    if (!backup.includesSecrets) continue;
+    if (secretOf(row.password_hash) !== now.password_hash) passwords.push(name);
+    if (now.totp_enabled && !(row.totp_enabled && row.totp_secret)) twoFactorOff.push(name);
+  }
+  const forwards: string[] = [];
+  for (const row of backup.records.get('rule') ?? []) {
+    const active = new Set(state.forwards.get(String(row.id)) ?? []);
+    for (const to of forwardsOf(row)) {
+      if (!active.has(to)) forwards.push(`${names.get(String(row.user_id)) ?? '?'}: ${to}`);
+    }
+  }
+  const day = backup.manifest.createdAt;
+  const out: Warning[] = [
+    backup.includesSecrets
+      ? {
+          code: 'goes_back',
+          message: `Everything goes back to ${day}: passwords, two-factor, administrators, mail rules, forwards and shares. What was changed or removed since then comes back.`,
+        }
+      : {
+          code: 'goes_back_no_secrets',
+          message: `Everything but the passwords goes back to ${day}: administrators, mail rules, forwards and shares. What was changed or removed since then comes back.`,
+        },
+  ];
+  const add = (code: string, sentence: string, items: string[]) => {
+    if (items.length) out.push({ code, message: `${sentence}: ${named(items)}.`, items });
+  };
+  add('admins_back', 'Will be administrators, and are not today', admins);
+  // On a server just installed everyone is missing: that is what the restore is for.
+  if (state.users.length > 1) add('users_back', 'Accounts this server no longer has come back', users);
+  add('passwords_back', 'The password of the day of the backup works again, not the present one', passwords);
+  add('two_factor_off', 'Two-factor will be off', twoFactorOff);
+  add('recovery_back', 'The recovery address goes back to the one of the backup', recovery);
+  add('forwards_back', 'Mail rules will forward mail again', forwards);
   return out;
 }
 
@@ -399,7 +572,7 @@ export function planRestore(
     state.marker?.backupId === backup.manifest.backupId && state.marker.fingerprint === state.fingerprint;
   const existing = Object.fromEntries(Object.entries(state.counts).filter(([, n]) => n > 0));
   const staysSignedIn = Boolean(restoredAdmin(backup, admin.username));
-  const warnings: Warning[] = [];
+  const warnings: Warning[] = alreadyRestored ? [] : comesBack(backup, state);
   if (!backup.includesSecrets) {
     warnings.push({
       code: 'no_secrets',
@@ -429,6 +602,20 @@ export function planRestore(
     warnings.push({
       code: 'sensitive_settings',
       message: `The restore changes security settings of this server: ${changed.join(', ')}.`,
+    });
+  }
+  const scheduled = backup.counts.scheduledMessage ?? 0;
+  if (scheduled > 0 && !alreadyRestored) {
+    warnings.push({
+      code: 'scheduled_paused',
+      message: `Scheduled messages come back paused (${scheduled}): some may have been sent since the backup. Each person decides which ones still leave.`,
+    });
+  }
+  if (!backup.encrypted) {
+    warnings.push({
+      code: 'not_encrypted',
+      message:
+        'This file is from an older Plimail: contacts, calendars and the list of users in it can be read without the passphrase. Make a new backup after the restore and delete this one.',
     });
   }
   if (backup.manifest.app.version !== appVersion) {

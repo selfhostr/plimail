@@ -202,7 +202,7 @@ export function registerAdminBackupRoutes(api: Api): void {
       if ([...passphrase].length < BACKUP_PASSPHRASE_MIN) {
         return c.json(
           {
-            error: `Choose a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters: it signs the backup and encrypts its passwords.`,
+            error: `Choose a passphrase of at least ${BACKUP_PASSPHRASE_MIN} characters: it encrypts the backup.`,
             code: 'weak_passphrase',
           },
           400,

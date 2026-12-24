@@ -8,7 +8,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
-import { AUTH_REFUSALS_LOGGED, type RefusalLog } from './refusalLog.ts';
+import { AUTH_REFUSALS_LOGGED, loggedPath, type RefusalLog } from './refusalLog.ts';
 
 export const MB = 1024 * 1024;
 
@@ -317,22 +317,17 @@ export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const notFound: NotFoundHandler<AppEnv> = (c) => c.json({ error: 'Not found' }, 404);
 
-/** A request path as it may be logged: the secret of a chat webhook URL never reaches a log. */
-export function loggedPath(path: string): string {
-  return path.replace(/^(\/api\/chat\/hooks\/)[^/]+/, '$1[redacted]');
-}
-
 export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
   return (err, c) => {
     if (err instanceof HTTPException && err.status < 500) {
       return c.json({ error: err.message || 'Bad request' }, err.status);
     }
     if (err instanceof BcryptBusyError) {
-      log.warn({ method: c.req.method, path: loggedPath(c.req.path) }, 'password hashing is saturated');
+      log.warn({ method: c.req.method, path: loggedPath(c) }, 'password hashing is saturated');
       c.header('Retry-After', '5');
       return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
-    log.error({ err, method: c.req.method, path: loggedPath(c.req.path) }, 'unhandled route error');
+    log.error({ err, method: c.req.method, path: loggedPath(c) }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);
   };
 }

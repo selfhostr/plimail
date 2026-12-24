@@ -97,8 +97,13 @@ export const SettingsPatch = z.object({
 
 // ── Backup and restore (specs/api/admin.md#backup-format) ─────────────────
 
-/** The archive format this contract describes; a reader refuses a newer one. */
-export const BACKUP_FORMAT = 1;
+/**
+ * The archive format a server writes; a reader refuses a newer one. 2: `BackupEnvelope` around the whole archive of
+ * format 1, encrypted. A file of format 1 (`BackupManifest`, only its secrets encrypted) still restores.
+ */
+export const BACKUP_FORMAT = 2;
+/** The format of the archive inside, the one that holds the records. */
+export const BACKUP_CONTENT_FORMAT = 1;
 /** The shortest passphrase an encrypted backup accepts. */
 export const BACKUP_PASSPHRASE_MIN = 12;
 export const BACKUP_PASSPHRASE_MAX = 1024;
@@ -131,11 +136,16 @@ export const BackupReauthRefusal = ErrorBody.extend({
 export const BackupPrepareBody = z.object({
   /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
   includeSecrets: z.boolean().optional(),
-  /** Always required (it signs the file, and seals the secrets when included); never stored. */
+  /** Always required (it encrypts and signs the file); never stored. */
   passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
 });
 
-export const BackupWarning = z.object({ code: z.string(), message: z.string() });
+export const BackupWarning = z.object({
+  code: z.string(),
+  message: z.string(),
+  /** The people or addresses the message is about, all of them. */
+  items: z.array(z.string()).optional(),
+});
 
 /** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 60 seconds. */
 export const BackupPrepared = z.object({
@@ -195,10 +205,33 @@ export const BackupRestoreResult = z.object({
 
 const SealedValue = z.object({ iv: z.string(), ct: z.string(), tag: z.string() });
 
-/** `manifest.json`, the first entry of a `plimail-backup` archive. */
+const BackupKdf = z.object({
+  alg: z.literal('scrypt'),
+  salt: z.string(),
+  N: z.number().int(),
+  r: z.number().int(),
+  p: z.number().int(),
+});
+
+/** `manifest.json` of a format 2 backup: what it takes to open the encrypted archive beside it, nothing else. */
+export const BackupEnvelope = z.object({
+  kind: z.literal('plimail-backup'),
+  format: z.literal(2),
+  backupId: z.uuid(),
+  encryption: z.object({
+    kdf: BackupKdf,
+    aead: z.literal('aes-256-gcm'),
+    /** The entry that holds the archive: nonce (12 bytes), tag (16), ciphertext. */
+    file: z.string(),
+    /** A fixed text sealed with the key: tells a wrong passphrase from a damaged file. */
+    check: SealedValue,
+  }),
+});
+
+/** `manifest.json`, the first entry of the archive that holds the records (format 1). */
 export const BackupManifest = z.object({
   kind: z.literal('plimail-backup'),
-  format: z.number().int().min(1),
+  format: z.literal(BACKUP_CONTENT_FORMAT),
   backupId: z.uuid(),
   createdAt: z.string(),
   app: z.object({ name: z.string(), version: z.string() }),
@@ -209,13 +242,7 @@ export const BackupManifest = z.object({
   includesSecrets: z.boolean(),
   /** Always present: the passphrase authenticates every backup, with or without secrets. */
   secrets: z.object({
-    kdf: z.object({
-      alg: z.literal('scrypt'),
-      salt: z.string(),
-      N: z.number().int(),
-      r: z.number().int(),
-      p: z.number().int(),
-    }),
+    kdf: BackupKdf,
     aead: z.literal('aes-256-gcm'),
     file: z.string(),
     count: Count,

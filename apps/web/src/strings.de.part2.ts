@@ -49,6 +49,7 @@ export const part2: Pick<
     mails: (n: number) => (n === 1 ? '1 Nachricht' : `${n} Nachrichten`),
     you: 'Ich',
     sent: 'Gesendet',
+    encrypted: 'Verschlüsselte Nachricht',
     seeOthers: (n: number) => (n === 1 ? '1 weitere anzeigen' : `Die ${n} weiteren anzeigen`),
     inGroup: (subject: string) => `in der Unterhaltung ${subject}`,
     pickGroup: (subject: string, n: number) => `Die ${n} Nachrichten der Unterhaltung ${subject} auswählen`,

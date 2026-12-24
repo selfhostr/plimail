@@ -6,6 +6,7 @@
 // them; a forward also carries the original's files, a reply does not (as Gmail and Thunderbird do).
 import type { CallResult, RouteById } from '@plimail/client';
 import { formatDate } from '../../i18n/core.ts';
+import { shownSnippet } from '../mail/format.ts';
 import {
   addRecipients,
   type ComposeDraft,
@@ -43,7 +44,7 @@ function senderLabel(m: Message): string {
 }
 
 function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward', original: Quote | undefined) {
-  const text = (body?.text ?? m.snippet ?? '').replace(/\r\n/g, '\n').trimEnd();
+  const text = (body?.text ?? shownSnippet(m.snippet)).replace(/\r\n/g, '\n').trimEnd();
   const shown = original?.html ?? escapeHtml(text).replace(/\n/g, '<br>');
   if (mode === 'reply') {
     const head = cq.replyHead(dateLabel(m.date), senderLabel(m));

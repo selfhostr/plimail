@@ -5,6 +5,7 @@ import {
   mobileNewMailPayload,
   payloadBudget,
   type RetryOptions,
+  readableSnippet,
 } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
 import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
@@ -411,7 +412,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
                     count,
                     d.previews,
                     payload.unreadCount,
-                    snippet,
+                    readableSnippet(snippet, d.locale),
                     payloadBudget(d),
                     payload.badgeCount,
                   ),

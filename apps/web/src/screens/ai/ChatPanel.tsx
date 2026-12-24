@@ -18,6 +18,7 @@ import { useCalendarView } from '../../settings/calendar/calendarPrefs.ts';
 import { dayMonth, parseIsoDay, wall } from '../calendar/zone.ts';
 import { IconPaperclip } from '../compose/icons.tsx';
 import { attachmentUrl } from '../mail/attachmentFiles.ts';
+import { shownSnippet } from '../mail/format.ts';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
 import { IconAssistant } from './AssistantIcon.tsx';
@@ -558,7 +559,7 @@ function FoundList({ found }: { found: readonly AiFoundMessage[] }) {
               {subjectOf(m)}
               {m.hasAttachments ? <span className="sr-only">{ta.search.attachment}</span> : null}
             </span>
-            {m.snippet ? <span className={s.foundSnippet}>{m.snippet}</span> : null}
+            {m.snippet ? <span className={s.foundSnippet}>{shownSnippet(m.snippet)}</span> : null}
           </Link>
         </li>
       ))}

@@ -546,7 +546,7 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
     snippet, so the first open and every later one agree: an encrypted message (PGP/MIME `multipart/encrypted`
     at the root, or a text body that starts with `-----BEGIN PGP MESSAGE-----` and has its END line) has the
     snippet `-----BEGIN PGP MESSAGE-----`, written at sync and at body fetch, and that snippet alone gives
-    `"encrypted"` (it is also what the list shows for it). Otherwise `"signed"` for PGP/MIME
+    `"encrypted"` (it is also what the list gives for it; a client shows « Message chiffré » in its place). Otherwise `"signed"` for PGP/MIME
     `multipart/signed`, for a text body that starts with a `-----BEGIN PGP SIGNED MESSAGE-----` block, or for
     any message with an `application/pgp-signature` attachment; a signed text next to an HTML body is not
     `"signed"` (the HTML is what is shown, nothing signs it). Armor quoted below other text is not OpenPGP

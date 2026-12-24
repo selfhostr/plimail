@@ -78,7 +78,7 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   adds the counts of its notifications up). The chat pushes, browser and native, carry `badgeCount` too, under the same rule.
   With the icon switched off in the settings, a client shows nothing.
 - `from` (sender name, else address), `subject` and `preview` (the start of the text: the message's
-  snippet, on one line, at most 600 JSON bytes; left out while the sync has not read it, which providers
+  snippet, on one line, or « Encrypted message » in the language of the install, at most 600 JSON bytes; left out while the sync has not read it, which providers
   without the snippet index never do) are added only when the install registered with `previews: true`,
   cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap (a smaller budget with
   the post-quantum layer): `preview` gives way first, then `subject`, then `from`. The snippet is read once per push; a failed read sends the push

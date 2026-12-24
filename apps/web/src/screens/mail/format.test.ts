@@ -13,6 +13,7 @@ import {
   rowLabel,
   rowTime,
   senderLabel,
+  shownSnippet,
   threadTime,
 } from './format.ts';
 
@@ -175,5 +176,13 @@ describe('accountMarkAddsInfo', () => {
   });
   it('has nothing to say without a mark (a single mailbox)', () => {
     expect(accountMarkAddsInfo(undefined, [{ email: 'a@b.ch' }], mine)).toBe(false);
+  });
+});
+
+describe('the start of a mail', () => {
+  it('says that a mail is encrypted instead of its marker', () => {
+    expect(shownSnippet('-----BEGIN PGP MESSAGE-----')).toBe('Message chiffré');
+    expect(shownSnippet('Bonjour')).toBe('Bonjour');
+    expect(shownSnippet(null)).toBe('');
   });
 });

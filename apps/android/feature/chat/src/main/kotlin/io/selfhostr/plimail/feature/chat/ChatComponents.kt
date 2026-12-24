@@ -82,6 +82,8 @@ internal fun ChatAvatar(
     glyph: ImageVector? = null,
     /** The member behind the avatar, to draw the decoration they wear around it; null (a team, a bot) for none. */
     userId: String? = null,
+    /** Plays the animated decoration once when it appears: for a person's card only, never a list, a conversation or a call. */
+    playDecoration: Boolean = false,
 ) {
     val colors = PlimailTheme.colors
     val statusText = status?.let { stringResource(it.label) }
@@ -95,7 +97,7 @@ internal fun ChatAvatar(
             }
             if (photoPath != null) ChatImage(photoPath, Modifier.matchParentSize(), maxPx = 256)
         }
-        DecorationFrame(decoration)
+        DecorationFrame(decoration, playOnOpen = playDecoration)
         // Offline has no mark at all (not an empty ring); a screen reader still hears it through the state description.
         if (status != null && status.showsDot) {
             val dot = (size * 0.3f).coerceAtLeast(10f)

@@ -5,9 +5,12 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import android.graphics.drawable.Drawable
+import io.selfhostr.plimail.core.designsystem.DECORATION_IDS
 import io.selfhostr.plimail.core.designsystem.DecorationBook
 import io.selfhostr.plimail.core.designsystem.DecorationEntry
 import io.selfhostr.plimail.core.designsystem.DecorationSource
+import io.selfhostr.plimail.core.designsystem.decorationAnimPath
 import io.selfhostr.plimail.core.designsystem.decorationFile
 import io.selfhostr.plimail.core.designsystem.decorationPath
 import kotlinx.coroutines.CancellationException
@@ -53,6 +56,11 @@ internal class ChatDecorations @Inject constructor(
     private val failedAt = HashMap<String, Long>()
     private val imageLock = Mutex()
 
+    /** `features.decorations.animated` of `chat.me`: empty until read, and for an older server. */
+    @Volatile
+    private var animated: Set<String> = emptySet()
+    private var animatedAt = 0L
+
     @Volatile
     private var generation = 0
 
@@ -72,6 +80,7 @@ internal class ChatDecorations @Inject constructor(
                     wait = FRESH_MS
                     val next = DecorationBook.of(directory.version, directory.entries.map { DecorationEntry(it.userId, it.decoration) })
                     state.value = next
+                    readAnimated(now)
                 } else if (answer.code() in GONE) {
                     // No decorations here (404), or not signed in or in no organisation: nothing, asked again later.
                     wait = ABSENT_MS
@@ -85,8 +94,36 @@ internal class ChatDecorations @Inject constructor(
         }
     }
 
+    /** The animated ones, from `chat.me`, at most every few minutes; failing keeps what is known. */
+    private suspend fun readAnimated(now: Long) {
+        if (animatedAt != 0L && now - animatedAt < ANIMATED_MS) return
+        try {
+            val me = api.me()
+            if (!me.isSuccessful) return
+            val ids = me.body()?.features?.decorations?.animated.orEmpty()
+            animated = ids.filter { it in DECORATION_IDS }.toSet()
+            animatedAt = now
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline: the still ones are all there is until the next read.
+        }
+    }
+
+    override fun hasAnimation(id: String): Boolean = id in animated
+
+    override suspend fun animation(id: String, big: Boolean, version: String, px: Int): Drawable? {
+        if (id !in animated) return null
+        val mine = generation
+        val drawable = media.decorationAnimation(decorationAnimPath(id, big, version), px)
+        // The account or server changed while it was read: this one is not the new one's.
+        return if (mine == generation) drawable else null
+    }
+
     override fun reset() {
         generation++
+        animated = emptySet()
+        animatedAt = 0L
         media.reset()
         state.value = DecorationBook.EMPTY
         readAt = 0L
@@ -118,6 +155,7 @@ internal class ChatDecorations @Inject constructor(
         const val FRESH_MS = 45_000L
         const val RETRY_MS = 15_000L
         const val ABSENT_MS = 5 * 60_000L
+        const val ANIMATED_MS = 5 * 60_000L
         const val RETRY_IMAGE_MS = 10_000L
         val GONE = setOf(401, 403, 404)
     }

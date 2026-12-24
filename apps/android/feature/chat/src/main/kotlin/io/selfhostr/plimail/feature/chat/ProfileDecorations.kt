@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.DecorationPlayOnce
 import io.selfhostr.plimail.core.designsystem.LocalDecorations
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
@@ -174,10 +176,15 @@ private fun androidx.compose.foundation.layout.RowScope.DecorationCellView(
         else -> name
     }
     val shape = RoundedCornerShape(14.dp)
+    // A tap on a cell plays its animation once (the first composition plays nothing).
+    var taps by remember { mutableIntStateOf(0) }
     Column(
         Modifier.weight(1f).clip(shape)
             .then(if (cell is DecorationCell.Mine) Modifier.border(2.dp, colors.info, shape) else Modifier)
-            .clickable(enabled = taken == null && enabled, role = Role.RadioButton, onClick = onChoose)
+            .clickable(enabled = taken == null && enabled, role = Role.RadioButton) {
+                taps++
+                onChoose()
+            }
             .padding(vertical = 6.dp, horizontal = 2.dp)
             .semantics { contentDescription = label; selected = cell is DecorationCell.Mine; if (taken != null) disabled() }
             .testTag("decoration-${cell.id}"),
@@ -187,7 +194,7 @@ private fun androidx.compose.foundation.layout.RowScope.DecorationCellView(
             when {
                 holder != null -> DecorationStage(cell.id, version, STAGE, holder.photoUrl, initialOf(holder.name), plain = false)
                 taken != null -> DecorationStage(cell.id, version, STAGE, null, "", plain = true)
-                else -> DecorationStage(cell.id, version, STAGE, state.mine.photo, state.initial, plain = false)
+                else -> DecorationStage(cell.id, version, STAGE, state.mine.photo, state.initial, plain = false, taps = taps)
             }
         }
         Text(
@@ -207,7 +214,7 @@ private fun androidx.compose.foundation.layout.RowScope.DecorationCellView(
 
 /** A photo (or initial, or a bare disc when [plain]) shrunk to its share, with the decoration drawn around it. */
 @Composable
-private fun DecorationStage(id: String, version: String, size: Dp, photoPath: String?, initial: String, plain: Boolean) {
+private fun DecorationStage(id: String, version: String, size: Dp, photoPath: String?, initial: String, plain: Boolean, taps: Int = 0) {
     val colors = PlimailTheme.colors
     val source = LocalDecorations.current
     // The ring takes the whole stage, the photo the hole of the ring: nothing overflows into the next cell.
@@ -226,6 +233,8 @@ private fun DecorationStage(id: String, version: String, size: Dp, photoPath: St
         }
         frame?.let {
             Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            // Over the still ring, after a tap only: the ring stays under it, so nothing blinks if the file does not come.
+            if (taps > 0) DecorationPlayOnce(id, big = true, version = version, diameter = size, trigger = taps)
         }
     }
 }

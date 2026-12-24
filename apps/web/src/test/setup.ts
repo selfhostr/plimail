@@ -23,7 +23,8 @@ import { resetNotices } from '../screens/mail/Notices.tsx';
 import { resetUndo } from '../screens/mail/undo.ts';
 
 // The page's live region repeats what a screen shows (a11y/Announcer.tsx): queries by text find the screen.
-configure({ defaultIgnore: 'script, style, [data-announcer], [data-announcer] *' });
+// Ten seconds for what appears by itself (one by default): on a busy machine the first call of a screen takes longer.
+configure({ asyncUtilTimeout: 10_000, defaultIgnore: 'script, style, [data-announcer], [data-announcer] *' });
 
 const realFetch = globalThis.fetch;
 

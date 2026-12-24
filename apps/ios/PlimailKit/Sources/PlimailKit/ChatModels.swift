@@ -317,8 +317,13 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
         voice = (try? c.decodeIfPresent(ChatVoice.self, forKey: .voice)) ?? nil
     }
 
-    /// Drawn in the thread rather than offered as a file.
-    public var isImage: Bool { inline && contentType.hasPrefix("image/") }
+    /// Drawn in the thread rather than offered as a file. One the server knows to be larger than what is opened
+    /// (`BoundedPicture`) is a file.
+    public var isImage: Bool { inline && contentType.hasPrefix("image/") && !isTooLarge }
+    private var isTooLarge: Bool {
+        guard let width, let height else { return false }
+        return !PictureLimits.opens(width: width, height: height)
+    }
     public var isGIF: Bool { isImage && contentType == "image/gif" }
 
     /// Width over height, 4:3 when the server does not say.

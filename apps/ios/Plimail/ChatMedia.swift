@@ -9,7 +9,16 @@ import UIKit
 final class ChatMedia {
     static let shared = ChatMedia()
 
-    private let cache = NSCache<NSString, UIImage>()
+    /// The longest side a tile, a card or a photo is drawn at; the full screen viewer asks for more.
+    nonisolated static let tileSide = 1280
+    nonisolated static let viewerSide = 4096
+
+    /// Counted by the memory the pictures take, not by their number.
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 192 << 20
+        return cache
+    }()
     private var loading: [String: Task<UIImage?, Never>] = [:]
     /// Set by the store once signed in; nil in the previews, which show the placeholder.
     var client: PlimailClient?
@@ -20,22 +29,25 @@ final class ChatMedia {
         loading = [:]
     }
 
-    func cached(_ path: String) -> UIImage? { cache.object(forKey: path as NSString) }
+    private static func key(_ path: String, _ side: Int) -> String { side == tileSide ? path : "\(side) \(path)" }
 
-    func image(_ path: String) async -> UIImage? {
-        if let hit = cached(path) { return hit }
-        if let running = loading[path] { return await running.value }
+    func cached(_ path: String, side: Int = tileSide) -> UIImage? { cache.object(forKey: Self.key(path, side) as NSString) }
+
+    func image(_ path: String, side: Int = tileSide) async -> UIImage? {
+        if let hit = cached(path, side: side) { return hit }
+        let key = Self.key(path, side)
+        if let running = loading[key] { return await running.value }
         guard let client else { return nil }
         let task = Task { () -> UIImage? in
             guard let data = try? await client.chatFetch(path: path) else { return nil }
-            return await Task.detached { Self.decode(data) }.value
+            return await Task.detached { Self.decode(data, side: side) }.value
         }
-        loading[path] = task
+        loading[key] = task
         let found = await task.value
         // Another account since: this picture is not kept for it.
         guard self.client === client else { return found }
-        loading[path] = nil
-        if let found { cache.setObject(found, forKey: path as NSString) }
+        loading[key] = nil
+        if let found { cache.setObject(found, forKey: key as NSString, cost: Self.cost(of: found)) }
         return found
     }
 
@@ -47,22 +59,16 @@ final class ChatMedia {
         return try await client.chatFetch(path: path)
     }
 
-    /// An image, or an animated one when the bytes are a GIF with several frames.
-    nonisolated static func decode(_ data: Data) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return UIImage(data: data) }
-        let count = CGImageSourceGetCount(source)
-        guard count > 1 else { return UIImage(data: data) }
-        var frames: [UIImage] = []
-        var duration = 0.0
-        for index in 0..<min(count, 120) {
-            guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
-            frames.append(UIImage(cgImage: frame))
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-            duration += max(delay, 0.02)
-        }
-        return UIImage.animatedImage(with: frames, duration: duration) ?? frames.first
+    /// An image, or an animated one when the bytes are a GIF with several frames, within the budget of `BoundedPicture`: nil for
+    /// a picture too large to be drawn.
+    nonisolated static func decode(_ data: Data, side: Int = tileSide) -> UIImage? {
+        guard let picture = BoundedPicture.decode(data, maxSide: side) else { return nil }
+        let frames = picture.frames.map { UIImage(cgImage: $0) }
+        return frames.count > 1 ? UIImage.animatedImage(with: frames, duration: picture.duration) ?? frames.first : frames.first
+    }
+
+    private static func cost(of image: UIImage) -> Int {
+        (image.images ?? [image]).reduce(0) { $0 + ($1.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
     }
 }
 
@@ -71,11 +77,17 @@ struct ChatImage: View {
     let path: String
     var contentMode = ContentMode.fill
     var animated = false
+    /// Full screen: drawn larger, over the tile's picture until it is there.
+    var large = false
     @State private var image: UIImage?
+    @State private var failed = false
 
     var body: some View {
         ZStack {
             Color.surface2
+            if failed, image == nil {
+                Image(systemName: "photo").plimailFont(20).foregroundStyle(Color.ink3)
+            }
             if let image {
                 if animated, image.images != nil {
                     AnimatedImageView(image: image, contentMode: contentMode)
@@ -85,8 +97,14 @@ struct ChatImage: View {
             }
         }
         .task(id: path) {
+            failed = false
             image = ChatMedia.shared.cached(path)
-            if image == nil { image = await ChatMedia.shared.image(path) }
+            if large {
+                if let full = await ChatMedia.shared.image(path, side: ChatMedia.viewerSide) { image = full }
+            } else if image == nil {
+                image = await ChatMedia.shared.image(path)
+            }
+            failed = image == nil && !Task.isCancelled
         }
     }
 }
@@ -221,7 +239,7 @@ struct ChatImageViewer: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            ChatImage(path: path, contentMode: .fit, animated: true)
+            ChatImage(path: path, contentMode: .fit, animated: true, large: true)
                 .background(Color.clear)
                 .scaleEffect(scale)
                 .gesture(

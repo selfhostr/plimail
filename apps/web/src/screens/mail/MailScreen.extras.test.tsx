@@ -920,6 +920,43 @@ describe('scheduled sends', () => {
     expect(await screen.findByText(/^En pause : le serveur a été restauré/)).toBeTruthy();
   });
 
+  it('lets one paused by a restore leave at its date, or at a new one when that is past', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch('*/api/mail/scheduled/:id', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        if (!body.confirm)
+          return HttpResponse.json({ error: 'confirm', code: 'confirm_restored' }, { status: 409 });
+        return HttpResponse.json({ status: 'scheduled', sendAt: body.sendAt });
+      }),
+    );
+    const [first, second] = scheduled();
+    const ahead = new Date(Date.now() + 86_400_000).toISOString();
+    Object.assign(first ?? {}, { status: 'paused', pauseReason: 'restored', sendAt: ahead });
+    Object.assign(second ?? {}, {
+      status: 'paused',
+      pauseReason: 'restored',
+      sendAt: new Date(Date.now() - 86_400_000).toISOString(),
+    });
+    await renderApp('/mail/scheduled');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Garder la date : Point shadow run' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Programmer quand même ?' });
+    await user.click(within(ask).getByRole('button', { name: 'Programmer' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ sendAt: ahead, confirm: true });
+
+    await user.click(screen.getByRole('button', { name: 'Choisir une autre date : Facture novembre' }));
+    const pick = await screen.findByRole('dialog', { name: 'Choisir une date' });
+    await user.click(within(pick).getByRole('button', { name: 'Programmer' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Programmer' }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(4));
+    expect(new Date(String(bodies[3]?.sendAt)).getTime()).toBeGreaterThan(Date.now());
+  });
+
   it('asks before sending one whose last attempt may have gone out', async () => {
     let confirmed: unknown = null;
     server.use(

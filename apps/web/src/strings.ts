@@ -531,6 +531,15 @@ export const t = defineStrings('shell', {
     sentContentGone: 'Envoyé : son contenu a été effacé du serveur.',
     sendNow: 'Envoyer maintenant',
     sendNowFor: (subject: string) => `Envoyer maintenant : ${subject}`,
+    keepDate: 'Garder cette date',
+    keepDateFor: (subject: string) => `Garder la date : ${subject}`,
+    pickDate: 'Choisir une date',
+    pickDateFor: (subject: string) => `Choisir une autre date : ${subject}`,
+    dateLabel: 'Date d’envoi',
+    schedule: 'Programmer',
+    confirmDateTitle: 'Programmer quand même ?',
+    confirmDateBody:
+      'Ce mail est peut-être déjà parti : si l’ancien serveur tourne encore, il peut l’envoyer aussi. Il partira d’ici à la date choisie.',
     cancel: "Annuler l'envoi",
     cancelFor: (subject: string) => `Annuler l'envoi : ${subject}`,
     restore: 'Rétablir',
@@ -538,7 +547,7 @@ export const t = defineStrings('shell', {
     confirmTitle: 'Envoyer quand même ?',
     confirmBody:
       "Ce mail a peut-être déjà été envoyé lors d'une tentative précédente. L'envoyer maintenant peut faire un doublon.",
-    done: { sending: 'Envoi dans 10 secondes.', cancelled: 'Envoi annulé.' },
+    done: { scheduled: 'Envoi programmé.', sending: 'Envoi dans 10 secondes.', cancelled: 'Envoi annulé.' },
     status: {
       sendingNow: 'Envoi imminent',
       sending: "En cours d'envoi",
@@ -554,6 +563,7 @@ export const t = defineStrings('shell', {
     },
     errors: {
       state: "Ce mail a changé d'état entre-temps. La liste a été rechargée.",
+      date: 'Cette date est passée ou trop lointaine. Choisissez-en une autre.',
       smtpOff: "L'envoi est désactivé sur ce serveur.",
       gone: "Cet envoi n'existe plus.",
       generic: "L'action n'a pas pu aboutir.",

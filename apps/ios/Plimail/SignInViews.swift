@@ -6,6 +6,7 @@ import SwiftUI
 struct ServerView: View {
     @Environment(AppModel.self) private var model
     @State private var scanning = false
+    @State private var scanned: QrPayload?
 
     var body: some View {
         // Scrolls when the screen is too short for it (landscape, large text); else the buttons sit at the bottom.
@@ -58,12 +59,21 @@ struct ServerView: View {
         }
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
-        .fullScreenCover(isPresented: $scanning) {
-            ScanView(purpose: .pair) { payload in
-                scanning = false
+        // Once the scanner is gone: the question about a server without encryption could not open over a closing screen.
+        .fullScreenCover(
+            isPresented: $scanning,
+            onDismiss: {
+                guard let payload = scanned else { return }
+                scanned = nil
                 Task { await model.pair(with: payload) }
             }
+        ) {
+            ScanView(purpose: .pair) { payload in
+                scanned = payload
+                scanning = false
+            }
         }
+        .asksForUnencryptedServer()
     }
 }
 
@@ -111,12 +121,37 @@ struct SignInView: View {
             .accessibilityIdentifier("signInButton")
         }
         .onAppear { if address.isEmpty { address = model.savedAddress } }
+        .asksForUnencryptedServer()
     }
 
     private func signIn() {
         guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !username.isEmpty, !password.isEmpty else { return }
         Task { await model.signIn(address: address, username: username, password: password) }
     }
+}
+
+/// Asked before a password or a pairing code goes to a server reached without encryption (`http`, on the local network).
+private struct UnencryptedServerQuestion: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.themedConfirmation(
+            String(localized: "Cette connexion n'est pas chiffrée"),
+            isPresented: Binding(get: { model.unencryptedServer != nil }, set: { if !$0 { model.answerUnencrypted(false) } }),
+            message: String(
+                localized: "Sur ce réseau, d'autres personnes pourraient lire votre mot de passe et vos mails envoyés à \(model.unencryptedServer ?? "").")
+        ) {
+            [
+                MenuAction(title: String(localized: "Continuer quand même"), role: .destructive, identifier: "continueUnencrypted") {
+                    model.answerUnencrypted(true)
+                }
+            ]
+        }
+    }
+}
+
+extension View {
+    fileprivate func asksForUnencryptedServer() -> some View { modifier(UnencryptedServerQuestion()) }
 }
 
 struct TOTPView: View {

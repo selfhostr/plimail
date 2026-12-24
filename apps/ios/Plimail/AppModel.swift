@@ -332,12 +332,34 @@ final class AppModel {
     // MARK: Password sign-in
 
     /// The server the user typed (checked and probed here, as the server step used to), then the password.
+    // MARK: A server without encryption
+
+    /// The server of the sign-in under way, when it is reached without encryption: the user is asked before anything is sent.
+    private(set) var unencryptedServer: String?
+    @ObservationIgnored private var unencryptedAnswer: CheckedContinuation<Bool, Never>?
+
+    private func confirmUnencrypted(_ url: URL) async -> Bool {
+        guard ServerAddress.isUnencrypted(url) else { return true }
+        answerUnencrypted(false)
+        return await withCheckedContinuation { answer in
+            unencryptedAnswer = answer
+            unencryptedServer = url.host() ?? url.absoluteString
+        }
+    }
+
+    func answerUnencrypted(_ goOn: Bool) {
+        unencryptedServer = nil
+        unencryptedAnswer?.resume(returning: goOn)
+        unencryptedAnswer = nil
+    }
+
     func signIn(address: String, username: String, password: String) async {
         await run {
             let url = try ServerAddress.parse(address)
             let client = PlimailClient(serverURL: url, store: store)
-            try await client.probe()
             defaults.set(url, forKey: Self.serverKey)
+            guard await confirmUnencrypted(url) else { return }
+            try await PlimailClient.probe(url)
             self.client = client
             switch try await client.deviceLogin(username: username, password: password, deviceName: Self.deviceName) {
             case .signedIn(let user):
@@ -434,8 +456,9 @@ final class AppModel {
         guard case .pair(let server, let code) = payload else { return }
         await run {
             let client = PlimailClient(serverURL: server, store: store)
-            try await client.probe()
             pairing = try await client.claimPairing(code: code, deviceName: Self.deviceName)
+            guard await confirmUnencrypted(server) else { return }
+            try await PlimailClient.probe(server)
             defaults.set(server, forKey: Self.serverKey)
             self.client = client
             screen = .pairing

@@ -60,7 +60,7 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- HTTPS everywhere except a server on this machine (the UI test's mock API). -->
+		<!-- HTTPS everywhere except a server of the local network, asked about before the sign-in (UnencryptedServerQuestion). -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>

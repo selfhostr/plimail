@@ -63,8 +63,20 @@ public final class PlimailClient: Sendable {
 
     public var hasCredential: Bool { store.load() != nil }
 
-    /// Whether `serverURL` answers like a Plimail server (signed in or not).
-    public func probe() async throws {
+    /// Whether `serverURL` answers like a Plimail server, asked with no credential at all: what this phone still holds
+    /// belongs to the server it was signed in to, not to one that was just typed or scanned.
+    public static func probe(_ serverURL: URL) async throws {
+        try await signedOut(serverURL).probe()
+    }
+
+    /// A client that holds nothing of this phone's.
+    static func signedOut(_ serverURL: URL, transport: (any ClientTransport)? = nil) -> PlimailClient {
+        let store = InMemoryCredentialStore()
+        guard let transport else { return PlimailClient(serverURL: serverURL, store: store) }
+        return PlimailClient(serverURL: serverURL, store: store, transport: transport)
+    }
+
+    func probe() async throws {
         switch try await client.authMe() {
         case .ok, .unauthorized: return
         case let other: throw Self.rejection(other)

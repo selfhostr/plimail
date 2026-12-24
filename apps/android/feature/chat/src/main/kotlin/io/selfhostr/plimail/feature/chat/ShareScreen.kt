@@ -396,6 +396,7 @@ private val ShareFailure.message: Int
     get() = when (this) {
         ShareFailure.TooLarge -> R.string.share_failed_large
         ShareFailure.StorageFull -> R.string.share_failed_storage
+        ShareFailure.FilesFull -> R.string.share_failed_files_full
         ShareFailure.Closed -> R.string.share_failed_closed
         ShareFailure.Gone -> R.string.share_failed_gone
         ShareFailure.Refused -> R.string.share_failed_refused

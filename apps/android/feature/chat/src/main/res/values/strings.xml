@@ -51,6 +51,7 @@
     <string name="chat_error_create">Le groupe n’a pas pu être créé.</string>
     <string name="chat_error_react">La réaction n’a pas été enregistrée.</string>
     <string name="chat_error_attach">Le fichier n’a pas pu être envoyé.</string>
+    <string name="chat_error_files_full">L\'espace de l\'organisation pour les fichiers est plein. Demandez à son administrateur d\'en libérer.</string>
     <string name="chat_error_too_large">Ce fichier dépasse la taille maximale.</string>
     <string name="chat_error_too_many">10 fichiers au plus par message.</string>
     <string name="chat_error_open">Impossible d’ouvrir ce fichier.</string>

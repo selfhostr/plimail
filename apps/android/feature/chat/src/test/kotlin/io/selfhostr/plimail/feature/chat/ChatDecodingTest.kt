@@ -158,6 +158,13 @@ class ChatDecodingTest {
     }
 
     @Test
+    fun `an organisation with no room left for files is said so and never retried`() {
+        val full = io.selfhostr.plimail.core.network.ApiException(413, io.selfhostr.plimail.core.network.ErrorPayload("No room left", "chat_files_full"))
+        assertEquals(ChatError.FilesFull, full.toChatError(ChatError.Attach))
+        assertEquals(io.selfhostr.plimail.core.ui.share.ShareFailure.FilesFull, full.permanent())
+    }
+
+    @Test
     fun `createChannels is false only when the server says so`() {
         val external = json.decodeFromString<ChatMe>("""{"org":{"id":"o1","name":"A"},"role":"member","userId":"$ME","createChannels":false}""")
         assertFalse(external.createChannels)

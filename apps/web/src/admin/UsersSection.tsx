@@ -61,6 +61,15 @@ export function UserMenu({
 }) {
   const u = ad.users;
   const disabled = !!user.disabledAt;
+  // A server that cannot suspend an account does not send the field: the action is not offered.
+  const suspend: MenuAction[] =
+    user.disabledAt === undefined
+      ? []
+      : [
+          disabled
+            ? { id: 'enable', label: u.enable, onAction: () => onAction('enable') }
+            : { id: 'disable', label: u.disable, disabled: self, onAction: () => onAction('disable') },
+        ];
   const actions: MenuAction[] = [
     user.isAdmin
       ? {
@@ -83,14 +92,7 @@ export function UserMenu({
       disabled: self,
       onAction: () => onAction('logout'),
     },
-    disabled
-      ? { id: 'enable', label: u.enable, onAction: () => onAction('enable') }
-      : {
-          id: 'disable',
-          label: u.disable,
-          disabled: self,
-          onAction: () => onAction('disable'),
-        },
+    ...suspend,
     {
       id: 'remove',
       label: u.remove,

@@ -183,7 +183,8 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
 New: `totp_enabled` (written in the transaction that turns the authenticator on: its age decides whether it
-confirms, [admin.backupReauth](admin.md#adminbackupreauth)), `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
+confirms, [admin.backupReauth](admin.md#adminbackupreauth)), `totp_disabled`, `password_reset` (by link), `recovery_email_changed` and `recovery_email_removed` (by the person;
+an administrator's change is `admin_user_update`), `lock_pin_set`, `lock_pin_removed`, `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
 [totp.recoveryCodes](#totprecoverycodes)). New: `account_deletion_scheduled`,
 `account_deletion_cancelled`, `account_deletion_fail`, `account_deleted` (see
 [Account deletion](#account-deletion)).

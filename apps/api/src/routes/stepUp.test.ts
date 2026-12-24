@@ -398,6 +398,36 @@ describe('a means that has just been set confirms nothing for an hour', () => {
   });
 });
 
+it('what decides who signs in is in the person’s own security log', async () => {
+  const id = await user('alice');
+  await t.db.updateTable('users').set({ recovery_email: 'alice@example.com' }).execute();
+  const call = await open(id, 'alice', false);
+  await call('POST', '/api/auth/lock-pin', { pin: '4815' });
+  await call('DELETE', '/api/auth/lock-pin', { currentPin: '4815' });
+  const { secret } = (await call('GET', '/api/totp/setup')).body;
+  await call('POST', '/api/totp/enable', { code: await code(secret), password: PASSWORD });
+  clock += 30_000;
+  await call('POST', '/api/totp/disable', { code: await code(secret), password: PASSWORD });
+  await call('PATCH', '/api/auth/profile/recovery-email', { email: null, currentPassword: PASSWORD });
+  await t.pool.query(
+    `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, encode(sha256('reset'), 'hex'), now() + interval '1 hour')`,
+    [id],
+  );
+  const reset = await call('POST', '/api/auth/reset-password', { token: 'reset', password: OTHER });
+  expect(reset.status).toBe(200);
+  await backgroundIdle();
+  const { rows } = await t.pool.query('SELECT event_type FROM auth_events WHERE user_id = $1', [id]);
+  expect(rows.map((r: { event_type: string }) => r.event_type).sort()).toEqual([
+    'lock_pin_removed',
+    'lock_pin_set',
+    'password_reset',
+    'recovery_email_removed',
+    'totp_disabled',
+    'totp_enabled',
+  ]);
+});
+
 describe('a pending two-factor enrollment', () => {
   const start = async () => {
     await t.db

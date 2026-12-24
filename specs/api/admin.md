@@ -69,7 +69,10 @@ Source: `backend/src/routes/admin.js:30-66`, `frontend/src/components/AdminPanel
 In one transaction: update the columns; when the recovery email changed, delete the user's reset
 tokens and email codes. After commit, a changed recovery email sends the same background notice to the
 old address as [auth.updateRecoveryEmail](auth.md#authupdaterecoveryemail). An admin renaming themselves also updates `session.username`. Event
-`admin_user_update`. The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
+`admin_user_update`, whose `detail` says what changed (`administrator: yes`, `username: a → b`, `recovery address
+changed`, `assistant: off`; never the address). Taking the role away locks the administrators' rows first: an
+administrator who no longer is one by then gets `403 "Admin access required"`, so two of them cannot remove each
+other and leave none ([admin.deleteUser](#admindeleteuser) alike). The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
 routes re-check the database anyway.
 
 `200 { "ok": true }`.
@@ -102,7 +105,9 @@ Source: `backend/src/routes/admin.js:267-284`
 - It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`.
 - In one transaction: clear `totp_secret`, `totp_enabled = false`, delete **all** the user's API
   tokens (V1.1 table) and, new, all the user's TOTP recovery codes
-  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)). Event `admin_totp_disable`.
+  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)), and the user's trusted devices. Every session and device
+  token of the user ends, as with [admin.revokeUserSessions](#adminrevokeusersessions): whoever turned it on may still
+  be signed in. Event `admin_totp_disable`.
 
 `200 { "ok": true }`.
 
@@ -119,7 +124,8 @@ Source: `backend/src/routes/admin.js:81-98`
   their own first one without it: nothing could confirm them.
 - In one transaction: lock the user row, store `pgpKeys` when given (V1.1, see auth.md open
   question 4), set the hash, delete the user's trusted devices, reset tokens, email codes, linked
-  identities (V1.1), API tokens and, for another user, passkeys. A mail then tells their recovery address.
+  identities (V1.1), API tokens, the recovery address still waiting for its link and, for another user, passkeys. A
+  mail then tells their recovery address.
 - After commit: end every session of the user and their sockets, except the admin's current session
   when the admin targets themselves. Events `admin_password_set` (and `identity_unlinked` per removed
   identity).
@@ -181,6 +187,9 @@ refreshed.
 
 In V1 no OIDC provider exists, so `internal_auth_disabled: true` is always refused with the first
 message: password sign-in cannot be turned off.
+
+Event `admin_settings_update` when something changed, also when a later key was refused: `detail` names each key with
+its old and new value (`mfa_enforcement: required → off`), `custom_css` by its name alone.
 
 `200 { "ok": true }`.
 
@@ -245,6 +254,7 @@ value).
 - Link: `<APP_URL>/register?invite=<token>`.
 - Sends `You've been invited to Plimail` through the system email, else the admin's first enabled
   account with SMTP. A send failure does not fail the request.
+- Event `admin_invite_create`, with the address as its user; `admin_invite_delete` when it is revoked.
 
 `200 { "ok": true, "inviteUrl": string, "emailSent": boolean, "emailError": string | null }`.
 `emailError` is `"Mail server error. Check your SMTP account settings."` for connection and
@@ -282,6 +292,7 @@ Source: `backend/src/routes/admin.js:609-621`
 - `pass` empty or equal to the placeholder `"••••••••"` keeps the stored password; otherwise it is
   stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). The stored one is only kept while `host`, `port`, `tls` and
   `user` stay the same: else `400 { error, code: "password_required" }`, nothing written.
+- Event `admin_system_email_update`, `detail` the server and user (`old:587 → new:587, user`).
 - Stored JSON: `port` parsed, default 587; `tls` default `STARTTLS`; `fromName` default `Plimail`;
   `fromEmail` default `user`.
 
@@ -307,7 +318,7 @@ Source: `backend/src/routes/admin.js:667-698`
 
 ## admin.deleteSystemEmail
 
-`DELETE /api/admin/system-email`. Deletes the setting. `200 { "ok": true }`.
+`DELETE /api/admin/system-email`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:700-703`
 
@@ -616,7 +627,7 @@ back when they turn it off. 409 `mfa_active` when it is already on. In the log: 
 The username follows the rules of `auth.register` (lower case, trimmed, 1 to 120 characters, no control
 character) and the password its policy; it works whatever the registration mode. **200** `{ ok: true, user }`
 with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the password or `isAdmin`;
-**409** `Username already taken`. Logged as `admin_user_create`. With `isAdmin: true` it needs the administrator's
+**409** `Username already taken`. Logged as `admin_user_create` (`detail`: `administrator: yes` for one). With `isAdmin: true` it needs the administrator's
 [confirmation](#adminbackupconfirm): else **403** `reauth_required`.
 
 ## admin.revokeUserSessions
@@ -625,7 +636,8 @@ with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the
 user out everywhere: the session epoch moves on (a session loading at that moment fails its next check), every
 session row is deleted, the user's trusted devices (the "skip the second factor on this browser" rows) are
 deleted in the same transaction as the epoch move, and so are the user's API tokens (they do not follow the
-epoch) and passkeys, a mail tells the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
+epoch), their passkeys, reset links, emailed codes and the recovery address still waiting for its link. A mail tells
+the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
 your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
 

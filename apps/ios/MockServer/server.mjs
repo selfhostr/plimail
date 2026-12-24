@@ -1377,7 +1377,11 @@ const mockServer = createServer(async (req, res) => {
     // A file answers with its own type, as the real server does (servedAttachmentType), or with the status the
     // test asked for (`/__mock/files?status=503`).
     if (fileStatus) return send(res, fileStatus, { error: 'Mock file error' });
-    res.writeHead(200, { 'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/pdf' });
+    // The real server names every attachment it serves (Content-Disposition); the phone tells it from a captive Wi-Fi's page by that.
+    res.writeHead(200, {
+      'Content-Type': sub[3] === 'image' ? 'image/png' : 'application/pdf',
+      ...(sub[3].startsWith('attachments/') ? { 'Content-Disposition': 'attachment; filename="file.pdf"' } : {}),
+    });
     return res.end(sub[3] === 'image' ? PIXEL : MINIMAL_PDF);
   }
   if (route === 'POST /api/mail/messages/bulk-archive') {

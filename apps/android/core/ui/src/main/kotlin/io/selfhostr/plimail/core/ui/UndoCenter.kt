@@ -44,6 +44,13 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
 
     private class Slot(val toast: ActionToast, val undo: (() -> Unit)?, val held: Held?)
 
+    /**
+     * The time a toast stays, from the base one and whether it offers « Annuler »: the host sets it to the system's own
+     * recommendation for people who need more time (accessibility timeout). The toast and a held action end together.
+     */
+    @Volatile
+    var timeout: (baseMs: Long, undoable: Boolean) -> Long = { base, _ -> base }
+
     private val lock = Any()
     private var slot: Slot? = null
     private var nextId = 1L
@@ -62,7 +69,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
     fun offer(text: ToastText, undo: () -> Unit) = replace(text, undo = undo, held = null)
 
     /** A toast without « Annuler » (what happened, or why an action failed). */
-    fun inform(text: ToastText) = replace(text, undo = null, held = null, durationMs = INFO_MS)
+    fun inform(text: ToastText) = replace(text, undo = null, held = null, durationMs = timeout(INFO_MS, false))
 
     /**
      * An action held back: [ids] are hidden at once, [commit] runs after the window (or sooner, see the
@@ -71,10 +78,11 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
      */
     fun hold(text: ToastText, ids: List<String>, revert: () -> Unit = {}, commit: suspend () -> Unit) {
         _hidden.update { it + ids }
+        val shownMs = timeout(windowMs, true)
         synchronized(lock) {
             val id = nextId++
             val timer = scope.launch(start = CoroutineStart.LAZY) {
-                delay(windowMs)
+                delay(shownMs)
                 val mine = synchronized(lock) {
                     val s = slot
                     if (s?.toast?.id == id) {
@@ -88,7 +96,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
                 mine?.let(::release)
             }
             val held = Held(ids, revert, commit, timer)
-            install(Slot(ActionToast(id, text, undoable = true, durationMs = windowMs), undo = null, held = held))
+            install(Slot(ActionToast(id, text, undoable = true, durationMs = shownMs), undo = null, held = held))
             timer.start()
         }
     }
@@ -152,7 +160,7 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
         release(held)
     }
 
-    private fun replace(text: ToastText, undo: (() -> Unit)?, held: Held?, durationMs: Long = windowMs) = synchronized(lock) {
+    private fun replace(text: ToastText, undo: (() -> Unit)?, held: Held?, durationMs: Long = timeout(windowMs, true)) = synchronized(lock) {
         install(Slot(ActionToast(nextId++, text, undoable = undo != null || held != null, durationMs = durationMs), undo, held))
     }
 

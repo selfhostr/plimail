@@ -255,6 +255,8 @@ export const ad = defineStrings('admin.strings.ad', {
     reload: "Recharger l'application",
     signIn: 'Se reconnecter',
 
+    nobodyBack: (names: string) =>
+      `Restauration refusée : après elle, plus personne ne pourrait administrer ce serveur. Aucun administrateur de la sauvegarde ne pourrait se connecter, et aucun ne porte votre nom d’utilisateur. Faites une sauvegarde qui inclut les mots de passe et les clés${names ? `, ou créez sur ce serveur un administrateur du même nom qu’un de ceux de la sauvegarde (${names}), puis restaurez en étant connecté avec lui` : ''}.`,
     overLimit: (content: boolean, size: string, max: string, setting: string) =>
       `${content ? 'Le contenu de cette sauvegarde' : 'Ce fichier'} fait ${size}, et ce serveur restaure ${max} au plus. Pour pouvoir le restaurer, mettez ${setting} (ou plus) dans la configuration du serveur (.env), puis redémarrez-le.`,
     named: (text: string, names: string, more: number) =>
@@ -297,6 +299,9 @@ export const ad = defineStrings('admin.strings.ad', {
         'Ce fichier vient d’une version plus ancienne : les contacts, les agendas et la liste des utilisateurs s’y lisent sans la phrase secrète. Faites une nouvelle sauvegarde après la restauration et supprimez ce fichier.',
       scheduled_paused:
         'Les envois programmés reviennent en pause : certains sont peut-être déjà partis. Chacun choisit ceux qui partent encore.',
+      only_you:
+        'Après la restauration, plus aucun administrateur ne pourra se connecter. Vous restez connecté : avant de vous déconnecter, définissez votre mot de passe dans Utilisateurs et vérifiez l’e-mail système.',
+      admins_no_way: 'Administrateurs qui ne pourront pas se connecter',
       chat_deleted:
         'Toutes les conversations de la Messagerie seront supprimées définitivement : les sauvegardes ne les contiennent pas.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",

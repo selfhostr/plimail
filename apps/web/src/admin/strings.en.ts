@@ -250,6 +250,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Reload the app',
     signIn: 'Sign in again',
 
+    nobodyBack: (names: string) =>
+      `Restore refused: after it nobody could administer this server. No administrator of the backup could sign in, and none has your username. Make a backup that includes passwords and keys${names ? `, or create on this server an administrator with the name of one in the backup (${names}), then restore signed in as them` : ''}.`,
     overLimit: (content: boolean, size: string, max: string, setting: string) =>
       `${content ? 'The content of this backup' : 'This file'} is ${size}, and this server restores at most ${max}. To be able to restore it, set ${setting} (or more) in the server’s configuration (.env), then restart it.`,
     named: (text: string, names: string, more: number) =>
@@ -290,6 +292,9 @@ export const ad: Shape<typeof fr> = {
         'This file comes from an older version: contacts, calendars and the list of users can be read in it without the passphrase. Make a new backup after the restore and delete this file.',
       scheduled_paused:
         'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
+      only_you:
+        'After the restore no administrator will be able to sign in again. You stay signed in: before you sign out, set your password in Users and check the system email.',
+      admins_no_way: 'Administrators who will not be able to sign in',
       chat_deleted: 'All Chat conversations will be deleted for good: backups do not contain them.',
       other_version: 'This backup comes from another version of Plimail.',
     },

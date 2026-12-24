@@ -254,6 +254,8 @@ export const ad: Shape<typeof fr> = {
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 
+    nobodyBack: (names: string) =>
+      `Ripristino rifiutato: dopo, nessuno potrebbe più amministrare questo server. Nessun amministratore del backup potrebbe accedere e nessuno ha il tuo nome utente. Crea un backup che includa password e chiavi${names ? `, oppure crea su questo server un amministratore con il nome di uno di quelli del backup (${names}) e ripristina dopo aver effettuato l’accesso con quell’account` : ''}.`,
     overLimit: (content: boolean, size: string, max: string, setting: string) =>
       `${content ? 'Il contenuto di questo backup' : 'Questo file'} è di ${size}, e questo server ripristina al massimo ${max}. Per poterlo ripristinare, imposta ${setting} (o più) nella configurazione del server (.env), poi riavvialo.`,
     named: (text: string, names: string, more: number) =>
@@ -295,6 +297,9 @@ export const ad: Shape<typeof fr> = {
         'Questo file viene da una versione precedente: contatti, calendari ed elenco degli utenti si leggono senza la frase segreta. Dopo il ripristino crea un nuovo backup ed elimina questo file.',
       scheduled_paused:
         'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
+      only_you:
+        'Dopo il ripristino nessun amministratore potrà più accedere. Tu resti connesso: prima di uscire, imposta la tua password in Utenti e controlla l’e-mail di sistema.',
+      admins_no_way: 'Amministratori che non potranno accedere',
       chat_deleted:
         'Tutte le conversazioni della Chat saranno eliminate definitivamente: i backup non le contengono.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',

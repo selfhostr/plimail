@@ -494,6 +494,12 @@ Refusals, all before any write (`{ "error", "code" }`):
   percent-encoded), `invalid_backup`, `unsupported_format` (newer format or record version), `tampered` (a
   sha256 or the manifest signature does not match, or a sealed secret does not open), `passphrase_required`,
   `wrong_passphrase`, `too_large` (unpacks past the limits below), `plan_required`.
+- `400 nobody_back`, from the dry run on, with `items`, the administrators of the backup: none of them could sign in
+  after the restore, and none has the name of the restoring admin, who would be signed out. Only a password lets
+  someone in (passkeys are not carried, a reset link needs a password); where two-factor is required, a person
+  without it who has a recovery address also needs the system email of the backup. When the restoring admin stays
+  signed in the plan says it instead: `no_secrets`, `only_you` (no administrator could sign in again),
+  `admins_no_way` (some could not). `internal_auth_disabled` is restored as `false`: there is no single sign-on.
 - `403 reauth_required` (body not read), `409 job_running`, `409 plan_changed` (the file or the instance is
   not what the dry run saw), `409 wipe_required` (users other than the restoring admin exist and `confirm=wipe`
   is missing), `413 { "code": "too_large", "maxBytes", "over"? }` (`over` as in the warning of `admin.backupPrepare`, also on a

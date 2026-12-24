@@ -49499,6 +49499,12 @@
           "over": {
             "$ref": "#/components/schemas/BackupOverLimit"
           },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "maxBytes": {
             "type": "integer",
             "minimum": 0,

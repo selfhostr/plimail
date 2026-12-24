@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.ui.NoticeKind
 import io.selfhostr.plimail.core.ui.Notices
+import io.selfhostr.plimail.core.ui.OwnEntry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -145,8 +146,7 @@ class ChatNotifier(private val context: Context) {
     }
 
     private fun openIntent(conversationId: String, name: String): PendingIntent? {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val launch = OwnEntry.intent(context)
         launch.putExtra(EXTRA_OPEN_CHAT_ID, conversationId)
         launch.putExtra(EXTRA_OPEN_CHAT_NAME, name)
         return PendingIntent.getActivity(

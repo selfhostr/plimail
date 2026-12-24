@@ -464,14 +464,138 @@ class AppLockOfflineTest {
     }
 
     @Test
-    fun `four tries without the server and one with it are five`() = runBlocking {
+    fun `four tries without the server and one with it leave none without it, the server decides of its own`() = runBlocking {
         known()
         noServer()
         repeat(4) { lock.unlock("0000") }
         unlockAnswer = { json(401, """{"error":"Incorrect PIN","attemptsLeft":4}""") }
+        // It refused, and signs nobody out yet: the phone does not either, but says what the next one may cost.
+        repeat(2) { assertEquals(UnlockResult.WrongPin(1), lock.unlock("0000")) }
+        assertTrue(signedIn)
+        noServer()
         assertEquals(UnlockResult.SignedOut, lock.unlock("0000"))
         assertFalse(signedIn)
         assertEquals(PinRecord(), pinStore.read())
+    }
+
+    @Test
+    fun `a strong biometric clears the phone's count, never the server's, and stops an erase on its way`() = runBlocking {
+        known()
+        lock.setBiometric(true)
+        noServer()
+        repeat(4) { lock.unlock("0000") }
+        assertTrue(lock.unlockWithBiometric((lock.biometricRequest() as BiometricRequest.Strong).cipher))
+        assertEquals(0, tries)
+        memoryPrefs.locked = true
+        lock.onForeground()
+        // The server's count did not move: it is the lower one, and what the screen says.
+        unlockAnswer = { json(401, """{"error":"Incorrect PIN","attemptsLeft":1}""") }
+        assertEquals(UnlockResult.WrongPin(1), lock.unlock("0000"))
+        noServer()
+        repeat(3) { lock.unlock("0000") }
+        assertEquals(4, tries)
+        // The fifth is being judged (the server is slow) when the finger opens.
+        unlockAnswer = { mute }
+        val fifth = async(Dispatchers.Default) { lock.unlock("0000") }
+        until("noted") { pinStore.read().checking }
+        assertTrue(lock.unlockWithBiometric((lock.biometricRequest() as BiometricRequest.Strong).cipher))
+        fifth.await()
+        assertTrue(signedIn)
+        assertFalse(lock.locked.value)
+        assertEquals(0, tries)
+    }
+
+    private fun me(version: String?) = json(
+        200,
+        """{"user":{"id":"u1","username":"noe","displayName":null,"avatar":null,"isAdmin":false,"totpEnabled":false,
+           "hasPassword":true,"hasLockPin":true,"lockPinLength":4,"locked":false}}""".let {
+            if (version == null) it else it.replace("\"locked\"", "\"lockPinVersion\":\"$version\",\"locked\"")
+        },
+    )
+
+    /** What the server's `auth.me` says of the PIN, and any other route with `ok`. */
+    @Volatile
+    private var version: String? = null
+    private fun withVersion(v: String?) {
+        version = v
+        others = { r -> if (r.path == "/api/auth/me") me(version) else json(200, """{"ok":true}""") }
+    }
+
+    @Test
+    fun `a PIN changed on the web shows as another version, and its verifier goes`() = runBlocking {
+        withVersion("v1")
+        known()
+        until("bound") { pinStore.read().version == "v1" }
+        lock.sync()
+        assertTrue(pinStore.read().sealed != null)
+        start()
+        version = "v2"
+        lock.sync()
+        assertNull(pinStore.read().sealed)
+        assertNull(pinStore.read().version)
+        noServer()
+        assertEquals(UnlockResult.Network, lock.unlock("1234"))
+        // The new PIN, accepted: its own version.
+        known("5678")
+        until("bound again") { pinStore.read().version == "v2" }
+        lock.sync()
+        noServer()
+        assertEquals(UnlockResult.Unlocked, lock.unlock("5678"))
+    }
+
+    @Test
+    fun `the same PIN set again elsewhere is a new version of it once the server accepts it`() = runBlocking {
+        withVersion("v1")
+        known()
+        until("bound") { pinStore.read().version == "v1" }
+        version = "v2"
+        assertEquals(UnlockResult.Unlocked, lock.unlock("1234"))
+        until("bound again") { pinStore.read().version == "v2" }
+        assertTrue(pinStore.read().sealed != null)
+    }
+
+    @Test
+    fun `a change made here takes the next version, an answer asked before it none`() = runBlocking {
+        withVersion("v1")
+        known()
+        until("bound") { pinStore.read().version == "v1" }
+        // Asked before the change, answered after: it tells of the old PIN.
+        others = { r -> if (r.path == "/api/auth/me") me("v1").setHeadersDelay(600, TimeUnit.MILLISECONDS) else json(200, """{"ok":true}""") }
+        val before = mock.server.requestCount
+        val syncing = async(Dispatchers.Default) { lock.sync() }
+        until("asked") { mock.server.requestCount > before }
+        withVersion("v2")
+        lock.setPin("5678", "1234")
+        syncing.await()
+        until("bound") { pinStore.read().version == "v2" }
+        lock.sync()
+        noServer()
+        assertEquals(UnlockResult.Unlocked, lock.unlock("5678"))
+    }
+
+    @Test
+    fun `a version not learned at once is taken later, also after a restart`() = runBlocking {
+        others = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        known()
+        delay(200)
+        assertNull(pinStore.read().version)
+        start()
+        withVersion("v1")
+        lock.sync()
+        assertEquals("v1", pinStore.read().version)
+        assertTrue(pinStore.read().sealed != null)
+    }
+
+    @Test
+    fun `an older server without the version changes nothing`() = runBlocking {
+        withVersion(null)
+        known()
+        lock.sync()
+        start()
+        lock.sync()
+        assertNull(pinStore.read().version)
+        noServer()
+        assertEquals(UnlockResult.Unlocked, lock.unlock("1234"))
     }
 
     @Test

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import io.selfhostr.plimail.core.ui.OwnEntry
 
 /** The intent extra that opens the call screen: the notification of the call, and the compact bar, set it. */
 const val EXTRA_OPEN_CALL = "io.selfhostr.plimail.OPEN_CALL"
@@ -35,8 +36,7 @@ internal object CallNotifications {
     }
 
     private fun open(context: Context): PendingIntent {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
-        launch.putExtra(EXTRA_OPEN_CALL, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val launch = OwnEntry.intent(context).putExtra(EXTRA_OPEN_CALL, true)
         return PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

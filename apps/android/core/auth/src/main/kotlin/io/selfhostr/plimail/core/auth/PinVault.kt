@@ -26,6 +26,11 @@ data class PinRecord(
     val checking: Boolean = false,
     /** The verifier ([PinVerifier]) sealed by the Keystore key, base64; null: no PIN without the server. */
     val sealed: String? = null,
+    /**
+     * The `lockPinVersion` of `auth.me` the verifier goes with, always written and dropped with it; null: not known yet
+     * (the PIN was just set here), or an older server that does not say it.
+     */
+    val version: String? = null,
 )
 
 /** Where the [PinRecord] is kept (private SharedPreferences in the app, out of the backups). */
@@ -58,6 +63,7 @@ class SharedPreferencesPinStore(private val context: Context) : PinStore {
         tries = prefs.getInt("tries", 0),
         checking = prefs.getBoolean("checking", false),
         sealed = prefs.getString("sealed", null),
+        version = prefs.getString("version", null),
     )
 
     // Committed: the file is written and synced, and its answer tells whether the try may go on.
@@ -77,6 +83,7 @@ class SharedPreferencesPinStore(private val context: Context) : PinStore {
         .putInt("tries", record.tries)
         .putBoolean("checking", record.checking)
         .putString("sealed", record.sealed)
+        .putString("version", record.version)
         .commit()
 
     private companion object {
@@ -156,11 +163,11 @@ class PinVault(
         return n.takeIf { store.write(r.copy(tries = n, checking = false)) }
     }
 
-    /** Nobody checked the try numbered [n]: it does not count. */
+    /** Nobody checked the try numbered [n]: it does not count. The owner's fingerprint may have cleared it meanwhile. */
     @Synchronized
     fun uncount(device: String, n: Int) {
         val r = record(device)
-        store.write(r.copy(tries = (n - 1).coerceAtLeast(0), checking = false))
+        if (r.tries == n) store.write(r.copy(tries = n - 1, checking = false))
     }
 
     /** The server decided on the try the phone was checking: a restart has nothing to finish. */
@@ -170,7 +177,7 @@ class PinVault(
         if (r.checking) store.write(r.copy(checking = false))
     }
 
-    /** The PIN was right. */
+    /** The PIN was right, or a strong biometric said it is the owner. */
     @Synchronized
     fun accepted(device: String) {
         val r = record(device)
@@ -184,7 +191,7 @@ class PinVault(
         settle(PinRecord(device, tries = 1))
     }
 
-    /** The fifth try was being checked here when the app died: it stays a wrong one. */
+    /** The fifth try is being checked here (found at a start: the app died, it stays a wrong one), and nothing cleared it. */
     @Synchronized
     fun spent(device: String): Boolean = record(device).let { it.checking && it.tries >= MAX_TRIES }
 
@@ -205,21 +212,27 @@ class PinVault(
         return if (verifier.opens(pin)) PinCheck.Right else PinCheck.Wrong
     }
 
-    /** After the server accepted [pin]: its verifier, unless the one here is already this PIN's. */
-    fun keep(device: String, pin: String, since: Int = generation) {
+    /**
+     * After the server accepted [pin]: its verifier, unless the one here is already this PIN's. A new one is written with
+     * [version], read at that moment. True when the verifier here is this PIN's.
+     */
+    fun keep(device: String, pin: String, since: Int = generation, version: () -> String? = { null }): Boolean {
         val kept = open(device)
-        if (kept != null && kept.rounds >= rounds && kept.opens(pin)) return
+        if (kept != null && kept.rounds >= rounds && kept.opens(pin)) return true
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val made = PinVerifier(base64(salt), rounds, base64(pinHash(pin, salt, rounds)), pin.length)
         val sealed = runCatching { base64(cipher.seal(json.encodeToString(PinVerifier.serializer(), made).encodeToByteArray())) }.getOrNull()
         // The Keystore refused: no PIN without the server. A verifier that opened was another PIN's: it goes; one
         // that could not be read may still be right.
-        if (sealed == null && kept == null) return
+        if (sealed == null && kept == null) return false
+        // Read outside the lock: whoever answers takes this one the other way round.
+        val goesWith = version().takeIf { sealed != null }
         synchronized(this) {
-            if (since != generation) return
-            val next = record(device).copy(sealed = sealed)
+            if (since != generation) return false
+            val next = record(device).copy(sealed = sealed, version = goesWith)
             // Not written, a verifier of another PIN must not stay either.
             if (kept != null) settle(next) else store.write(next)
+            return record(device).sealed == sealed && sealed != null
         }
     }
 
@@ -240,28 +253,52 @@ class PinVault(
     @Synchronized
     private fun forget(device: String, sealed: String?) {
         val r = record(device)
-        if (r.sealed == sealed) settle(r.copy(sealed = null))
+        if (r.sealed == sealed) settle(r.withoutVerifier())
+    }
+
+    private fun PinRecord.withoutVerifier() = copy(sealed = null, version = null)
+
+    /** The server accepted the PIN of this verifier, then said [version]: they go together. */
+    @Synchronized
+    fun bind(device: String, version: String) {
+        val r = record(device)
+        // Not written, the old version stays: at worst the verifier goes at the next look.
+        if (r.sealed != null && r.version != version) store.write(r.copy(version = version))
+    }
+
+    /**
+     * The server says [version]: a verifier of another one is of a PIN changed elsewhere. One that has none yet takes it,
+     * unless [sure] is false (it could not be read when the server last accepted a PIN, maybe another).
+     */
+    @Synchronized
+    fun match(device: String, version: String, sure: Boolean = true) {
+        val r = record(device)
+        when {
+            r.sealed == null || r.version == version -> Unit
+            r.version == null && sure -> bind(device, version)
+            else -> settle(r.withoutVerifier())
+        }
     }
 
     /**
      * The PIN is about to change on the server: its verifier leaves the disk first, since the answer may be lost, or the
-     * app killed, once the change is made. Returns it, for [putBack] when nothing changed. The count stays.
+     * app killed, once the change is made. Returns what was there, for [putBack] when nothing changed. The count stays.
      */
     @Synchronized
-    fun setAside(device: String): String? {
+    fun setAside(device: String): PinRecord {
         generation++
         val r = record(device)
-        if (r.sealed != null) settle(r.copy(sealed = null))
-        return r.sealed
+        if (r.sealed != null) settle(r.withoutVerifier())
+        return r
     }
 
-    /** [sealed], from [setAside], is the verifier of [pin]. */
-    fun opens(device: String, sealed: String, pin: String): Boolean = open(device, sealed)?.opens(pin) == true
+    /** [aside], from [setAside], holds the verifier of [pin]. */
+    fun opens(device: String, aside: PinRecord, pin: String): Boolean = open(device, aside.sealed)?.opens(pin) == true
 
     @Synchronized
-    fun putBack(device: String, sealed: String, since: Int) {
+    fun putBack(device: String, aside: PinRecord, since: Int) {
         val r = record(device)
-        if (since == generation && r.sealed == null) store.write(r.copy(sealed = sealed))
+        if (since == generation && r.sealed == null) store.write(r.copy(sealed = aside.sealed, version = aside.version))
     }
 
     /** The PIN changed or went, or the session did: the verifier and the count go. */
@@ -292,7 +329,7 @@ class PinVault(
     @Synchronized
     private fun lost(device: String, sealed: String): PinVerifier? {
         val r = record(device)
-        if (r.sealed == sealed) store.write(r.copy(sealed = null))
+        if (r.sealed == sealed) store.write(r.withoutVerifier())
         return null
     }
 

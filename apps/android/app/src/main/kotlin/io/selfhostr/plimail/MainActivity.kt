@@ -47,6 +47,7 @@ import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_NAME
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
+import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.lock.LockGate
@@ -81,10 +82,14 @@ class MainActivity : FragmentActivity() {
     private lateinit var cover: LockCover
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // First of all, and at a recreation too (the system gives the first intent back): an outside app's intent keeps
+        // only that it started the app. Navigation and the view models would read the rest by themselves.
+        val redundant = isRedundantLauncherStart(isTaskRoot, intent)
+        intent = OwnEntry.kept(intent)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // The icon tapped over a running app that was started by something else (notification, widget, share, mailto).
-        if (savedInstanceState == null && isRedundantLauncherStart(isTaskRoot, intent)) {
+        if (savedInstanceState == null && redundant) {
             finish()
             return
         }
@@ -121,9 +126,10 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        openFromNotification(intent)
-        openMailto(intent)
+        val kept = OwnEntry.kept(intent)
+        super.onNewIntent(kept)
+        openFromNotification(kept)
+        openMailto(kept)
     }
 
     /** A link parsed by [MailtoEntryActivity]: only that hand-off is read, never an outside app's own intent. */
@@ -131,6 +137,7 @@ class MainActivity : FragmentActivity() {
         MailtoHandOff.read(intent)?.let(app::openMailto)
     }
 
+    /** The app's own notifications, widgets and shortcuts ([OwnEntry]): any other intent comes here empty. */
     private fun openFromNotification(intent: Intent?) {
         intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
         intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)?.takeIf { it.isNotBlank() }

@@ -1,8 +1,8 @@
 package io.selfhostr.plimail
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.feature.compose.MailtoLink
 
 /**
@@ -30,10 +30,8 @@ internal object MailtoHandOff {
         )
     }
 
-    /** SINGLE_TOP and CLEAR_TOP as the notifications and widgets use, so a running MainActivity gets onNewIntent. */
-    fun intentFor(context: Context, link: MailtoLink): Intent = Intent(ACTION)
-        .setComponent(ComponentName(context, MainActivity::class.java))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    /** By the app's own entry, as the notifications and widgets: a running MainActivity gets onNewIntent. */
+    fun intentFor(context: Context, link: MailtoLink): Intent = OwnEntry.intent(context).setAction(ACTION)
         .putExtra(TO, link.to.toTypedArray())
         .putExtra(CC, link.cc.toTypedArray())
         .putExtra(BCC, link.bcc.toTypedArray())

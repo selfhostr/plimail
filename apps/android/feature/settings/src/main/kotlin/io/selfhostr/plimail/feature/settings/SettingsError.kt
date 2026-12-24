@@ -19,6 +19,9 @@ enum class SettingsError(@StringRes val message: Int) {
     TooMany(R.string.settings_error_too_many),
     AlreadyThere(R.string.settings_error_already_there),
 
+    /** Google's form says how to get a password: only what to check is left to say. */
+    GoogleRefused(R.string.settings_signin_google_refused),
+
     // What a connection test says of a refused side, by code, in the web's words (`codes` of its account strings).
     ProbeAuthFailed(R.string.settings_probe_auth_failed),
     ProbeConnection(R.string.settings_probe_connection),

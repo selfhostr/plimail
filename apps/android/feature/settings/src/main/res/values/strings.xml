@@ -22,11 +22,25 @@
 
     <string name="settings_account_add">Ajouter un compte</string>
     <string name="settings_account_sign_in_again">Se reconnecter</string>
+    <string name="settings_signin_title">Ajouter un compte mail</string>
+    <string name="settings_signin_title_google">Ajouter un compte Google</string>
+    <string name="settings_signin_title_microsoft">Ajouter un compte Microsoft</string>
+    <string name="settings_signin_google" translatable="false">Google</string>
+    <string name="settings_signin_google_known" translatable="false">Gmail</string>
+    <string name="settings_signin_microsoft" translatable="false">Microsoft</string>
+    <string name="settings_signin_microsoft_known" translatable="false">Outlook, Hotmail</string>
+    <string name="settings_signin_other">Autre</string>
+    <string name="settings_signin_other_known">Toute autre adresse</string>
+    <string name="settings_signin_google_refused">Google a refusé la connexion. Vérifiez l’adresse et le mot de passe d’application, ou créez-en un nouveau.</string>
+    <string name="settings_signin_how_new">Ouvrez la page de Microsoft, saisissez ce code et connectez-vous à votre compte.</string>
+    <string name="settings_signin_work_line">Compte professionnel : l’administrateur de ce serveur doit d’abord activer Microsoft 365.</string>
+    <string name="settings_signin_work_ask">Compte professionnel ?</string>
+    <string name="settings_signin_work_go">Se connecter avec Microsoft 365</string>
+    <string name="settings_signin_your_google">votre compte Google</string>
+    <string name="settings_signin_your_microsoft">votre compte Microsoft 365</string>
     <string name="settings_signin_next">Continuer</string>
-    <string name="settings_signin_address_hint">Plimail reconnaît votre fournisseur et vous guide.</string>
     <string name="settings_signin_address_invalid">Saisissez une adresse e-mail valide.</string>
     <string name="settings_signin_address_too_many">Trop de recherches. Réessayez dans une minute.</string>
-    <string name="settings_signin_change_address">Changer d’adresse</string>
     <string name="settings_signin_close">Fermer</string>
     <string name="settings_signin_done">Terminer</string>
     <string name="settings_signin_password">Mot de passe</string>

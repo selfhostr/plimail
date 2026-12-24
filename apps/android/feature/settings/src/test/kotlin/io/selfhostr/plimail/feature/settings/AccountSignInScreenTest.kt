@@ -7,7 +7,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,18 +41,22 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
 class AccountSignInScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val done = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private var browser = true
+    private var dark by mutableStateOf(false)
+    private var fontScale = 1f
     private var state by mutableStateOf(AccountSignInUiState(email = "lea@outlook.com"))
 
     private val actions = object : AccountSignInActions {
         override fun close() { done += "close" }
         override fun restart() { done += "restart" }
         override fun checkNow() { done += "check" }
-        override fun changeAddress() { done += "address" }
+        override fun back() { done += "back" }
+        override fun choose(provider: Provider) { done += provider.name }
+        override fun useMicrosoft365() { done += "365" }
         override fun retryConnection() { done += "retry" }
     }
 
@@ -57,11 +69,65 @@ class AccountSignInScreenTest {
                     opened += uri
                 }
             }
-            CompositionLocalProvider(LocalUriHandler provides links) { PlimailTheme { AccountSignInScreen(state, actions) } }
+            val density = Density(LocalDensity.current.density, fontScale)
+            CompositionLocalProvider(LocalUriHandler provides links, LocalDensity provides density) { PlimailTheme(dark = dark) { AccountSignInScreen(state, actions) } }
         }
     }
 
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings_signin_$name.png")
+
+    @Test
+    fun `the three choices are in order, named for a screen reader, and large enough`() {
+        show(SignInStep.Choice())
+        val names = listOf("Google", "Microsoft", "Autre")
+        val tops = names.map { name ->
+            compose.onNodeWithContentDescription(name).assertHeightIsAtLeast(48.dp).assertHasClickAction().performClick()
+            compose.onNodeWithContentDescription(name).fetchSemanticsNode().also {
+                assertTrue(it.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty())
+            }.boundsInRoot.top
+        }
+        assertEquals(tops.sorted(), tops)
+        assertEquals(listOf("Google", "Microsoft", "Other"), done)
+        shot("choice_light")
+        dark = true
+        compose.waitForIdle()
+        shot("choice_dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-xhdpi")
+    fun `with the largest text on a small phone every choice is reached`() {
+        fontScale = 2f
+        show(SignInStep.Choice())
+        shot("choice_large")
+        for (name in listOf("Google", "Microsoft", "Autre")) compose.onNodeWithContentDescription(name).performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(3, done.size)
+    }
+
+    @Test
+    fun `without an address the code asks for none, and says what a work account does`() {
+        state = state.copy(email = "", microsoft365 = false)
+        show(SignInStep.Code("ABCD1234", "https://www.microsoft.com/link"))
+        compose.onNodeWithText("Ouvrez la page de Microsoft, saisissez ce code et connectez-vous à votre compte.").assertIsDisplayed()
+        compose.onNodeWithText("Compte professionnel : l’administrateur de ce serveur doit d’abord activer Microsoft 365.").assertIsDisplayed()
+        shot("code_new")
+        state = state.copy(microsoft365 = true)
+        compose.onNodeWithTag("signInWorkGo").performScrollTo().performClick()
+        assertEquals(listOf("365"), done)
+        state = state.copy(byAddress = true)
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("signInWork").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `the system's Back goes one step back, and leaves the screen from the choice`() {
+        show(SignInStep.Address())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(listOf("back"), done)
+        state = state.copy(step = SignInStep.Choice())
+        compose.waitForIdle()
+        assertTrue(!compose.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+    }
 
     @Test
     fun `the code is large, copied, and Microsoft's page opens`() {
@@ -117,14 +183,14 @@ class AccountSignInScreenTest {
     fun `Microsoft 365 without an app sends to the administrator`() {
         show(SignInStep.Unavailable(work = true))
         compose.onNodeWithText("lea@outlook.com est un compte professionnel Microsoft 365. L’administrateur de ce serveur doit d’abord activer Microsoft 365.").assertIsDisplayed()
-        compose.onNodeWithText("Changer d’adresse").performClick()
-        assertEquals(listOf("address"), done)
+        compose.onNodeWithTag("signInBack").performClick()
+        assertEquals(listOf("back"), done)
     }
 
     @Test
     fun `an account signed in again has no other address`() {
         show(SignInStep.Unavailable(work = false), repair = true)
-        assertTrue(compose.onAllNodesWithText("Changer d’adresse").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("signInBack").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Fermer").performClick()
         assertEquals(listOf("close"), done)
     }

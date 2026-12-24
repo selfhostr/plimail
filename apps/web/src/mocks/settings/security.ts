@@ -66,6 +66,7 @@ function initial() {
     /** `auth.me` says the user is an admin (the switch of the API tokens shows). */
     isAdmin: true,
     hasPassword: true,
+    password: PASSWORD,
     totpEnabled: false,
     /** Set once the user turned two-factor on or off, so the app-wide `auth.me` follows. */
     totpTouched: false,
@@ -173,9 +174,10 @@ export const securityHandlers: RequestHandler[] = [
     );
     if (!security.hasPassword)
       return fail(400, 'This account signs in without a password', { code: 'no_password' });
-    if (currentPassword !== PASSWORD)
+    if (currentPassword !== security.password)
       return fail(403, 'The current password is wrong', { code: 'wrong_password' });
     if (newPassword.length < 8) return fail(400, 'Password must be at least 8 characters');
+    security.password = newPassword;
     return { ok: true };
   }),
   mockRoute(route('totp.setup'), () => {
@@ -269,7 +271,7 @@ export const securityHandlers: RequestHandler[] = [
   }),
   mockRoute(route('passkeys.remove'), async ({ params, request }) => {
     const { password } = await body<{ password: string }>(request);
-    if (password !== PASSWORD) return fail(400, 'Incorrect password', { reauth: 'password' });
+    if (password !== security.password) return fail(400, 'Incorrect password', { reauth: 'password' });
     const i = security.passkeys.findIndex((x) => x.id === params.id);
     if (i < 0) return fail(404, 'Passkey not found');
     security.passkeys.splice(i, 1);

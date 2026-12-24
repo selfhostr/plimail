@@ -2,6 +2,7 @@
 // the admin guard, which re-reads `users.is_admin`.
 import { adminRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
+import { notifyAccessEnded, removePasskeys } from '../auth/accessEnded.ts';
 import { deleteUserAccount } from '../auth/accountDeletion.ts';
 import { logAdminChange as logChange } from '../auth/adminAudit.ts';
 import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
@@ -273,7 +274,9 @@ export function registerAdminUserRoutes(api: Api): void {
           .returning('id')
           .execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
-        return { gone: gone.length, epoch: await bumpSessionEpoch(trx, id) };
+        // One's own password is an ordinary change: the passkeys stay, as in auth.changePassword.
+        const passkeys = self ? 0 : await removePasskeys(trx, id);
+        return { gone: gone.length, passkeys, epoch: await bumpSessionEpoch(trx, id) };
       });
       // The admin's own session, when they target themselves, moves to the new epoch and stays.
       if (self) c.get('session').data.sessionEpoch = changed.epoch;
@@ -282,6 +285,15 @@ export function registerAdminUserRoutes(api: Api): void {
       await deps.sessions.destroyUser(id, keep);
       deps.hub.closeUser(id, keep);
       await logAdminChange(c, 'admin_password_set', { id, username: before.username });
+      if (!self) {
+        notifyAccessEnded(c, {
+          id,
+          username: before.username,
+          recoveryEmail: before.recovery_email,
+          passkeys: changed.passkeys,
+          why: 'password',
+        });
+      }
       for (let i = 0; i < unlinked; i++)
         await logAdminChange(c, 'identity_unlinked', { id, username: before.username });
       return c.json({ ok: true as const });
@@ -372,16 +384,26 @@ export function registerAdminUserRoutes(api: Api): void {
       // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
       // The trusted devices go too: otherwise a stolen browser would sign in again without the second factor.
       // So do the API tokens (specs/api/api-tokens.md): they do not follow the epoch, they are checked by hash.
-      await deps.db.transaction().execute(async (trx) => {
+      // And the passkeys: one added by whoever was in the account would open it again, with no password.
+      const passkeys = await deps.db.transaction().execute(async (trx) => {
+        await trx.selectFrom('users').select('id').where('id', '=', id).forUpdate().execute();
         await bumpSessionEpoch(trx, id);
         await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
         await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
+        return removePasskeys(trx, id);
       });
       const gone = await deps.sessions.destroyUser(id);
       deps.hub.closeUser(id);
       // No session left: nor a place in a voice room.
       void deps.rooms?.evictUser(id).catch((err) => deps.log.warn({ err }, 'voice rooms not left'));
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
+      notifyAccessEnded(c, {
+        id,
+        username: before.username,
+        recoveryEmail: before.recovery_email,
+        passkeys,
+        why: 'revoked',
+      });
       return c.json({ ok: true as const, revoked: gone.length });
     },
     ADMIN,

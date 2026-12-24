@@ -17,6 +17,7 @@ function pinError(err: unknown): string {
   const status = statusOf(err);
   if (status === 403) return l.errors.wrongCurrent;
   if (status === 400) return l.errors.format;
+  if (status === 429) return sec.password.errors.rate_limited;
   return l.errors.other;
 }
 

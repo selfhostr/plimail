@@ -9,6 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, type Me } from '../../app/api.ts';
+import { unfinishedLock } from '../../app/unfinished.ts';
 import { IconLock } from './icons.tsx';
 import s from './LockScreen.module.css';
 import { useSignOut } from './queries.ts';
@@ -71,6 +72,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
   const unlock = useMutation({
     mutationFn: (code: string) => api.call(route('auth.unlock'), { body: { pin: code } }),
     onSuccess: (_, code) => {
+      unfinishedLock.clear();
       // The server learns the length of an older PIN from this unlock; the cache does too.
       queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
         old ? { user: { ...old.user, locked: false, lockPinLength: code.length } } : old,

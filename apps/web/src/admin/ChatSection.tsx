@@ -2,7 +2,7 @@
 // instance admin creates them by hand, opens one, and adds existing users, each as an organisation admin, a member or
 // an external person (#external-people); the members of an organisation see Discussions and each other.
 import { ApiError, route } from '@plimail/client';
-import type { ChatAdminMember, ChatAdminOrg, ChatAdminRole } from '@plimail/contract';
+import type { ChatAdminOrg, ChatAdminRole } from '@plimail/contract';
 import { IconChevronRight } from '@plimail/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';

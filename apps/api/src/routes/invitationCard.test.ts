@@ -334,6 +334,75 @@ describe('calendar.getMessageInvitation', () => {
   });
 });
 
+describe('what the sender of an invitation wrote beside it', () => {
+  it('an invitation in Junk neither withdraws nor changes a real one', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.pg.db
+      .insertInto('folders')
+      .values({ account_id: account, name: 'Junk', path: 'Junk', delimiter: '/', special_use: '\\Junk' })
+      .execute();
+    const real = await mailed(kit, account, 'REQUEST', meeting);
+    const withdraw = await mailed(kit, account, 'CANCEL', { ...meeting, sequence: 4 });
+    const change = await mailed(kit, account, 'REQUEST', { ...meeting, sequence: 5 });
+    for (const id of [withdraw, change]) {
+      await kit.call('GET', `/api/calendar/invitations/by-message/${id}`);
+      await kit.pg.db.updateTable('messages').set({ folder: 'Junk' }).where('id', '=', id).execute();
+    }
+    const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(invitations).toMatchObject([{ sequence: 0, messageIds: [real] }]);
+  });
+
+  it('answers from the address the mail came to, whatever the order of the guest list', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const alias = 'shop-alias@example.org';
+    await kit.pg.db
+      .insertInto('account_aliases')
+      .values({ account_id: account, name: 'Shop', email: alias })
+      .execute();
+    const id = await mailed(kit, account, 'REQUEST', {
+      ...meeting,
+      attendees: [{ email: ME }, { email: alias }],
+    });
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ delivery_addresses: JSON.stringify([ME, alias]) })
+      .where('id', '=', id)
+      .execute();
+    await kit.call('GET', '/api/calendar/invitations');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'm1', status: 'DECLINED' });
+    expect(res.status).toBe(200);
+    expect(kit.deps.calendar.sent).toMatchObject([{ from: { address: alias } }]);
+    expect(JSON.stringify(kit.deps.calendar.sent)).not.toContain(ME);
+  });
+
+  it("drops the sender's alarms, keeps the user's, and names the file by a hash when the UID is no name", async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    const alarm = (min: number) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:-PT${min}M`, 'END:VALARM'];
+    await kit.seedEvent(cal, 'm1.ics', ics({ ...meeting, extra: alarm(7) }));
+    const id = await mailed(kit, account, 'REQUEST', { ...meeting, sequence: 1, extra: alarm(99) });
+    await kit.call('GET', '/api/calendar/invitations');
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'm1',
+      status: 'ACCEPTED',
+      messageId: id,
+    });
+    expect(res.status).toBe(200);
+    const puts = () => kit.deps.calendar.seen.filter((r) => r.method === 'PUT');
+    expect(puts()[0]?.body).toContain('-PT7M');
+    expect(puts()[0]?.body).not.toContain('PT99M');
+    const uid = '../../other/x';
+    await mailed(kit, account, 'REQUEST', { ...meeting, uid, extra: alarm(99) });
+    await kit.call('GET', '/api/calendar/invitations');
+    expect((await kit.call('POST', '/api/calendar/invitations/add', { uid })).status).toBe(200);
+    expect(puts()[1]?.url).toMatch(/\/[0-9a-f]{40}\.ics$/);
+    expect(puts()[1]?.body).not.toContain('VALARM');
+  });
+});
+
 describe('calendar.addInvitation', () => {
   it('writes the mailed object into a calendar without answering or mailing', async () => {
     kit = await createKit();

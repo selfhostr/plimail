@@ -9,7 +9,9 @@ final class AttachmentOpenUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchOnJonas() -> XCUIApplication {
+    private func launchOnJonas(fileStatus: Int = 0) -> XCUIApplication {
+        // A refusing server from the start: a file the phone already kept opens from the phone, with no request to refuse.
+        if fileStatus != 0 { XCTAssertTrue(MockServerControl.setFileStatus(fileStatus)) }
         let app = XCUIApplication()
         let pairing = "\(MockServerControl.url)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
@@ -54,7 +56,7 @@ final class AttachmentOpenUITests: XCTestCase {
 
     @MainActor
     func testRefusalsSayWhatIsWrong() throws {
-        let app = launchOnJonas()
+        let app = launchOnJonas(fileStatus: 404)
         let row = attachment(app)
         for (status, words) in [(404, "introuvable"), (503, "injoignable"), (413, "volumineux")] {
             XCTAssertTrue(MockServerControl.setFileStatus(status))

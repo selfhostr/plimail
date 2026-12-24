@@ -1267,9 +1267,9 @@ subscription is fetched again at once. The logs name the subscription id and the
 
 ### Refresh
 
-Each API process looks every 5 minutes for subscriptions that are due and not ignored, claims up to 10 at a time
+Each API process looks every 5 minutes for subscriptions that are due and not ignored, claims them one by one
 (`FOR UPDATE SKIP LOCKED`, then a 10-minute lease written into `next_refresh_at`, so two processes never fetch
-the same one) and fetches them one after the other, with `If-None-Match` / `If-Modified-Since` when the last
+the same one) and fetches 5 at once, never two of the same user, 30 s each at most, with `If-None-Match` / `If-Modified-Since` when the last
 answer gave a validator:
 
 - `304`: nothing changes; it counts as a success.

@@ -8,6 +8,9 @@ import { smtpInviteMailer } from './mailer.ts';
 import type { CalendarServices } from './services.ts';
 import { caldavTransport, pinnedFetch, privateAnyPort } from './transport.ts';
 
+/** A public key or a contact's picture (512 KB each at most): refused while it arrives, not once it is in memory. */
+const PUBLIC_MAX_BYTES = 1024 * 1024;
+
 export function createCalendarServices(opts: {
   accounts: AccountsDeps;
   engine: AppDeps['engine'];
@@ -23,7 +26,11 @@ export function createCalendarServices(opts: {
     mailer: smtpInviteMailer({ store: accounts.store, smtp: opts.smtp }),
     parts: engineInvitePartReader(opts.engine),
     async fetchPublic(url, init) {
-      return pinnedFetch(url, init ?? {}, { allowPrivate: false, plaintextPrivateOnly: false });
+      return pinnedFetch(url, init ?? {}, {
+        allowPrivate: false,
+        plaintextPrivateOnly: false,
+        maxBytes: PUBLIC_MAX_BYTES,
+      });
     },
     allowPrivateHosts: async () => (await accounts.policy.get()).allowPrivateHosts,
     caldavUrlFor: createCaldavDiscovery(accounts, transport.validateHost),

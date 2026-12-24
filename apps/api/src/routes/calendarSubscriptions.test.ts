@@ -353,6 +353,46 @@ describe('refresh', () => {
     expect((await subscriptionRow()).last_error).not.toContain('secret-token-123');
   });
 
+  it('refreshes one feed at a time for a user, and the feeds of the others meanwhile', async () => {
+    await setUp({ [FEED_URL]: { status: 200, body: feed([{ uid: 'a', summary: 'A' }]) } });
+    await subscribed();
+    const add = async (user: string, n: number) => {
+      const id = await addUser(kit.pg.db, user);
+      await kit.pg.pool.query(
+        `INSERT INTO calendar_subscriptions (user_id, url_enc, url_hash, host, name, color, next_refresh_at)
+         SELECT $1, s.url_enc, $2 || n, $2, $2, '#000000', now() - interval '1 day'
+         FROM calendar_subscriptions s, generate_series(1, $3) n LIMIT $3`,
+        [id, user, n],
+      );
+    };
+    await add('greedy', 12);
+    const slow: Array<() => void> = [];
+    const deps = subscriptionDeps(kit.deps);
+    // every feed waits: the first is of the user with many, whose feeds are due for longest
+    const outbound = {
+      ...deps.outbound,
+      transport: async (...args: Parameters<typeof deps.outbound.transport>) => {
+        await new Promise<void>((go) => slow.push(go));
+        return deps.outbound.transport(...args);
+      },
+    };
+    await kit.pg.pool.query(
+      `UPDATE calendar_subscriptions SET next_refresh_at = now() - interval '1 minute' WHERE host = 'feeds.example.org'`,
+    );
+    const sweep = new SubscriptionRefresher({ ...deps, outbound }).tick();
+    await expect.poll(() => slow.length).toBe(2);
+    let ended = false;
+    const done = sweep.finally(() => {
+      ended = true;
+    });
+    while (!ended) {
+      expect(slow.length).toBeLessThanOrEqual(2);
+      for (const go of slow.splice(0)) go();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(await done).toEqual({ refreshed: 13, failed: 0 });
+  });
+
   it('does not refresh a subscription before it is due', async () => {
     const net = await setUp({ [FEED_URL]: { status: 200, body: feed([{ uid: 'a', summary: 'A' }]) } });
     await subscribed();

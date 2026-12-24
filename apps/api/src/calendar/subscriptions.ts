@@ -27,12 +27,14 @@ export const MAX_FEED_EVENTS = 5_000;
 export const MAX_SUBSCRIPTIONS = 50;
 const HEADERS_TIMEOUT_MS = 15_000;
 const FETCH_TIMEOUT_MS = 60_000;
+/** In the background nobody waits for one calendar, and the others wait for it. */
+const REFRESH_TIMEOUT_MS = 30_000;
 /** How often due subscriptions are looked for. */
 export const TICK_MS = 5 * 60_000;
 /** How long a claimed subscription stays out of other processes' ticks. */
 const LEASE_MS = 10 * 60_000;
-/** Subscriptions claimed per tick. */
-const BATCH = 10;
+/** Refreshes at once, one for each user: a slow server delays the other calendars of its own subscriber only. */
+const REFRESHES_AT_ONCE = 5;
 const INSERT_CHUNK = 500;
 
 type SubscriptionsTable = {
@@ -197,6 +199,7 @@ export async function fetchFeed(
   url: string,
   v: Validators,
   signal?: AbortSignal,
+  timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<Fetched> {
   const headers: Record<string, string> = {
     Accept: 'text/calendar, text/plain;q=0.8, */*;q=0.5',
@@ -208,7 +211,7 @@ export async function fetchFeed(
     method: 'GET',
     headers,
     headersTimeoutMs: HEADERS_TIMEOUT_MS,
-    timeoutMs: FETCH_TIMEOUT_MS,
+    timeoutMs,
     signal,
     anyPort: true,
   }).catch(outboundFailure);
@@ -534,6 +537,8 @@ export type SubscriptionDeps = {
   outbound: Outbound;
   /** Aborts a fetch in flight (the process stops): nothing is recorded for it, the lease brings it back. */
   signal?: AbortSignal;
+  /** The longest fetch of one feed (FETCH_TIMEOUT_MS). */
+  timeoutMs?: number;
 };
 
 /** What the subscriptions need of an app: its database, log, key, and the guarded fetch (a double in tests). */
@@ -628,7 +633,7 @@ export async function refreshSubscription(
   }
   try {
     const validators = { etag: row.etag, lastModified: row.last_modified };
-    const fetched = await fetchFeed(deps.outbound, url, validators, deps.signal);
+    const fetched = await fetchFeed(deps.outbound, url, validators, deps.signal, deps.timeoutMs);
     if (!fetched.changed) {
       await markSuccess(db, row.id);
       return 'unchanged';
@@ -664,20 +669,23 @@ export async function refreshSubscription(
   }
 }
 
-/** Claims the due subscriptions: their `next_refresh_at` moves a lease ahead, so no other process takes them. */
-async function claimDue(db: Database, limit: number): Promise<SubscriptionRow[]> {
+/**
+ * Claims the subscription due for longest, of a user who is not in `busy`: its `next_refresh_at` moves a lease ahead,
+ * so no other process takes it.
+ */
+async function claimDue(db: Database, busy: readonly string[]): Promise<SubscriptionRow | undefined> {
   const { rows } = await sql<SubscriptionRow>`
     UPDATE calendar_subscriptions s
     SET next_refresh_at = now() + make_interval(secs => ${LEASE_MS / 1000})
     WHERE s.id IN (
       SELECT id FROM calendar_subscriptions
-      WHERE next_refresh_at <= now() AND ignored = false
+      WHERE next_refresh_at <= now() AND ignored = false AND user_id <> ALL(${busy}::uuid[])
       ORDER BY next_refresh_at
-      LIMIT ${limit}
+      LIMIT 1
       FOR UPDATE SKIP LOCKED
     )
     RETURNING ${sql.join(COLUMNS.map((c) => sql.ref(`s.${c}`)))}`.execute(db);
-  return rows;
+  return rows[0];
 }
 
 export type TickReport = { refreshed: number; failed: number };
@@ -686,13 +694,14 @@ export type TickReport = { refreshed: number; failed: number };
 export class SubscriptionRefresher {
   readonly #deps: SubscriptionDeps;
   readonly #intervalMs: number;
-  readonly #abort = new AbortController();
+  /** The refreshes under way. One controller each: a signal of the process's life would keep a trace of every fetch. */
+  readonly #fetches = new Set<AbortController>();
   #timer: NodeJS.Timeout | undefined;
   #running: Promise<TickReport> | undefined;
   #stopping = false;
 
   constructor(deps: SubscriptionDeps, intervalMs = TICK_MS) {
-    this.#deps = { ...deps, signal: this.#abort.signal };
+    this.#deps = { timeoutMs: REFRESH_TIMEOUT_MS, ...deps };
     this.#intervalMs = intervalMs;
   }
 
@@ -713,11 +722,11 @@ export class SubscriptionRefresher {
     this.#stopping = true;
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
-    this.#abort.abort();
+    for (const f of this.#fetches) f.abort();
     await this.#running?.catch(() => {});
   }
 
-  /** One sweep: claims what is due, a batch at a time, one fetch at a time. Not doubled while one runs. */
+  /** One sweep of what is due, a few users at a time. Not doubled while one runs. */
   tick(): Promise<TickReport> {
     if (this.#stopping) return Promise.resolve({ refreshed: 0, failed: 0 });
     if (!this.#running) {
@@ -730,16 +739,35 @@ export class SubscriptionRefresher {
 
   async #sweep(): Promise<TickReport> {
     const report: TickReport = { refreshed: 0, failed: 0 };
-    for (;;) {
-      if (this.#stopping) return report;
-      const due = await claimDue(this.#deps.db, BATCH);
-      for (const row of due) {
-        if (this.#stopping) return report;
-        const result = await refreshSubscription(this.#deps, row);
+    const busy = new Set<string>();
+    // One claim after the other: two at once would not see each other's user.
+    let claiming: Promise<unknown> = Promise.resolve();
+    const claim = () => {
+      const next = claiming.then(async () => {
+        if (this.#stopping) return undefined;
+        const row = await claimDue(this.#deps.db, [...busy]);
+        if (row) busy.add(row.user_id);
+        return row;
+      });
+      claiming = next.catch(() => {});
+      return next;
+    };
+    const worker = async () => {
+      for (let row = await claim(); row; row = await claim()) {
+        const stop = new AbortController();
+        this.#fetches.add(stop);
+        // stopped between the claim and here
+        if (this.#stopping) stop.abort();
+        const deps = { ...this.#deps, signal: stop.signal };
+        const result = await refreshSubscription(deps, row).finally(() => {
+          this.#fetches.delete(stop);
+          busy.delete(row.user_id);
+        });
         if (result === 'failed') report.failed++;
         else report.refreshed++;
       }
-      if (due.length < BATCH) return report;
-    }
+    };
+    await Promise.all(Array.from({ length: REFRESHES_AT_ONCE }, worker));
+    return report;
   }
 }

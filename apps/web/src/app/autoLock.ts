@@ -32,14 +32,15 @@ export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => 
     if (!enabled || ms <= 0) return;
     const limit = inCall ? Math.max(ms, CALL_IDLE_MS) : ms;
     let last = Date.now();
-    const bump = () => {
-      last = Date.now();
-    };
     const check = () => {
-      if (Date.now() - last >= limit) {
-        last = Date.now();
-        onLock();
-      }
+      if (Date.now() - last < limit) return false;
+      last = Date.now();
+      onLock();
+      return true;
+    };
+    // The time already passed is looked at first: on waking up, a move of the mouse can come before any timer.
+    const bump = () => {
+      if (!check()) last = Date.now();
     };
     for (const e of ACTIVITY) window.addEventListener(e, bump, { passive: true });
     document.addEventListener('visibilitychange', check);
@@ -52,7 +53,7 @@ export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => 
   }, [enabled, ms, onLock, inCall]);
 }
 
-export function lockNow(): Promise<unknown> {
+export function lockNow(signal?: AbortSignal): Promise<unknown> {
   forgetUnlockedKeys();
-  return api.call(route('auth.lock'), {});
+  return api.call(route('auth.lock'), {}, signal ? { signal } : undefined);
 }

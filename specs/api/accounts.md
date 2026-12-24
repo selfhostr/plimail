@@ -778,7 +778,9 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
 - **Provider sign-in.** A Google sign-in of a Gmail or Workspace address, a Microsoft work account whose address is
   the `email` claim with `xms_edov`, and a personal Microsoft account at outlook, hotmail, live or msn prove the
   address: verified with no mail. Any other goes through the code.
-- **Which address.** Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
+- **Which address.** The code goes to the address in the compared form, never to the text it was read from: what is proven
+  is what was written to. A domain with a character a URL would stop at (`/`, `:`, `?`, `#`, `%`, brackets) is no address.
+  Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
   local part and an IDNA (ASCII) domain, both lower case. An address with a non-ASCII local part, spaces,
   quotes or a list cannot be verified (`invalid_address`).
 - **How long.** A proof holds while the account's `email_address` is byte for byte the one the code was

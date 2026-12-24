@@ -30,7 +30,6 @@ import { listRoomRecords } from '../chat/rooms.ts';
 import { setConversationSettings } from '../chat/settings.ts';
 import {
   AdminStaysError,
-  CreatorGoneError,
   conversationKindOf,
   conversationMemberIds,
   conversationOf,

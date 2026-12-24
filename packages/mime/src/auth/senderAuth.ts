@@ -88,7 +88,19 @@ function hostOf(value: string): string {
 
 /** `by <host>` of a Received header ('' when it names none, like Google's `by 2002:a17:...`). */
 function receivedByOf(value: string): string {
-  const m = /\bby\s+([^\s;()]+)/i.exec(value.replace(/\([^)]*\)/g, ' '));
+  // Comments out, in one pass: an expression that looks for the end from each "(" took minutes on a header of them.
+  let plain = '';
+  for (let at = 0; at < value.length; ) {
+    const open = value.indexOf('(', at);
+    const close = open === -1 ? -1 : value.indexOf(')', open);
+    if (close === -1) {
+      plain += value.slice(at);
+      break;
+    }
+    plain += `${value.slice(at, open)} `;
+    at = close + 1;
+  }
+  const m = /\bby\s+([^\s;()]+)/i.exec(plain);
   return m?.[1] ? hostOf(m[1]) : '';
 }
 

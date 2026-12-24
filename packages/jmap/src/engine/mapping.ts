@@ -14,7 +14,7 @@ import {
   headerFields,
   type MessageRow,
 } from '@plimail/imap';
-import { parseHeadersOnly } from '@plimail/mime';
+import { boundHeaderBlock, parseHeadersOnly } from '@plimail/mime';
 
 const SYSTEM: Record<string, string> = {
   $seen: '\\Seen',
@@ -86,7 +86,7 @@ export type LightEmail = Pick<JmapEmail, 'id' | 'mailboxIds' | 'keywords'>;
 /** The header block the Email's raw header fields make up, as UTF-8 bytes. */
 export function headerBlock(email: Pick<JmapEmail, 'headers'>): Uint8Array {
   const lines = (email.headers ?? []).map((h) => `${h.name}:${h.value}`);
-  return new TextEncoder().encode(`${lines.join('\r\n')}\r\n\r\n`);
+  return boundHeaderBlock(new TextEncoder().encode(`${lines.join('\r\n')}\r\n\r\n`));
 }
 
 const noNul = (s: string): string => s.replaceAll('\u0000', '');

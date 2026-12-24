@@ -3,6 +3,7 @@
 // a query that can no longer use its index falls back to another one (or a disabled sequential scan), and
 // the plan no longer names it. The thread page reads `is_starred`, which only that index carries, so an
 // index-only scan of it is the cheapest path whenever its predicate holds.
+import { folderCounts } from '@plimail/imap';
 import { type RawBuilder, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -90,6 +91,30 @@ describe('idx_messages_list_unread', () => {
       ORDER BY m.date DESC NULLS FIRST, m.id
       LIMIT 50`);
     expect(plan).toMatch(/idx_messages_list_unread/);
+  });
+
+  it('answers the unread count of a folder at the end of a sync, for one folder and for a whole account', async () => {
+    const one = folderCounts(sql`${ACC}`, sql`${'INBOX'}`);
+    expect(await planOf(sql`SELECT ${one.unread_count}`)).toMatch(/idx_messages_list_unread/);
+    const all = folderCounts(sql`f.account_id`, sql`f.path`);
+    expect(await planOf(sql`SELECT ${all.unread_count} FROM folders f`)).toMatch(/idx_messages_list_unread/);
+  });
+
+  it('counts what the lists show: not the rows marked deleted, nor an unknown read state', async () => {
+    const add = (uid: number, deleted: boolean, read: boolean | null) =>
+      t.pool.query(
+        `INSERT INTO messages (account_id, uid, folder, message_id, is_deleted, is_read)
+         VALUES ($1, $2, 'Counted', $3, $4, $5)`,
+        [ACC, uid, `<c${uid}@example.test>`, deleted, read],
+      );
+    await add(1, false, false);
+    await add(2, false, true);
+    await add(3, true, false);
+    await add(4, false, null);
+    const c = folderCounts(sql`${ACC}`, sql`${'Counted'}`);
+    const { rows } = await sql<Record<string, unknown>>`
+      SELECT ${c.total_count}::int AS total, ${c.unread_count}::int AS unread`.execute(t.db);
+    expect(rows).toEqual([{ total: 3, unread: 1 }]);
   });
 });
 

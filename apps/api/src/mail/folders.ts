@@ -1,5 +1,6 @@
 // Folder management (specs/api/mail-actions.md#mailcreatefolder, #maildeletefolder, #mailrenamefolder,
 // #mailemptyfolder). The server acts first; the database follows only after it succeeded.
+import { folderCounts } from '@plimail/imap';
 import { sql } from 'kysely';
 import type { MailContext } from './context.ts';
 import { mappingsOf, rolePaths } from './store.ts';
@@ -390,13 +391,9 @@ export function emptyFolder(ctx: MailContext, userId: string, accountId: string,
           .execute();
       }
       // The cached counts follow what is left (usually nothing), counted as the sync counts them.
-      const mine = sql`m.account_id = ${accountId} AND m.folder = ${path}`;
       await ctx.db
         .updateTable('folders')
-        .set({
-          total_count: sql<number>`(SELECT count(*) FROM messages m WHERE ${mine} AND NOT m.is_deleted)`,
-          unread_count: sql<number>`(SELECT count(*) FILTER (WHERE m.is_read = false) FROM messages m WHERE ${mine})`,
-        })
+        .set(folderCounts(sql`${accountId}`, sql`${path}`))
         .where('account_id', '=', accountId)
         .where('path', '=', path)
         .execute();

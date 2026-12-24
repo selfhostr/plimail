@@ -2,6 +2,7 @@
 // (RFC 9078 plus Gmail's JSON part) and a read receipt (RFC 8098). nodemailer writes and encodes the
 // headers; the structure below replaces its Content-Type and body.
 import { randomBytes } from 'node:crypto';
+import { boundHeaderBlock } from '@plimail/mime';
 import { type BuiltMessage, newMessageId, renderRaw, type SmtpSend } from '@plimail/smtp';
 import { MAILER } from './sending.ts';
 import type { MessageRow, StoredAddress } from './store.ts';
@@ -184,7 +185,7 @@ export const receiptMode = (prefs: Record<string, unknown>): ReceiptMode =>
 
 /** The header block of a raw message: lower-cased names, folded lines joined, repeats joined by `\n`. */
 export function headerMap(raw: Uint8Array): Map<string, string> {
-  const text = Buffer.from(raw).toString('latin1');
+  const text = Buffer.from(boundHeaderBlock(raw)).toString('latin1');
   const end = text.search(/\r?\n\r?\n/);
   const block = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
   const out = new Map<string, string>();

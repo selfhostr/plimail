@@ -353,6 +353,15 @@ class AppLock @Inject constructor(
         }
     }.await()
 
+    /**
+     * Before any try here: how many are left when some were used already (the app killed since), one at least, or 0 with
+     * the full number. By the phone's count: the server's is only known by its answer to a wrong one.
+     */
+    fun triesLeft(): Int {
+        val used = sessions.session?.deviceId?.let(pins::tries) ?: 0
+        return if (used == 0) 0 else (PinVault.MAX_TRIES - used).coerceAtLeast(1)
+    }
+
     /** What the server said of a PIN. */
     private sealed interface Answer {
         data object Right : Answer

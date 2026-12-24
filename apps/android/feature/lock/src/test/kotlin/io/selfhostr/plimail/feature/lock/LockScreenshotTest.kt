@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -45,6 +46,14 @@ class LockScreenshotTest {
     @Test
     fun wrongPinOffline() = shot("wrong_offline") {
         LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.WrongPinOffline, triesLeft = 1), object : LockActions {})
+    }
+
+    /** A new start with one try left: said before anything is typed. */
+    @Test
+    fun lastTry() = shot("last_try") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, triesLeft = 1), object : LockActions {})
+    }.also {
+        compose.onNodeWithText("Dernier essai avant que Plimail vous déconnecte et efface les mails de ce téléphone", substring = true).assertExists()
     }
 
     @Test

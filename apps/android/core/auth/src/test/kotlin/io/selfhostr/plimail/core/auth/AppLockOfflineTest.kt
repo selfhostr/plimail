@@ -601,6 +601,28 @@ class AppLockOfflineTest {
     }
 
     @Test
+    fun `a new start knows how many tries are left`() = runBlocking {
+        known()
+        assertEquals(0, lock.triesLeft())
+        noServer()
+        for (left in 4 downTo 1) {
+            assertEquals(UnlockResult.WrongPinOffline(left), lock.unlock("0000"))
+            start()
+            assertEquals(left, lock.triesLeft())
+        }
+        // The server refuses the fifth without signing out: the next one offline still erases.
+        unlockAnswer = { json(401, """{"error":"Incorrect PIN","attemptsLeft":4}""") }
+        lock.unlock("0000")
+        start()
+        assertEquals(1, lock.triesLeft())
+        noServer()
+        lock.unlock("1234")
+        assertEquals(0, lock.triesLeft())
+        lock.signedOut()
+        assertEquals(0, lock.triesLeft())
+    }
+
+    @Test
     fun `the right fifth try, on a disk then full, does not sign out at the next start`() = runBlocking {
         known()
         noServer()

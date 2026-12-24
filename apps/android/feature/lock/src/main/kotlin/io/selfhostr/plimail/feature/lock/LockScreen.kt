@@ -212,7 +212,11 @@ private fun BiometricPrompt.ask(request: BiometricRequest, title: String, negati
 /** What is said above the dots, for the state of the lock. */
 @Composable
 private fun message(state: LockUiState): String = when (state.error) {
-    null -> stringResource(R.string.lock_prompt)
+    null -> when (state.triesLeft) {
+        0 -> stringResource(R.string.lock_prompt)
+        1 -> stringResource(R.string.lock_prompt_last)
+        else -> stringResource(R.string.lock_prompt_left, state.triesLeft)
+    }
     LockError.WrongPin, LockError.WrongPinOffline -> when (state.triesLeft) {
         0 -> stringResource(R.string.lock_error_wrong)
         1 -> stringResource(R.string.lock_error_wrong_last)
@@ -226,6 +230,8 @@ private fun message(state: LockUiState): String = when (state.error) {
 @Composable
 private fun messages(): List<String> = listOf(
     stringResource(R.string.lock_prompt),
+    stringResource(R.string.lock_prompt_left, 4),
+    stringResource(R.string.lock_prompt_last),
     stringResource(R.string.lock_error_wrong),
     stringResource(R.string.lock_error_wrong_left, 4),
     stringResource(R.string.lock_error_wrong_last),

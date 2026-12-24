@@ -52,6 +52,8 @@ class LockKeysTest(private val scale: Float) {
         assertTrue("$before", before[1].bottom <= before[4].top && before[7].bottom <= before[0].top)
         val said = listOf(
             calm.copy(entered = 2),
+            calm.copy(triesLeft = 3),
+            calm.copy(triesLeft = 1),
             calm.copy(busy = true, entered = 4),
             calm.copy(error = LockError.WrongPin),
             calm.copy(error = LockError.WrongPin, triesLeft = 4),

@@ -23,4 +23,14 @@ class AnswerLimitTest {
             assertThrows<AnswerTooLargeException> { get(MockResponse().setChunkedBody("a".repeat(50_000), 1000)) }
         }
     }
+
+    @Test
+    fun `the calendar's answers have a limit`() {
+        MockWebServer().use { server ->
+            val current = CurrentServer().apply { set(ServerUrl.parse(server.url("/").toString())!!, "plmd_t") }
+            val api = NetworkModule.calendarApi(PlimailHttp.client(current))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setChunkedBody(" ".repeat(9 * 1024 * 1024), 65_536))
+            assertThrows<AnswerTooLargeException> { kotlinx.coroutines.runBlocking { api.calendarListEvents("a", "b", null) } }
+        }
+    }
 }

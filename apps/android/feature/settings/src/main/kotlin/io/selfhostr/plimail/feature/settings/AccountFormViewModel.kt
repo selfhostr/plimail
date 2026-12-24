@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.SieveApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.ConnectionProbe
 import io.selfhostr.plimail.api.models.PortInput
+import io.selfhostr.plimail.api.models.SieveStatusResponse
 import io.selfhostr.plimail.api.models.TestAccountBody
 import io.selfhostr.plimail.api.models.TestAccountResult
 import io.selfhostr.plimail.api.models.UpdateAccountBody
@@ -133,6 +135,11 @@ data class AccountFormUiState(
     /** The account's server refuses the connection: signing in again is offered. */
     val refused: Boolean = false,
     val confirmDelete: Boolean = false,
+    /** The confirmation offers to stop what Plimail runs on the mail server: its filters and its out-of-office reply. */
+    val offersStop: Boolean = false,
+    val stopFilters: Boolean = true,
+    /** The account is gone, but those could not be stopped: said before the screen closes. */
+    val filtersLeft: Boolean = false,
     val error: SettingsError? = null,
     /** Saved or deleted: the screen closes. */
     val done: Boolean = false,
@@ -145,12 +152,19 @@ data class AccountFormUiState(
 class AccountFormViewModel @Inject constructor(
     handle: SavedStateHandle,
     private val api: AccountsApi,
+    private val sieve: SieveApi,
     changed: AccountsChanged? = null,
 ) : ViewModel() {
     // The field of [AccountEditDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"]) { "AccountEditDestination needs an id" }
     private val _state = MutableStateFlow(AccountFormUiState())
     val state: StateFlow<AccountFormUiState> = _state.asStateFlow()
+
+    /** The account can have filters on its server: IMAP, signing in with a password. */
+    private var mayHaveFilters = false
+
+    /** The server said that Plimail's filters or reply run there. */
+    private var filtersRun = false
 
     init {
         load()
@@ -164,6 +178,7 @@ class AccountFormViewModel @Inject constructor(
         viewModelScope.launch {
             attempt(SettingsError.Load) { api.accountsList().bodyOrThrow().firstOrNull { it.id == id } }
                 .onSuccess { found ->
+                    mayHaveFilters = found?.protocol == "imap" && found.oauthProvider == null
                     if (found == null) _state.update { it.copy(loading = false, error = SettingsError.NotFound) }
                     else _state.update { it.copy(form = found.toForm(), refused = found.syncErrorCode in SIGN_IN_ERRORS, loading = false) }
                 }
@@ -209,17 +224,43 @@ class AccountFormViewModel @Inject constructor(
         }
     }
 
-    fun askDelete() = _state.update { it.copy(confirmDelete = true) }
+    /**
+     * Opens the confirmation. What Plimail runs on the mail server would outlive the account: stopping it is offered,
+     * unless the server says that nothing of Plimail runs there.
+     */
+    fun askDelete() {
+        filtersRun = false
+        _state.update { it.copy(confirmDelete = true, offersStop = mayHaveFilters, stopFilters = true) }
+        if (!mayHaveFilters) return
+        viewModelScope.launch {
+            attempt(SettingsError.Load) { sieve.sieveStatus(id).bodyOrThrow() }.onSuccess { answer ->
+                val status = (answer as? SieveStatusResponse.SieveStatusValue)?.value
+                filtersRun = status != null && status.plimail.exists && status.placement?.value != "inactive"
+                _state.update { it.copy(offersStop = filtersRun) }
+            }
+        }
+    }
+
+    fun setStopFilters(on: Boolean) = _state.update { it.copy(stopFilters = on) }
+
+    /** The person read that the filters may still run: the screen closes. */
+    fun filtersLeftRead() = _state.update { it.copy(filtersLeft = false, done = true) }
 
     fun cancelDelete() = _state.update { it.copy(confirmDelete = false) }
 
     /** Only once « Supprimer » was confirmed ([askDelete]): a call before that deletes nothing. */
     fun delete() {
         if (_state.value.busy || !_state.value.confirmDelete) return
+        val stop = _state.value.offersStop && _state.value.stopFilters
         _state.update { it.copy(confirmDelete = false, busy = true, error = null) }
         viewModelScope.launch {
-            attempt(SettingsError.Delete) { api.accountsDelete(id).bodyOrThrow() }
-                .onSuccess { _state.update { it.copy(busy = false, done = true) } }
+            attempt(SettingsError.Delete) { api.accountsDelete(id, if (stop) "off" else null).bodyOrThrow() }
+                .onSuccess { answer ->
+                    val said = answer.serverFilters?.value
+                    // `unknown`, or a server too old to know the question: worth a word only when they were seen running.
+                    val left = stop && (said == "failed" || (filtersRun && (said == null || said == "unknown")))
+                    _state.update { it.copy(busy = false, filtersLeft = left, done = !left) }
+                }
                 .onFailure { e -> _state.update { it.copy(busy = false, error = e.settingsError) } }
         }
     }

@@ -122,6 +122,10 @@
     <string name="settings_account_delete">Supprimer le compte</string>
     <string name="settings_account_delete_title">Supprimer ce compte ?</string>
     <string name="settings_account_delete_body">Ses messages enregistrés ici seront effacés ; ceux du serveur restent.</string>
+    <string name="settings_account_stop_filters">Arrêter aussi les filtres et la réponse d’absence que Plimail a mis sur le serveur de mail</string>
+    <string name="settings_account_deleted_title">Compte supprimé</string>
+    <string name="settings_account_filters_left">Les filtres et la réponse d’absence n’ont pas pu être arrêtés sur le serveur de mail : ils y tournent peut-être encore. Arrêtez-les chez votre fournisseur de mail.</string>
+    <string name="settings_ok">OK</string>
 
     <string name="settings_rules">Règles de tri</string>
     <string name="settings_rules_all_accounts">Tous les comptes</string>

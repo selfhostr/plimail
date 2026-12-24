@@ -439,6 +439,15 @@
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             },
             "required": true
+          },
+          {
+            "in": "query",
+            "name": "serverFilters",
+            "schema": {
+              "type": "string",
+              "pattern": "^off$",
+              "description": "Only `off`."
+            }
           }
         ],
         "responses": {
@@ -447,7 +456,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkBody"
+                  "$ref": "#/components/schemas/AccountRemoved"
                 }
               }
             }
@@ -33568,6 +33577,27 @@
         "enum": [
           "imap",
           "jmap"
+        ]
+      },
+      "AccountRemoved": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "serverFilters": {
+            "type": "string",
+            "enum": [
+              "off",
+              "none",
+              "failed",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "ok"
         ]
       },
       "AccountWithAliases": {

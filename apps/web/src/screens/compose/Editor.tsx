@@ -8,7 +8,7 @@ import Image from '@tiptap/extension-image';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, type Editor as TiptapEditor, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { type CSSProperties, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import { type AttachmentDrag, parseAttachmentDrag } from '../mail/attachments/dragFile.ts';
 import s from './Compose.module.css';
@@ -16,6 +16,7 @@ import { type ComposeFontValue, composeStyleOf } from './defaults.ts';
 import { ParagraphLayout } from './layout.ts';
 import { cleanPastedHtml } from './paste.ts';
 import { hasInlineImage } from './pasteInline.ts';
+import { pictureSource } from './savedDraft.ts';
 
 export type EditorChange = { html: string; text: string };
 
@@ -39,8 +40,28 @@ function filesOf(data: DataTransfer | null): File[] {
   return data ? [...data.files] : [];
 }
 
-/** The editor's schema and keys. */
-export function composeExtensions(onSend: () => void): Extensions {
+/** A picture drawn from `sourceOf`, its place marked when there is nothing to show; the message keeps its address. */
+const imageShownFrom = (sourceOf: (src: string) => string | null) =>
+  Image.extend({
+    addNodeView:
+      () =>
+      ({ HTMLAttributes }) => {
+        const dom = document.createElement('img');
+        const { src, ...rest } = HTMLAttributes as Record<string, unknown>;
+        for (const [name, value] of Object.entries(rest))
+          if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
+        const shown = typeof src === 'string' ? sourceOf(src) : null;
+        if (shown === null) dom.dataset.held = '';
+        else dom.src = shown;
+        return { dom };
+      },
+  });
+
+/** The editor's schema and keys. `sourceOf`: where a picture is shown from (`pictureSource`). */
+export function composeExtensions(
+  onSend: () => void,
+  sourceOf: (src: string) => string | null = (src) => src,
+): Extensions {
   return [
     StarterKit.configure({
       heading: false,
@@ -50,7 +71,7 @@ export function composeExtensions(onSend: () => void): Extensions {
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
     }),
     // Inline, as mail writes it: a block image would split its paragraph and stand on a line of its own.
-    Image.configure({ inline: true, allowBase64: true }),
+    imageShownFrom(sourceOf).configure({ inline: true, allowBase64: true }),
     TextStyle,
     Color,
     FontFamily,
@@ -72,6 +93,8 @@ export function composeExtensions(onSend: () => void): Extensions {
 
 export function useComposeEditor(opts: {
   html: string;
+  /** Where the remote pictures of `html` may be shown from, by their own address. */
+  images?: Readonly<Record<string, string>> | undefined;
   /** The writing defaults: the editor shows the text as it will be sent. */
   font?: ComposeFontValue;
   onChange: (change: EditorChange) => void;
@@ -92,12 +115,15 @@ export function useComposeEditor(opts: {
   useLayoutEffect(() => {
     latest.current = opts;
   });
+  const [extensions] = useState(() =>
+    composeExtensions(() => latest.current.onSend(), pictureSource(opts.html, opts.images)),
+  );
   return useEditor({
     immediatelyRender: true,
     injectCSS: false,
     shouldRerenderOnTransaction: false,
     content: opts.html,
-    extensions: composeExtensions(() => latest.current.onSend()),
+    extensions,
     editorProps: {
       transformPastedHTML: cleanPastedHtml,
       handlePaste: (_view, event) => {

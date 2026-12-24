@@ -24,6 +24,7 @@ import {
   fetchFile,
   parseAttachmentDrag,
 } from '../mail/attachments/dragFile.ts';
+import { remoteImagesMode } from '../mail/queries.ts';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
@@ -167,12 +168,13 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   });
   const body = useQuery({
     // Only a draft is saved again with this HTML, so only a draft needs the pictures inside it; the others read
-    // text and file lists, and share the reading pane's body (app/bodyRequest.ts).
+    // text and file lists, and share the reading pane's body (app/bodyRequest.ts). `remoteImages`: a blocked
+    // picture has no address left in the answer, and the next save would lose it; the editor does not load it.
     queryKey: isDraft ? bodyFullKey(id ?? '') : bodyKey(id ?? ''),
     queryFn: ({ signal }) =>
       api.call(
         route('mail.getBody'),
-        { params: { id: id ?? '' }, ...(isDraft ? {} : { query: INLINE_IMAGES }) },
+        { params: { id: id ?? '' }, query: isDraft ? { remoteImages: '1' } : INLINE_IMAGES },
         { signal },
       ),
     enabled: needsMessage,
@@ -308,7 +310,8 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       const sender = (m.from_email ?? '').trim().toLowerCase();
       const from =
         inAccount.find((i) => i.email.toLowerCase() === sender)?.value ?? inAccount[0]?.value ?? fallback;
-      initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? []);
+      const always = remoteImagesMode(prefs.data as Record<string, unknown> | undefined) === 'always';
+      initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? [], always);
     } else {
       const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
       // The address the mail was sent to wins; a mail in an account that cannot send falls back as a new one does.
@@ -933,6 +936,7 @@ export function ComposeForm(props: {
 
   const editor = useComposeEditor({
     html: initial.html,
+    images: initial.images,
     font: initial.font,
     onChange: ({ html, text }) => update({ html, text }),
     onSend: () => request(null),

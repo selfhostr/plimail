@@ -308,17 +308,18 @@ export async function knownSender(db: Database, userId: string, email: string | 
 
 /**
  * The image preferences of one body: `senderKnown` is looked up only when it can change the answer (images
- * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted).
+ * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted). A draft is the user's own, but
+ * the pictures it quotes are of the mail it answers: its From says nothing about them.
  */
 export async function bodyImagePrefs(
   db: Database,
   userId: string,
-  sender: string | null,
+  row: Pick<BodyRow, 'from_email' | 'is_draft'>,
   forceShow: boolean,
 ): Promise<{ prefs: ImagePrefs; senderKnown: boolean }> {
   const prefs = await imagePrefs(db, userId);
-  const asks = prefs.known !== false && imagesBlocked(prefs, sender, forceShow);
-  return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, sender) : false };
+  const asks = !row.is_draft && prefs.known !== false && imagesBlocked(prefs, row.from_email, forceShow);
+  return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, row.from_email) : false };
 }
 
 /**

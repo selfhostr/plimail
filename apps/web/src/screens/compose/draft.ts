@@ -79,6 +79,8 @@ export type ComposeDraft = {
   subject: string;
   /** The editor's HTML. */
   html: string;
+  /** Where the editor shows the remote pictures of `html` from: this server's proxy, by their own address. */
+  images?: Record<string, string>;
   /** The editor's text, to tell an empty body from a written one. */
   text: string;
   attachments: Attachment[];

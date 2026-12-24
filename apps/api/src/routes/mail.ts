@@ -540,7 +540,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
         return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
       const forceShow = query.remoteImages === '1';
-      const images = await bodyImagePrefs(db, userId, loaded.row.from_email, forceShow);
+      const images = await bodyImagePrefs(db, userId, loaded.row, forceShow);
       return c.json(
         serveBody(loaded.row, images.prefs, {
           remoteImages: forceShow,
@@ -563,7 +563,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       if ('decline' in loaded) throw new Error('renderBody: a body load without prefetch declined');
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
       const forceShow = query.remoteImages === '1';
-      const images = await bodyImagePrefs(db, userId, loaded.row.from_email, forceShow);
+      const images = await bodyImagePrefs(db, userId, loaded.row, forceShow);
       const served = serveBody(loaded.row, images.prefs, {
         remoteImages: forceShow,
         original: false,

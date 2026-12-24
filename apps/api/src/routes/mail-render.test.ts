@@ -250,6 +250,23 @@ describe('mail.renderBody', () => {
     }
   });
 
+  it('asks before the remote images of a draft: they are those of the mail it quotes', async () => {
+    const w = await world();
+    await w.contact({ display_name: 'Me', primary_email: w.address });
+    const id = await w.message(
+      { html: '<blockquote><img src="https://cdn.example/a.png"></blockquote>' },
+      true,
+      w.address,
+    );
+    await q(`UPDATE messages SET flags = '["\\\\Draft"]' WHERE id = $1`, [id]);
+    const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(body).toMatchObject({ remoteImagesBlocked: true, hasBlockedRemoteImages: true });
+    expect(body.html).not.toContain('cdn.example');
+    // The composer asks for them by name: the draft it saves again keeps them.
+    const named = await jsonOf(await w.get(`/api/mail/messages/${id}/body?remoteImages=1`));
+    expect(named.html).toContain('/image?u=https%3A%2F%2Fcdn.example%2Fa.png');
+  });
+
   it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {
     const w = await world();
     const proxy = 'image?u=https%3A%2F%2Fcdn.example%2Fa.png';

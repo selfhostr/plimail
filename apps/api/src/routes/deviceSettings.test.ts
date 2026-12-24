@@ -137,6 +137,24 @@ describe('settings with a device token', () => {
     expect((await call('GET', '/api/auth/me')).body.user.hasLockPin).toBe(false);
   });
 
+  it('says that the lock PIN changed, and nothing of it', async () => {
+    const version = async () => (await call('GET', '/api/auth/me')).body.user.lockPinVersion;
+    expect(await version()).toBeNull();
+    await call('POST', '/api/auth/lock-pin', { pin: '1234' });
+    const first = await version();
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    // The same until the PIN is set again, an unlock and a wrong try included.
+    await call('POST', '/api/auth/unlock', { pin: '1234' });
+    await call('POST', '/api/auth/unlock', { pin: '0000' });
+    expect(await version()).toBe(first);
+    expect((await call('POST', '/api/auth/lock-pin', { pin: '1234', currentPin: '1234' })).status).toBe(200);
+    const second = await version();
+    expect(second).toMatch(/^[0-9a-f]{16}$/);
+    expect(second).not.toBe(first);
+    expect((await call('DELETE', '/api/auth/lock-pin', { currentPin: '1234' })).status).toBe(200);
+    expect(await version()).toBeNull();
+  });
+
   it('refuses the session-bound set-ups (TOTP, passkey registration) with device_session', async () => {
     // Their pending state (secret, challenge) lives in the session, and a device session is never stored.
     for (const [method, path, body] of [

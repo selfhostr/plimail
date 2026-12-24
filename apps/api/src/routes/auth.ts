@@ -1,7 +1,7 @@
 // Sign-in, session, second factor at sign-in, profile, preferences, password, push
 // (specs/api/auth.md). Bodies are read loosely (`loose`) and checked here, in the order and with the
 // messages of the spec: the sign-in budget must count a request before its body is looked at.
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
@@ -103,6 +103,13 @@ function storedPinLength(preferences: unknown): number | null {
       : null;
   return typeof v === 'number' && Number.isInteger(v) && v >= 4 && v <= 6 ? v : null;
 }
+/**
+ * What `auth.me` says of the PIN set now: another PIN, another text (the stored hash has its own salt). A native app
+ * compares it with the one it knew, and drops the check of the old PIN it keeps for when there is no network. Keyed, so
+ * that it tells nothing of the hash.
+ */
+const pinVersion = (userId: string, hash: string, key: string) =>
+  createHmac('sha256', key).update(`lock-pin-version:v1:${userId}:${hash}`).digest('hex').slice(0, 16);
 const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
 const RECOVERY_EMAIL_LOCK = 7936353;
@@ -706,6 +713,9 @@ export function registerAuthRoutes(api: Api): void {
         hasPassword: !!user.password_hash,
         hasLockPin: !!user.lock_pin_hash,
         lockPinLength: user.lock_pin_hash ? storedPinLength(user.preferences) : null,
+        lockPinVersion: user.lock_pin_hash
+          ? pinVersion(user.id, user.lock_pin_hash, deps.config.encryptionKey)
+          : null,
         locked: session.data.locked === true,
       },
     });

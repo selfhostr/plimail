@@ -56057,6 +56057,12 @@
             "minimum": 4,
             "maximum": 6
           },
+          "lockPinVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "locked": {
             "type": "boolean"
           }

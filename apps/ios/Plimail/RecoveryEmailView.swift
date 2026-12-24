@@ -94,7 +94,10 @@ struct RecoveryEmailView: View {
         }
         do {
             // A server without the route has no row that leads here.
-            address = try await store.client.recoveryEmail() ?? RecoveryEmail()
+            let read = try await store.client.recoveryEmail() ?? RecoveryEmail()
+            // The link was opened: « Lien envoyé » is over.
+            if let waited = address?.pending, read.active == waited { said = nil }
+            address = read
             failure = nil
         } catch {
             // What is on screen stays: only a first reading that failed is said.

@@ -106,6 +106,7 @@ final class RecoveryEmailUITests: XCTestCase {
         sleep(1)
         app.activate()
         reads(app, "recoveryActive", "ailleurs@example.org")
+        XCTAssertFalse(app.staticTexts["recoverySaid"].exists, "« Lien envoyé » is over")
         shot("secours-active")
 
         // The same address again is refused here; another one asks for the password.

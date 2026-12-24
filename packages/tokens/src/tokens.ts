@@ -43,6 +43,9 @@ export const color = {
   warning: '#ff5c5c',
   warningInk: '#ff8a8a',
   info: '#7da9ff',
+  /** A switch turned off, and the knob on it. */
+  switchOff: '#2b3038',
+  switchKnob: '#ffffff',
 } as const;
 
 /**
@@ -76,6 +79,8 @@ export const colorLight: Record<keyof typeof color, string> = {
   warning: '#d12a2a',
   warningInk: '#b01f1f',
   info: '#1f5fc4',
+  switchOff: '#8f8f8f',
+  switchKnob: '#ffffff',
 };
 
 /** Ink on paper, the same in every theme: a printed sheet and the white behind a QR code (a scanner needs dark on light). */

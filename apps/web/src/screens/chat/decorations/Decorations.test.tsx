@@ -78,13 +78,16 @@ describe('outside the Messagerie', () => {
     expect(document.querySelector('[data-decoration]')).toBeNull();
   });
 
-  it.each(['/settings', '/settings/admin/users', '/settings/admin/chat', '/contacts'])('nor on %s', async (path) => {
-    await renderApp(path);
-    const known = renderHook(() => useDecorationVersion());
-    await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
-    await screen.findAllByRole('link');
-    expect(document.querySelector('[data-decoration]')).toBeNull();
-  });
+  it.each(['/settings', '/settings/admin/users', '/settings/admin/chat', '/contacts'])(
+    'nor on %s',
+    async (path) => {
+      await renderApp(path);
+      const known = renderHook(() => useDecorationVersion());
+      await waitFor(() => expect(known.result.current).toBeTruthy(), { timeout: 10_000 });
+      await screen.findAllByRole('link');
+      expect(document.querySelector('[data-decoration]')).toBeNull();
+    },
+  );
 });
 
 describe('the picker', () => {

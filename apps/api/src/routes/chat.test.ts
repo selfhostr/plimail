@@ -5,7 +5,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chatAdminRoutes, chatRoutes, type RouteContract, type WsServerEvent } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { findMentions } from '../chat/store.ts';
-import { loggedPath } from '../middleware.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { WEBHOOK_FAILURE_LIMIT, WEBHOOK_RATE_LIMIT } from './chat.ts';
@@ -651,8 +650,6 @@ describe('chat: review fixes', () => {
   });
 
   it('the token of a webhook URL never reaches the error log', async () => {
-    expect(loggedPath(`/api/chat/hooks/plch_${'s'.repeat(43)}`)).toBe('/api/chat/hooks/[redacted]');
-    expect(loggedPath('/api/mail/folders')).toBe('/api/mail/folders');
     const w = await world();
     const errors = vi.fn();
     w.deps.log.error = errors as never;
@@ -667,7 +664,7 @@ describe('chat: review fixes', () => {
       await t.pool.query('ALTER TABLE chat_webhooks_away RENAME TO chat_webhooks');
     }
     expect(errors).toHaveBeenCalled();
-    expect(JSON.stringify(errors.mock.calls)).toContain('/api/chat/hooks/[redacted]');
+    expect(JSON.stringify(errors.mock.calls)).toContain('/api/chat/hooks/:token');
     expect(JSON.stringify(errors.mock.calls)).not.toContain(token);
   });
 });

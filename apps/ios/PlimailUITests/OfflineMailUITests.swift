@@ -77,6 +77,29 @@ final class OfflineMailUITests: XCTestCase {
     }
 
     @MainActor
+    func testTheKeptMailIsSearchedWhenTheServerDoesNotAnswer() throws {
+        let app = signIn()
+        XCTAssertTrue(waitForTheDownload())
+        leave(app)
+        XCTAssertTrue(MockServerControl.setOnline(false))
+        let offline = XCUIApplication()
+        offline.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-offline", "YES", "-toastSeconds", "10"]
+        offline.launch()
+        XCTAssertTrue(offline.staticTexts[subject].firstMatch.waitForExistence(timeout: 30))
+        offline.buttons["searchButton"].tap()
+        let field = offline.textFields["searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        // A word that is in no subject and no snippet, only in the body: the phone reads the kept mail for it.
+        field.typeText("zzzzzz")
+        sleep(3)
+        XCTAssertFalse(offline.staticTexts[subject].firstMatch.exists, "no result for a word nobody wrote")
+        field.clearText()
+        field.typeText("dimanche")
+        XCTAssertTrue(offline.staticTexts[subject].firstMatch.waitForExistence(timeout: 15), "found in the body, offline")
+    }
+
+    @MainActor
     func testAServerThatAnswersNothingDoesNotHoldTheLaunch() throws {
         let app = signIn()
         XCTAssertTrue(waitForTheDownload())
@@ -178,5 +201,13 @@ final class OfflinePinUITests: XCTestCase {
         }
         XCTAssertTrue(second.buttons["scanQRButton"].waitForExistence(timeout: 15) || second.staticTexts["lockTitle"].waitForDisappearance(), "signed out")
         XCTAssertFalse(second.staticTexts["Photos de la randonnée"].exists, "the kept mail is gone")
+    }
+}
+
+private extension XCUIElement {
+    func clearText() {
+        guard let text = value as? String, !text.isEmpty else { return }
+        tap()
+        typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
     }
 }

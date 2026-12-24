@@ -20,7 +20,12 @@ import type {
   ChatTeam,
   ChatWebhook,
 } from '@plimail/contract';
-import { editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
+import {
+  editedByOther,
+  mayEditChatMessage,
+  splitLegacyChatQuote,
+  writtenBeforePosts,
+} from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
 import { type RawBuilder, sql } from 'kysely';
@@ -194,6 +199,7 @@ type ConversationRow = DetailsRow & {
   name: string | null;
   created_by: string | null;
   posts: boolean;
+  posts_since: Date | null;
   bots: boolean;
   last_message_at: Date | null;
   last_read_seq: string;
@@ -300,6 +306,7 @@ export async function listConversations(
       CASE WHEN NOT ${viewer.external}::boolean OR EXISTS (SELECT 1 FROM chat_conversation_members cc
         WHERE cc.conversation_id = c.id AND cc.user_id = c.created_by) THEN c.created_by END AS created_by,
       EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
+      (SELECT pc.created_at FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts_since,
       EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = c.id) AS bots,
       m.last_read_seq::text AS last_read_seq,
       (SELECT count(*)::int FROM chat_messages x
@@ -389,6 +396,7 @@ export async function listConversations(
       lastMessage: lastMessageOf(r),
       createdBy: r.kind === 'team' ? r.created_by : null,
       posts: r.kind === 'team' && r.posts,
+      ...(r.kind === 'team' && r.posts_since ? { postsSince: iso(r.posts_since) as string } : {}),
       ...(r.kind === 'team' && r.bots ? { bots: true } : {}),
     });
   }
@@ -1307,7 +1315,8 @@ export type Editor = { orgAdmin: boolean; external: boolean };
  * Replaces the text of a message and its mentions (files, card, reactions, seq unchanged), and, for a post of a posts
  * channel, its title when `title` is given; `changed` false when nothing is different. Who may is `mayEditChatMessage`
  * (the contract's rule, shared with the web app), decided here on the locked row and the channel: the author, and in
- * a posts channel the members for any post and the administrators for any reply. When somebody else than the author
+ * a posts channel the members for any post and the administrators for any reply, what was written before it became one
+ * excepted. When somebody else than the author
  * edits, the mentions are left as they were (nobody is told again) and `edited_by` says who. `expectedEditedAt` is the
  * `editedAt` the editor opened (null: never edited): a message changed since is `chat_edit_conflict`; undefined: no
  * check. A title on any other message (a reply, a message of another channel) is refused (`chat_not_post`). Null when
@@ -1334,14 +1343,15 @@ export async function editMessage(
       deleted: boolean;
       files: number;
       edited_at: Date | null;
-      posts: boolean;
+      created_at: Date;
+      posts_since: Date | null;
       parent_id: string | null;
       title: string | null;
     }>`
       SELECT x.author_id, (x.source = 'webhook') AS is_webhook, x.body, (x.card IS NOT NULL) AS has_card,
-        (e.deleted_at IS NOT NULL) AS deleted, e.edited_at,
+        (e.deleted_at IS NOT NULL) AS deleted, e.edited_at, x.created_at,
         (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files,
-        EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = x.conversation_id) AS posts,
+        (SELECT pc.created_at FROM chat_posts_channels pc WHERE pc.conversation_id = x.conversation_id) AS posts_since,
         pm.parent_id, pm.title
       FROM chat_messages x
       LEFT JOIN chat_message_edits e ON e.message_id = x.id
@@ -1350,8 +1360,14 @@ export async function editMessage(
       FOR UPDATE OF x`.execute(trx);
     const own = rows[0];
     if (!own) return null;
-    const subject = { authorId: own.author_id, webhook: own.is_webhook, parentId: own.parent_id };
-    if (!mayEditChatMessage(subject, { userId, ...editor }, own.posts)) {
+    const subject = {
+      authorId: own.author_id,
+      webhook: own.is_webhook,
+      parentId: own.parent_id,
+      createdAt: iso(own.created_at) as string,
+    };
+    const postsSince = iso(own.posts_since);
+    if (!mayEditChatMessage(subject, { userId, ...editor, postsSince }, postsSince !== null)) {
       throw new MessageChangeError(own.is_webhook ? 'chat_message_webhook' : 'chat_not_author');
     }
     if (own.deleted) throw new MessageChangeError('chat_message_deleted');
@@ -1364,7 +1380,7 @@ export async function editMessage(
     }
     let titleChanged = false;
     if (title !== undefined) {
-      if (!own.posts || own.parent_id !== null) throw new MessageChangeError('chat_not_post');
+      if (postsSince === null || own.parent_id !== null) throw new MessageChangeError('chat_not_post');
       titleChanged = own.title !== title;
       if (titleChanged) {
         await sql`INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id)
@@ -1438,7 +1454,8 @@ async function softDelete(
  * - a webhook's message: a manager of the team (`manager`) or the creator of that webhook while it exists; anyone
  *   else is refused (`chat_message_webhook`);
  * - any other message: its author, and in a posts channel (`posts`) a manager too, who then takes a post's replies
- *   with it. The webhook's creator who is no manager takes that one message only.
+ *   with it. A manager who is no organisation admin (`orgAdmin`) has no right on what was written before the channel
+ *   became one. The webhook's creator who is no manager takes that one message only.
  * `deletedIds` lists the messages really deleted now (empty when it was already deleted); null when not of the
  * conversation. Throws MessageChangeError.
  */
@@ -1448,15 +1465,22 @@ export async function deleteMessage(
   conversationId: string,
   messageId: string,
   userId: string,
-  who: { manager: boolean; posts: boolean } = { manager: false, posts: false },
+  who: { manager: boolean; posts: boolean; orgAdmin: boolean } = {
+    manager: false,
+    posts: false,
+    orgAdmin: false,
+  },
 ): Promise<{ changed: boolean; deletedIds: string[] } | null> {
   return db.transaction().execute(async (trx) => {
     const { rows } = await sql<{
       author_id: string | null;
       is_webhook: boolean;
       hook_creator: string | null;
+      created_at: Date;
+      posts_since: Date | null;
     }>`
-      SELECT x.author_id, (x.source = 'webhook') AS is_webhook,
+      SELECT x.author_id, (x.source = 'webhook') AS is_webhook, x.created_at,
+        (SELECT pc.created_at FROM chat_posts_channels pc WHERE pc.conversation_id = x.conversation_id) AS posts_since,
         (SELECT w.created_by FROM chat_webhooks w WHERE w.id = x.webhook_id) AS hook_creator
       FROM chat_messages x
       WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
@@ -1471,7 +1495,11 @@ export async function deleteMessage(
       cascade = who.manager && who.posts;
     } else if (row.author_id?.toLowerCase() === me) {
       cascade = who.manager && who.posts;
-    } else if (who.manager && who.posts) {
+    } else if (
+      who.manager &&
+      who.posts &&
+      (who.orgAdmin || !writtenBeforePosts({ createdAt: iso(row.created_at) as string }, iso(row.posts_since)))
+    ) {
       cascade = true;
     } else {
       throw new MessageChangeError('chat_not_author');

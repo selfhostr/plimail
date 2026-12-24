@@ -520,7 +520,7 @@ export function registerChatRoutes(api: Api): void {
     const team =
       conversation.kind === 'team' && !conversation.bots ? await teamFor(db, found.seat, params.id) : null;
     const manager = team !== null && mayManage(found.seat, team);
-    const who = { manager, posts: manager && !!conversation.posts };
+    const who = { manager, posts: manager && !!conversation.posts, orgAdmin: found.seat.role === 'admin' };
     try {
       result = await deleteMessage(db, orgId, params.id, params.messageId, userId, who);
     } catch (err) {

@@ -277,7 +277,12 @@ function Conversation({
   const hasWebhooks = useChatMe().data?.features.createChannels !== false;
   // The rule of who edits what is the contract's. The server never tells a person that they are external: inside a
   // conversation, « cannot create channels » is what they have in common (chat.me `features.createChannels`).
-  const viewer = { userId: selfId, orgAdmin: isAdmin, external: !hasWebhooks };
+  const viewer = {
+    userId: selfId,
+    orgAdmin: isAdmin,
+    external: !hasWebhooks,
+    postsSince: conversation.postsSince,
+  };
   const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
   const showsHooks =
     conversation.kind === 'team' &&
@@ -704,7 +709,7 @@ function MessageView({
           }),
         )}
       >
-        {tc.edited}
+        {message.editedBy ? tc.editedBy(message.editedBy.name) : tc.edited}
       </span>
     ) : null;
   // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.

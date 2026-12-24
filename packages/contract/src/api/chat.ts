@@ -127,6 +127,8 @@ export const ChatConversation = z.object({
   createdBy: z.string().nullable().optional(),
   /** A posts channel (specs/api/chat.md#posts-channels): a list of titled posts with replies. Since v2.3. */
   posts: z.boolean().optional(),
+  /** Since when it is one: an older message is its author's only (`mayEditChatMessage`). A posts channel only. */
+  postsSince: IsoInstant.optional(),
   /** The organisation's bot channel (specs/api/chat-bots.md#the-bot-channel). Since v2.5. */
   bots: z.boolean().optional(),
   /** The caller's own choice, else their default (specs/api/chat.md#mute-and-hide). Since v2.6. */

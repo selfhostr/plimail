@@ -312,6 +312,11 @@ uses the title). A post sent without a title (an old client, a webhook) is liste
 post (chat.deleteMessage) loses its title; it stays in the list as deleted only while it has a reply that is not
 deleted, else it leaves the list (it can still be opened by its id, shown as deleted).
 
+`ChatConversation.postsSince` is when the team became a posts channel (`chat_posts_channels.created_at`). A message
+written before that is listed as a post but stays an ordinary message for the rights: its author only edits it, and of
+the managers only the organisation admins delete it. Switching a channel to posts gives nobody a right on what others
+had already written there.
+
 ### The title of a post
 
 One rule for the list and the open post, computed on the server so that every client shows the same. A post is
@@ -362,7 +367,8 @@ Who may (one rule, `mayEditChatMessage` of the contract, which the web app also 
 
 - the author of a message, anywhere (an external person included);
 - in a posts channel, every member of the organisation who is in the channel, for any post, a webhook's or a bot's
-  included; an external person only for their own;
+  included; an external person only for their own, and everybody only for their own among the messages older than
+  `postsSince` ([Posts channels](#posts-channels));
 - the replies of a post: their author, and the administrators of the organisation who are in the channel;
 - an ordinary channel or a direct message: the author only, an administrator too.
   Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
@@ -389,7 +395,8 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
 
 - A person's message: its author. In a posts channel (never the bot channel) also a manager, the team's creator or an
   organisation admin (as for [chat.deleteTeam](#chatdeleteteam)), who may delete any post or reply, and who deletes a
-  post's replies with it in the same transaction, with one `delete` event per message really deleted. An author who
+  post's replies with it in the same transaction, with one `delete` event per message really deleted; the creator
+  who is no organisation admin not for what is older than `postsSince`. An author who
   is not a manager deletes their own post or reply only: the replies of others stay. In an ordinary channel or a
   direct message a manager has no such right.
 - A webhook's message, in any team conversation (a posts channel or an ordinary one): a manager of the team, or the

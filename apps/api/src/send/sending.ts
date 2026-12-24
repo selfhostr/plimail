@@ -4,7 +4,15 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, isBlockedAddress, isMetadataAddress, type Logger } from '@plimail/core';
+import {
+  type Database,
+  decrypt,
+  isBlockedAddress,
+  isMetadataAddress,
+  type Logger,
+  memoryShare,
+  SharedBudget,
+} from '@plimail/core';
 import { sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -56,6 +64,16 @@ import type { AccountRow, MessageRow, SendStore } from './store.ts';
 
 export const MAILER = 'Plimail';
 
+const MB = 1024 * 1024;
+
+/**
+ * Messages being sent or waiting out their undo time: an eighth of the memory, a third of it for one user. On a
+ * machine of 3 GB or more that is 100 MB, four messages with 25 MB of files each, the most a message may carry; two
+ * of them on the smallest. A message of the largest size always passes when nothing else is being sent.
+ */
+export const SENDING_MEMORY = { part: 0.125, min: 128 * MB, max: 300 * MB, minPerOwner: 60 * MB };
+const LARGEST_MESSAGE = 80 * MB;
+
 /** Opens the SMTP side of an account. Tests replace it with a fake transport. */
 export type SmtpConnector = (account: AccountRow) => Promise<SmtpSend>;
 
@@ -75,6 +93,8 @@ export type SendServices = {
   scheduler: ScheduledSender | null;
   /** In-flight locks: reactions (60 s) and read receipts. */
   locks: Map<string, number>;
+  /** The messages in memory, from before their files are read until they are sent, failed or undone. */
+  memory: SharedBudget;
   now: () => number;
 };
 
@@ -726,6 +746,12 @@ export function createSendServices(o: CreateSendServicesOptions): SendServices {
     db: o.db ?? null,
     scheduler: null,
     locks: new Map(),
+    memory: new SharedBudget({
+      what: 'messages being sent',
+      ...memoryShare(SENDING_MEMORY),
+      alone: LARGEST_MESSAGE,
+      small: 64 * 1024,
+    }),
     now,
   };
 }

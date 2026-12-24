@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { MessageRef } from '@plimail/contract';
+import { SharedBudget } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
@@ -1162,5 +1163,48 @@ describe('SMTP_DISABLED: every send refused, the transport never called', () => 
       code: 'smtp_disabled',
     });
     expect(store.connectionPolicy).not.toHaveBeenCalled();
+  });
+});
+
+describe('messages in memory', () => {
+  beforeEach(() => {
+    // the shares of a machine of 3 GB or more, whatever this one has
+    const MB = 1024 * 1024;
+    deps.send.memory = new SharedBudget({ what: 'test', perOwner: 100 * MB, total: 300 * MB });
+  });
+
+  const big = () => ({
+    accountId,
+    to: ['a@b.c'],
+    undoSeconds: 10,
+    attachments: [
+      { filename: 'f.bin', content: Buffer.alloc(24 * 1024 * 1024).toString('base64'), contentType: 'x/y' },
+    ],
+  });
+
+  it('holds four messages with 24 MB each for a user, refuses the fifth, and frees them on undo', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const res = await call('POST', '/api/mail/send', big());
+      expect(res.status).toBe(202);
+      ids.push((await json(res)).pendingId);
+    }
+    const refused = await call('POST', '/api/mail/send', big());
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('30');
+    expect(await refused.json()).toMatchObject({ code: 'rate_limited' });
+    // a message without files still goes, and so do those of somebody else
+    expect((await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'] })).status).toBe(200);
+    deps.send.memory.lease('someone else').add(50 * 1024 * 1024);
+    for (const id of ids) await call('POST', `/api/mail/send/${id}/cancel`);
+    expect(deps.send.memory.heldBy(USER)).toBe(0);
+  }, 30_000);
+
+  it('gives the memory back after a send, a failed one and a refused one', async () => {
+    const small = { accountId, to: ['a@b.c'], body: 'hello' };
+    expect((await call('POST', '/api/mail/send', small)).status).toBe(200);
+    expect((await call('POST', '/api/mail/send', { ...small, accountId: randomUUID() })).status).toBe(404);
+    expect((await call('POST', '/api/mail/send', { ...small, uploadedAttachments: ['x'] })).status).toBe(404);
+    expect(deps.send.memory.heldBy()).toBe(0);
   });
 });

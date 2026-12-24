@@ -4,6 +4,7 @@
 // Bodies are read raw (`rawBody`) wherever the spec gives its own 400 messages: the checks of
 // `@plimail/smtp` and `src/mail/` produce them, in the spec's order.
 import { mailSendRoutes } from '@plimail/contract';
+import { BudgetExceededError } from '@plimail/core';
 import { proxyRemoteImages, sanitizeEmail } from '@plimail/mime';
 import {
   type Delivery,
@@ -81,6 +82,20 @@ const sendError = (c: C, err: unknown) => {
 /** Immediate and held sends a user may start in a minute (scheduled sends have their own 30, in Postgres). */
 export const SENDS_PER_MINUTE = 30;
 
+const TOO_MUCH_AT_ONCE = 'Too many large messages are being sent at the same time. Try again in a minute.';
+
+/** What the message of a send request keeps in memory, its uploaded files not counted. */
+function contentBytes(body: Record<string, unknown>): number {
+  const text = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+  const files = Array.isArray(body.attachments) ? (body.attachments as Array<{ content?: unknown }>) : [];
+  return (
+    text(body.body) +
+    text(body.quotedBody) +
+    text(body.quotedBodyHtml) +
+    files.reduce((n, a) => n + Math.ceil(text(a?.content) * 0.75), 0)
+  );
+}
+
 /**
  * Draft saves a user may make in a minute: each one may fetch forwarded parts again and write up to 35 MB
  * over IMAP. An autosave every few seconds stays far below.
@@ -120,9 +135,14 @@ export function registerMailSendRoutes(api: Api): void {
    * `uploadedAttachments` become entries of `attachments` before the body is checked. An answer when one is
    * not the user's (404 `Attachment not found`) or the files together are over 25 MB; null otherwise.
    */
-  const expand = async (c: C, body: Record<string, unknown>, shape: 'content' | 'contentBase64') => {
+  const expand = async (
+    c: C,
+    body: Record<string, unknown>,
+    shape: 'content' | 'contentBase64',
+    reserve?: (bytes: number) => void,
+  ) => {
     try {
-      await expandUploads(api.deps.db, c.get('userId'), body, shape, new Date(svcOf(c).now()));
+      await expandUploads(api.deps.db, c.get('userId'), body, shape, new Date(svcOf(c).now()), reserve);
       return null;
     } catch (err) {
       if (err instanceof UploadsError) return answer(c, err.status, { error: err.message });
@@ -152,14 +172,43 @@ export function registerMailSendRoutes(api: Api): void {
           code: 'rate_limited',
         });
       }
-      const unusable = await expand(c, body, 'content');
-      if (unusable) return unusable;
-      const result = await svc.outbox.send(userId, body, c.req.header('x-idempotency-key'), async (input) => {
-        const resolved = await resolveIdentity(svc, userId, input, { log });
-        const forwarded = await resolveForwarded(svc, userId, input);
-        return prepareDelivery(svc, userId, resolved, input, [...forwarded.parts, ...forwarded.messages]);
-      });
-      return answer(c, result.status, result.body);
+      const held = svc.memory.lease(userId);
+      const reserve = (bytes: number) => {
+        try {
+          held.add(bytes);
+        } catch (err) {
+          if (!(err instanceof BudgetExceededError)) throw err;
+          log.warn({ userId, scope: err.scope }, 'send refused: too many messages in memory');
+          throw new SendError(429, TOO_MUCH_AT_ONCE, 'rate_limited');
+        }
+      };
+      let handed = false;
+      try {
+        reserve(contentBytes(body));
+        const unusable = await expand(c, body, 'content', reserve);
+        if (unusable) return unusable;
+        handed = true;
+        const result = await svc.outbox.send(
+          userId,
+          body,
+          c.req.header('x-idempotency-key'),
+          async (input) => {
+            const resolved = await resolveIdentity(svc, userId, input, { log });
+            const forwarded = await resolveForwarded(svc, userId, input);
+            const parts = [...forwarded.parts, ...forwarded.messages];
+            // Forwarded files were not known before they were fetched.
+            reserve(parts.reduce((n, p) => n + p.content.length, 0));
+            return prepareDelivery(svc, userId, resolved, input, parts);
+          },
+          held.release,
+        );
+        return answer(c, result.status, result.body);
+      } catch (err) {
+        if (err instanceof SendError && err.status === 429) c.header('Retry-After', '30');
+        return sendError(c, err);
+      } finally {
+        if (!handed) held.release();
+      }
     },
     RAW,
   );

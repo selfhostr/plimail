@@ -202,4 +202,70 @@ describe('the seal on the real send paths', () => {
     expect(deps.smtp.sent).toHaveLength(1);
     expect((await seals()).map((s) => s.message_id)).toEqual([messageIdOf(deps.smtp.sent[0]?.mail)]);
   });
+
+  it('two slow accounts of one user do not hold the scheduled mail of another', async () => {
+    const later = async (account: string, by: string, as: string, n: number) => {
+      const res = await app.request('/api/mail/scheduled', {
+        method: 'POST',
+        headers: { cookie: as, 'X-Requested-With': 'Plimail', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          accountId: account,
+          to: [RCPT],
+          subject: by,
+          body: 'text',
+          sendAt: new Date(Date.now() + 3_600_000).toISOString(),
+          clientKey: randomUUID(),
+        }),
+      });
+      expect(res.status).toBe(201);
+      await t.pool.query(
+        'UPDATE scheduled_messages SET due_at = now() - make_interval(secs => $2) WHERE id = $1',
+        [((await res.json()) as { id: string }).id, n],
+      );
+    };
+    const copy = async (user: string) =>
+      (
+        await t.pool.query(
+          `INSERT INTO email_accounts (user_id, name, email_address, protocol, imap_host, smtp_host, smtp_port, smtp_tls,
+             auth_user, auth_pass)
+           SELECT $1, name, email_address, protocol, imap_host, smtp_host, smtp_port, smtp_tls, auth_user, auth_pass
+           FROM email_accounts WHERE id = $2 RETURNING id`,
+          [user, accountId],
+        )
+      ).rows[0].id as string;
+    const second = await copy(userId);
+    const other = (
+      await t.pool.query(`INSERT INTO users (username, password_hash) VALUES ('seal-b', 'x') RETURNING id`)
+    ).rows[0].id as string;
+    deps.users.add(other);
+    const theirs = await copy(other);
+    const theirCookie = await loginCookie(deps, { userId: other });
+    await later(accountId, 'mine', cookie, 30);
+    await later(second, 'mine', cookie, 20);
+    await later(theirs, 'theirs', theirCookie, 10);
+
+    const { smtp } = send;
+    const open: string[] = [];
+    let release = () => {};
+    const stuck = new Promise<void>((r) => {
+      release = r;
+    });
+    send.smtp = async () => async (mail) => {
+      open.push(String(mail.subject));
+      if (mail.subject === 'mine') await stuck;
+      return { accepted: [RCPT], rejected: [] } as never;
+    };
+    try {
+      await sender.tick();
+      await expect.poll(() => [...open].sort()).toEqual(['mine', 'theirs']);
+      release();
+      await sender.idle();
+      await sender.tick();
+      await sender.idle();
+      expect(open).toHaveLength(3);
+      expect(open[2]).toBe('mine');
+    } finally {
+      send.smtp = smtp;
+    }
+  });
 });

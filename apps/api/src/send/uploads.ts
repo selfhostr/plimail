@@ -221,7 +221,8 @@ export class UploadsError extends Error {
  * Turns `body.uploadedAttachments` into entries of `body.attachments`, as the composer's own base64 files, so
  * the send, the scheduled send and the draft check and attach them the way they do every other file. A file
  * that is not the user's, or expired, is `Attachment not found`; the sizes count in the 25 MB before any file
- * is read. Using a file keeps it for another 24 hours. Returns how many were added.
+ * is read. Using a file keeps it for another 24 hours. Returns how many were added. `reserve` hears the bytes of
+ * the files about to be read, and refuses them by throwing.
  */
 export async function expandUploads(
   db: Database,
@@ -229,6 +230,7 @@ export async function expandUploads(
   body: Record<string, unknown>,
   shape: 'content' | 'contentBase64',
   now: Date,
+  reserve?: (bytes: number) => void,
 ): Promise<number> {
   const asked = body.uploadedAttachments;
   if (asked === undefined) return 0;
@@ -264,6 +266,7 @@ export async function expandUploads(
   if (already + sizes.reduce((n, r) => n + r.size, 0) > MAX_ATTACHMENT_BYTES) {
     throw new UploadsError(400, 'Total attachment size exceeds 25 MB');
   }
+  reserve?.(sizes.reduce((n, r) => n + r.size, 0));
   const rows = await t
     .updateTable('mail_attachment_uploads')
     .set({ expires_at: new Date(now.getTime() + UPLOAD_TTL_MS) })

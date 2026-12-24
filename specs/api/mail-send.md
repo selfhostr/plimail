@@ -181,6 +181,9 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   (code read from `responseCode` or from `response=NNN` in the message), is retried after 3 s, then
   8 s, each plus up to 1 s of jitter, as long as the wait plus one attempt still fits the 45 s budget.
   After MAIL FROM nothing is ever retried: the message may already be delivered.
+- **Session deadline**: 60 s without a byte ends a session, and so does its whole time, whatever the server
+  says meanwhile: 3 min plus what the message needs at 40 KB/s, 14 min at most. Past it the connection is
+  closed; after the body started the send is "may have been sent", never retried.
 - **Stage tracking**: from the transaction log, each attempt records `mailFromSent` and `bodyStarted`
   (a 2xx or 3xx reply to DATA, matched to commands in order, PIPELINING included; any mismatch counts
   the body as started as soon as DATA was written). Scheduled send uses it to tell "certainly not
@@ -454,6 +457,9 @@ answers this same body with **200** and the current `remainingMs`.
   OAuth sign-in to renew (`oauth_reauth`, `oauth_app_config`).
 - `404 Account not found`, `404 Forwarded message not found`, `404 Attachment not found in message`.
 - `409 This message is already being sent.` (same key in flight).
+- `429 { error: "Too many large messages are being sent at the same time. Try again in a minute.", code:
+  "rate_limited" }` when the user's messages being sent or held for undo pass a third of what the process
+  keeps for them (an eighth of its memory, 128 to 300 MB): 100 MB with 3 GB or more.
 - `429 { error: "Too many messages sent in a short time. Try again in a minute.", code: "rate_limited" }`
   with `Retry-After` (seconds): more than **30 sends a minute** per user, held sends and idempotent retries
   included, counted after `accountId and to required` and before the other input checks. In memory, per process. New: the old
@@ -1012,8 +1018,8 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
 ### The scheduled sender (no route, feeds `packages/smtp`)
 
 - **Tick**: at the next due time, at most every 30 s, at least 250 ms apart; any route change nudges
-  it. At most 2 sends in flight per process and **one per account** (a unique partial index on
-  `status = 'sending'` per account); the account's earliest due message goes first (`due_at`, `id`),
+  it. At most 6 sends in flight per process, **one per user** and so **one per account** (a unique partial
+  index on `status = 'sending'` per account); the account's earliest due message goes first (`due_at`, `id`),
   claimed with `FOR UPDATE SKIP LOCKED`.
 - **Claim** = `status = 'sending'`, a new `claim_token`, `claimed_at`, `attempts + 1`. Every later
   write names the token. A heartbeat refreshes `claimed_at` every 60 s; a claim older than **3 min**

@@ -297,7 +297,7 @@ export function patchMessage(
   });
 }
 
-export type UploadError = 'too_large' | 'type' | 'limit' | 'rate' | 'conversation' | 'other';
+export type UploadError = 'too_large' | 'type' | 'limit' | 'full' | 'rate' | 'conversation' | 'other';
 
 /** A file that could not be uploaded: `kind` says why, for the text shown to the user. */
 export class UploadFailure extends Error {
@@ -306,6 +306,18 @@ export class UploadFailure extends Error {
     super(`chat upload failed: ${kind}`);
     this.kind = kind;
   }
+}
+
+/** Which limit a 413 is about: the file's, the user's files not sent yet, or the room of their organisation. */
+function tooLargeKind(answer: string): UploadError {
+  try {
+    const { code } = JSON.parse(answer) as { code?: string };
+    if (code === 'chat_files_full') return 'full';
+    if (code === 'chat_attachment_storage_full') return 'limit';
+  } catch {
+    // an answer of a proxy
+  }
+  return 'too_large';
 }
 
 /**
@@ -346,7 +358,7 @@ export function uploadAttachment(
       }
       const kind: UploadError =
         xhr.status === 413
-          ? 'too_large'
+          ? tooLargeKind(xhr.responseText)
           : xhr.status === 415
             ? 'type'
             : xhr.status === 409

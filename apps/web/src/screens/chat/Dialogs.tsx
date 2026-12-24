@@ -9,6 +9,7 @@ import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { useAddable } from './ExternalTag.tsx';
 import { PeoplePicker, withAdmins } from './PeoplePicker.tsx';
+import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 
 export function ChatModal(props: {
@@ -64,7 +65,7 @@ export function ConfirmDialog(props: {
               await props.onConfirm();
               props.onClose();
             } catch (err) {
-              setError(props.failure?.(err) ?? tc.saveFailed);
+              setError(props.failure?.(err) ?? failureText(err, tc.saveFailed));
               setBusy(false);
             }
           }}
@@ -111,7 +112,7 @@ export function TeamDialog(props: {
           ? tc.teamExists
           : code === 'chat_team_manager_required'
             ? tc.teamManagerRequired
-            : tc.saveFailed,
+            : failureText(err, tc.saveFailed),
       );
     }
   }

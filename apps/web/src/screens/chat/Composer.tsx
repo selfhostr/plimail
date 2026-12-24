@@ -34,6 +34,7 @@ import { filesOf, fitsLimit, insertAt, insertMention, mentionAt, type ShownReply
 import { tb } from './moreStrings.ts';
 import { tr } from './reply/moreStrings.ts';
 import { ReplyBar } from './reply/Reply.tsx';
+import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { TypingLine } from './Typing.tsx';
 import { sayTyping } from './typists.ts';
@@ -163,7 +164,7 @@ export function Composer(props: {
     if (err instanceof ApiError && err.code === 'chat_reply_to_invalid') {
       props.reply?.onCancel();
       setError(tr.gone);
-    } else setError(props.post ? tc.posts.failed : tc.sendFailed);
+    } else setError(failureText(err, props.post ? tc.posts.failed : tc.sendFailed));
   };
 
   const putEmoji = (emoji: string) => {

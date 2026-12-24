@@ -10,6 +10,9 @@ export const adx: Shape<typeof fr> = {
     orgName: 'Name der Organisation',
     noOrgs: 'Keine Organisation. Erstellen Sie eine und fügen Sie Benutzer hinzu: Sie sehen dann den Chat.',
     memberCount: (n: number) => `${n} Mitglied${n === 1 ? '' : 'er'}`,
+    files: 'Dateien',
+    fileSpace: 'Speicherplatz für Dateien pro Organisation',
+    gigabytes: (n: string) => `${n} GB`,
     rename: 'Umbenennen',
     delete: 'Organisation löschen',
     deleteConfirm: (name: string) =>

@@ -34,6 +34,7 @@ import { tb } from './moreStrings.ts';
 import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { useScrollView } from './scrollView.ts';
+import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
@@ -694,7 +695,9 @@ function PostEditor(props: {
             return setError(tc.posts.conflict);
           }
           setError(
-            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+            err instanceof ApiError && err.code === 'chat_message_deleted'
+              ? tc.editGone
+              : failureText(err, tc.editFailed),
           );
         },
       },

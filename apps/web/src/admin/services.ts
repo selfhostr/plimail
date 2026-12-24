@@ -7,6 +7,7 @@ import { api } from '../app/api.ts';
 
 const gifsKey = ['chatAdmin.getGifs'] as const;
 const linkPreviewsKey = ['chatAdmin.getLinkPreviews'] as const;
+const filesKey = ['chatAdmin.getFiles'] as const;
 const transcriptionKey = ['chatAdmin.getTranscription'] as const;
 
 /** The GIF button and the text of the voice notes follow `chat.me`. */
@@ -64,6 +65,22 @@ export function useSetLinkPreviews() {
       qc.setQueryData(linkPreviewsKey, data);
       refreshChat(qc);
     },
+  });
+}
+
+/** The gigabytes of files each organisation may keep in the chat. */
+export function useFileSpace() {
+  return useQuery({
+    queryKey: filesKey,
+    queryFn: ({ signal }) => api.call(route('chatAdmin.getFiles'), {}, { signal }),
+  });
+}
+
+export function useSetFileSpace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (limitGb: number) => api.call(route('chatAdmin.setFiles'), { body: { limitGb } }),
+    onSuccess: (data) => qc.setQueryData(filesKey, data),
   });
 }
 

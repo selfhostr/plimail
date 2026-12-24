@@ -106,6 +106,27 @@ describe('editing one’s own message', () => {
     expect(asked).toEqual([]);
   });
 
+  it('says that it was too much at once when the server answers 429, and keeps what was typed', async () => {
+    const slow = () =>
+      HttpResponse.json(
+        { error: 'Too many requests', code: 'rate_limited' },
+        { status: 429, headers: { 'Retry-After': '30' } },
+      );
+    server.use(
+      http.patch(`*${route('chat.editMessage').path}`, slow),
+      http.post(`*${route('chat.send').path}`, slow),
+    );
+    const text = 'Trop d’actions à la suite, réessayez dans un instant.';
+    const { user } = await openGeneral();
+    const field = screen.getByRole('textbox', { name: /^Message/ });
+    await user.type(field, 'encore{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe(text);
+    expect((field as HTMLTextAreaElement).value).toBe('encore');
+    await user.click(within(rowOf(MINE)).getByRole('button', { name: 'Modifier' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Modifier le message' }), ' ok{Enter}');
+    await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
+  });
+
   it('says so when the server refuses the edit', async () => {
     server.use(
       http.patch(`*${route('chat.editMessage').path}`, () =>

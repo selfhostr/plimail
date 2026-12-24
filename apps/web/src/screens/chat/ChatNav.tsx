@@ -33,6 +33,8 @@ import { isMuted, MoreButton, MutedName } from './mute.tsx';
 import { usePersonMenu } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
 import { RoomsNav } from './RoomsNav.tsx';
+import { showToast } from '../../toast/store.ts';
+import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { TypingName } from './Typing.tsx';
 
@@ -132,7 +134,15 @@ export function ChatNav() {
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
-    openDirect.mutate(userId, { onSuccess: ({ conversation }) => open(conversation.id) });
+    openDirect.mutate(userId, {
+      onSuccess: ({ conversation }) => open(conversation.id),
+      onError: (err) =>
+        void showToast({
+          text: failureText(err, tc.rooms.actionFailed),
+          tone: 'error',
+          close: { label: tc.rooms.dismiss },
+        }),
+    });
 
   return (
     <>

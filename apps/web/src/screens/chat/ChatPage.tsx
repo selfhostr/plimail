@@ -59,6 +59,7 @@ import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { ReplyLine, useAnswering } from './reply/Reply.tsx';
 import { useScrollView } from './scrollView.ts';
+import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
@@ -152,7 +153,7 @@ function Conversation({
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const [reactError, setReactError] = useState(false);
+  const [reactError, setReactError] = useState<string | null>(null);
   const [answered, setAnswered] = useAnswering(id);
   const [replyKey, setReplyKey] = useState(0);
   // The members column starts closed on a phone: the messages need the width.
@@ -264,8 +265,11 @@ function Conversation({
   };
 
   const toggleReaction = (messageId: string, emoji: string, add: boolean) => {
-    setReactError(false);
-    react.mutate({ messageId, emoji, add }, { onError: () => setReactError(true) });
+    setReactError(null);
+    react.mutate(
+      { messageId, emoji, add },
+      { onError: (err) => setReactError(failureText(err, tc.reactionFailed)) },
+    );
   };
 
   // The creator of a team and the organisation admins manage it (rename, members, delete); any member may
@@ -529,7 +533,7 @@ function Conversation({
             </div>
             {reactError && (
               <p className={cx(s.note, s.error)} role="alert">
-                {tc.reactionFailed}
+                {reactError}
               </p>
             )}
             <Composer
@@ -850,7 +854,9 @@ function MessageEditor({
         onSuccess: onDone,
         onError: (err) =>
           setError(
-            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+            err instanceof ApiError && err.code === 'chat_message_deleted'
+              ? tc.editGone
+              : failureText(err, tc.editFailed),
           ),
       },
     );

@@ -45,18 +45,36 @@ public enum AppBadge {
     /// - `mail`, `chat`: fresh reads, nil when unreadable. `lastMail`, `lastChat`: the previous known values.
     /// - `current`: the number on the icon now (a push may have set it). `markedRead`: mail just read here.
     public static func value(
-        mail: Int?, chat: Int?, lastMail: Int? = nil, lastChat: Int? = nil, current: Int = 0, markedRead: Int = 0
+        mail: Int?, chat: Int?, lastMail: Int? = nil, lastChat: Int? = nil, current: Int? = 0, markedRead: Int = 0
     ) -> Int? {
         let mailPart = mail.map { max($0, 0) } ?? lastMail.map { max($0 - max(markedRead, 0), 0) }
         guard let mailPart else {
             // Mail never known: a read mail still lowers the icon, else it stays.
-            guard markedRead > 0 else { return nil }
+            guard markedRead > 0, let current else { return nil }
             return max(current - markedRead, 0)
         }
         // Chat unreadable and never known: what the icon holds beyond the mail it was set with (the mail just read
         // here was still in it).
         let mailBefore = lastMail ?? mailPart + max(markedRead, 0)
-        let chatPart = chat.map { max($0, 0) } ?? lastChat ?? max(current - mailBefore, 0)
+        let chatPart = chat.map { max($0, 0) } ?? lastChat ?? max((current ?? mailBefore) - mailBefore, 0)
         return mailPart + chatPart
     }
+}
+
+/// The number last put on the icon, kept in the App Group's defaults. The system's own value cannot be read without
+/// waiting for the notification service (`applicationIconBadgeNumber` blocks the main thread on it), so the app and
+/// the notification extension, which set the icon, both write it here and the app reads this one.
+public struct BadgeMemory {
+    private static let key = "iconBadge"
+    private let defaults: UserDefaults?
+
+    public init(_ defaults: UserDefaults?) { self.defaults = defaults }
+
+    /// Nil: nothing written yet (the first opening after an update), so the icon's number is unknown.
+    public var value: Int? {
+        guard let defaults, defaults.object(forKey: Self.key) != nil else { return nil }
+        return max(defaults.integer(forKey: Self.key), 0)
+    }
+
+    public func write(_ value: Int) { defaults?.set(max(value, 0), forKey: Self.key) }
 }

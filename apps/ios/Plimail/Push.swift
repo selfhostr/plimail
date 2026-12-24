@@ -218,6 +218,7 @@ final class PushCenter {
         await ReminderCenter.shared.clear()
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
+        BadgeMemory(Self.previewDefaults).write(0)
         try? await center.setBadgeCount(0)
     }
 
@@ -331,10 +332,12 @@ final class PushCenter {
         guard
             let value = AppBadge.value(
                 mail: mail, chat: chat, lastMail: lastMail, lastChat: lastChat,
-                current: UIApplication.shared.applicationIconBadgeNumber, markedRead: markedRead)
+                current: BadgeMemory(Self.previewDefaults).value, markedRead: markedRead)
         else { return }
         if let mail { lastMail = mail } else if markedRead > 0, let last = lastMail { lastMail = max(last - markedRead, 0) }
         if let chat { lastChat = chat }
+        // Written first: the extension may set the icon meanwhile, and it writes after us.
+        BadgeMemory(Self.previewDefaults).write(value)
         try? await UNUserNotificationCenter.current().setBadgeCount(value)
     }
 

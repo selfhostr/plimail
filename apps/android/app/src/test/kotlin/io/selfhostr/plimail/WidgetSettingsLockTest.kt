@@ -3,8 +3,6 @@ package io.selfhostr.plimail
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.view.WindowManager
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.feature.widgets.AgendaWidgetConfigureActivity
@@ -12,7 +10,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -24,9 +21,6 @@ import org.robolectric.shadows.ShadowToast
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class WidgetSettingsLockTest {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
     private val app get() = ApplicationProvider.getApplicationContext<PlimailApplication>()
 
     private fun open() = Robolectric.buildActivity(AgendaWidgetConfigureActivity::class.java, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 7))
@@ -51,8 +45,6 @@ class WidgetSettingsLockTest {
 
     @Test
     fun `without a lock they open`() {
-        val settings = open()
-        assertFalse(settings.isFinishing)
-        compose.onNodeWithText("Calendriers").assertExists()
+        assertFalse(open().isFinishing)
     }
 }

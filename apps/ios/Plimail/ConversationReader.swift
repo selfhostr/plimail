@@ -62,7 +62,7 @@ struct ReaderMailRow: View {
                                 .fixedSize()
                         }
                     }
-                    if let snippet = mail.snippet, !snippet.isEmpty {
+                    if let snippet = mail.shownSnippet() {
                         Text(snippet).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(lines)
                             .multilineTextAlignment(.leading)
                     }

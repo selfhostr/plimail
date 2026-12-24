@@ -212,6 +212,16 @@ public struct MessageBody: Sendable, Hashable, Codable {
     }
 }
 
+extension MessageSummary {
+    /// The start of the text a list shows. The server keeps the first line of an OpenPGP message for an encrypted one:
+    /// that is said in words.
+    public func shownSnippet(inDrafts: Bool = false) -> String? {
+        guard let snippet, !snippet.isEmpty else { return nil }
+        guard snippet.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-----BEGIN PGP MESSAGE-----") else { return snippet }
+        return (inDrafts ? MailWarning.encryptedDraftPreview : MailWarning.encryptedPreview).text
+    }
+}
+
 extension MessageBody {
     /// The body as text, to quote in a reply: the text part, else the HTML without its tags.
     public var plainText: String? {
@@ -404,6 +414,21 @@ public struct Draft: Sendable, Hashable {
             references: message.references, accountId: message.accountId,
             saved: DraftPointer(uid: uid, folder: message.folder, accountId: message.accountId),
             bodyHasSignature: true)
+    }
+
+    /// What opening a message of the Drafts folder does.
+    public enum Opening: Sendable, Hashable {
+        /// The composer, where it is saved again in place.
+        case compose(Draft)
+        /// It was saved encrypted (`pgp` of its body): the composer would show it empty and a save would take it away.
+        case encrypted
+        /// The reader: nothing to save in place.
+        case read
+    }
+
+    public static func opening(_ message: MessageDetail, body: MessageBody?) -> Opening {
+        if body?.pgp == .encrypted { return .encrypted }
+        return resuming(message, body: body).map(Opening.compose) ?? .read
     }
 
     /// A `mailto:` link: its addresses, and the subject, body and copies it names.

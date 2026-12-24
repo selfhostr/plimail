@@ -195,7 +195,7 @@ struct ConversationMemberRow: View {
                     .fixedSize()
                     .layoutPriority(2)
                 }
-                if let snippet = message.snippet, !snippet.isEmpty {
+                if let snippet = message.shownSnippet() {
                     Text(snippet)
                         .plimailFont(13, weight: message.isRead ? .regular : .medium)
                         .foregroundStyle(message.isRead ? Color.ink2 : Color.inkBody)

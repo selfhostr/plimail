@@ -560,14 +560,18 @@ struct InboxView: View {
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         let chosen = selection?.contains(message.id) == true
         var inSentBox = false
-        if case .mailbox(let mailbox) = scope { inSentBox = mailbox.role == .sent || mailbox.role == .drafts }
+        var inDrafts = false
+        if case .mailbox(let mailbox) = scope {
+            inDrafts = mailbox.role == .drafts
+            inSentBox = mailbox.role == .sent || inDrafts
+        }
         let recipients = message.listRecipients(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
         let name = message.listName(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
         let namesRecipients = recipients != nil || inSentBox
         return actionable(message) {
             MessageRow(
                 message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
-                chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
+                chosen: chosen, client: store.client, labels: store.labels(of: message.labels), inDrafts: inDrafts,
                 onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
             )
         }
@@ -1244,10 +1248,10 @@ struct InboxView: View {
                 async let detail = store.client.message(id: message.id)
                 async let body = store.client.body(messageId: message.id)
                 let (loadedDetail, loadedBody) = try await (detail, body)
-                if let draft = Draft.resuming(loadedDetail, body: loadedBody) {
-                    store.write(draft)
-                } else {
-                    path.append(message)
+                switch Draft.opening(loadedDetail, body: loadedBody) {
+                case .compose(let draft): store.write(draft)
+                case .encrypted: store.show(MailWarning.encryptedDraft.text)
+                case .read: path.append(message)
                 }
             } catch {
                 if let text = model.failure(error) { store.show(text, isError: true) }
@@ -1551,6 +1555,8 @@ struct MessageRow: View {
     var client: PlimailClient?
     /// The message's labels, under its subject.
     var labels: [MailLabel] = []
+    /// The row is in a Drafts folder.
+    var inDrafts = false
     /// A tap on the avatar: selects the row, as on the web.
     var onAvatarTap: (() -> Void)?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
@@ -1615,7 +1621,7 @@ struct MessageRow: View {
                     .plimailFont(15, weight: weight)
                     .foregroundStyle(Color.inkBody)
                     .lineLimit(lines)
-                if showsPreview, let snippet = message.snippet, !snippet.isEmpty {
+                if showsPreview, let snippet = message.shownSnippet(inDrafts: inDrafts) {
                     Text(snippet)
                         .plimailFont(13)
                         .foregroundStyle(Color.ink2)

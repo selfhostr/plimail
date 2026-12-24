@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -134,6 +136,10 @@ fun PlimailNavHost(
     LifecycleResumeEffect(signedIn) {
         if (signedIn) badges.refresh()
         onPauseOrDispose {}
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(signedIn, lifecycle) {
+        if (signedIn) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { badges.follow() }
     }
     // The user's own profile (name, photo, status), shared by the avatar of every tab's header and the Profil screen;
     // read again at each return to the app, and forgotten at a sign-out.

@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.rooms
 
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -83,6 +86,18 @@ internal fun quoteFrame(text: String): ChatFrame.Quote? {
     return ChatFrame.Quote(conversation, quote.toString())
 }
 
+/** `new_messages` (specs/ws.md): a folder got mail. It names five at most; `count` says how many there are. */
+internal fun newMailFrame(text: String): ChatFrame.Mail? {
+    val obj = frame(text) ?: return null
+    if (obj.str("type") != "new_messages") return null
+    val account = obj.str("accountId") ?: return null
+    val folder = obj.str("folder") ?: return null
+    // Only « Notify me » mail filed elsewhere: nothing new in this folder.
+    val count = obj.str("count")?.toIntOrNull()?.also { if (it <= 0) return null }
+    val ids = (obj["messages"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("id") }
+    return ChatFrame.Mail(MailNews.Arrived(account, folder, ids, all = ids.isNotEmpty() && count == ids.size))
+}
+
 /** What the phone says on the socket: `{"type":"typing","conversationId","parentId"?}` (specs/ws.md#typing). */
 internal fun typingPayload(conversationId: String, parentId: String?): String = buildJsonObject {
     put("type", "typing")
@@ -98,7 +113,7 @@ private fun frame(text: String): JsonObject? = try {
 
 private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.takeIf { p -> p !is JsonNull }?.content }.getOrNull() }
 
-/** What the one socket tells: it (re)opened, the rooms or the bots changed, a message of a conversation was edited. */
+/** What the one socket tells: it (re)opened, the rooms or the bots changed, a message of a conversation was edited, mail came. */
 internal sealed interface ChatFrame {
     data object Open : ChatFrame
     data object Rooms : ChatFrame
@@ -107,6 +122,7 @@ internal sealed interface ChatFrame {
     data class Typing(val conversationId: String, val parentId: String?, val userId: String, val name: String) : ChatFrame
     data class Posted(val conversationId: String, val authorId: String?, val parentId: String?) : ChatFrame
     data class Quote(val conversationId: String, val quote: String) : ChatFrame
+    data class Mail(val news: MailNews.Arrived) : ChatFrame
 }
 
 /** What a chat screen follows on the socket (see [ChatLive]). */
@@ -160,7 +176,7 @@ interface BotTicks {
 }
 
 /**
- * The server's one WebSocket for the chat events the phone follows (rooms, bots, edits). The device token goes as the
+ * The server's one WebSocket for the events the phone follows (rooms, bots, messages, new mail). The device token goes as the
  * bearer of the upgrade (specs/api/auth.md, "WebSocket binding"), never in the URL. It is opened while at least one
  * collector needs it and closed with the last one, whoever it serves. It comes back after a loss, with a pause that
  * grows and goes back to the short one only after the server said `connected`; nothing is replayed, so a tick is also
@@ -171,7 +187,7 @@ internal class RoomsEvents(
     source: Flow<ChatFrame>,
     scope: CoroutineScope,
     private val sender: (String) -> Boolean = { false },
-) : RoomTicks, BotTicks, ChatLive {
+) : RoomTicks, BotTicks, ChatLive, LiveMail {
     @Inject
     constructor(client: OkHttpClient) : this(SocketSender(), client)
 
@@ -193,6 +209,14 @@ internal class RoomsEvents(
             is ChatFrame.Posted -> LiveEvent.Posted(it.conversationId, it.authorId, it.parentId)
             is ChatFrame.Edit -> LiveEvent.Edited(it.conversationId)
             is ChatFrame.Quote -> LiveEvent.Quote(it.conversationId, it.quote)
+            else -> null
+        }
+    }
+
+    override fun news(): Flow<MailNews> = frames.mapNotNull {
+        when (it) {
+            ChatFrame.Open -> MailNews.Connected
+            is ChatFrame.Mail -> it.news
             else -> null
         }
     }
@@ -233,6 +257,7 @@ internal class RoomsEvents(
                                             quoteFrame(text)?.let { trySend(it) }
                                             typingFrame(text)?.let { trySend(it) }
                                             postedFrame(text)?.let { trySend(it) }
+                                            newMailFrame(text)?.let { trySend(it) }
                                         }
                                     }
                                 }

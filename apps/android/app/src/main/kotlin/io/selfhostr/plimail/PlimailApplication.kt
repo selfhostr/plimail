@@ -16,6 +16,8 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.AppOnScreen
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.push.NewMailListener
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
@@ -122,10 +124,13 @@ class PlimailApplication : Application() {
     }
 }
 
-/** A new-mail push also brings the mail itself to the phone, for when there is no network. */
+/** A new-mail push also brings the mail itself to the phone, for when there is no network, and tells the open list. */
 @Module
 @InstallIn(SingletonComponent::class)
 object NewMailModule {
     @Provides
-    fun newMailListener(@ApplicationContext context: Context): NewMailListener = NewMailListener { OfflineWork.newMail(context) }
+    fun newMailListener(@ApplicationContext context: Context, pushed: PushedMail): NewMailListener = NewMailListener {
+        pushed.tell(MailNews.Arrived(it.accountId, it.folder, listOf(it.messageId), all = it.count == 1))
+        OfflineWork.newMail(context)
+    }
 }

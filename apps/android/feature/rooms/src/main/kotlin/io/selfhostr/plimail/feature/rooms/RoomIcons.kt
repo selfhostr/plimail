@@ -122,6 +122,9 @@ internal abstract class CallBindings {
     @Binds
     abstract fun chatLive(impl: RoomsEvents): ChatLive
 
+    @Binds
+    abstract fun liveMail(impl: RoomsEvents): io.selfhostr.plimail.core.network.LiveMail
+
     companion object {
         @Provides
         fun engines(@ApplicationContext context: android.content.Context): RoomEngineFactory =

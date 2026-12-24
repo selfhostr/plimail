@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
@@ -13,8 +16,12 @@ import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -733,5 +740,77 @@ class InboxViewModelTest {
         val s = vm.state.await { it.rows.size == 149 && it.rows.any { r -> r.starred } }
         assertTrue(s.rows.none { it.id == mailId(120) })
         assertTrue(s.rows.single { it.starred }.let { it.id == mailId(130) && it.unread })
+    }
+
+    private val news = MutableSharedFlow<MailNews>(extraBufferCapacity = 64)
+    private val pushed = PushedMail()
+
+    /** The list on screen, following the socket and the pushes. */
+    private suspend fun CoroutineScope.followed(gapMs: Long = 0): Pair<InboxViewModel, Job> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = InboxViewModel(repo, { NOON }, undo, live = object : LiveMail { override fun news() = news }, pushed = pushed)
+        vm.liveGapMs = gapMs
+        vm.resumed()
+        vm.state.await { it.rows.size == 2 && !it.loading && it.accounts.isNotEmpty() }
+        val job = launch { vm.follow() }
+        news.subscriptionCount.await { it == 1 }
+        return vm to job
+    }
+
+    private fun arrived(vararg ids: String, folder: String = "INBOX", account: String = ACCOUNT_A, all: Boolean = true) =
+        MailNews.Arrived(account, folder, ids.toList(), all)
+
+    @Test
+    fun `new mail told by the socket comes on the open list with one read, the push for it asks nothing`() = runBlocking<Unit> {
+        val (vm, job) = followed()
+        val reads = routes.count("GET /api/mail/messages")
+        routes.replace("GET /api/mail/messages", 200, list(nth(0), today, yesterday))
+        news.emit(arrived(mailId(0)))
+        assertEquals(mailId(0), vm.state.await { it.rows.size == 3 && it.newMails == 1 }.rows[0].id)
+        pushed.tell(arrived(mailId(0)))
+        kotlinx.coroutines.delay(300)
+        assertEquals(reads + 1, routes.count("GET /api/mail/messages"))
+        // Nothing was synced for it, and the accounts were not read again.
+        assertEquals(0, routes.count("POST /api/mail/sync"))
+        assertEquals(1, routes.count("GET /api/accounts"))
+        job.cancel()
+    }
+
+    @Test
+    fun `a push alone does it too, when the socket is down`() = runBlocking<Unit> {
+        val (vm, job) = followed()
+        routes.replace("GET /api/mail/messages", 200, list(nth(0), today, yesterday))
+        pushed.tell(arrived(mailId(0)))
+        vm.state.await { it.rows.size == 3 }
+        job.cancel()
+    }
+
+    @Test
+    fun `a quiet list asks nothing, nor for mail of another folder, nor once the list has left`() = runBlocking<Unit> {
+        val (_, job) = followed()
+        val reads = routes.count("GET /api/mail/messages")
+        // The socket opened just after the list was read.
+        news.emit(MailNews.Connected)
+        news.emit(arrived("x", folder = "Archive"))
+        news.emit(arrived(today.id()))
+        kotlinx.coroutines.delay(400)
+        assertEquals(reads, routes.count("GET /api/mail/messages"))
+        job.cancelAndJoin()
+        news.emit(arrived("y"))
+        kotlinx.coroutines.delay(200)
+        assertEquals(reads, routes.count("GET /api/mail/messages"))
+    }
+
+    @Test
+    fun `a burst of new mail is two reads, not one each`() = runBlocking<Unit> {
+        val (_, job) = followed(gapMs = 400)
+        val reads = routes.count("GET /api/mail/messages")
+        repeat(30) {
+            news.emit(arrived("new-$it", all = false))
+            kotlinx.coroutines.delay(5)
+        }
+        kotlinx.coroutines.delay(1_200)
+        assertEquals(reads + 2, routes.count("GET /api/mail/messages"))
+        job.cancel()
     }
 }

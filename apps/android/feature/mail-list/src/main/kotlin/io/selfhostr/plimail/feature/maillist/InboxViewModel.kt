@@ -9,6 +9,9 @@ import io.selfhostr.plimail.api.models.MailLabel
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.parseLabelColor
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
@@ -26,6 +29,8 @@ import io.selfhostr.plimail.feature.maillist.data.ownAddresses
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +38,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -231,11 +239,20 @@ class InboxViewModel @Inject constructor(
     private val clock: MailClock,
     private val undoCenter: UndoCenter,
     favicons: FaviconCache? = null,
+    private val live: LiveMail? = null,
+    private val pushed: PushedMail? = null,
 ) : ViewModel() {
     /** Where the rows get their senders' icons. */
     val favicons: FaviconSource? = favicons
     private val local = MutableStateFlow(Local())
     private var noticeJob: Job? = null
+
+    /** At least that long between two reads the server's news ask for. */
+    internal var liveGapMs = 5_000L
+
+    /** When the list was last asked. */
+    @Volatile
+    private var readAt = System.nanoTime() - FRESH_NS
 
     val state: StateFlow<InboxUiState> = combine(
         repo.current,
@@ -362,6 +379,43 @@ class InboxViewModel @Inject constructor(
     }
 
     private var resuming: Job? = null
+
+    /**
+     * New mail, told by the server while the list is in front (the screen calls it then, and cancels it): the first page is
+     * read again as at a return, so it comes above under the pill, without a pull. Never on a timer: nothing is asked while
+     * nothing comes, one read serves a burst, and none is made for mail that is there already.
+     */
+    suspend fun follow() = coroutineScope {
+        val told = ArrayList<MailNews>()
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            merge(live?.news() ?: emptyFlow(), pushed?.news ?: emptyFlow()).collect {
+                told += it
+                wake.trySend(Unit)
+            }
+        }
+        for (ask in wake) {
+            // A read on its way (a pull, the return to the list) may bring it already.
+            local.first { !it.refreshing && !it.loading }
+            resuming?.join()
+            val news = told.toList()
+            told.clear()
+            val mailbox = repo.current.value
+            if (news.none { it.changes(mailbox) }) continue
+            load { repo.loadFirst(mailbox, keepOlder = true) }
+            delay(liveGapMs)
+        }
+    }
+
+    private fun MailNews.changes(mailbox: Mailbox): Boolean = when (this) {
+        // Just read: the socket opens a moment after the list.
+        MailNews.Connected -> System.nanoTime() - readAt > FRESH_NS
+        is MailNews.Arrived -> when (mailbox) {
+            Mailbox.Unified -> inInbox && repo.accounts.value?.firstOrNull { it.id == accountId }?.includeInUnifiedInbox != false
+            is Mailbox.Folder -> mailbox.accountId == accountId && (mailbox.path == folder || (inInbox && mailbox.isInbox))
+            is Mailbox.Label -> false
+        } && !(all && repo.pages.value[mailbox]?.rows.orEmpty().mapTo(HashSet()) { it.id }.containsAll(ids))
+    }
 
     private var shownOnce = false
 
@@ -612,6 +666,7 @@ class InboxViewModel @Inject constructor(
 
     /** A read that failed leaves what was kept on screen, under the banner that says it is not up to date. */
     private suspend fun load(block: suspend () -> Unit) {
+        readAt = System.nanoTime()
         try {
             block()
             local.update { it.copy(stale = false) }
@@ -637,6 +692,7 @@ class InboxViewModel @Inject constructor(
 
     private companion object {
         const val NOTICE_MS = 4_000L
+        const val FRESH_NS = 5_000_000_000L
     }
 }
 

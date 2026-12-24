@@ -31,7 +31,7 @@ data class NewMailPayload(
 
 /** Told of each new-mail push, shown or not. Must return at once. */
 fun interface NewMailListener {
-    fun newMail()
+    fun newMail(payload: NewMailPayload)
 }
 
 /**

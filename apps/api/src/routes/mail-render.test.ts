@@ -250,6 +250,20 @@ describe('mail.renderBody', () => {
     }
   });
 
+  it('believes no sender in the Junk folder', async () => {
+    const w = await world({ imageWhitelist: { domains: ['known.example'] } });
+    await w.contact({ display_name: 'Ann', primary_email: 'ann@known.example' });
+    const id = await w.message({ html: '<img src="https://cdn.example/a.png">' }, true, 'ann@known.example');
+    const blocked = async () =>
+      (await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).remoteImagesBlocked;
+    expect(await blocked()).toBe(false);
+    await q("INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, 'Junk', 'Junk', '/')", [
+      w.accountId,
+    ]);
+    await q("UPDATE messages SET folder = 'Junk' WHERE id = $1", [id]);
+    expect(await blocked()).toBe(true);
+  });
+
   it('asks before the remote images of a draft: they are those of the mail it quotes', async () => {
     const w = await world();
     await w.contact({ display_name: 'Me', primary_email: w.address });

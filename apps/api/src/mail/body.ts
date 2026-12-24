@@ -39,7 +39,7 @@ import type { MailOps } from './engine.ts';
 import { type ImageSigner, sniffImageType } from './imageProxy.ts';
 import { type InlineImageSigner, type InlineImageUrl, inlineImageUrl } from './inlineImageUrls.ts';
 import { paintsItsOwnColors } from './render.ts';
-import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
+import { FOLDER_UID_VALIDITY, IN_JUNK, IS_DRAFT, refOf } from './store.ts';
 
 export const BODY_FETCH_TIMEOUT_MS = 40_000;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -91,6 +91,7 @@ export type BodyRow = {
   uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
+  in_junk?: boolean;
   /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
   inline_images?: ReadonlyMap<string, InlineImage>;
   /** Those served by URL (`withBodyImages` with a signer): the table holds them, their bytes are not read. */
@@ -129,7 +130,7 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
       'm.in_reply_to',
       'm.thread_references',
     ])
-    .select(sql<boolean>`${IS_DRAFT}`.as('is_draft'))
+    .select([sql<boolean>`${IS_DRAFT}`.as('is_draft'), sql<boolean>`${IN_JUNK}`.as('in_junk')])
     .select(FOLDER_UID_VALIDITY.as('uid_validity'))
     .where('m.id', '=', id)
     .where('a.user_id', '=', userId)
@@ -309,15 +310,17 @@ export async function knownSender(db: Database, userId: string, email: string | 
 /**
  * The image preferences of one body: `senderKnown` is looked up only when it can change the answer (images
  * blocked by the preference, `remoteImagesKnown` on, the sender not already trusted). A draft is the user's own, but
- * the pictures it quotes are of the mail it answers: its From says nothing about them.
+ * the pictures it quotes are of the mail it answers: its From says nothing about them. In Junk no From is
+ * believed, the trusted senders' neither.
  */
 export async function bodyImagePrefs(
   db: Database,
   userId: string,
-  row: Pick<BodyRow, 'from_email' | 'is_draft'>,
+  row: Pick<BodyRow, 'from_email' | 'is_draft' | 'in_junk'>,
   forceShow: boolean,
 ): Promise<{ prefs: ImagePrefs; senderKnown: boolean }> {
-  const prefs = await imagePrefs(db, userId);
+  const stored = await imagePrefs(db, userId);
+  const prefs = row.in_junk ? { ...stored, known: false, addresses: [], domains: [] } : stored;
   const asks = !row.is_draft && prefs.known !== false && imagesBlocked(prefs, row.from_email, forceShow);
   return { prefs, senderKnown: asks && !prefs.never ? await knownSender(db, userId, row.from_email) : false };
 }

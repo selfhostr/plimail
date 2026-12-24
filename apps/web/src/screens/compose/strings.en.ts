@@ -54,7 +54,8 @@ export const tc: Shape<typeof fr> = {
   laterTomorrow: (time: string) => `Tomorrow morning, ${time}`,
   laterMonday: (time: string) => `Monday morning, ${time}`,
   encrypt: 'Encrypt with PGP',
-  encryptOnHint: 'Encrypted with PGP: only the recipients can read it.',
+  encryptOnHint:
+    'Encrypted with PGP: only the recipients can read it. The subject stays readable by everyone.',
   encrypted: 'Encrypted',
   formatBar: 'Formatting bar',
   restored: 'Draft restored.',

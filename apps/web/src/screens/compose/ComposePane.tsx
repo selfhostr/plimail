@@ -10,6 +10,7 @@ import { type Identity, identitiesOf, identityOption } from '../../accounts/iden
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { openedDraft, sealedDraftBody, sealedKeepsFiles } from '../../pgp/draft.ts';
@@ -468,9 +469,8 @@ const deleteCopy = (pointer: DraftPointer) =>
   });
 
 function errorText(err: unknown, fallback: string): string {
-  return err instanceof ApiError && err.message && !err.message.startsWith('HTTP ')
-    ? `${fallback} ${err.message}`
-    : fallback;
+  const why = err instanceof ApiError ? plainMessage(err.message) : null;
+  return why ? `${fallback} ${why}` : fallback;
 }
 
 export function ComposeForm(props: {

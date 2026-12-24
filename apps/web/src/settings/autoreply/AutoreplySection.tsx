@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { announce } from '../../a11y/announce.ts';
 import { api, useAccounts } from '../../app/api.ts';
+import { plainError } from '../../app/plain/plain.ts';
 import { Segmented, Select, Toggle } from '../Controls.tsx';
 import {
   Advanced,
@@ -53,7 +54,7 @@ function errorText(err: unknown): string {
   if (err.status === 409) return at.errors.conflict;
   if (err.status === 502) return at.errors.upstream;
   if (err.status === 400 && err.code?.startsWith('sieve_')) return at.errors.unsupported;
-  if (err.status === 400) return err.message || at.errors.generic;
+  if (err.status === 400) return plainError(err, at.errors.generic);
   if (err.status === 404) return k.unavailable;
   return at.errors.generic;
 }

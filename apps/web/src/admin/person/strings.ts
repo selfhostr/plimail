@@ -16,6 +16,13 @@ export const adu = defineStrings('admin.person.strings.adu', {
   totpSetup:
     'Cette instance exige la double authentification : activez d’abord la vôtre dans Réglages, Sécurité.',
   noPassword: 'Votre compte n’a pas de mot de passe : cette action n’est pas possible depuis ce compte.',
+  tooNew: {
+    password: (time: string) =>
+      `Votre mot de passe a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Possible à partir de ${time}.`,
+    totp: (time: string) =>
+      `Votre application d’authentification a été ajoutée il y a moins d’une heure : elle ne peut pas encore confirmer votre identité. Possible à partir de ${time}.`,
+    passkey: 'Une clé d’accès enregistrée plus tôt le peut dès maintenant.',
+  },
   reasons: {
     auth_refused: 'Identifiants refusés.',
     unreachable: 'Le serveur ne répond pas.',

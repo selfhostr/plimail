@@ -39,6 +39,7 @@ export const adx: Shape<typeof fr> = {
   setting: {
     state: 'Stato',
     active: 'Attivo',
+    failing: 'In errore',
     incomplete: 'Incompleto',
     off: 'Inattivo',
     model: 'Modello',

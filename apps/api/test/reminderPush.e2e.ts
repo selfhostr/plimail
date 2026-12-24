@@ -266,7 +266,12 @@ try {
     await q('SELECT key, due_at, sent_at FROM calendar_reminder_pushes WHERE user_id = $1', [user])
   ).rows;
   say('claims', { claims });
-  check(claims.length === 1, 'one claim in calendar_reminder_pushes');
+  // The event's own, and the one of its title and start (dedupeKeysOf): the row has no iCal UID, or there would be three.
+  const keys = claims.map((r) => String(r.key).split('|')[0]).sort();
+  check(
+    JSON.stringify(keys) === JSON.stringify([eventId, 't'].sort()),
+    'one claim for the event and one for the appointment in calendar_reminder_pushes',
+  );
 } finally {
   await t.close();
   relay.close();

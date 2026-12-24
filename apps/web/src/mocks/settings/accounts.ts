@@ -231,6 +231,19 @@ export const accountsHandlers: RequestHandler[] = [
     if (b.protocol === 'jmap') {
       const url = String(b.jmap_session_url ?? '');
       const bad = b.auth_pass === 'wrong' || b.jmap_token === 'wrong';
+      // An address whose DNS names a server of another domain: nothing is sent to it before the person types it.
+      if (!url && String(b.email_address).endsWith('@ailleurs.test'))
+        return {
+          ok: true,
+          protocol: 'jmap',
+          jmap: {
+            ok: false,
+            code: 'connection',
+            error:
+              "JMAP: the mail server found for this address is jmap.hosteur.test, on another domain, and nothing was sent to it. If it is your provider's, enter https://jmap.hosteur.test/.well-known/jmap as the session URL and try again",
+          },
+          session_url: 'https://jmap.hosteur.test/.well-known/jmap',
+        };
       return {
         ok: true,
         protocol: 'jmap',

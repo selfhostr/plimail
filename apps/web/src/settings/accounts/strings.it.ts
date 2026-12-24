@@ -161,6 +161,8 @@ export const a: Shape<typeof fr> = {
     protocol: 'Protocollo',
     jmapUrl: 'URL di sessione JMAP (facoltativo)',
     jmapUrlHint: "Lascia vuoto per la scoperta automatica a partire dall'indirizzo.",
+    jmapUrlNeeded: (host: string, url: string) =>
+      `Digita l’indirizzo del server. Quello trovato per il tuo indirizzo (${host}) è di un altro dominio: Plimail non gli invia nulla senza il tuo consenso. Se è quello del tuo fornitore, digita ${url}.`,
     jmapAuth: 'Accesso',
     jmapPassword: 'Nome utente e password',
     jmapToken: 'Token API',
@@ -233,6 +235,7 @@ export const a: Shape<typeof fr> = {
   test: {
     jmap: 'Account JMAP',
     jmapOk: "Connesso, il server ha accettato l'accesso.",
+    jmapAddressNeeded: 'Account JMAP: l’indirizzo del server va digitato.',
     jmapSession: (u: string) => `Sessione trovata: ${u}`,
     title: 'Prova di connessione',
     running: 'Prova della connessione in corso…',

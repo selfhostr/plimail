@@ -81,6 +81,8 @@ export class RecordingMailer implements SystemMailer {
   fail: boolean | string = false;
   verifyError: string | null = null;
   verified = 0;
+  lastFailure?(): { at: string; message: string } | null;
+  clearFailure?(): void;
   async send(mail: SystemMail, opts?: SendOptions): Promise<void> {
     if (this.fail === true) throw new SystemEmailNotConfigured();
     if (typeof this.fail === 'string') throw new Error(this.fail);

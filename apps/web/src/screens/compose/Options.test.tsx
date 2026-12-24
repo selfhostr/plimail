@@ -73,6 +73,12 @@ describe('« … » of the foot', () => {
     expect(onEncrypt).toHaveBeenLastCalledWith(false);
   });
 
+  it('says, once and calmly, that the subject stays readable when encrypting is on', async () => {
+    renderOptions({ encrypt: true });
+    const dialog = await openOptions();
+    expect(within(dialog).getAllByText(/L’objet reste lisible par tous/)).toHaveLength(1);
+  });
+
   it('shows that something is set on the button itself', () => {
     renderOptions({ encrypt: true });
     expect(screen.getByRole('button', { name: tc.options }).hasAttribute('data-active')).toBe(true);

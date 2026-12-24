@@ -116,6 +116,40 @@ describe('calendar.getMessageInvitation', () => {
     });
   });
 
+  it('says what the calendar copy still holds when a change was mailed after it was added', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await kit.seedCalendar();
+    const first = await mailed(kit, account, 'REQUEST', { ...meeting, extra: ['LOCATION:Salle A'] });
+    await kit.call('GET', '/api/calendar/invitations');
+    expect((await kit.call('POST', '/api/calendar/invitations/add', { uid: 'm1' })).status).toBe(200);
+    // The copy is the mail's own revision: nothing is behind.
+    expect((await card(first)).invitation).toMatchObject({ eventId: expect.any(String), agendaHas: null });
+    const id = await mailed(kit, account, 'REQUEST', {
+      ...meeting,
+      sequence: 1,
+      extra: ['LOCATION:Salle B'],
+    });
+    const { invitation } = await card(id);
+    expect(invitation).toMatchObject({
+      updated: true,
+      location: 'Salle B',
+      eventId: expect.any(String),
+      agendaHas: { start: '2099-03-01T09:00:00.000Z', end: '2099-03-01T10:00:00.000Z', location: 'Salle A' },
+    });
+    // Answering writes the change into the copy: the card then has nothing to warn about.
+    expect(
+      (
+        await kit.call('POST', '/api/calendar/invitations/reply', {
+          uid: 'm1',
+          status: 'ACCEPTED',
+          messageId: id,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await card(id)).invitation).toMatchObject({ agendaHas: null });
+  });
+
   it('shows a cancellation with what it cancels', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

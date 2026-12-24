@@ -256,6 +256,8 @@ export const adminMock = {
   /** What the admin must confirm with, and until when the last confirmation counts. */
   reauth: 'password' as 'password' | 'totp' | 'totpSetup' | 'oidc',
   confirmedUntil: null as string | null,
+  /** The password or authenticator was set less than an hour ago: it confirms nothing until then (ISO instant). */
+  newUntil: null as string | null,
   /** Makes the writes on users and on the system email ask for the confirmation, as the server does. */
   askIdentity: false,
   /** The secret a confirmation must carry (password or code). */
@@ -277,6 +279,8 @@ export const adminMock = {
   /** What `testSystemEmail` answers: null for success, else the error text. No SMTP is ever contacted. */
   systemEmailTestError: null as string | null,
   systemEmailTests: 0,
+  /** What the server remembers of the last send or test that failed, as the real one does (until one works). */
+  systemEmailFailure: null as { at: string; message: string } | null,
 };
 
 const PLAN_HASH = 'a'.repeat(64);
@@ -319,8 +323,10 @@ export function resetAdminMocks() {
   adminMock.systemEmailBodies = [];
   adminMock.systemEmailTestError = null;
   adminMock.systemEmailTests = 0;
+  adminMock.systemEmailFailure = null;
   adminMock.reauth = 'password';
   adminMock.confirmedUntil = null;
+  adminMock.newUntil = null;
   adminMock.askIdentity = false;
   adminMock.prepareBodies = [];
   adminMock.prepareWarnings = [];
@@ -515,7 +521,10 @@ export const adminHandlers: RequestHandler[] = [
     adminMock.invites = adminMock.invites.filter((i) => i.id !== params.id);
     return { ok: true };
   }),
-  mockRoute(route('admin.getSystemEmail'), () => ({ config: adminMock.systemEmail })),
+  mockRoute(route('admin.getSystemEmail'), () => ({
+    config: adminMock.systemEmail,
+    lastFailure: adminMock.systemEmail ? adminMock.systemEmailFailure : null,
+  })),
   mockRoute(route('admin.saveSystemEmail'), async ({ request }) => {
     const b = await body<Record<string, unknown>>(request);
     adminMock.systemEmailBodies.push(b);
@@ -530,6 +539,7 @@ export const adminHandlers: RequestHandler[] = [
       (b.host !== stored.host || Number(b.port) !== stored.port || user !== stored.user)
     )
       return fail(400, 'Enter the SMTP password again to change the server.', { code: 'password_required' });
+    adminMock.systemEmailFailure = null;
     adminMock.systemEmail = {
       host: String(b.host),
       port: Number(b.port) || 587,
@@ -543,6 +553,9 @@ export const adminHandlers: RequestHandler[] = [
   }),
   mockRoute(route('admin.testSystemEmail'), () => {
     adminMock.systemEmailTests += 1;
+    adminMock.systemEmailFailure = adminMock.systemEmailTestError
+      ? { at: new Date().toISOString(), message: adminMock.systemEmailTestError }
+      : null;
     return adminMock.systemEmailTestError ? fail(400, adminMock.systemEmailTestError) : { ok: true };
   }),
   mockRoute(route('admin.deleteSystemEmail'), () => {
@@ -553,10 +566,16 @@ export const adminHandlers: RequestHandler[] = [
   }),
   mockRoute(route('admin.backupReauth'), () => ({
     reauth: adminMock.reauth,
+    ...(adminMock.newUntil && { newUntil: adminMock.newUntil }),
     confirmedUntil: adminMock.confirmedUntil,
   })),
   mockRoute(route('admin.backupConfirm'), async ({ request }) => {
     const b = await body<{ password?: string; totpCode?: string }>(request);
+    if (adminMock.newUntil)
+      return fail(400, 'This was changed less than an hour ago and cannot confirm your identity yet.', {
+        code: 'means_too_new',
+        reauth: adminMock.reauth,
+      });
     if (String(b.password ?? b.totpCode ?? '') !== adminMock.reauthSecret) {
       return fail(400, 'Incorrect password', { reauth: adminMock.reauth });
     }

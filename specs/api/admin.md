@@ -283,6 +283,11 @@ Source: `backend/src/routes/admin.js:602-605`
 `200 { "config": { host, port, tls, user, pass, fromName, fromEmail } }` where `pass` is
 `"••••••••"` when a password is stored, else `""`. The stored password is never returned.
 
+With a `config`, `lastFailure` is `{ at: ISO instant, message }`, the last send or test with it that failed since
+the server started (the SMTP error as it came, 500 characters at most; a refused recipient does not count), or
+`null` once a send or a test worked or the configuration was replaced or deleted. Kept in memory, nothing is
+written. Absent from an older server.
+
 Source: `backend/src/routes/admin.js:609-621`
 
 ## admin.saveSystemEmail

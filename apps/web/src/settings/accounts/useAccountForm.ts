@@ -8,9 +8,11 @@ import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { nextFreeColor } from '../../accounts/palette.ts';
 import { api } from '../../app/api.ts';
+import { plainError } from '../../app/plain/plain.ts';
 import { pushedStale } from '../../app/push.ts';
 import { helpProviderOf } from '../../onboarding/providerHelp.ts';
 import { codeOf, encryptionText, statusOf } from './errors.ts';
+import { type JmapAddress, jmapAddressNeeded } from './jmapAddress.ts';
 import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
 import type { Provider } from './ProviderChoice.tsx';
 import { type MailAccount, useAccountsScope } from './scope.ts';
@@ -175,6 +177,7 @@ export function useAccountForm(
   }, []);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedNeeds, setSavedNeeds] = useState<JmapAddress | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [smtpPasswordError, setSmtpPasswordError] = useState<string | null>(null);
   /** A password to type again: said on its field. True when the refusal was that. */
@@ -305,7 +308,10 @@ export function useAccountForm(
         status === 429
           ? { state: 'tooMany' }
           : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: scope.why?.(err) ?? encryptionText(err.message) ?? err.message }
+            ? {
+                state: 'invalid',
+                message: scope.why?.(err) ?? encryptionText(err.message) ?? plainError(err, a.form.saveError),
+              }
             : { state: 'unreachable' };
     }
     setTest(result);
@@ -373,8 +379,12 @@ export function useAccountForm(
     onError: (err) => {
       const why = scope.why?.(err) ?? (err instanceof ApiError ? encryptionText(err.message) : null);
       if (passwordMissing(err)) return;
+      const needs = jmap && err instanceof ApiError ? jmapAddressNeeded(err.message) : null;
+      setSavedNeeds(needs);
       if (why) setError(why);
-      else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP')) setError(err.message);
+      else if (needs) setError(a.test.jmapAddressNeeded);
+      else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP'))
+        setError(plainError(err, a.form.saveError));
       else setError(a.form.saveError);
     },
   });
@@ -393,6 +403,12 @@ export function useAccountForm(
     (oauth !== null || jmap || portsOk);
   const testRunning = test?.state === 'running';
   /** Adding after a failed test: the second press adds the account anyway. */
+  // The server found by the address alone is of another domain: its address is to be typed, and the field says why.
+  const jmapAddress =
+    draft.jmapUrl.trim() !== '' || !jmap
+      ? null
+      : ((test?.state === 'jmap' && !test.probe.ok ? jmapAddressNeeded(test.probe.error) : null) ??
+        savedNeeds);
   const failedTest =
     addAnyway &&
     adding &&
@@ -500,6 +516,7 @@ export function useAccountForm(
     base,
     testRunning,
     failedTest,
+    jmapAddress,
     submit,
     runTest,
   };

@@ -97,7 +97,45 @@ describe('admin: system email', () => {
     expect(adminMock.systemEmailTests).toBe(1);
     adminMock.systemEmailTestError = 'Invalid login: 535 Authentication failed';
     await user.click(screen.getByRole('button', { name: 'Tester' }));
-    expect(await screen.findByText(/Le test a échoué : Invalid login: 535/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Le test a échoué : Le serveur a refusé le nom d’utilisateur ou le mot de passe\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  const NO_TLS = 'Error upgrading connection with STARTTLS: 502 5.5.1 not implemented';
+
+  it('says in plain words that a server without encryption sends nothing, and the two ways out', async () => {
+    adminMock.systemEmail = { ...stored };
+    adminMock.systemEmailTestError = NO_TLS;
+    const user = await open();
+    expect(screen.getByText('Actif')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Tester' }));
+    const said = await screen.findByText(/Le test a échoué : ce serveur n’offre pas la connexion chiffrée/);
+    expect(said.textContent).toContain('donc rien n’est envoyé.');
+    expect(said.textContent).toContain('Choisissez un serveur qui chiffre (port 587 ou 465)');
+    expect(said.textContent).toContain('« Accepter les serveurs de mail sans chiffrement »');
+    expect(said.textContent).not.toContain('502');
+    // The state follows: not « Actif » while the last try failed.
+    expect(screen.queryByText('Actif')).toBeNull();
+    expect(screen.getByText('En échec')).toBeTruthy();
+    // It works again: the state does too.
+    adminMock.systemEmailTestError = null;
+    await user.click(screen.getByRole('button', { name: 'Tester' }));
+    expect(await screen.findByText(/Connexion au serveur SMTP réussie/)).toBeTruthy();
+    expect(screen.getByText('Actif')).toBeTruthy();
+  });
+
+  it('does not say Actif on opening when the server remembers a send that failed', async () => {
+    adminMock.systemEmail = { ...stored };
+    adminMock.systemEmailFailure = { at: '2026-12-24T13:00:00.000Z', message: NO_TLS };
+    await open();
+    expect(await screen.findByText('En échec')).toBeTruthy();
+    expect(screen.queryByText('Actif')).toBeNull();
+    expect(
+      (await screen.findByText(/Le dernier envoi a échoué : ce serveur n’offre pas/)).textContent,
+    ).toContain('Accepter les serveurs de mail sans chiffrement');
   });
 
   it('names the switch when the server is on the local network, and asks who is there before turning it on', async () => {

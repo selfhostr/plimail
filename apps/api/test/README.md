@@ -21,6 +21,10 @@ Do not write DDL by hand in a test: if the schema is missing something, fix the 
 pnpm lab:up && pnpm --filter @plimail/api test:db
 ```
 
+The other packages (`*.pg.test.ts` of the engine, core and mime, and the lab suites) use one database made by
+`scripts/lab-testdb.sh` or `createTestDatabase` of `@plimail/lab`: the same startup path, through
+`src/testing/migrateTestDb.ts`.
+
 `test:db` defaults to the lab Postgres (`postgres://plimail:plimail@localhost:5433/plimail`); set
 `PLIMAIL_TEST_DATABASE_URL` to use another server (the user needs `CREATEDB`). The Lab workflow runs it in CI.
 With the variable set in your shell, the unit tests in `src/` also run on the server instead of PGlite.

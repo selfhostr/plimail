@@ -38,7 +38,7 @@ describe('admin: backup, confirmation', () => {
     expect(screen.queryByRole('button', { name: 'Préparer la sauvegarde' })).toBeNull();
     await user.type(screen.getByLabelText('Mot de passe'), 'nope');
     await user.click(screen.getByRole('button', { name: 'Confirmer' }));
-    expect(await screen.findByText('Incorrect password')).toBeTruthy();
+    expect(await screen.findByText('Mot de passe incorrect.')).toBeTruthy();
     await user.clear(screen.getByLabelText('Mot de passe'));
     await user.type(screen.getByLabelText('Mot de passe'), SECRET);
     await user.click(screen.getByRole('button', { name: 'Confirmer' }));
@@ -53,6 +53,14 @@ describe('admin: backup, confirmation', () => {
     await user.type(screen.getByLabelText('Code de double authentification'), '123456');
     await user.click(screen.getByRole('button', { name: 'Confirmer' }));
     expect(await screen.findByRole('button', { name: 'Préparer la sauvegarde' })).toBeTruthy();
+  });
+
+  it('says the hour before asking when the password was changed less than an hour ago', async () => {
+    adminMock.newUntil = new Date(Date.now() + 30 * 60_000).toISOString();
+    await open();
+    expect(await screen.findByText(/Votre mot de passe a été changé il y a moins d’une heure/)).toBeTruthy();
+    expect(screen.getByText(/Possible à partir de \d{2}[:h ]\d{2}/)).toBeTruthy();
+    expect(screen.queryByLabelText('Mot de passe')).toBeNull();
   });
 
   it('explains why an admin without a password cannot back up', async () => {

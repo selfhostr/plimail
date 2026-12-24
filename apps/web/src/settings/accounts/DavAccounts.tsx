@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
+import { plainError } from '../../app/plain/plain.ts';
 import { Select } from '../Controls.tsx';
 import {
   Check,
@@ -268,7 +269,7 @@ function DavDialog({
     onSuccess: onSaved,
     onError: (err) =>
       setError(
-        scope.why?.(err) ?? (err instanceof Error && statusOf(err) === 400 ? err.message : a.dav.actionError),
+        scope.why?.(err) ?? (statusOf(err) === 400 ? plainError(err, a.dav.actionError) : a.dav.actionError),
       ),
   });
 

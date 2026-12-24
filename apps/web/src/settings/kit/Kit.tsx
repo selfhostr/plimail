@@ -598,6 +598,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel = k.cancel,
   pending = false,
   canConfirm = true,
   error,
@@ -609,6 +610,8 @@ export function ConfirmDialog({
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  /** For a question whose « no » is an answer of its own (« Garder mes clés »); « Annuler » otherwise. */
+  cancelLabel?: string;
   pending?: boolean;
   canConfirm?: boolean;
   error?: string | null | undefined;
@@ -639,7 +642,7 @@ export function ConfirmDialog({
           )}
           <div className={s.formActions}>
             <TextButton onPress={onCancel} isDisabled={pending} autoFocus>
-              {k.cancel}
+              {cancelLabel}
             </TextButton>
             <TextButton danger onPress={onConfirm} isDisabled={pending || !canConfirm}>
               {pending ? k.pending : confirmLabel}

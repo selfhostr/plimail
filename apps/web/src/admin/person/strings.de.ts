@@ -16,6 +16,13 @@ export const adu: Shape<typeof fr> = {
   totpSetup:
     'Diese Instanz verlangt die Zwei-Faktor-Authentifizierung: Aktivieren Sie zuerst Ihre eigene unter Einstellungen, Sicherheit.',
   noPassword: 'Ihr Konto hat kein Passwort: Diese Aktion ist damit nicht möglich.',
+  tooNew: {
+    password: (time: string) =>
+      `Ihr Passwort wurde vor weniger als einer Stunde geändert: Es kann Ihre Identität noch nicht bestätigen. Möglich ab ${time}.`,
+    totp: (time: string) =>
+      `Ihre Authentifizierungs-App wurde vor weniger als einer Stunde hinzugefügt: Sie kann Ihre Identität noch nicht bestätigen. Möglich ab ${time}.`,
+    passkey: 'Ein früher hinzugefügter Passkey geht sofort.',
+  },
   reasons: {
     auth_refused: 'Zugangsdaten abgelehnt.',
     unreachable: 'Der Server antwortet nicht.',

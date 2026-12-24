@@ -173,6 +173,11 @@ export const ad = defineStrings('admin.strings.ad', {
     saved: 'Réglages enregistrés.',
     testOk: 'Connexion au serveur SMTP réussie : identifiants acceptés. Aucun mail envoyé.',
     testFailed: (why: string) => `Le test a échoué : ${why}`,
+    lastFailed: (why: string) => `Le dernier envoi a échoué : ${why}`,
+    lastFailedOther: 'Le dernier envoi a échoué. Lancez le test pour en voir la raison.',
+    noStarttls: 'ce serveur n’offre pas la connexion chiffrée (STARTTLS), donc rien n’est envoyé.',
+    noStarttlsOut:
+      'Choisissez un serveur qui chiffre (port 587 ou 465), ou activez « Accepter les serveurs de mail sans chiffrement » ci-dessous (seulement pour un serveur de votre réseau).',
     notConfigured: 'Les invitations et les réinitialisations de mot de passe ne partent pas.',
     remove: 'Supprimer la configuration',
     removeConfirm: {

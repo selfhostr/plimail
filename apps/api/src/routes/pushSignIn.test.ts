@@ -215,6 +215,39 @@ describe('a browser push ends with the sign-in that made it', () => {
     expect(await w.reached()).toEqual([OWN]);
   });
 
+  it('one registered again between the reading and the cleaning stays', async () => {
+    const w = await world();
+    await q('DELETE FROM sessions WHERE id = $1', [w.thiefId]);
+    let reads = 0;
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        // Right after the list is read: the same browser, signed in again, registers its subscription.
+        if (reads++ === 0) await w.subscribe(w.own, THIEF);
+        return a.result;
+      },
+    });
+    expect((await new PushStore(db).list(w.ann)).map((s) => s.endpoint)).toEqual([OWN]);
+    expect(reads).toBeGreaterThan(1);
+    expect(await w.stored()).toEqual([OWN, THIEF]);
+    expect(await w.reached()).toEqual([OWN, THIEF]);
+  });
+
+  it('sessions that end are still told when their subscriptions cannot be removed', async () => {
+    const w = await world();
+    const errors: unknown[] = [];
+    const store = new PgSessionStore(t.db, { error: (...e: unknown[]) => void errors.push(e) } as never);
+    await q('ALTER TABLE push_subscription_sign_ins RENAME TO away');
+    try {
+      expect(await store.destroy(w.thiefId)).toBe(true);
+      expect(await store.destroyUser(w.ann)).toEqual([`own-${w.ann}`]);
+    } finally {
+      await q('ALTER TABLE away RENAME TO push_subscription_sign_ins');
+    }
+    expect(errors).toHaveLength(2);
+    expect(await w.reached()).toEqual([]);
+  });
+
   it('one made with a device token ends with the token', async () => {
     const w = await world();
     const made = await createDevice(t.db, {

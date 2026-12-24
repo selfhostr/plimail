@@ -279,6 +279,7 @@ export class InvitationService {
           method,
           updated: false,
           previousStart: null,
+          agendaHas: null,
           replier: claimed?.email
             ? { name: claimed.name, email: claimed.email, status: claimed.status ?? 'NEEDS-ACTION' }
             : null,
@@ -321,12 +322,29 @@ export class InvitationService {
         previousStart = readOccurrence(earlier, ev.recurrenceId, nowMs)?.start ?? null;
       }
     }
+    // What the calendar's own copy still holds when it is of an older revision than this mail: the copy follows only
+    // when the person answers again (and a plain add leaves an existing copy alone), so the card must say it.
+    let agendaHas: { start: string; end: string; location: string | null } | null = null;
+    const copyId = typeof base.eventId === 'string' ? base.eventId : null;
+    if (method === 'REQUEST' && copyId) {
+      const copy = await db
+        .selectFrom('calendar_events')
+        .select('ical')
+        .where('id', '=', copyId)
+        .where('user_id', '=', userId)
+        .executeTakeFirst();
+      if (copy?.ical && sequenceOf(copy.ical, uid, ev.recurrenceId) < ev.sequence) {
+        const held = readOccurrence(copy.ical, ev.recurrenceId, nowMs);
+        if (held) agendaHas = { start: held.start, end: held.end, location: held.location ?? null };
+      }
+    }
     return {
       ...base,
       conflicts,
       method,
       updated: previousStart !== null,
       previousStart,
+      agendaHas,
       replier: null,
     };
   }

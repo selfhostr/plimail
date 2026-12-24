@@ -1,10 +1,12 @@
-import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { lab } from './constants.ts';
 import { uniqueName } from './isolation.ts';
 
-const schemaFile = fileURLToPath(new URL('../../packages/core/test/schema.sql', import.meta.url));
+/** Run, not imported: the lab does not depend on the API. */
+const migrate = fileURLToPath(new URL('../../apps/api/src/testing/migrateTestDb.ts', import.meta.url));
 
 export interface TestDatabase {
   readonly name: string;
@@ -14,7 +16,7 @@ export interface TestDatabase {
 }
 
 /**
- * A throwaway database in the lab Postgres, loaded with the production schema, named after this process.
+ * A throwaway database in the lab Postgres, with the schema of a started server (migrations included), named after this process.
  * One per run, so parallel runs never see each other's rows. Drop it when the run ends.
  */
 export async function createTestDatabase(prefix = 'lab'): Promise<TestDatabase> {
@@ -39,15 +41,7 @@ export async function createTestDatabase(prefix = 'lab'): Promise<TestDatabase> 
     await admin.end();
   }
   try {
-    const client = new pg.Client({ connectionString: url });
-    await client.connect();
-    try {
-      // pg_dump writes psql meta-commands (\restrict, \unrestrict) that the server does not know
-      const sql = (await readFile(schemaFile, 'utf8')).replace(/^\\.*$/gm, '');
-      await client.query(sql);
-    } finally {
-      await client.end();
-    }
+    await promisify(execFile)(process.execPath, [migrate, url]);
   } catch (err) {
     await drop();
     throw err;

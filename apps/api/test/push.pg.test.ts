@@ -110,6 +110,7 @@ describe.skipIf(!url)('push store (postgres)', () => {
       muted: false,
       enabled: true,
       folders: ['INBOX'],
+      places: 'all',
     });
     await db
       .updateTable('email_accounts')

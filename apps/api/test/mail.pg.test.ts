@@ -1249,6 +1249,8 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           'account_email',
           'account_color',
           'delivery_addresses',
+          'sender_failed',
+          'sender_verified',
           'labels',
           'thread_id',
         ].sort(),

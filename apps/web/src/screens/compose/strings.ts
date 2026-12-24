@@ -58,7 +58,8 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   laterTomorrow: (time: string) => `Demain matin, ${time}`,
   laterMonday: (time: string) => `Lundi matin, ${time}`,
   encrypt: 'Chiffrer avec PGP',
-  encryptOnHint: 'Chiffré avec PGP : seuls les destinataires pourront le lire.',
+  encryptOnHint:
+    'Chiffré avec PGP : seuls les destinataires pourront le lire. L’objet reste lisible par tous.',
   encrypted: 'Chiffré',
   formatBar: 'Barre de mise en forme',
   restored: 'Brouillon restauré.',

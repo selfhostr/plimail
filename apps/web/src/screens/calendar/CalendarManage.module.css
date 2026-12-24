@@ -145,6 +145,24 @@
   font-size: var(--fs-md);
 }
 
+.note {
+  margin: 0;
+  color: var(--c-ink-soft);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .buttons {
   display: flex;
   justify-content: flex-end;

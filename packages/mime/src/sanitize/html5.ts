@@ -19,6 +19,11 @@ const MAX_DEPTH = 512; // Chromium caps its tree depth at 512 too
 // reduced to its text.
 const MAX_UNPARSED_TAGS = 20_000;
 
+// Past this many "<" (a report of 5 000 rows and 10 cells has 110 000) neither parser sees the markup: each tag costs
+// objects, several when formatting is re-created, and a 10 MB body of them took seconds and over 1.5 GB of memory on
+// the server's only thread. The mail is reduced to its text.
+const MAX_MARKUP = 150_000;
+
 class TooCostly extends Error {}
 
 function moreStartTagsThan(html: string, limit: number): boolean {
@@ -27,6 +32,12 @@ function moreStartTagsThan(html: string, limit: number): boolean {
     const c = html.charCodeAt(i + 1) | 0x20;
     if (c >= 0x61 && c <= 0x7a && ++count > limit) return true;
   }
+  return false;
+}
+
+function hasMoreMarkupThan(html: string, limit: number): boolean {
+  let count = 0;
+  for (let i = html.indexOf('<'); i !== -1; i = html.indexOf('<', i + 1)) if (++count > limit) return true;
   return false;
 }
 
@@ -68,13 +79,18 @@ function withoutHidden(html: string): string {
 // No tag survives: hidden content and comments go, every tag is removed, then any "<" left is
 // escaped, so nothing can re-form a tag. [^<>] keeps the match from rescanning the rest of the
 // text after each unclosed "<".
-const textOnly = (html: string): string =>
+const textOnly = (html: string, strayBracket = '&lt;'): string =>
   withoutHidden(html)
     .replace(/<[^<>]*>/g, ' ')
-    .replaceAll('<', '&lt;');
+    .replaceAll('<', strayBracket);
 
 export function toBrowserTree(html: string, warn: (message: string) => void): string {
   if (!html) return html;
+  if (hasMoreMarkupThan(html, MAX_MARKUP)) {
+    warn('sanitizeEmail: too much markup, keeping the text only');
+    // A space for each stray "<": millions of entities would cost as much as the tags did.
+    return textOnly(html, ' ');
+  }
   const tagHeavy = moreStartTagsThan(html, MAX_UNPARSED_TAGS);
   if (html.length > MAX_LENGTH && !tagHeavy) return html;
   let budget = 8 * html.length + 4096;

@@ -14,6 +14,7 @@ import { k } from '../settings/kit/strings.ts';
 import { sec } from '../settings/security/strings.ts';
 import { adx } from './extra.ts';
 import { Microsoft365 } from './Microsoft365.tsx';
+import { useIdentity } from './person/identity.tsx';
 import { errorText, isForbidden, useAdminSettings, useAiInstance, useUpdateAiInstance } from './queries.ts';
 import { KeySetting, type ModelChoice, ModelSetting, Setting, TextSetting } from './Setting.tsx';
 import {
@@ -360,9 +361,10 @@ function LinkPreviewsSetting() {
 function ApiTokensSetting() {
   const qc = useQueryClient();
   const state = useAdminSettings();
+  const { guard, dialog } = useIdentity();
   const save = useMutation({
     mutationFn: (on: boolean) =>
-      api.call(route('admin.updateSettings'), { body: { api_tokens_enabled: on } }),
+      guard(() => api.call(route('admin.updateSettings'), { body: { api_tokens_enabled: on } })),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['apiTokens.list'] });
       return qc.invalidateQueries({ queryKey: ['admin.getSettings'] });
@@ -382,6 +384,7 @@ function ApiTokensSetting() {
         )}
       </Setting>
       {save.isError && <ErrorText>{sec.tokens.allowError}</ErrorText>}
+      {dialog}
     </>
   );
 }

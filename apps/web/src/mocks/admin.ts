@@ -437,6 +437,8 @@ export const adminHandlers: RequestHandler[] = [
     if (self(id)) return fail(400, 'Cannot delete your own account');
     const user = findUser(id);
     if (!user) return fail(404, 'User not found');
+    const refused = unconfirmed();
+    if (refused) return refused;
     adminMock.users = adminMock.users.filter((u) => u.id !== id);
     log('admin_user_delete', user.username);
     return { ok: true };
@@ -467,6 +469,8 @@ export const adminHandlers: RequestHandler[] = [
     if (self(id)) return fail(400, 'Use your account settings to end your own sessions.');
     const user = findUser(id);
     if (!user) return fail(404, 'User not found');
+    const refused = unconfirmed();
+    if (refused) return refused;
     adminMock.revoked.push(id);
     log('admin_sessions_revoke', user.username);
     return { ok: true, revoked: 2 };
@@ -474,6 +478,8 @@ export const adminHandlers: RequestHandler[] = [
   mockRoute(route('admin.getSettings'), () => ({ settings: adminMock.settings })),
   mockRoute(updateSettingsRoute, async ({ request }) => {
     const b = await body<Record<string, unknown>>(request);
+    const refused = unconfirmed();
+    if (refused) return refused;
     for (const [key, value] of Object.entries(b)) adminMock.settings[key] = String(value);
     log('admin_settings_update', null);
     return { ok: true };
@@ -539,6 +545,8 @@ export const adminHandlers: RequestHandler[] = [
     return adminMock.systemEmailTestError ? fail(400, adminMock.systemEmailTestError) : { ok: true };
   }),
   mockRoute(route('admin.deleteSystemEmail'), () => {
+    const refused = unconfirmed();
+    if (refused) return refused;
     adminMock.systemEmail = null;
     return { ok: true };
   }),

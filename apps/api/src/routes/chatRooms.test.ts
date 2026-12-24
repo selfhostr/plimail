@@ -111,7 +111,9 @@ async function world(opts: Options = {}) {
     let c = cookies.get(id);
     if (!c) {
       deps.users.add(id, id === root);
-      c = await loginCookie(deps, { userId: id });
+      // The administrator has confirmed who they are, as deleting a user or ending their sign-ins asks.
+      const backupConfirmation = { userId: id, until: Date.now() + 60_000 };
+      c = await loginCookie(deps, { userId: id, ...(id === root && { backupConfirmation }) });
       cookies.set(id, c);
     }
     return c;

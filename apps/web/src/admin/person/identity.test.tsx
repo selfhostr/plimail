@@ -1,11 +1,12 @@
 // The confirmation asked by a sensitive write of the administration: the dialog comes over the one that asked, by
 // password or by passkey, and the write then goes on. Cancelled, nothing is written.
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../../mocks/admin.ts';
 import { server } from '../../mocks/server.ts';
 import { securityHandlers } from '../../mocks/settings/security.ts';
+import { sec } from '../../settings/security/strings.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 vi.mock('../../screens/auth/passkey.ts', async (importOriginal) => ({
@@ -55,4 +56,41 @@ it('writes nothing when it is cancelled', async () => {
   await user.click(within(d).getByRole('button', { name: 'Annuler' }));
   expect(await screen.findByText("Confirmez d'abord votre identité.")).toBeTruthy();
   expect(claire()?.isAdmin).toBe(false);
+});
+
+it('is asked before the sign-up mode, the API tokens and the removal of the system email', async () => {
+  const user = userEvent.setup();
+  const confirm = async () => {
+    const d = await screen.findByRole('dialog', { name: 'Confirmer votre identité' });
+    await user.type(await within(d).findByLabelText('Mot de passe'), 'motdepasse');
+    await user.click(within(d).getByRole('button', { name: 'Confirmer' }));
+  };
+  const page = await renderApp('/settings/admin/signup');
+  await user.click(await screen.findByRole('radio', { name: 'Tout le monde' }));
+  await confirm();
+  await waitFor(() => expect(adminMock.settings.registration_open).toBe('true'));
+  page.unmount();
+
+  adminMock.confirmedUntil = null;
+  const services = await renderApp('/settings/admin/services');
+  await user.click(await screen.findByRole('switch', { name: sec.tokens.allow }));
+  await confirm();
+  await waitFor(() => expect(adminMock.settings.api_tokens_enabled).toBe('true'));
+  services.unmount();
+
+  adminMock.confirmedUntil = null;
+  adminMock.systemEmail = {
+    host: 'smtp.example.org',
+    port: 587,
+    tls: 'STARTTLS',
+    user: 'u',
+    pass: '••••••••',
+    fromName: 'Plimail',
+    fromEmail: 'u@example.org',
+  };
+  await renderApp('/settings/admin/email');
+  await user.click(await screen.findByRole('button', { name: 'Supprimer la configuration' }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }));
+  await confirm();
+  await waitFor(() => expect(adminMock.systemEmail).toBeNull());
 });

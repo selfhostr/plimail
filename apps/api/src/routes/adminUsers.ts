@@ -240,6 +240,8 @@ export function registerAdminUserRoutes(api: Api): void {
       if (id === c.get('userId')) return c.json({ error: 'Cannot delete your own account' }, 400);
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const done = await deleteUserAccount(deps, id, { by: c.get('userId') });
       if (done.outcome === 'not_admin') return c.json(NOT_ADMIN, 403);
       if (done.outcome !== 'deleted') return c.json({ error: 'User not found' }, 404);
@@ -429,6 +431,8 @@ export function registerAdminUserRoutes(api: Api): void {
       }
       const before = await target(id);
       if (!before) return c.json({ error: 'User not found' }, 404);
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
       // The trusted devices go too: otherwise a stolen browser would sign in again without the second factor.
       // So do the API tokens (specs/api/api-tokens.md): they do not follow the epoch, they are checked by hash.

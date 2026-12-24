@@ -1,18 +1,8 @@
 import { adminRoutes } from '@plimail/contract';
-import { invitedUser, NO_ID, stored, v11EmptyCase } from './helpers.ts';
+import { confirmedAdmin, invitedUser, NO_ID, stored, v11EmptyCase } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const user2 = async (ctx: Ctx) => ({ id: (await invitedUser(ctx)).id });
-/**
- * A second session of the admin, which has just confirmed who it is (`admin.backupReauth`): what the sensitive writes
- * ask for. The main one stays unconfirmed, for the refusals. The old backend asks for nothing there.
- */
-const confirmedAdmin = async (ctx: Ctx) => {
-  const client = (ctx.store.get('confirmedAdmin') as Ctx['http'] | undefined) ?? (await ctx.signIn());
-  ctx.store.set('confirmedAdmin', client);
-  await client.post('/api/admin/backup/confirm', { password: ctx.admin.password });
-  return client;
-};
 const inviteEmail = (ctx: Ctx) => `invitee.${ctx.runId}@contract.plimail.test`;
 const NEW_ADMIN = 'new route (#49, administration): the old backend has none';
 const NEW_BACKUP =
@@ -94,6 +84,7 @@ export default defineFixtures({
     {
       name: 'ok',
       phase: 'write',
+      client: confirmedAdmin,
       params: async (ctx) => ({ id: stored<string>(ctx, 'madeUser') }),
       legacySkip: NEW_ADMIN,
     },
@@ -104,11 +95,22 @@ export default defineFixtures({
     params: (ctx) => ({ id: ctx.admin.id, identityId: NO_ID }),
     expectStatus: 404,
   },
-  'admin.deleteUser': { params: user2 },
+  'admin.deleteUser': { client: confirmedAdmin, params: user2 },
   // The lab needs these on (bootstrap set them already): setting them again changes nothing.
-  'admin.updateSettings': {
-    body: { allow_private_hosts: true, allow_insecure_tls: true, allow_nonstandard_ports: true },
-  },
+  'admin.updateSettings': [
+    {
+      name: 'ok',
+      client: confirmedAdmin,
+      body: { allow_private_hosts: true, allow_insecure_tls: true, allow_nonstandard_ports: true },
+    },
+    {
+      name: 'out of range',
+      client: confirmedAdmin,
+      body: { auth_max_attempts: -5 },
+      expectStatus: 400,
+      legacySkip: 'error answers of the new backend: the old one differs (see the specs)',
+    },
+  ],
   'admin.createInvite': { body: (ctx) => ({ email: inviteEmail(ctx) }) },
   'admin.deleteInvite': {
     params: async (ctx) => {
@@ -133,7 +135,7 @@ export default defineFixtures({
     }),
   },
   'admin.testSystemEmail': {},
-  'admin.deleteSystemEmail': {},
+  'admin.deleteSystemEmail': { client: confirmedAdmin },
   ...Object.fromEntries(
     adminRoutes
       .filter((r) => /^admin\.\w+OidcProvider$/.test(r.id) && r.id !== 'admin.listOidcProviders')

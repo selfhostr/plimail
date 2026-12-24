@@ -35,7 +35,7 @@ function SmtpForm({ config }: { config: Config | null }) {
   const { guard, dialog } = useIdentity();
   const save = useSaveSystemEmail(guard);
   const test = useTestSystemEmail();
-  const remove = useDeleteSystemEmail();
+  const remove = useDeleteSystemEmail(guard);
   const [host, setHost] = useState(config?.host ?? '');
   const [port, setPort] = useState(String(config?.port ?? DEFAULT_PORT));
   const [user, setUser] = useState(config?.user ?? '');

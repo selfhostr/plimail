@@ -1,15 +1,15 @@
 import { createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildMessage, type HtmlTools } from './compose.ts';
-import { type Delivery, sentRowMeta } from './deliver.ts';
+import { type DeliverDeps, type Delivery, deliverAndRecord, sentRowMeta } from './deliver.ts';
 import { DeliveryError, mayHaveBeenDelivered } from './errors.ts';
-import { IdempotencyCache } from './held.ts';
-import type { SendInput } from './input.ts';
+import { IDEMPOTENCY_INFLIGHT_TTL_MS, IdempotencyCache } from './held.ts';
+import { type SendInput, validateSendInput } from './input.ts';
 import { Outbox } from './outbox.ts';
 import type { OutgoingMailbox, SendBookkeeping } from './ports.ts';
 import { CLAIM_CAP_MS, classify } from './scheduled/rules.ts';
 import { type AfterData, type SmtpMock, startSmtpMock } from './testing/smtpMock.ts';
-import { SESSION_MAX_MS, sendWithRetry, sessionMs } from './transport.ts';
+import { ANSWER_TIMEOUT_MS, SEND_MAX_MS, SESSION_MAX_MS, sendWithRetry, sessionMs } from './transport.ts';
 
 // A send whose connection ends after DATA without a reply may have been delivered: its idempotency key is
 // kept and nothing sends it again on its own (specs/api/mail-send.md, "Idempotency of a send"). Real
@@ -38,12 +38,15 @@ afterAll(async () => {
   await mock.close();
 });
 
-const smtp = (mail: Parameters<Delivery['send']>[0]) =>
+const ANSWER_MS = 1_500;
+const smtp: Delivery['send'] = (mail, on) =>
   sendWithRetry(mail, {
     addresses: ['127.0.0.1'],
     host: '127.0.0.1',
     options: { port: mock.port, secure: false, ignoreTLS: true },
     socketTimeoutMs: 400,
+    answerTimeoutMs: ANSWER_MS,
+    ...on,
   });
 
 function setup(steps: AfterData[], keys = new IdempotencyCache()) {
@@ -61,14 +64,17 @@ function setup(steps: AfterData[], keys = new IdempotencyCache()) {
     deleteSentDraft: async () => {},
     learnRecipients: async () => {},
   };
-  const outbox = new Outbox({ mailbox, bookkeeping, later: () => {} }, { idempotency: keys });
+  const outbox = new Outbox(
+    { mailbox, bookkeeping, later: () => {}, answerTimeoutMs: ANSWER_MS },
+    { idempotency: keys },
+  );
   const prepare = async (input: SendInput): Promise<Delivery> => {
     const built = buildMessage(input, identity, html);
     return {
       userId: 'u',
       accountId: input.accountId,
       built,
-      send: (mail) => smtp({ ...mail, envelope: built.envelope }),
+      send: (mail, on) => smtp({ ...mail, envelope: built.envelope }, on),
       serverAutoSaves: false,
       sentMeta: sentRowMeta(built, '', false),
     };
@@ -161,6 +167,112 @@ describe('a held (undo) send against an SMTP server', () => {
   });
 });
 
+describe('a server that takes its time to accept the message', () => {
+  const mail = { from: 'a@example.test', to: 'b@example.test', text: 'hi' };
+  const slow = (reply: number, more = {}) => {
+    mock.script([{ reply, afterMs: 900 }]);
+    let bodySent = 0;
+    const from = Date.now();
+    return sendWithRetry(mail, {
+      addresses: ['127.0.0.1'],
+      host: '127.0.0.1',
+      options: { port: mock.port, secure: false, ignoreTLS: true },
+      // Both over before the answer comes.
+      socketTimeoutMs: 300,
+      sessionTimeoutMs: 500,
+      answerTimeoutMs: 5_000,
+      onBodySent: () => {
+        bodySent = Date.now() - from;
+      },
+      ...more,
+    }).then(
+      () => ({ err: null, took: Date.now() - from, bodySent }),
+      (err) => ({ err, took: Date.now() - from, bodySent }),
+    );
+  };
+
+  it('is waited for: the silence before the body and the time of the body do not count', async () => {
+    const r = await slow(250);
+    expect(r.err).toBeNull();
+    expect(r.took).toBeGreaterThanOrEqual(890);
+    // said as soon as the server has it all, long before it answers
+    expect(r.bodySent).toBeGreaterThan(0);
+    expect(r.bodySent).toBeLessThan(500);
+  });
+
+  it('may still refuse it: not delivered, and said so', async () => {
+    const { err } = await slow(554);
+    expect(err).toMatchObject({ responseCode: 554 });
+    expect(mayHaveBeenDelivered(err)).toBe(false);
+  });
+
+  it('is left at the end of its own time, the message perhaps sent', async () => {
+    const { err, took } = await slow(250, { answerTimeoutMs: 200 });
+    expect(took).toBeLessThan(800);
+    expect(mayHaveBeenDelivered(err)).toBe(true);
+  });
+
+  it('shows on the status of a held send while it lasts', async () => {
+    const s = setup([{ reply: 250, afterMs: 700 }]);
+    const first = await s.outbox.send('u', { ...body, undoSeconds: 10 }, 'k', s.prepare);
+    const { pendingId } = first.body as { pendingId: string };
+    s.outbox.held.sendNow('u', pendingId);
+    await expect
+      .poll(() => s.outbox.held.status('u', pendingId))
+      .toEqual({ status: 'sending', awaitingServer: true });
+    await expect.poll(() => s.outbox.held.status('u', pendingId)).toMatchObject({ status: 'sent' });
+  });
+});
+
+describe('a send that ended without an answer, on a server that files the Sent copy itself', () => {
+  const settle = async (inSent: boolean) => {
+    mock.script([{ hang: true }]);
+    const looked: string[] = [];
+    const s = setup([{ hang: true }]);
+    const input = validateSendInput(body);
+    const delivery = { ...(await s.prepare(input)), serverAutoSaves: true };
+    const deps: DeliverDeps = {
+      mailbox: {
+        append: async () => 1,
+        findUidByMessageId: async (_a, _f, id) => {
+          looked.push(id);
+          return inSent && looked.length > 1 ? 7 : null;
+        },
+        removeIfMessageId: async () => 'removed',
+        syncFolder: async () => {},
+      },
+      bookkeeping: {
+        sentFolder: async () => 'Sent',
+        writeSentRow: async () => {},
+        deleteSentDraft: async () => {},
+        learnRecipients: async () => {},
+      },
+      later: () => {},
+      sentLookupDelaysMs: [1, 1, 1],
+      answerTimeoutMs: 200,
+    };
+    const accepted: unknown[] = [];
+    const out = await deliverAndRecord(delivery, deps, { onAccepted: (r) => void accepted.push(r) }).catch(
+      (e) => e,
+    );
+    return { out, looked, accepted, messageId: delivery.built.messageId };
+  };
+
+  it('is sent when its copy is there', async () => {
+    const r = await settle(true);
+    expect(r.out).toMatchObject({ ok: true, sentFolder: 'Sent', messageId: r.messageId });
+    expect(r.looked.slice(0, 2)).toEqual([r.messageId, r.messageId]);
+    expect(r.accepted).toEqual([[]]);
+  });
+
+  it('stays « may have been sent » when it is not', async () => {
+    const r = await settle(false);
+    expect(mayHaveBeenDelivered(r.out)).toBe(true);
+    expect(r.looked).toHaveLength(3);
+    expect(r.accepted).toEqual([]);
+  });
+});
+
 describe('the scheduled sender reads the same SMTP failures', () => {
   const failure = async (steps: AfterData[]) => {
     mock.script(steps);
@@ -232,6 +344,7 @@ describe('a server that never stops talking', () => {
           options: { port, secure: false, ignoreTLS: true },
           socketTimeoutMs: 5_000,
           sessionTimeoutMs: 300,
+          answerTimeoutMs: 300,
         },
       ).then(
         () => null,
@@ -264,6 +377,11 @@ describe('a server that never stops talking', () => {
     // 25 MB is 34 MB on the wire: 60 KB/s is enough
     expect(sessionMs(files(25))).toBeGreaterThanOrEqual((25 * 1024 * 1.37 * 1000) / 60);
     expect(sessionMs(files(200))).toBe(SESSION_MAX_MS);
-    expect(SESSION_MAX_MS).toBeLessThan(CLAIM_CAP_MS);
+    // RFC 5321, 4.5.3.2.6: 10 minutes for the last answer, whatever the message took before.
+    expect(ANSWER_TIMEOUT_MS).toBe(10 * 60_000);
+    // Nothing may take a send over, or let it go again, while it can still end.
+    expect(SEND_MAX_MS).toBeGreaterThan(SESSION_MAX_MS + ANSWER_TIMEOUT_MS);
+    expect(SEND_MAX_MS).toBeLessThan(CLAIM_CAP_MS);
+    expect(SEND_MAX_MS).toBeLessThan(IDEMPOTENCY_INFLIGHT_TTL_MS);
   });
 });

@@ -37827,6 +37827,9 @@
                     "status": {
                       "$ref": "#/components/schemas/HeldSendStatusName"
                     },
+                    "awaitingServer": {
+                      "type": "boolean"
+                    },
                     "result": {
                       "$ref": "#/components/schemas/SendResult"
                     },
@@ -54986,6 +54989,9 @@
           "status": {
             "$ref": "#/components/schemas/HeldSendStatusName"
           },
+          "awaitingServer": {
+            "type": "boolean"
+          },
           "result": {
             "$ref": "#/components/schemas/SendResult"
           },
@@ -62410,6 +62416,9 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/HeldSendStatusName"
+          },
+          "awaitingServer": {
+            "type": "boolean"
           },
           "result": {
             "$ref": "#/components/schemas/SendResult"

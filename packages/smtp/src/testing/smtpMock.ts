@@ -4,7 +4,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 // once the body ended (the lone "." line) is the test's choice: accept, refuse with a code, drop the
 // connection, or never answer.
 
-export type AfterData = { reply: number } | { drop: true } | { hang: true };
+export type AfterData = { reply: number; afterMs?: number } | { drop: true } | { hang: true };
 
 export type SmtpMock = {
   port: number;
@@ -51,7 +51,9 @@ export async function startSmtpMock(steps: AfterData[] = [{ reply: 250 }]): Prom
           }
           if ('hang' in step) continue;
           if (step.reply === 250) accepted++;
-          say(step.reply === 250 ? '250 2.0.0 queued' : `${step.reply} mock refusal`);
+          const last = step.reply === 250 ? '250 2.0.0 queued' : `${step.reply} mock refusal`;
+          if (step.afterMs) setTimeout(() => say(last), step.afterMs);
+          else say(last);
           continue;
         }
         const eol = buffer.indexOf('\r\n');

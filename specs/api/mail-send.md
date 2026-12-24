@@ -181,9 +181,16 @@ Source: `outgoingMail.js` l. 455-530, 572-589; `routes/draft.js` l. 361-363.
   (code read from `responseCode` or from `response=NNN` in the message), is retried after 3 s, then
   8 s, each plus up to 1 s of jitter, as long as the wait plus one attempt still fits the 45 s budget.
   After MAIL FROM nothing is ever retried: the message may already be delivered.
-- **Session deadline**: 60 s without a byte ends a session, and so does its whole time, whatever the server
-  says meanwhile: 3 min plus what the message needs at 40 KB/s, 14 min at most. Past it the connection is
+- **Session deadline**, in three parts. Before the body, 60 s without a line ends the session. Up to the last byte
+  of the message it has 3 min plus what the message needs at 40 KB/s, 14 min at most, whatever the server says
+  meanwhile. Then the wait for the last answer has a time of its own, 10 min (RFC 5321, 4.5.3.2.6: a server may scan
+  the message, or slow its senders down, before it accepts), plus what up to 8 MB still on the line need at 40 KB/s;
+  1 min, plus the same, where something else waits for the send: an
+  automatic reply, a rule's forward, a reaction, an invitation, a read receipt. Past any of them the connection is
   closed; after the body started the send is "may have been sent", never retried.
+- **No answer, but a copy in Sent**: when a send ends as "may have been sent" on an account whose server files the
+  Sent copy itself, Sent is searched for its Message-ID after 3, 10 and 20 s; found, the message is sent. On another
+  account no copy can tell: ours is written only once the server accepted.
 - **Stage tracking**: from the transaction log, each attempt records `mailFromSent` and `bodyStarted`
   (a 2xx or 3xx reply to DATA, matched to commands in order, PIPELINING included; any mismatch counts
   the body as started as soon as DATA was written). Scheduled send uses it to tell "certainly not
@@ -241,9 +248,12 @@ l. 77-130.
 
 With `undoSeconds > 0` (an integer; capped at **30**), the send is **held on the server**: everything
 that can fail on the input (validation, identity, forwarded content, SMTP configuration) runs at once
-and answers at once; only delivery waits. The frontend asks for 10 s, or 0 when the user turned undo
-off. Closing the tab does not stop the send.
+and answers at once; only delivery waits. The frontend asks for 10 s, or 1 when the user turned undo
+off (new: it was 0, and the window stayed open on a mail server that took minutes to accept the message). Closing the tab does not stop the send.
 
+- A status `sending` carries `awaitingServer: true` while the mail server has the whole message and has not answered
+  yet, which can take minutes. The web says so after 20 s, and after a minute that it may take a few minutes and that
+  the window can be closed: the send goes on without it.
 - A held send has an id (UUID) and a state: `pending` → `sending` → `sent` or `failed`, or `pending`
   → `cancelled`. It lives in process memory; its state is also mirrored (old backend: Redis, 1 h TTL)
   so that after a crash a status request can answer `lost` (was still pending: certainly not
@@ -260,7 +270,8 @@ off. Closing the tab does not stop the send.
   HTTP server closed, and exits at 28 s at the latest (inside the 30 s compose stop grace period).
 - Undo frees the idempotency key, so the reopened message can be sent again.
 - The frontend (`frontend/src/utils/heldSend.js`) shows Undo for `min(10 s, remainingMs)`, polls
-  `GET /api/mail/send/:id` from `undoMs + 1 s` every 2 s for up to 5 min past the window, and treats
+  `GET /api/mail/send/:id` from `undoMs + 1 s` every 2 s, then 5 s after a minute and 15 s after five, for up to 30 min
+  past the window (new: 5 min, less than a send can take), and treats
   `sent`, `cancelled`, `failed`, `lost`, `unknown` as final. `failed` and `lost` reopen the message;
   `unknown` asks the user to check Sent.
 
@@ -281,7 +292,7 @@ and nothing is sent; if it never started, the pending answer is replayed until 6
 replica starts it at `sendAt`), then the send is taken as lost: the key is freed and the request sends anew. That release is a compare
 and delete on the exact never-started answer: of two retries at the same time only one frees it and
 sends, the other gets `409 This message is already being sent.` A concurrent request with the same key while delivery runs (an
-in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
+in-flight marker, 32 min TTL, longer than the longest send, taken just before delivery) gets `409`. A failure before delivery frees
 the key, and so does a definite refusal (a 4xx or 5xx reply, also to the end of the body). A failure that
 may have delivered the message keeps it: the server took DATA and then the connection dropped or the wait
 for the final reply timed out. The key then holds a "may have been sent" mark (24 h); an immediate send
@@ -293,7 +304,7 @@ stopping process (graceful stop) is replayed as its result. The held-send status
 (decided in #52); the old backend's `503` when its Redis store was down cannot happen any more: a database
 error before delivery is a `500`, and one after delivery is logged without changing the answer (that send
 is then not replayed). After a crash a held send that was still pending reads `unknown`, not `lost`; a retry
-sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 5 min.
+sends it once it is 60 s past its time (above), and a marker left in flight by a crash lapses after 32 min.
 Source: `routes/send.js` l. 43-67, 85-110, 127-139.
 
 ### PGP field
@@ -1039,12 +1050,13 @@ Source: `backend/src/routes/scheduled.js` l. 858-868.
 ### The scheduled sender (no route, feeds `packages/smtp`)
 
 - **Tick**: at the next due time, at most every 30 s, at least 250 ms apart; any route change nudges
-  it. At most 6 sends in flight per process, **one per user** and so **one per account** (a unique partial
+  it. At most 6 sends in flight per process (one that only waits for its server's last answer gives its place
+  back, up to 24 of them), **one per user** and so **one per account** (a unique partial
   index on `status = 'sending'` per account); the account's earliest due message goes first (`due_at`, `id`),
   claimed with `FOR UPDATE SKIP LOCKED`.
 - **Claim** = `status = 'sending'`, a new `claim_token`, `claimed_at`, `attempts + 1`. Every later
   write names the token. A heartbeat refreshes `claimed_at` every 60 s; a claim older than **3 min**
-  is stale; no send is refreshed past 15 min.
+  is stale; no send is refreshed past 33 min, more than the longest send.
 - **Recovery** (first tick after start, then every tick): a stale claim is taken with a new token,
   then: `smtp_accepted_at` set → finish the bookkeeping (Sent lookup by Message-ID after 3, 10, 20 s,
   else APPEND), always ends `sent`; `smtp_started_at` set without acceptance → `sent` if found in Sent,

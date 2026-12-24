@@ -181,7 +181,7 @@ export class Outbox {
     if (key && !(await this.idempotency.reserve(userId, key)))
       return { status: 409, body: { error: ALREADY_SENDING } };
     // Once the message may have left, a failing key store must not turn the answer into an error: it is
-    // logged, and the marker lapses on its own (5 min) or the answer is not replayed.
+    // logged, and the marker lapses on its own or the answer is not replayed.
     const free = async () => {
       if (!key) return;
       try {
@@ -224,7 +224,7 @@ export class Outbox {
       const { id, sendAt } = this.held.hold({
         userId,
         delayMs: ms,
-        run: async (accepted) => {
+        run: async (accepted, awaiting) => {
           await answerStored;
           // Before SMTP: from here a retry that cannot find this job must not send again. Without the mark
           // a retry after a crash could send it a second time, so no mark, no SMTP: the send fails (the
@@ -237,6 +237,7 @@ export class Outbox {
           try {
             const result = await deliverAndRecord(job, this.deps, {
               onAccepted: () => accepted({ ok: true }),
+              onAwaitingAnswer: awaiting,
             });
             await remember(result);
             return result;

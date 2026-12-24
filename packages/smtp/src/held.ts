@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SendResult } from './deliver.ts';
 import type { Log } from './ports.ts';
 import { silentLog } from './ports.ts';
+import { SEND_MAX_MS } from './transport.ts';
 
 // Undo send (specs/api/mail-send.md, "Undo send" and "Idempotency of a send"). Held sends live in
 // process memory (the new backend has no Redis); after a crash a status request therefore answers
@@ -13,7 +14,9 @@ export const MAX_UNDO_SECONDS = 30;
 const STATUS_TTL_MS = 60 * 60 * 1000;
 
 export type HeldStatus =
-  | { status: 'pending' | 'sending' | 'cancelled' | 'lost' | 'unknown' }
+  /** `awaitingServer`: the mail server has the whole message and has not answered yet. */
+  | { status: 'sending'; awaitingServer?: true }
+  | { status: 'pending' | 'cancelled' | 'lost' | 'unknown' }
   | { status: 'sent'; result: SendResult }
   | { status: 'failed'; error: string; code?: string };
 
@@ -27,8 +30,9 @@ export function holdMs(undoSeconds: unknown): number {
 type Job = {
   userId: string;
   state: 'pending' | 'sending';
+  awaitingServer?: true;
   timer: NodeJS.Timeout | null;
-  run: (onAccepted: (early: SendResult) => void) => Promise<SendResult>;
+  run: (onAccepted: (early: SendResult) => void, onAwaitingAnswer: () => void) => Promise<SendResult>;
   onCancel?: () => Promise<void> | void;
   promise: Promise<void> | null;
 };
@@ -93,8 +97,11 @@ export class HeldSends {
     if (job.timer) clearTimeout(job.timer);
     job.promise = (async () => {
       try {
-        const result = await job.run((early) =>
-          this.record(job.userId, id, { status: 'sent', result: early }),
+        const result = await job.run(
+          (early) => this.record(job.userId, id, { status: 'sent', result: early }),
+          () => {
+            job.awaitingServer = true;
+          },
         );
         this.record(job.userId, id, { status: 'sent', result });
       } catch (err) {
@@ -149,7 +156,10 @@ export class HeldSends {
     const job = this.jobs.get(id);
     // A live job reads `pending` or `sending` until its bookkeeping is over: the front takes the first
     // `sent` as final and reads the full result from it (Sent folder, refused recipients, Sent copy).
-    if (job && job.userId === userId) return { status: job.state };
+    if (job && job.userId === userId)
+      return job.state === 'sending' && job.awaitingServer
+        ? { status: 'sending', awaitingServer: true }
+        : { status: job.state };
     const r = this.finished.get(id);
     if (!r || r.userId !== userId || r.until <= this.now()) return { status: 'unknown' };
     return r.status;
@@ -221,8 +231,11 @@ export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer | Mayb
 
 type IdemEntry = { value: IdempotencyValue; until: number };
 
-/** An in-flight marker lapses after this (a process that died mid-send frees the key). */
-export const IDEMPOTENCY_INFLIGHT_TTL_MS = 5 * 60 * 1000;
+/**
+ * An in-flight marker lapses after this (a process that died mid-send frees the key). Longer than any send can take:
+ * a retry that found its key free while the first one still waits for its server would send the message twice.
+ */
+export const IDEMPOTENCY_INFLIGHT_TTL_MS = SEND_MAX_MS + 5 * 60 * 1000;
 /** An answer is replayed for this long. */
 export const IDEMPOTENCY_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
 const INFLIGHT_TTL_MS = IDEMPOTENCY_INFLIGHT_TTL_MS;
@@ -236,7 +249,7 @@ const MAX_KEYS = 50_000;
  */
 export interface IdempotencyKeys {
   get(userId: string, key: string): IdempotencyValue | null | Promise<IdempotencyValue | null>;
-  /** Takes the in-flight marker (5 min); false when the key is already taken (answer 409). */
+  /** Takes the in-flight marker ; false when the key is already taken (answer 409). */
   reserve(userId: string, key: string): boolean | Promise<boolean>;
   /** Replaces the marker by the answer (24 h). */
   store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void | Promise<void>;
@@ -249,8 +262,8 @@ export interface IdempotencyKeys {
 }
 
 /**
- * The `X-Idempotency-Key` of a send, per user, in memory. A reservation is taken just before delivery
- * (5 min), replaced by the answer (24 h), freed by a failure before delivery or by Undo. A failure that
+ * The `X-Idempotency-Key` of a send, per user, in memory. A reservation is taken just before delivery,
+ * replaced by the answer (24 h), freed by a failure before delivery or by Undo. A failure that
  * may have delivered the message keeps it, as the "may have been sent" mark (24 h).
  */
 export class IdempotencyCache implements IdempotencyKeys {

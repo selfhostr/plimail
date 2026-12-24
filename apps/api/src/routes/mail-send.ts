@@ -14,6 +14,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   missingSendFields,
   SendError,
+  SHORT_ANSWER_TIMEOUT_MS,
   SMTP_DISABLED_CODE,
   saveDraft,
   serverAutoSavesSent,
@@ -302,6 +303,8 @@ export function registerMailSendRoutes(api: Api): void {
         const deps = svc.deliver;
         const result = await deliverAndRecord(delivery, {
           ...deps,
+          // Within the lock of the reaction (60 s): it must not go out twice.
+          answerTimeoutMs: SHORT_ANSWER_TIMEOUT_MS,
           bookkeeping: {
             ...deps.bookkeeping,
             writeSentRow: (a, f, u, meta) => svc.store.writeSentRow(a, f, u, meta, { emoji }),

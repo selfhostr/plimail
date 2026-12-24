@@ -246,6 +246,9 @@ export const t = defineStrings('shell', {
     badRecipient: (text: string) => `Adresse non reconnue : ${text}`,
     noAccount: 'Aucun compte pour envoyer.',
     sendFailed: "L'envoi a échoué.",
+    sendWaiting: 'Le serveur de mail vérifie le message.',
+    sendWaitingLong:
+      'Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l’envoi continue.',
     sendUnknown: 'Le message est peut-être parti : vérifiez Envoyés.',
     undoTooLate: 'Trop tard : le message est parti.',
     undoFailed: "L'annulation a échoué : vérifiez Envoyés.",

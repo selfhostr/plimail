@@ -285,6 +285,9 @@ export const part1: Pick<
     badRecipient: (text: string) => `Adresse nicht erkannt: ${text}`,
     noAccount: 'Kein Konto zum Senden vorhanden.',
     sendFailed: 'Senden fehlgeschlagen.',
+    sendWaiting: 'Der Mailserver prüft die Nachricht.',
+    sendWaitingLong:
+      'Der Mailserver prüft die Nachricht noch, das kann einige Minuten dauern. Dieses Fenster kann geschlossen werden: Das Senden läuft weiter.',
     sendUnknown: 'Die Nachricht wurde möglicherweise gesendet: Ordner Gesendet prüfen.',
     undoTooLate: 'Zu spät: Die Nachricht wurde gesendet.',
     undoFailed: 'Rückgängigmachen fehlgeschlagen: Ordner Gesendet prüfen.',

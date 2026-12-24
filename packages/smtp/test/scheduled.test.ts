@@ -131,6 +131,7 @@ function harness(
                     host: '127.0.0.1',
                     options: { port: smtp.port, secure: false, ignoreTLS: true },
                     socketTimeoutMs: 400,
+                    answerTimeoutMs: 400,
                   }
                 : { addresses: [], host: lab.host, options: smtpOptions },
             ),

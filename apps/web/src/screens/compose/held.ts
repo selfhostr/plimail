@@ -1,5 +1,6 @@
 // A held send (undo send): the server keeps the message for the undo window, then delivers it. After the
-// window the outcome is polled (`mailSend.sendStatus`, every 2 s for up to 5 min, spec "Undo send"),
+// window the outcome is polled (`mailSend.sendStatus`, spec "Undo send"), as long as the server may wait for the mail
+// server's answer: some take minutes to check a message. It is said once at 20 s and once at a minute. Polled
 // because a delivery that fails after the bar is gone must not go unnoticed: `failed` and `lost` bring
 // the message back in the composer, `unknown` asks the user to check Sent.
 import { route } from '@plimail/client';
@@ -9,7 +10,19 @@ import type { ComposeDraft } from './draft.ts';
 import { useCompose } from './store.ts';
 
 const POLL_MS = 2_000;
-const POLL_FOR_MS = 5 * 60_000;
+/** The longest a send can last on the server (SEND_MAX_MS of packages/smtp), and a margin. */
+const POLL_FOR_MS = 30 * 60_000;
+
+/** Fast while the answer usually comes, then slower: a send can wait for minutes. */
+export const pollDelay = (elapsedMs: number): number =>
+  elapsedMs < 60_000 ? POLL_MS : elapsedMs < 5 * 60_000 ? 5_000 : 15_000;
+
+/** What to say of a send still going on, or null: nothing new to say. `said`: how many were said. */
+export function waitingNotice(elapsedMs: number, said: number): { text: string; said: number } | null {
+  if (elapsedMs >= 60_000 && said < 2) return { text: t.composer.sendWaitingLong, said: 2 };
+  if (elapsedMs >= 20_000 && said < 1) return { text: t.composer.sendWaiting, said: 1 };
+  return null;
+}
 
 type Status = 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled' | 'lost' | 'unknown';
 
@@ -35,6 +48,7 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
   if (watched.has(pendingId)) return;
   watched.add(pendingId);
   const giveUpAt = untilMs + POLL_FOR_MS;
+  let said = 0;
   const tick = async () => {
     try {
       const res = await api.call(route('mailSend.sendStatus'), { params: { id: pendingId } });
@@ -48,12 +62,19 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
       }
       if (outcome) {
         watched.delete(pendingId);
+        // « Le serveur vérifie » must not stay after the answer.
+        if (outcome === 'done' && said > 0) useCompose.getState().showToast({ text: t.composer.sent });
         return;
+      }
+      const notice = res.awaitingServer ? waitingNotice(Date.now() - untilMs, said) : null;
+      if (notice) {
+        said = notice.said;
+        useCompose.getState().showToast({ text: notice.text });
       }
     } catch {
       // A failed poll is retried until the deadline.
     }
-    if (Date.now() < giveUpAt) setTimeout(tick, POLL_MS);
+    if (Date.now() < giveUpAt) setTimeout(tick, pollDelay(Date.now() - untilMs));
     else {
       watched.delete(pendingId);
       useCompose.getState().showToast({ text: t.composer.sendUnknown });

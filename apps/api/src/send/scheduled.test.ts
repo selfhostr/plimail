@@ -3,6 +3,7 @@
 // test/mail-send.pg.test.ts. Every answer is checked against the contract by createTestApp.
 import { randomUUID } from 'node:crypto';
 import { createLogger, encrypt } from '@plimail/core';
+import { ScheduledSender } from '@plimail/smtp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PgAccountStore } from '../accounts/pgStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -15,6 +16,7 @@ import {
 } from '../testing.ts';
 import { engineMailbox } from './engineMailbox.ts';
 import { PgSendStore } from './pgStore.ts';
+import { scheduledMailer } from './scheduled.ts';
 import { createSendServices } from './sending.ts';
 import { accountsOf, sendStore } from './store.ts';
 
@@ -432,5 +434,76 @@ describe('send-now undo', () => {
     const id = await schedule();
     const res = await a('POST', `/api/mail/scheduled/${id}/send-now`, { editToken: 'x' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('a mail server that takes minutes to accept a message', () => {
+  it('holds the place of nobody else: another user’s message goes out meanwhile', async () => {
+    const log = createLogger({ logLevel: 'silent' });
+    let accept: () => void = () => {};
+    const left: string[] = [];
+    const send = createSendServices({
+      store: sendStore(accountsOf(accounts), new PgSendStore(t.db)),
+      mailbox: engineMailbox(deps.engine),
+      smtp: async () => async (mail, on) => {
+        const subject = String(mail.subject);
+        // The whole wait of the standard is asked for a message a person sent.
+        expect(on?.answerTimeoutMs).toBe(10 * 60_000);
+        on?.onBodySent?.();
+        if (subject === 'slow') await new Promise<void>((r) => (accept = r));
+        left.push(subject);
+        return { rejected: [] } as never;
+      },
+      key: TEST_ENCRYPTION_KEY,
+      push: () => {},
+      log,
+      db: t.db,
+      later: () => {},
+    });
+    const sender = new ScheduledSender({
+      ...send.deliver,
+      db: t.db,
+      key: TEST_ENCRYPTION_KEY,
+      mailer: scheduledMailer(send, log),
+      changed: () => {},
+      push: async () => {},
+      later: () => {},
+      maxInFlight: 1,
+    });
+    const { rows } = await t.pool.query(
+      `INSERT INTO email_accounts (user_id, name, email_address, smtp_host, smtp_port, auth_user, auth_pass)
+       SELECT $1, name, 'b@example.test', smtp_host, smtp_port, auth_user, auth_pass FROM email_accounts WHERE id = $2
+       RETURNING id`,
+      [userB, accountId],
+    );
+    const slow = await schedule({ subject: 'slow' });
+    const res = await call(cookieB, 'POST', '/api/mail/scheduled', {
+      accountId: rows[0].id,
+      to: ['rcpt@example.test'],
+      subject: 'quick',
+      body: 'text',
+      sendAt: inAnHour(),
+      clientKey: randomUUID(),
+    });
+    expect(res.status).toBe(201);
+    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '2 seconds' WHERE id = $1", [
+      slow,
+    ]);
+    await t.pool.query("UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id <> $1", [
+      slow,
+    ]);
+    await sender.tick();
+    await expect
+      .poll(async () => {
+        await sender.tick();
+        return left;
+      })
+      .toEqual(['quick']);
+    accept();
+    await sender.idle();
+    expect(left).toEqual(['quick', 'slow']);
+    const done = await t.pool.query('SELECT status FROM scheduled_messages');
+    expect(done.rows.map((r) => r.status)).toEqual(['sent', 'sent']);
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [rows[0].id]);
   });
 });

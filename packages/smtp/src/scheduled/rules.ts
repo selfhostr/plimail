@@ -1,5 +1,5 @@
 import { isSmtpAuthDisabled, SendError, SMTP_AUTH_DISABLED } from '../errors.ts';
-import type { SmtpStage } from '../transport.ts';
+import { SEND_MAX_MS, type SmtpStage } from '../transport.ts';
 
 // The decisions of the scheduled sender, free of I/O (specs/api/mail-send.md, "The scheduled sender").
 // A retry is chosen only when the message certainly did not leave; anything that may have delivered it
@@ -7,7 +7,8 @@ import type { SmtpStage } from '../transport.ts';
 
 export const LEASE_MS = 3 * 60_000;
 export const HEARTBEAT_MS = 60_000;
-export const CLAIM_CAP_MS = 15 * 60_000;
+/** Past the longest send (SEND_MAX_MS), with what is read before it and filed after it. */
+export const CLAIM_CAP_MS = SEND_MAX_MS + 6 * 60_000;
 export const MAX_TICK_MS = 30_000;
 export const MIN_TICK_MS = 250;
 export const OVERDUE_MS = 6 * 60 * 60_000;

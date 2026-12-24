@@ -284,6 +284,9 @@ export const part1: Pick<
     badRecipient: (text: string) => `Indirizzo non riconosciuto: ${text}`,
     noAccount: 'Nessun account da cui inviare.',
     sendFailed: 'Invio non riuscito.',
+    sendWaiting: 'Il server di posta sta verificando il messaggio.',
+    sendWaitingLong:
+      'Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi chiudere questa finestra: l’invio continua.',
     sendUnknown: 'Il messaggio potrebbe essere stato inviato: controlla Posta inviata.',
     undoTooLate: 'Troppo tardi: il messaggio è stato inviato.',
     undoFailed: 'Annullamento non riuscito: controlla Posta inviata.',

@@ -276,7 +276,7 @@ describe('compose', () => {
     await addSubject();
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
-    expect((composeState.sends[0] as Sent).undoSeconds).toBe(0);
+    expect((composeState.sends[0] as Sent).undoSeconds).toBe(1);
     expect(await screen.findByText('Message envoyé')).toBeTruthy();
     expect(screen.queryByRole('button', { name: "Annuler l'envoi" })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Envoyer' })).toBeNull();

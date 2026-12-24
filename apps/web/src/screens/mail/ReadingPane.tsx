@@ -1133,11 +1133,13 @@ function MessageContent({
         <Button onPress={() => void body.refetch()}>{t.retry}</Button>
       </div>
     );
-  } else if (!loaded) {
+  } else if (!loaded && !(chosenTheme ?? kept) && appBodyTheme() === 'dark') {
+    // Under a dark app nobody chose otherwise for, the theme depends on the mail: its page cannot be asked for yet.
     content = <BodySkeleton />;
   } else if (pgp.body) {
     content = pgp.body;
   } else {
+    // Asked for along with what is known about the body, not after it, and held until that has come.
     // The body sits straight on the card: the card takes the mail's theme (Card), nothing is nested in it.
     content = (
       <BodyFrame
@@ -1146,6 +1148,7 @@ function MessageContent({
         theme={theme}
         remoteImages={images}
         placeholder={<BodySkeleton />}
+        held={!loaded}
         onLinkHover={setHovered}
         onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
       />

@@ -42,6 +42,45 @@ function loadedFrame() {
   };
 }
 
+describe('a frame asked for ahead', () => {
+  const frameOf = (c: HTMLElement) => c.querySelector('iframe') as HTMLIFrameElement;
+  const box = (f: HTMLIFrameElement) => (f.parentElement as HTMLElement).style;
+
+  it('shows nothing of the page until it may, then shows the same one', () => {
+    const view = (held: boolean) => <BodyFrame id="m1" theme="dark" held={held} placeholder={<p>wait</p>} />;
+    const { container, rerender } = render(view(true));
+    const frame = frameOf(container);
+    const doc = frame.contentDocument as Document;
+    doc.open();
+    doc.write('<!doctype html><html><body><p>Hello</p></body></html>');
+    doc.close();
+    fireEvent.load(frame);
+    expect(container.textContent).toContain('wait');
+    expect(box(frame)).toMatchObject({ height: '0px', visibility: 'hidden', overflow: 'hidden' });
+    rerender(view(false));
+    expect(container.textContent).not.toContain('wait');
+    expect(box(frame).display).toBe('contents');
+    expect(frameOf(container)).toBe(frame);
+  });
+
+  it('asks again for a page that failed meanwhile, and says it only if it fails again', () => {
+    const view = (held: boolean) => <BodyFrame id="m1" theme="dark" held={held} />;
+    const { container, rerender } = render(view(true));
+    const frame = frameOf(container);
+    const src = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set');
+    const unreadable = vi.spyOn(HTMLIFrameElement.prototype, 'contentDocument', 'get').mockReturnValue(null);
+    fireEvent.load(frame);
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    rerender(view(false));
+    expect(src).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    fireEvent.load(frame);
+    expect(container.querySelector('[role=alert]')).toBeTruthy();
+    expect(src).toHaveBeenCalledTimes(1);
+    unreadable.mockRestore();
+  });
+});
+
 describe('body frame', () => {
   it('stops looking for the page once it has failed', () => {
     vi.useFakeTimers();

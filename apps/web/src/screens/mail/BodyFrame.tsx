@@ -160,6 +160,7 @@ export function BodyFrame({
   remoteImages = false,
   onReady,
   placeholder,
+  held = false,
   onLinkHover,
   onLinkOpen = openLink,
 }: {
@@ -170,6 +171,8 @@ export function BodyFrame({
   onReady?: () => void;
   /** Shown until the body has been measured: the frame is a second request and has no height before it. */
   placeholder?: ReactNode;
+  /** The page is asked for ahead of what says whether it may show: nothing of it does until this is false. */
+  held?: boolean;
   /** The link under the pointer or the focus, null when it leaves: its real domain is shown. */
   onLinkHover?: (link: LinkInfo | null) => void;
   /** A web or mail link was clicked; the default opens it in a new tab, cut from this page. */
@@ -297,6 +300,16 @@ export function BodyFrame({
     };
   }, [stopWaiting]);
 
+  // A page that failed while it was held is asked for once more: it is now that it is needed.
+  const wasHeld = useRef(held);
+  useEffect(() => {
+    if (held || !wasHeld.current) return;
+    wasHeld.current = false;
+    if (!unreadable || !ref.current) return;
+    setUnreadable(false);
+    ref.current.src = renderUrl(id, theme, remoteImages);
+  }, [held, unreadable, id, theme, remoteImages]);
+
   const onLoad = () => {
     const doc = ref.current?.contentDocument;
     if (!doc?.documentElement) {
@@ -328,23 +341,26 @@ export function BodyFrame({
 
   return (
     <>
-      {unreadable ? (
+      {unreadable && !held ? (
         <p role="alert" className={s.error}>
           {t.messages.bodyError}
         </p>
-      ) : measured ? null : (
+      ) : measured && !held ? null : (
         placeholder
       )}
-      <iframe
-        ref={ref}
-        className={s.frame}
-        title={t.messages.bodyFrame}
-        src={renderUrl(id, theme, remoteImages)}
-        sandbox={SANDBOX}
-        referrerPolicy="no-referrer"
-        style={armed ? { height } : { height, pointerEvents: 'none' }}
-        onLoad={onLoad}
-      />
+      {/* Held, the frame has the width it will have, so that it is measured once, and takes no room. */}
+      <div style={held ? { height: 0, overflow: 'hidden', visibility: 'hidden' } : { display: 'contents' }}>
+        <iframe
+          ref={ref}
+          className={s.frame}
+          title={t.messages.bodyFrame}
+          src={renderUrl(id, theme, remoteImages)}
+          sandbox={SANDBOX}
+          referrerPolicy="no-referrer"
+          style={armed ? { height } : { height, pointerEvents: 'none' }}
+          onLoad={onLoad}
+        />
+      </div>
     </>
   );
 }

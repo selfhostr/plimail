@@ -131,6 +131,18 @@ describe('mail.renderBody', () => {
     expect(light).not.toContain('color:#eee');
   });
 
+  it('fetches a mail never read once, when its body and its page are asked for together', async () => {
+    const w = await world();
+    const id = await w.message({ html: '<p>Hi</p>' }, false);
+    const [body, page] = await Promise.all([
+      w.get(`/api/mail/messages/${id}/body`),
+      w.get(`/api/mail/messages/${id}/render`),
+    ]);
+    expect((await jsonOf(body)).html).toContain('Hi');
+    expect(await page.text()).toContain('<p>Hi</p>');
+    expect(w.deps.engine.calls.filter((c) => c.method === 'fetchBody')).toHaveLength(1);
+  });
+
   it('rejects an unknown theme and a bad id', async () => {
     const w = await world();
     const id = await w.message({ html: '<p>x</p>' });

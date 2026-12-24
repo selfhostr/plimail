@@ -187,6 +187,15 @@ export const part2: Pick<
     sentContentGone: 'Gesendet: Der Inhalt wurde vom Server gelöscht.',
     sendNow: 'Jetzt senden',
     sendNowFor: (subject: string) => `Jetzt senden: ${subject}`,
+    keepDate: 'Datum beibehalten',
+    keepDateFor: (subject: string) => `Datum beibehalten: ${subject}`,
+    pickDate: 'Datum wählen',
+    pickDateFor: (subject: string) => `Anderes Datum wählen: ${subject}`,
+    dateLabel: 'Sendedatum',
+    schedule: 'Planen',
+    confirmDateTitle: 'Trotzdem planen?',
+    confirmDateBody:
+      'Diese E-Mail wurde vielleicht schon gesendet: Läuft der alte Server noch, kann er sie ebenfalls senden. Von hier geht sie zum gewählten Zeitpunkt hinaus.',
     cancel: 'Senden abbrechen',
     cancelFor: (subject: string) => `Senden abbrechen: ${subject}`,
     restore: 'Wiederherstellen',
@@ -194,7 +203,11 @@ export const part2: Pick<
     confirmTitle: 'Trotzdem senden?',
     confirmBody:
       'Diese Nachricht wurde möglicherweise bereits bei einem früheren Versuch gesendet. Wenn Sie sie jetzt senden, kann ein Duplikat entstehen.',
-    done: { sending: 'Wird in 10 Sekunden gesendet.', cancelled: 'Senden abgebrochen.' },
+    done: {
+      scheduled: 'Versand geplant.',
+      sending: 'Wird in 10 Sekunden gesendet.',
+      cancelled: 'Senden abgebrochen.',
+    },
     status: {
       sendingNow: 'Wird gleich gesendet',
       sending: 'Wird gesendet',
@@ -210,6 +223,7 @@ export const part2: Pick<
     },
     errors: {
       state: 'Der Status dieser Nachricht hat sich inzwischen geändert. Die Liste wurde neu geladen.',
+      date: 'Dieses Datum ist vorbei oder liegt zu weit in der Zukunft. Bitte ein anderes wählen.',
       smtpOff: 'Das Senden ist auf diesem Server deaktiviert.',
       gone: 'Diese Sendung existiert nicht mehr.',
       generic: 'Die Aktion konnte nicht abgeschlossen werden.',

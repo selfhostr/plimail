@@ -318,7 +318,7 @@ describe('calendar.getMessageInvitation', () => {
     expect(kit.deps.calendar.sent).toEqual([]);
   });
 
-  it('a second organizer with the same UID: the answer never goes to the first', async () => {
+  it('a second organizer with the same UID: the answer goes to the one on the card, never to the first', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);
     await mailed(kit, account, 'REQUEST', meeting);
@@ -340,9 +340,15 @@ describe('calendar.getMessageInvitation', () => {
       start: '2099-03-04T14:00:00.000Z',
     });
     const body = { uid: 'm1', status: 'ACCEPTED', messageId: second };
-    const res = await kit.call('POST', '/api/calendar/invitations/reply', body);
-    expect(res.status).toBe(404);
+    // Not when the server denies who sent it: nothing goes out then, to either.
+    const sender = (failed: boolean) =>
+      kit.pg.db.updateTable('messages').set({ sender_failed: failed }).where('id', '=', second).execute();
+    await sender(true);
+    expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(404);
     expect(kit.deps.calendar.sent).toEqual([]);
+    await sender(false);
+    expect((await kit.call('POST', '/api/calendar/invitations/reply', body)).status).toBe(200);
+    expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['carl@other.example']]);
   });
 
   it("answers nothing for a mail that is not the user's, as for one that does not exist", async () => {
@@ -491,6 +497,9 @@ describe('what the sender of an invitation wrote beside it', () => {
     }
     const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
     expect(invitations).toMatchObject([{ sequence: 0, messageIds: [real] }]);
+    for (const id of [withdraw, change])
+      expect((await card(id)).invitation, id).toMatchObject({ verified: false });
+    expect((await card(real)).invitation).toMatchObject({ verified: true });
   });
 
   it('answers from the address the mail came to, whatever the order of the guest list', async () => {

@@ -1,13 +1,17 @@
 // Scheduled sends (`mailSend.listScheduled`): what will leave, when, and what went wrong. Each one can be
-// sent now (with the server's undo window) or cancelled (restorable for ten minutes).
+// sent now (with the server's undo window) or cancelled (restorable for ten minutes); a paused one can also leave at
+// its date, or at another one when that is past.
 import { ApiError, type CallResult, NetworkError, type RouteById, route } from '@plimail/client';
 import { Button, EmptyState, Skeleton } from '@plimail/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
+import { Heading, Input, Label, TextField } from 'react-aria-components';
 import { api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
-import { ConfirmDialog } from './Dialogs.tsx';
+import { inOneHour, localInput } from '../compose/Schedule.tsx';
+import { ConfirmDialog, Frame } from './Dialogs.tsx';
 import { IconScheduled } from './icons.tsx';
+import d from './MailScreen.module.css';
 import { notify } from './Notices.tsx';
 import s from './Scheduled.module.css';
 import { snoozeWhen } from './snooze.tsx';
@@ -19,6 +23,7 @@ const KEY = ['mailSend.listScheduled'];
 
 function errorText(err: unknown): string {
   if (err instanceof NetworkError) return t.messages.errors.network;
+  if (err instanceof ApiError && err.status === 400) return t.scheduled.errors.date;
   if (err instanceof ApiError && err.status === 409) return t.scheduled.errors.state;
   if (err instanceof ApiError && err.status === 503) return t.scheduled.errors.smtpOff;
   if (err instanceof ApiError && err.status === 404) return t.scheduled.errors.gone;
@@ -48,6 +53,43 @@ function statusText(m: Scheduled): string | null {
   }
 }
 
+/** Paused, and nothing to repair first: it can be given a date again. */
+const canSchedule = (m: Scheduled) =>
+  m.status === 'paused' && m.pauseReason !== 'needs_reauth' && m.pauseReason !== 'account_disabled';
+
+/** The server refuses a date closer than a minute. */
+const isAhead = (date: Date) => date.getTime() > Date.now() + 60_000;
+
+/** Asks for a new date, an hour from now to begin with. Mounted at each opening. */
+function DateDialog({ onSubmit, onCancel }: { onSubmit: (at: Date) => void; onCancel: () => void }) {
+  const sc = t.scheduled;
+  const [value, setValue] = useState(() => localInput(inOneHour(new Date())));
+  const at = new Date(value);
+  const submit = (ev: FormEvent) => {
+    ev.preventDefault();
+    if (isAhead(at)) onSubmit(at);
+  };
+  return (
+    <Frame open onCancel={onCancel} role="dialog">
+      <form className={d.dialog} style={{ padding: 0 }} onSubmit={submit}>
+        <Heading slot="title" className={d.dialogTitle}>
+          {sc.pickDate}
+        </Heading>
+        <TextField className={d.field} value={value} onChange={setValue} autoFocus>
+          <Label className={d.fieldLabel}>{sc.dateLabel}</Label>
+          <Input type="datetime-local" className={d.input} />
+        </TextField>
+        <div className={d.dialogActions}>
+          <Button onPress={onCancel}>{t.messages.cancel}</Button>
+          <Button variant="primary" type="submit" isDisabled={!isAhead(at)}>
+            {sc.schedule}
+          </Button>
+        </div>
+      </form>
+    </Frame>
+  );
+}
+
 export function ScheduledScreen() {
   const qc = useQueryClient();
   const accounts = useAccounts();
@@ -55,7 +97,9 @@ export function ScheduledScreen() {
     queryKey: KEY,
     queryFn: ({ signal }) => api.call(route('mailSend.listScheduled'), {}, { signal }),
   });
-  const [confirm, setConfirm] = useState<Scheduled | null>(null);
+  /** What waits for a yes: to send now, or at a date (`at`). */
+  const [confirm, setConfirm] = useState<{ m: Scheduled; at?: Date } | null>(null);
+  const [picking, setPicking] = useState<Scheduled | null>(null);
   useUndoKeys();
   const now = new Date();
   const sc = t.scheduled;
@@ -82,9 +126,36 @@ export function ScheduledScreen() {
           .then(refresh, (err) => notify(errorText(err)));
       });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && err.code?.startsWith('confirm_')) setConfirm(m);
+      if (err instanceof ApiError && err.status === 409 && err.code?.startsWith('confirm_'))
+        setConfirm({ m });
       else notify(errorText(err));
     }
+  };
+
+  const schedule = async (m: Scheduled, at: Date, confirmed = false) => {
+    try {
+      await api.call(route('mailSend.rescheduleScheduled'), {
+        params: { id: m.id },
+        body: {
+          sendAt: at.toISOString(),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(confirmed ? { confirm: true } : {}),
+        },
+      });
+      refresh();
+      notify(sc.done.scheduled);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.code?.startsWith('confirm_'))
+        setConfirm({ m, at });
+      else notify(errorText(err));
+    }
+  };
+
+  /** The page may have been open for hours: whether its date is past is seen as the button is pressed. */
+  const keepDate = (m: Scheduled) => {
+    const at = new Date(m.sendAt);
+    if (isAhead(at)) void schedule(m, at);
+    else setPicking(m);
   };
 
   const cancel = async (m: Scheduled) => {
@@ -166,6 +237,16 @@ export function ScheduledScreen() {
                 <div className={s.actions}>
                   {live ? (
                     <>
+                      {canSchedule(m) ? (
+                        <Button
+                          onPress={() => keepDate(m)}
+                          aria-label={
+                            isAhead(new Date(m.sendAt)) ? sc.keepDateFor(subject) : sc.pickDateFor(subject)
+                          }
+                        >
+                          {isAhead(new Date(m.sendAt)) ? sc.keepDate : sc.pickDate}
+                        </Button>
+                      ) : null}
                       <Button onPress={() => void sendNow(m)} aria-label={sc.sendNowFor(subject)}>
                         {sc.sendNow}
                       </Button>
@@ -186,16 +267,25 @@ export function ScheduledScreen() {
       )}
       <ConfirmDialog
         open={confirm !== null}
-        title={sc.confirmTitle}
-        body={sc.confirmBody}
-        confirm={sc.sendNow}
+        title={confirm?.at ? sc.confirmDateTitle : sc.confirmTitle}
+        body={confirm?.at ? sc.confirmDateBody : sc.confirmBody}
+        confirm={confirm?.at ? sc.schedule : sc.sendNow}
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
-          const m = confirm;
           setConfirm(null);
-          if (m) void sendNow(m, true);
+          if (confirm?.at) void schedule(confirm.m, confirm.at, true);
+          else if (confirm) void sendNow(confirm.m, true);
         }}
       />
+      {picking ? (
+        <DateDialog
+          onCancel={() => setPicking(null)}
+          onSubmit={(at) => {
+            setPicking(null);
+            void schedule(picking, at);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

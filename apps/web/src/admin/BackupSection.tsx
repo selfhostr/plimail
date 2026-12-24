@@ -42,6 +42,8 @@ export function backupError(err: unknown): string {
   if (err instanceof ApiError) {
     const refusal = BackupRestoreRefusal.safeParse(err.body);
     if (refusal.success && refusal.data.over) return overText(refusal.data.over);
+    if (err.code === 'nobody_back')
+      return b.nobodyBack(refusal.data?.items?.slice(0, NAMED_MAX).join(', ') ?? '');
     if (err.code && b.errors[err.code]) return b.errors[err.code] as string;
     return errorText(err);
   }
@@ -276,6 +278,9 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
   );
 }
 
+/** The warnings shown apart from the list. */
+const ALONE = ['chat_deleted', 'only_you'];
+
 type Attempt = { file: File; pass: string; error: string };
 /** The restore the server refused: the page comes back with its file, its passphrase and why. */
 let refused: Attempt | null = null;
@@ -352,6 +357,7 @@ function Restore({ last }: { last: Attempt | null }) {
   // Nothing brings it back: apart from the other warnings, and said again where the restore is confirmed.
   const chatWarning = plan?.warnings.find((w) => w.code === 'chat_deleted');
   const chatLost = chatWarning ? warningText(chatWarning) : null;
+  const onlyYou = plan?.warnings.find((w) => w.code === 'only_you');
   // The admin who restores is one of them.
   const others = plan?.needsWipeConfirm ? Math.max(1, (plan.existing.users ?? 0) - 1) : 0;
   return (
@@ -400,6 +406,7 @@ function Restore({ last }: { last: Attempt | null }) {
           <h3 className={s.sub}>{b.previewTitle}</h3>
           <Note>{b.previewHint}</Note>
           {chatLost && <ErrorText>{chatLost}</ErrorText>}
+          {onlyYou && <ErrorText>{warningText(onlyYou)}</ErrorText>}
           <Row
             label={b.createdAt}
             hint={`${dayTime(plan.createdAt)} (${plan.app.name} ${plan.app.version})`}
@@ -413,7 +420,7 @@ function Restore({ last }: { last: Attempt | null }) {
           <Counts counts={plan.counts} empty={b.nothingToRemove} />
           <h3 className={s.sub}>{b.toRemove}</h3>
           <Counts counts={plan.existing} empty={b.nothingToRemove} />
-          <Warnings list={plan.warnings.filter((w) => w.code !== 'chat_deleted')} />
+          <Warnings list={plan.warnings.filter((w) => !ALONE.includes(w.code))} />
           <Note>{plan.staysSignedIn ? b.staysSignedIn : b.signsOut}</Note>
           {plan.alreadyRestored && <Note>{b.alreadyRestored}</Note>}
           <div className={s.actions}>

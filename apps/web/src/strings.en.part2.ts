@@ -181,6 +181,15 @@ export const part2: Pick<
     sentContentGone: 'Sent: its content was erased from the server.',
     sendNow: 'Send now',
     sendNowFor: (subject: string) => `Send now: ${subject}`,
+    keepDate: 'Keep this date',
+    keepDateFor: (subject: string) => `Keep the date: ${subject}`,
+    pickDate: 'Pick a date',
+    pickDateFor: (subject: string) => `Pick another date: ${subject}`,
+    dateLabel: 'Send date',
+    schedule: 'Schedule',
+    confirmDateTitle: 'Schedule it anyway?',
+    confirmDateBody:
+      'This mail may already have gone out: if the old server still runs, it may send it too. It will leave from here at the chosen date.',
     cancel: 'Cancel send',
     cancelFor: (subject: string) => `Cancel send: ${subject}`,
     restore: 'Restore',
@@ -188,7 +197,7 @@ export const part2: Pick<
     confirmTitle: 'Send anyway?',
     confirmBody:
       'This message may already have been sent during an earlier attempt. Sending it now could create a duplicate.',
-    done: { sending: 'Sending in 10 seconds.', cancelled: 'Send cancelled.' },
+    done: { scheduled: 'Send scheduled.', sending: 'Sending in 10 seconds.', cancelled: 'Send cancelled.' },
     status: {
       sendingNow: 'About to send',
       sending: 'Sending',
@@ -204,6 +213,7 @@ export const part2: Pick<
     },
     errors: {
       state: 'This message changed state in the meantime. The list was reloaded.',
+      date: 'This date is past or too far away. Pick another one.',
       smtpOff: 'Sending is disabled on this server.',
       gone: 'This send no longer exists.',
       generic: 'The action could not be completed.',

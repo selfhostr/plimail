@@ -162,6 +162,8 @@ export const BackupWarning = z.object({
 export const BackupRestoreRefusal = CodedErrorBody.extend({
   /** With `too_large`, when a higher `BACKUP_MAX_BYTES` would take the file. */
   over: BackupOverLimit.optional(),
+  /** With `nobody_back`: the administrators of the backup. */
+  items: z.array(z.string()).optional(),
   /** With 413: the largest file accepted. */
   maxBytes: Count.optional(),
 });

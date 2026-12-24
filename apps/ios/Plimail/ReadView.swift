@@ -35,6 +35,8 @@ struct ReadView: View {
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
     @State private var preview: SharedFile?
+    /// The copy the preview shows, to remove once it closes.
+    @State private var previewed: URL?
     @State private var shared: SharedFile?
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
@@ -120,7 +122,8 @@ struct ReadView: View {
         .themedConfirmation(String(localized: "Supprimer définitivement ce message ?"), isPresented: $confirmingDelete) {
             [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteMessage") { remove(.trash) }]
         }
-        .sheet(item: $preview) { file in
+        // The copy goes with its preview. A shared one stays until the next launch: another app may still be reading it.
+        .sheet(item: $preview, onDismiss: { previewed.map(AttachmentFile.remove); previewed = nil }) { file in
             QuickLookSheet(url: file.url).ignoresSafeArea()
         }
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
@@ -354,9 +357,6 @@ struct ReadView: View {
             }
             if let to = detail?.to, !to.isEmpty { participantLine(String(localized: "À"), to) }
             if let cc = detail?.cc, !cc.isEmpty { participantLine(String(localized: "Cc"), cc) }
-        }
-    }
-
             // As on the web: said of the user's own address too, the easiest one to write as a sender.
             if content?.senderWarning == true {
                 Text(MailWarning.senderNotConfirmed.text)
@@ -365,6 +365,9 @@ struct ReadView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("senderWarning")
             }
+        }
+    }
+
     /// "À  Anna Rey <anna@example.ch>, bob@x.ch": the name, then its address in the quieter colour.
     private func participantLine(_ label: String, _ people: [MailAddress]) -> some View {
         var text = AttributedString(label + "  ")
@@ -468,6 +471,9 @@ struct ReadView: View {
         if let pgp, pgp.isEncrypted {
             // Never the server's body of an encrypted message: it is the ciphertext's wrapper.
             if let plain = pgp.plain { PGPPlainView(plain: plain) }
+        } else if let signed = pgp?.signedText {
+            // The message shows more than what is signed (the lines of the signature's armor): the signed text alone.
+            PGPPlainText(text: signed)
         } else if let content {
             MessageBodyView(
                 messageId: current.id, content: content, client: store.sample == nil ? store.client : nil,
@@ -479,9 +485,6 @@ struct ReadView: View {
             .frame(height: bodyHeight)
         } else if let failure {
             VStack(alignment: .leading, spacing: 12) {
-        } else if let signed = pgp?.signedText {
-            // The message shows more than what is signed (the lines of the signature's armor): the signed text alone.
-            PGPPlainText(text: signed)
                 ErrorText(message: failure)
                 Button("Réessayer") { Task { await load() } }
                     .plimailFont(15, weight: .medium)
@@ -837,7 +840,9 @@ struct ReadView: View {
     }
 
     private func open(_ attachment: Attachment) async {
-        preview = await download(attachment).map(SharedFile.init)
+        let file = await download(attachment)
+        previewed = file
+        preview = file.map(SharedFile.init)
     }
 
     private func share(_ attachment: Attachment) async {

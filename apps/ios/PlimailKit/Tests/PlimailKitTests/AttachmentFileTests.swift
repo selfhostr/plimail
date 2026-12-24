@@ -36,4 +36,21 @@ import Testing
         #expect(try Data(contentsOf: first) == Data("a".utf8))
         #expect(try Data(contentsOf: second) == Data("b".utf8))
     }
+
+    @Test func theCopiesGoWithTheirPreviewAndAtTheNextLaunch() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = try AttachmentFile.writeChatFile(Data("a".utf8), named: "x.txt", id: "1", in: directory)
+        let second = try AttachmentFile.writeChatFile(Data("b".utf8), named: "../x.txt", id: "2", in: directory)
+        #expect(second.lastPathComponent == ".._x.txt")
+        AttachmentFile.remove(first)
+        #expect(!FileManager.default.fileExists(atPath: first.path) && FileManager.default.fileExists(atPath: second.path))
+        let voice = directory.appending(path: "voice-1.m4a")
+        let other = directory.appending(path: "autre.m4a")
+        try Data("v".utf8).write(to: voice)
+        try Data("o".utf8).write(to: other)
+        AttachmentFile.removeCopies(in: directory)
+        #expect(!FileManager.default.fileExists(atPath: second.path) && !FileManager.default.fileExists(atPath: voice.path))
+        #expect(FileManager.default.fileExists(atPath: other.path), "only what Plimail wrote")
+    }
 }

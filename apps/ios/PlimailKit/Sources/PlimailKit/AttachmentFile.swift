@@ -43,6 +43,28 @@ public enum AttachmentFile {
         for name in ["attachments", "chat-files", "decrypted"] {
             try? FileManager.default.removeItem(at: directory.appending(path: name, directoryHint: .isDirectory))
         }
+        // The voice notes recorded here, sent or not.
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("voice-") && file.pathExtension == "m4a" {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// The copy a preview showed, once it is closed: with its own folder.
+    public static func remove(_ copy: URL) {
+        try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+    }
+
+    /// The same as `write`, for a file of the chat.
+    public static func writeChatFile(_ data: Data, named filename: String, id: String, in directory: URL) throws -> URL {
+        let folder = directory
+            .appending(path: "chat-files", directoryHint: .isDirectory)
+            .appending(path: safe(id), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = FileNames.shown(filename).replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        let file = folder.appending(path: name, directoryHint: .notDirectory)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return file
     }
 
     private static func safe(_ text: String) -> String {

@@ -413,6 +413,8 @@ struct ChatThreadView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewing: ViewedImage?
     @State private var openedFile: OpenedFile?
+    /// The copy the preview shows, to remove once it closes.
+    @State private var shownCopy: URL?
     @State private var pickingGif = false
     @State private var pickingPhoto = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -998,7 +1000,7 @@ struct ChatThreadView: View {
             .environment(store)
         }
         .fullScreenCover(item: $viewing) { image in ChatImageViewer(path: image.path, title: image.title) }
-        .sheet(item: $openedFile) { file in QuickLookSheet(url: file.url).ignoresSafeArea() }
+        .sheet(item: $openedFile, onDismiss: { shownCopy.map(AttachmentFile.remove); shownCopy = nil }) { file in QuickLookSheet(url: file.url).ignoresSafeArea() }
         .photosPicker(isPresented: $pickingPhoto, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -1618,13 +1620,9 @@ struct ChatThreadView: View {
     private func open(_ attachment: ChatAttachment) async {
         do {
             let data = try await ChatMedia.shared.data(attachment.url)
-            let folder = FileManager.default.temporaryDirectory
-                .appending(path: "chat-files", directoryHint: .isDirectory)
-                .appending(path: attachment.id.replacingOccurrences(of: "/", with: "_"), directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = attachment.filename.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-            let url = folder.appending(path: name.isEmpty ? "fichier" : name, directoryHint: .notDirectory)
-            try data.write(to: url, options: .atomic)
+            let url = try AttachmentFile.writeChatFile(
+                data, named: attachment.filename, id: attachment.id, in: FileManager.default.temporaryDirectory)
+            shownCopy = url
             openedFile = OpenedFile(url: url)
         } catch {
             if let message = model.failure(error) {

@@ -141,6 +141,8 @@ final class AppModel {
         screen = .launching
         Task { await resume(client) }
     }
+        // The copies of the last run: a decrypted file, an attachment, a voice note. None is open at a launch.
+        AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
 
     /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the copies of files made
     /// to open them. Not the credential (the caller knows whether it is gone).

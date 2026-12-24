@@ -62,18 +62,19 @@ struct RootView: View {
                         // Under the lock nothing can be touched or read, not even by a tap that goes through.
                         .allowsHitTesting(!model.locked)
                         .accessibilityHidden(model.locked)
-                        .overlay {
-                            // The lock itself is in a window of its own (LockWindow).
-                            if !model.locked, scenePhase != .active, model.lockSettings?.hasPin == true {
-                                // The app switcher's picture shows no mail of a locked account.
-                                PrivacyCover()
-                            }
-                        }
                 }
             }
         }
         .preferredColorScheme(appearance.colorScheme)
         .tint(Color.ink)
+        .onAppear {
+            // The app switcher's picture shows no mail of an account with a PIN.
+            SecrecyCover.shared.start { [model] in
+                guard case .mail = model.screen else { return false }
+                // Locked, the lock's own window hides everything already.
+                return !model.locked && model.lockSettings?.hasPin == true
+            }
+        }
         .onChange(of: lockedUser(), initial: true) { _, user in
             LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)
         }
@@ -136,9 +137,10 @@ final class LockWindow {
         let host = UIHostingController(
             rootView: LockView(user: user).environment(model).preferredColorScheme(scheme).tint(Color.ink))
         let lock = UIWindow(windowScene: scene)
-        lock.windowLevel = .alert + 1
+        lock.windowLevel = .lock
         lock.rootViewController = host
         lock.makeKeyAndVisible()
+        SecrecyCover.shared.lift()
         window = lock
         shownFor = user.id
     }

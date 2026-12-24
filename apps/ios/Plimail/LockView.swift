@@ -171,11 +171,25 @@ struct LockView: View {
     }
 }
 
+/// A key that shows no press, for a screen that others see.
+private struct QuietKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
 private struct KeyButton: View {
     let text: String
     let action: () -> Void
+    @Environment(\.isSceneCaptured) private var isCaptured
 
     var body: some View {
+        if isCaptured || UITestCapture.on {
+            key.buttonStyle(QuietKeyStyle()).accessibilityValue(UITestCapture.on ? "quiet" : "")
+        } else {
+            key
+        }
+    }
+
+    private var key: some View {
         Button(action: action) {
             Text(text).plimailFont(26, weight: .medium)
                 .frame(maxWidth: .infinity, minHeight: 72)

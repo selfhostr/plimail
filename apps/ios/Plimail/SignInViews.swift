@@ -328,6 +328,7 @@ struct EnrollmentView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("enrollmentSecret")
+                        .hiddenWhileCaptured()
                     Button {
                         Clipboard.copy(setup.secret)
                         copied = true
@@ -354,6 +355,7 @@ struct EnrollmentView: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("QR code de la clé")
+                    .hiddenWhileCaptured()
             }
 
             FieldBox(label: "Code") {
@@ -405,8 +407,9 @@ struct RecoveryCodesView: View {
                     .padding(16)
                     .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
-                    .padding(.top, 28)
                     .accessibilityIdentifier("recoveryCodes")
+                    .hiddenWhileCaptured()
+                    .padding(.top, 28)
 
                     HStack(spacing: 12) {
                         Button {

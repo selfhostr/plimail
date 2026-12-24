@@ -141,11 +141,11 @@ final class AppModel {
             if (store as? KeychainCredentialStore)?.isAbsent ?? true { Self.forgetLocalMail() }
             return shares.signedOut(forget: false)
         }
+        // The copies of the last run: a decrypted file, an attachment, a voice note. None is open at a launch.
+        AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
         screen = .launching
         Task { await resume(client) }
     }
-        // The copies of the last run: a decrypted file, an attachment, a voice note. None is open at a launch.
-        AttachmentFile.removeCopies(in: FileManager.default.temporaryDirectory)
 
     /// What this phone keeps of a session that is over: the PIN's verifier, the mail kept and opened, the copies of files made
     /// to open them. Not the credential (the caller knows whether it is gone).
@@ -306,11 +306,6 @@ final class AppModel {
         }
     }
 
-    /// Who is signed in where, with the lock to apply: what a launch without a network opens on. Not kept until
-    /// the lock is known, so that the kept mail never opens without the account's PIN.
-    private func rememberSession() {
-        guard case .mail(let user) = screen, let client, let lockSettings else { return }
-        MailCache.saveSession(MailCache.Session(serverURL: client.serverURL, user: user, lock: lockSettings), root: MailCache.root)
     /// The server closed the live updates because the session is over for it (signed out from another device): asked at once,
     /// instead of at the next screen that reads something. Only its own refusal ends the session here, as for any other call:
     /// no answer, or a captive Wi-Fi's page, changes nothing.
@@ -324,6 +319,11 @@ final class AppModel {
         } catch {}
     }
 
+    /// Who is signed in where, with the lock to apply: what a launch without a network opens on. Not kept until
+    /// the lock is known, so that the kept mail never opens without the account's PIN.
+    private func rememberSession() {
+        guard case .mail(let user) = screen, let client, let lockSettings else { return }
+        MailCache.saveSession(MailCache.Session(serverURL: client.serverURL, user: user, lock: lockSettings), root: MailCache.root)
     }
 
     /// The credentials form: the server is only contacted when it is submitted.
@@ -332,9 +332,6 @@ final class AppModel {
         screen = .signIn
     }
 
-    // MARK: Password sign-in
-
-    /// The server the user typed (checked and probed here, as the server step used to), then the password.
     // MARK: A server without encryption
 
     /// The server of the sign-in under way, when it is reached without encryption: the user is asked before anything is sent.
@@ -356,13 +353,16 @@ final class AppModel {
         unencryptedAnswer = nil
     }
 
+    // MARK: Password sign-in
+
+    /// The server the user typed (checked and probed here, as the server step used to), then the password.
     func signIn(address: String, username: String, password: String) async {
         await run {
             let url = try ServerAddress.parse(address)
-            let client = PlimailClient(serverURL: url, store: store)
-            defaults.set(url, forKey: Self.serverKey)
             guard await confirmUnencrypted(url) else { return }
             try await PlimailClient.probe(url)
+            let client = PlimailClient(serverURL: url, store: store)
+            defaults.set(url, forKey: Self.serverKey)
             self.client = client
             switch try await client.deviceLogin(username: username, password: password, deviceName: Self.deviceName) {
             case .signedIn(let user):
@@ -458,10 +458,10 @@ final class AppModel {
     func pair(with payload: QrPayload) async {
         guard case .pair(let server, let code) = payload else { return }
         await run {
-            let client = PlimailClient(serverURL: server, store: store)
-            pairing = try await client.claimPairing(code: code, deviceName: Self.deviceName)
             guard await confirmUnencrypted(server) else { return }
             try await PlimailClient.probe(server)
+            let client = PlimailClient(serverURL: server, store: store)
+            pairing = try await client.claimPairing(code: code, deviceName: Self.deviceName)
             defaults.set(server, forKey: Self.serverKey)
             self.client = client
             screen = .pairing
@@ -588,12 +588,15 @@ final class AppModel {
 
     /// The app is back: the PIN when it was away long enough, then a token refresh when one is due.
     func didReturn() async {
-        guard case .mail = screen else { return }
+        guard case .mail = screen else { return SecrecyCover.shared.lift() }
         // The lock the account had last applies at once: the mail does not show while the server is asked (up to
         // the request's timeout on a bad network). The server's answer then applies too.
         let left = departure()
         let unlocksAtReturn = unlocks
         lockIfAway(since: left, unlockedSinceReturn: false)
+        // Locked, the cover goes once the lock's own window is up (LockWindow).
+        if !locked { SecrecyCover.shared.lift() }
+        CallCenter.shared.appReturned(locked: locked)
         await confirmSession()
         await loadLock()
         // The server's lock settings may be stricter: they apply if nothing was unlocked while it was asked.

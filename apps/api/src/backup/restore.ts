@@ -252,12 +252,16 @@ function checkSecretFields(
 }
 
 /**
- * What a backup without secrets restores as, whatever its records say: no two-factor without a secret, no
- * single sign-on provider enabled without its client secret.
+ * What a record restores as, whatever it says. Without secrets: no two-factor without a secret, no single
+ * sign-on provider enabled without its client secret. A scheduled message always comes back paused: since the
+ * backup it may have been sent or deleted, here or on the server the backup comes from, and nothing in the
+ * backup tells. Its owner decides, after a confirmation (send/scheduled.ts, `confirm_restored`).
  */
 function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
   if (r.kind === 'user' && !row.totp_secret) return { ...row, totp_enabled: false };
   if (r.kind === 'oidcProvider' && !includesSecrets) return { ...row, enabled: false };
+  if (r.kind === 'scheduledMessage')
+    return { ...row, status: 'paused', pause_reason: 'restored', status_before: null };
   return row;
 }
 
@@ -417,6 +421,13 @@ export function planRestore(
     warnings.push({
       code: 'sensitive_settings',
       message: `The restore changes security settings of this server: ${changed.join(', ')}.`,
+    });
+  }
+  const scheduled = backup.counts.scheduledMessage ?? 0;
+  if (scheduled > 0) {
+    warnings.push({
+      code: 'scheduled_paused',
+      message: `Scheduled messages come back paused (${scheduled}): some may have been sent since the backup. Each person decides which ones still leave.`,
     });
   }
   if (backup.manifest.app.version !== appVersion) {

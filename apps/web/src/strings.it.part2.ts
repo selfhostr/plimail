@@ -202,6 +202,7 @@ export const part2: Pick<
       sentAt: (when: string) => `Inviato ${when}`,
       paused: 'In pausa',
       reauth: 'In pausa: l’account deve essere riconnesso.',
+      restored: 'In pausa: il server è stato ripristinato, questa email potrebbe essere già partita.',
       failed: 'Non riuscito.',
       uncertain: 'Invio incerto: il server non ha confermato.',
     },

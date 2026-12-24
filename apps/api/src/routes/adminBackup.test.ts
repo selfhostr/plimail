@@ -12,6 +12,7 @@ import { packArchive, sha256Hex, unpackArchive } from '../backup/archive.ts';
 import { deriveKeys, manifestMac } from '../backup/crypto.ts';
 import { collect } from '../backup/export.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
+import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
@@ -118,6 +119,15 @@ async function logical(t: TestDb, key: string) {
     log: createLogger({ logLevel: 'silent' }),
   });
   return { lines: Object.fromEntries(got.lines), secrets: got.secrets, files: got.files, counts: got.counts };
+}
+
+/** A scheduled record as it comes back: waiting for its owner, everything else as it was. */
+function pausedByRestore(line: string): string {
+  const rec = JSON.parse(line);
+  if (rec.kind === 'scheduledMessage') {
+    Object.assign(rec.data, { status: 'paused', pause_reason: 'restored', status_before: null });
+  }
+  return JSON.stringify(rec);
 }
 
 const SCHEDULED = {
@@ -314,7 +324,7 @@ describe('admin backup round trip', () => {
     expect(lines[0]).toMatchObject({ kind: 'user', rows: 2 });
 
     const [la, lb] = await Promise.all([logical(a, KEY_A), logical(b, KEY_B)]);
-    expect(lb.lines).toEqual(la.lines);
+    expect(lb.lines).toEqual({ ...la.lines, scheduled: la.lines.scheduled?.map(pausedByRestore) });
     expect(lb.secrets).toEqual(la.secrets);
     expect(lb.files).toEqual(la.files);
 
@@ -345,6 +355,41 @@ describe('admin backup round trip', () => {
       .at(-1);
     expect(last).toMatchObject({ ok: true, alreadyRestored: true, rows: 0 });
     expect(await logical(b, KEY_B)).toEqual(lb);
+  });
+
+  it('brings scheduled messages back paused, whatever they were: nothing leaves until their owner says so', async () => {
+    const ids = await seed(a, KEY_A);
+    // Two hours late, still under the six hours past which the sender pauses by itself.
+    await a.pool.query(
+      `UPDATE scheduled_messages SET send_at = now() - interval '2 hours', due_at = now() - interval '2 hours'`,
+    );
+    const A = instance(a, KEY_A);
+    const br = await confirmed(A, ids.admin, 'rox');
+    const states: Array<[string, string | null, string | null]> = [
+      ['scheduled', null, null],
+      ['paused', 'needs_reauth', null],
+      ['editing', null, 'scheduled'],
+    ];
+    for (const [status, reason, before] of states) {
+      await a.pool.query(
+        `UPDATE scheduled_messages SET status = $1, pause_reason = $2, status_before = $3,
+           edit_token = CASE WHEN $1 = 'editing' THEN gen_random_uuid() END,
+           edit_lease_until = CASE WHEN $1 = 'editing' THEN now() + interval '5 minutes' END`,
+        [status, reason, before],
+      );
+      const file = await backupOf(br);
+      const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+      expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('scheduled_paused');
+      const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
+      expect(run.status, status).toBe(200);
+      await run.text();
+      const rows = (await a.pool.query('SELECT status, pause_reason, status_before FROM scheduled_messages'))
+        .rows;
+      expect(rows, status).toEqual([{ status: 'paused', pause_reason: 'restored', status_before: null }]);
+    }
+    // Sending it from here asks first.
+    const asked = await resumeScheduled({ db: a.db } as ScheduledContext, ids.alice, ids.sched, {});
+    expect(asked).toMatchObject({ status: 409, body: { code: 'confirm_restored' } });
   });
 
   it('without secrets: no password leaves, accounts ask for theirs again', async () => {

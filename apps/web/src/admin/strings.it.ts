@@ -258,6 +258,8 @@ export const ad: Shape<typeof fr> = {
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
       signed_out: 'Dopo il ripristino verrai disconnesso.',
+      scheduled_paused:
+        'Gli invii programmati tornano in pausa: alcuni potrebbero essere già partiti. Ognuno sceglie quali inviare ancora.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
     },
     errors: {

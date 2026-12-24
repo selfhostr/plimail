@@ -260,6 +260,8 @@ export const ad = defineStrings('admin.strings.ad', {
       passkeys_excluded:
         "Les clés d'accès ne sont jamais sauvegardées : chacun devra en enregistrer de nouvelles.",
       signed_out: 'Vous serez déconnecté après la restauration.',
+      scheduled_paused:
+        'Les envois programmés reviennent en pause : certains sont peut-être déjà partis. Chacun choisit ceux qui partent encore.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
     } as Record<string, string>,
     errors: {

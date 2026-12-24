@@ -197,6 +197,7 @@ export const part2: Pick<
       sentAt: (when: string) => `Sent ${when}`,
       paused: 'Paused',
       reauth: 'Paused: the account needs to be reconnected.',
+      restored: 'Paused: the server was restored, this email may already have been sent.',
       failed: 'Failed.',
       uncertain: 'Send uncertain: the server did not confirm.',
     },

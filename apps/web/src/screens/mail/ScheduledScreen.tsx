@@ -35,6 +35,7 @@ function statusText(m: Scheduled): string | null {
     case 'sent':
       return m.sentAt ? st.sentAt(snoozeWhen(new Date(m.sentAt))) : st.sent;
     case 'paused':
+      if (m.pauseReason === 'restored') return st.restored;
       return m.pauseReason === 'needs_reauth' ? st.reauth : st.paused;
     case 'failed':
       return m.failureDetail ? `${st.failed} ${m.failureDetail}` : st.failed;

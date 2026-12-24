@@ -260,6 +260,8 @@ export const ad: Shape<typeof fr> = {
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
       signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      scheduled_paused:
+        'Geplante E-Mails kommen pausiert zurück: Einige wurden vielleicht schon gesendet. Jede Person entscheidet, welche noch gesendet werden.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {

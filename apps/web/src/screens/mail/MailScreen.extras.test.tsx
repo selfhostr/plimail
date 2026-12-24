@@ -5,6 +5,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id } from '../../mocks/fixtures.ts';
+import { scheduled } from '../../mocks/mailExtras.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { notificationsHandlers, resetNotificationsMocks } from '../../mocks/settings/notifications.ts';
@@ -911,6 +912,12 @@ describe('scheduled sends', () => {
     await user.click(within(items).getByRole('button', { name: "Annuler l'envoi : Facture novembre" }));
     await waitFor(() => expect(calls).toContain(`POST /api/mail/scheduled/${id(8002)}/cancel`));
     expect(await within(items).findByRole('button', { name: 'Rétablir : Facture novembre' })).toBeTruthy();
+  });
+
+  it('says why one is paused after the server was restored', async () => {
+    Object.assign(scheduled()[0] ?? {}, { status: 'paused', pauseReason: 'restored' });
+    await renderApp('/mail/scheduled');
+    expect(await screen.findByText(/^En pause : le serveur a été restauré/)).toBeTruthy();
   });
 
   it('asks before sending one whose last attempt may have gone out', async () => {

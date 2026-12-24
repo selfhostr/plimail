@@ -90,7 +90,7 @@ export function resetMailExtras() {
   undoTokens.clear();
 }
 
-function scheduled(): In<typeof ScheduledMessage>[] {
+export function scheduled(): In<typeof ScheduledMessage>[] {
   if (!seeded) {
     extras.scheduled = seedScheduled(new Date());
     seeded = true;

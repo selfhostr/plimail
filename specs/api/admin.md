@@ -422,7 +422,8 @@ Two calls, the same file each time:
    Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
    connection setting, the custom CSS or the system email, or brings single sign-on providers or instance
-   keys; the message names them), `other_version`.
+   keys; the message names them), `scheduled_paused` (the backup holds scheduled messages: they come back
+   paused), `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -452,6 +453,9 @@ Execution, `replace`:
   message).
 - A backup without secrets restores as one: users without a TOTP secret have two-factor off, OIDC providers
   are disabled, whatever the records say.
+- **Scheduled messages come back paused** (`status: "paused"`, `pauseReason: "restored"`), whatever their status
+  was: one may have been sent or deleted since the backup, or still leave from the server the backup comes from.
+  Nothing is sent until its owner says so, with a confirmation (`409 confirm_restored`, mail-send.md).
 - Idempotent: the setting `backup_restored` keeps `{ backupId, fingerprint, at }`. The same backup sent again
   while nothing changed answers `alreadyRestored: true` and writes nothing.
 - The WebSockets of every previous user are closed.
@@ -515,7 +519,7 @@ codes, instance keys, system settings, signatures and their images, mail account
 and account id; the epoch moves on by one so the resynced mail never matches an older ref), aliases, notification
 folders, folder sync exclusions, address proofs already made, inbox rules, block list, CalDAV accounts, calendars, events, invitation
 replies, shares and their recipients, address books, contacts, groups and members, CardDAV accounts and books (sync state reset),
-PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing` restored as waiting) with their
+PGP keys, scheduled messages still waiting (`scheduled`, `paused`, `editing`; restored paused) with their
 attachment chunks, snoozed messages. Left out of carried tables: last activity, AI columns, sync bookkeeping,
 send claims and edit leases.
 

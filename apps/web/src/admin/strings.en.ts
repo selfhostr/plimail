@@ -254,6 +254,8 @@ export const ad: Shape<typeof fr> = {
       undecryptable_secrets: 'Some values cannot be decrypted with this instance’s key: they were left out.',
       passkeys_excluded: 'Passkeys are never backed up: everyone will have to register new ones.',
       signed_out: 'You will be signed out after the restore.',
+      scheduled_paused:
+        'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
       other_version: 'This backup comes from another version of Plimail.',
     },
     errors: {

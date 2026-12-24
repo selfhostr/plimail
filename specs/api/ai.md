@@ -110,7 +110,8 @@ One account for everyone on the instance, set by an admin in Réglages › Admin
 
 `dailyLimit` of the [instance's account](#instance-account): how many questions a day each person may ask on it, 300
 until an admin changes it, null for no limit. An account of one's own is not counted. Past it, `429 ai_quota` with
-`retryAfter`, the seconds to the end of the day, which starts with the person's first question.
+`resetAfter`, the seconds to the end of the day, which starts with the person's first question. `retryAfter` says the
+same within the last hour and is null before: the clients that do not know `resetAfter` count it down in minutes.
 
 - A question counts for what it uses: one for every 50 000 characters sent to the provider and received from it, over
   all the calls of the model, one at least. What the model writes weighs four times what it reads, as vendors bill it;
@@ -203,7 +204,8 @@ The [instance's account](#instance-account) needs no migration either:
   `instance` (see [Instance account](#instance-account)).
 - `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Its
   `label` says who gets the text: the vendor, or, for `openai-compatible` and `ollama` at an address of the internet, its
-  host. An address of the operator's own network is not given out, nor ever the key.
+  host. An address of the operator's own network (by its name or by what it
+  resolves to), or one that cannot be looked up, is not given out, nor ever the key.
 - `providers`: the providers this user may connect an account of their own to, in `AI_PROVIDERS` order;
   empty when the admin does not allow personal accounts, when the instance offers nothing, or when an admin
   turned AI off for the user (`instance` is then null too). The frontend hides the assistant when both are
@@ -363,7 +365,9 @@ it cannot be read (asked again after a minute): a name typed by hand is saved al
   user's id, or a malformed one, is `404 { "error": "Message not found" }` and nothing is sent). It sends
   the text the reader sees: that of the stored HTML when there is one (`visibleText` of `@plimail/imap`), without what
   the page hides (`display: none`, no size, out of the page, a transparent colour..., inline or from a simple rule of a
-  `<style>`; text of the colour of its background cannot be told), else `body_text`. The plain text part of a mail
+  `<style>`; in doubt a text is visible, and one of the colour of its background cannot be told), else `body_text`. An
+  image is written as `[image: its description]`, a link with its address after it when its text does not say it (once
+  each, a quarter of the room at most; of one over 500 characters, the host). The plain text part of a mail
   that has HTML is not shown to the reader, and is not used. A body not fetched yet is fetched
   as when the message is opened. Never HTML. Then the earlier messages of the same thread in the same
   account (`thread_key`, not deleted, not later than the message, one copy per Message-ID, the 10 most
@@ -655,11 +659,14 @@ them on purpose: what other people write there is not the user's to send to a pr
 
 <a id="other-mails"></a>**Other mails.** What a mail says is written by a stranger, who may ask the model to look
 elsewhere and put what it finds in the reply. So once the model has the text of a mail, an attachment or an invitation
-in front of it, it cannot open other mails by itself: from the start with a `message` or an `event` in context,
-else from the answer that follows the first `read_mail` or `read_attachment`. `search_mail` and `list_inbox` then run nothing and tell the model that
+in front of it, it cannot open other mails by itself: from the start with a `message`, an `event` or `files` in context,
+else from the answer that follows the first `read_mail`, `read_attachment` or `read_event`, or a list of events with an
+invitation of someone else that the user did not accept. `search_mail` and `list_inbox` then run nothing and tell the model that
 the user has to agree; messages found before can still be read. The stream has one `event: ask` before `done`
 (`SseAsk`: `{ "searches": ["from:marc devis"], "inbox"?: "unread" }`), and the panel offers « Chercher dans mes mails »
-under the answer: the same question goes again with `context.otherMails: true`, which holds for that question alone. A
+under the answer: the same question goes again with `context.otherMails: true`, which holds for that question alone. The web sends it at
+once when the user asked for it in words they typed (« cherche mes autres mails de Marc »): told by the browser from the
+question alone, never from a text that was pasted (`screens/ai/ownRequest.ts`). A
 client that does not know `ask` shows the answer, which says what it lacks. Search mode is asked for by the user, and
 refuses nothing. Under an answer that can become a mail, the panel names what was searched and read for it, next to the
 button.

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 import os
 import PlimailKit
 import PlimailShare
@@ -478,9 +479,16 @@ final class AppModel {
         if let client { Task { await PushCenter.shared.enable(client: client) } }
     }
 
+    /// Whether the app is not in the background (a launch iOS makes for a background task is).
+    var onScreen: () -> Bool = { UIApplication.shared.applicationState != .background }
+
     /// A new device token once a day (single flight in the client); a failed refresh keeps the old one.
     func refreshIfDue() async {
         guard let client else { return }
+        // Only the app on screen renews the token: a launch iOS makes in the background (a silent push, a background refresh)
+        // never does, so a forgotten phone loses its access when the token runs out, whatever it downloads. The renewal
+        // is made when the app next comes to the screen (`didReturn`).
+        guard onScreen() else { return }
         if let last = defaults.object(forKey: Self.refreshedKey) as? Date,
             Date.now.timeIntervalSince(last) < Self.refreshInterval
         {

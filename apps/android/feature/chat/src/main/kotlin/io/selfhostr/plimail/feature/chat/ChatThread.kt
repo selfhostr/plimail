@@ -17,6 +17,11 @@ sealed interface ThreadItem {
         override val key: String get() = "day-$date"
     }
 
+    /** « Nouveaux messages »: above the first message that came while the connection was cut (or the app away). */
+    data object NewLine : ThreadItem {
+        override val key: String get() = "new-line"
+    }
+
     /**
      * [joinsPrevious] and [joinsNext]: the neighbour is the same author's, close in time (the bubbles touch and
      * only the last of a run carries its time). [showAuthor]: the name above the first bubble of someone else's run.
@@ -50,7 +55,7 @@ private fun ChatMessage.authorKey(): String = when {
  * same day, at most [RUN_GAP] apart, as one run. [showNames] is false in a direct message, where the name above
  * each run would only repeat the title.
  */
-fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNames: Boolean, legacyQuotes: Boolean = false): List<ThreadItem> {
+fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNames: Boolean, legacyQuotes: Boolean = false, newFrom: String? = null): List<ThreadItem> {
     val sorted = messages.sortedBy { it.order }
     val moments = sorted.map { parseInstant(it.createdAt) }
     fun joins(a: Int, b: Int): Boolean {
@@ -71,6 +76,7 @@ fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNa
             out += ThreadItem.Day(date)
             day = date
         }
+        if (newFrom != null && message.id == newFrom) out += ThreadItem.NewLine
         val joinsPrevious = i > 0 && joins(i - 1, i)
         val joinsNext = i < sorted.lastIndex && joins(i, i + 1)
         val mine = myId != null && message.authorId == myId

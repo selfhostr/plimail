@@ -40,6 +40,16 @@ class ChatThreadTest {
     }
 
     @Test
+    fun `the line « Nouveaux messages » stands right above the first new message`() {
+        val list = listOf(msg("1", 1, LEA, "Léa", at(0)), msg("2", 2, LEA, "Léa", at(1)), msg("3", 3, LEA, "Léa", at(2)))
+        val items = buildThread(list, myId = ME, zone = UTC, showNames = true, newFrom = "2")
+        val i = items.indexOf(ThreadItem.NewLine)
+        assertEquals("2", (items[i + 1] as ThreadItem.Bubble).message.id)
+        assertEquals("1", (items[i - 1] as ThreadItem.Bubble).message.id)
+        assertEquals(0, buildThread(list, myId = ME, zone = UTC, showNames = true).count { it == ThreadItem.NewLine })
+    }
+
+    @Test
     fun `another author, or a pause of more than five minutes, starts a new run`() {
         val items = buildThread(
             listOf(

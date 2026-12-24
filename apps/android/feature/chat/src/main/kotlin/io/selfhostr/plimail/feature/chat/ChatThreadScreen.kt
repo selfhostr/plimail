@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
@@ -125,6 +126,7 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun loadOlder() {}
     fun retry() {}
     fun dismissNotice() {}
+    fun newSeen() {}
     fun addFiles(uris: List<String>) {}
     fun removeAttachment(key: Long) {}
     fun open(attachment: ChatAttachment) {}
@@ -228,6 +230,7 @@ internal fun ChatThreadRoute(
                 override fun loadOlder() = viewModel.loadOlder()
                 override fun retry() = viewModel.retry()
                 override fun dismissNotice() = viewModel.dismissNotice()
+                override fun newSeen() = viewModel.newSeen()
                 override fun addFiles(uris: List<String>) = viewModel.addFiles(uris)
                 override fun removeAttachment(key: Long) = viewModel.removeAttachment(key)
                 override fun open(attachment: ChatAttachment) = viewModel.open(attachment)
@@ -511,7 +514,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions, menu
 private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
     val legacy = !state.inPostsChannel
-    val items = remember(state.messages, state.myId, state.direct, state.postId, legacy) { buildThread(state.replies, state.myId, zone, showNames = !state.direct, legacyQuotes = legacy) }
+    val items = remember(state.messages, state.myId, state.direct, state.postId, legacy, state.newFrom) { buildThread(state.replies, state.myId, zone, showNames = !state.direct, legacyQuotes = legacy, newFrom = state.newFrom) }
     // What each reply answers (an older quote in the text included, outside a posts channel), by message id.
     val answers = remember(state.messages, state.people, legacy) {
         val members = state.people.values
@@ -537,11 +540,21 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         }
         positioned = true
     }
-    // A message arrives: follow it when the bottom is in view, or when it is the user's own.
+    // Read while the new rows are not laid out yet (after, the index has moved by their number): was the reader at the end?
+    val wasAtEnd = remember(newest?.id) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ChatScrollRules.wasAtEnd(listState.firstVisibleItemIndex) } }
+    // A message arrives (one, or several after a cut): follow it when the bottom was in view, or when it is the user's own.
     LaunchedEffect(newest?.id) {
         if (!positioned) return@LaunchedEffect
-        if (newest != null && ChatScrollRules.followsMessage(state.detached, state.focusSeq != null, listState.firstVisibleItemIndex, newest.authorId == state.myId)) {
+        if (newest != null && ChatScrollRules.followsMessage(state.detached, state.focusSeq != null, if (wasAtEnd) 0 else FAR, newest.authorId == state.myId)) {
             listState.animateScrollToItem(0)
+        }
+    }
+    // The reader is at the end: what is new is seen; the line stays a few seconds, then goes.
+    val away by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 1 } }
+    LaunchedEffect(state.newFrom, away) {
+        if (state.newFrom != null && !away) {
+            kotlinx.coroutines.delay(NEW_LINE_MS)
+            actions.newSeen()
         }
     }
     // The original of a reply is brought into view and marked for a moment.
@@ -578,6 +591,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         }
     }
     ProvideLiveArrivals(newest?.id) {
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().testTag("chatMessages"),
         state = listState,
@@ -587,6 +601,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         items(reversed, key = { it.key }) { item ->
             when (item) {
                 is ThreadItem.Day -> DayHeader(item.date, today)
+                ThreadItem.NewLine -> NewMessagesLine()
                 is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView, onNames, answers[item.message.id], flashed = flash == item.message.id, legacyQuotes = legacy)
             }
         }
@@ -601,6 +616,39 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
             }
         }
     }
+    // Higher up: nothing moved, and the pill says how many came.
+    if (away && state.newCount > 0) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        NewMessagesPill(state.newCount, { scope.launch { listState.animateScrollToItem(0) } }, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+    }
+    }
+    }
+}
+
+private const val FAR = 1_000
+private const val NEW_LINE_MS = 4_000L
+
+/** « Nouveaux messages » across the thread, above the first message that came meanwhile. */
+@Composable
+internal fun NewMessagesLine() {
+    val colors = PlimailTheme.colors
+    val label = stringResource(R.string.chat_new_messages_line)
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("newMessagesLine").semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(colors.primary))
+        Text(label, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colors.primary, modifier = Modifier.padding(horizontal = 10.dp))
+        Box(Modifier.weight(1f).height(1.dp).background(colors.primary))
+    }
+}
+
+/** « 3 nouveaux messages » over the bottom of the list: a tap goes down to them. */
+@Composable
+internal fun NewMessagesPill(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = PlimailTheme.colors
+    Box(
+        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(colors.primary).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp).testTag("newMessagesPill"),
+    ) {
+        Text(pluralStringResource(R.plurals.chat_new_messages, count, count), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
     }
 }
 

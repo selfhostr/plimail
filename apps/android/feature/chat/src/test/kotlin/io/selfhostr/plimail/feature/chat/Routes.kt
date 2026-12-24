@@ -29,6 +29,8 @@ class Routes(server: MockWebServer) {
                 val queue = synchronized(answers) { answers[key] }
                 val (status, body, late) = synchronized(answers) { if (queue != null && queue.size > 1) queue.removeFirst() else queue?.firstOrNull() }
                     ?: Triple(500, """{"error":"no route $key"}""", 0L)
+                // Status 0: the connection is cut without an answer.
+                if (status == 0) return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 return MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body).setHeadersDelay(late, TimeUnit.MILLISECONDS)
             }
         }

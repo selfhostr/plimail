@@ -54,4 +54,13 @@ class ChatScrollRulesTest {
         assertEquals(0f, ChatScrollRules.liftOriginal(offset = 800, size = 100, viewport = 900))
         assertEquals(0f, ChatScrollRules.liftOriginal(offset = 850, size = 100, viewport = 900))
     }
+
+    @Test
+    fun `three messages that came at once do not take the reader's place away`() {
+        // Read before they are laid out: at the end (the newest row, or a day header over it), or higher up.
+        assertTrue(ChatScrollRules.wasAtEnd(0))
+        assertTrue(ChatScrollRules.wasAtEnd(1))
+        assertFalse(ChatScrollRules.wasAtEnd(2))
+        assertFalse(ChatScrollRules.wasAtEnd(40))
+    }
 }

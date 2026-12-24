@@ -186,4 +186,84 @@ class ChatLiveReadsTest {
         settle()
         assertEquals(before + 1, routes.calls("GET $base/members").size)
     }
+
+    private val m9 = message("m9", 9, OMAR, "Omar", "Salut")
+    private val m10 = message("m10", 10, OMAR, "Omar", "Vous êtes là ?")
+    private val m11 = message("m11", 11, OMAR, "Omar", "Le devis")
+    private val mine = message("m12", 12, ME, "Noé", "Oui")
+
+    @Test
+    fun `what came while the connection was cut is new, the line goes above the first, the count says how many, own ones are not counted`() = runTest {
+        val vm = thread(m8)
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9, m10, m11, mine))
+        live.bus.emit(LiveEvent.Reconnected)
+        val s = vm.state.until { it.messages.size == 5 }
+        assertEquals("m9", s.newFrom)
+        assertEquals(3, s.newCount)
+        vm.newSeen()
+        assertEquals(null, vm.state.value.newFrom)
+        assertEquals(0, vm.state.value.newCount)
+    }
+
+    @Test
+    fun `a message that arrives without a cut is not marked as new`() = runTest {
+        val vm = thread(m8)
+        routes.reset("GET $base/messages")
+        routes.on("GET $base/messages", 200, page(m8, m9))
+        live.bus.emit(LiveEvent.Posted(TEAM, OMAR, null, "m9"))
+        val s = vm.state.until { it.messages.size == 2 }
+        assertEquals(null, s.newFrom)
+        assertEquals(0, s.newCount)
+    }
+
+    @Test
+    fun `the line of a thread of answers goes above the first new reply`() = runTest {
+        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
+        routes.on("POST $base/read", 200, """{"ok":true}""")
+        routes.on("GET /api/chat/conversations", 200, """{"conversations":[${conversation(TEAM, "team", "support")}]}""")
+        routes.on("GET $base/members", 200, """{"members":[${member(OMAR, "Omar", "omar")}]}""")
+        val post = message("p1", 1, OMAR, "Omar", "Question", reply = "null")
+        val r1 = message("r1", 2, OMAR, "Omar", "Une réponse").replace("\"webhook\":false", "\"webhook\":false,\"parentId\":\"p1\"")
+        val r2 = message("r2", 3, OMAR, "Omar", "Une autre").replace("\"webhook\":false", "\"webhook\":false,\"parentId\":\"p1\"")
+        routes.on("GET $base/posts/p1", 200, """{"post":$post,"replies":[$r1]}""")
+        val vm = ChatThreadViewModel(
+            SavedStateHandle(mapOf("id" to TEAM, "name" to "support", "kind" to "team", "postId" to "p1")),
+            repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback(), live = live,
+        )
+        vm.sync()
+        vm.state.until { !it.loading }
+        backgroundScope.launch(main.dispatcher, start = CoroutineStart.UNDISPATCHED) { vm.follow() }
+        settle()
+        routes.reset("GET $base/posts/p1")
+        routes.on("GET $base/posts/p1", 200, """{"post":$post,"replies":[$r1,$r2]}""")
+        live.bus.emit(LiveEvent.Reconnected)
+        val s = vm.state.until { it.messages.size == 3 }
+        assertEquals("r2", s.newFrom)
+        assertEquals(1, s.newCount)
+    }
+
+    @Test
+    fun `the line saying there is no connection goes as soon as the socket is back, and the refused text stays`() = runTest {
+        val vm = thread(m8)
+        routes.on("POST $base/messages", 0, "")
+        vm.onDraft("Bonjour tout le monde")
+        vm.send()
+        vm.state.until { it.notice == ChatError.Network }
+        live.connected.value = false
+        live.connected.value = true
+        val s = vm.state.until { it.notice == null }
+        assertEquals("Bonjour tout le monde", s.draft)
+    }
+
+    @Test
+    fun `a read that succeeds also takes the line away`() = runTest {
+        val vm = thread(m8)
+        routes.on("POST $base/messages", 0, "")
+        vm.onDraft("Texte")
+        vm.send()
+        vm.state.until { it.notice == ChatError.Network }
+        vm.sync()
+        assertEquals("Texte", vm.state.until { it.notice == null }.draft)
+    }
 }

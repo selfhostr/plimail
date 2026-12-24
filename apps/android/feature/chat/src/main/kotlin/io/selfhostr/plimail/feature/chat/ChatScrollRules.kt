@@ -26,6 +26,12 @@ internal object ChatScrollRules {
     fun followsMessage(detached: Boolean, jumping: Boolean, firstVisibleIndex: Int, mine: Boolean): Boolean =
         !detached && !jumping && (firstVisibleIndex <= 1 || mine)
 
+    /**
+     * Whether the reader was at the end of the thread when [count] new messages were added at the bottom. The first visible
+     * index is read before the new rows are laid out: after, it has moved by [count] and says nothing of the reader.
+     */
+    fun wasAtEnd(firstVisibleIndexBefore: Int): Boolean = firstVisibleIndexBefore <= 1
+
     /** Older and newer pages wait until the jump has landed: the list is not where the reader is yet. */
     fun mayLoadMore(jumping: Boolean): Boolean = !jumping
 

@@ -146,6 +146,12 @@ data class ChatThreadUiState(
     val error: ChatError? = null,
     /** A send, or an older page, failed: a line over the composer, the draft kept. */
     val notice: ChatError? = null,
+    /**
+     * The first message that came while the connection was cut, or the app away (the line « Nouveaux messages » goes above
+     * it), and how many from others since. Null and 0 once the reader has seen them.
+     */
+    val newFrom: String? = null,
+    val newCount: Int = 0,
     /** The bots of the organisation and their commands (empty for an older server or when there are none). */
     val bots: List<ChatBot> = emptyList(),
     /** The organisation's bot channel, when the user is in it. */
@@ -320,6 +326,9 @@ internal class ChatThreadViewModel @Inject constructor(
     private var markedSeq = 0L
     private var ticks = 0
 
+    /** The connection was cut or the app was away: what the next read brings is new to the reader. */
+    private var cut = false
+
     /** The members may show something else than what was read: the next load reads them again. */
     private var peopleStale = false
 
@@ -356,6 +365,8 @@ internal class ChatThreadViewModel @Inject constructor(
         viewModelScope.launch { repository.usualNotifications()?.let { u -> _state.update { it.copy(usual = u) } } }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) syncSoon() } }
+        // The socket is back: the line over the composer that said the connection was gone goes with it.
+        viewModelScope.launch { live.connected.collect { if (it) clearNetworkNotice() } }
         viewModelScope.launch {
             for (ask in again) {
                 load?.join()
@@ -368,6 +379,25 @@ internal class ChatThreadViewModel @Inject constructor(
     }
 
     fun sync() = reload(refreshing = false)
+
+    /** « Pas de connexion au serveur » is true no more: anything that succeeded says so. The refused text stays in the field. */
+    private fun clearNetworkNotice() = _state.update { if (it.notice == ChatError.Network) it.copy(notice = null) else it }
+
+    /** The reader has seen what came meanwhile: the line and the count go. */
+    fun newSeen() = _state.update { if (it.newFrom == null && it.newCount == 0) it else it.copy(newFrom = null, newCount = 0) }
+
+    /**
+     * [known] messages were there before the read that brought [incoming]: after a cut, the first of the others' new ones
+     * is where the reader begins.
+     */
+    private fun ChatThreadUiState.withNew(known: Set<String>, incoming: List<ChatMessage>): ChatThreadUiState {
+        if (!cut || known.isEmpty()) return this
+        val fresh = incoming.filter { m -> m.id !in known && m.authorId != myId && (m.parentId == postId || postId != null) && !m.deleted }
+        if (fresh.isEmpty()) return this
+        val first = fresh.minBy { it.order }
+        val keep = newFrom?.takeIf { old -> messages.any { it.id == old } }
+        return copy(newFrom = keep ?: first.id, newCount = newCount + fresh.size)
+    }
 
     private fun syncSoon() {
         again.trySend(Unit)
@@ -404,8 +434,10 @@ internal class ChatThreadViewModel @Inject constructor(
                         loading = false,
                         refreshing = false,
                         error = null,
-                    )
+                        notice = if (it.notice == ChatError.Network) null else it.notice,
+                    ).withNew(known, page.messages)
                 }
+                cut = false
                 markRead()
                 // Who is on, who has a photo and what each shows change slowly: one read of the members every few ticks, and on a pull.
                 if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
@@ -442,11 +474,14 @@ internal class ChatThreadViewModel @Inject constructor(
                 if (postId != null) {
                     val read = repository.post(id, postId)
                     _state.update {
+                        val known = it.messages.mapTo(HashSet()) { m -> m.id }
                         it.copy(
                             myId = myId, features = features, messages = listOf(read.post) + read.replies, postHeading = read.heading,
                             postBodyStart = read.bodyStart, loading = false, refreshing = false, error = null,
-                        )
+                            notice = if (it.notice == ChatError.Network) null else it.notice,
+                        ).withNew(known, read.replies)
                     }
+                    cut = false
                 } else {
                     val page = repository.posts(id)
                     _state.update {
@@ -455,6 +490,7 @@ internal class ChatThreadViewModel @Inject constructor(
                             // Only the first page is held: the server says whether more exist; with older pages read, the paging stays.
                             postsHasMore = if (it.postList.size <= page.posts.size) page.hasMore else it.postsHasMore,
                             loading = false, refreshing = false, error = null,
+                            notice = if (it.notice == ChatError.Network) null else it.notice,
                         )
                     }
                     markListRead(page.posts.firstOrNull())
@@ -609,6 +645,9 @@ internal class ChatThreadViewModel @Inject constructor(
         following = true
         try {
             kotlinx.coroutines.coroutineScope {
+                // Back on the front: what came meanwhile is new to the reader.
+                cut = true
+                syncSoon()
                 // Back on the front: the bots (their status, their answers) may have changed meanwhile, nothing is replayed.
                 if (_state.value.bots.isNotEmpty()) {
                     readBots()
@@ -641,6 +680,8 @@ internal class ChatThreadViewModel @Inject constructor(
     private fun onLive(event: LiveEvent) {
         when (event) {
             LiveEvent.Reconnected -> {
+                cut = true
+                clearNetworkNotice()
                 clearTyping()
                 peopleStale = true
                 syncSoon()

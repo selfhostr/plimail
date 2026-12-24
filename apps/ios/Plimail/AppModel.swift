@@ -48,7 +48,11 @@ final class AppModel {
     private(set) var recoveryCodes: [String] = []
     private var enrolledUser: User?
     /// The PIN screen covers the app.
-    private(set) var locked = false
+    private(set) var locked = false {
+        didSet { if locked, !oldValue { lockCount += 1 } }
+    }
+    /// How many times the app was locked: a late answer to an unlock unlocks only the lock screen its PIN was typed for.
+    private var lockCount = 0
     /// How many times the user unlocked (PIN or Face ID): a return that is still waiting for the server does not lock
     /// again what was unlocked meanwhile.
     @ObservationIgnored private var unlocks = 0
@@ -598,29 +602,36 @@ final class AppModel {
     func unlock(pin: String) async -> UnlockResult? {
         guard let client else { return nil }
         let verifier = Self.pinVerifier
+        let lockAtEntry = lockCount
         let request = Task { try await client.unlock(pin: pin) }
         let answer: Result<UnlockResult, any Error>? =
             verifier.isEnrolled ? await Bounded.answer(of: request, within: Self.launchWait) : await request.result
         switch answer {
         case .success(let result)?:
-            return await serverAnswered(result, pin: pin, verifier: verifier)
+            return await serverAnswered(result, pin: pin, verifier: verifier, lockAtEntry: lockAtEntry)
         case .failure(let error)? where PlimailClient.networkError(error) == nil:
             errorMessage = failure(error)
             return nil
         case .failure(let error)?:
-            return await unlockOffline(pin: pin, verifier: verifier, error: error, late: nil)
+            return await unlockOffline(pin: pin, verifier: verifier, error: error, late: nil, lockAtEntry: lockAtEntry)
         case nil:
             // Too slow: the phone's own check serves, and the server, if it answers after all, still decides.
-            return await unlockOffline(pin: pin, verifier: verifier, error: nil, late: request)
+            return await unlockOffline(pin: pin, verifier: verifier, error: nil, late: request, lockAtEntry: lockAtEntry)
         }
     }
 
     /// The server's answer to an unlock, on time or late.
-    private func serverAnswered(_ result: UnlockResult, pin: String, verifier: PinVerifier) async -> UnlockResult {
+    private func serverAnswered(
+        _ result: UnlockResult, pin: String, verifier: PinVerifier, lockAtEntry: Int
+    ) async -> UnlockResult {
         switch result {
         case .unlocked:
-            locked = false
-            unlocks += 1
+            // Only the lock screen this PIN was typed for: one that came after (left and back with an immediate lock, while the
+            // request lasted) stays. The verifier is written again in every case.
+            if lockCount == lockAtEntry {
+                locked = false
+                unlocks += 1
+            }
             pinAccepted(pin)
             // A PIN set before the server counted its digits: the server learns its length from this unlock.
             if var settings = lockSettings, settings.pinLength == nil, (4...6).contains(pin.count) {
@@ -629,7 +640,9 @@ final class AppModel {
                 rememberSession()
             }
         case .signedOut: sessionEnded()
-        case .wrongPin: break
+        case .wrongPin:
+            // The server's refusal counts on the phone too: the tries of both add up.
+            verifier.recordServerRefusal()
         }
         return result
     }
@@ -647,16 +660,16 @@ final class AppModel {
 
     /// The server cannot be reached: the verifier decides. The slow hash runs off the main thread.
     private func unlockOffline(
-        pin: String, verifier: PinVerifier, error: (any Error)?, late: Task<UnlockResult, any Error>?
+        pin: String, verifier: PinVerifier, error: (any Error)?, late: Task<UnlockResult, any Error>?, lockAtEntry: Int
     ) async -> UnlockResult? {
         switch await Task.detached(priority: .userInitiated, operation: { verifier.check(pin: pin) }).value {
         case .accepted:
             locked = false
             unlocks += 1
-            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: true) }
+            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: true, lockAtEntry: lockAtEntry) }
             return .unlocked
         case .wrong:
-            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: false) }
+            if let late { whenServerAnswersLate(late, pin: pin, verifier: verifier, openedOnTheVerifier: false, lockAtEntry: lockAtEntry) }
             return .wrongPin
         case .eraseNow:
             // The fifth wrong one, as the server counts it: signed out, and the kept mail erased.
@@ -671,7 +684,7 @@ final class AppModel {
     /// A server that answers decides, even late: a refused PIN locks the app again, a sign-out ends the session, an accepted
     /// one writes the verifier again. Not waited for: the app is already open.
     private func whenServerAnswersLate(
-        _ request: Task<UnlockResult, any Error>, pin: String, verifier: PinVerifier, openedOnTheVerifier: Bool
+        _ request: Task<UnlockResult, any Error>, pin: String, verifier: PinVerifier, openedOnTheVerifier: Bool, lockAtEntry: Int
     ) {
         Task { [weak self] in
             guard let result = try? await request.value, let self else { return }
@@ -684,7 +697,7 @@ final class AppModel {
             case .signedOut:
                 sessionEnded()
             case .unlocked:
-                _ = await serverAnswered(.unlocked, pin: pin, verifier: verifier)
+                _ = await serverAnswered(.unlocked, pin: pin, verifier: verifier, lockAtEntry: lockAtEntry)
             }
         }
     }
@@ -693,6 +706,9 @@ final class AppModel {
     func unlockWithBiometrics() {
         locked = false
         unlocks += 1
+        // The owner: the wrong PINs of the past months do not add up to an erasure.
+        let verifier = Self.pinVerifier
+        Task.detached(priority: .utility) { verifier.clearCount() }
     }
 
     func signOut() async {

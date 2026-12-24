@@ -181,3 +181,43 @@ private final class UnlockTransport: ClientTransport, @unchecked Sendable {
         #expect(text.contains("late: request"))
     }
 }
+
+@Suite struct LateUnlockAfterARelock {
+    @Test func aLateAnswerUnlocksOnlyTheLockScreenItsPinWasTypedFor() throws {
+        let text = try appSource("AppModel.swift")
+        let unlock = try #require(text.range(of: "func unlock(pin: String) async -> UnlockResult? {"))
+        let entry = String(text[unlock.upperBound...].prefix(400))
+        #expect(entry.contains("lockCount"), "the number of lockings is read when the PIN is typed")
+        let answered = try #require(text.range(of: "private func serverAnswered("))
+        let body = String(text[answered.upperBound...].prefix(700))
+        let unlocked = try #require(body.range(of: "case .unlocked:"))
+        let after = String(body[unlocked.upperBound...])
+        let guardAt = try #require(after.range(of: "lockCount == "))
+        let setAt = try #require(after.range(of: "locked = false"))
+        #expect(guardAt.lowerBound < setAt.lowerBound, "locked = false only when no locking happened since")
+        #expect(after.contains("pinAccepted(pin)"), "the verifier is written again in every case")
+    }
+
+    @Test func everyLockingIsCounted() throws {
+        let text = try appSource("AppModel.swift")
+        let declaration = try #require(text.range(of: "private(set) var locked = false"))
+        let after = String(text[declaration.upperBound...].prefix(300))
+        #expect(after.contains("didSet") && after.contains("lockCount += 1"))
+    }
+}
+
+@Suite struct KeptSearchFolding {
+    @Test func accentsAndCaseDoNotMatter() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fold-\(UUID().uuidString)")
+        defer { MailCache.purge(root: dir) }
+        let cache = MailCache(root: dir, serverURL: URL(string: "https://mail.example.org")!, userId: "u")
+        let detail = MessageDetail(
+            id: "a", accountId: "a", accountEmail: "me@example.org", folder: "INBOX", subject: "Votre réservation à Zürich",
+            from: MailAddress(name: "Françoise", email: "f@example.org"), to: [], date: .now, isRead: false)
+        await cache.keep(detail, body: MessageBody(html: nil, text: "Départ de l'hôtel"), folder: "INBOX", starred: false)
+        for query in ["reservation", "RÉSERVATION", "zurich", "Zürich", "francoise", "depart hotel", "HÔTEL"] {
+            #expect(await cache.searchKept(query).map(\.id) == ["a"], Comment(rawValue: query))
+        }
+        #expect(await cache.searchKept("zuerich").isEmpty)
+    }
+}

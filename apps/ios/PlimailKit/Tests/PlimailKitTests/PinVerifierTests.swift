@@ -126,3 +126,91 @@ private final class Seen: @unchecked Sendable {
     var value: Int? { lock.withLock { stored } }
     func set(_ value: Int?) { lock.withLock { stored = value } }
 }
+
+/// Fails the writes of a record after the first `allowing`, to check what a failed reset leaves behind.
+private final class FlakyStore: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+    private var writes = 0
+    var failFromWrite = Int.max
+    func load() -> Data? { lock.withLock { data } }
+    func save(_ data: Data?) -> Bool {
+        lock.withLock {
+            if data != nil {
+                writes += 1
+                if writes >= failFromWrite { return false }
+            }
+            self.data = data
+            return true
+        }
+    }
+    func resetWrites() { lock.withLock { writes = 0 } }
+}
+
+@Suite struct PinTriesAddUp {
+    @Test func serverRefusalsAndOfflineTriesAreOneCount() {
+        let pins = verifier()
+        pins.enroll(pin: "1234")
+        for _ in 0..<3 { pins.recordServerRefusal() }
+        #expect(pins.check(pin: "0000") == .wrong(remaining: 1), "three online plus one offline")
+        #expect(pins.check(pin: "1111") == .eraseNow, "the fifth in all")
+        #expect(!pins.isEnrolled)
+    }
+
+    @Test func theServerAloneNeverErasesOnThePhone() {
+        let pins = verifier()
+        pins.enroll(pin: "1234")
+        for _ in 0..<8 { pins.recordServerRefusal() }
+        #expect(pins.isEnrolled, "online the server decides the sign-out")
+        #expect(pins.check(pin: "1234") == .accepted, "the right PIN still opens it, and clears the count")
+        #expect(pins.check(pin: "0000") == .wrong(remaining: 4))
+    }
+
+    @Test func aWrongTryOfflineAfterManyRefusalsErases() {
+        let pins = verifier()
+        pins.enroll(pin: "1234")
+        for _ in 0..<6 { pins.recordServerRefusal() }
+        #expect(pins.check(pin: "0000") == .eraseNow)
+    }
+
+    @Test func anAcceptedUnlockStartsTheCountAgain() {
+        let pins = verifier()
+        pins.enroll(pin: "1234")
+        for _ in 0..<4 { pins.recordServerRefusal() }
+        pins.enroll(pin: "1234")
+        #expect(pins.check(pin: "0000") == .wrong(remaining: 4))
+    }
+
+    @Test func faceIdClearsTheCount() {
+        let pins = verifier()
+        pins.enroll(pin: "1234")
+        for _ in 0..<3 { pins.recordServerRefusal() }
+        pins.clearCount()
+        #expect(pins.check(pin: "0000") == .wrong(remaining: 4))
+        let none = verifier()
+        none.clearCount()  // nothing enrolled: nothing happens
+        #expect(!none.isEnrolled)
+    }
+
+    @Test func aRightFifthTryWhoseResetCannotBeWrittenForgetsTheVerifier() {
+        let store = FlakyStore()
+        let pins = PinVerifier(store: store, rounds: 1_000)
+        pins.enroll(pin: "1234")
+        for _ in 0..<4 { pins.recordServerRefusal() }
+        store.resetWrites()
+        store.failFromWrite = 2  // the count before the check is written, the reset after it is not
+        #expect(pins.check(pin: "1234") == .accepted)
+        #expect(!pins.isEnrolled, "not left at 5, which would erase everything at the next launch")
+    }
+
+    @Test func theAppCountsServerRefusalsAndFaceId() throws {
+        let text = try String(
+            contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Plimail/AppModel.swift"),
+            encoding: .utf8)
+        let answered = try #require(text.range(of: "private func serverAnswered("))
+        #expect(String(text[answered.upperBound...].prefix(1_400)).contains("verifier.recordServerRefusal()"))
+        let biometrics = try #require(text.range(of: "func unlockWithBiometrics() {"))
+        #expect(String(text[biometrics.upperBound...].prefix(400)).contains("clearCount()"))
+    }
+}

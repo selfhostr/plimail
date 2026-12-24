@@ -95,13 +95,27 @@ public struct PinVerifier: Sendable {
         generation.forget { store.save(nil) }
     }
 
+    /// The server refused a PIN (in time or late): the phone's count rises too, so that the tries add up (four offline, then
+    /// four online would be eight). It never erases: online the server decides the sign-out; the phone erases at a wrong
+    /// try made offline.
+    public func recordServerRefusal() {
+        let ticket = generation.current
+        guard var kept = record() else { return }
+        kept.wrong += 1
+        if let data = try? JSONEncoder().encode(kept) { generation.write(since: ticket) { store.save(data) } }
+    }
+
+    /// The owner proved who they are another way (Face ID, Touch ID): the count starts again.
+    public func clearCount() {
+        let ticket = generation.current
+        guard var kept = record(), kept.wrong != 0 else { return }
+        kept.wrong = 0
+        if let data = try? JSONEncoder().encode(kept) { generation.write(since: ticket) { store.save(data) } }
+    }
+
     public func check(pin: String) -> Check {
         let ticket = generation.current
         guard var kept = record() else { return .unavailable }
-        guard kept.wrong < Self.maxWrong else {
-            forget()
-            return .eraseNow
-        }
         // Written before the check, so that stopping the app in the middle of it does not give the try back.
         kept.wrong += 1
         guard let data = try? JSONEncoder().encode(kept), generation.write(since: ticket, { store.save(data) })
@@ -109,7 +123,10 @@ public struct PinVerifier: Sendable {
         guard let hash = derive(pin, kept.salt, kept.rounds) else { return .unavailable }
         if Self.same(hash, kept.hash) {
             kept.wrong = 0
-            if let data = try? JSONEncoder().encode(kept) { generation.write(since: ticket) { store.save(data) } }
+            // A reset that cannot be written would leave the count full for the next launch, which would erase everything on
+            // the next try: no verifier is better. This unlock stands; the next one the server accepts makes another.
+            let reset = (try? JSONEncoder().encode(kept)).map { data in generation.write(since: ticket) { store.save(data) } } ?? false
+            if !reset { forget() }
             return .accepted
         }
         if kept.wrong >= Self.maxWrong {

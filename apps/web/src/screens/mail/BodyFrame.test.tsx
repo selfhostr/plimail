@@ -1,7 +1,15 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentSession } from '../compose/store.ts';
-import { BodyFrame, FIT_CSS, LINK_MARK_CSS, readableText, SANDBOX } from './BodyFrame.tsx';
+import {
+  BodyFrame,
+  FIT_CSS,
+  fitFrame,
+  LINK_MARK_CSS,
+  MAX_FRAME_HEIGHT,
+  readableText,
+  SANDBOX,
+} from './BodyFrame.tsx';
 
 let seen: KeyboardEvent[] = [];
 const record = (e: KeyboardEvent) => seen.push(e);
@@ -206,5 +214,40 @@ describe('the text of a link', () => {
     expect(link('pay<b style="display:none"><i>x </i><br></b>pal.com')).toBe('paypal.com');
     expect(link('www.paypal.com<br>Se connecter')).toBe('www.paypal.com Se connecter');
     expect(link('<span style="color:#000">noir</span> et <b>gras</b>')).toBe('noir et gras');
+  });
+});
+
+describe('the height of the frame', () => {
+  /** A content of `fixed` px plus `vh` hundredths of the frame's own height. */
+  const settle = (fixed: number, vh: number) => {
+    const frame = document.createElement('iframe');
+    frame.style.height = '0px';
+    let rounds = 0;
+    const content = () => fixed + (Number.parseFloat(frame.style.height) * vh) / 100;
+    // As the frame's ResizeObserver does: again for as long as the content changes.
+    let last = -1;
+    while (content() !== last && rounds < 50) {
+      fitFrame(frame, content);
+      last = content();
+      rounds++;
+    }
+    return { height: Number.parseFloat(frame.style.height), rounds };
+  };
+
+  it('is the height of the content', () => {
+    expect(settle(1234, 0).height).toBe(1234);
+    expect(settle(20_000, 0).height).toBe(20_000);
+  });
+
+  it('settles for a mail sized in the height of its own frame', () => {
+    for (const vh of [100, 101, 200, 900]) {
+      const { height, rounds } = settle(20, vh);
+      expect(rounds, `${vh}vh`).toBeLessThan(5);
+      expect(height, `${vh}vh`).toBeLessThanOrEqual(21 + (window.innerHeight * vh) / 100);
+    }
+  });
+
+  it('has an end', () => {
+    expect(settle(9_000_000, 0).height).toBe(MAX_FRAME_HEIGHT);
   });
 });

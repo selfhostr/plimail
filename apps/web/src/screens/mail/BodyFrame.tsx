@@ -134,6 +134,25 @@ export function markLinks(doc: Document) {
 
 const styled = new WeakSet<Document>();
 
+/** The tallest a body's frame gets. A longer mail scrolls inside its frame, and what is below it stays in reach. */
+export const MAX_FRAME_HEIGHT = 100_000;
+
+/**
+ * Gives the frame the height of its content and returns it. A content that grows only because its frame did (sized
+ * in `vh`) would never end: it is measured in a frame as tall as this window, and keeps that height.
+ */
+export function fitFrame(frame: HTMLElement, contentHeight: () => number): number {
+  const at = (px: number) => {
+    frame.style.height = `${px}px`;
+    return Math.ceil(contentHeight());
+  };
+  const wanted = Math.min(Math.ceil(contentHeight()), MAX_FRAME_HEIGHT);
+  if (at(wanted) <= wanted || wanted === MAX_FRAME_HEIGHT) return wanted;
+  const settled = Math.min(at(window.innerHeight), MAX_FRAME_HEIGHT);
+  at(settled);
+  return settled;
+}
+
 /** Keyed by message, theme and images by its parent, so that a new body starts from a fresh frame. */
 export function BodyFrame({
   id,
@@ -181,8 +200,8 @@ export function BodyFrame({
     const measure = () => {
       const root = doc.documentElement;
       if (!root) return;
-      const h = Math.max(root.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
-      setHeight(Math.ceil(h));
+      const content = () => Math.max(root.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
+      setHeight(ref.current ? fitFrame(ref.current, content) : Math.ceil(content()));
       setMeasured(true);
     };
     measureRef.current = measure;

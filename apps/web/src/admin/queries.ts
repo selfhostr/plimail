@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
+import { plainError } from '../app/plain/plain.ts';
 import { k } from '../settings/kit/strings.ts';
 import type { Guard } from './person/identity.tsx';
 import {
@@ -38,8 +39,7 @@ export function errorText(err: unknown, newRoute = false): string {
   if (err instanceof ApiError && err.code === 'reauth_required')
     return ad.backup.errors.reauth_required as string;
   if (err instanceof ApiError && err.code === 'password_required') return ad.email.passAgain;
-  if (err instanceof ApiError && !err.message.startsWith('HTTP')) return err.message;
-  return k.saveError;
+  return plainError(err, k.saveError);
 }
 
 /** `username` or `recoveryEmail` contains every word of `q`, ignoring case. */

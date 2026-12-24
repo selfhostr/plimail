@@ -285,7 +285,9 @@ describe('security: password', () => {
     await user.type(within(d).getByLabelText('Nouveau mot de passe'), 'court');
     await user.type(within(d).getByLabelText('Confirmer le nouveau mot de passe'), 'court');
     await user.click(within(d).getByRole('button', { name: 'Changer le mot de passe' }));
-    expect((await within(d).findByRole('alert')).textContent).toContain('Ce nouveau mot de passe est refusé');
+    expect((await within(d).findByRole('alert')).textContent).toContain(
+      'Le mot de passe doit faire au moins 8 caractères.',
+    );
   });
 
   it('says so when the account has no password', async () => {

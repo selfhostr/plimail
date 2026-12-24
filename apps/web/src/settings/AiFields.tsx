@@ -6,6 +6,7 @@ import { ApiError } from '@plimail/client';
 import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
 import { useMe } from '../app/api.ts';
+import { plainError } from '../app/plain/plain.ts';
 import a from '../screens/ai/Ai.module.css';
 import { isAvailable, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
@@ -139,7 +140,7 @@ export function AiFields() {
         <ErrorText>
           {/* A refusal of the server (an address that is not https or is private) is its own sentence. */}
           {update.error instanceof ApiError && update.error.status === 400
-            ? update.error.message
+            ? plainError(update.error, st.saveError)
             : st.saveError}
         </ErrorText>
       ) : null}

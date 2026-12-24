@@ -105,7 +105,7 @@ describe('mail accounts list', () => {
     expect(within(row).queryByText(/secure connection/)).toBeNull();
     // An older server without sync_status: the stored error, as before.
     const old = rowOf(list, second.name);
-    expect(within(old).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
+    expect(within(old).getByText(/refusé le nom d’utilisateur/).textContent).toMatch(/Identifiants refusés/);
   });
 
   describe('address verification', () => {
@@ -396,7 +396,7 @@ describe('JMAP accounts', () => {
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
     // The test finds no session but signs in: pass it, then creation is refused.
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
-    expect(await within(dialog).findByText(/JMAP: no session found/)).toBeTruthy();
+    expect(await within(dialog).findByText(/Aucun serveur JMAP trouvé à cette adresse/)).toBeTruthy();
   });
 });
 
@@ -558,7 +558,7 @@ describe('add an account', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     expect(await within(dialog).findByText(/Réception \(IMAP\) : échec \(auth_failed\)/)).toBeTruthy();
     expect(within(dialog).getByText(/Identifiants refusés/)).toBeTruthy();
-    expect(within(dialog).getByText(/Invalid credentials/)).toBeTruthy();
+    expect(within(dialog).getByText(/refusé le nom d’utilisateur ou le mot de passe/)).toBeTruthy();
     expect(within(dialog).getByText(/Envoi \(SMTP\) : connecté/)).toBeTruthy();
     expect(calls('accounts.create')).toHaveLength(0);
 

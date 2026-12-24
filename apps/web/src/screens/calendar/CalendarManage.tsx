@@ -14,6 +14,7 @@ import {
 } from 'react-aria-components';
 import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
+import { plainError } from '../../app/plain/plain.ts';
 import d from './CalendarManage.module.css';
 import { ColorChoice } from './ColorChoice.tsx';
 import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
@@ -51,7 +52,7 @@ type Dialogue =
 function errorText(err: unknown): string {
   if (err instanceof ApiError && (err.code === 'caldav_read_only' || err.status === 503))
     return tc.manage.readOnlyServer;
-  if (err instanceof ApiError && err.status === 400) return err.message || tc.manage.badUrl;
+  if (err instanceof ApiError && err.status === 400) return plainError(err, tc.manage.badUrl);
   if (err instanceof ApiError && err.status === 502) return tc.manage.unreachable;
   return writeError(err);
 }

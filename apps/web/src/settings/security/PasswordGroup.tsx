@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { ConfirmDialog, Field, FormDialog, Note, Row, TextButton } from '../kit/Kit.tsx';
 import { codeOf, statusOf } from './errors.ts';
 import { sec } from './strings.ts';
@@ -14,8 +15,7 @@ function passwordError(err: unknown): string {
   if (code === 'password_changed') return p.errors.password_changed;
   if (code === 'no_password') return p.errors.no_password;
   if (code === 'rate_limited' || statusOf(err) === 429) return p.errors.rate_limited;
-  if (statusOf(err) === 400 && err instanceof Error) return p.errors.policy(err.message);
-  return p.errors.other;
+  return (statusOf(err) === 400 && err instanceof Error ? plainMessage(err.message) : null) ?? p.errors.other;
 }
 
 type Passkey = { id: string; name: string };

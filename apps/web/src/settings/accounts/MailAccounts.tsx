@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { pushedStale } from '../../app/push.ts';
 import { type AccountSync, useSyncState } from '../../app/sync.ts';
 import { ts } from '../../syncstatus/strings.ts';
@@ -197,9 +198,9 @@ export function MailAccounts() {
                         <span className={s.errLine}>{codeText(acc.sync_error_code)}</span>
                       )}
                       {!lines && state?.error && acc.enabled !== false && (
-                        <span
-                          className={s.errLine}
-                        >{`${state.error.message} ${codeText(state.error.code)}`}</span>
+                        <span className={s.errLine}>
+                          {`${plainMessage(state.error.message) ?? ''} ${codeText(state.error.code)}`.trim()}
+                        </span>
                       )}
                     </>
                   }

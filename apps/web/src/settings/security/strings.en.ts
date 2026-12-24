@@ -26,7 +26,6 @@ export const sec: Shape<typeof fr> = {
       password_changed: 'The password changed in the meantime. Start again with the up-to-date password.',
       no_password: 'This account signs in without a password.',
       rate_limited: 'Too many attempts. Try again later.',
-      policy: (why: string) => `This new password was rejected: ${why}`,
       other: "Couldn't change the password. Try again in a moment.",
     },
   },

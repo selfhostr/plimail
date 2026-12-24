@@ -1,4 +1,5 @@
 import { ApiError } from '@plimail/client';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { t } from '../../strings.ts';
 
 /** A write the server refused because the event changed under it (the etag no longer matches). */
@@ -28,7 +29,8 @@ export function writeError(err: unknown): string {
       return t.agenda.errors.smtpOff;
     default:
   }
-  if (err.status === 502) return t.agenda.errors.refused(err.message);
-  if (err.status === 400) return t.agenda.errors.invalid(err.message);
+  const known = plainMessage(err.message);
+  if (err.status === 502 && known) return t.agenda.errors.refused(known);
+  if (err.status === 400 && known) return t.agenda.errors.invalid(known);
   return t.agenda.errors.generic;
 }

@@ -1,6 +1,7 @@
 // Add and edit a mail account in Réglages. The logic is `useAccountForm`, shared with the first-run page.
 import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
+import { plainMessage } from '../../app/plain/plain.ts';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
 import { helpProviderOf, takesAppPassword } from '../../onboarding/providerHelp.ts';
 import { Segmented, Select } from '../Controls.tsx';
@@ -336,7 +337,7 @@ function probeLine(label: string, probe: Probe, okText?: string) {
             : a.test.ok(label)
           : a.test.failed(label, probe.code, codeText(probe.code))}
       </Status>
-      {!probe.ok && probe.error && <p className={s.hintBox}>{probe.error}</p>}
+      {!probe.ok && plainMessage(probe.error) && <p className={s.hintBox}>{plainMessage(probe.error)}</p>}
     </li>
   );
 }

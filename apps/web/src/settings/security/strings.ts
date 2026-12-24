@@ -25,7 +25,6 @@ export const sec = defineStrings('settings.security.strings.sec', {
       password_changed: 'Le mot de passe a changé entre-temps. Recommencez avec le mot de passe à jour.',
       no_password: 'Ce compte se connecte sans mot de passe.',
       rate_limited: 'Trop de tentatives. Réessayez plus tard.',
-      policy: (why: string) => `Ce nouveau mot de passe est refusé : ${why}`,
       other: 'Impossible de changer le mot de passe. Réessayez dans un instant.',
     },
   },

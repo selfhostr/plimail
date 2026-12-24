@@ -27,7 +27,6 @@ export const sec: Shape<typeof fr> = {
       password_changed: 'La password è cambiata nel frattempo. Ricomincia con la password aggiornata.',
       no_password: 'Questo account accede senza password.',
       rate_limited: 'Troppi tentativi. Riprova più tardi.',
-      policy: (why: string) => `Questa nuova password è stata rifiutata: ${why}`,
       other: 'Impossibile cambiare la password. Riprova tra un attimo.',
     },
   },

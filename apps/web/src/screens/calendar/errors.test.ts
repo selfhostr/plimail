@@ -20,7 +20,9 @@ describe('write errors', () => {
     expect(writeError(err(503, { error: 'x', code: 'caldav_read_only' }))).toBe(t.agenda.errors.writesOff);
     expect(writeError(err(403, { error: 'x', code: 'not_organizer' }))).toBe(t.agenda.errors.notOrganizer);
     expect(writeError(err(400, { error: 'x', code: 'bad_attendee' }))).toBe(t.agenda.errors.badAttendee);
-    expect(writeError(err(502, { error: 'refus du serveur' }))).toContain('refus du serveur');
+    expect(writeError(err(502, { error: 'self-signed certificate' }))).toContain('auto-signé');
+    // An English sentence it does not know is never shown.
+    expect(writeError(err(502, { error: 'Odd refusal' }))).toBe(t.agenda.errors.generic);
     expect(writeError(new TypeError('offline'))).toBe(t.agenda.errors.network);
   });
 });

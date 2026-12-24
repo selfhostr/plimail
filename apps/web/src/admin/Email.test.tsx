@@ -95,7 +95,11 @@ describe('admin: system email', () => {
     expect(adminMock.systemEmailTests).toBe(1);
     adminMock.systemEmailTestError = 'Invalid login: 535 Authentication failed';
     await user.click(screen.getByRole('button', { name: 'Tester' }));
-    expect(await screen.findByText(/Le test a échoué : Invalid login: 535/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Le test a échoué : Le serveur a refusé le nom d’utilisateur ou le mot de passe\./,
+      ),
+    ).toBeTruthy();
   });
 
   const NO_TLS = 'Error upgrading connection with STARTTLS: 502 5.5.1 not implemented';

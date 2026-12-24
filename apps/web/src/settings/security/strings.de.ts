@@ -28,7 +28,6 @@ export const sec: Shape<typeof fr> = {
         'Das Passwort wurde in der Zwischenzeit geändert. Mit dem aktuellen Passwort neu beginnen.',
       no_password: 'Dieses Konto meldet sich ohne Passwort an.',
       rate_limited: 'Zu viele Versuche. Bitte später erneut versuchen.',
-      policy: (why: string) => `Dieses neue Passwort wurde abgelehnt: ${why}`,
       other: 'Das Passwort konnte nicht geändert werden. Bitte gleich noch einmal versuchen.',
     },
   },

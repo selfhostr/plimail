@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { nextFreeColor } from '../../accounts/palette.ts';
 import { api } from '../../app/api.ts';
+import { plainError } from '../../app/plain/plain.ts';
 import { pushedStale } from '../../app/push.ts';
 import { helpProviderOf } from '../../onboarding/providerHelp.ts';
 import { codeOf, statusOf } from './errors.ts';
@@ -307,7 +308,7 @@ export function useAccountForm(
         status === 429
           ? { state: 'tooMany' }
           : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: scope.why?.(err) ?? err.message }
+            ? { state: 'invalid', message: scope.why?.(err) ?? plainError(err, a.form.saveError) }
             : { state: 'unreachable' };
     }
     setTest(result);
@@ -379,7 +380,8 @@ export function useAccountForm(
       setSavedNeeds(needs);
       if (why) setError(why);
       else if (needs) setError(a.test.jmapAddressNeeded);
-      else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP')) setError(err.message);
+      else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP'))
+        setError(plainError(err, a.form.saveError));
       else setError(a.form.saveError);
     },
   });

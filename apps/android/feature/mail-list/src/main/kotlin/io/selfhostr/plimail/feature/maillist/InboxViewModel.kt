@@ -698,6 +698,11 @@ internal fun MailLabel.toOption() = LabelOption(id, name, parseLabelColor(color)
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
 
+/** Far more than a line shows: a text is measured whole before it is cut, and a sender may write 100 KB of subject. */
+private const val MAX_LINE = 400
+
+private fun String.forOneLine(): String = if (length <= MAX_LINE) this else take(MAX_LINE)
+
 /**
  * A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). The user's own
  * mail ([own] addresses, or any row of a Sent or Drafts folder, [sentBox]) names its recipients.
@@ -719,9 +724,9 @@ internal fun MailRow.toItem(
     return MessageItem(
         id = id,
         threadId = threadId.takeIf { grouped },
-        sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
-        subject = subject?.takeIf { it.isNotBlank() },
-        preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+        sender = (fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()).forOneLine(),
+        subject = subject?.takeIf { it.isNotBlank() }?.forOneLine(),
+        preview = snippet?.takeIf { it.isNotBlank() }?.trim()?.forOneLine(),
         time = listTime(date, now.toLocalDate()),
         today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
         unread = unread,
@@ -731,7 +736,7 @@ internal fun MailRow.toItem(
         accountColor = if (unified) parseColor(accountColor) else null,
         labelIds = labels,
         labels = labels.mapNotNull { labelsById[it] },
-        name = listName(own, sentBox),
+        name = listName(own, sentBox).forOneLine(),
         toRecipients = recipients != null,
         faviconDomain = faviconDomain(if (recipients != null) recipients.firstOrNull()?.email else fromEmail),
         accountId = accountId,

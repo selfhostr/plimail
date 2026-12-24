@@ -209,7 +209,7 @@ class AgendaWidgetWorker(context: Context, params: WorkerParameters) : Coroutine
             is AuthState.SignedIn -> {
                 val read = AgendaSnapshotReader(deps.calendarApi())
                     .read(System.currentTimeMillis(), ZoneId.systemDefault(), store.snapshot())
-                // A sign-out while the server answered: nothing of the account goes back into the store.
+                // A sign-out while the server answered, or by its answer: nothing of the account goes back into the store.
                 if (deps.sessions().state.value is AuthState.SignedIn) store.save(read) else store.clear()
             }
             is AuthState.SignedOut -> store.clear()

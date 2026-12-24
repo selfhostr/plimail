@@ -164,6 +164,7 @@
     <string name="search_recents">Récents</string>
     <string name="search_results">Résultats</string>
     <string name="search_none">Aucun résultat.</string>
+    <string name="search_from_phone">Serveur injoignable : recherche dans le courrier gardé sur ce téléphone.</string>
     <string name="search_unread">Non lus</string>
     <string name="search_in">Dans : %1$s</string>
     <string name="search_in_folder">ce dossier</string>

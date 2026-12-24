@@ -9,6 +9,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import io.selfhostr.plimail.core.database.MailCache
+import io.selfhostr.plimail.core.network.UserRequests
 import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Singleton
@@ -24,8 +26,8 @@ object MailReadModule {
     /** Attachments go to the cache: the system may clear it, a new download then fetches them again. */
     @Provides
     @Singleton
-    fun attachmentDownloader(client: OkHttpClient, @ApplicationContext context: Context): AttachmentDownloader =
-        AttachmentDownloader(client, File(context.cacheDir, "attachments"))
+    fun attachmentDownloader(client: OkHttpClient, @ApplicationContext context: Context, cache: MailCache, user: UserRequests): AttachmentDownloader =
+        AttachmentDownloader(client, File(context.cacheDir, "attachments"), generation = { cache.generation }, user = user)
 
     @Provides
     fun thumbnailDecoder(): ThumbnailDecoder = ThumbnailDecoder { bytes ->

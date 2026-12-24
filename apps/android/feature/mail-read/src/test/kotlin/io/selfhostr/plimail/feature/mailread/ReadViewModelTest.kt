@@ -109,6 +109,7 @@ class ReadViewModelTest {
     }
 
     private suspend fun verdictOf(extra: String, body: String = bodyJson()): Boolean? {
+        cache.clear()
         routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(extra = extra))
         routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, body)
         routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":true}""")
@@ -611,7 +612,7 @@ class ReadViewModelTest {
         basics()
         val bytes = ByteArray(300_000) { (it % 251).toByte() }
         routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
-            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setBody(okio.Buffer().write(bytes))
+            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setHeader("Content-Disposition", "attachment").setBody(okio.Buffer().write(bytes))
         val vm = vm()
         val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
         vm.events.test {
@@ -660,7 +661,7 @@ class ReadViewModelTest {
         vm().ready()
         routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Not found"}""")
         val gone = vm()
-        until { !gone.state.value.loading }
+        until { gone.state.value.error != null }
         assertEquals(ReadError.NotFound, gone.state.value.error)
 
         unreachable()
@@ -695,7 +696,7 @@ class ReadViewModelTest {
     fun `sharing an attachment downloads it once and asks for the share sheet, not the viewer`() = runTest {
         basics()
         routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = okhttp3.mockwebserver.MockResponse().setResponseCode(200)
-            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setBody("pdf")
+            .setHeader("Content-Type", "application/octet-stream").setHeader("ETag", "\"abc\"").setHeader("Content-Disposition", "attachment").setBody("pdf")
         val vm = vm()
         val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
         vm.events.test {
@@ -705,5 +706,105 @@ class ReadViewModelTest {
             assertTrue(!(awaitItem() as ReadEvent.OpenFile).share)
         }
         assertEquals(1, routes.calls("GET /api/mail/messages/$MESSAGE/attachments/2").size)
+    }
+
+    /** Kept by itself, never opened: what `OfflineMail` writes. */
+    private suspend fun kept(attachment: File? = null) {
+        cache.putMessage(MESSAGE, ACCOUNT, messageJson())
+        cache.putBody(MESSAGE, bodyJson())
+        attachment?.let { cache.adoptAttachment(MESSAGE, "2", it) }
+    }
+
+    @Test
+    fun `a kept message, its body and its file show at once while the server says nothing`() = runTest {
+        kept(File(tmp, "kept").apply { writeText("%PDF") })
+        val mute = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        listOf("GET /api/mail/messages/$MESSAGE", "GET /api/mail/messages/$MESSAGE/body", "GET /api/mail/thread").forEach { routes[it] = mute }
+        val vm = vm(threadId = "t1")
+        val started = System.nanoTime()
+        val s = vm.ready()
+        assertTrue(System.nanoTime() - started < 3_000_000_000)
+        assertNull(s.error)
+        assertEquals("Réunion de jeudi", s.message!!.subject)
+        vm.events.test {
+            vm.openAttachment(MESSAGE, (s.bodies[MESSAGE] as BodyState.Ready).body.attachments.single())
+            val open = awaitItem() as ReadEvent.OpenFile
+            // A copy under its own name, never the kept file.
+            assertEquals("Plan-salle-2.pdf", open.file.name)
+            assertEquals("%PDF", open.file.readText())
+        }
+        assertTrue(routes.requests.none { "/attachments/" in it.path!! })
+    }
+
+    @Test
+    fun `an attachment that is not kept says so in a word, without a network or with a page in its place`() = runTest {
+        kept()
+        unreachable()
+        routes["GET /api/mail/messages/$MESSAGE/attachments/2"] = MockResponse().setHeader("Content-Type", "text/html").setBody("<html>Wi-Fi</html>")
+        val vm = vm()
+        val attachment = (vm.ready().bodies[MESSAGE] as BodyState.Ready).body.attachments.single()
+        vm.openAttachment(MESSAGE, attachment)
+        until { vm.state.value.notice != null }
+        assertEquals(ReadNotice.NotKept, vm.state.value.notice)
+        assertTrue(tmp.walk().none { it.isFile })
+
+        vm.dismissNotice()
+        network.online.value = false
+        vm.openAttachment(MESSAGE, attachment)
+        until { vm.state.value.notice != null }
+        assertEquals(ReadNotice.NotKept, vm.state.value.notice)
+        assertEquals(1, routes.requests.count { "/attachments/" in it.path!! })
+    }
+
+    @Test
+    fun `the server's copy replaces the kept one, which stays read once opened`() = runTest {
+        kept()
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(starred = true))
+        val vm = vm()
+        until { vm.state.value.message?.isStarred == true }
+        assertTrue(vm.state.value.message!!.isRead)
+        until { routes.calls("PATCH /api/mail/messages/$MESSAGE/read").isNotEmpty() }
+        assertEquals(1, routes.calls("PATCH /api/mail/messages/$MESSAGE/read").size)
+    }
+
+    @Test
+    fun `a sender the server no longer vouches for loses the kept verdict`() = runTest {
+        cache.putMessage(MESSAGE, ACCOUNT, messageJson(extra = ""","sender_verified":true"""))
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(starred = true, extra = ""","sender_verified":null"""))
+        val vm = vm()
+        until { vm.state.value.message?.isStarred == true && vm.state.value.bodies[MESSAGE] is BodyState.Ready }
+        assertNull(vm.state.value.message!!.senderVerified)
+    }
+
+    @Test
+    fun `only our server's word takes a kept message away`() = runTest {
+        kept()
+        val page = MockResponse().setResponseCode(404).setHeader("Content-Type", "text/html").setBody("<html>Wi-Fi</html>")
+        listOf("GET /api/mail/messages/$MESSAGE", "GET /api/mail/messages/$MESSAGE/body").forEach { routes[it] = page }
+        val vm = vm()
+        vm.ready()
+        until { routes.requests.size >= 2 }
+        withContext(Dispatchers.Default) { delay(200) }
+        assertNull(vm.state.value.error)
+        assertTrue(cache.message(MESSAGE) != null)
+
+        routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Message not found"}""")
+        val gone = vm()
+        until { gone.state.value.error != null }
+        assertEquals(ReadError.NotFound, gone.state.value.error)
+        assertNull(cache.message(MESSAGE))
+    }
+
+    @Test
+    fun `an answer that comes after an erase is not kept`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson()).setHeadersDelay(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val vm = vm()
+        until { routes.calls("GET /api/mail/messages/$MESSAGE").isNotEmpty() }
+        cache.clear()
+        vm.ready()
+        assertNull(cache.message(MESSAGE))
     }
 }

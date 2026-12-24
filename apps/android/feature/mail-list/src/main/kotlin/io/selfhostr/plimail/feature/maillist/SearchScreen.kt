@@ -105,6 +105,16 @@ fun SearchScreen(
                     }
                     if (state.typed) {
                         item(key = "results") { SectionLabel(stringResource(R.string.search_results), top = 12) }
+                        if (state.fromPhone) {
+                            item(key = "from-phone") {
+                                Text(
+                                    stringResource(R.string.search_from_phone),
+                                    style = TextStyle(fontSize = 14.sp),
+                                    color = colors.ink2,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                         itemsIndexed(state.results, key = { _, row -> row.id }) { index, row ->
                             MessageRow(row, index = index, selected = false, onClick = { onOpen(row) }, onLongClick = {})
                         }

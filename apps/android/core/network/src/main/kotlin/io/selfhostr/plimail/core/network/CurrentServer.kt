@@ -19,8 +19,8 @@ class CurrentServer @Inject constructor() {
     }
 
     /**
-     * Called (on an OkHttp thread) when the server answered `401 invalid_token` to a request that carried
-     * [bearer]: the token is dead (revoked, expired, reused), the app must sign in again. Set by the session.
+     * Called (on an OkHttp thread) when the API refused the session (`401`, [isInvalidToken]) to a request that
+     * carried this token, the current one or one replaced since. Set by the session, which decides.
      */
     @Volatile
     var onInvalidToken: ((token: String) -> Unit)? = null

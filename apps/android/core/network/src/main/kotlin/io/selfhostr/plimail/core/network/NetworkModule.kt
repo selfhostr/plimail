@@ -24,6 +24,7 @@ import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.api.endpoints.SyncApi
 import io.selfhostr.plimail.api.endpoints.SystemApi
 import io.selfhostr.plimail.api.endpoints.TasksApi
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import javax.inject.Singleton
@@ -32,9 +33,32 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+    /** The largest JSON answer read without the user asking for it: two at a time must fit in the memory of a small phone. */
+    private const val MAX_BACKGROUND_ANSWER = 10L * 1024 * 1024
+
     @Provides
     @Singleton
-    fun okHttp(current: CurrentServer): OkHttpClient = PlimailHttp.client(current)
+    fun okHttp(current: CurrentServer, user: UserRequests): OkHttpClient =
+        PlimailHttp.client(current).newBuilder().addInterceptor(user).build()
+
+    /** Two requests at a time, whatever happens. */
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundHttp(current: CurrentServer): OkHttpClient = PlimailHttp.client(current).newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequests = 2; maxRequestsPerHost = 2 })
+        .build()
+
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundMailApi(@Background client: OkHttpClient): MailApi = 
+        PlimailHttp.retrofit(client.newBuilder().addInterceptor(AnswerLimitInterceptor(MAX_BACKGROUND_ANSWER)).build()).create(MailApi::class.java)
+
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundAccountsApi(@Background client: OkHttpClient): AccountsApi = PlimailHttp.retrofit(client).create(AccountsApi::class.java)
 
     @Provides
     @Singleton

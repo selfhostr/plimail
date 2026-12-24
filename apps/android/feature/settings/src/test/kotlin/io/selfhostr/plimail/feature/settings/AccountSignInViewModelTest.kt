@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -109,7 +110,12 @@ class AccountSignInViewModelTest {
     }
 
     private suspend inline fun <reified T : SignInStep> AccountSignInViewModel.step(crossinline test: (T) -> Boolean = { true }): T =
-        state.until { s -> (s.step as? T)?.let { test(it) } == true }.step as T
+        (state.until { s -> (s.step as? T)?.let { test(it) } == true }.step as T).also { settled(it) }
+
+    /** The model shows a step, then hides or frees the window, on another thread: a busy machine reads in between. */
+    private suspend fun settled(step: SignInStep) = withContext(Dispatchers.Default) {
+        withTimeoutOrNull(1_000) { while (appLock.secureNow() != (step is SignInStep.Code || step is SignInStep.Password)) delay(5) }
+    }
 
     private suspend fun called(route: String, times: Int = 1) = withContext(Dispatchers.Default) {
         withTimeout(5_000) { while (routes.calls(route).size < times) delay(10) }

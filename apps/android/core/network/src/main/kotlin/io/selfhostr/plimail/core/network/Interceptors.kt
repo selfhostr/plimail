@@ -49,8 +49,8 @@ class RequestedWithInterceptor : Interceptor {
  */
 fun isPublicPath(url: okhttp3.HttpUrl): Boolean = url.pathSegments.contains("emoji-anim")
 
-/** A redirect on a public file: refused, the file is then missing for now. */
-class RedirectRefusedException : java.io.IOException("Redirect refused for a public file")
+/** A redirect that must not be followed: to the caller, no server (a public file is then missing for now). */
+class RedirectRefusedException : java.io.IOException("Redirect refused")
 
 /** Network interceptor: a redirect answer to a public file is an error, never followed. */
 class PublicNoRedirectInterceptor : Interceptor {
@@ -62,6 +62,26 @@ class PublicNoRedirectInterceptor : Interceptor {
         }
         return response
     }
+}
+
+/**
+ * Network interceptor: a redirect stays on the server it came from. Another host (the sign-in page of a Wi-Fi, a proxy)
+ * gets nothing of the request, neither its token nor its body, and what it would answer is not the server's. The same
+ * host may move http to https, nothing else. A socket skips the network interceptors: see [PlimailHttp.socketClient].
+ */
+class SameHostRedirectInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (!response.isRedirect) return response
+        val from = chain.request().url
+        val to = response.header("Location")?.let(from::resolve)
+        if (to != null && staysHome(from, to)) return response
+        response.close()
+        throw RedirectRefusedException()
+    }
+
+    private fun staysHome(from: okhttp3.HttpUrl, to: okhttp3.HttpUrl): Boolean =
+        to.host == from.host && ((to.scheme == from.scheme && to.port == from.port) || (from.scheme == "http" && to.scheme == "https"))
 }
 
 /**
@@ -94,9 +114,10 @@ class BearerInterceptor(private val current: CurrentServer) : Interceptor {
 }
 
 /**
- * A `401 invalid_token` (specs/api/auth.md#device-tokens: revoked, past its lifetime, a replaced token reused)
- * to a request sent with the current token tells [CurrentServer.onInvalidToken]. An answer to an older token
- * (one replaced by a refresh, still in flight) says nothing about the current one and is ignored.
+ * A `401` of the API on the session ([isInvalidToken], specs/api/auth.md#device-tokens: revoked, past its lifetime, a
+ * replaced token reused) tells [CurrentServer.onInvalidToken] which token was refused: it may no longer be the current
+ * one, replaced while the request was on its way. The API always says it in its JSON body: the header alone may come from
+ * a proxy.
  */
 class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -104,10 +125,8 @@ class InvalidTokenInterceptor(private val current: CurrentServer) : Interceptor 
         val response = chain.proceed(request)
         if (response.code != 401) return response
         val sent = request.header("Authorization")?.removePrefix("Bearer ")?.takeIf { it.startsWith("plmd_") } ?: return response
-        if (sent != current.bearer) return response
-        val invalid = response.header("WWW-Authenticate")?.contains("invalid_token") == true ||
-            runCatching { response.peekBody(4096).string().contains("\"invalid_token\"") }.getOrDefault(false)
-        if (invalid) current.onInvalidToken?.invoke(sent)
+        val payload = runCatching { errorPayload(response.peekBody(4096).string()) }.getOrNull()
+        if (payload.isInvalidToken) current.onInvalidToken?.invoke(sent)
         return response
     }
 }

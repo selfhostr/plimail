@@ -88,7 +88,6 @@ class AppViewModel @Inject constructor(
                     mail.clear()
                     // The addresses « À : » suggests offline.
                     recipients.clear()
-                    appLock.reset()
                     // Signed out by a dead token too: this phone must not keep getting that user's pushes.
                     push.forget()
                 }
@@ -118,18 +117,13 @@ class AppViewModel @Inject constructor(
         val owner = owner()
         shares.erase(owner)
         viewModelScope.launch {
-            // While the token still works; the logout would drop the install anyway, not the relay entry.
-            withTimeoutOrNull(PUSH_SIGN_OUT_MS) { push.signOut() }
-            try {
+            // Offline or already revoked: the token stays listed in Réglages > Sécurité until it idles out.
+            // [last]: shared since, while the server answered.
+            appLock.leave(PUSH_SIGN_OUT_MS + LOGOUT_MS, last = { shares.erase(owner) }) {
+                // While the token still works; the logout would drop the install anyway, not the relay entry.
+                withTimeoutOrNull(PUSH_SIGN_OUT_MS) { push.signOut() }
                 authApi.authLogout(AuthLogoutRequest())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Offline or already revoked: the token stays listed in Réglages > Sécurité until it idles out.
             }
-            // Shared since, while the server answered.
-            shares.erase(owner)
-            sessions.signOut()
         }
     }
 
@@ -229,7 +223,10 @@ class AppViewModel @Inject constructor(
 
     private companion object {
         const val PUSH_SIGN_OUT_MS = 5_000L
-        const val STARTUP_MAX_MS = 4_000L
+        const val LOGOUT_MS = 5_000L
+
+        /** The app opens within 3 seconds whatever the network does (specs/mobile-offline.md). */
+        const val STARTUP_MAX_MS = 2_000L
     }
 }
 

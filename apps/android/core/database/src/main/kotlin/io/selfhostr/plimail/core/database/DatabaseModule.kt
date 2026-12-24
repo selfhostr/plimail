@@ -11,7 +11,14 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
+    /** One storage for the lists and opened messages ([MailCache]) and for the mail kept by itself ([KeptMail]). */
     @Provides
     @Singleton
-    fun mailCache(@ApplicationContext context: Context): MailCache = RoomMailCache.open(context)
+    fun storage(@ApplicationContext context: Context): RoomMailCache = RoomMailCache.open(context)
+
+    @Provides
+    fun mailCache(storage: RoomMailCache): MailCache = storage
+
+    @Provides
+    fun keptMail(storage: RoomMailCache): KeptMail = storage
 }

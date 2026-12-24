@@ -42,6 +42,16 @@ class LockScreenshotTest {
         LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.WrongPin), object : LockActions {})
     }
 
+    @Test
+    fun wrongPinOffline() = shot("wrong_offline") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.WrongPinOffline, triesLeft = 1), object : LockActions {})
+    }
+
+    @Test
+    fun noOfflinePin() = shot("no_offline_pin") {
+        LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.Network), object : LockActions {})
+    }
+
     /** The last digit of a known length sends the PIN by itself: no button, the spinner while it is checked. */
     @Test
     fun autoUnlock() = shot("auto_unlock") {

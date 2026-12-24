@@ -6,6 +6,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -22,7 +23,10 @@ interface BiometricKeys {
 
     fun delete()
 
-    /** A cipher for the prompt's CryptoObject, or null: no key, or a new enrollment destroyed it. */
+    /**
+     * A cipher for the prompt's CryptoObject, or null: no key, or a new enrollment destroyed it. Throws when the
+     * Keystore does not answer for now: the key is still there.
+     */
     fun cipher(): Cipher?
 
     /** The cipher the prompt handed back works: the user did authenticate with a strong biometric. */
@@ -63,7 +67,10 @@ class KeystoreBiometricKeys : BiometricKeys {
     } catch (e: KeyPermanentlyInvalidatedException) {
         delete()
         null
-    } catch (e: GeneralSecurityException) {
+    } catch (e: UnrecoverableKeyException) {
+        // How some versions say « invalidated » when the key is read; with a cause, the Keystore only failed.
+        if (e.cause != null) throw e
+        delete()
         null
     }
 
@@ -79,9 +86,10 @@ class KeystoreBiometricKeys : BiometricKeys {
     }
 }
 
-/** For tests: a software key; [invalidate] plays a new fingerprint enrolled on the phone. */
+/** For tests: a software key; [invalidate] plays a new fingerprint enrolled on the phone, [busy] a Keystore not ready. */
 class InMemoryBiometricKeys(private val available: Boolean = true) : BiometricKeys {
     private var key: SecretKey? = null
+    var busy = false
 
     override fun create(): Boolean {
         if (!available) return false
@@ -95,7 +103,7 @@ class InMemoryBiometricKeys(private val available: Boolean = true) : BiometricKe
 
     fun invalidate() = delete()
 
-    override fun cipher(): Cipher? = key?.let { Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, it) } }
+    override fun cipher(): Cipher? = key?.also { check(!busy) }?.let { Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, it) } }
 
     override fun verify(cipher: Cipher?): Boolean = cipher != null && runCatching { cipher.doFinal(byteArrayOf(1)) }.isSuccess
 }

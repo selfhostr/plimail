@@ -28,6 +28,9 @@ class PlimailMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var chatNotifier: ChatNotifier
 
+    @Inject
+    lateinit var newMail: NewMailListener
+
     override fun onNewToken(token: String) {
         runBlocking {
             withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
@@ -59,6 +62,8 @@ class PlimailMessagingService : FirebaseMessagingService() {
         ChatReadPayload.parse(plain)?.let { return chatNotifier.read(it) }
         NewMailPayload.parse(plain)?.let {
             notifier.show(it, registrar.preview())
+            // After the notification: downloading the mail never delays it, nor stops it.
+            runCatching { newMail.newMail() }.onFailure { e -> Log.w(TAG, "push: the mail will not be kept now (${e.javaClass.simpleName})") }
             return
         }
         CalendarReminderPayload.parse(plain)?.let(reminders::show)

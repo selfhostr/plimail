@@ -11,7 +11,6 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.UnlockResult
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.ui.share.ShareStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +19,7 @@ import kotlinx.coroutines.launch
 import javax.crypto.Cipher
 import javax.inject.Inject
 
-enum class LockError { WrongPin, Network, Failed }
+enum class LockError { WrongPin, WrongPinOffline, Network, Failed }
 
 data class LockUiState(
     /** The first letter of the user name, in the round avatar. */
@@ -30,6 +29,8 @@ data class LockUiState(
     val entered: Int = 0,
     val busy: Boolean = false,
     val error: LockError? = null,
+    /** After a wrong PIN: the tries left before the phone signs out and erases its mail; 0 when not known. */
+    val triesLeft: Int = 0,
     val biometric: Boolean = false,
     val signingOut: Boolean = false,
     /** What other apps shared and is not sent yet: the confirmation says a sign-out deletes it. */
@@ -53,7 +54,7 @@ data class LockUiState(
 
 /**
  * The lock screen (the mobile mockup Lock): the PIN pad sends the PIN to `auth.unlock` at its last
- * digit. The digits stay in this view model, never in the state the screen draws.
+ * digit; without the server, the phone checks it itself ([AppLock.unlock]). The digits stay in this view model, never in the state the screen draws.
  */
 @HiltViewModel
 class LockViewModel @Inject constructor(
@@ -73,6 +74,8 @@ class LockViewModel @Inject constructor(
             }
         }
         viewModelScope.launch { shares?.items?.collect { _ -> _state.update { it.copy(waitingShares = shares.waiting(sessions.state.value.shareOwner)) } } }
+        // The server refused, late, the PIN the phone had accepted: the lock is back, and says why.
+        viewModelScope.launch { appLock.refusedLate.collect { late -> if (late) _state.update { it.copy(error = LockError.WrongPin) } } }
         _state.update { it.copy(initial = sessions.session?.username?.firstOrNull()?.uppercase().orEmpty()) }
     }
 
@@ -96,13 +99,19 @@ class LockViewModel @Inject constructor(
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             val result = appLock.unlock(pin)
-            digits.setLength(0)
+            wipe()
             _state.update {
                 it.copy(
                     busy = false,
+                    triesLeft = when (result) {
+                        is UnlockResult.WrongPin -> result.triesLeft
+                        is UnlockResult.WrongPinOffline -> result.triesLeft
+                        else -> 0
+                    },
                     entered = 0,
                     error = when (result) {
-                        UnlockResult.WrongPin -> LockError.WrongPin
+                        is UnlockResult.WrongPin -> LockError.WrongPin
+                        is UnlockResult.WrongPinOffline -> LockError.WrongPinOffline
                         UnlockResult.Network -> LockError.Network
                         UnlockResult.Failed -> LockError.Failed
                         UnlockResult.Unlocked, UnlockResult.SignedOut -> null
@@ -111,6 +120,14 @@ class LockViewModel @Inject constructor(
             }
         }
     }
+
+    /** Emptied and overwritten: `setLength` alone leaves the digits in the buffer. */
+    private fun wipe() {
+        for (i in digits.indices) digits.setCharAt(i, '0')
+        digits.setLength(0)
+    }
+
+    override fun onCleared() = wipe()
 
     /** What the prompt asks for: the strong kind bound to its cipher, or the weak kind; null: the PIN only. */
     fun biometricRequest(): BiometricRequest? = appLock.biometricRequest()
@@ -128,16 +145,8 @@ class LockViewModel @Inject constructor(
         val owner = sessions.state.value.shareOwner
         shares?.erase(owner)
         viewModelScope.launch {
-            try {
-                authApi.authLogout(AuthLogoutRequest())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Offline: the token idles out on the server.
-            }
-            // Shared since, while the server answered.
-            shares?.erase(owner)
-            appLock.signedOut()
+            // [last]: shared since, while the server answered.
+            appLock.leave(last = { shares?.erase(owner) }) { authApi.authLogout(AuthLogoutRequest()) }
             _state.update { it.copy(signingOut = false) }
         }
     }

@@ -301,4 +301,23 @@ class ShareSenderTest {
         assertFalse(File(dir, id).exists())
         assertEquals(0, chat.sends)
     }
+
+    @Test
+    fun `a session refused while a share is sent keeps the share for the same account`() = runTest {
+        val id = share("Salut")
+        val sender = ShareSender(ChatRepository(mock.api<ChatApi>()), store, ShareProgress(), { auth }, { now })
+        // As SessionRepository does, before the answer comes back.
+        mock.current.onInvalidToken = { auth = AuthState.SignedOut }
+        val before = mock.server.dispatcher
+        mock.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                okhttp3.mockwebserver.MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json").setBody("""{"error":"Not authenticated","code":"invalid_token"}""")
+        }
+        val signedIn = auth
+        assertEquals(ShareOutcome.Held, sender.send(id))
+        assertTrue(store.item(id)!!.outgoing!!.waiting)
+        mock.server.dispatcher = before
+        auth = signedIn
+        assertEquals(ShareOutcome.Done, sender.send(id))
+    }
 }

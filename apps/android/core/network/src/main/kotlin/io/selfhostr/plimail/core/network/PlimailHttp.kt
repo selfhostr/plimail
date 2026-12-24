@@ -45,9 +45,17 @@ object PlimailHttp {
             .addInterceptor(InvalidTokenInterceptor(current))
             .addInterceptor(SentOnceInterceptor())
             .addNetworkInterceptor(PublicNoRedirectInterceptor())
+            .addNetworkInterceptor(SameHostRedirectInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+
+    /**
+     * [client] for a WebSocket, never redirected: OkHttp does not run the network interceptors on it, so
+     * [SameHostRedirectInterceptor] would not see where it goes.
+     */
+    fun socketClient(client: OkHttpClient): OkHttpClient.Builder =
+        client.newBuilder().followRedirects(false).followSslRedirects(false)
 
     fun retrofit(client: OkHttpClient): Retrofit =
         Retrofit.Builder()

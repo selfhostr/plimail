@@ -2,10 +2,15 @@ package io.selfhostr.plimail.core.auth
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.testing.MockServer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
@@ -168,5 +173,136 @@ class DeviceTokenRefresherTest {
         sessions.signOut()
         assertFalse(sessions.tokenRefreshed(old, "plmd_new", null, clock.now))
         assertNull(store.read())
+    }
+
+    private val refusal = """{"error":"Not authenticated","code":"invalid_token"}"""
+
+    @Test
+    fun `the background never renews the token, but a refusal it finds ends the session and is told`() = runTest {
+        val screen = AppOnScreen(false)
+        val notice = InMemoryEndedNotice()
+        val sessions = SessionRepository(store, mock.current, clock, notice)
+        val refresher = DeviceTokenRefresher(mock.api<AuthApi>(), sessions, clock, screen)
+        val old = StoredSession(mock.server.url("/").toString(), "plmd_old", "d1", "noe", clock.now - 30 * day, "2026-12-01T08:00:00.000Z")
+        sessions.signedIn(old)
+        assertEquals(RefreshOutcome.NotDue, refresher.refreshIfDue())
+        assertEquals(0, mock.server.requestCount)
+
+        mock.enqueueJson(401, refusal)
+        mock.api<MailApi>().mailUnreadCounts()
+        assertEquals(AuthState.SignedOut, sessions.state.value)
+        assertNull(store.read())
+        // At the next start, and until the next sign-in.
+        val next = SessionRepository(store, mock.current, clock, notice).apply { restore() }
+        assertTrue(next.ended.value)
+        next.signedIn(old)
+        assertFalse(next.ended.value || notice.ended)
+        next.signOut()
+        assertFalse(next.ended.value)
+    }
+
+    private class Server {
+        /** Tokens the server refuses. */
+        val dead = java.util.concurrent.CopyOnWriteArraySet<String>()
+        val renewal = java.util.concurrent.CountDownLatch(1)
+        val late = java.util.concurrent.CountDownLatch(1)
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+        @Volatile
+        var renewalStatus = 200
+    }
+
+    /** `device-refresh` waits for [Server.renewal], the unread counts for [Server.late]: they answer in the order of the test. */
+    private fun serve(): Server = Server().also { s ->
+        mock.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                val token = request.getHeader("Authorization")!!.removePrefix("Bearer ")
+                s.asked += "$path $token"
+                if (path.endsWith("device-refresh")) s.renewal.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                if ("unread" in path) s.late.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                val json = MockResponse().setHeader("Content-Type", "application/json")
+                return when {
+                    path.endsWith("device-refresh") && s.renewalStatus != 200 -> json.setResponseCode(s.renewalStatus).setBody("""{"error":"x"}""")
+                    token in s.dead -> json.setResponseCode(401).setBody(refusal)
+                    path.endsWith("device-refresh") -> json.setBody(refreshed("plmd_new"))
+                    else -> json.setBody("{}")
+                }
+            }
+        }
+    }
+
+    private suspend fun until(what: String, test: () -> Boolean) = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(5_000) { while (!test()) delay(5) } ?: error("never: $what")
+    }
+
+    @Test
+    fun `a refusal of the old token that comes after the renewal ends nothing when the new one is good`() = runTest {
+        signIn()
+        val server = serve()
+        val late = async(Dispatchers.IO) { runCatching { mock.api<MailApi>().mailUnreadCounts() } }
+        until("the request left") { server.asked.size == 1 }
+        server.renewal.countDown()
+        assertEquals(RefreshOutcome.Refreshed, refresher.refreshIfDue())
+        server.dead += "plmd_old"
+        server.late.countDown()
+        late.await()
+        until("asked again") { "/api/auth/me plmd_new" in server.asked }
+        assertEquals("plmd_new", sessions.session?.token)
+        assertFalse(sessions.ended.value)
+
+        // Reused after its time, the old token had the whole device revoked: the new one is refused too.
+        server.dead += "plmd_new"
+        mock.current.onInvalidToken!!("plmd_old")
+        until("signed out") { sessions.state.value is AuthState.SignedOut }
+        assertTrue(sessions.ended.value)
+    }
+
+    @Test
+    fun `a refusal that comes during the renewal waits for its end`() = runTest {
+        signIn()
+        val server = serve()
+        val late = async(Dispatchers.IO) { runCatching { mock.api<MailApi>().mailUnreadCounts() } }
+        until("the request left") { server.asked.size == 1 }
+        val renewal = async(Dispatchers.IO) { refresher.refreshIfDue() }
+        until("the renewal left") { server.asked.size == 2 }
+        mock.current.onInvalidToken!!("plmd_old")
+        assertEquals("plmd_old", sessions.session?.token)
+        assertEquals(2, server.asked.size)
+        server.renewal.countDown()
+        assertEquals(RefreshOutcome.Refreshed, renewal.await())
+        until("asked again") { "/api/auth/me plmd_new" in server.asked }
+        server.late.countDown()
+        late.await()
+        assertEquals("plmd_new", sessions.session?.token)
+    }
+
+    @Test
+    fun `a refusal during a renewal that fails is asked again with the token kept, and ends the session`() = runTest {
+        signIn()
+        val server = serve()
+        server.renewalStatus = 500
+        val renewal = async(Dispatchers.IO) { refresher.refreshIfDue() }
+        until("the renewal left") { server.asked.size == 1 }
+        server.dead += "plmd_old"
+        mock.current.onInvalidToken!!("plmd_old")
+        assertTrue(sessions.state.value is AuthState.SignedIn)
+        server.renewal.countDown()
+        assertEquals(RefreshOutcome.Failed, renewal.await())
+        until("signed out") { sessions.state.value is AuthState.SignedOut }
+        assertEquals("/api/auth/me plmd_old", server.asked.last())
+    }
+
+    @Test
+    fun `no answer to the question ends nothing`() = runTest {
+        signIn()
+        mock.server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        mock.server.enqueue(MockResponse().setResponseCode(401).setHeader("Content-Type", "text/html").setBody("<html>invalid_token</html>"))
+        repeat(2) { n ->
+            mock.current.onInvalidToken!!("plmd_older")
+            until("asked") { mock.server.requestCount == n + 1 }
+        }
+        withContext(Dispatchers.IO) { delay(200) }
+        assertTrue(sessions.state.value is AuthState.SignedIn)
     }
 }

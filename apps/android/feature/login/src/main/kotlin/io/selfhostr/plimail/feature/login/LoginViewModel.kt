@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.auth.DeviceName
 import io.selfhostr.plimail.core.auth.DeviceSignIn
+import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.SignInError
 import io.selfhostr.plimail.core.auth.SignInException
 import io.selfhostr.plimail.core.auth.SignInStep
@@ -51,6 +52,8 @@ data class LoginUiState(
     /** "Je les ai notés", ticked on the recovery codes step. */
     val codesNoted: Boolean = false,
     val error: SignInError? = null,
+    /** The server ended the last session: the welcome says so. */
+    val sessionEnded: Boolean = false,
     val serverError: FieldError? = null,
     val usernameError: FieldError? = null,
     val passwordError: FieldError? = null,
@@ -61,9 +64,13 @@ data class LoginUiState(
 class LoginViewModel @Inject constructor(
     private val signIn: DeviceSignIn,
     private val deviceName: DeviceName,
+    sessions: SessionRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
+
+    /** See [LoginUiState.sessionEnded]. */
+    val sessionEnded: StateFlow<Boolean> = sessions.ended
 
     fun onServer(value: String) = _state.update { it.copy(server = value, serverError = null, error = null) }
     fun onUsername(value: String) = _state.update { it.copy(username = value, usernameError = null, error = null) }

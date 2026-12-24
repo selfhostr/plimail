@@ -7,11 +7,11 @@ import { sql } from 'kysely';
 import { batched } from '../batched.ts';
 import type { ChatPresenceTracker } from './presence.ts';
 import type { ChatPushDeps } from './push.ts';
-import { unreadTotalsOfUsers } from './store.ts';
+import { unreadTotalOfUser, unreadTotalsOfUsers } from './store.ts';
 
 export function chatPushReads(
   db: Database,
-  presence: Pick<ChatPresenceTracker, 'doNotDisturbAmong'>,
+  presence: Pick<ChatPresenceTracker, 'doNotDisturbAmong' | 'isDoNotDisturb'>,
 ): Required<Pick<ChatPushDeps, 'reachable' | 'isDoNotDisturb' | 'rules' | 'badge'>> &
   Pick<PushStore, 'list' | 'removeIds'> {
   const store = new PushStore(db);
@@ -22,21 +22,51 @@ export function chatPushReads(
       UNION SELECT user_id FROM push_subscriptions WHERE user_id = ANY(${ids}::uuid[])`.execute(db);
     return flags(rows.map((r) => r.id));
   });
-  const dnd = batched(async (ids) => flags(await presence.doNotDisturbAmong(ids)));
-  const rules = batched((ids) => store.notifyRulesOfUsers(ids));
-  const mail = batched((ids) => store.unreadCounts(ids));
-  const chat = batched((ids) => unreadTotalsOfUsers(db, ids));
-  const subscriptions = batched((ids) => store.lists(ids));
+  /** One read for all; if it fails, each member's own read: what one of them breaks stays theirs. */
+  const each = <V, D>(
+    together: (ids: string[]) => Promise<ReadonlyMap<string, V>>,
+    alone: (userId: string) => Promise<V>,
+    absent: D,
+  ) => {
+    const read = batched(together);
+    return (userId: string): Promise<V | D> =>
+      read(userId).then(
+        (v) => v ?? absent,
+        () => alone(userId),
+      );
+  };
+  const mail = each(
+    (ids) => store.unreadCounts(ids),
+    (id) => store.unreadCount(id),
+    0,
+  );
+  const chat = each(
+    (ids) => unreadTotalsOfUsers(db, ids),
+    (id) => unreadTotalOfUser(db, id),
+    0,
+  );
   return {
     reachable: async (userId) => (await reachable(userId)) ?? false,
-    isDoNotDisturb: async (userId) => (await dnd(userId)) ?? false,
+    isDoNotDisturb: each(
+      async (ids) => flags(await presence.doNotDisturbAmong(ids)),
+      (id) => presence.isDoNotDisturb(id),
+      false,
+    ),
     // No row: the user is gone, and has no rule.
-    rules: async (userId) => (await rules(userId)) ?? { quietHours: null },
+    rules: each(
+      (ids) => store.notifyRulesOfUsers(ids),
+      (id) => store.notifyRules(id),
+      { quietHours: null },
+    ),
     badge: async (userId) => {
       const [m, c] = await Promise.all([mail(userId), chat(userId)]);
-      return (m ?? 0) + (c ?? 0);
+      return m + c;
     },
-    list: async (userId) => (await subscriptions(userId)) ?? [],
+    list: each(
+      (ids) => store.lists(ids),
+      (id) => store.list(id),
+      [],
+    ),
     removeIds: (ids) => store.removeIds(ids),
   };
 }

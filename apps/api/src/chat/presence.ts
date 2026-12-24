@@ -179,33 +179,37 @@ export class ChatPresenceTracker {
    * socket, whose effective status is `offline`. Never throws: a read that fails is not do-not-disturb.
    */
   async isDoNotDisturb(userId: string): Promise<boolean> {
-    return (await this.doNotDisturbAmong([userId])).has(userId);
+    try {
+      return (await this.doNotDisturbAmong([userId])).has(userId);
+    } catch (err) {
+      this.deps.log.warn({ err }, 'chat presence: do-not-disturb not read');
+      return false;
+    }
   }
 
-  /** `isDoNotDisturb` for many at once: those of `userIds` whose pushes should stay silent. */
+  /**
+   * Those of `userIds` whose pushes should stay silent, in two queries. Throws when one fails: it says nothing of
+   * anybody then, and the caller asks for each alone (`isDoNotDisturb`).
+   */
   async doNotDisturbAmong(userIds: readonly string[]): Promise<Set<string>> {
     const out = new Set<string>();
-    try {
-      const { rows } = await sql<{
-        id: string;
-        status: ChatPresenceStatus | null;
-        calendar_dnd: boolean | null;
-        tz: unknown;
-      }>`
+    const { rows } = await sql<{
+      id: string;
+      status: ChatPresenceStatus | null;
+      calendar_dnd: boolean | null;
+      tz: unknown;
+    }>`
         SELECT u.id, s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
         FROM users u LEFT JOIN chat_presence_settings s ON s.user_id = u.id
         WHERE u.id = ANY(${[...userIds]}::uuid[])`.execute(this.db);
-      const zones = new Map<string, string | null>();
-      for (const r of rows) {
-        if (r.status === 'dnd') out.add(r.id);
-        else if (r.status !== 'offline' && r.calendar_dnd !== false)
-          zones.set(r.id, typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null);
-      }
-      for (const id of await usersInEvent(this.db, [...zones.keys()], this.now(), zones, this.deps.log))
-        out.add(id);
-    } catch (err) {
-      this.deps.log.warn({ err }, 'chat presence: do-not-disturb not read');
+    const zones = new Map<string, string | null>();
+    for (const r of rows) {
+      if (r.status === 'dnd') out.add(r.id);
+      else if (r.status !== 'offline' && r.calendar_dnd !== false)
+        zones.set(r.id, typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null);
     }
+    for (const id of await usersInEvent(this.db, [...zones.keys()], this.now(), zones, this.deps.log))
+      out.add(id);
     return out;
   }
 

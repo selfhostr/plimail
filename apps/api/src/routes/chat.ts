@@ -9,6 +9,7 @@ import {
   type ChatConversation,
   type ChatMember,
   type ChatMessage,
+  type ChatReplyTo,
   type ChatTeam,
   chatRoutes,
   type WsServerEvent,
@@ -188,28 +189,39 @@ export async function tellChanged(
   messageId: string,
   kind: 'edit' | 'delete',
 ): Promise<void> {
-  const quote = (await quoteOf(deps.db, orgId, conversationId, messageId)) ?? undefined;
-  const read = await messageOf(deps.db, orgId, conversationId, messageId, NO_VIEWER);
-  if (!read) return;
   const memberIds = await conversationMemberIds(deps.db, orgId, conversationId);
-  await tellEach(deps, orgId, read, memberIds, (message) =>
+  await tellEach(deps, orgId, conversationId, messageId, memberIds, (message, quote) =>
     kind === 'edit'
       ? { type: 'chat', kind, conversationId, message, quote }
       : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message, quote },
   );
 }
 
-/** Sends each user the event of the message as they see it: read once, only its reactions differ from one to another. */
+/**
+ * Reads the message once and sends each user the event of it as they see it: only the reactions differ from one to
+ * another. The message is the last thing read before the events go: any read in between (the members, so asked for
+ * first) is time for a delete to be told, and for the old text to come back after it. Null when it is not there.
+ */
 export async function tellEach(
   deps: AppDeps,
   orgId: string,
-  message: ChatMessage,
+  conversationId: string,
+  messageId: string,
   userIds: readonly string[],
-  eventOf: (message: ChatMessage) => WsServerEvent,
-): Promise<void> {
-  if (message.reactions.length === 0) return tell(deps, userIds, eventOf(message));
-  for (const [userId, reactions] of await reactionsForEach(deps.db, orgId, message.id, userIds))
-    tell(deps, [userId], eventOf({ ...message, reactions }));
+  eventOf: (message: ChatMessage, quote: ChatReplyTo | undefined) => WsServerEvent,
+): Promise<ChatMessage | null> {
+  const [quote, message, each] = await Promise.all([
+    quoteOf(deps.db, orgId, conversationId, messageId),
+    messageOf(deps.db, orgId, conversationId, messageId, NO_VIEWER),
+    reactionsForEach(deps.db, orgId, messageId, userIds),
+  ]);
+  if (!message) return null;
+  for (const userId of userIds) {
+    // A message read without reactions (deleted meanwhile, say) is sent without any.
+    const reactions = message.reactions.length > 0 ? (each.get(userId) ?? []) : [];
+    tell(deps, [userId], eventOf({ ...message, reactions }, quote ?? undefined));
+  }
+  return message;
 }
 
 export function registerChatRoutes(api: Api): void {

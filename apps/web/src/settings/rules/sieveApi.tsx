@@ -1,6 +1,6 @@
 // What the Sieve groups share: the status query, the accounts that can use it, the error texts, and the
 // save flow with its confirmations (an active script that is not Plimail's, a script edited by hand).
-import { ApiError, route } from '@plimail/client';
+import { ApiError, isSwitchedOff, route } from '@plimail/client';
 import type { SieveRule, SieveStatus, SieveVacation } from '@plimail/contract';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
@@ -49,7 +49,7 @@ export function sieveErrorText(err: unknown): string {
   if (!(err instanceof ApiError)) return rt.errors.generic;
   const body = err.body as { index?: number } | null;
   if (err.status === 404) return k.unavailable;
-  if (err.status === 503) return rt.errors.readOnly;
+  if (isSwitchedOff(err)) return rt.errors.readOnly;
   if (err.status === 429) return rt.errors.rateLimited;
   if (err.status === 502) return err.code === 'sieve_auth_failed' ? rt.errors.authFailed : rt.errors.upstream;
   if (err.status === 422) return rt.errors.rejected(err.message);

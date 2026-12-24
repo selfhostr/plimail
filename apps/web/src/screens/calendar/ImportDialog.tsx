@@ -1,4 +1,4 @@
-import { ApiError } from '@plimail/client';
+import { ApiError, isSwitchedOff } from '@plimail/client';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useCalendars } from '../../app/api.ts';
@@ -18,7 +18,7 @@ function importError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 413) return ti.tooBig;
     if (err.status === 403) return ti.readOnly;
-    if (err.status === 503) return ti.writesOff;
+    if (isSwitchedOff(err)) return ti.writesOff;
     if (err.status === 400) return ti.notIcs;
     if (err.status === 502) return ti.unreachable;
   }

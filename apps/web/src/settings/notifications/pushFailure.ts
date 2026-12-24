@@ -1,6 +1,6 @@
 // Why this browser's notifications could not be turned on. The browser and the server fail for reasons that ask for
 // different things of the user (a setting of Brave, another sign-in, nothing at all), so each has its own words.
-import { ApiError, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
+import { ApiError, isSwitchedOff, LockedError, NetworkError, SessionExpiredError } from '@plimail/client';
 import { pushEnv } from './pushEnv.ts';
 
 export type PushCause =
@@ -57,7 +57,7 @@ export async function pushFailureOf(err: unknown): Promise<PushFailure> {
     const detail = `HTTP ${err.status}`;
     if (err instanceof SessionExpiredError || err instanceof LockedError || err.status === 401)
       return { cause: 'session', detail };
-    if (err.status === 503) return { cause: 'not_configured', detail };
+    if (isSwitchedOff(err)) return { cause: 'not_configured', detail };
     return { cause: err.status >= 500 ? 'server' : 'refused', detail };
   }
   return { cause: 'browser', detail: err instanceof Error ? err.name : null };

@@ -1,7 +1,7 @@
 // Queries and mutations of the Tasks screen. Tasks are read live from CalDAV (nothing is cached by the API),
 // so the query cache is the only copy the screen has: completing a task updates it first and puts it back if
 // the server refuses.
-import { ApiError } from '@plimail/client';
+import { ApiError, isSwitchedOff } from '@plimail/client';
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../../app/api.ts';
@@ -278,7 +278,7 @@ export function useTaskWrites() {
 function listError(err: unknown, fallback: string): string {
   if (err instanceof ApiError && (err.status === 404 || err.status === 405))
     return t.tasksScreen.listUnavailable;
-  if (err instanceof ApiError && err.status === 503) return t.tasksScreen.listReadOnly;
+  if (isSwitchedOff(err)) return t.tasksScreen.listReadOnly;
   return fallback;
 }
 

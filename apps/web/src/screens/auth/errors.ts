@@ -1,6 +1,6 @@
 // The error a sign-in form shows, from the status the route answered (specs/api/auth.md). The server's
 // English text is never shown, and never logged here: it can echo what was typed.
-import { ApiError, NetworkError } from '@plimail/client';
+import { ApiError, isSwitchedOff, NetworkError } from '@plimail/client';
 import { a } from './strings.ts';
 
 export type FormError = {
@@ -54,7 +54,7 @@ export function secondFactorError(err: unknown, kind: 'totp' | 'email' | 'enroll
 export function resendError(err: unknown): string {
   const s = status(err);
   if (s === 429) return a.errors.resendWait;
-  if (s === 503) return a.errors.smtpOff;
+  if (isSwitchedOff(err)) return a.errors.smtpOff;
   return common(err);
 }
 
@@ -76,7 +76,7 @@ export function forgotError(err: unknown): string {
   const s = status(err);
   if (s === 400) return a.errors.email;
   if (s === 403) return a.login.passwordOff;
-  if (s === 503) return a.errors.smtpOff;
+  if (isSwitchedOff(err)) return a.errors.smtpOff;
   return common(err);
 }
 

@@ -97,6 +97,9 @@ const RETRY_AFTER = z.object({
     .meta({ description: 'Seconds to wait before trying again, when the server knows it.' }),
 });
 
+/** Signed-in routes under `/api` may answer `503 server_busy` (see ServerBusyBody): written here for all of them. */
+const maybeBusy = (route: RouteContract) => route.auth === 'session' && route.path.startsWith('/api/');
+
 /** The component name of each exported schema, to point the stream events at them. */
 const NAMES = new Map(Object.entries(namedSchemas(false)).map(([name, schema]) => [schema, name]));
 
@@ -135,12 +138,15 @@ function operation(route: RouteContract): ZodOpenApiOperationObject {
   if (route.headers) requestParams.header = route.headers as z.ZodObject;
   if (route.params || route.query || route.headers) op.requestParams = requestParams;
   if (route.body && !isEmpty(route.body)) op.requestBody = { required: true, content: content(route.body) };
-  for (const [code, schema] of Object.entries(route.responses)) {
+  // A route with a 503 of its own keeps its schema, a client reads `code` first (said in the description).
+  const answers = maybeBusy(route) ? { 503: contract.ServerBusyBody, ...route.responses } : route.responses;
+  for (const [code, schema] of Object.entries(answers)) {
     if (!schema) continue;
     // Optional in the document even where the server always sends them: a generated client must not
     // refuse an answer whose header a proxy or a test fixture dropped (swift-openapi-generator would).
     const headers =
-      route.responseHeaders?.[Number(code)]?.partial() ?? (code === '429' ? RETRY_AFTER : undefined);
+      route.responseHeaders?.[Number(code)]?.partial() ??
+      (code === '429' || (code === '503' && maybeBusy(route)) ? RETRY_AFTER : undefined);
     const streamed = code === '200' && route.stream;
     responses[code] = {
       description: STATUS_CODES[Number(code)] ?? code,
@@ -333,6 +339,10 @@ const DESCRIPTION = [
   'Objects are open: the server may send keys this document does not list, so a client must ignore unknown',
   'keys. A free-form object (`additionalProperties: {}`, such as `Account.folder_mappings` or a scheduled',
   "send's `compose`) holds any JSON value: map it to a JSON tree type.",
+  '',
+  'Any signed-in route may answer `503` with `code: "server_busy"` (`ServerBusyBody`) and `Retry-After`: too many slow',
+  'requests at once. Send a GET again after it; leave a write to the user, part of it may be done. Where a `503` has',
+  'another meaning too (`smtp_disabled`, `caldav_read_only`...), its schema shows that one: read `code` first.',
   '',
   'Unions with a tag (`Reminder.kind`, `RuleDestination.kind`, `ReconnectReport.connection`) carry a',
   '`discriminator`. The others (`LoginResponse`, `LoginChallenge`, `PasskeyStatus`, `ConnectionProbe`,',

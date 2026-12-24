@@ -19,6 +19,13 @@ export const NoBody = z.undefined();
 export const BinaryBody = z.instanceof(Uint8Array);
 
 /**
+ * `503` any signed-in route may answer, with `Retry-After`: the user's own slow requests, or everybody's, hold every
+ * database connection. Nothing is wrong with the request. A read can be sent again as it is; a write may have been
+ * done in part, so the user decides. Told from the other 503s by its `code`.
+ */
+export const ServerBusyBody = ErrorBody.extend({ code: z.literal('server_busy') });
+
+/**
  * `503` of every route that would send mail while sending is switched off on the server
  * (`SMTP_DISABLED`, the shadow run): nothing was sent, no SMTP server was contacted.
  */

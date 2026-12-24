@@ -1,4 +1,4 @@
-import { ApiError, route } from '@plimail/client';
+import { ApiError, isSwitchedOff, route } from '@plimail/client';
 import type { Autoreply } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -50,7 +50,7 @@ function zones(current: string): string[] {
 function errorText(err: unknown): string {
   if (!(err instanceof ApiError)) return at.errors.generic;
   if (err.status === 429) return at.errors.rateLimited;
-  if (err.status === 503) return at.errors.readOnly;
+  if (isSwitchedOff(err)) return at.errors.readOnly;
   if (err.status === 409) return at.errors.conflict;
   if (err.status === 502) return at.errors.upstream;
   if (err.status === 400 && err.code?.startsWith('sieve_')) return at.errors.unsupported;

@@ -4,6 +4,7 @@ import {
   type CallResult,
   type Client,
   createClient,
+  isServerBusy,
   LockedError,
   type RouteById,
   route,
@@ -43,9 +44,10 @@ export function createQueryClient() {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
-        // A dead or locked session does not come back by retrying.
+        // A dead or locked session does not come back by retrying; a busy server was already asked again (client).
         retry: (count, err) =>
-          !(err instanceof SessionExpiredError || err instanceof LockedError) && count < 2,
+          !(err instanceof SessionExpiredError || err instanceof LockedError || isServerBusy(err)) &&
+          count < 2,
       },
     },
   });

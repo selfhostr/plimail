@@ -170,4 +170,13 @@ class RoomsEventsTest {
         job.cancel()
         scope.cancel()
     }
+
+    @org.junit.jupiter.api.Test
+    fun `only 1008 Unauthorized or Locked asks the session again`() {
+        org.junit.jupiter.api.Assertions.assertTrue(isSessionRefusal(1008, "Unauthorized"))
+        org.junit.jupiter.api.Assertions.assertTrue(isSessionRefusal(1008, "Locked"))
+        org.junit.jupiter.api.Assertions.assertFalse(isSessionRefusal(1008, "Too many sockets"))
+        org.junit.jupiter.api.Assertions.assertFalse(isSessionRefusal(1000, "Unauthorized"))
+        org.junit.jupiter.api.Assertions.assertFalse(isSessionRefusal(1001, ""))
+    }
 }

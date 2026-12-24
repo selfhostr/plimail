@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.rooms
 
+import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.json.Json
@@ -159,6 +161,9 @@ interface BotTicks {
     fun edits(): Flow<String>
 }
 
+/** A close with 1008 and the reason the server writes for a signed-out or locked session (specs/ws.md). */
+internal fun isSessionRefusal(code: Int, reason: String) = code == 1008 && (reason == "Unauthorized" || reason == "Locked")
+
 /**
  * The server's one WebSocket for the chat events the phone follows (rooms, bots, edits). The device token goes as the
  * bearer of the upgrade (specs/api/auth.md, "WebSocket binding"), never in the URL. It is opened while at least one
@@ -173,10 +178,20 @@ internal class RoomsEvents(
     private val sender: (String) -> Boolean = { false },
 ) : RoomTicks, BotTicks, ChatLive {
     @Inject
-    constructor(client: OkHttpClient) : this(SocketSender(), client)
+    constructor(client: OkHttpClient, auth: AuthApi) : this(SocketSender(), client, auth)
 
-    private constructor(sender: SocketSender, client: OkHttpClient) :
-        this(socket(client, sender), CoroutineScope(SupervisorJob() + Dispatchers.Default), sender::send)
+    private constructor(sender: SocketSender, client: OkHttpClient, auth: AuthApi) : this(
+        sender, client, CoroutineScope(SupervisorJob() + Dispatchers.Default), auth,
+    )
+
+    /**
+     * The server closed the socket with 1008 "Unauthorized" or "Locked": the session is over or the account locked. The
+     * answer of `auth.me` is what tells the app so (a 401 ends the session as for any request, a lock shows), at once
+     * and not at the next request, which may be far away.
+     */
+    private constructor(sender: SocketSender, client: OkHttpClient, scope: CoroutineScope, auth: AuthApi) : this(
+        socket(client, sender) { scope.launch { runCatching { auth.authMe() } } }, scope, sender::send,
+    )
 
     private val frames: Flow<ChatFrame> = source.shareIn(scope, SharingStarted.WhileSubscribed(), replay = 0)
 
@@ -205,7 +220,7 @@ internal class RoomsEvents(
 
         private enum class Raw { Open, Accepted }
 
-        fun socket(client: OkHttpClient, sender: SocketSender): Flow<ChatFrame> {
+        fun socket(client: OkHttpClient, sender: SocketSender, onRefused: () -> Unit = {}): Flow<ChatFrame> {
             val http = PlimailHttp.socketClient(client).readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(25, TimeUnit.SECONDS).build()
             return channelFlow {
                 var pause = FIRST_PAUSE_MS
@@ -238,6 +253,7 @@ internal class RoomsEvents(
                                 }
 
                                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                    if (isSessionRefusal(code, reason)) onRefused()
                                     webSocket.close(1000, null)
                                 }
 

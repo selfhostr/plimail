@@ -3,6 +3,27 @@ import { visibleText } from './visibleText.ts';
 
 const text = (html: string) => visibleText(html, 10_000);
 
+/** `size` characters of elements with twenty classes, each class with ten rules. */
+function manyRules(sheet: (css: string) => string, size: number, shuffled = false): string {
+  const names = Array.from({ length: 20 }, (_, i) => `c${i}`);
+  const css = names
+    .flatMap((n) =>
+      Array.from(
+        { length: 10 },
+        (_, i) => `.${n}${i % 2 ? ` .${n}` : ''}{color:red;top:${i}px;left:${i}px;opacity:.${i + 2}}`,
+      ),
+    )
+    .join('');
+  const one = (k: number) => {
+    const from = shuffled ? k % 20 : 0;
+    return `<p class="${[...names.slice(from), ...names.slice(0, from)].join(' ')}"></p>`;
+  };
+  const head = `<style>${sheet(css)}</style>`;
+  return (
+    head + Array.from({ length: Math.floor((size - head.length) / one(0).length) }, (_, k) => one(k)).join('')
+  );
+}
+
 describe('visibleText', () => {
   it('gives a line a block, a dash an item, a space a cell', () => {
     expect(text('<head><title>t</title></head><ul><li>a</li><li>b &lt;c&gt; &#233;</li></ul>')).toBe(
@@ -99,6 +120,14 @@ describe('visibleText', () => {
       '<p style="background:linear-gradient(red,blue) text;color:transparent"><b>seen</b></p>',
     ],
     ['a clip that shows', '<p style="position:absolute;clip:rect(0, 200px, 50px, 0)">seen</p>'],
+    [
+      'a cell, whose height is a minimum',
+      '<table><tr><td style="height:1px;overflow:hidden">seen</td></tr></table>',
+    ],
+    [
+      'a row, whose height is one too',
+      '<table><tr style="height:0;overflow:hidden"><td>seen</td></tr></table>',
+    ],
     ['a clip that does nothing', '<p style="clip:rect(0 0 0 0)">seen</p>'],
     ['a centred box', '<p style="position:absolute;left:50%;transform:translate(-50%, -50%)">seen</p>'],
     ['small margins', '<p style="margin:-20px auto 0">seen</p>'],
@@ -170,6 +199,36 @@ describe('visibleText', () => {
     expect(out.length).toBeLessThan(1_100);
   });
 
+  it('applies no more rules once they have cost enough, and shows the text', () => {
+    const rules = Array.from({ length: 10 }, (_, i) => `.x.y${i}{color:red;top:${i}px}`).join('');
+    const css = `<style>.h{display:none}${rules}</style>`;
+    const p = `<p class="h x ${Array.from({ length: 10 }, (_, i) => `y${i}`).join(' ')}">h</p>`;
+    expect(visibleText(`${css}${p.repeat(100)}<p>seen</p>`, 1_000_000)).toBe('seen');
+    const long = visibleText(`${css}${p.repeat(20_000)}<p>seen</p>`, 1_000_000);
+    expect(long).toMatch(/^h\n/);
+    expect(long).toMatch(/seen$/);
+    // What an element says of itself still counts: reading it does not multiply.
+    expect(visibleText(`${css}${p.repeat(20_000)}<p style="display:none">x</p>y`, 1_000_000)).toMatch(
+      /h\ny$/,
+    );
+  });
+
+  it('goes on without the styles after a while, then stops, and says so', () => {
+    const html = `<style>.h{display:none}</style>${'<p class="h">h</p><p style="opacity:0">o</p>'.repeat(5_000)}<p>end</p>`;
+    let calls = 0;
+    const lateBy = (late: number) => {
+      calls = 0;
+      return () => (++calls > 5 ? late : 0);
+    };
+    expect(visibleText(html, 1_000_000, lateBy(0))).toBe('end');
+    const plain = visibleText(html, 1_000_000, lateBy(350));
+    expect(plain).toMatch(/^h\no\n/);
+    expect(plain).toMatch(/end$/);
+    const cut = visibleText(`<p>first</p>${html}`, 1_000_000, lateBy(500));
+    expect(cut).toMatch(/^first[\s\S]*\[\.\.\.\]$/);
+    expect(cut).not.toContain('end');
+  });
+
   it.each([
     ['spaces', `<p>a${' '.repeat(1_000_000)}b</p>`],
     ['open brackets', '<'.repeat(1_000_000)],
@@ -185,6 +244,34 @@ describe('visibleText', () => {
     ],
     ['nested conditions', `<style>${'@media (a){'.repeat(18_000)}</style>x`],
     ['closing braces', `<style>${'}'.repeat(200_000)}a{color:red}</style>x`],
+    ['many classes with many rules', manyRules((css) => `@media (a){${css}}`, 2_000_000)],
+    ['the same without a condition', manyRules((css) => css, 2_000_000)],
+    ['the same, the classes in another order each time', manyRules((css) => css, 2_000_000, true)],
+    ['a huge style of one element', `<p style="${'top:1px;'.repeat(250_000)}">x</p>`],
+    ['huge styles', `<p style="${'top:1px;'.repeat(1_200)}"></p>`.repeat(200)],
+    ['a small style on each element', '<p style="top:1px"></p>'.repeat(80_000)],
+    [
+      'functions on each element',
+      '<p style="transform:a(1) b(2) c(3);filter:a(1);clip:rect(a)"></p>'.repeat(28_000),
+    ],
+    [
+      'thousands of rules for a class',
+      `<style>${'.a{top:1px}'.repeat(18_000)}${'.a .a{left:1px}'.repeat(9_000)}</style>${'<p class="a"></p>'.repeat(90_000)}`,
+    ],
+    ['thousands of sheets', '<style>.a{top:1px}.a .b{left:1px}</style><p class="a b"></p>'.repeat(30_000)],
+    [
+      'huge class attributes',
+      `<style>.a{top:1px}</style>${`<p class="${'a '.repeat(50_000)}"></p>`.repeat(19)}`,
+    ],
+    [
+      'long selectors',
+      `<style>${`${'.a,'.repeat(600)}.b{top:1px}`.repeat(100)}</style>${'<p class="a b"></p>'.repeat(80_000)}`,
+    ],
+    ['entities in a hidden text', `<div style="display:none">${'&amp;x'.repeat(330_000)}</div>`],
+    [
+      'links that say their address',
+      `${Array.from({ length: 900 }, (_, i) => `<a href="https://a.example/${i}">`).join('')}${Array.from({ length: 900 }, (_, i) => `a.example/${i}&amp;`).join('')}`,
+    ],
     ['links in links', '<a href="https://a.example/x">y'.repeat(60_000)],
     ['an address of spaces', `<a href="https://a.example/${' '.repeat(1_000_000)}">y</a>`],
     ['a description of spaces', `<img alt="a${' '.repeat(1_000_000)}b">`],
@@ -196,6 +283,6 @@ describe('visibleText', () => {
     const start = process.cpuUsage();
     visibleText(html, 50_000);
     const { user, system } = process.cpuUsage(start);
-    expect((user + system) / 1000).toBeLessThan(4_000);
+    expect((user + system) / 1000).toBeLessThan(1_500);
   });
 });

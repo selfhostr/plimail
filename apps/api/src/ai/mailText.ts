@@ -2,6 +2,7 @@
 // of its thread, never HTML (INV-24: the message is looked up through the user's accounts first). A body
 // stored as HTML is turned into the text it shows; a body not fetched yet is fetched as when the message is
 // opened. The whole is capped so a long thread cannot make a huge (and costly) request.
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { Database, Logger } from '@plimail/core';
 import { visibleText } from '@plimail/imap';
 import { withoutInlineMarker } from '@plimail/mime';
@@ -136,6 +137,8 @@ export async function threadText(
   const kept: string[] = [];
   for (const m of earlier) {
     if (budget <= 0) break;
+    // Each is read in a turn of its own: ten mails made to be slow do not add up to one long stop of the server.
+    await nextTurn();
     const text = apart(textOf(m, Math.min(AI_MAX_EARLIER_CHARS, budget)));
     if (!text) continue;
     kept.unshift(block(m, text));

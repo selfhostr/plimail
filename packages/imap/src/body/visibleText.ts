@@ -12,6 +12,55 @@ const MAX_DEPTH = 1_000;
 const MAX_CSS = 200_000;
 const MAX_RULES = 2_000;
 const CHUNK = 16_384;
+/** Longest `style` attribute read. */
+const MAX_INLINE = 10_000;
+
+/** What the rules of the style sheets may cost for one mail: rules read, rules tried and declarations applied. */
+const MAX_WORK = 500_000;
+/** After this long a mail is read without its styles, and after that long no further. */
+const STYLED_MS = 300;
+const READ_MS = 400;
+/** Elements and texts between two looks at the clock. */
+const LOOK_EVERY = 64;
+
+/**
+ * What reading one mail has cost. Its sender chooses the sheets, the classes and how they multiply: whatever they
+ * found, it ends here, on the server's only thread. Without its styles, a mail has all its text visible.
+ */
+class Effort {
+  /** The rules of the sheets still apply. */
+  sheets = true;
+  /** So do the styles of the elements themselves. */
+  styles = true;
+  over = false;
+  private left = MAX_WORK;
+  private steps = 0;
+  private readonly clock: () => number;
+  private readonly start: number;
+
+  constructor(clock: () => number) {
+    this.clock = clock;
+    this.start = clock();
+  }
+
+  spend(work: number): void {
+    this.left -= work;
+    if (this.left < 0) this.sheets = false;
+  }
+
+  step(): void {
+    if (++this.steps % LOOK_EVERY === 0) this.look();
+  }
+
+  look(): void {
+    const spent = this.clock() - this.start;
+    if (spent > STYLED_MS) {
+      this.sheets = false;
+      this.styles = false;
+    }
+    if (spent > READ_MS) this.over = true;
+  }
+}
 
 const NOT_TEXT = new Set(['head', 'title', 'script', 'style', 'template', 'noscript']);
 const LINES = new Set(
@@ -93,13 +142,16 @@ function addDoubt(rules: Rules, selector: string, style: Style): void {
   }
 }
 
-function readRules(css: string, rules: Rules): void {
+function readRules(css: string, rules: Rules, effort: Effort): void {
+  if (!effort.sheets) return;
+  effort.spend(css.length / 16);
   const text = css.slice(0, MAX_CSS).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
   /** The blocks around the rule being read: whether each may not apply. */
   const around: boolean[] = [];
   let unsure = 0;
   let at = 0;
-  while (at < text.length && rules.sure.size + rules.doubts.size < MAX_RULES) {
+  while (at < text.length && effort.sheets && rules.sure.size + rules.doubts.size < MAX_RULES) {
+    effort.step();
     const open = text.indexOf('{', at);
     if (open === -1) return;
     while (at < open && /[\s}]/.test(text.charAt(at))) {
@@ -131,6 +183,7 @@ function readRules(css: string, rules: Rules): void {
     const style = readStyle(text.slice(open + 1, close === -1 ? text.length : close));
     if (style.size > 0 && selector.length < 2_000) {
       for (const part of selector.split(',')) {
+        effort.spend(1 + style.size);
         const key = part.trim();
         if (!key) continue;
         if (unsure > 0 || !SIMPLE.test(key)) {
@@ -147,19 +200,22 @@ function readRules(css: string, rules: Rules): void {
   }
 }
 
-function styleOf(tag: string, attribs: Record<string, string>, rules: Rules): Style {
+function styleOf(tag: string, attribs: Record<string, string>, rules: Rules, effort: Effort): Style {
   const style: Style = new Map();
-  if (rules.sure.size + rules.doubts.size > 0) {
+  if (!effort.styles) return style;
+  if (effort.sheets && rules.sure.size + rules.doubts.size > 0) {
     const classes = (attribs.class ?? '').slice(0, 1_000).toLowerCase().split(/\s+/).filter(Boolean);
     const id = attribs.id?.slice(0, 200).toLowerCase();
     const names = new Set([...classes.slice(0, 20).map((c) => `.${c}`), ...(id ? [`#${id}`] : [])]);
     for (const name of [tag, ...[...names].flatMap((n) => [n, `${tag}${n}`])]) {
       const rule = rules.sure.get(name);
+      effort.spend(1 + (rule?.size ?? 0));
       if (rule) merge(rule, style);
     }
     names.add(tag);
     for (const name of ['*', ...names]) {
       for (const doubt of rules.doubts.get(name) ?? []) {
+        effort.spend(doubt.needs.length + doubt.style.size);
         if (!doubt.needs.every((n) => names.has(n))) continue;
         for (const [property, { value }] of doubt.style) {
           if (style.get(property)?.value !== value) style.set(property, { value: UNKNOWN, important: false });
@@ -167,7 +223,7 @@ function styleOf(tag: string, attribs: Record<string, string>, rules: Rules): St
       }
     }
   }
-  if (attribs.style) readStyle(attribs.style, style);
+  if (attribs.style) readStyle(attribs.style.slice(0, MAX_INLINE), style);
   return style;
 }
 
@@ -267,7 +323,7 @@ function isMovedAway(style: Style, size: number, placed: boolean): boolean {
   );
 }
 
-function isGone(style: Style, attribs: Record<string, string>, size: number): boolean {
+function isGone(style: Style, tag: string, attribs: Record<string, string>, size: number): boolean {
   const get = (name: string) => style.get(name)?.value;
   if ('hidden' in attribs && !get('display')) return true;
   if (get('display') === 'none' || get('content-visibility') === 'hidden') return true;
@@ -280,7 +336,10 @@ function isGone(style: Style, attribs: Record<string, string>, size: number): bo
     // A share of something whose size is not known here: only none of it is small.
     return px !== null && (value?.endsWith('%') ? px <= 0 : px <= 2);
   };
-  if (cut && ['height', 'max-height', 'width', 'max-width'].some(small)) return true;
+  // A cell of a table grows to what it holds, whatever its size says.
+  if (cut && !/^(?:td|th|tr)$/.test(tag) && ['height', 'max-height', 'width', 'max-width'].some(small)) {
+    return true;
+  }
   const placed = /^(?:absolute|fixed)$/.test(get('position') ?? '');
   return isClipped(style, size, placed) || isMovedAway(style, size, placed);
 }
@@ -292,7 +351,13 @@ function sizeOf(style: Style, tag: string, attribs: Record<string, string>, pare
   return pixels(value, parent) ?? NORMAL_PX;
 }
 
-function stateOf(parent: State, tag: string, attribs: Record<string, string>, rules: Rules): State {
+function stateOf(
+  parent: State,
+  tag: string,
+  attribs: Record<string, string>,
+  rules: Rules,
+  effort: Effort,
+): State {
   if (parent.gone || NOT_TEXT.has(tag)) return { ...parent, gone: true };
   const pre = parent.pre || tag === 'pre';
   if (
@@ -303,13 +368,13 @@ function stateOf(parent: State, tag: string, attribs: Record<string, string>, ru
   ) {
     return pre === parent.pre ? parent : { ...parent, pre };
   }
-  const style = styleOf(tag, attribs, rules);
+  const style = styleOf(tag, attribs, rules, effort);
   const size = sizeOf(style, tag, attribs, parent.size);
   const visibility = style.get('visibility')?.value;
   const color = style.get('color')?.value.replace(/\s+/g, '');
   const painted = parent.painted || style.has('background-clip');
   return {
-    gone: isGone(style, attribs, size),
+    gone: isGone(style, tag, attribs, size),
     unseen: visibility ? /^(?:hidden|collapse)$/.test(visibility) : parent.unseen,
     clear: !painted && (color ? CLEAR.test(color) : parent.clear),
     painted,
@@ -349,9 +414,10 @@ const bare = (url: string) => url.replace(/^https?:\/\//i, '').replace(/\/$/, ''
 
 /**
  * The visible text of `html`, one line a block, cut soon after `max` characters. An image is written as the words that
- * describe it, a link with its address when its text does not say it, once each.
+ * describe it, a link with its address when its text does not say it, once each. `clock`: a monotonic one, in ms.
  */
-export function visibleText(html: string, max: number): string {
+export function visibleText(html: string, max: number, clock = () => performance.now()): string {
+  const effort = new Effort(clock);
   const parts: string[] = [];
   let length = 0;
   let done = false;
@@ -365,8 +431,8 @@ export function visibleText(html: string, max: number): string {
   const rules: Rules = { sure: new Map(), doubts: new Map() };
   let state = START;
   let images = 0;
-  /** The links open now: what each leads to, and where its text starts. */
-  const links: Array<{ depth: number; address: string | null; from: number }> = [];
+  /** The link open now: what it leads to, and where its text starts. One in another ends it, as in a browser. */
+  let link: { depth: number; address: string | null; from: number } | null = null;
   const addresses = new Set<string>();
   /** The addresses take a part of the room, never the place of the text. */
   let room = Math.min(6_000, max / 4);
@@ -400,11 +466,12 @@ export function visibleText(html: string, max: number): string {
   };
 
   const endLink = () => {
-    const link = links.pop();
-    const address = link?.address;
-    if (!link || !address || parts.length === link.from) return;
+    const ended = link;
+    const address = ended?.address;
+    link = null;
+    if (!ended || !address || parts.length === ended.from) return;
     if (addresses.has(address) || address.length > room) return;
-    if (parts.slice(link.from).join('').includes(bare(address))) return;
+    if (parts.slice(ended.from).join('').includes(bare(address))) return;
     addresses.add(address);
     room -= address.length;
     words(` (${address})`);
@@ -413,6 +480,8 @@ export function visibleText(html: string, max: number): string {
   const parser = new Parser(
     {
       onopentag(tag, attribs) {
+        effort.step();
+        if (effort.over) done = true;
         if (done) return;
         stack.push(state);
         if (stack.length > MAX_DEPTH) {
@@ -420,10 +489,11 @@ export function visibleText(html: string, max: number): string {
           return;
         }
         if (tag === 'style') inStyle = true;
-        state = stateOf(state, tag, attribs, rules);
+        state = stateOf(state, tag, attribs, rules, effort);
         if (state.gone) return;
         if (tag === 'a') {
-          links.push({ depth: stack.length, address: addressOf(attribs.href), from: parts.length });
+          if (link) endLink();
+          link = { depth: stack.length, address: addressOf(attribs.href), from: parts.length };
         } else if (tag === 'img') {
           const text = state.unseen ? '' : imageText(attribs);
           if (text && images++ < MAX_IMAGES) words(` ${text} `);
@@ -437,14 +507,16 @@ export function visibleText(html: string, max: number): string {
         if (done) return;
         if (tag === 'style') {
           inStyle = false;
-          readRules(css, rules);
+          readRules(css, rules, effort);
           css = '';
         }
-        if (links.at(-1)?.depth === stack.length) endLink();
+        if (link?.depth === stack.length) endLink();
         if (!state.gone && LINES.has(tag)) line(1);
         state = stack.pop() ?? state;
       },
       ontext(text) {
+        effort.step();
+        if (effort.over) done = true;
         if (done) return;
         if (inStyle) {
           if (css.length < MAX_CSS) css += text;
@@ -462,10 +534,14 @@ export function visibleText(html: string, max: number): string {
   );
   try {
     const end = Math.min(html.length, MAX_HTML);
-    for (let i = 0; i < end && !done; i += CHUNK) parser.write(html.slice(i, Math.min(end, i + CHUNK)));
+    for (let i = 0; i < end && !done; i += CHUNK) {
+      parser.write(html.slice(i, Math.min(end, i + CHUNK)));
+      effort.look();
+    }
     if (!done) parser.end();
   } catch {
     // What was read before the parser gave up is the text.
   }
-  return parts.join('').trim();
+  const text = parts.join('').trim();
+  return effort.over ? `${text}\n[...]` : text;
 }

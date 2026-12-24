@@ -367,7 +367,8 @@ it cannot be read (asked again after a minute): a name typed by hand is saved al
   the page hides (`display: none`, no size, out of the page, a transparent colour..., inline or from a simple rule of a
   `<style>`; in doubt a text is visible, and one of the colour of its background cannot be told), else `body_text`. An
   image is written as `[image: its description]`, a link with its address after it when its text does not say it (once
-  each, a quarter of the room at most; of one over 500 characters, the host). The plain text part of a mail
+  each, a quarter of the room at most; of one over 500 characters, the host). The reading has a budget: past 500 000
+  steps the rules of the sheets apply no more, past 300 ms no style does, past 400 ms it stops (`[...]`). The plain text part of a mail
   that has HTML is not shown to the reader, and is not used. A body not fetched yet is fetched
   as when the message is opened. Never HTML. Then the earlier messages of the same thread in the same
   account (`thread_key`, not deleted, not later than the message, one copy per Message-ID, the 10 most

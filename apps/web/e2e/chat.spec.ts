@@ -66,11 +66,12 @@ test('Messagerie: teams, cards, sending, unread counters, live messages', async 
   for (const [title, status] of [
     ['Sauvegarde mail-01', 'OK'],
     ['dev VM', 'Attention'],
-    ['mail-02', 'Problème'],
+    ['mail-02', 'Échec'],
   ] as const) {
     const card = centre.locator('[data-status]').filter({ hasText: title });
     await expect(card).toBeVisible();
-    await expect(card.getByRole('img', { name: status })).toBeVisible();
+    // The dot is decoration; the status is said in words next to it.
+    await expect(card.getByText(status, { exact: true })).toBeVisible();
   }
   await expect(centre.getByText('91 %')).toBeVisible();
   await expect(centre.getByText('Webhook').first()).toBeVisible();
@@ -137,7 +138,7 @@ test('a new webhook shows its address once, then can be revoked', async ({ page 
 test('an organisation admin creates a team', async ({ page }) => {
   await start(page);
   await page.goto(`/chat?c=${SUPPORT}`);
-  await page.getByRole('button', { name: 'Nouveau', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouveau message', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Nouvelle équipe' }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouvelle équipe' });
   await dialog.getByRole('textbox', { name: 'Nom de l’équipe' }).fill('#compta');
@@ -212,13 +213,14 @@ for (const light of [false, true]) {
     await shot(page, `chat-v21-deleted-${theme}`);
   });
 
-  test(`v2.1: one profile entry in the app bar, with photo and status, on every page (${theme})`, async ({
+  test(`v2.1: one profile entry in the app bar, the chat photo and status in the Messagerie only (${theme})`, async ({
     page,
   }) => {
     await start(page, { light });
     for (const path of ['/chat', '/mail']) {
       await page.goto(path);
-      await expect(page.locator('[data-photo]')).toBeVisible();
+      // The chat photo is drawn in the Messagerie only; elsewhere the plain initial.
+      await expect(page.locator('[data-photo]')).toHaveCount(path === '/chat' ? 1 : 0);
       await expect(page.getByRole('button', { name: /Profil et réglages/ })).toHaveCount(1);
       // No second « me » at the foot of the Messagerie column.
       await expect(page.getByRole('button', { name: /^Mon statut/ })).toHaveCount(0);
@@ -241,7 +243,7 @@ for (const light of [false, true]) {
     await shot(page, `chat-v21-search-${theme}`);
   });
 
-  test(`lot 4: the « Activer » bar, the profile dialog and what it shows (${theme})`, async ({ page }) => {
+  test(`lot 4: the « Activer » bar, the profile menu and what it shows (${theme})`, async ({ page }) => {
     await start(page, { light });
     // A headless Chrome says « denied » without asking; a browser nobody asked yet says « default ».
     await page.addInitScript(() => {
@@ -255,33 +257,24 @@ for (const light of [false, true]) {
     ).toBeVisible();
     await expect(bar.getByRole('button', { name: 'Activer' })).toBeVisible();
     await shot(page, `chat-lot4-push-bar-${theme}`);
-    // The members carry their job title and status; the author's name opens a card.
+    // The members show neither a job title nor a custom status any more (6579af7ee).
     const aside = page.getByRole('complementary', { name: 'Détails de la discussion' });
-    await expect(aside.getByText('🏖️ En vacances')).toBeVisible();
-    await expect(aside.getByText('Gérant')).toBeVisible();
+    await expect(aside.getByText(/\(vous\)/)).toBeVisible();
+    await expect(aside.getByText('🏖️ En vacances')).toHaveCount(0);
+    await expect(aside.getByText('Gérant')).toHaveCount(0);
     await shot(page, `chat-lot4-members-${theme}`);
     await page.getByRole('button', { name: 'Pas maintenant' }).click();
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
-    await page.getByRole('button', { name: 'Définir un statut personnalisé' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Modifier le profil' });
-    await dialog.getByLabel('Fonction').fill('Gérant de l’atelier');
-    await dialog.getByRole('button', { name: 'Emoji : 🏠' }).click();
-    await dialog.getByLabel('Texte du statut').fill('Télétravail jusqu’à vendredi');
-    await dialog.getByLabel('Effacer le statut').selectOption({ label: 'Cette semaine' });
-    await shot(page, `chat-lot4-profile-${theme}`);
-    await dialog.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(dialog).toHaveCount(0);
-    const me = aside.getByText(/\(vous\)/).locator('xpath=ancestor::li');
-    await expect(me.getByText('🏠 Télétravail jusqu’à vendredi')).toBeVisible();
-    await page.getByRole('button', { name: /Profil et réglages/ }).click();
-    await expect(
-      page.getByRole('dialog', { name: /Profil et réglages/ }).getByText('Gérant de l’atelier'),
-    ).toBeVisible();
+    // The profile menu offers the photo and the presence, no custom status.
+    await expect(page.getByRole('button', { name: 'Modifier la photo' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Définir un statut personnalisé' })).toHaveCount(0);
     await shot(page, `chat-lot4-menu-${theme}`);
     await page.keyboard.press('Escape');
     await page.goto(`/chat?c=${GENERAL}`);
     await page.getByRole('button', { name: 'Théo Rossier' }).first().click();
-    await expect(page.getByRole('dialog', { name: 'Théo Rossier' }).getByText('Gérant')).toBeVisible();
+    const card = page.getByRole('dialog', { name: 'Théo Rossier' });
+    await expect(card.getByText('En ligne')).toBeVisible();
+    await expect(card.getByText('Gérant')).toHaveCount(0);
     await shot(page, `chat-lot4-card-${theme}`);
   });
 }

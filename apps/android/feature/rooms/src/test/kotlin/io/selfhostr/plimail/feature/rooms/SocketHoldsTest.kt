@@ -58,7 +58,7 @@ class SocketHoldsTest {
                 }
             }),
         )
-        val events = RoomsEvents(PlimailHttp.client(mock.current))
+        val events = RoomsEvents(PlimailHttp.client(mock.current), mock.api())
         val seen = CopyOnWriteArrayList<LiveEvent>()
         val listening = launch(Dispatchers.Default) { events.events().collect { seen += it } }
         val server = sockets.poll(5, TimeUnit.SECONDS)!!

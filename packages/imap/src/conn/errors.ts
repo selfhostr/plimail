@@ -57,7 +57,8 @@ export function startTlsMissing(err: unknown, host: string): unknown {
 
 export const startTlsMissingText = (host: string): string =>
   `${host} offers no encryption (STARTTLS), so the password was not sent. Use its TLS port (993), or, if the ` +
-  'server is yours, turn on "Don\'t verify the server certificate" for this account.';
+  'server is yours, ask the administrator to accept mail servers without encryption, then turn on ' +
+  '"Don\'t verify the server certificate" for this account.';
 
 type ErrLike = {
   message?: unknown;

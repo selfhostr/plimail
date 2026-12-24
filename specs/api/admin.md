@@ -311,7 +311,8 @@ Source: `backend/src/routes/admin.js:623-665`
 
 - Unset: `400 "No system email configured"`. Unreadable JSON: `500 "Corrupted system email config"`.
 - No password: `400 "No password stored, save the configuration first"` (the old text used a long dash).
-- Connection or authentication failure: `400` with the SMTP error message.
+- Connection or authentication failure: `400` with the SMTP error message. The same check runs once at start, in the
+  background: only a server that offers no STARTTLS, and so gets nothing (below), is logged.
 - Sending switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)):
   `503 { error, code: "smtp_disabled" }` before any other check; no connection is opened.
 

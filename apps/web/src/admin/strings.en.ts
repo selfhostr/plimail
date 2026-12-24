@@ -152,6 +152,9 @@ export const ad: Shape<typeof fr> = {
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
+    plainAllow: 'Accept mail servers without encryption',
+    plainHint:
+      'For a server on your own network that cannot encrypt. For a server on the internet, each account must accept it too: its password and mail then travel in clear.',
     passAgain: 'Enter the password again: the server, the port or the user changed.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',

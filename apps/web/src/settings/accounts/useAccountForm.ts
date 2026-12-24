@@ -10,7 +10,7 @@ import { nextFreeColor } from '../../accounts/palette.ts';
 import { api } from '../../app/api.ts';
 import { pushedStale } from '../../app/push.ts';
 import { helpProviderOf } from '../../onboarding/providerHelp.ts';
-import { codeOf, statusOf } from './errors.ts';
+import { codeOf, encryptionText, statusOf } from './errors.ts';
 import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
 import type { Provider } from './ProviderChoice.tsx';
 import { type MailAccount, useAccountsScope } from './scope.ts';
@@ -305,7 +305,7 @@ export function useAccountForm(
         status === 429
           ? { state: 'tooMany' }
           : status === 400 && err instanceof ApiError
-            ? { state: 'invalid', message: scope.why?.(err) ?? err.message }
+            ? { state: 'invalid', message: scope.why?.(err) ?? encryptionText(err.message) ?? err.message }
             : { state: 'unreachable' };
     }
     setTest(result);
@@ -371,7 +371,7 @@ export function useAccountForm(
       onSaved(acc);
     },
     onError: (err) => {
-      const why = scope.why?.(err);
+      const why = scope.why?.(err) ?? (err instanceof ApiError ? encryptionText(err.message) : null);
       if (passwordMissing(err)) return;
       if (why) setError(why);
       else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP')) setError(err.message);

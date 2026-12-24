@@ -149,6 +149,10 @@ export const a = defineStrings('settings.accounts.strings.a', {
     oauth_app_config:
       "L'application de connexion du serveur est mal configurée. Prévenez son administrateur.",
     auth_failed: "Identifiants refusés. Vérifiez le nom d'utilisateur et le mot de passe.",
+    no_encryption:
+      'Ce serveur ne sait pas chiffrer : le mot de passe n’a pas été envoyé. Essayez son port SSL (993 pour recevoir, 465 pour envoyer). S’il n’en a pas, un administrateur de Plimail doit d’abord accepter les serveurs sans chiffrement (Administration, Mails automatiques) ; cochez ensuite « Ne pas vérifier le certificat du serveur ».',
+    insecure_off:
+      'Un administrateur de Plimail doit d’abord accepter les serveurs sans chiffrement ou sans certificat valable (Administration, Mails automatiques).',
     connection: "Impossible de joindre le serveur. Vérifiez l'hôte, le port et le chiffrement.",
   } as Record<string, string>,
   form: {

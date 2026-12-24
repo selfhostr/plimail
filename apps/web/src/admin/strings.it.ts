@@ -154,7 +154,10 @@ export const ad: Shape<typeof fr> = {
     user: 'Nome utente',
     pass: 'Password',
     passStored: 'Salvata',
-    passAgain: 'Inserisca di nuovo la password: il server, la porta o l’utente è cambiato.',
+    plainAllow: 'Accetta i server di posta senza cifratura',
+    plainHint:
+      'Per un server della tua rete che non sa cifrare. Per un server su Internet, anche ogni account deve accettarlo: password e posta viaggiano allora in chiaro.',
+    passAgain: 'Inserisci di nuovo la password: il server, la porta o l’utente è cambiato.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
     fromEmailHint: 'Per impostazione predefinita, il nome utente.',
@@ -260,7 +263,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. Subito dopo il ripristino avrà cinque minuti per impostare la sua password, poi quelle degli altri, in Utenti.",
+        "Senza i segreti: gli account di posta chiederanno la password, la 2FA sarà disattivata e l'accesso SSO interrotto. Subito dopo il ripristino avrai cinque minuti per impostare la tua password, poi quelle degli altri, in Utenti.",
       undecryptable_secrets:
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
@@ -288,7 +291,7 @@ export const ad: Shape<typeof fr> = {
     errors: {
       reauth_required: 'Conferma prima la tua identità.',
       means_too_new:
-        'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
+        'È stato cambiato meno di un’ora fa: non può ancora confermare la tua identità. Usa una passkey più vecchia o riprova più tardi.',
       job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
       weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
       backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',

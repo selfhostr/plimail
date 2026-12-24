@@ -8,7 +8,7 @@ import { Check, Field, FormDialog, kit, Panel, Status, TextButton } from '../kit
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
-import { codeText } from './errors.ts';
+import { codeText, encryptionText } from './errors.ts';
 import { googleStep } from './GoogleStep.tsx';
 import { MicrosoftBlockedDialog, MicrosoftNewDialog } from './MicrosoftSignIn.tsx';
 import { ProviderChoice } from './ProviderChoice.tsx';
@@ -333,7 +333,7 @@ function probeLine(label: string, probe: Probe, okText?: string) {
             : a.test.ok(label)
           : a.test.failed(label, probe.code, codeText(probe.code))}
       </Status>
-      {!probe.ok && probe.error && <p className={s.hintBox}>{probe.error}</p>}
+      {!probe.ok && probe.error && <p className={s.hintBox}>{encryptionText(probe.error) ?? probe.error}</p>}
     </li>
   );
 }

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { type Account, type Folder, useFolders } from '../app/api.ts';
 import { formatDate, formatNumber } from '../i18n/core.ts';
+import { encryptionText } from '../settings/accounts/errors.ts';
 import { oauthStartHref } from '../settings/accounts/oauthParams.ts';
 import page from '../settings/FullPage.module.css';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
@@ -278,7 +279,7 @@ function Failure({
       <div className={s.failureText}>
         <strong>{cause.title}</strong>
         <span>{cause.hint}</span>
-        {raw && <span className={s.raw}>{raw}</span>}
+        {raw && <span className={s.raw}>{encryptionText(raw) ?? raw}</span>}
       </div>
       <div className={s.failureActions}>
         <span role="status" className={s.result}>

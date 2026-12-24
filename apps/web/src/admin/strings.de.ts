@@ -156,6 +156,9 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    plainAllow: 'Mailserver ohne Verschlüsselung akzeptieren',
+    plainHint:
+      'Für einen Server in Ihrem eigenen Netz, der nicht verschlüsseln kann. Bei einem Server im Internet muss auch jedes Konto zustimmen: Passwort und E-Mails werden dann im Klartext übertragen.',
     passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',

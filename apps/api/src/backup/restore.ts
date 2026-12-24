@@ -111,6 +111,8 @@ export async function readBackup(
     return { ...(await readContent(entries, raw, passphrase)), fileSha256, encrypted: false };
   }
   const { archive, opened } = await openEnvelope(entries, raw, passphrase);
+  // The encrypted copy is done with: it would stay in memory beside the archive and its records.
+  entries.clear();
   const inner = await unpackArchive(archive, limits);
   const content = await readContent(inner, readManifest(inner), passphrase, opened);
   return { ...content, fileSha256, encrypted: true };
@@ -172,7 +174,8 @@ async function readContent(
       throw new BackupFileError('invalid_backup', `The backup has no ${f.path}.`);
     if (bytes.length > FILE_MAX_BYTES) throw new BackupFileError('too_large', `${f.path} is too large.`);
     if (sha256Hex(bytes) !== f.sha256) throw tampered(f.path);
-    files.set(f.path, bytes);
+    // A copy: a view would keep the whole archive in memory through the restore.
+    files.set(f.path, Buffer.from(bytes));
     known.add(f.path);
   }
 
@@ -338,16 +341,15 @@ function normalized(r: RecordSpec, row: Row, includesSecrets: boolean): Row {
 }
 
 function* lines(bytes: Buffer, file: string): Generator<unknown> {
-  const text = bytes.toString('utf8');
   let start = 0;
-  while (start < text.length) {
-    let end = text.indexOf('\n', start);
-    if (end === -1) end = text.length;
-    const line = text.slice(start, end);
+  while (start < bytes.length) {
+    let end = bytes.indexOf(0x0a, start);
+    if (end === -1) end = bytes.length;
+    if (end - start > LINE_MAX_BYTES)
+      throw new BackupFileError('too_large', `A line of ${file} is too long.`);
+    const line = bytes.toString('utf8', start, end);
     start = end + 1;
     if (!line.trim()) continue;
-    if (Buffer.byteLength(line) > LINE_MAX_BYTES)
-      throw new BackupFileError('too_large', `A line of ${file} is too long.`);
     try {
       yield JSON.parse(line);
     } catch {

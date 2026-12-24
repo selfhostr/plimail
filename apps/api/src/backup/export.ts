@@ -64,6 +64,17 @@ export function toJson(v: unknown): unknown {
   return v;
 }
 
+/** The lines as one file, without joining them into a string first. */
+function linesFile(lines: string[]): Buffer {
+  const out = Buffer.allocUnsafe(lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0));
+  let at = 0;
+  for (const l of lines) {
+    at += out.write(l, at, 'utf8');
+    at = out.writeUInt8(0x0a, at);
+  }
+  return out;
+}
+
 const spec = (c: ColumnSpec | true): ColumnSpec => (c === true ? {} : c);
 
 export type Collected = {
@@ -249,7 +260,9 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
   const entities: Record<string, { file: string; count: number; sha256: string }> = {};
   for (const entity of ENTITIES) {
     const lines = collected.lines.get(entity) ?? [];
-    const data = Buffer.from(lines.length ? `${lines.join('\n')}\n` : '', 'utf8');
+    const data = linesFile(lines);
+    // Written: the text would stay in memory beside the file until the end.
+    collected.lines.delete(entity);
     const file = `data/${entity}.jsonl`;
     entities[entity] = { file, count: lines.length, sha256: sha256Hex(data) };
     entries.push({ path: file, data });
@@ -301,7 +314,9 @@ export async function buildBackup(db: Database, opts: ExportOptions): Promise<Bu
     backupId,
     encryption: { kdf, aead: 'aes-256-gcm', file: ARCHIVE_FILE, check: sealCheck(keys, backupId) },
   };
-  const sealed = sealArchive(keys, backupId, await packArchive(entries, now()));
+  const packed = await packArchive(entries, now());
+  entries.length = 0;
+  const sealed = sealArchive(keys, backupId, packed);
   return {
     archive: await packArchive(
       [

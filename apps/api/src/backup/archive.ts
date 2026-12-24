@@ -3,11 +3,11 @@
 // reader must refuse what a general tar library accepts (links, devices, absolute or `..` paths, a
 // decompression bomb).
 import { createHash } from 'node:crypto';
-import { promisify } from 'node:util';
-import { gunzip as gunzipCb, gzip as gzipCb } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip, createGzip } from 'node:zlib';
 
-const gzip = promisify(gzipCb);
-const gunzip = promisify(gunzipCb);
+// A backup is held in memory, on servers that may have 1 GB: nothing below makes a second copy of it.
+const CHUNK = 256 * 1024;
 
 const BLOCK = 512;
 const NAME_MAX = 100;
@@ -77,15 +77,46 @@ export async function packArchive(
   level = 9,
 ): Promise<Buffer> {
   const mtime = Math.floor(now / 1000);
-  const parts: Buffer[] = [];
-  for (const { path, data } of entries) {
-    if (!validArchivePath(path)) throw new Error(`invalid archive path: ${path}`);
-    parts.push(header(path, data.length, mtime), data);
-    const pad = (BLOCK - (data.length % BLOCK)) % BLOCK;
-    if (pad) parts.push(Buffer.alloc(pad, 0));
+  function* tar(): Generator<Buffer> {
+    for (const { path, data } of entries) {
+      if (!validArchivePath(path)) throw new Error(`invalid archive path: ${path}`);
+      yield header(path, data.length, mtime);
+      if (data.length) yield data;
+      const pad = (BLOCK - (data.length % BLOCK)) % BLOCK;
+      if (pad) yield Buffer.alloc(pad, 0);
+    }
+    yield Buffer.alloc(BLOCK * 2, 0);
   }
-  parts.push(Buffer.alloc(BLOCK * 2, 0));
-  return gzip(Buffer.concat(parts), { level });
+  const out: Buffer[] = [];
+  await pipeline(tar, createGzip({ level, chunkSize: CHUNK }), async (gz: AsyncIterable<Buffer>) => {
+    for await (const chunk of gz) out.push(chunk);
+  });
+  return Buffer.concat(out);
+}
+
+class TooLarge extends Error {}
+
+/** Unzips into one buffer, sized by what the file says of itself (its last four bytes) and never past `max`. */
+async function gunzip(gz: Buffer, max: number): Promise<Buffer> {
+  let out = Buffer.allocUnsafe(gz.length < 4 ? 0 : Math.min(max, gz.readUInt32LE(gz.length - 4)));
+  let size = 0;
+  const source = function* () {
+    yield gz;
+  };
+  await pipeline(source, createGunzip({ chunkSize: CHUNK }), async (chunks: AsyncIterable<Buffer>) => {
+    for await (const chunk of chunks) {
+      const next = size + chunk.length;
+      if (next > max) throw new TooLarge();
+      if (next > out.length) {
+        const bigger = Buffer.allocUnsafe(Math.min(max, Math.max(next, out.length * 2)));
+        out.copy(bigger, 0, 0, size);
+        out = bigger;
+      }
+      chunk.copy(out, size);
+      size = next;
+    }
+  });
+  return out.subarray(0, size);
 }
 
 function readOctal(buf: Buffer, start: number, width: number): number {
@@ -100,7 +131,7 @@ function readOctal(buf: Buffer, start: number, width: number): number {
 
 /**
  * Unzips and unpacks an archive, refusing a bomb (unpacked size bounded in absolute terms and by ratio),
- * anything but regular files, unsafe or repeated paths, and a damaged header.
+ * anything but regular files, unsafe or repeated paths, and a damaged header. The files are views of one buffer.
  */
 export async function unpackArchive(
   gz: Buffer,
@@ -112,9 +143,9 @@ export async function unpackArchive(
   );
   let tar: Buffer;
   try {
-    tar = await gunzip(gz, { maxOutputLength });
+    tar = await gunzip(gz, maxOutputLength);
   } catch (err) {
-    if ((err as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError) {
+    if (err instanceof TooLarge) {
       throw new BackupFileError('too_large', 'The backup unpacks to more than this server accepts.');
     }
     throw new BackupFileError('invalid_backup', 'The file is not a gzip-compressed backup.');
@@ -147,7 +178,7 @@ export async function unpackArchive(
     if (!Number.isSafeInteger(size) || offset + BLOCK + size > tar.length) {
       throw new BackupFileError('invalid_backup', 'The backup archive is cut short.');
     }
-    files.set(path, Buffer.from(tar.subarray(offset + BLOCK, offset + BLOCK + size)));
+    files.set(path, tar.subarray(offset + BLOCK, offset + BLOCK + size));
     if (files.size > limits.maxEntries)
       throw new BackupFileError('too_large', 'The backup holds too many files.');
     offset += BLOCK + Math.ceil(size / BLOCK) * BLOCK;

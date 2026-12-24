@@ -367,6 +367,7 @@ public final class RoomCallController {
     private let announceDeafened: (@Sendable (String, Bool) async throws -> Void)?
     private let isOnline: @MainActor () -> Bool
     private let serverSaysMuted: @MainActor () -> Bool
+    private let serverSaysCamera: @MainActor () -> Bool
     private var stuck = StuckCallDetector()
     private var video = VideoWatchdog()
     private var healthTask: Task<Void, Never>?
@@ -424,6 +425,7 @@ public final class RoomCallController {
     ///   - announceDeafened: `chat.roomPresence` for a room id and whether the sound is off.
     ///   - isOnline: the phone has a network (a call is never judged stuck without one).
     ///   - serverSaysMuted: the room list says the user is muted (confirms a stuck microphone sooner).
+    ///   - serverSaysCamera: the room list shows a camera for the user (its absence confirms a stuck camera sooner).
     public init(
         volumes: [String: Double] = [:], noiseReduction: Bool = true, makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
@@ -432,8 +434,10 @@ public final class RoomCallController {
         askCamera: @escaping @MainActor () async -> Bool = { true },
         announceDeafened: (@Sendable (String, Bool) async throws -> Void)? = nil,
         isOnline: @escaping @MainActor () -> Bool = { true },
-        serverSaysMuted: @escaping @MainActor () -> Bool = { false }
+        serverSaysMuted: @escaping @MainActor () -> Bool = { false },
+        serverSaysCamera: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.serverSaysCamera = serverSaysCamera
         self.isOnline = isOnline
         self.serverSaysMuted = serverSaysMuted
         self.announceDeafened = announceDeafened
@@ -488,7 +492,7 @@ public final class RoomCallController {
     /// « Reconnexion » until it is back. `byUser`: the repairs start over.
     public func rejoin(byUser: Bool = true) async {
         guard state.isActive, state.phase != .joining, let roomId = state.roomId else { return }
-        if byUser { stuck.reset() } else { stuck.restartWindow() }
+        if byUser { stuck.reset() }
         let kept = Kept(micOpen: state.micEnabled, camera: state.cameraEnabled || state.cameraBusy)
         let backgroundCamera = cameraBeforeBackground
         attempt += 1
@@ -551,6 +555,8 @@ public final class RoomCallController {
             return
         }
         if state.phase == .joining || (kept != nil && state.phase == .reconnecting) { state.phase = .connected }
+        // A new connection: the readings, and what was received on the old one, start from zero.
+        stuck.connected(at: Int(now().timeIntervalSince1970 * 1000))
         state.screenShareAvailable = media.canShareScreen
         for (identity, volume) in state.volumes { media.setVolume(volume, identity: identity) }
         startHealthWatch(attempt: mine)
@@ -818,14 +824,19 @@ public final class RoomCallController {
         let micOpen = reading.map {
             $0.micPublished && state.micEnabled && !state.deafened && !state.interrupted && state.me?.isMuted == false
         } ?? false
+        let cameraOn = (reading?.cameraPublished ?? false) && state.cameraEnabled
         let verdict = stuck.check(
             StuckCallDetector.Reading(
-                eligible: reading != nil, micOpen: micOpen, micSent: reading?.micSent ?? 0,
-                remoteTracks: reading?.remoteMics ?? 0, remoteReceived: reading?.remoteReceived ?? 0,
-                serverMuted: serverSaysMuted()),
+                eligible: reading != nil, micOpen: micOpen, micSent: reading?.micSent ?? 0, cameraOn: cameraOn,
+                cameraSent: reading?.cameraSent ?? 0, remoteTracks: reading?.remoteMics ?? 0,
+                remoteReceived: reading?.remoteReceived ?? 0, serverMuted: serverSaysMuted(),
+                serverCameraOff: cameraOn && !serverSaysCamera()),
             now: ms)
         switch verdict {
         case .none: break
+        case .clear:
+            // Our own packets flow again, or nothing of ours is left to send: the notice has nothing left to say.
+            if state.notice == .stuck { state.notice = nil }
         case .repair:
             // On its own task: this one is ended by the rejoin, and a cancelled task would cancel the new join with it.
             Task { [weak self] in await self?.rejoin(byUser: false) }

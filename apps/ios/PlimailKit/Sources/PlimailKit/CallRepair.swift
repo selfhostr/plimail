@@ -26,23 +26,30 @@ public struct CallVideoSample: Equatable, Sendable {
 
 /// What the media statistics say, read once a second. nil from the media: no sign yet, nothing is judged.
 public struct CallMediaHealth: Equatable, Sendable {
-    /// The own microphone is published, with statistics.
+    /// The own microphone is published, not muted, with statistics.
     public var micPublished: Bool
     /// Packets the own microphone has sent. A silent microphone still sends (Opus DTX keeps a packet going out every few hundred ms).
     public var micSent: UInt64
-    /// Remote microphones that are subscribed, not muted by their sender, and have statistics; and the packets received on them.
+    /// Other people's open microphones and cameras (subscribed, not muted by their sender, with statistics) that are read, and the
+    /// packets received on them and on shared screens since this connection was made.
     public var remoteMics: Int
     public var remoteReceived: UInt64
     public var videos: [CallVideoSample]
+    /// The own camera is published, not muted, with statistics; and the packets it has sent (all its layers).
+    public var cameraPublished: Bool
+    public var cameraSent: UInt64
 
     public init(
-        micPublished: Bool, micSent: UInt64, remoteMics: Int, remoteReceived: UInt64, videos: [CallVideoSample] = []
+        micPublished: Bool, micSent: UInt64, remoteMics: Int, remoteReceived: UInt64, videos: [CallVideoSample] = [],
+        cameraPublished: Bool = false, cameraSent: UInt64 = 0
     ) {
         self.micPublished = micPublished
         self.micSent = micSent
         self.remoteMics = remoteMics
         self.remoteReceived = remoteReceived
         self.videos = videos
+        self.cameraPublished = cameraPublished
+        self.cameraSent = cameraSent
     }
 }
 
@@ -124,14 +131,20 @@ public struct VideoWatchdog: Sendable {
 
 /// Tells a call that says connected but carries no media from one that is merely quiet.
 ///
-/// An answer lost after the join can leave the negotiation stuck: the phone says connected, the microphone open, and nothing
-/// goes or comes. The signs, over `stuckMs`:
-///  - the microphone is open, published and not muted, and the packets it sent stay where they were (a silent microphone is no
-///    sign: DTX still sends);
-///  - or, when the own microphone proves nothing (closed), nothing at all arrived on the remote microphones that are
-///    subscribed and not muted. Cameras and screens are left out: a still screen sends nothing.
-/// The server saying the person is muted while the phone says open confirms, and shortens the wait to `confirmedMs`.
-/// After `maxRepairs` repairs in a row the verdict is `giveUp`, once. A healthy sign starts the count over.
+/// An answer lost after the join can leave the negotiation stuck: the phone says connected, the microphone or camera on, and
+/// nothing goes out. The rules, checked on an emulator:
+///  1. Our own sending is the main sign. Microphone open (published, not muted): its packets not growing for `stuckMs` is a
+///     repair; the server saying muted too shortens the wait to `confirmedMs`, but not in the first `settleMs` of a connection
+///     (its list is late). The camera alone proves nothing: with dynacast the server stops a video nobody watches, and a healthy
+///     call then sends none. It is suspect only when it is on here, sends nothing for `stuckMs`, AND the server's list said it
+///     was off in at least `cameraOffReads` readings in a row since it was turned on.
+///  2. Others' silence proves nothing once anything was received on this connection, from anyone. Only with nothing of ours
+///     open, at least one other microphone or camera open, and NOTHING ever received since the connection was made: one single
+///     silent rejoin for the whole call, never a second, never a notice.
+///  3. A notice about a stuck call leaves when our own packets grow again, when nothing of ours is open any more (the user
+///     closed what we failed to send), and on leaving. Receiving something never removes it: in this fault the others are heard.
+///  4. A new connection starts from zero (`connected(at:)`): counters, windows and what was received are forgotten.
+/// After `maxRepairs` repairs of our own sending in a row the verdict is `giveUp`, once. Growing packets start the count over.
 public struct StuckCallDetector: Sendable {
     public struct Reading: Equatable, Sendable {
         /// Connected, the media up, a network, no phone call, no change in flight, not rejoining.
@@ -139,77 +152,135 @@ public struct StuckCallDetector: Sendable {
         /// The call says the microphone is open (not muted, not deafened, not interrupted) and the media has it published.
         public var micOpen: Bool
         public var micSent: UInt64
+        /// The call says the camera is on (not busy) and the media has it published.
+        public var cameraOn: Bool
+        public var cameraSent: UInt64
+        /// Other people's open microphones and cameras read, and the packets received on them.
         public var remoteTracks: Int
         public var remoteReceived: UInt64
         /// The server's list says this person is muted.
         public var serverMuted: Bool
+        /// The camera is on here and the server's list shows none.
+        public var serverCameraOff: Bool
 
         public init(
-            eligible: Bool, micOpen: Bool, micSent: UInt64, remoteTracks: Int, remoteReceived: UInt64, serverMuted: Bool
+            eligible: Bool, micOpen: Bool, micSent: UInt64, cameraOn: Bool = false, cameraSent: UInt64 = 0, remoteTracks: Int,
+            remoteReceived: UInt64, serverMuted: Bool, serverCameraOff: Bool = false
         ) {
             self.eligible = eligible
             self.micOpen = micOpen
             self.micSent = micSent
+            self.cameraOn = cameraOn
+            self.cameraSent = cameraSent
             self.remoteTracks = remoteTracks
             self.remoteReceived = remoteReceived
             self.serverMuted = serverMuted
+            self.serverCameraOff = serverCameraOff
         }
     }
 
-    public enum Verdict: Equatable, Sendable { case none, repair, giveUp }
+    public enum Verdict: Equatable, Sendable {
+        case none
+        /// Our own packets grow, or nothing of ours is open: a notice about a stuck call can go.
+        case clear
+        case repair
+        case giveUp
+    }
 
     public static let stuckMs = 10_000
     public static let confirmedMs = 5_000
+    public static let settleMs = 15_000
     public static let maxRepairs = 2
+    public static let cameraOffReads = 2
 
-    private var windowStart: Int?
-    private var lastSent: UInt64?
-    private var lastReceived: UInt64?
+    private var baseline = false
+    private var micStart: Int?
+    private var cameraStart: Int?
+    private var cameraOffRun = 0
+    private var silentStart: Int?
+    private var lastMic: UInt64 = 0
+    private var lastCamera: UInt64 = 0
+    private var receivedEver = false
+    private var connectedAt = 0
     private var repairs = 0
     private var gaveUp = false
+    private var silentRepairDone = false
 
-    /// The number of the repair just asked for (1 or 2).
+    /// The number of the repair of our own sending just asked for (1 or 2).
     public var attempt: Int { repairs }
 
     public init() {}
 
-    private mutating func clearWindow() {
-        windowStart = nil
-        lastSent = nil
-        lastReceived = nil
+    private mutating func clearWindows() {
+        baseline = false
+        micStart = nil
+        cameraStart = nil
+        cameraOffRun = 0
+        silentStart = nil
+    }
+
+    /// A connection was made (the join, or a repair): counters, windows and what was received start from zero.
+    public mutating func connected(at now: Int) {
+        clearWindows()
+        receivedEver = false
+        connectedAt = now
     }
 
     public mutating func check(_ r: Reading, now: Int) -> Verdict {
         guard r.eligible else {
-            clearWindow()
+            clearWindows()
             return .none
         }
-        let firstReading = lastSent == nil
-        let sentGrew = lastSent.map { r.micSent > $0 } ?? false
-        let receivedGrew = lastReceived.map { r.remoteReceived > $0 } ?? false
-        lastSent = r.micSent
-        lastReceived = r.remoteReceived
-        let ownProof = r.micOpen && sentGrew
-        // Remote packets prove the whole call only when the own microphone has nothing to prove (it is closed).
-        let remoteProof = !r.micOpen && r.remoteTracks > 0 && receivedGrew
-        if ownProof || remoteProof {
-            windowStart = now
+        let first = !baseline
+        let micGrew = r.micOpen && r.micSent > lastMic
+        let cameraGrew = r.cameraOn && r.cameraSent > lastCamera
+        baseline = true
+        lastMic = r.micSent
+        lastCamera = r.cameraSent
+        if r.remoteReceived > 0 { receivedEver = true }
+        // The server's list on the camera, read in a row since it was turned on.
+        if r.cameraOn, r.serverCameraOff { cameraOffRun += 1 } else { cameraOffRun = 0 }
+        if !r.micOpen { micStart = nil }
+        if !r.cameraOn { cameraStart = nil }
+        if first {
+            if r.micOpen { micStart = now }
+            if r.cameraOn { cameraStart = now }
+            silentStart = !r.micOpen && !r.cameraOn ? now : nil
+            return .none
+        }
+        if r.micOpen, micGrew { micStart = now }
+        if r.cameraOn, cameraGrew { cameraStart = now }
+        if micGrew || cameraGrew {
             repairs = 0
             gaveUp = false
-            return .none
+            return .clear
         }
-        let ownSuspect = r.micOpen
-        let remoteSuspect = !r.micOpen && r.remoteTracks > 0
-        // With the own microphone sending, a silent remote side is theirs to mend, not ours.
-        if (!ownSuspect && !remoteSuspect) || firstReading {
-            windowStart = now
-            return .none
+        if !r.micOpen, !r.cameraOn {
+            // Nothing of ours is open: our sending proves nothing, and others' silence only once, from the very start.
+            guard !silentRepairDone, !receivedEver, r.remoteTracks > 0 else {
+                silentStart = nil
+                return .clear
+            }
+            let start = silentStart ?? now
+            silentStart = start
+            if now - start < Self.stuckMs { return .none }
+            silentRepairDone = true
+            clearWindows()
+            return .repair
         }
-        let start = windowStart ?? now
-        windowStart = start
-        let need = ownSuspect && r.serverMuted ? Self.confirmedMs : Self.stuckMs
-        if now - start < need { return .none }
-        clearWindow()
+        silentStart = nil
+        if r.micOpen, micStart == nil { micStart = now }
+        if r.cameraOn, cameraStart == nil {
+            cameraStart = now
+            cameraOffRun = r.serverCameraOff ? 1 : 0
+        }
+        let settled = now - connectedAt >= Self.settleMs
+        let micNeed = r.serverMuted && settled ? Self.confirmedMs : Self.stuckMs
+        let micStuck = r.micOpen && micStart.map { now - $0 >= micNeed } == true
+        let cameraStuck = r.cameraOn && cameraOffRun >= Self.cameraOffReads
+            && cameraStart.map { now - $0 >= Self.stuckMs } == true
+        guard micStuck || cameraStuck else { return .none }
+        clearWindows()
         if repairs >= Self.maxRepairs {
             if gaveUp { return .none }
             gaveUp = true
@@ -219,13 +290,11 @@ public struct StuckCallDetector: Sendable {
         return .repair
     }
 
-    /// A repair is under way: the readings start again from the new connection, the count of repairs stays.
-    public mutating func restartWindow() { clearWindow() }
-
     /// The user rejoined by hand: all starts over.
     public mutating func reset() {
-        clearWindow()
+        clearWindows()
         repairs = 0
         gaveUp = false
+        silentRepairDone = false
     }
 }

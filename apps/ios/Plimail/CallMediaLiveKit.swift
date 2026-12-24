@@ -440,6 +440,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         var videos: [CallVideoSample] = []
         var liveVideos = Set<ObjectIdentifier>()
         var remoteMics = 0
+        var remoteCameras = 0
         var remoteReceived: UInt64 = 0
         let remotes = livekit.remoteParticipants.values.sorted { ($0.identity?.stringValue ?? "") < ($1.identity?.stringValue ?? "") }
         for remote in remotes {
@@ -454,6 +455,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 readStatistics(of: track)
                 // No statistics yet: no sign, the picture is not judged.
                 guard let packets = track.statistics?.inboundRtpStream.first?.packetsReceived else { continue }
+                remoteReceived += packets
+                // Someone's camera counts as open only when it is asked down (a paused one sends nothing, and is no fault).
+                if !isScreen, subscribed.isSubscribed, !subscribed.isMuted, subscribed.isEnabled { remoteCameras += 1 }
                 let asked = isScreen ? screens.contains(identity) : cameras.contains(identity)
                 let watched = asked && subscribed.isSubscribed && !subscribed.isMuted && subscribed.isEnabled
                 videos.append(
@@ -488,8 +492,24 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
                 micSent = sent
             }
         }
+        // The own camera, with the packets of all its layers. With dynacast the server may stop a video nobody watches: its
+        // silence alone proves nothing (the call decides with the server's list).
+        var cameraPublished = false
+        var cameraSent: UInt64 = 0
+        if let publication = livekit.localParticipant.videoTracks.first(where: { $0.source == .camera }),
+            !publication.isMuted, let track = publication.track
+        {
+            readStatistics(of: track)
+            var layers = track.statistics?.outboundRtpStream ?? []
+            for extra in track.simulcastStatistics.values { layers += extra.outboundRtpStream }
+            if !layers.isEmpty {
+                cameraPublished = true
+                cameraSent = layers.reduce(0) { $0 + ($1.packetsSent ?? 0) }
+            }
+        }
         return CallMediaHealth(
-            micPublished: micPublished, micSent: micSent, remoteMics: remoteMics, remoteReceived: remoteReceived, videos: videos)
+            micPublished: micPublished, micSent: micSent, remoteMics: remoteMics + remoteCameras, remoteReceived: remoteReceived,
+            videos: videos, cameraPublished: cameraPublished, cameraSent: cameraSent)
     }
 
     func resubscribeVideo(key: String) async {

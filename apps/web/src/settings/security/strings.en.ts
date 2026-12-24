@@ -72,6 +72,10 @@ export const sec: Shape<typeof fr> = {
   },
   passkeys: {
     title: 'Passkeys',
+    confirm: 'Use a passkey',
+    confirmFailed: 'This passkey was not accepted.',
+    tooNew:
+      'This was changed less than an hour ago, so it cannot confirm your identity yet. Use an older passkey, or try again later.',
     add: 'Add',
     listLabel: 'Passkeys',
     menu: (name: string) => name,
@@ -161,6 +165,7 @@ export const sec: Shape<typeof fr> = {
       totp_fail: '6-digit code refused',
       password_changed: 'Password changed',
       password_change_fail: 'Password change refused',
+      totp_enabled: 'Two-factor authentication turned on',
       passkey_added: 'Passkey added',
       passkey_removed: 'Passkey removed',
       session_revoked: 'Session signed out',
@@ -245,6 +250,8 @@ export const sec: Shape<typeof fr> = {
       wrong_code: 'This code is not right.',
       limit: 'You have reached the maximum number of tokens. Revoke one.',
       tokens_off: 'Tokens have been turned off on this server.',
+      means_too_new:
+        'This was changed less than an hour ago, so it cannot confirm your identity yet. Use an older passkey, or try again later.',
       sign_in_changed: 'Your sign-in settings changed in the meantime. Try again.',
       rate_limited: 'Too many attempts. Try again later.',
       other: 'Could not create the token. Try again in a moment.',

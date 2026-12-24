@@ -7,6 +7,7 @@ import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
+import { adminConfirmedUntil } from '../auth/adminConfirmation.ts';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import { moveDeviceEpoch } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -32,6 +33,7 @@ import {
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
+import { logTotpEnabled } from '../auth/newMeans.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -252,18 +254,21 @@ export function secondFactorHit(c: Ctx, userId: string): Response | null {
  * The re-authentication a sensitive change needs: the current password when given (checked as
  * auth.changePassword checks it, same answers), else a sign-in or password check of the last
  * REAUTH_FRESH_MS. Null when it passes; a correct password also counts as a fresh re-authentication.
- * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts.
+ * `field` names the body field in the 400 answer; `what` ends the `reauth_required` texts. With
+ * `recentSignIn: false` the sign-in does not count, only the password or a confirmation of the last minutes
+ * (auth/adminConfirmation.ts): for the changes that give their author a way to confirm anything else afterwards.
  */
 export async function requireReauth(
   c: Ctx,
   user: { username: string; hash: string | null },
   given: unknown,
-  opts: { field: string; what: string },
+  opts: { field: string; what: string; recentSignIn?: boolean },
 ): Promise<Response | null> {
   const deps = c.get('deps');
   const session = c.get('session');
   if (given === undefined || given === null || given === '') {
-    if (reauthenticatedRecently(session.data, deps.auth.now())) return null;
+    if (adminConfirmedUntil(c, deps.auth.now()) !== null) return null;
+    if (opts.recentSignIn !== false && reauthenticatedRecently(session.data, deps.auth.now())) return null;
     return c.json(
       {
         error: user.hash
@@ -639,6 +644,18 @@ export function registerAuthRoutes(api: Api): void {
     const hmacKey = await recoveryKey(deps.db, deps.config.encryptionKey, deps.log, { create: true });
     if (!hmacKey) throw new Error('TOTP recovery code key missing after creation');
     const recoveryCodes = await deps.db.transaction().execute(async (trx) => {
+      // As auth.deviceEnrollmentEnable: locked, so a password change or a second factor turned on elsewhere
+      // waits for this or comes first.
+      const row = await trx
+        .selectFrom('users')
+        .select(['username', 'totp_enabled', sessionEpochSql.as('session_epoch')])
+        .where('id', '=', pending.userId)
+        .forUpdate()
+        .executeTakeFirst();
+      // A password changed since the first step: whoever held the old one may not enroll an authenticator.
+      if (!row || row.session_epoch !== pendingEpoch(c, row)) return 'expired' as const;
+      // Never replaces an authenticator the user turned on meanwhile.
+      if (row.totp_enabled) return 'on' as const;
       await trx
         .updateTable('users')
         .set({ totp_secret: encryptTotpSecret(secret, deps.config.encryptionKey), totp_enabled: true })
@@ -646,10 +663,15 @@ export function registerAuthRoutes(api: Api): void {
         .execute();
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, pending.userId, step);
+      await logTotpEnabled(trx, { id: pending.userId, username: row.username, ip: clientIp(c) });
       // Codes of an earlier secret would no longer match anyway; the new set replaces them and the
       // answer shows it this once.
       return replaceRecoveryCodes(trx, hmacKey, pending.userId, secret);
     });
+    if (recoveryCodes === 'expired') return c.json({ error: 'Session expired. Please log in again.' }, 400);
+    if (recoveryCodes === 'on') {
+      return c.json({ error: 'Two-factor authentication is already on. Please log in again.' }, 400);
+    }
     const user = await selectUser(c, pending.userId);
     if (!user) return c.json({ error: 'Authentication failed' }, 401);
     const answer = await completeSignIn(c, user, 'totp_success', pendingEpoch(c, user));
@@ -729,7 +751,9 @@ export function registerAuthRoutes(api: Api): void {
     }
     session.data.locked = true;
     // Whoever unlocks has typed the PIN, not signed in: the 10-minute grace of `requireReauth` ends here.
+    // So does the confirmation of auth/adminConfirmation.ts.
     delete session.data.reauthAt;
+    delete session.data.backupConfirmation;
     const id = session.id;
     // After the save: a socket that reconnects at once is then refused as locked.
     if (id) session.afterSave.push(() => deps.hub.closeSession(id, 'Locked'));
@@ -990,14 +1014,14 @@ export function registerAuthRoutes(api: Api): void {
       .executeTakeFirst();
     if (!user) return c.json({ error: 'Not authenticated' }, 401);
     const active = user.recovery_email?.trim().toLowerCase() || null;
-    // Pointing reset links elsewhere, or removing them, takes the current password or a sign-in of the
-    // last minutes (specs/api/auth.md#authupdaterecoveryemail): a stolen session alone is not enough.
+    // Pointing reset links elsewhere, or removing them, takes the current password or a confirmation of the
+    // last minutes (specs/api/auth.md#authupdaterecoveryemail): a session alone is not enough.
     if (email !== active) {
       const refused = await requireReauth(
         c,
         { username: user.username, hash: user.password_hash },
         body.currentPassword,
-        { field: 'currentPassword', what: 'change the recovery email' },
+        { field: 'currentPassword', what: 'change the recovery email', recentSignIn: false },
       );
       if (refused) return refused;
     }

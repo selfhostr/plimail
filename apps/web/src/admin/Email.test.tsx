@@ -76,6 +76,17 @@ describe('admin: system email', () => {
     expect('pass' in (adminMock.systemEmailBodies[0] ?? {})).toBe(false);
   });
 
+  it('asks for the password again when the server changes', async () => {
+    adminMock.systemEmail = { ...stored };
+    const user = await open();
+    const host = screen.getByLabelText('Serveur SMTP', { selector: 'input' });
+    await user.clear(host);
+    await user.type(host, 'smtp.elsewhere.example');
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(await screen.findByText(/^Saisissez de nouveau le mot de passe/)).toBeTruthy();
+    expect(adminMock.systemEmail?.host).toBe(stored.host);
+  });
+
   it('tests the connection and says no mail was sent, or why it failed', async () => {
     adminMock.systemEmail = { ...stored };
     const user = await open();

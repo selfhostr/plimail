@@ -15,6 +15,7 @@ import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
+import { newMeans } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
@@ -63,6 +64,17 @@ export function registerApiTokenRoutes(api: Api): void {
     body: { password?: string | undefined; totpCode?: string | undefined },
   ): Promise<{ confirmedWith: ConfirmedWith } | Response> {
     const ip = clientIp(c);
+    if ((reauth === 'totp' || reauth === 'password') && (await newMeans(deps.db, user.id, now()))[reauth]) {
+      return c.json(
+        {
+          error:
+            'This was changed less than an hour ago and cannot confirm an API token yet. Try again later.',
+          code: 'means_too_new',
+          reauth,
+        },
+        403,
+      );
+    }
     if (reauth === 'totp') {
       const key = `api-token-totp:${user.id}`;
       const limit = deps.auth.limiter.consume(key, SECOND_FACTOR_LIMIT.max, SECOND_FACTOR_LIMIT.windowMs);

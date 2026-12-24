@@ -1,4 +1,6 @@
+import { createServer } from 'node:net';
 import { createLogger, encrypt } from '@plimail/core';
+import { createSmtpTransport } from '@plimail/smtp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb } from '../testing/db.ts';
 import { emptyDb } from '../testing.ts';
@@ -240,5 +242,62 @@ describe('SettingsMailer fallback accounts (forgot-password)', () => {
     } finally {
       await t.close();
     }
+  });
+});
+
+describe('SettingsMailer: a server that does not offer STARTTLS', () => {
+  /** What such a server on loopback hears when the system email signs in there. */
+  async function heard(settings: Record<string, string> = {}, address = '93.184.216.34') {
+    const lines: string[] = [];
+    const server = createServer((socket) => {
+      socket.on('error', () => {});
+      socket.write('220 plain ESMTP\r\n');
+      socket.on('data', (d) => {
+        const line = d.toString();
+        lines.push(line);
+        if (/^EHLO/i.test(line)) socket.write('250-plain\r\n250 AUTH PLAIN\r\n');
+        else if (/^AUTH PLAIN/i.test(line)) socket.write('235 ok\r\n');
+        else if (/^QUIT/i.test(line)) socket.end('221 bye\r\n');
+        else socket.write('502 not here\r\n');
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as { port: number };
+    const t = await createTestDb();
+    const config = { host: 'smtp.example.com', port, user: 'sys', pass: encrypt('pw', KEY) };
+    await t.db
+      .insertInto('system_settings')
+      .values(
+        Object.entries({ system_email_config: JSON.stringify(config), ...settings }).map(([key, value]) => ({
+          key,
+          value,
+        })),
+      )
+      .onConflict((oc) => oc.column('key').doUpdateSet((eb) => ({ value: eb.ref('excluded.value') })))
+      .execute();
+    const mailer = new SettingsMailer(t.db, KEY, log, {
+      resolve: async () => [address],
+      createTransport: (o) => createSmtpTransport({ ...o, host: '127.0.0.1' }),
+    });
+    const error = await mailer.verify().then(
+      () => null,
+      (err: Error) => err.message,
+    );
+    server.close();
+    await t.close();
+    return { error, signedIn: lines.some((l) => /^AUTH/i.test(l)) };
+  }
+
+  it('never gets the password in clear', async () => {
+    const { error, signedIn } = await heard();
+    expect(error).toMatch(/TLS/);
+    expect(signedIn).toBe(false);
+  });
+
+  it('is used as it is on the local network once the administrator allowed insecure TLS, never elsewhere', async () => {
+    const lax = { allow_insecure_tls: 'true', allow_private_hosts: 'true' };
+    expect(await heard(lax, '192.168.1.5')).toEqual({ error: null, signedIn: true });
+    expect((await heard({ ...lax, allow_insecure_tls: 'false' }, '192.168.1.5')).signedIn).toBe(false);
+    expect((await heard(lax)).signedIn).toBe(false);
   });
 });

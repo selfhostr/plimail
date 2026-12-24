@@ -133,7 +133,7 @@ internal fun VoiceNote(
         if (phase == PlayPhase.Failed) {
             Text(stringResource(R.string.voice_load_failed), style = TextStyle(fontSize = 12.sp), color = ink.copy(alpha = 0.8f), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        TranscriptBlock(messageId, attachment.id, voice.transcript.view(), voice.transcript.language, ink, summary, actions)
+        TranscriptBlock(messageId, attachment.id, voice.transcript.view(), voice.transcript?.language, ink, summary, actions)
     }
 }
 

@@ -9,6 +9,7 @@ import io.selfhostr.plimail.api.models.AiChatMessage
 import io.selfhostr.plimail.api.models.AiChatRole
 import io.selfhostr.plimail.api.models.AiConversationSummary
 import io.selfhostr.plimail.api.models.AiFoundMessage
+import io.selfhostr.plimail.api.models.AiRead
 import io.selfhostr.plimail.api.models.AiStoredMessage
 import io.selfhostr.plimail.core.network.ApiException
 import kotlinx.coroutines.CancellationException
@@ -22,12 +23,21 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
-/** One message of the conversation; the searches and the mails found belong to the answer they led to. */
+/** What the assistant wanted to look up in other mails and may not without the person (`event: ask`): [inbox] is `unread` or `waiting`. */
+data class OtherMailsAsk(val searches: List<String>, val inbox: String?)
+
+/**
+ * One message of the conversation; the searches, the mails read and the mails found belong to the answer they led to.
+ * [reads]: the mails the assistant read by itself for it, once each (« Lu : objet »). [asks]: what it was not allowed to
+ * look up, for the person to allow; not kept with the conversation.
+ */
 data class ChatTurn(
     val fromUser: Boolean,
     val text: String,
     val searches: List<String> = emptyList(),
     val found: List<AiFoundMessage> = emptyList(),
+    val reads: List<AiFoundMessage> = emptyList(),
+    val asks: OtherMailsAsk? = null,
 )
 
 /** The saved conversations: [items] null while they load. */
@@ -75,12 +85,24 @@ class AssistantViewModel @Inject constructor(
         val s = _state.value
         val text = s.draft.trim()
         if (text.isEmpty() || s.running) return
-        val turns = s.turns + ChatTurn(fromUser = true, text = text)
+        ask(s.turns + ChatTurn(fromUser = true, text = text), otherMails = false)
+    }
+
+    /** « Chercher dans mes mails » under an answer that could not: the last question goes again, other mails allowed for it alone. */
+    fun allowOtherMails() {
+        val s = _state.value
+        val at = s.turns.indexOfLast { it.fromUser }
+        if (at < 0 || s.running) return
+        ask(s.turns.take(at + 1), otherMails = true)
+    }
+
+    private fun ask(turns: List<ChatTurn>, otherMails: Boolean) {
+        val s = _state.value
         val body = AiChatBody(
             messages = turns.filter { it.text.isNotBlank() }.takeLast(MAX_MESSAGES).map {
                 AiChatMessage(if (it.fromUser) AiChatRole.USER else AiChatRole.ASSISTANT, it.text.take(MAX_CONTENT))
             },
-            context = AiChatContext(draft = null, replyTo = null, message = null, search = s.searching),
+            context = AiChatContext(draft = null, replyTo = null, message = null, search = s.searching, otherMails = otherMails.takeIf { it }),
         )
         _state.update { it.copy(turns = turns + ChatTurn(fromUser = false, text = ""), draft = "", running = true, failure = null) }
         val mine = generation
@@ -90,7 +112,12 @@ class AssistantViewModel @Inject constructor(
                     when (event) {
                         is ChatEvent.Delta -> updateAnswer { it.copy(text = it.text + event.text) }
                         is ChatEvent.Search -> updateAnswer { it.copy(searches = it.searches + event.query) }
+                        // Once for each mail, whatever the number of times the model opened it.
+                        is ChatEvent.Read -> event.read.message?.let { mail ->
+                            updateAnswer { if (it.reads.any { r -> r.id == mail.id }) it else it.copy(reads = (it.reads + mail).take(MAX_READS)) }
+                        }
                         is ChatEvent.Found -> updateAnswer { it.copy(found = event.messages) }
+                        is ChatEvent.Ask -> updateAnswer { it.copy(asks = OtherMailsAsk(event.searches, event.inbox)) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -118,7 +145,7 @@ class AssistantViewModel @Inject constructor(
     private fun settle() {
         var settled = emptyList<ChatTurn>()
         _state.update { st ->
-            val kept = st.turns.lastOrNull()?.takeIf { !it.fromUser && it.text.isEmpty() && it.found.isEmpty() }
+            val kept = st.turns.lastOrNull()?.takeIf { !it.fromUser && it.text.isEmpty() && it.found.isEmpty() && it.asks == null }
                 ?.let { st.turns.dropLast(1) } ?: st.turns
             settled = kept
             st.copy(turns = kept, running = false)
@@ -201,7 +228,7 @@ class AssistantViewModel @Inject constructor(
                 _state.update {
                     it.copy(
                         turns = c.messages.map { m ->
-                            ChatTurn(m.role == AiChatRole.USER, m.content, m.searches.orEmpty(), m.found.orEmpty())
+                            ChatTurn(m.role == AiChatRole.USER, m.content, m.searches.orEmpty(), m.found.orEmpty(), reads = m.reads.orEmpty().mapNotNull(AiRead::message))
                         },
                         draft = "", running = false, failure = null, conversationId = c.id, history = null,
                     )
@@ -249,6 +276,7 @@ class AssistantViewModel @Inject constructor(
         content = text.take(MAX_CONTENT),
         searches = searches.takeIf { it.isNotEmpty() }?.take(MAX_SEARCHES)?.map { it.take(MAX_SEARCH_LENGTH) },
         found = found.takeIf { it.isNotEmpty() }?.take(MAX_FOUND),
+        reads = reads.takeIf { it.isNotEmpty() }?.take(MAX_READS)?.map { AiRead(message = it) },
     )
 
     private companion object {
@@ -257,5 +285,8 @@ class AssistantViewModel @Inject constructor(
         const val MAX_SEARCHES = 4
         const val MAX_SEARCH_LENGTH = 1_000
         const val MAX_FOUND = 20
+
+        /** The mails an answer shows as read, and the most a conversation keeps of them (`AI_ASSISTANT_MAX_READS` and the rest of the looks). */
+        const val MAX_READS = 12
     }
 }

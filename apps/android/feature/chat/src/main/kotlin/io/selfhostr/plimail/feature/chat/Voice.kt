@@ -91,7 +91,8 @@ internal sealed interface TranscriptView {
     }
 }
 
-internal fun ChatVoiceTranscript.view(): TranscriptView = when (status) {
+/** No transcript at all is nothing to show, never « being transcribed ». */
+internal fun ChatVoiceTranscript?.view(): TranscriptView = if (this == null) TranscriptView.Hidden else when (status) {
     "pending" -> TranscriptView.Pending
     "failed" -> TranscriptView.Missing(failed = true)
     "unavailable" -> TranscriptView.Missing(failed = false)

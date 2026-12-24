@@ -105,6 +105,17 @@ class VoiceTest {
     }
 
     @Test
+    fun `a note without any transcript is played and nothing waits for one`() {
+        // A server that gives none (transcription switched off, an older one), or gives null: no error, no « en cours ».
+        assertEquals(TranscriptView.Hidden, (null as ChatVoiceTranscript?).view())
+        val absent = PlimailHttp.json.decodeFromString<ChatVoice>("""{"durationMs":4000,"waveform":[5,40]}""")
+        assertNull(absent.transcript)
+        assertEquals(TranscriptView.Hidden, absent.transcript.view())
+        val explicit = PlimailHttp.json.decodeFromString<ChatVoice>("""{"durationMs":4000,"waveform":[5,40],"transcript":null}""")
+        assertNull(explicit.transcript)
+    }
+
+    @Test
     fun `a transcript put in a message touches that note only`() {
         val message = json.decodeFromString<ChatMessage>(
             message("m1", 1, LEA, "Léa", "", attachments = listOf(voiceAttachment("v1", "pending", null, 0), attachment("a2", "x.png"))),

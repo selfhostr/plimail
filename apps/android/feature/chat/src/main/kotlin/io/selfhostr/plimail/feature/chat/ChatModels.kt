@@ -183,12 +183,16 @@ data class ChatAttachment(
     val voice: ChatVoice? = null,
 )
 
-/** What makes a file a voice note (specs/api/chat-voice.md): its length, the bars of its player and its transcription. */
+/**
+ * What makes a file a voice note (specs/api/chat-voice.md): its length, the bars of its player and its transcription.
+ * [transcript] is null when the server gives none (a transcription an administrator switched off, an older server): the
+ * note is played, nothing is said about a transcription, and nothing waits for one.
+ */
 @Serializable
 data class ChatVoice(
     val durationMs: Long = 0,
     val waveform: List<Int> = emptyList(),
-    val transcript: ChatVoiceTranscript = ChatVoiceTranscript(),
+    val transcript: ChatVoiceTranscript? = null,
 )
 
 /**

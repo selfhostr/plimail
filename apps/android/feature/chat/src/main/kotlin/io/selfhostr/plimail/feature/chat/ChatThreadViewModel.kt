@@ -1278,11 +1278,12 @@ internal class ChatThreadViewModel @Inject constructor(
                 val answer = repository.summarizeVoice(id, attachmentId)
                 _state.update { s ->
                     val current = s.messages.firstOrNull { it.id == messageId }?.attachments?.firstOrNull { it.id == attachmentId }?.voice?.transcript
-                    val transcript = (answer.transcript ?: current ?: ChatVoiceTranscript()).let { t ->
+                    val transcript = (answer.transcript ?: current)?.let { t ->
                         if (t.summary.isNullOrBlank()) t.copy(summary = answer.summary) else t
                     }
                     s.copy(
-                        messages = s.messages.map { if (it.id == messageId) it.withTranscript(attachmentId, transcript) else it },
+                        // A note that has no transcript here has nowhere to show a summary.
+                        messages = if (transcript == null) s.messages else s.messages.map { if (it.id == messageId) it.withTranscript(attachmentId, transcript) else it },
                         summaries = s.summaries - attachmentId,
                     )
                 }

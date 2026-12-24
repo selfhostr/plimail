@@ -651,9 +651,9 @@ export function registerAiRoutes(api: Api): void {
         .trim()
         .slice(0, VOICE_SUMMARY_MAX_CHARS);
       if (!answer) throw new AiFailure(502, 'ai_provider_error', 'The assistant answered with nothing');
-      // The address of the provider is this member's own: what it answers is theirs to read, not a summary that
-      // the others see under someone's voice.
-      if (sourceOf(r.policy, r.state.settings) === 'personal' && !target.provider.baseUrl) {
+      // The account is this member's own, and so may be the model or the server behind it: what it answers is theirs
+      // to read, not a summary that the others see under someone's voice.
+      if (sourceOf(r.policy, r.state.settings) === 'personal') {
         return c.json({ summary: answer, transcript: { ...t, summary: answer } }, 200);
       }
       await saveSummary(deps.db, seat.orgId, params.attachmentId, answer);

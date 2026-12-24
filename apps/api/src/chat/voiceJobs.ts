@@ -5,7 +5,8 @@
 import type { ChatAttachment, ChatMessage, ChatVoiceTranscript, WsServerEvent } from '@plimail/contract';
 import { AI_OFF } from '../ai/config.ts';
 import { AiFailure } from '../ai/errors.ts';
-import { loadInstance } from '../ai/instance.ts';
+import { effectiveInstance, loadInstance } from '../ai/instance.ts';
+import { loadAiState } from '../ai/store.ts';
 import { countWords, transcribeNote } from '../ai/transcribe.ts';
 import { loadTranscription, type Resolved, resolveTranscription } from '../ai/transcription.ts';
 import type { RateLimiter } from '../auth/limits.ts';
@@ -14,6 +15,8 @@ import { conversationMemberIds } from './store.ts';
 import { audioOf, setVoiceDone, setVoiceStatus, type VoiceTarget, voiceNotesOfMessage } from './voice.ts';
 
 const HOUR_MS = 3_600_000;
+/** What counts as one question of the sender's day (ai/budget.ts): some ten minutes of the lowest voice there is. */
+const BYTES_PER_QUESTION = 500_000;
 
 /** The speech-to-text service in force now, or null (none set up, or no AI services in this app). */
 export async function transcriptionNow(deps: AppDeps): Promise<Resolved | null> {
@@ -41,6 +44,23 @@ function charge(limiter: RateLimiter, key: string, units: number, perHour: numbe
     return false;
   }
   return units > 0;
+}
+
+/**
+ * Counts a note against the quotas of its sender, and gives the units it took of their hour. 0 when it is not to be
+ * transcribed: an administrator turned AI off for them, or they used up their hour or their day.
+ */
+async function takeQuota(deps: AppDeps, userId: string, note: { size: number }): Promise<number> {
+  const services = deps.ai;
+  if (!services || !(await loadAiState(deps.db, userId)).allowed) return 0;
+  const { dailyLimit } = effectiveInstance(services.config, await loadInstance(deps.db, deps.log));
+  if (services.budget.wait(userId, dailyLimit) > 0) return 0;
+  const perHour = services.config.runsPerHour;
+  // A quota smaller than one note still lets one through.
+  const units = Math.min(unitsOf(note), perHour);
+  if (!charge(services.limiter, `ai:${userId}`, units, perHour)) return 0;
+  services.budget.charge(userId, Math.ceil(note.size / BYTES_PER_QUESTION));
+  return units;
 }
 
 /** Per sender: the end of the last job queued, so the next one starts after it. */
@@ -125,8 +145,8 @@ async function runJob(
 
 /**
  * Decides what becomes of the voice notes of a just-sent message and queues the transcriptions. Returns the
- * message with their status as the members should first see it: `unavailable` when there is no service or the
- * sender's AI quota is used up, `pending` otherwise. Never throws (a failure here must not fail the send).
+ * message with their status as the members should first see it: `unavailable` when there is no service, when AI is
+ * off for the sender or their quota is used up, `pending` otherwise. Never throws (a failure here must not fail the send).
  */
 export async function queueVoiceNotes(
   deps: AppDeps,
@@ -141,11 +161,8 @@ export async function queueVoiceNotes(
     const status = new Map<string, ChatVoiceTranscript>();
     for (const note of notes) {
       const sender = note.uploadedBy;
-      let usable = resolved !== null && deps.ai !== undefined && sender !== null;
-      const perHour = deps.ai?.config.runsPerHour ?? 0;
-      // A quota smaller than one note still lets one through.
-      const units = Math.min(unitsOf(note), perHour);
-      if (usable && deps.ai && sender) usable = charge(deps.ai.limiter, `ai:${sender}`, units, perHour);
+      const units = resolved !== null && sender !== null ? await takeQuota(deps, sender, note) : 0;
+      const usable = units > 0;
       const t = await setVoiceStatus(
         deps.db,
         orgId,

@@ -54,14 +54,17 @@ attachment`, the same safety headers); the web plays it from the downloaded byte
 When a message with a voice note is sent, the server queues one background job per note, after the answer to
 [chat.send](chat.md#chatsend):
 
-1. No speech-to-text service ([below](#the-transcription-service)): `unavailable` at once.
+1. No speech-to-text service ([below](#the-transcription-service)), or AI turned off for the sender by an administrator
+   (`users.ai_enabled`): `unavailable` at once, nothing is sent.
 2. The sender's hourly AI quota (`ai.runsPerHour`, the same counter as the assistant) is charged one unit per started MiB of the
-   audio (its declared length is not trusted; a note never costs more than the whole hourly quota). Over
-   it: `unavailable`. The quota is the sender's, not the readers'.
+   audio (its declared length is not trusted; a note never costs more than the whole hourly quota), and their
+   [day](ai.md#daily-limit) one question for every 500 kB. Over one of them: `unavailable`. The quota is the sender's, not
+   the readers'.
 3. Otherwise `pending`; the audio goes to `POST {base}/audio/transcriptions` (multipart: `file`, `model`,
    `response_format=json`; no `language`, so the provider detects the language of the note). The answer's `text`
    (and `language` when given) is stored, status `done`; any failure is logged without the audio and stored as
-   `failed`, and the quota is given back, except when the service did not answer in time (it may have done the work).
+   `failed`, and the units of the hour are given back (not what it counts in the day), except when the service did not
+   answer in time (it may have done the work).
 4. Each change of status is pushed to every member of the conversation as a [WebSocket](#websocket) event.
 
 A job is lost when the process stops: on read, a note still `pending` after 10 minutes is reported `failed`. At
@@ -150,8 +153,8 @@ without any provider call or quota.
   [ai.run](ai.md#airun), the caller's own assistant account and quota (the summary goes through the same chat
   provider as the assistant, the instance's or the user's own). Nothing is cached on failure.
 
-When the caller's account is at an address they typed themselves (an `openai-compatible` provider the instance gives
-no address for), the summary is answered to them only: nothing is cached and no event is sent. The first summary
+When the caller's account is one of their own, the summary is answered to them only: nothing is cached and no event is
+sent. They choose the model and may choose the server, so what comes back is not a summary others can be shown. The first summary
 cached stays; one is cut at 2000 characters.
 
 The summary is written in the language of the transcription, in a few short sentences, and says nothing the

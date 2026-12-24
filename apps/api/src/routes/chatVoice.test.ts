@@ -24,8 +24,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   // One database for the file: what a test saved of the speech-to-text service must not leak into the next.
-  await t.pool.query("DELETE FROM system_settings WHERE key = 'ai_transcription'");
-  await t.pool.query("DELETE FROM instance_keys WHERE name = 'ai_transcription_key'");
+  await t.pool.query("DELETE FROM system_settings WHERE key IN ('ai_transcription', 'ai_instance')");
+  await t.pool.query("DELETE FROM instance_keys WHERE name IN ('ai_transcription_key', 'ai_instance_key')");
   fake.requests.length = 0;
   fake.dns.clear();
   fake.handler = (_req, res) => {
@@ -430,6 +430,28 @@ describe('voice notes: transcription', () => {
     await small.settled(only.attachments[0]?.id as string);
   });
 
+  it('is not done for someone whose AI an administrator turned off', async () => {
+    const w = await world();
+    const a = await w.org('NoAiForThem');
+    whisper('un');
+    await q('UPDATE users SET ai_enabled = false WHERE id = $1', [a.m1]);
+    const message = await w.sendVoice(a.m1, a.team);
+    expect(message.attachments[0]?.voice).toMatchObject({ transcript: { status: 'unavailable' } });
+    expect(sttRequests()).toHaveLength(0);
+  });
+
+  it('counts in the day of the sender', async () => {
+    const w = await world();
+    const a = await w.org('Day');
+    whisper('un');
+    const first = await w.sendVoice(a.m1, a.team);
+    expect((await w.settled(first.attachments[0]?.id as string)).status).toBe('done');
+    await w.ok(w.root, 'PUT', '/api/ai/instance', { dailyLimit: 1 });
+    const second = await w.sendVoice(a.m1, a.team);
+    expect(second.attachments[0]?.voice).toMatchObject({ transcript: { status: 'unavailable' } });
+    expect(sttRequests()).toHaveLength(1);
+  });
+
   it('a note still pending after ten minutes (lost with its process) is reported failed', async () => {
     const w = await world();
     const a = await w.org('Lost');
@@ -559,11 +581,12 @@ describe('voice notes: summary', () => {
     return { id, path: `/api/chat/conversations/${a.team}/attachments/${id}/summary` };
   };
 
-  it('summarises through the chat provider, caches it for everyone and tells the members', async () => {
+  it("summarises on the instance's account, caches it for everyone and tells the members", async () => {
     const w = await world();
     const a = await w.org('Sum');
+    await w.ok(w.root, 'PUT', '/api/ai/instance', { provider: 'mistral', apiKey: 'sk-instance-0123456789' });
     const { id, path } = await noteWith(w, a, 60);
-    await enableAssistant(w, a.m2);
+    await w.ok(a.m2, 'PUT', '/api/ai/settings', { enabled: true });
     chatAnswer('Il propose un rendez-vous jeudi.');
     w.sent.length = 0;
     const res = await w.call(a.m2, 'POST', path);
@@ -610,7 +633,10 @@ describe('voice notes: summary', () => {
     expect((await w.call(a.m2, 'POST', exactly.path)).status).toBe(200);
   });
 
-  it('keeps to its caller what a provider at an address of their own answers', async () => {
+  it.each([
+    ['at an address of their own', { provider: 'openai-compatible', baseUrl: 'https://llm.example.org/v1' }],
+    ['with a model of their own', { provider: 'mistral' }],
+  ])('keeps to its caller what a provider %s answers', async (_name, account) => {
     const w = await world({
       env: { AI_TRANSCRIPTION_URL: fake.origin, AI_PROVIDERS: 'mistral,openai-compatible' },
     });
@@ -618,8 +644,7 @@ describe('voice notes: summary', () => {
     const { path } = await noteWith(w, a, 60);
     const set = await w.call(a.m2, 'PUT', '/api/ai/settings', {
       enabled: true,
-      provider: 'openai-compatible',
-      baseUrl: 'https://llm.example.org/v1',
+      ...account,
       model: 'm',
       apiKey: 'sk-0123456789',
     });

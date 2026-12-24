@@ -7,6 +7,9 @@ import { sql } from 'kysely';
 import { background } from '../background.ts';
 import { NotificationStore } from '../notifications/store.ts';
 import type { Ctx } from '../routes/helpers.ts';
+import { requestLanguage } from '../systemMail/language.ts';
+import { securityMail } from '../systemMail/mails.ts';
+import type { SecurityChange } from '../systemMail/texts.ts';
 import { clientIp } from './http.ts';
 
 export type StillActing = {
@@ -37,18 +40,12 @@ export async function stillActing(db: Database, userId: string): Promise<StillAc
   return rows;
 }
 
-const NOTICES = {
-  password_changed: { title: 'Password changed', mail: 'its password was changed' },
-  passkey_added: { title: 'Passkey added', mail: 'a passkey was added to it' },
-  totp_enabled: {
-    title: 'Two-factor authentication turned on',
-    mail: 'two-factor authentication was turned on',
-  },
-  totp_disabled: {
-    title: 'Two-factor authentication turned off',
-    mail: 'two-factor authentication was turned off',
-  },
-} as const;
+const NOTICES: Record<SecurityChange, string> = {
+  password_changed: 'Password changed',
+  passkey_added: 'Passkey added',
+  totp_enabled: 'Two-factor authentication turned on',
+  totp_disabled: 'Two-factor authentication turned off',
+};
 
 const storeOf = (c: Ctx) => {
   const { db, hub, log } = c.get('deps');
@@ -59,11 +56,10 @@ const storeOf = (c: Ctx) => {
  * Tells the user their own change: in the app, and by mail to the recovery address, since whoever is in the session
  * could clear the first. After commit; never fails the request.
  */
-export function securityNotice(c: Ctx, userId: string, what: keyof typeof NOTICES): void {
+export function securityNotice(c: Ctx, userId: string, what: SecurityChange): void {
   const { db, log, auth } = c.get('deps');
   const ip = clientIp(c);
-  const { title, mail } = NOTICES[what];
-  storeOf(c).addQuietly(userId, { kind: 'security', ref: what, title, detail: ip || null });
+  storeOf(c).addQuietly(userId, { kind: 'security', ref: what, title: NOTICES[what], detail: ip || null });
   if (what === 'password_changed') reviewNotice(c, userId);
   if (smtpDisabled()) return;
   const send = async () => {
@@ -75,8 +71,7 @@ export function securityNotice(c: Ctx, userId: string, what: keyof typeof NOTICE
     if (!user?.recovery_email) return;
     await auth.mailer.send({
       to: user.recovery_email,
-      subject: 'A security change on your Plimail account',
-      text: `On the Plimail account "${user.username}", ${mail}${ip ? ` from ${ip}` : ''}.\n\nIf you did not do this, reset your password from the sign-in page or contact your administrator, then look at Settings, Security.`,
+      ...securityMail(await requestLanguage(c, userId), user.username, what, ip || null),
     });
   };
   void background(send()).catch((err) => log.warn({ err, what }, 'security notice not sent'));

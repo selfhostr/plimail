@@ -502,7 +502,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         (engine as typeof engine & { register?(id: string, p: string): void }).register?.(account.id, 'jmap');
       connect(account).catch(() => {});
       // The address is verified on its own, in the background: this answer neither waits for it nor fails with it.
-      verifier.startInBackground(account, rateLimitAddress(clientIp(c)));
+      verifier.startInBackground(account, rateLimitAddress(clientIp(c)), c.req.header('accept-language'));
       return c.json(withSyncStatus(publicAccount(account)), 200);
     },
     {
@@ -753,6 +753,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         );
       } else if (reconnects) {
         const client = rateLimitAddress(clientIp(c));
+        const accept = c.req.header('accept-language');
         serialized(updated.id, async () => {
           await engine.stop(updated.id);
           const fresh = await store.find(userId, updated.id);
@@ -760,7 +761,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           // auth failure's backoff ends.
           if (fresh?.enabled && (fresh.protocol === 'imap' || fresh.protocol === 'jmap')) {
             // Added with a wrong password, corrected now: no code went out yet.
-            verifier.startInBackground(fresh, client);
+            verifier.startInBackground(fresh, client, accept);
             await connect(fresh, 'reconnect');
           }
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
@@ -1230,7 +1231,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
     async (c, { params }) => {
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
-      const sent = await verifier.send(account, rateLimitAddress(clientIp(c)));
+      const sent = await verifier.send(
+        account,
+        rateLimitAddress(clientIp(c)),
+        c.req.header('accept-language'),
+      );
       if (sent.ok) return c.json({ sent: true as const, expires_at: sent.expiresAt.toISOString() }, 200);
       switch (sent.reason) {
         case 'invalid_address':

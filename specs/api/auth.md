@@ -799,6 +799,20 @@ Security. The Sieve filters of the mail servers are not in it (reading them mean
 
 Source: new.
 
+## Mails and pages of the server
+
+What the server writes by itself (sign-in code, address verification, password reset, recovery address, security
+notices, end of all sign-ins, account deletion, invitation, and the pages of `/recovery-email/confirm`) exists in
+French, English, German and Italian (`apps/api/src/systemMail/`). The subjects and titles of this specification are the
+English ones. The language is the person's: `preferences.language`, else the locale of the native app they used last
+(`push_devices.locale`), else the `Accept-Language` of a request of their own, else the instance's (the
+`preferences.language` of its first administrator who chose one), else English, also for a chosen language without a
+text. An invitation takes the language of the administrator who sends it; the page of a link that no longer works,
+that of the browser.
+
+Each mail is sent as text and HTML with the same words, no image, no remote file and no tracked link. A code is the
+first thing in it, at the end of its line. No mail to an unproven address names an account.
+
 ## Security notices
 
 When the user changes the password, adds a passkey, or turns two-factor on or off, a `security` notification is added
@@ -1422,8 +1436,8 @@ link mailed to it.
      `409` of #102 was an oracle that also let anyone squat a victim's address). The conflict is found
      when the link is used.
   4. A random 32-byte hex token; the mail goes to the **new** address through the system email only (no
-     fallback to a user's own mailbox): subject `Confirm your Plimail recovery email`, naming the account,
-     with `<APP_URL>/recovery-email/confirm?token=<token>`, valid 24 hours. Send failure:
+     fallback to a user's own mailbox): subject `Confirm your Plimail recovery email`, naming no account
+     (nobody has proven the address yet), with `<APP_URL>/recovery-email/confirm?token=<token>`, valid 24 hours. Send failure:
      `500 "The confirmation email could not be sent. Check the system email configuration."`, nothing
      stored. The answer waits for the send (the frontend shows the error as is).
   5. Only after sending: upsert `recovery_email_changes` (one row per user, so a newer request voids

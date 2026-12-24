@@ -1,8 +1,11 @@
 // The server sends a verification code when an account is added, reads it back from the account's mailbox,
 // verifies, and deletes that one mail.
+
 import { EventBus } from '@plimail/core';
+import { renderTransport } from '@plimail/smtp';
 import { describe, expect, it } from 'vitest';
 import { VerificationMails } from '../accounts/verificationMails.ts';
+import type { SystemMail } from '../auth/mailer.ts';
 import type { FakeMailEngine } from '../fakeEngine.ts';
 import { startBusPush } from '../push/notifier.ts';
 import { createTestDb } from '../testing/db.ts';
@@ -33,9 +36,11 @@ type Options = {
   lateLooks?: number;
   /** Where to put the account: the address code is sent when it is added. */
   before?: (deps: ReturnType<typeof createTestDeps>) => void;
+  /** What the browser asks for. */
+  accept?: string;
 };
 
-async function setup({ looks: first = 3, lateLooks = 0, before }: Options = {}) {
+async function setup({ looks: first = 3, lateLooks = 0, before, accept }: Options = {}) {
   const deps = createTestDeps();
   const runs: Promise<unknown>[] = [];
   const engine = deps.engine as FakeMailEngine;
@@ -60,7 +65,7 @@ async function setup({ looks: first = 3, lateLooks = 0, before }: Options = {}) 
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await app.request(path, {
       method,
-      headers: { ...JSON_H, cookie },
+      headers: { ...JSON_H, cookie, ...(accept ? { 'accept-language': accept } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -76,8 +81,8 @@ async function setup({ looks: first = 3, lateLooks = 0, before }: Options = {}) 
       auth_pass: 'secret',
       ...over,
     });
-  const sent = deps.auth.mailer.sent as Array<{ messageId?: string; subject: string; text: string }>;
-  const codeOf = (i: number) => /Code: (\d{8})/.exec(sent.at(i)?.text ?? '')?.[1] as string;
+  const sent = deps.auth.mailer.sent as SystemMail[];
+  const codeOf = (i: number) => /code: (\d{8})/.exec(sent.at(i)?.text ?? '')?.[1] as string;
   const arrive = (id: string, folder = 'INBOX', i = -1) =>
     engine.seed(id, folder, {
       messageId: sent.at(i)?.messageId as string,
@@ -98,6 +103,34 @@ async function setup({ looks: first = 3, lateLooks = 0, before }: Options = {}) 
 }
 
 describe('address verification on its own', () => {
+  it.each([
+    ['fr', 'Votre code de vérification Plimail'],
+    ['en', 'Your Plimail verification code'],
+    ['de', 'Ihr Bestätigungscode für Plimail'],
+    ['it', 'Il tuo codice di verifica Plimail'],
+  ])('writes in the language of the browser (%s) and reads its own mail back', async (accept, subject) => {
+    const t = await setup({ accept });
+    t.looks.onLook = async (n) => {
+      if (n !== 1) return;
+      const id = [...t.deps.mailAccounts.store.accounts.keys()][0] as string;
+      const mail = t.sent[0] as SystemMail;
+      const { message } = await renderTransport().sendMail({
+        from: 'system@example.org',
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+        messageId: `<${mail.messageId}>`,
+      });
+      t.engine.seed(id, 'INBOX', { messageId: mail.messageId as string, raw: message });
+    };
+    const { json } = await t.add();
+    await t.settle();
+    expect(t.sent[0]?.subject.replace(/\u00a0/g, ' ')).toMatch(new RegExp(`^${subject} ?: \\d{8}$`));
+    expect((await t.account(json.id)).verified).toBe(true);
+    expect(t.engine.messages(json.id, 'INBOX')).toHaveLength(0);
+  });
+
   it('starts when an account is added: the answer does not wait, and only that mail is deleted', async () => {
     const t = await setup();
     let others: number[] = [];

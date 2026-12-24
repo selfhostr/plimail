@@ -11,7 +11,10 @@ import { SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { normalizeRecoveryCode, useRecoveryCode } from '../auth/recoveryCodes.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
+import { background } from '../background.ts';
 import type { Api } from '../route.ts';
+import { requestLanguage } from '../systemMail/language.ts';
+import { deletionMail } from '../systemMail/mails.ts';
 import { requireReauth } from './auth.ts';
 import { byId, type Ctx, loose } from './helpers.ts';
 
@@ -40,18 +43,16 @@ export function registerAccountDeletionRoutes(api: Api): void {
     });
 
   /** A notice to the recovery address, when there is one and the system email works; never fails the request. */
-  const notify = (to: string | null, username: string, when: Date) => {
+  const notify = (c: Ctx, to: string | null, username: string, when: Date) => {
     if (!to || smtpDisabled()) return;
-    void deps.auth.mailer
-      .send({
-        to,
-        subject: 'Your Plimail account will be deleted',
-        text: `The Plimail account "${username}" will be deleted on ${when.toISOString().slice(0, 10)}, with its settings, rules, signatures, mail cache, calendars and contacts kept by Plimail. Until then it works as before, and the deletion can be cancelled in Settings, Data.\n\nYour mailboxes at your mail provider are not touched.\n\nIf you did not ask for this, sign in, cancel the deletion and change your password.`,
-      })
-      .catch((err) => {
-        if (!(err instanceof SystemEmailNotConfigured))
-          deps.log.warn({ err }, 'account deletion notice not sent');
-      });
+    const send = async () => {
+      const lang = await requestLanguage(c, c.get('userId'));
+      await deps.auth.mailer.send({ to, ...deletionMail(lang, username, when) });
+    };
+    void background(send()).catch((err) => {
+      if (!(err instanceof SystemEmailNotConfigured))
+        deps.log.warn({ err }, 'account deletion notice not sent');
+    });
   };
 
   api.route(R['auth.deletionStatus'], async (c) => {
@@ -128,7 +129,7 @@ export function registerAccountDeletionRoutes(api: Api): void {
         ip: clientIp(c),
         success: true,
       });
-      notify(user.recovery_email, user.username, when);
+      notify(c, user.recovery_email, user.username, when);
     }
     return c.json({ scheduledFor: when.toISOString() });
   });

@@ -1,0 +1,157 @@
+=== sign-in code
+Your Plimail sign-in code
+---
+Your sign-in code: 123456
+
+It is valid for 10 minutes.
+
+If you are not signing in right now, give this code to nobody and change your password.
+
+=== verification
+Your Plimail verification code: 12345678
+---
+Your verification code: 12345678
+
+Someone asked to use ann@example.org in Plimail. The code is valid for 30 minutes.
+
+If it was not you, ignore this mail.
+
+=== reset
+Reset your Plimail password
+---
+A new password was requested for your Plimail account.
+
+Choose a new password:
+https://mail.example.com/?reset_token=abc&x=1
+
+The link is valid for 1 hour and works once.
+
+If you did not ask for it, ignore this mail: your password does not change.
+
+=== recovery confirm
+Confirm your Plimail recovery email
+---
+This address was entered as the recovery email of a Plimail account. Once confirmed, it will receive password reset links and sign-in codes.
+
+Confirm this address:
+https://mail.example.com/?reset_token=abc&x=1
+
+The link is valid for 24 hours.
+
+If you did not ask for it, ignore this mail: the address will not be used.
+
+=== recovery changed
+Your Plimail recovery email was changed
+---
+The recovery email of the Plimail account "ann <b>" is now n*w@example.org.
+
+The address this mail came to no longer receives password reset links or sign-in codes.
+
+If it was not you, sign in and change your password, or tell your administrator.
+
+=== recovery removed
+Your Plimail recovery email was changed
+---
+The recovery email of the Plimail account "ann <b>" was removed.
+
+The address this mail came to no longer receives password reset links or sign-in codes.
+
+If it was not you, sign in and change your password, or tell your administrator.
+
+=== password changed
+A security change on your Plimail account
+---
+The password of the Plimail account "ann <b>" was changed.
+
+IP address: 203.0.113.7
+
+If it was not you, reset your password from the sign-in page or tell your administrator, then look at Settings, Security.
+
+=== passkey added
+A security change on your Plimail account
+---
+A passkey was added to the Plimail account "ann <b>".
+
+If it was not you, reset your password from the sign-in page or tell your administrator, then look at Settings, Security.
+
+=== two-factor on
+A security change on your Plimail account
+---
+Two-factor authentication was turned on for the Plimail account "ann <b>".
+
+If it was not you, reset your password from the sign-in page or tell your administrator, then look at Settings, Security.
+
+=== two-factor off
+A security change on your Plimail account
+---
+Two-factor authentication was turned off for the Plimail account "ann <b>".
+
+If it was not you, reset your password from the sign-in page or tell your administrator, then look at Settings, Security.
+
+=== signed out, reset
+Your Plimail account was signed out everywhere
+---
+The Plimail account "ann <b>" was signed out everywhere. Its password was changed with a link sent to this address.
+
+Every browser and app is signed out. The passkeys, trusted browsers and API tokens are removed.
+
+Sign in with the password, then add your passkeys again in Settings, Security.
+
+If you did not expect this, tell your administrator.
+
+=== signed out, password
+Your Plimail account was signed out everywhere
+---
+The Plimail account "ann <b>" was signed out everywhere. An administrator gave it a new password.
+
+Every browser and app is signed out. The passkeys, trusted browsers and API tokens are removed.
+
+Sign in with the password, then add your passkeys again in Settings, Security.
+
+If you did not expect this, tell your administrator.
+
+=== signed out, revoked
+Your Plimail account was signed out everywhere
+---
+The Plimail account "ann <b>" was signed out everywhere. An administrator did it.
+
+Every browser and app is signed out. The passkeys, trusted browsers and API tokens are removed.
+
+Sign in with the password, then add your passkeys again in Settings, Security.
+
+If you did not expect this, tell your administrator.
+
+=== deletion
+Your Plimail account will be deleted
+---
+The Plimail account "ann <b>" will be deleted on 31 December 2026, with its settings, rules, signatures, and the calendars and contacts kept by Plimail.
+
+Until then it works as before. You can cancel the deletion in Settings, My data.
+
+Your mail stays with your mail provider.
+
+If you did not ask for it, sign in, cancel the deletion and change your password.
+
+=== invite, a day
+You've been invited to Plimail
+---
+You can create your Plimail account with this invitation.
+
+Create my account:
+https://mail.example.com/?reset_token=abc&x=1
+
+The invitation is valid for 1 day and works once.
+
+If you were not expecting it, ignore this mail.
+
+=== invite, a week
+You've been invited to Plimail
+---
+You can create your Plimail account with this invitation.
+
+Create my account:
+https://mail.example.com/?reset_token=abc&x=1
+
+The invitation is valid for 7 days and works once.
+
+If you were not expecting it, ignore this mail.

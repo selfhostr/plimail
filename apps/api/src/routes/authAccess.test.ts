@@ -146,6 +146,7 @@ describe('every way in ends', () => {
     expect(await count('trusted_devices', id)).toBe(0);
     expect((await browser.req('GET', '/api/auth/me')).status).toBe(401);
     expect((await phone.req('GET', '/api/auth/me')).status).toBe(401);
+    await backgroundIdle();
     expect(deps.auth.mailer.sent).toHaveLength(1);
     expect(deps.auth.mailer.sent[0]).toMatchObject({ to: 'alice@example.com' });
     expect(deps.auth.mailer.sent[0]?.text).toMatch(/passkeys/);
@@ -164,6 +165,7 @@ describe('every way in ends', () => {
     expect((await admin.post(`/api/admin/users/${id}/${path}`, body)).status).toBe(200);
     expect(await count('passkeys', id)).toBe(0);
     expect(await count('trusted_devices', id)).toBe(0);
+    await backgroundIdle();
     expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
   });
 

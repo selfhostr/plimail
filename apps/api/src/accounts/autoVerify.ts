@@ -11,6 +11,8 @@ import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppDeps } from '../env.ts';
 import { MailOps } from '../mail/engine.ts';
 import { adjustCounts, mappingsOf, rolePaths } from '../mail/store.ts';
+import { languageOf } from '../systemMail/language.ts';
+import { verificationCodeIn, verificationMail } from '../systemMail/mails.ts';
 import {
   CODE_TTL_MS,
   codeHash,
@@ -29,7 +31,6 @@ import type { AccountRow, AddressVerificationRow } from './store.ts';
 export const newVerificationMessageId = (): string =>
   `plimail-verify-${randomBytes(16).toString('hex')}@verify.invalid`;
 
-const CODE_LINE = /^Code: (\d{8})\s*$/m;
 /** The search asks for mail received since the day before yesterday: a server may be off by a time zone. */
 const SEARCH_MARGIN_MS = 48 * 60 * 60_000;
 /** Junk folders looked in, the special-use one first. */
@@ -125,8 +126,11 @@ export class AddressVerifier {
 
   // ── Sending ──
 
-  /** Sends a code, within the limits, and starts reading it back. `client`: the key of the per-address limit. */
-  async send(account: AccountRow, client: string): Promise<SendOutcome> {
+  /**
+   * Sends a code, within the limits, and starts reading it back. `client`: the key of the per-address limit;
+   * `accept`: the languages of the browser that asks (systemMail/language.ts).
+   */
+  async send(account: AccountRow, client: string, accept?: string): Promise<SendOutcome> {
     const { store, rateLimiter } = this.acc;
     const address = normalizeAddress(account.email_address);
     if (!address) return { ok: false, reason: 'invalid_address' };
@@ -147,7 +151,7 @@ export class AddressVerifier {
       return { ok: false, reason: 'verification_rate_limited', retryMs: hit.windowMs };
     }
     try {
-      return { ok: true, ...(await this.deliver(account, address)) };
+      return { ok: true, ...(await this.deliver(account, address, accept)) };
     } catch (err) {
       if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
         await store.releaseVerificationSend(reserved);
@@ -162,26 +166,20 @@ export class AddressVerifier {
    * Sends a code through the system email and starts reading it back, no limit checked. `read` resolves true once
    * the address is verified, false when the code did not show up in time (it is still looked for, less often).
    */
-  async deliver(account: AccountRow, address: string): Promise<{ expiresAt: Date; read: Promise<boolean> }> {
+  async deliver(
+    account: AccountRow,
+    address: string,
+    accept?: string,
+  ): Promise<{ expiresAt: Date; read: Promise<boolean> }> {
     const now = Date.now();
     const code = newCode();
     const messageId = newVerificationMessageId();
     // The address that will be proven, not the text it was read from.
     const to = address;
-    const subject = `Your Plimail verification code: ${code}`;
-    this.acc.verificationMails.expect(account.id, subject);
-    await this.deps.auth.mailer.send({
-      to,
-      messageId,
-      subject,
-      text: [
-        `Someone asked to use ${to} in Plimail.`,
-        '',
-        `Code: ${code}`,
-        '',
-        `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
-      ].join('\n'),
-    });
+    const lang = await languageOf(this.deps.db, account.user_id, accept);
+    const mail = verificationMail(lang, to, code, CODE_TTL_MS / 60_000);
+    this.acc.verificationMails.expect(account.id, mail.subject);
+    await this.deps.auth.mailer.send({ to, messageId, ...mail });
     const expiresAt = new Date(now + CODE_TTL_MS);
     const hash = codeHash(this.key, account.id, address, code);
     await this.acc.store.saveSentCode({
@@ -211,12 +209,12 @@ export class AddressVerifier {
    * An account was just added, or its login just changed: once it is connected, sends the code and reads it back,
    * all in the background. Only when no code was ever sent for it, and only with a system email. Never throws.
    */
-  startInBackground(account: AccountRow, client: string): void {
+  startInBackground(account: AccountRow, client: string, accept?: string): void {
     if (!this.readable(account) || this.waiting.has(account.id)) return;
     // At once, so the page that added the account reads `checking`; its next events correct it if nothing is sent.
     this.waiting.add(account.id);
     void this.track(
-      this.firstCode(account, client)
+      this.firstCode(account, client, accept)
         .catch((err: unknown) =>
           this.deps.log.warn({ err, accountId: account.id }, 'address verification not started'),
         )
@@ -224,7 +222,7 @@ export class AddressVerifier {
     );
   }
 
-  private async firstCode(account: AccountRow, client: string): Promise<void> {
+  private async firstCode(account: AccountRow, client: string, accept?: string): Promise<void> {
     const { store } = this.acc;
     const [row] = await store.addressVerifications([account.id]);
     if (row || !normalizeAddress(account.email_address)) return;
@@ -233,7 +231,7 @@ export class AddressVerifier {
     if (!(await this.connected(account.id))) return;
     const fresh = await store.find(account.user_id, account.id);
     if (!fresh || !this.readable(fresh)) return;
-    const sent = await this.send(fresh, client);
+    const sent = await this.send(fresh, client, accept);
     if (sent.ok) return;
     this.deps.log.info({ accountId: account.id, reason: sent.reason }, 'no address code on adding');
     this.waiting.delete(account.id);
@@ -386,7 +384,7 @@ export class AddressVerifier {
     const { store } = this.acc;
     const { engine, log } = this.deps;
     const parsed = await parseMessage(await engine.fetchRaw(ref));
-    const code = CODE_LINE.exec(parsed.text ?? '')?.[1];
+    const code = verificationCodeIn(parsed.text);
     if (!code || !sameHash(codeHash(this.key, account.id, send.address, code), send.hash)) {
       send.settled = true;
       log.warn({ accountId: account.id }, 'address auto-verification: the mail found carries another code');

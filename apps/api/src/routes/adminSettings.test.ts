@@ -37,10 +37,10 @@ async function build(config = {}) {
     backupConfirmation: { userId: ADMIN, until: Date.now() + 60_000 },
   });
   const user = await loginCookie(deps, { userId: USER, username: 'bob' });
-  const call = (method: string, path: string, body?: unknown, cookie = admin) =>
+  const call = (method: string, path: string, body?: unknown, cookie = admin, headers = {}) =>
     app.request(path, {
       method,
-      headers: { ...XRW, cookie },
+      headers: { ...XRW, cookie, ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   return { app, deps, call, user };
@@ -172,6 +172,15 @@ describe('admin.createInvite', () => {
     const mail = deps.auth.mailer.sent[0];
     expect(mail).toMatchObject({ to: 'New@Example.com', opts: { fallbackUserId: ADMIN } });
     expect(mail?.text).toContain(body.inviteUrl);
+  });
+
+  it("writes the invitation in the administrator's language", async () => {
+    const { call, deps } = await build({ appUrl: 'https://mail.example.com' });
+    const invite = { email: 'new@example.com', expiresInDays: 3 };
+    await call('POST', '/api/admin/invites', invite, undefined, { 'accept-language': 'fr' });
+    const mail = deps.auth.mailer.sent[0];
+    expect(mail?.subject).toBe('Votre invitation à rejoindre Plimail');
+    expect(mail?.text).toContain('valable 3 jours');
   });
 
   it('still answers ok when there is no way to send, or the send fails', async () => {

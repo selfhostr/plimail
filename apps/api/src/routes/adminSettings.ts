@@ -11,6 +11,8 @@ import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
+import { requestLanguage } from '../systemMail/language.ts';
+import { inviteMail } from '../systemMail/mails.ts';
 import { byId, type Ctx, loose, sendingOff, str, UUID_RE } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
@@ -36,23 +38,6 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 
 /** Ends with a 400 `{ error }` from inside the settings walk. */
 class Refused extends Error {}
-
-/** The invite mail. The link is the only thing the reader needs. */
-function inviteMail(link: string, days: number) {
-  const expiry = `This invite expires in ${days} day${days > 1 ? 's' : ''} and can only be used once.`;
-  return {
-    subject: "You've been invited to Plimail",
-    text: `You've been invited to join Plimail.\n\nCreate your account with this link:\n${link}\n\n${expiry}`,
-    html: [
-      '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1a1a1a">',
-      '<h2 style="font-size:18px;margin:0 0 12px">You have been invited to Plimail</h2>',
-      '<p style="line-height:1.5;margin:0 0 20px">Create your account with the button below.</p>',
-      `<p><a href="${link}" style="display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px">Accept the invite</a></p>`,
-      `<p style="color:#777;font-size:12px;margin:20px 0 0">${expiry} If you were not expecting it, ignore this email.</p>`,
-      '</div>',
-    ].join(''),
-  };
-}
 
 /** The `emailError` the admin page shows when the invite mail fails. */
 export function inviteEmailError(message: string): string {
@@ -257,8 +242,10 @@ export function registerAdminSettingsRoutes(api: Api): void {
       let emailSent = false;
       let emailError: string | null = null;
       try {
+        // Nothing is known of the reader: the administrator's language, who knows them.
+        const lang = await requestLanguage(c, c.get('userId'));
         await deps.auth.mailer.send(
-          { to: raw, ...inviteMail(inviteUrl, days) },
+          { to: raw, ...inviteMail(lang, inviteUrl, days) },
           { fallbackUserId: c.get('userId') },
         );
         emailSent = true;

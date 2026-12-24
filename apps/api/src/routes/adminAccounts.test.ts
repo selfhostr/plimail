@@ -619,7 +619,7 @@ describe('the address of an added account', () => {
     const { sent } = k.deps.auth.mailer;
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'ann@example.org' });
-    const code = /Code: (\d{8})/.exec(sent[0]?.text ?? '')?.[1] as string;
+    const code = /code: (\d{8})/.exec(sent[0]?.text ?? '')?.[1] as string;
     expect(code).toMatch(/^\d{8}$/);
     // Not readable here: a code is pending, and only Ann can type it.
     expect((await k.ann('GET', '/mail-accounts')).body[0]).toMatchObject({

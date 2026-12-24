@@ -134,6 +134,12 @@ class AppLock @Inject constructor(
     /** False until the first [onForeground] of this process. */
     private var started = false
 
+    /**
+     * The app came back before the server ever said whether there is a PIN (the first [sync] after the sign-in failed):
+     * whether that time away was too long, for the delay it will give.
+     */
+    private var unsure: ((minutes: Int) -> Boolean)? = null
+
     private val _locked = MutableStateFlow(prefs.locked && sessions.session != null)
     val locked: StateFlow<Boolean> = _locked.asStateFlow()
 
@@ -196,6 +202,7 @@ class AppLock @Inject constructor(
         val coldStart = !started
         started = true
         if (sessions.session == null) {
+            unsure = null
             if (_locked.value) setLocked(false)
             return
         }
@@ -203,19 +210,21 @@ class AppLock @Inject constructor(
             _locked.value = true
             return
         }
-        val s = _settings.value
-        if (!s.enabled) return
-        val limit = s.autoLockMinutes * 60_000L
-        val lock = if (away == null) {
+        val wall = away?.let { clock.millis() - it }
+        // The wall clock can be set back by hand; the time since boot cannot, and a reboot restarts it.
+        val sinceBoot = awayUptime?.let { uptime.millis() - it }
+        val tooLong = { minutes: Int ->
+            val limit = minutes * 60_000L
             // Gone without a trace (the process died in the foreground): the time away is unknown.
-            coldStart
-        } else {
-            val wall = clock.millis() - away
-            // The wall clock can be set back by hand; the time since boot cannot, and a reboot restarts it.
-            val sinceBoot = awayUptime?.let { uptime.millis() - it }
-            wall < 0 || wall >= limit || (sinceBoot != null && (sinceBoot < 0 || sinceBoot >= limit))
+            if (wall == null) coldStart else wall < 0 || wall >= limit || (sinceBoot != null && (sinceBoot < 0 || sinceBoot >= limit))
         }
-        if (lock) setLocked(true)
+        val s = _settings.value
+        if (s.enabled) {
+            if (tooLong(s.autoLockMinutes)) setLocked(true)
+        } else if (!prefs.known) {
+            val before = unsure
+            unsure = { before?.invoke(it) == true || tooLong(it) }
+        }
     }
 
     /**
@@ -249,6 +258,12 @@ class AppLock @Inject constructor(
         }
         minutes.onSuccess { prefs.autoLockMinutes = parseMinutes(it) }
         publish()
+        if (minutes.isSuccess) {
+            prefs.known = true
+            val s = _settings.value
+            if (s.enabled && unsure?.invoke(s.autoLockMinutes) == true) setLocked(true)
+            unsure = null
+        }
     }
 
     /**
@@ -510,6 +525,7 @@ class AppLock @Inject constructor(
         biometricKeys.delete()
         prefs.clear()
         leaving = false
+        unsure = null
         _refusedLate.value = false
         _locked.value = false
         publish()
@@ -537,6 +553,8 @@ class AppLock @Inject constructor(
         prefs.hasPin = true
         prefs.pinLength = pin.length
         publish()
+        // Whoever set it is here now.
+        unsure = null
     }
 
     /** Removes the PIN (`auth.removeLockPin`), and the auto-lock with it, as the web does. */

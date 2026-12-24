@@ -77,6 +77,28 @@ class AppLockTest {
     }
 
     @Test
+    fun `a PIN the phone learns of late still locks for the time away before`() = runTest {
+        for ((minutes, locks) in listOf(4L to false, 60L to true)) {
+            prefs.clear()
+            val lock = lock()
+            // Signed in, then the first question to the server fails.
+            mock.enqueueJson(500, """{"error":"Server"}""")
+            lock.sync()
+            lock.onBackground()
+            clock.advanceMinutes(minutes)
+            lock.onForeground()
+            // A short absence more, still without an answer, does not hide the long one.
+            lock.onBackground()
+            lock.onForeground()
+            assertFalse(lock.locked.value)
+            mock.enqueueJson(200, me(true))
+            mock.enqueueJson(200, """{"autoLockMinutes":"5"}""")
+            lock.sync()
+            assertEquals(locks, lock.locked.value)
+        }
+    }
+
+    @Test
     fun `sync reads hasLockPin and the delay, stored as a string`() = runTest {
         mock.enqueueJson(200, me(true))
         mock.enqueueJson(200, """{"autoLockMinutes":"15","remoteImages":"ask"}""")

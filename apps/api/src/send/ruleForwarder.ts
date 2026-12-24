@@ -4,6 +4,7 @@
 // SMTP connector (so `SMTP_DISABLED`, the admin connection policy and the 421 retry apply as for any send).
 import { createHmac } from 'node:crypto';
 import { type Database, deriveKey, type Logger } from '@plimail/core';
+import type { RuleForwardResult } from '@plimail/imap';
 import { parseMessage, sanitizeEmail, withoutDarkScheme } from '@plimail/mime';
 import {
   assertSmtpEnabled,
@@ -56,7 +57,7 @@ export type RuleForwarder = (req: {
   ruleId: string;
   messageRowId: string;
   recipient: string;
-}) => Promise<'sent' | 'loop'>;
+}) => Promise<RuleForwardResult>;
 
 export type RuleForwarderDeps = {
   store: Pick<SendStore, 'account' | 'message'>;
@@ -154,7 +155,7 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
 
     if (isAutomated(raw)) {
       deps.log?.info({ ruleId, messageRowId }, 'rule forward: automated message, not forwarded');
-      return 'loop';
+      return 'automated';
     }
 
     const parsed = await parseMessage(raw);
@@ -228,7 +229,7 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     // The connector refuses with SMTP_DISABLED, the admin policy and a missing server before sending.
     if (!limiter.take(ruleId)) {
       deps.log?.warn({ ruleId, messageRowId }, 'rule forward: hourly cap reached, not forwarded');
-      return 'loop';
+      return 'capped';
     }
     let send: Awaited<ReturnType<typeof deps.smtp>>;
     try {

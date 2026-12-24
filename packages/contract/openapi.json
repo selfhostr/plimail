@@ -56890,6 +56890,9 @@
               "$ref": "#/components/schemas/Attendee"
             }
           },
+          "guestsImported": {
+            "type": "boolean"
+          },
           "reminderMinutes": {
             "type": [
               "integer",
@@ -61113,6 +61116,9 @@
               "$ref": "#/components/schemas/Attendee"
             }
           },
+          "guestsImported": {
+            "type": "boolean"
+          },
           "reminderMinutes": {
             "type": [
               "integer",
@@ -61993,6 +61999,9 @@
           },
           "ownerEmail": {
             "type": "string"
+          },
+          "ownerEmailVerified": {
+            "type": "boolean"
           },
           "permission": {
             "$ref": "#/components/schemas/SharePermission"

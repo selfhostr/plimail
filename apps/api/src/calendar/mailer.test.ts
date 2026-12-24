@@ -50,8 +50,10 @@ function setup(opts: {
     return next;
   });
   const connections: SMTPTransport.Options[] = [];
+  const mails: Record<string, unknown>[] = [];
   const createTransport = (options: SMTPTransport.Options) => ({
-    async sendMail() {
+    async sendMail(mail: unknown) {
+      mails.push(mail as Record<string, unknown>);
       connections.push(options);
       return { messageId: '<m@x>', accepted: ['bob@example.org'], rejected: [] } as never;
     },
@@ -70,7 +72,7 @@ function setup(opts: {
     store: { find: async () => account(opts.account) as never },
     smtp,
   });
-  return { mailer, lookup, connections };
+  return { mailer, lookup, connections, mails };
 }
 
 describe('smtpInviteMailer', () => {
@@ -92,6 +94,24 @@ describe('smtpInviteMailer', () => {
     expect(connections).toHaveLength(1);
     expect(connections[0]?.host).toBe('93.184.216.34');
     expect(connections[0]?.tls?.servername).toBe('smtp.attacker.example');
+  });
+
+  it('mails one address for each recipient, and none for a text that is not one address', async () => {
+    const list = 'a@x.example,b@y.example';
+    const to = (addresses: string[]) => ({ ...(itip('REPLY') as object), to: addresses }) as never;
+    const only = setup({ answers: [['93.184.216.34']] });
+    await expect(only.mailer.sendItip(to([list, 'a <b@y.example>', 'a@x.example;b@y']))).resolves.toEqual({
+      rejected: [list, 'a <b@y.example>', 'a@x.example;b@y'],
+    });
+    expect(only.connections).toHaveLength(0);
+    const mixed = setup({ answers: [['93.184.216.34']] });
+    await expect(mixed.mailer.sendItip(to(['bob@example.org', list]))).resolves.toEqual({ rejected: [list] });
+    expect(mixed.mails[0]).toMatchObject({
+      to: [{ name: '', address: 'bob@example.org' }],
+      envelope: { to: ['bob@example.org'] },
+    });
+    const crowd = Array.from({ length: 201 }, (_, i) => `g${i}@example.org`);
+    await expect(setup({ answers: [] }).mailer.sendItip(to(crowd))).rejects.toThrow('200 guests');
   });
 
   it('DNS rebinding: a name public at the check and private afterwards is reached on the checked address', async () => {

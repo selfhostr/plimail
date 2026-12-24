@@ -970,7 +970,9 @@ Behaviour:
   (older apps) the answer is to the known meeting, never to such a mail.
 - Source `calendar`: same as `calendar.replyEvent` (the calendar copy is answered, REPLY mailed in mail mode),
   for the occurrence if `recurrenceId` is given.
-- Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address if it is
+- Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address (when the
+  sender listed several of the user's: the one the mail was delivered to, an alias first, else one of its To or Cc, else the
+  account's) if it is
   one of the user's accounts or aliases, else from the account the invitation arrived in; no such sender: 400
   `{ code: "no_sender" }`. Then the answer is recorded (`calendar_invite_replies`, per sequence, so a later
   revision asks again), then the event is written into a calendar: over the existing copy brought up to the
@@ -996,7 +998,8 @@ in Postgres (`calendar_shares`, `calendar_public_links`, migration `0016_calenda
 to the CalDAV server. A shared calendar is **read-only** for the person it is shared with: the events are the
 owner's rows, read as they were last synced. A share with `permission: 'write'` is refused with
 `400 { code: 'write_unavailable' }` rather than accepted and silently read-only. Events the owner marked
-`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL` are left out of shared calendars and of the public feed. The test is on the
+`CLASS:PRIVATE` or `CLASS:CONFIDENTIAL`, or with any class other than `PUBLIC` (one that is not known is private,
+RFC 5545 3.8.1.3), are left out of shared calendars and of the public feed. The test is on the
 whole stored resource: when the series or any of its exceptions (`RECURRENCE-ID` overrides) carries such a class,
 every event of the resource is left out, exceptions without a class of their own included.
 
@@ -1018,7 +1021,8 @@ or an address a CalDAV server lists grants nothing.
   a user they share no conversation or voice room with there is no user: `calendar.shareTargets` leaves them out, a share to their address is not
   bound, and one bound before reads as `email`, without a name, `pending`.
 - `calendar.shareTargets` offers verified addresses only; `own_address` means an address the owner proved; the
-  owner is shown to the recipient by an address the owner proved, else by user name.
+  owner is shown to the recipient by an address the owner proved, else by user name (`ownerEmail`, told apart by
+  `ownerEmailVerified`), always beside the display name, which is free text.
   `kind` is `user`
   when the share is bound to a user, `email` otherwise. A share starts `pending`; the recipient accepts it
   (`calendar.answerShare`) and it becomes `active`, which adds the calendar to `calendar.listCalendars`
@@ -1133,6 +1137,23 @@ weekdays.
   `recurrence`.
 - **403** `read_only`, **404** `Event not found`, **502** and **503** (`CALDAV_READ_ONLY`) as for `updateEvent`.
 
+## What others wrote
+
+An invitation or an imported file is an object someone else wrote (`apps/api/src/calendar/received.ts`, `mailer.ts`):
+
+- **Recipients.** An ORGANIZER or ATTENDEE that is not exactly one address (a list, a name with an address) is never
+  mailed: it counts as refused (`502` for an answer). One mail goes to 200 guests at most.
+- **Guests of an imported file.** Each gets `X-PLIMAIL-IMPORTED=1` on its ATTENDEE and is never mailed by Plimail: no
+  update, no cancellation, even when the file names the user as organizer. Guests the user adds afterwards are.
+  `Occurrence.guestsImported` (optional) says so, and the delete dialog of the web too.
+- **Several organizers.** An object whose VEVENTs name different ORGANIZERs is mailed to no guest (`inviteError`).
+- **Alarms.** Those of an invitation are dropped; the ones the user set on their copy stay. An import keeps at most 5 on
+  each VEVENT, `DISPLAY` and `AUDIO` only.
+- **File name.** A UID that is no plain file name (`[A-Za-z0-9@._-]`, 150 characters) is replaced by its hash in the
+  URL of the object, as in an import.
+- **Junk.** An invitation in the Junk folder lists, changes and withdraws nothing. One in Trash still counts as a
+  revision the user has seen.
+
 ## calendar.importIcs
 
 `POST /api/calendar/calendars/:id/import`. Auth: session. New in the rewrite (asked by the web on #49,
@@ -1168,7 +1189,7 @@ Duplicates: an event whose UID is already in the calendar's local copy (`calenda
 `<calendar>/<uid>.ics` (or a SHA-256 of the UID when it is not a safe path segment) with `If-None-Match: *`,
 like `calendar.createEvent`, and stores what the server holds (the sent text when the server returns an ETag,
 else re-read). A `412` (an object of that name is already on the server, not yet synced) counts as skipped. No
-mail is ever sent: ORGANIZER and ATTENDEE are kept, and on a server that schedules itself (RFC 6638) they get
+mail is ever sent, then or later ([what others wrote](#what-others-wrote)): ORGANIZER and ATTENDEE are kept, and on a server that schedules itself (RFC 6638) they get
 `SCHEDULE-AGENT=CLIENT` so the server does not invite anyone either; `Schedule-Reply: F` is sent too. An event
 the server refuses goes to `failed` with the server's reason and the others go on; after 5 refusals in a row
 with nothing created, the rest are reported `Not attempted` and the import stops. When nothing was created
@@ -1195,7 +1216,7 @@ filename*=UTF-8''<name>.ics` (the display name, else the name; control and path 
 characters, non-ASCII as `_` in `filename`), `Cache-Control: no-store`. The body is one VCALENDAR
 (`PRODID:-//Plimail//Calendar//EN`, `X-WR-CALNAME`, no `METHOD`) with every VTIMEZONE once and every VEVENT of
 the calendar's local copy as the server sent it: series with their exceptions and `EXDATE`, `VALARM`,
-attendees. Unlike `calendar.publicFeed`, private (`CLASS:PRIVATE` or `CONFIDENTIAL`) events are kept: this is
+attendees. Unlike `calendar.publicFeed`, private (any `CLASS` other than `PUBLIC`) events are kept: this is
 the owner's own copy. Importing the export into the same calendar skips every event (same UIDs).
 
 ## calendar.subscribeIcs

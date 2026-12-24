@@ -40,6 +40,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   print: 'Imprimer',
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, d jour, w semaine, m mois, l liste',
+  guestsUntold: "Les participants venus d'un fichier importé ne seront pas prévenus.",
   invite: {
     region: 'Invitation',
     request: 'Invitation à un événement',
@@ -146,6 +147,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     close: 'Fermer',
     sharedWithMe: 'Partagés avec moi',
     by: (who: string) => `de ${who}`,
+    userName: (name: string) => `utilisateur « ${name} »`,
     accept: 'Accepter',
     decline: 'Refuser',
     leave: (name: string) => `Ne plus suivre ${name}`,

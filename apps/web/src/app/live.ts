@@ -65,6 +65,8 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
         batcher.flush();
         void queryClient.invalidateQueries();
       },
+      // Ended or locked elsewhere: the gate shows the sign-in page or the lock at once.
+      onSessionRefused: () => void queryClient.invalidateQueries({ queryKey: ['auth.me'] }),
       onStatus: (status) => {
         sync.setStatus(status);
         setPushUp(status === 'open');

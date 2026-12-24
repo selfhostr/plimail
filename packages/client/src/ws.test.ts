@@ -33,9 +33,9 @@ class FakeSocket implements WebSocketLike {
     this.readyState = 1;
     this.onopen?.({});
   }
-  drop(code = 1006) {
+  drop(code = 1006, reason = '') {
     this.readyState = 3;
-    this.onclose?.({ code, reason: '' });
+    this.onclose?.({ code, reason });
   }
   receive(data: unknown) {
     this.onmessage?.({ data: typeof data === 'string' ? data : JSON.stringify(data) });
@@ -52,6 +52,7 @@ function setup() {
   const onEvent = vi.fn();
   const invalidateAll = vi.fn();
   const onInvalidFrame = vi.fn();
+  const onSessionRefused = vi.fn();
   const statuses: string[] = [];
   const manager = createWsManager({
     url: 'ws://app/ws',
@@ -59,10 +60,11 @@ function setup() {
     onEvent,
     invalidateAll,
     onInvalidFrame,
+    onSessionRefused,
     onStatus: (s) => statuses.push(s),
     random: () => 1,
   });
-  return { manager, onEvent, invalidateAll, onInvalidFrame, statuses };
+  return { manager, onEvent, invalidateAll, onInvalidFrame, onSessionRefused, statuses };
 }
 
 beforeEach(() => {
@@ -188,6 +190,25 @@ describe('createWsManager', () => {
       expect(FakeSocket.all).toHaveLength(before + 1);
     }
     expect(invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it('says at once that the session was ended or locked elsewhere, and only then', () => {
+    const { manager, onSessionRefused } = setup();
+    manager.start();
+    const close = (code: number, reason: string) => {
+      last().open();
+      last().receive({ type: 'connected' });
+      last().drop(code, reason);
+      vi.advanceTimersByTime(1_000);
+    };
+    close(1006, '');
+    close(1001, 'restart');
+    close(1008, 'Forbidden');
+    expect(onSessionRefused).not.toHaveBeenCalled();
+    close(1008, 'Unauthorized');
+    expect(onSessionRefused).toHaveBeenCalledTimes(1);
+    close(1008, 'Locked');
+    expect(onSessionRefused).toHaveBeenCalledTimes(2);
   });
 
   it('replaces an open socket that has received nothing for 75 s, and catches up', () => {

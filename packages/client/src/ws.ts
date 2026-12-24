@@ -39,6 +39,11 @@ export type WsManagerOptions = {
    */
   invalidateAll: () => void;
   onStatus?: (status: WsStatus) => void;
+  /**
+   * The server closed or refused the socket for its session (1008 « Unauthorized » or « Locked »): it was ended or locked
+   * elsewhere. The app asks who is there again, instead of waiting for a click; reconnecting goes on meanwhile.
+   */
+  onSessionRefused?: () => void;
   /** A frame that is not valid JSON or not a known event. Logged, never applied. */
   onInvalidFrame?: (raw: unknown, reason: string) => void;
   /** Jitter source, `Math.random` by default. */
@@ -212,6 +217,8 @@ export function createWsManager(options: WsManagerOptions): WsManager {
         return;
       }
       scheduleReconnect();
+      if (ev.code === 1008 && (ev.reason === 'Unauthorized' || ev.reason === 'Locked'))
+        options.onSessionRefused?.();
     };
   }
 

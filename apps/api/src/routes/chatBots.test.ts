@@ -656,6 +656,8 @@ describe('what a bot reads and writes', () => {
     const w = await world();
     const o = await w.org('gone');
     const b = await w.makeBot(o);
+    // The deletion asks the table itself whether its author is an administrator.
+    await t.pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [w.root]);
     const started = Date.now();
     const waiting = w.bot(b.token, 'GET', '/api/bot/messages?after=0&wait=20');
     await sleep(150);

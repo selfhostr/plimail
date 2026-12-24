@@ -28,6 +28,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.WidgetPrivacy
@@ -119,6 +120,7 @@ interface AgendaWidgetEntryPoint {
     fun calendarApi(): CalendarApi
     fun sessions(): SessionRepository
     fun widgetPrivacy(): WidgetPrivacy
+    fun appLock(): AppLock
 }
 
 /** When the widgets read the server: every 30 minutes while one is on the home screen, and when the app asks. */

@@ -17,6 +17,7 @@
     <!-- Configuration of a widget -->
     <string name="widget_config_title">Agenda</string>
     <string name="widget_config_cancel">Annuler</string>
+    <string name="widget_config_locked">Déverrouillez Plimail, puis choisissez les calendriers du widget.</string>
     <string name="widget_config_save">Enregistrer</string>
     <string name="widget_config_accounts">Comptes</string>
     <string name="widget_config_all">Tous</string>

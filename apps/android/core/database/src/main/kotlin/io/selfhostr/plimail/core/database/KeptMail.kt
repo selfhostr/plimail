@@ -119,6 +119,22 @@ private val marks = Regex("\\p{Mn}+")
 internal fun searchable(text: String): String =
     marks.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "").lowercase().replace(Regex("\\s+"), " ").trim()
 
+/**
+ * [text] in pieces of [size] characters at most, never cut inside a pair of surrogates (an emoji): half of one does not
+ * survive the way to the database and back.
+ */
+internal fun pieces(text: String, size: Int): List<String> {
+    val result = ArrayList<String>(text.length / size + 1)
+    var from = 0
+    while (from < text.length) {
+        var to = minOf(from + size, text.length)
+        if (to < text.length && text[to - 1].isHighSurrogate() && text[to].isLowSurrogate()) to--
+        result += text.substring(from, to)
+        from = to
+    }
+    return result
+}
+
 /** The words of [query] as LIKE patterns (`\` escapes). */
 internal fun likePatterns(query: String): List<String> = searchable(query).split(' ').filter { it.isNotEmpty() }
     .map { word -> "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" }

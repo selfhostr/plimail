@@ -52,14 +52,23 @@ class AttachmentDownloader(
 
     /** A copy of [kept] under the attachment's own name, the only one another app may see. */
     suspend fun copyOf(kept: File, messageId: String, part: String, filename: String): File = withContext(io) {
+        val gen = generation()
         val target = target(messageId, part, filename)
         if (target.length() != kept.length()) {
             target.parentFile?.mkdirs()
             val partial = File(target.path + ".part")
             kept.copyTo(partial, overwrite = true)
+            if (gen != generation()) partial.delete()
             if (!partial.renameTo(target)) throw IOException("Could not copy the kept file")
         }
-        target
+        target.also { stillOurs(it, gen) }
+    }
+
+    /** An erase that came while [file] took its name maybe did not see it. */
+    private fun stillOurs(file: File, gen: Int) {
+        if (gen == generation()) return
+        file.delete()
+        throw IOException("Erased")
     }
 
     fun download(messageId: String, part: String, filename: String): Flow<DownloadProgress> =
@@ -131,6 +140,7 @@ class AttachmentDownloader(
             throw IOException("Erased")
         }
         if (!partial.renameTo(target)) throw IOException("Could not keep the downloaded file")
+        stillOurs(target, gen)
         emit(DownloadProgress.Done(target))
     }
 

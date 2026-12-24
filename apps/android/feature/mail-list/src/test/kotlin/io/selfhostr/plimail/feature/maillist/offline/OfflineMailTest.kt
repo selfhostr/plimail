@@ -1,11 +1,13 @@
 package io.selfhostr.plimail.feature.maillist.offline
 
+import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.database.RoomMailCache
+import io.selfhostr.plimail.core.network.AnswerLimitInterceptor
 import io.selfhostr.plimail.core.network.AppOnScreen
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.UserRequests
@@ -346,7 +348,7 @@ class OfflineMailTest {
     }
 
     @Test
-    fun `a body to repair is asked once as a read, last, once more the next day, and never marks read`() = runBlocking {
+    fun `a body to repair is asked once as a read, once more the next day, and never marks read`() = runBlocking {
         mails = listOf(ticket, Mail(id(2), "2026-12-23T06:00:00.000Z"))
         var works = false
         special = { r ->
@@ -361,7 +363,6 @@ class OfflineMailTest {
         val engine = engine()
         engine.pass()
         assertEquals(1, plain())
-        assertNull(asked("/body").last().requestUrl!!.queryParameter("prefetch"))
         assertNotNull(store.message(id(2))!!.body)
         // Remembered on the phone: another process does not ask again today.
         later(5)
@@ -377,6 +378,110 @@ class OfflineMailTest {
         later(25 * 60)
         engine().pass()
         assertEquals(2, plain())
+    }
+
+    @Test
+    fun `a body the server never repairs is not asked at each pass for ever`() = runBlocking {
+        mails = listOf(ticket)
+        special = { r -> MockResponse().setResponseCode(204).setHeader("X-Prefetch", "repair").takeIf { "/body" in r.path!! } }
+        val engine = engine()
+        repeat(3) {
+            engine.pass()
+            later(25 * 60)
+        }
+        val asked = asked("/body").size
+        assertEquals(2, asked("/body").count { it.requestUrl!!.queryParameter("prefetch") == null })
+        clock = Clock.fixed(clock.instant().minusSeconds(24 * 3600), ZoneOffset.UTC)
+        repeat(5) {
+            later(3)
+            engine.pass()
+        }
+        assertEquals(asked, asked("/body").size)
+    }
+
+    @Test
+    fun `a file whole on the phone but not kept yet is not downloaded again`() = runBlocking {
+        mails = listOf(ticket)
+        special = { r -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST).takeIf { "/attachments/" in r.path!! } }
+        val engine = engine()
+        engine.pass()
+        // As when the process ends between the last byte and the row.
+        store.partial(ticket.id, "2").apply { data.writeBytes(pdf); etag.writeText("\"e\"") }
+        special = { r ->
+            json("""{"error":"Range not satisfiable"}""", 416).setHeader("Content-Range", "bytes */${pdf.size}").takeIf { r.getHeader("Range") == "bytes=${pdf.size}-" }
+        }
+        requests.clear()
+        engine.pass()
+        assertEquals(1, asked("/attachments/").size)
+        assertArrayEquals(pdf, store.attachment(ticket.id, "2")!!.readBytes())
+    }
+
+    /** The user opens the very file that is coming in: the background's half, then its end, must not replace the whole one. */
+    @Test
+    fun `the user's download of the same file wins, whole`() = runBlocking {
+        mails = listOf(ticket)
+        special = { r ->
+            when {
+                "/attachments/" !in r.path!! -> null
+                r.getHeader("Range") == null -> ordinary(r).throttleBody(50_000, 200, TimeUnit.MILLISECONDS)
+                // Its end is asked, and comes after the user's file was kept.
+                else -> ordinary(r).setHeadersDelay(500, TimeUnit.MILLISECONDS)
+            }
+        }
+        val pass = async(Dispatchers.IO) { engine().pass() }
+        withTimeout(5_000) { while (asked("/attachments/").isEmpty()) delay(5) }
+        delay(300)
+        user.during { delay(50) }
+        withTimeout(5_000) { while (asked("/attachments/").size < 2) delay(5) }
+        store.adoptAttachment(ticket.id, "2", File(context.cacheDir, "opened.pdf").apply { writeBytes(pdf) })
+        withTimeout(10_000) { pass.await() }
+        assertArrayEquals(pdf, store.attachment(ticket.id, "2")!!.readBytes())
+        assertEquals(1, File(context.noBackupFilesDir, "$NAME.attachments").listFiles()!!.size)
+    }
+
+    @Test
+    fun `a large file begun on the Wi-Fi is not finished on the mobile network`() = runBlocking {
+        val large = ByteArray(6 shl 20).also { pdf.copyInto(it) }
+        mails = listOf(Mail(ticket.id, ticket.date, attachments = mapOf("2" to large)))
+        special = { r -> if ("/attachments/" in r.path!!) ordinary(r).throttleBody(100_000, 100, TimeUnit.MILLISECONDS) else null }
+        val pass = async(Dispatchers.IO) { engine().pass() }
+        withTimeout(5_000) { while (asked("/attachments/").isEmpty()) delay(5) }
+        delay(200)
+        user.during {
+            conditions = Conditions(metered = true)
+            delay(100)
+        }
+        withTimeout(10_000) { pass.await() }
+        assertEquals(1, asked("/attachments/").size)
+        assertNull(store.attachment(ticket.id, "2"))
+    }
+
+    @Test
+    fun `a body too large for the memory is asked once, and the others come`() = runBlocking {
+        mails = listOf(ticket, Mail(id(2), "2026-12-23T06:00:00.000Z"))
+        special = { r -> if (ticket.id in r.path!! && "/body" in r.path!!) json(body(mails[0]).replace("Porte B32", "x".repeat(300_000))) else null }
+        val limited = PlimailHttp.retrofit(PlimailHttp.client(mock.current).newBuilder().addInterceptor(AnswerLimitInterceptor(200_000)).build())
+        val engine = OfflineMail(
+            limited.create(MailApi::class.java), mock.api(), AttachmentFetcher(PlimailHttp.client(mock.current)), store, store, mock.current, user, { conditions }, movingClock,
+        )
+        repeat(3) {
+            engine.pass()
+            later(25 * 60)
+        }
+        assertEquals(1, asked(ticket.id + "/body").size)
+        assertNotNull(store.message(id(2))!!.body)
+        assertNull(store.message(ticket.id)!!.body)
+    }
+
+    @Test
+    fun `an inbox taken out of the unified list on the web keeps its mail on the phone`() = runBlocking {
+        val other = Mail(id(2), "2026-12-24T05:00:00.000Z", account = ACCOUNT_B)
+        mails = listOf(ticket, other)
+        engine().pass()
+        val repo = MailRepository(mock.api(), mock.api(), mock.api(), store, TestNetwork(), mock.grouping(on = false))
+        special = { r -> json("""{"messages":[${row(ticket)}],"total":1,"nextCursor":null}""").takeIf { r.path!!.startsWith("/api/mail/messages?limit=50") } }
+        repo.loadFirst(Mailbox.Unified)
+        assertEquals(setOf(ticket.id, other.id), store.messages().mapTo(HashSet()) { it.id })
     }
 
     @Test

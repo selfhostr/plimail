@@ -220,8 +220,9 @@ class ReadViewModel @Inject constructor(
         val body = mail.mailGetBody(id, remoteImages = if (remoteImages) "1" else null).bodyOrThrow()
         if (!remoteImages) {
             quietly {
-                val json = withContext(Dispatchers.IO) { PlimailHttp.json.encodeToString(MessageBody.serializer(), body) }
-                cache.guarded(gen) { cache.putBody(id, json, body.searchText(), body.parts()) }
+                // A body with its images is megabytes: read through off the main thread.
+                val (json, text) = withContext(Dispatchers.IO) { PlimailHttp.json.encodeToString(MessageBody.serializer(), body) to body.searchText() }
+                cache.guarded(gen) { cache.putBody(id, json, text, body.parts()) }
             }
         }
         return body

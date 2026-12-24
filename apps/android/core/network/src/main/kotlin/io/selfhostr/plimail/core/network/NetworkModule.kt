@@ -33,6 +33,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
+    /** The largest JSON answer read without the user asking for it: two at a time must fit in the memory of a small phone. */
+    private const val MAX_BACKGROUND_ANSWER = 10L * 1024 * 1024
+
     @Provides
     @Singleton
     fun okHttp(current: CurrentServer, user: UserRequests): OkHttpClient =
@@ -49,7 +52,8 @@ object NetworkModule {
     @Provides
     @Singleton
     @Background
-    fun backgroundMailApi(@Background client: OkHttpClient): MailApi = PlimailHttp.retrofit(client).create(MailApi::class.java)
+    fun backgroundMailApi(@Background client: OkHttpClient): MailApi = 
+        PlimailHttp.retrofit(client.newBuilder().addInterceptor(AnswerLimitInterceptor(MAX_BACKGROUND_ANSWER)).build()).create(MailApi::class.java)
 
     @Provides
     @Singleton

@@ -13,14 +13,18 @@ import java.time.Instant
 private val hidden = Regex("<(style|script|head|title)\\b.*?</\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val tag = Regex("<[^>]*>")
 private val entity = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
+private val spaces = Regex("\\s+")
 private val named = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
 
 /** The words of a body, for the search without a network. Nothing for an encrypted one: only its cipher text is here. */
 fun MessageBody.searchText(): String {
     if (pgp == MessageBody.Pgp.ENCRYPTED) return ""
-    text?.takeIf { it.isNotBlank() }?.let { return it }
-    val source = html ?: return ""
-    return entity.replace(tag.replace(hidden.replace(source, " "), " ")) { m ->
+    // Both: the text beside a page often says no more than « open it in a browser ».
+    return spaces.replace("${html?.let(::htmlText).orEmpty()} ${text.orEmpty()}", " ").trim()
+}
+
+private fun htmlText(source: String): String =
+    entity.replace(tag.replace(hidden.replace(source, " "), " ")) { m ->
         val code = m.groupValues[1]
         val number = when {
             code.startsWith("#x", ignoreCase = true) -> code.drop(2).toIntOrNull(16)
@@ -29,7 +33,6 @@ fun MessageBody.searchText(): String {
         }
         number?.takeIf { Character.isValidCodePoint(it) }?.let { String(Character.toChars(it)) } ?: named[code] ?: " "
     }
-}
 
 fun MessageBody.parts(): List<MailPart> = attachments.map { MailPart(it.part, it.filename, it.type, it.decodedSize()) }
 

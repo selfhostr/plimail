@@ -175,10 +175,12 @@ class MailRepository @Inject constructor(
     }
 
     private suspend fun restoreAccounts() {
+        val asked = session
         val kept = cache.value(ACCOUNTS)?.let { decodeOrNull { PlimailHttp.json.decodeFromString(ListSerializer(AccountWithAliases.serializer()), it) } } ?: return
         val folders = kept.mapNotNull { a ->
             cache.value(foldersKey(a.id))?.let { decodeOrNull { PlimailHttp.json.decodeFromString(ListSerializer(MailFolder.serializer()), it) } }?.let { a.id to it }
         }
+        if (asked != session) return
         if (_accounts.value == null) _accounts.value = kept
         _folders.update { known -> folders.toMap() + known }
     }
@@ -261,6 +263,7 @@ class MailRepository @Inject constructor(
             val gen = cache.generation
             val asked = session
             val readAt = System.currentTimeMillis()
+            val grouped = grouping.grouped.value
             val page = try {
                 fetch(mailbox, cursor = null)
             } catch (e: CancellationException) {
@@ -270,14 +273,18 @@ class MailRepository @Inject constructor(
                 throw e
             }
             if (asked != session) return
-            _pages.update { it + (mailbox to page) }
+            _pages.update { if (asked != session) it else it + (mailbox to page) }
             keep(gen) {
                 cache.replaceList(mailbox.key, mailbox.accountId, page.rows.map { it.toCached() }, page.total)
                 // One mail per row: a kept one missing from this page left the folder. A conversation hides its mails.
-                if (!grouping.grouped.value) {
+                if (!grouped && !grouping.grouped.value) {
                     val from = if (page.endReached) 1 else page.rows.minOfOrNull { epochMs(it.date) }?.plus(1)
                     val seen = page.rows.mapTo(HashSet()) { it.id }
-                    folder(mailbox)?.let { (accounts, path) -> if (from != null) accounts.forEach { cache.leftFolder(it, path, seen, from, readAt) } }
+                    // Of every inbox, only those the page shows: one taken out of « Toutes » on the web has none there either.
+                    val answered = page.rows.mapTo(HashSet()) { it.accountId }
+                    folder(mailbox)?.let { (accounts, path) ->
+                        if (from != null) accounts.filter { mailbox != Mailbox.Unified || it in answered }.forEach { cache.leftFolder(it, path, seen, from, readAt) }
+                    }
                 }
             }
             offline?.listRefreshed(page.rows)
@@ -289,6 +296,7 @@ class MailRepository @Inject constructor(
      * older than the rows of a list that has a next page (the server does not give it now).
      */
     private suspend fun showKept(mailbox: Mailbox, all: Boolean) {
+        val asked = session
         val gen = cache.generation
         val inMemory = _pages.value[mailbox]
         val base = inMemory ?: cache.list(mailbox.key)?.let { kept -> MailPage(kept.rows.map { it.toRow() }, nextCursor = null, kept.total) }
@@ -296,10 +304,9 @@ class MailRepository @Inject constructor(
         if (base == null && kept.isEmpty()) return
         val before = base ?: MailPage(emptyList(), null, 0)
         val rows = withKept(before.rows, kept, grouped = grouping.grouped.value, older = all || before.nextCursor == null)
-        if (gen != cache.generation) return
         _pages.update { pages ->
-            // Read from the server meanwhile: that is newer.
-            if (pages[mailbox] !== inMemory) pages else pages + (mailbox to before.copy(rows = rows, total = maxOf(before.total, rows.size)))
+            // Read from the server meanwhile: that is newer. Signed out meanwhile: it is not for the next one.
+            if (asked != session || gen != cache.generation || pages[mailbox] !== inMemory) pages else pages + (mailbox to before.copy(rows = rows, total = maxOf(before.total, rows.size)))
         }
     }
 
@@ -780,11 +787,12 @@ internal object MailCacheKeys {
  */
 internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean, older: Boolean): List<MailRow> {
     val known = rows.mapTo(HashSet()) { it.id }
-    val dates = rows.map { epochMs(it.date) }.filter { it > 0 }
+    val rowDates = rows.map { epochMs(it.date) }
+    val dates = rowDates.filter { it > 0 }
     val newest = dates.maxOrNull() ?: 0
     val oldest = dates.minOrNull() ?: 0
-    val missing = kept.filter { row ->
-        val date = epochMs(row.date)
+    // Each date is read once: there may be two thousand rows, on the main thread.
+    val missing = kept.map { it to epochMs(it.date) }.filter { (row, date) ->
         row.id !in known && when {
             rows.isEmpty() || date > newest -> true
             date < oldest -> older
@@ -792,15 +800,14 @@ internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean
         }
     }
     if (missing.isEmpty()) return rows
-    val byDate = compareByDescending<MailRow> { epochMs(it.date) }
     // The server's order stays: each missing row goes before the first one older than it.
     val result = ArrayList<MailRow>(rows.size + missing.size)
-    val waiting = ArrayDeque(missing.sortedWith(byDate))
-    for (row in rows) {
-        while (waiting.isNotEmpty() && epochMs(waiting.first().date) > epochMs(row.date)) result += waiting.removeFirst()
+    val waiting = ArrayDeque(missing.sortedByDescending { it.second })
+    rows.forEachIndexed { n, row ->
+        while (waiting.isNotEmpty() && waiting.first().second > rowDates[n]) result += waiting.removeFirst().first
         result += row
     }
-    return result + waiting
+    return result + waiting.map { it.first }
 }
 
 /** The user's own addresses, lower case: every account's address and its aliases (iOS `MailStore.ownAddresses`). */

@@ -204,7 +204,7 @@ class KeptMailTest {
     fun `the opened messages, lists and values of version 2 are all there in version 3`() = runBlocking {
         mail.close()
         context.deleteDatabase(NAME)
-        val big = "<p>" + "b".repeat(600_000) + "</p>"
+        val big = "<p>" + "b".repeat(256 * 1024 - 4) + "\uD83D\uDE80é" + "b".repeat(600_000) + "</p>"
         val raw = context.openOrCreateDatabase(NAME, Context.MODE_PRIVATE, null)
         // As Room wrote version 2.
         listOf(
@@ -227,11 +227,14 @@ class KeptMailTest {
             "date":"2026-12-20T08:00:00.000Z","snippet":null,"is_read":false,"is_starred":true,"has_attachments":true,"sender_verified":true}"""
         raw.execSQL("INSERT INTO messages VALUES ('m1', '$A', ?, ?, 7)", arrayOf(detail, big))
         raw.execSQL("INSERT INTO messages VALUES ('m2', '$A', 'not json', NULL, 8)")
+        // A header no row of the cursor can hold: left out, the others come.
+        raw.execSQL("INSERT INTO messages VALUES ('m3', '$A', ?, 'x', 9)", arrayOf("h".repeat(3_000_000)))
         raw.close()
 
         mail = open()
         assertEquals(CachedMessage("m1", A, detail, big), mail.message("m1"))
         assertEquals(CachedMessage("m2", A, "not json", null), mail.message("m2"))
+        assertNull(mail.message("m3"))
         assertEquals("Sujet", mail.list("unified")!!.rows.single().subject)
         assertEquals("[1]", mail.value("accounts"))
         val found = mail.search("geneve", null, "INBOX", 10).single()
@@ -239,6 +242,96 @@ class KeptMailTest {
         // Its attachments are not known yet: the body is asked again once the message is kept by itself.
         assertFalse(mail.messages().first { it.id == "m1" }.partsKnown)
         assertEquals(java.time.Instant.parse("2026-12-20T08:00:00Z").toEpochMilli(), mail.messages().first { it.id == "m1" }.sentAt)
+    }
+
+    @Test
+    fun `an emoji where a body is cut comes back whole`() = runBlocking {
+        mail.keepHeaders(listOf(header(1)))
+        for (before in 0..1) {
+            val body = "a".repeat(before) + "\uD83D\uDE80é".repeat(400_000)
+            mail.putBody("m1", body, "", emptyList())
+            assertTrue(body == mail.message("m1")!!.body)
+        }
+        assertEquals(listOf("ab", "\uD83D\uDE80", "c"), pieces("ab\uD83D\uDE80c", 2))
+        assertTrue(pieces("", 2).isEmpty())
+    }
+
+    @Test
+    fun `a full disk that refuses the mark of the erase does not stop it`() = runBlocking {
+        mail.keepHeaders(listOf(header(1)))
+        attach(1)
+        // Nothing can be written at that name.
+        val mark = File(context.noBackupFilesDir, "$NAME.erasing").apply { mkdirs() }
+        mail.clear()
+        mark.delete()
+        assertTrue(mail.messages().isEmpty())
+        assertFalse(files.exists())
+    }
+
+    @Test
+    fun `a database that cannot be opened is deleted by a sign-out, and serves again`() = runBlocking {
+        mail.close()
+        context.deleteDatabase(NAME)
+        // The migration fails on it each time, as on a full disk.
+        context.openOrCreateDatabase(NAME, Context.MODE_PRIVATE, null).use {
+            it.execSQL("CREATE TABLE messages (id TEXT, body TEXT)")
+            it.execSQL("INSERT INTO messages VALUES ('m1', 'private')")
+            it.execSQL("PRAGMA user_version = 2")
+        }
+        mail = open()
+        assertTrue(runCatching { mail.messages() }.isFailure)
+        mail.clear()
+        assertFalse(KeptFiles(context, NAME).erasePending)
+        assertTrue(mail.messages().isEmpty())
+        assertEquals(1, mail.keepHeaders(listOf(header(2))))
+    }
+
+    @Test
+    fun `the copies made to open the files go with the message, and with its account`() = runBlocking {
+        fun copy(message: String) = File(context.cacheDir, "attachments/$message/2/billet.pdf").apply { parentFile!!.mkdirs(); writeText("x") }
+        mail.keepHeaders(listOf(header(1), header(2), header(3, account = B)))
+        val copies = listOf("m1", "m2", "m3", "forgotten", "chat").associateWith(::copy)
+        mail.remove(listOf("m1"))
+        assertEquals(listOf("m2", "m3", "forgotten", "chat"), copies.filterValues { it.exists() }.keys.toList())
+        mail.keepAccounts(setOf(A, B))
+        assertTrue(copies.getValue("forgotten").exists())
+        mail.keepAccounts(setOf(A))
+        assertEquals(listOf("m2", "chat"), copies.filterValues { it.exists() }.keys.toList())
+    }
+
+    @Test
+    fun `an account that leaves before any mail of it came stops what is being written too`() = runBlocking {
+        mail.putValue("folders:$B", B, "[]")
+        val before = mail.generation
+        mail.keepAccounts(setOf(A))
+        assertFalse(mail.guarded(before) { mail.keepHeaders(listOf(header(1, account = B))) })
+        val after = mail.generation
+        mail.keepAccounts(setOf(A))
+        assertEquals(after, mail.generation)
+    }
+
+    @Test
+    fun `a flag changed here, then back on the server, follows the server`() = runBlocking {
+        mail.keepHeaders(listOf(header(1)))
+        mail.updateFlags(listOf(header(1).row.copy(isRead = true)))
+        assertTrue(mail.folderRows(listOf(A), "INBOX").single().isRead)
+        // Marked unread again on the web: the same header as the first time.
+        assertEquals(1, mail.keepHeaders(listOf(header(1))))
+        assertFalse(mail.folderRows(listOf(A), "INBOX").single().isRead)
+    }
+
+    @Test
+    fun `the user's own download is kept beside one that is coming in, which does not replace it`() = runBlocking {
+        mail.keepHeaders(listOf(header(1)))
+        mail.putBody("m1", "{}", "", listOf(MailPart("2", "a.pdf", "application/pdf", 7)))
+        val coming = java.io.FileOutputStream(mail.partial("m1", "2").data)
+        coming.write(ByteArray(3))
+        mail.adoptAttachment("m1", "2", File(context.cacheDir, "opened.pdf").apply { writeBytes(ByteArray(7) { 1 }) })
+        // The end of the other one, written to a file that has no name any more.
+        coming.use { it.write(ByteArray(2)) }
+        assertTrue(mail.keepAttachment("m1", "2"))
+        assertEquals(List(7) { 1.toByte() }, mail.attachment("m1", "2")!!.readBytes().toList())
+        assertEquals(1, files.listFiles()!!.size)
     }
 
     private companion object {

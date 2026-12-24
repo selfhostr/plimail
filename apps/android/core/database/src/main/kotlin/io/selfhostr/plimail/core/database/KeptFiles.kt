@@ -24,6 +24,18 @@ internal class KeptFiles(private val root: File, private val copies: File, priva
         return PartialFile(File(root, "$key.part"), File(root, "$key.etag"))
     }
 
+    /** A copy on its way to being the kept file, apart from [partial] that a download may be writing. */
+    fun adopted(messageId: String, part: String) = File(root.apply { mkdirs() }, "${key(messageId, part)}.copy.part")
+
+    /** The copies made to open the attachments of these messages. */
+    fun deleteCopies(messageIds: Collection<String>) = 
+        messageIds.forEach { if (it.isNotEmpty() && File(it).name == it && it != "..") File(copies, it).deleteRecursively() }
+
+    /** The same for every message not in [messageIds]; the files of the chat are not of a message. */
+    fun keepCopies(messageIds: Set<String>) {
+        copies.listFiles()?.forEach { if (it.name != CHAT && it.name !in messageIds) it.deleteRecursively() }
+    }
+
     fun delete(messageId: String, part: String) {
         of(messageId, part).delete()
         partial(messageId, part).delete()
@@ -69,6 +81,9 @@ internal class KeptFiles(private val root: File, private val copies: File, priva
 
     companion object {
         const val COPIES = "attachments"
+
+        /** The chat keeps the files it opens there too (feature/chat, `ChatMedia`). */
+        private const val CHAT = "chat"
         const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

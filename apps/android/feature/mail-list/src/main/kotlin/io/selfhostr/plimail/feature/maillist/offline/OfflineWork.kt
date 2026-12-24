@@ -97,6 +97,7 @@ internal interface OfflineEntryPoint {
  */
 object OfflineWork {
     private const val NOW = "offline-mail-now"
+    private const val REST = "offline-mail-rest"
     private const val PERIODIC = "offline-mail"
     private const val EVERY_HOURS = 1L
 
@@ -151,12 +152,21 @@ object OfflineWork {
 
     private fun cancel(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(NOW)
+        WorkManager.getInstance(context).cancelUniqueWork(REST)
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
     }
 
     /** The app left the screen: what it did not finish goes on, when the system allows it. */
     fun leftScreen(context: Context) {
-        if (deps(context).offline().unfinished) now(context)
+        if (deps(context).offline().unfinished) rest(context)
+    }
+
+    /** Never expedited: a long download would use up the little the system grants, which new mail and shares need. */
+    internal fun rest(context: Context) {
+        val request = OneTimeWorkRequestBuilder<OfflineMailWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(REST, ExistingWorkPolicy.KEEP, request)
     }
 }
 

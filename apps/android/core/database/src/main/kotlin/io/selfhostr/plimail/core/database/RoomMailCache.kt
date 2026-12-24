@@ -3,6 +3,7 @@ package io.selfhostr.plimail.core.database
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.util.Log
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -91,7 +93,7 @@ internal data class MailHeader(
     val auto: Boolean,
 )
 
-internal data class HeaderState(val id: String, val detail: String, val auto: Boolean)
+internal data class HeaderState(val id: String, val detail: String, val auto: Boolean, val isRead: Boolean, val isStarred: Boolean)
 
 @Dao
 internal abstract class MailCacheDao {
@@ -146,7 +148,7 @@ internal abstract class MailCacheDao {
     @Query("SELECT * FROM mail WHERE id = :id")
     abstract suspend fun mail(id: String): MailEntity?
 
-    @Query("SELECT id, detail, auto FROM mail WHERE id IN (:ids)")
+    @Query("SELECT id, detail, auto, isRead, isStarred FROM mail WHERE id IN (:ids)")
     abstract suspend fun headerStates(ids: List<String>): List<HeaderState>
 
     @Query("SELECT MAX(seq) FROM mail")
@@ -240,16 +242,23 @@ internal abstract class MailCacheDao {
     abstract suspend fun setSize(messageId: String, part: String, size: Long)
 
     @Query("DELETE FROM list_rows WHERE accountId NOT IN (:ids)")
-    abstract suspend fun deleteRowsOfOtherAccounts(ids: List<String>)
+    abstract suspend fun deleteRowsOfOtherAccounts(ids: List<String>): Int
 
     @Query("DELETE FROM list_rows WHERE listKey IN (SELECT listKey FROM lists WHERE listAccountId NOT IN (:ids))")
     abstract suspend fun deleteListRowsOfOtherAccounts(ids: List<String>)
 
     @Query("DELETE FROM lists WHERE listAccountId NOT IN (:ids)")
-    abstract suspend fun deleteListsOfOtherAccounts(ids: List<String>)
+    abstract suspend fun deleteListsOfOtherAccounts(ids: List<String>): Int
 
     @Query("DELETE FROM kept_values WHERE accountId NOT IN (:ids)")
-    abstract suspend fun deleteValuesOfOtherAccounts(ids: List<String>)
+    abstract suspend fun deleteValuesOfOtherAccounts(ids: List<String>): Int
+
+    @Query("SELECT id FROM mail")
+    abstract suspend fun ids(): List<String>
+
+    /** Header and body of one state of the message: read apart, a body replaced in between would come in mixed pieces. */
+    @Transaction
+    open suspend fun read(id: String): Pair<MailEntity, List<String>>? = mail(id)?.let { it to if (it.bodyBytes == null) emptyList() else body(id) }
 
     @Transaction
     open suspend fun replaceList(key: String, accountId: String?, rows: List<CachedRow>, total: Int) {
@@ -325,7 +334,11 @@ internal abstract class MailCacheDao {
     open suspend fun keepHeaders(headers: List<KeptHeader>, now: Long): Int = headers.chunked(CHUNK).sumOf { chunk ->
         val known = headerStates(chunk.map { it.row.id }).associateBy { it.id }
         val new = chunk.filter { it.row.id !in known }
-        val changed = chunk.filter { h -> known[h.row.id]?.let { it.detail != h.detail || !it.auto } == true }
+        val changed = chunk.filter { h -> known[h.row.id]?.let {
+                // The flags also by themselves: changed here since, then back on the server.
+                it.detail != h.detail || !it.auto || it.isRead != h.row.isRead || it.isStarred != h.row.isStarred
+            } == true
+        }
         insertMail(
             new.map {
                 MailEntity(
@@ -343,7 +356,7 @@ internal abstract class MailCacheDao {
     open suspend fun putBody(id: String, body: String, text: String, parts: List<MailPart>): List<KeptAttachment> {
         val mail = mail(id) ?: return emptyList()
         deleteBodies(listOf(id))
-        body.chunked(PIECE).forEachIndexed { n, json -> insertPiece(BodyPiece(id, n, json)) }
+        pieces(body, PIECE).forEachIndexed { n, json -> insertPiece(BodyPiece(id, n, json)) }
         setBody(id, body.length.toLong(), true, mail.row.words(text))
         val before = attachmentsOf(listOf(id)).associateBy { it.part }
         deleteAttachments(listOf(id))
@@ -370,11 +383,9 @@ internal abstract class MailCacheDao {
     open suspend fun keepAccounts(ids: List<String>): Pair<Boolean, List<KeptAttachment>> {
         val gone = mailOfOtherAccounts(ids)
         val files = gone.chunked(CHUNK).flatMap { forget(it) }
-        deleteRowsOfOtherAccounts(ids)
         deleteListRowsOfOtherAccounts(ids)
-        deleteListsOfOtherAccounts(ids)
-        deleteValuesOfOtherAccounts(ids)
-        return gone.isNotEmpty() to files
+        val others = deleteRowsOfOtherAccounts(ids) + deleteListsOfOtherAccounts(ids) + deleteValuesOfOtherAccounts(ids)
+        return (gone.isNotEmpty() || others > 0) to files
     }
 
     private companion object {
@@ -391,6 +402,9 @@ private fun CachedRow.words(text: String): String =
     searchable(listOf(fromName.orEmpty(), fromEmail.orEmpty(), subject.orEmpty(), snippet.orEmpty(), text.take(MAX_TEXT)).joinToString(" "))
 
 private const val MAX_TEXT = 20_000
+
+/** Characters of a header the migration reads: under the 2 MB of a row, whatever the letters. */
+private const val MAX_DETAIL = 500_000
 
 @Database(
     entities = [
@@ -435,8 +449,9 @@ internal val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`type` TEXT NOT NULL, `size` INTEGER NOT NULL, `keptBytes` INTEGER, `attempts` INTEGER NOT NULL, `retryAt` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`messageId`, `part`))",
         )
+        // A header too large to be read back in one row could not be read before either: it must not stop the others.
         // The length only: a body of more than 2 MB cannot be read in one row, but SQLite cuts it by itself below.
-        db.query("SELECT id, accountId, detail, seq, length(body) FROM messages").use { c ->
+        db.query("SELECT id, accountId, detail, seq, length(body) FROM messages WHERE length(detail) < $MAX_DETAIL").use { c ->
             while (c.moveToNext()) {
                 val row = rowOf(c.getString(0), c.getString(1), c.getString(2))
                 db.insert(
@@ -471,7 +486,7 @@ internal val MIGRATION_2_3 = object : Migration(2, 3) {
             }
         }
         db.execSQL(
-            "WITH RECURSIVE pieces(id, n, total) AS (SELECT id, 0, length(body) FROM messages WHERE length(body) > 0 " +
+            "WITH RECURSIVE pieces(id, n, total) AS (SELECT id, 0, length(body) FROM messages WHERE length(body) > 0 AND id IN (SELECT id FROM mail) " +
                 "UNION ALL SELECT id, n + 1, total FROM pieces WHERE (n + 1) * $PIECE < total) " +
                 "INSERT INTO mail_bodies (id, n, json) SELECT p.id, p.n, substr(m.body, p.n * $PIECE + 1, $PIECE) FROM pieces p JOIN messages m ON m.id = p.id",
         )
@@ -495,6 +510,8 @@ class RoomMailCache internal constructor(
     private val db: MailCacheDatabase,
     private val files: KeptFiles,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Deletes the database's file, when it cannot be emptied. */
+    private val deleteDatabase: () -> Boolean = { false },
 ) : MailCache, KeptMail {
     private val dao = db.dao()
 
@@ -523,16 +540,20 @@ class RoomMailCache internal constructor(
 
     override suspend fun updateFlags(rows: List<CachedRow>) = dao.updateFlags(rows)
 
-    override suspend fun remove(ids: Collection<String>) = delete(dao.remove(ids.toList()))
+    override suspend fun remove(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        delete(dao.remove(ids.toList()))
+        // What was copied to open its attachments goes with the message.
+        withContext(Dispatchers.IO) { files.deleteCopies(ids) }
+    }
 
     override suspend fun value(key: String): String? = dao.value(key)
 
     override suspend fun putValue(key: String, accountId: String?, json: String) = dao.putValue(ValueEntity(key, accountId, json))
 
     override suspend fun message(id: String): CachedMessage? {
-        val mail = dao.mail(id) ?: return null
-        val body = if (mail.bodyBytes == null) null else dao.body(id).takeIf { it.isNotEmpty() }?.joinToString("")
-        return CachedMessage(id, mail.row.accountId, mail.detail, body)
+        val (mail, pieces) = dao.read(id) ?: return null
+        return CachedMessage(id, mail.row.accountId, mail.detail, pieces.takeIf { it.isNotEmpty() }?.joinToString(""))
     }
 
     override suspend fun putMessage(id: String, accountId: String, detail: String, row: CachedRow?, sentAt: Long) =
@@ -563,17 +584,26 @@ class RoomMailCache internal constructor(
             val known = dao.attachmentsOf(listOf(messageId)).firstOrNull { it.part == part } ?: return@withContext
             if (known.keptBytes != null || file.length() > MAX_ADOPTED || dao.mail(messageId)?.auto != true) return@withContext
             guarded(gen) {
-                file.copyTo(partial(messageId, part).data, overwrite = true)
-                keepAttachment(messageId, part)
+                val copy = files.adopted(messageId, part)
+                try {
+                    file.copyTo(copy, overwrite = true)
+                    if (keep(messageId, part, copy)) files.partial(messageId, part).delete()
+                } finally {
+                    copy.delete()
+                }
             }
         }
     }
 
     override suspend fun keepAccounts(accountIds: Set<String>) {
         val (gone, attachments) = dao.keepAccounts(accountIds.toList())
+        if (!gone) return
         // What is being downloaded for the account that left is not written.
-        if (gone) erases.incrementAndGet()
+        erases.incrementAndGet()
         delete(attachments)
+        // Also of its messages the phone no longer knew: a copy says nothing of its account.
+        val known = dao.ids().toHashSet()
+        withContext(Dispatchers.IO) { files.keepCopies(known) }
     }
 
     // ---- What is kept by itself ----------------------------------------------------------------------------
@@ -603,14 +633,17 @@ class RoomMailCache internal constructor(
 
     override suspend fun keepAttachment(messageId: String, part: String): Boolean = withContext(Dispatchers.IO) {
         val partial = files.partial(messageId, part)
-        val target = files.of(messageId, part)
-        val kept = partial.data.isFile && dao.setKept(messageId, part, partial.data.length()) > 0 && partial.data.renameTo(target)
-        if (!kept) {
-            dao.notKept(messageId, part)
-            partial.delete()
-        }
-        partial.etag.delete()
+        // Kept meanwhile from the user's own download: that one is whole, and stays.
+        val kept = attachment(messageId, part)?.isFile == true || keep(messageId, part, partial.data)
+        partial.delete()
         kept
+    }
+
+    /** [file] becomes the kept one. */
+    private suspend fun keep(messageId: String, part: String, file: File): Boolean {
+        val kept = file.isFile && dao.setKept(messageId, part, file.length()) > 0 && file.renameTo(files.of(messageId, part))
+        if (!kept) dao.notKept(messageId, part)
+        return kept
     }
 
     override suspend fun fit(maxBytes: Long, retryAt: Long) {
@@ -645,17 +678,29 @@ class RoomMailCache internal constructor(
     override suspend fun clear() = withContext(Dispatchers.IO + NonCancellable) {
         // At once: what waits to be written is already too late.
         erases.incrementAndGet()
-        files.markErasing()
+        // A full disk refuses even that: the erase goes on all the same.
+        try {
+            files.markErasing()
+        } catch (e: IOException) {
+            Log.w(TAG, "the erase could not be marked", e)
+        }
         writing.withLock {
-            // The files first: the database is the slower one, and nothing opens them without it.
+            // The files first: the database is the slower one, nothing opens them without it, and they leave it room.
             files.clear()
-            db.clearAllTables()
+            try {
+                db.clearAllTables()
+            } catch (e: Exception) {
+                // It cannot be opened (a migration that found the disk full) or written: the file itself goes.
+                Log.w(TAG, "the mail database could not be emptied, it is deleted", e)
+                if (!deleteDatabase()) throw e
+            }
         }
         files.erased()
     }
 
     companion object {
         const val FILE = "mail-cache.db"
+        private const val TAG = "RoomMailCache"
 
         /** The largest attachment kept: `OfflineRules.UNMETERED_MAX` of feature/mail-list. */
         private const val MAX_ADOPTED = 25L * 1024 * 1024
@@ -672,8 +717,8 @@ class RoomMailCache internal constructor(
             if (files.erasePending) {
                 // The last erase did not end: finished here, before anything can be read.
                 files.clear()
-                context.deleteDatabase(name)
-                files.erased()
+                // The mark stays when the file does, for the next start.
+                if (context.deleteDatabase(name) || !context.getDatabasePath(name).exists()) files.erased()
             }
             return RoomMailCache(
                 Room.databaseBuilder(context, MailCacheDatabase::class.java, name)
@@ -682,6 +727,7 @@ class RoomMailCache internal constructor(
                     .build(),
                 files,
                 clock,
+                { context.deleteDatabase(name) },
             )
         }
 

@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.maillist.offline
 
 import io.selfhostr.plimail.core.database.KeptAttachment
 import io.selfhostr.plimail.core.database.KeptMessage
+import io.selfhostr.plimail.core.network.AnswerTooLargeException
 import io.selfhostr.plimail.core.network.ApiException
 
 private const val MIB = 1024L * 1024
@@ -42,6 +43,9 @@ object OfflineRules {
     /** Bodies asked as a read because the server must repair them: at most this many a pass, and once a message (once more, a day later, when that failed). */
     const val REPAIRS_PER_PASS = 10
     const val REPAIRS_PER_MESSAGE = 2
+
+    /** Attempts of what is not asked again by itself: a body too large to be read in the background. */
+    const val GIVEN_UP = 1_000_000
 }
 
 /** The phone as it is now. */
@@ -79,12 +83,16 @@ enum class Failure {
     /** This request alone. */
     Refused,
 
+    /** More than is read in the background: never asked again, the user opens it. */
+    TooLarge,
+
     /** Not our server, or no session: nothing more in this pass. */
     Stop,
     ;
 
     companion object {
         fun of(e: Throwable): Failure = when {
+            e is AnswerTooLargeException -> TooLarge
             e !is ApiException || e.payload?.error.isNullOrBlank() || e.status == 401 -> Stop
             e.status == 404 -> Gone
             e.status in setOf(429, 503, 504) -> Later
@@ -94,15 +102,18 @@ enum class Failure {
 }
 
 /**
- * When something that failed [attempts] times is asked again. A refusal of its own waits an hour, then longer; a server
- * that was busy or silent says little of the message, which is put aside only when it is the one that fails every time.
+ * When something that failed [attempts] times is asked again. A refusal of its own waits a quarter of an hour, then
+ * twice as long each time, up to a day. A server that was busy or silent says little of the message (a train, a lift): it
+ * is put aside only when it is the one that fails every time, and never for more than an hour.
  */
 internal fun retryAt(now: Long, attempts: Int, refused: Boolean): Long {
     val times = if (refused) attempts else attempts - 2
     if (times <= 0) return 0
-    val base = if (refused) HOUR else HOUR / 4
-    return now + minOf(OfflineRules.DAY_MS, base shl minOf(times - 1, 7))
+    return now + minOf(if (refused) OfflineRules.DAY_MS else HOUR, (HOUR / 4) shl minOf(times - 1, 7))
 }
+
+/** Its wait is over; one of more than a day was written by a clock that was wrong. */
+private fun due(retryAt: Long, now: Long) = retryAt <= now || retryAt > now + 2 * OfflineRules.DAY_MS
 
 /** One thing to download. */
 internal sealed interface Download {
@@ -117,6 +128,8 @@ internal sealed interface Download {
         override val sentAt: Long,
         override val attempts: Int,
         val plainReads: Int = 0,
+        /** The server must repair it: asked as a read, which it does then (`OfflineMail`). */
+        val repair: Boolean = false,
     ) : Download
 
     data class File(
@@ -138,8 +151,8 @@ internal sealed interface Download {
 private val documentTypes = setOf("application/pdf", "application/x-pdf", "application/vnd.apple.pkpass", "application/vnd.apple.pkpasses")
 
 /**
- * What is missing, in the order it is downloaded: the bodies of the last days, then their documents (PDF and passes),
- * the other bodies, the other documents, then every other attachment; the newest message first each time. What would be
+ * What is missing, in the order it is downloaded: the bodies of the last days, then their documents (PDF and passes)
+ * and the bodies to repair (a bar code in the mail), the other bodies, the other documents and repairs, then every other attachment; the newest message first each time. What would be
  * thrown out at once to stay under [maxBytes] is not asked.
  */
 internal class DownloadQueue(
@@ -159,7 +172,7 @@ internal class DownloadQueue(
         val byId = messages.associateBy { it.id }
         messages.forEach { m ->
             m.bodyBytes?.let { kept += Item(m.sentAt, true, it) }
-            if (m.auto && (m.bodyBytes == null || !m.partsKnown) && m.retryAt <= now) {
+            if (m.auto && (m.bodyBytes == null || !m.partsKnown) && m.attempts < OfflineRules.GIVEN_UP && due(m.retryAt, now)) {
                 waiting += Download.Body(m.id, m.accountId, m.sentAt, m.attempts, m.plainReads)
             }
         }
@@ -175,14 +188,14 @@ internal class DownloadQueue(
         private set
 
     private fun offer(auto: Boolean, accountId: String, sentAt: Long, a: KeptAttachment) {
-        if (auto && a.retryAt <= now) waiting += Download.File(a.messageId, accountId, sentAt, a.attempts, a.part, a.filename, a.type, a.size)
+        if (auto && due(a.retryAt, now)) waiting += Download.File(a.messageId, accountId, sentAt, a.attempts, a.part, a.filename, a.type, a.size)
     }
 
     private fun tier(d: Download): Int {
         val recent = d.sentAt >= now - OfflineRules.RECENT_MS
         return when {
-            d is Download.Body -> if (recent) 0 else 2
-            (d as Download.File).document -> if (recent) 1 else 3
+            d is Download.Body && !d.repair -> if (recent) 0 else 2
+            d is Download.Body || (d as Download.File).document -> if (recent) 1 else 3
             else -> 4
         }
     }
@@ -205,6 +218,11 @@ internal class DownloadQueue(
     /** There is room for it without what is older, which goes first. */
     private fun fits(d: Download, bytes: Long): Boolean = total + bytes <= maxBytes ||
         bytes + kept.filter { if (d is Download.Body) it.body && it.sentAt >= d.sentAt else it.body || it.sentAt >= d.sentAt }.sumOf { it.bytes } <= maxBytes
+
+    /** The server gives [d] only to a read. */
+    fun toRepair(d: Download.Body) {
+        waiting += d.copy(repair = true)
+    }
 
     fun arrived(d: Download.Body, bytes: Long, attachments: List<KeptAttachment>) {
         kept += Item(d.sentAt, true, bytes)

@@ -52,6 +52,21 @@ class AttachmentDownloaderTest {
     }
 
     @Test
+    fun `a copy of a kept file made while the mail is erased is not left behind`() = runTest {
+        val kept = File(root, "kept").apply { writeBytes(bytes) }
+        assertTrue(downloader.copyOf(kept, MESSAGE, "1.2", "plan.pdf").readBytes().contentEquals(bytes))
+        File(dir(), "plan.pdf").delete()
+        var asked = 0
+        // Moves on once the copy began, or once it has its name.
+        for (at in 1..2) {
+            asked = 0
+            val erased = AttachmentDownloader(PlimailHttp.client(mock.current), root, Dispatchers.Unconfined, generation = { if (asked++ < at) 0 else 1 })
+            assertThrows<java.io.IOException> { erased.copyOf(kept, MESSAGE, "1.2", "plan.pdf") }
+            assertTrue(dir().listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test
     fun `a cut download resumes with Range and If-Range and appends the 206`() = runTest {
         mock.server.enqueue(
             MockResponse().setHeader("Content-Disposition", "attachment").setHeader("ETag", "\"e1\"").setBody(Buffer().write(bytes)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),

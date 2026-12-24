@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.maillist.offline
 
 import io.selfhostr.plimail.core.database.KeptAttachment
 import io.selfhostr.plimail.core.database.KeptMessage
+import io.selfhostr.plimail.core.network.AnswerTooLargeException
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.ErrorPayload
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -94,8 +95,26 @@ class OfflineRulesTest {
     @Test
     fun `retries get rarer, and a silent server does not put a message aside at once`() {
         val hour = 3_600_000L
-        assertEquals(listOf(now + hour, now + 2 * hour, now + 4 * hour), (1..3).map { retryAt(now, it, refused = true) })
+        assertEquals(listOf(now + hour / 4, now + hour / 2, now + hour, now + 2 * hour), (1..4).map { retryAt(now, it, refused = true) })
         assertEquals(now + OfflineRules.DAY_MS, retryAt(now, 50, refused = true))
         assertEquals(listOf(0L, 0L, now + hour / 4), (1..3).map { retryAt(now, it, refused = false) })
+        // A day in trains and lifts: never for more than an hour.
+        assertEquals(now + hour, retryAt(now, 50, refused = false))
+    }
+
+    @Test
+    fun `a wait written by a clock that was wrong is over, a body too large is never asked again`() {
+        val wrong = now + 400 * OfflineRules.DAY_MS
+        val messages = listOf(message("a", 0, null, retryAt = wrong), message("b", 1), message("c", 0, null).copy(attempts = OfflineRules.GIVEN_UP))
+        assertEquals(listOf("a", "b/x.pdf"), DownloadQueue(messages, listOf(file("b", "x.pdf", retryAt = wrong)), now).drain())
+        assertEquals(Failure.TooLarge, Failure.of(AnswerTooLargeException()))
+    }
+
+    @Test
+    fun `a bar code to repair comes with the documents of its days, before the older mail`() {
+        val queue = DownloadQueue(listOf(message("pass", 0, null), message("old", 20, null), message("ticket", 1)), listOf(file("ticket", "t.pdf")), now)
+        queue.toRepair(queue.next(all) as Download.Body)
+        assertTrue((queue.next(all) as Download.Body).repair)
+        assertEquals(listOf("ticket/t.pdf", "old"), queue.drain())
     }
 }

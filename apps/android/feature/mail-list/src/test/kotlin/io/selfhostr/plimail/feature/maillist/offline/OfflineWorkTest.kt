@@ -30,6 +30,9 @@ class OfflineWorkTest {
         repeat(2) { OfflineWork.schedule(context) }
         val now = manager.getWorkInfosForUniqueWork("offline-mail-now").get().single()
         assertEquals(NetworkType.CONNECTED, now.constraints.requiredNetworkType)
+        // What the app did not finish does not hold back the mail of a push.
+        OfflineWork.rest(context)
+        assertTrue(manager.getWorkInfosForUniqueWork("offline-mail-rest").get().single().constraints.requiresBatteryNotLow())
         val periodic = manager.getWorkInfosForUniqueWork("offline-mail").get().single()
         assertTrue(periodic.constraints.requiresBatteryNotLow())
         assertEquals(3_600_000L, periodic.periodicityInfo!!.repeatIntervalMillis)
@@ -42,6 +45,7 @@ class OfflineWorkTest {
         val parsed = PlimailHttp.json.decodeFromString(MessageBody.serializer(), body)
         assertEquals("Porte B32 & siège", parsed.searchText().replace(Regex("\\s+"), " ").trim())
         assertEquals("", parsed.copy(pgp = MessageBody.Pgp.ENCRYPTED, text = "-----BEGIN PGP MESSAGE-----").searchText())
+        assertEquals("Porte B32 & siège Ouvrez ceci", parsed.copy(text = "Ouvrez\n  ceci").searchText())
         // The size of a file in base64 is the one of the text that carries it.
         assertEquals(300L, parsed.copy(attachments = listOf(AttachmentInfo("2", "a", "b", 400.toBigDecimal()))).parts().single().size)
     }

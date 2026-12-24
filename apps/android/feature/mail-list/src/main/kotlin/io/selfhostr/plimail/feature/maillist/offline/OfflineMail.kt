@@ -31,7 +31,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import retrofit2.Response
+import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -136,6 +138,9 @@ class OfflineMail @Inject constructor(
 
     private class Erased : Ended()
 
+    /** The file is kept already, whole: [bytes]. */
+    private class Here(val bytes: Long) : Exception()
+
     private inner class Pass {
         private val generation = store.generation
         private val now = clock.millis()
@@ -147,7 +152,7 @@ class OfflineMail @Inject constructor(
         /** Our server answered something in this pass: a silence that follows may be the message's fault. */
         @Volatile
         private var answered = false
-        private val repairs = ArrayList<Download.Body>()
+        private val repairs = AtomicInteger()
 
         /** False when the mail was erased meanwhile. */
         suspend fun run(): Boolean {
@@ -318,7 +323,10 @@ class OfflineMail @Inject constructor(
                             val next = choosing.withLock { queue.next(allowance(), paused()) } ?: break
                             try {
                                 when (next) {
-                                    is Download.Body -> body(next)?.let { (bytes, parts) -> choosing.withLock { queue.arrived(next, bytes, parts) } }
+                                    is Download.Body -> {
+                                        val got = if (next.repair) repair(next) else body(next) { choosing.withLock { queue.toRepair(next) } }
+                                        got?.let { (bytes, parts) -> choosing.withLock { queue.arrived(next, bytes, parts) } }
+                                    }
                                     is Download.File -> file(next)?.let { choosing.withLock { queue.arrived(next, it) } }
                                 }
                             } catch (_: Erased) {
@@ -333,7 +341,6 @@ class OfflineMail @Inject constructor(
             }
             if (store.generation != generation) throw Erased()
             if (stopped) return
-            repair()
             unfinished = paused().isNotEmpty()
         }
 
@@ -342,10 +349,16 @@ class OfflineMail @Inject constructor(
         }
 
         /** The body as a prefetch: the server gives it the lowest priority, and may say no. The size and the attachments. */
-        private suspend fun body(job: Download.Body): Pair<Long, List<KeptAttachment>>? {
+        private suspend fun body(job: Download.Body, toRepair: suspend () -> Unit): Pair<Long, List<KeptAttachment>>? {
             val answer = ask(job) { mail.mailGetBody(job.messageId, prefetch = "1") } ?: return null
             if (answer.code() == 204) {
-                if (answer.headers()["X-Prefetch"] == "repair") synchronized(repairs) { repairs += job } else pause(job.accountId)
+                when {
+                    answer.headers()["X-Prefetch"] != "repair" -> pause(job.accountId)
+                    // Asked enough: tomorrow the server may have repaired it for someone else, no need to ask at each pass.
+                    job.plainReads >= OfflineRules.REPAIRS_PER_MESSAGE ->
+                        write { store.failed(job.messageId, null, job.attempts, now + OfflineRules.DAY_MS) }
+                    repairs.incrementAndGet() <= OfflineRules.REPAIRS_PER_PASS -> toRepair()
+                }
                 return null
             }
             return keep(job, answer)
@@ -360,28 +373,31 @@ class OfflineMail @Inject constructor(
 
         /**
          * A stored body the server must repair (an image not found the first time) is refused to every prefetch, so it would
-         * never be on the phone. It is asked once as a read, after everything else, and once more the next day: this never
-         * marks the mail read. To delete, with `KeptMessage.plainReads`, once the server repairs by itself.
+         * never be on the phone. It is asked once as a read, with the documents of its days (it is often a bar code), and
+         * once more the next day: this never marks the mail read. To delete, with `KeptMessage.plainReads`, once the server
+         * repairs by itself.
          */
-        private suspend fun repair() {
-            repairs.filter { it.plainReads < OfflineRules.REPAIRS_PER_MESSAGE && !paused(it.accountId) }.sortedByDescending { it.sentAt }
-                .take(OfflineRules.REPAIRS_PER_PASS).forEach { job ->
-                    // Counted before it is asked: a failure, or the end of the process, does not ask again at each pass.
-                    write { store.plainRead(job.messageId, now + OfflineRules.DAY_MS) }
-                    ask(job, count = false) { mail.mailGetBody(job.messageId) }?.let { keep(job, it) }
-                    if (stopped) return
-                }
+        private suspend fun repair(job: Download.Body): Pair<Long, List<KeptAttachment>>? {
+            // Counted before it is asked: a failure, or the end of the process, does not ask again at each pass.
+            write { store.plainRead(job.messageId, now + OfflineRules.DAY_MS) }
+            return ask(job, count = false) { mail.mailGetBody(job.messageId) }?.let { keep(job, it) }
         }
 
         private suspend fun file(job: Download.File): Long? {
             val partial = store.partial(job.messageId, job.part)
-            val max = allowance().attachment
             val got = ask(job) {
-                files.fetch(job, max, partial) { append ->
-                    // Opened as a write: after an erase no file is made, and one already open is no longer in any folder.
-                    var output: FileOutputStream? = null
-                    write { output = FileOutputStream(partial.data, append) }
-                    checkNotNull(output)
+                // Looked at again each time a request of the user came in between: the Wi-Fi may be left, and the user may
+                // have downloaded this very file.
+                val max = allowance().attachment
+                val here = here(job)
+                when {
+                    here != null -> Fetched.Done(here)
+                    max == 0L || job.size > max -> Fetched.NotNow
+                    else -> try {
+                        files.fetch(job, max, partial) { from -> open(job, partial.data, from) }
+                    } catch (e: Here) {
+                        Fetched.Done(e.bytes)
+                    }
                 }
             }
             when (got) {
@@ -391,9 +407,24 @@ class OfflineMail @Inject constructor(
                     return got.bytes.takeIf { kept }
                 }
                 is Fetched.TooLarge -> write { store.setSize(job.messageId, job.part, got.bytes) }
-                null -> Unit
+                Fetched.NotNow, null -> Unit
             }
             return null
+        }
+
+        /** The size of the kept file, when the user's own download was kept meanwhile. */
+        private suspend fun here(job: Download.File): Long? = cache.attachment(job.messageId, job.part)?.length()
+
+        /** Opened as a write: after an erase no file is made, and one already open is no longer in any folder. */
+        private suspend fun open(job: Download.File, file: File, from: Long): FileOutputStream {
+            var output: FileOutputStream? = null
+            write {
+                here(job)?.let { throw Here(it) }
+                // The rest of a file whose start went away is not the file.
+                if (from > 0 && file.length() != from) throw IOException("the part kept is gone")
+                output = FileOutputStream(file, from > 0)
+            }
+            return checkNotNull(output)
         }
 
         /** The answer, or null when it failed: written down, and what it says of the next requests is done. */
@@ -417,6 +448,7 @@ class OfflineMail @Inject constructor(
             }
             when (failure) {
                 Failure.Gone -> write { if (job is Download.Body) store.remove(listOf(job.messageId)) else failed(job, refused = true) }
+                Failure.TooLarge -> write { store.failed(job.messageId, null, OfflineRules.GIVEN_UP, 0) }
                 Failure.Refused -> if (count) write { failed(job, refused = true) }
                 Failure.Later -> {
                     pause(job.accountId, retryAfter)

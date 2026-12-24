@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { useMe } from '../app/api.ts';
-import { avatarStyle } from '../avatarStyle.ts';
 import {
   Check,
   ConfirmDialog,
@@ -104,7 +103,7 @@ export function UserMenu({
 
 export function UserAvatar({ user }: { user: AdminUserX }) {
   return (
-    <span aria-hidden="true" className={s.avatar} style={avatarStyle(user.avatarColor)}>
+    <span aria-hidden="true" className={s.avatar}>
       {user.username.charAt(0).toUpperCase()}
     </span>
   );

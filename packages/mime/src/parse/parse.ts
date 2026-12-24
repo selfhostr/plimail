@@ -181,7 +181,9 @@ function crOnlyAsCrlf(raw: Uint8Array, warn?: Warn): Uint8Array {
 const withoutLineEndBlanks = (text: string): string =>
   text.replace(/[ \t]+/g, (run, at: number) => {
     const next = at + run.length;
-    return next === text.length || text[next] === '\n' || (text[next] === '\r' && text[next + 1] === '\n') ? '' : run;
+    return next === text.length || text[next] === '\n' || (text[next] === '\r' && text[next + 1] === '\n')
+      ? ''
+      : run;
   });
 
 export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {

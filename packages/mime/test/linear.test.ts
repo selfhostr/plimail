@@ -10,7 +10,34 @@ import { cpuTimed } from './cpuTime.ts';
 const SIZE = 400_000;
 /** Generous for a loaded machine: a quadratic pass takes minutes at this size. */
 const LIMIT_MS = 4_000;
-const SHAPES = [' ', '\t', '(', ')', '<', '>', '"', "'", ',', ';', ':', '.', '=', '&', '&#', '[', '{', '/*', '-', 'a', ', ', '( ', '< ', 'url(', '<b', '\u00a0'];
+const SHAPES = [
+  ' ',
+  '\t',
+  '(',
+  ')',
+  '<',
+  '>',
+  '"',
+  "'",
+  ',',
+  ';',
+  ':',
+  '.',
+  '=',
+  '&',
+  '&#',
+  '[',
+  '{',
+  '/*',
+  '-',
+  'a',
+  ', ',
+  '( ',
+  '< ',
+  'url(',
+  '<b',
+  '\u00a0',
+];
 const run = (shape: string) => shape.repeat(Math.ceil(SIZE / shape.length));
 
 const CONTEXTS: Record<string, (x: string) => string> = {
@@ -29,24 +56,40 @@ const CONTEXTS: Record<string, (x: string) => string> = {
 };
 
 describe('received HTML', () => {
-  it.each(Object.keys(CONTEXTS))('is cleaned in linear time: %s', async (name) => {
-    for (const shape of SHAPES) {
-      const html = (CONTEXTS[name] as (x: string) => string)(run(shape));
-      const { value, ms } = await cpuTimed(async () => sanitizeEmail(html, { onWarning: () => {} }));
-      expect(ms, `${name} ${JSON.stringify(shape)}`).toBeLessThan(LIMIT_MS);
-      const again = await cpuTimed(async () => dropLocalImageRefs(value));
-      expect(again.ms, `${name} ${JSON.stringify(shape)}, shown`).toBeLessThan(LIMIT_MS);
-    }
-  }, 240_000);
+  it.each(Object.keys(CONTEXTS))(
+    'is cleaned in linear time: %s',
+    async (name) => {
+      for (const shape of SHAPES) {
+        const html = (CONTEXTS[name] as (x: string) => string)(run(shape));
+        const { value, ms } = await cpuTimed(async () => sanitizeEmail(html, { onWarning: () => {} }));
+        expect(ms, `${name} ${JSON.stringify(shape)}`).toBeLessThan(LIMIT_MS);
+        const again = await cpuTimed(async () => dropLocalImageRefs(value));
+        expect(again.ms, `${name} ${JSON.stringify(shape)}, shown`).toBeLessThan(LIMIT_MS);
+      }
+    },
+    240_000,
+  );
 });
 
 describe('received headers', () => {
   const latin1 = (s: string) => new Uint8Array(Buffer.from(s, 'latin1'));
-  it.each(['Received', 'Date', 'Subject', 'From', 'To', 'References', 'Authentication-Results', 'Content-Type', 'Autocrypt'])(
+  it.each([
+    'Received',
+    'Date',
+    'Subject',
+    'From',
+    'To',
+    'References',
+    'Authentication-Results',
+    'Content-Type',
+    'Autocrypt',
+  ])(
     'are read in linear time: %s',
     async (name) => {
       for (const shape of SHAPES) {
-        const raw = latin1(`${name}: a${run(shape)}b\r\n${name === 'From' ? '' : 'From: a@b.example\r\n'}\r\nhi\r\n`);
+        const raw = latin1(
+          `${name}: a${run(shape)}b\r\n${name === 'From' ? '' : 'From: a@b.example\r\n'}\r\nhi\r\n`,
+        );
         const { ms } = await cpuTimed(async () => {
           parseHeadersOnly(raw);
           stampOf(raw, 'a@b.example');

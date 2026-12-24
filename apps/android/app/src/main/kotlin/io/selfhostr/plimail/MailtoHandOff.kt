@@ -17,10 +17,12 @@ internal object MailtoHandOff {
     private const val SUBJECT = "mailto_subject"
     private const val BODY = "mailto_body"
 
-    /** The link an outside app's intent asks for (its data and the SENDTO extras), or null when it is not a mailto link. */
-    fun parse(intent: Intent): MailtoLink? {
-        if (intent.action != Intent.ACTION_SENDTO && intent.action != Intent.ACTION_VIEW) return null
-        return MailtoLink.of(
+    /**
+     * The link an outside app's intent asks for (its data and the SENDTO extras), or null when it is not a mailto link, or
+     * holds an extra of a class this app does not have (reading it throws).
+     */
+    fun parse(intent: Intent): MailtoLink? = try {
+        if (intent.action != Intent.ACTION_SENDTO && intent.action != Intent.ACTION_VIEW) null else MailtoLink.of(
             data = intent.dataString,
             email = intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList().orEmpty(),
             cc = intent.getStringArrayExtra(Intent.EXTRA_CC)?.toList().orEmpty(),
@@ -28,6 +30,8 @@ internal object MailtoHandOff {
             subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
             text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
         )
+    } catch (_: RuntimeException) {
+        null
     }
 
     /** By the app's own entry, as the notifications and widgets: a running MainActivity gets onNewIntent. */

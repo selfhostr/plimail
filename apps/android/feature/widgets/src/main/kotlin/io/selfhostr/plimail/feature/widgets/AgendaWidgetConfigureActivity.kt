@@ -65,7 +65,8 @@ class AgendaWidgetConfigureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val appWidgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        // Any app can open this screen: an extra of a class this one does not have makes the reading throw.
+        val appWidgetId = runCatching { intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) }.getOrNull()
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         // Backed out: the widget is not added (or, edited, keeps its configuration).

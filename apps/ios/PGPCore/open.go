@@ -223,6 +223,8 @@ type Opened struct {
 	Attachments []parsedAttachment `json:"attachments"`
 	// The signature: the one of the OpenPGP message, else the one of a multipart/signed inside it.
 	Signature Verification `json:"signature"`
+	// It holds a signature that covers a part of it only.
+	PartlySigned bool `json:"partlySigned"`
 	// signed is the multipart/signed of the plaintext (signed, then encrypted).
 	signed *Analysis
 }
@@ -244,7 +246,9 @@ func openPlaintext(data []byte) (*Opened, error) {
 	if o.Attachments == nil {
 		o.Attachments = []parsedAttachment{}
 	}
-	if inner := analyze(data); inner != nil && inner.Kind == "signed" {
+	inner := analyze(data)
+	o.PartlySigned = inner != nil && inner.Kind == "partlySigned"
+	if inner != nil && inner.Kind == "signed" {
 		o.signed = inner
 		// The signature part of a multipart/signed is not one of the message's files.
 		kept := o.Attachments[:0]

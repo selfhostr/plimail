@@ -471,6 +471,9 @@ struct ReadView: View {
             .frame(height: bodyHeight)
         } else if let failure {
             VStack(alignment: .leading, spacing: 12) {
+        } else if let signed = pgp?.signedText {
+            // The message shows more than what is signed (the lines of the signature's armor): the signed text alone.
+            PGPPlainText(text: signed)
                 ErrorText(message: failure)
                 Button("Réessayer") { Task { await load() } }
                     .plimailFont(15, weight: .medium)

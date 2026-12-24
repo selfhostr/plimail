@@ -30,6 +30,8 @@ struct PGPVerification: Decodable, Sendable, Hashable {
     var state: String
     var keyId: String?
     var fingerprint: String?
+    /// What the signature covers, when the message shows more than that: shown in its place.
+    var text: String?
 }
 
 /// A decrypted message (PGPCore's `Opened`): text only, never HTML.
@@ -46,6 +48,8 @@ struct PGPOpened: Decodable, Sendable {
     var subject: String?
     var attachments: [File]
     var signature: PGPVerification
+    /// It holds a signature that covers a part of it only.
+    var partlySigned: Bool?
 }
 
 /// What a key says about itself (PGPCore's `KeyInfo`).

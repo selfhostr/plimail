@@ -124,7 +124,7 @@ struct PGPBanner: View {
         case .bad: String(localized: "La signature ne correspond pas au contenu : le message a pu être modifié.")
         case .unknown:
             String(localized: "La clé qui a signé ce message n'est pas dans votre trousseau. Importez-la pour vérifier.")
-        case .partial: String(localized: "Une partie seulement du message est signée.")
+        case .partial: MailWarning.partlySigned.text
         case .unsigned: nil
         }
     }
@@ -201,6 +201,21 @@ struct PGPUnlockSheet: View {
     }
 }
 
+/// Text the app itself read in an OpenPGP message.
+struct PGPPlainText: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .plimailFont(15)
+            .foregroundStyle(Color.inkBody)
+            .lineSpacing(3)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("pgpPlainText")
+    }
+}
+
 /// The decrypted message: its text, as text (the server never sanitized it, so no HTML is drawn), and its files.
 struct PGPPlainView: View {
     let plain: PGPOpened
@@ -209,13 +224,7 @@ struct PGPPlainView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(plain.text)
-                .plimailFont(15)
-                .foregroundStyle(Color.inkBody)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("pgpPlainText")
+            PGPPlainText(text: plain.text)
             if !plain.attachments.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(plain.attachments) { file in

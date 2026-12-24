@@ -38,6 +38,8 @@ type Verification struct {
 	State       string `json:"state"`
 	KeyID       string `json:"keyId,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// What the signature covers, when the block it is in shows more than that (VerifyCleartext): shown in its place.
+	Text string `json:"text,omitempty"`
 }
 
 // keyRing reads the armored public keys (a JSON array of strings); a damaged key verifies nothing. Nil when none
@@ -145,7 +147,11 @@ func VerifyCleartext(cleartext string, keysJSON []byte) []byte {
 	if err != nil {
 		return marshal(Verification{State: "bad"})
 	}
-	return marshal(verificationOf(&result.VerifyResult))
+	v := verificationOf(&result.VerifyResult)
+	if v.State == "good" && hasArmorHeaders(cleartext) {
+		v.Text = string(result.Cleartext())
+	}
+	return marshal(v)
 }
 
 // EncryptionKeyIDs is the key IDs an armored message is encrypted to, lower-case hex, as a JSON array;

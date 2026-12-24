@@ -98,15 +98,16 @@ public enum PGPVerdict: String, Sendable, Hashable {
     /// Not signed.
     case unsigned
 
-    /// The verdict of PGPCore's signature `state` (`good`, `bad`, `unknownKey`, `none`) made by `fingerprint`.
-    public init(state: String, fingerprint: String?, senderKeys: [PGPSenderKey]) {
+    /// The verdict of PGPCore's signature `state` (`good`, `bad`, `unknownKey`, `none`) made by `fingerprint`;
+    /// `partly`: the decrypted message holds a signature over a part of it only.
+    public init(state: String, fingerprint: String?, senderKeys: [PGPSenderKey], partly: Bool = false) {
         switch state {
         case "bad": self = .bad
         case "unknownKey": self = .unknown
         case "good":
             let row = senderKeys.first { $0.fingerprint.lowercased() == fingerprint?.lowercased() }
             self = row?.verified == true ? .verified : .good
-        default: self = .unsigned
+        default: self = partly ? .partial : .unsigned
         }
     }
 }

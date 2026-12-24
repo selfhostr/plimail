@@ -234,6 +234,7 @@ describe('iMIP sender checks', () => {
     const base = { mail: [mailRow(), update], calendar: [copy], myEmails: ME, nowMs: NOW };
     expect(invitationOf(base, UID, null)).toMatchObject({ source: 'calendar', sequence: 0 });
     expect(invitationOf(base, UID, null, mailRow().message_id)).toMatchObject({ source: 'calendar' });
+    expect(invitationOf(base, UID, null, 'not-a-mail-of-the-user')).toBeUndefined();
     expect(invitationOf(base, UID, null, id)).toMatchObject({
       source: 'mail',
       sequence: 3,

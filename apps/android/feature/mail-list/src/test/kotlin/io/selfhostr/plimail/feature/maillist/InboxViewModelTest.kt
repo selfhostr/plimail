@@ -512,7 +512,7 @@ class InboxViewModelTest {
         assertNull(undo.toast.value)
 
         vm.toggleRead(shown.rows[1].id)
-        assertEquals(Notice.Failed(MailFailure(MailAction.Unread, FailReason.Offline, 1)), vm.state.value.notice)
+        vm.state.await { it.notice == Notice.Failed(MailFailure(MailAction.Unread, FailReason.Offline, 1)) }
         assertFalse(vm.state.value.rows[1].unread)
 
         Thread.sleep(500) // past the undo window

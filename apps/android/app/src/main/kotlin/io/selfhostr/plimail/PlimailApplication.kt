@@ -1,18 +1,27 @@
 package io.selfhostr.plimail
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
 import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.DeviceTokenRefresher
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.network.AppOnScreen
+import io.selfhostr.plimail.core.push.NewMailListener
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
+import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +39,9 @@ class PlimailApplication : Application() {
 
     @Inject
     lateinit var refresher: DeviceTokenRefresher
+
+    @Inject
+    lateinit var screen: AppOnScreen
 
     @Inject
     lateinit var push: PushRegistrar
@@ -50,6 +62,8 @@ class PlimailApplication : Application() {
         sessions.restore()
         // The agenda widgets: emptied at sign-out, read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
+        // The recent mail kept on the phone: in the background too, and erased with the session.
+        OfflineWork.follow(this, sessions.state, scope)
         // What other apps shared: at a sign-out it waits for the same account, never seen nor sent by another; and the direct share.
         ShareWork.follow(this, sessions.state, scope)
         ShareShortcuts.follow(this, sessions, appLock, push, recentChats, scope)
@@ -57,6 +71,8 @@ class PlimailApplication : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
+                    // First: only from here on may the token be renewed, or a refused session end.
+                    screen.now = true
                     sessions.retryIfUnavailable()
                     appLock.onForeground()
                     scope.launch {
@@ -74,8 +90,18 @@ class PlimailApplication : Application() {
                     appLock.onBackground()
                     // A held archive or trash goes now: the process may not live to the end of its window.
                     undo.flush()
+                    screen.now = false
+                    OfflineWork.leftScreen(this@PlimailApplication)
                 }
             },
         )
     }
+}
+
+/** A new-mail push also brings the mail itself to the phone, for when there is no network. */
+@Module
+@InstallIn(SingletonComponent::class)
+object NewMailModule {
+    @Provides
+    fun newMailListener(@ApplicationContext context: Context): NewMailListener = NewMailListener { OfflineWork.newMail(context) }
 }

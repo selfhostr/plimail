@@ -24,6 +24,7 @@ import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.api.endpoints.SyncApi
 import io.selfhostr.plimail.api.endpoints.SystemApi
 import io.selfhostr.plimail.api.endpoints.TasksApi
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import javax.inject.Singleton
@@ -34,7 +35,26 @@ import javax.inject.Singleton
 object NetworkModule {
     @Provides
     @Singleton
-    fun okHttp(current: CurrentServer): OkHttpClient = PlimailHttp.client(current)
+    fun okHttp(current: CurrentServer, user: UserRequests): OkHttpClient =
+        PlimailHttp.client(current).newBuilder().addInterceptor(user).build()
+
+    /** Two requests at a time, whatever happens. */
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundHttp(current: CurrentServer): OkHttpClient = PlimailHttp.client(current).newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequests = 2; maxRequestsPerHost = 2 })
+        .build()
+
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundMailApi(@Background client: OkHttpClient): MailApi = PlimailHttp.retrofit(client).create(MailApi::class.java)
+
+    @Provides
+    @Singleton
+    @Background
+    fun backgroundAccountsApi(@Background client: OkHttpClient): AccountsApi = PlimailHttp.retrofit(client).create(AccountsApi::class.java)
 
     @Provides
     @Singleton

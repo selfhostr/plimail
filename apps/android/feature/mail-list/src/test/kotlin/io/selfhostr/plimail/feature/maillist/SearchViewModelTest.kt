@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.core.database.CachedRow
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.testing.MemoryMailCache
@@ -26,7 +27,8 @@ class SearchViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
 
-    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), TestNetwork(), mock.grouping())
+    private val cache = MemoryMailCache()
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), cache, TestNetwork(), mock.grouping())
     private val kept = object : RecentSearches {
         var list = listOf("loyer")
         override fun load() = list
@@ -138,5 +140,21 @@ class SearchViewModelTest {
         main.dispatcher.scheduler.advanceTimeBy(400)
         assertEquals(SearchNotice.TooMany, vm.state.await { it.notice != null }.notice)
         assertEquals(1, vm.state.value.results.size)
+    }
+
+    @Test
+    fun `a server that does not answer leaves the kept mail to search, and it is said`() = runBlocking<Unit> {
+        val id = "11111111-0000-4000-8000-000000000008"
+        cache.putMessage(id, ACCOUNT_A, "{}", CachedRow(id = id, accountId = ACCOUNT_A, folder = "INBOX", subject = "Carte d'embarquement", date = "2026-12-03T06:00:00.000Z"))
+        routes.on("GET /api/search", 200, "<html>Wi-Fi</html>")
+        val vm = vm()
+        vm.onQuery("embarquement")
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        val s = vm.state.await { it.fromPhone && it.results.isNotEmpty() }
+        assertEquals(listOf(id), s.results.map { it.id })
+        assertEquals(null, s.notice)
+        // The server is back: its answer, and nothing said.
+        vm.onQuery("")
+        assertFalse(vm.state.await { !it.typed }.fromPhone)
     }
 }

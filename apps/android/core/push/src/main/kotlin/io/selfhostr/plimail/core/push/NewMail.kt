@@ -29,6 +29,11 @@ data class NewMailPayload(
     }
 }
 
+/** Told of each new-mail push, shown or not. Must return at once. */
+fun interface NewMailListener {
+    fun newMail()
+}
+
 /**
  * What the notification says, before the wording: the sender as title when the push carries it, else the
  * count ("Nouveau message", "3 nouveaux messages"); the subject as text when there is one.

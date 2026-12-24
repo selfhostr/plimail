@@ -35,7 +35,7 @@ import kotlinx.serialization.modules.SerializersModule
  */
 
 /** [element] with the objects the app cannot read left out of its lists, or null when [element] itself is one. */
-@OptIn(ExperimentalSerializationApi::class)
+@OptIn(ExperimentalSerializationApi::class, kotlinx.serialization.InternalSerializationApi::class)
 internal fun scrub(element: JsonElement, descriptor: SerialDescriptor, module: SerializersModule): JsonElement? = when (descriptor.kind) {
     // The generator marks some enumerations @Contextual: read the descriptor of what the runtime really uses.
     SerialKind.CONTEXTUAL -> {

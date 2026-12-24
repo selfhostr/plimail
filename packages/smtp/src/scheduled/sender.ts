@@ -47,6 +47,11 @@ const MAX_RECOVERING = 5;
 const PUSH_STOP_MS = 5_000;
 /** Sends at once, one for each user (claimOne): a slow server holds the place of its own user only. */
 const MAX_IN_FLIGHT = 6;
+/**
+ * Sends that only wait for their server's last answer, minutes at times, beside those: they give their place back, so
+ * a few slow servers do not hold everybody's messages. Each keeps its message in memory: past this many they count.
+ */
+const MAX_AWAITING = 24;
 
 type Row = Selectable<DB['scheduled_messages']>;
 type Claimed = Row & { late: boolean; lateReason: string | null; overdue: boolean };
@@ -83,7 +88,6 @@ export type SenderDeps = DeliverDeps & {
   push(userId: string, payload: PushPayload): Promise<unknown>;
   log?: Log;
   maxInFlight?: number;
-  sentLookupDelaysMs?: number[];
   sleep?: (ms: number) => Promise<void>;
   /** Sending switched off: `smtpDisabled()` (SMTP_DISABLED) by default. */
   sendingOff?: () => boolean;
@@ -110,6 +114,8 @@ export class ScheduledSender {
   private startedAt: Date | null = null;
   /** claim token -> the send or recovery in flight */
   private readonly inFlight = new Map<string, Promise<unknown>>();
+  /** claim tokens of the sends in flight that only wait for the last answer of their server */
+  private readonly awaiting = new Set<string>();
   private readonly recovering = new Map<string, Promise<unknown>>();
   /** user -> their notifications going out, one after the other. */
   private readonly pushes = new Map<string, Promise<void>>();
@@ -122,6 +128,11 @@ export class ScheduledSender {
     this.maxInFlight = deps.maxInFlight ?? MAX_IN_FLIGHT;
     this.sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.sendingOff = deps.sendingOff ?? (() => smtpDisabled());
+  }
+
+  /** Places taken: see MAX_AWAITING. */
+  private busy(): number {
+    return this.inFlight.size - Math.min(this.awaiting.size, MAX_AWAITING);
   }
 
   /** Starts ticking. The first tick recovers what a previous process left behind before it claims. */
@@ -238,7 +249,7 @@ export class ScheduledSender {
 
     let conflicts = 0;
     let claimed = 0;
-    while (!this.stopped && this.inFlight.size < this.maxInFlight && conflicts < 5) {
+    while (!this.stopped && this.busy() < this.maxInFlight && conflicts < 5) {
       const row = await this.claimOne();
       if (row === 'conflict') {
         conflicts++;
@@ -273,6 +284,7 @@ export class ScheduledSender {
       .catch((err) => this.log.error({ err, id }, 'scheduled send failed unexpectedly'))
       .finally(() => {
         slots.delete(token);
+        this.awaiting.delete(token);
         this.leases.delete(token);
         this.nudge();
       });
@@ -287,6 +299,7 @@ export class ScheduledSender {
       if (now - lease.at <= CLAIM_CAP_MS) continue;
       this.leases.delete(token);
       this.inFlight.delete(token);
+      this.awaiting.delete(token);
       this.recovering.delete(token);
       this.log.error({ id: lease.id }, 'scheduled send in flight past the claim cap; left to recovery');
     }
@@ -467,6 +480,12 @@ export class ScheduledSender {
     let result: Awaited<ReturnType<typeof deliverAndRecord>>;
     try {
       result = await deliverAndRecord(delivery, this.d, {
+        onAwaitingAnswer: () => {
+          const token = row.claim_token as string;
+          if (!this.inFlight.has(token)) return;
+          this.awaiting.add(token);
+          this.nudge();
+        },
         onAccepted: async (refusals) => {
           deferred = refusals
             .filter((r) => r.responseCode !== null && r.responseCode < 500)

@@ -751,7 +751,9 @@ export function ComposeForm(props: {
     clearTimeout(timer.current);
     await chain.current; // a save in flight gives the pointer to the copy the server deletes once sent
     const ready = outgoing(draftRef.current);
-    const undo = undoSeconds;
+    // Undo off: held for a second all the same, so that the window does not stay open on a mail server that takes
+    // minutes to accept the message. A refusal brings the message back, as after an undo delay.
+    const undo = Math.max(1, undoSeconds);
     try {
       const body = pgpc.sign || encrypt ? await pgpc.build(ready, undo, encrypt) : sendBody(ready, undo);
       const res = await api.call(route('mailSend.send'), { body });
@@ -761,7 +763,10 @@ export function ComposeForm(props: {
       soundForSent(queryClient);
       if ('pending' in res && res.pending) {
         const until = Date.now() + Math.min(undo * 1000, res.remainingMs);
-        showToast({ text: t.composer.sent, undo: { pendingId: res.pendingId, until, draft: ready } });
+        showToast({
+          text: t.composer.sent,
+          ...(undoSeconds > 0 ? { undo: { pendingId: res.pendingId, until, draft: ready } } : {}),
+        });
         watchHeldSend(res.pendingId, until, ready);
       } else {
         showToast({ text: t.composer.sent });

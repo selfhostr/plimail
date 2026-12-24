@@ -13,7 +13,7 @@ import {
   undoDelayOf,
 } from './draft.ts';
 import { normalizeHref } from './Editor.tsx';
-import { outcomeOf } from './held.ts';
+import { outcomeOf, pollDelay, waitingNotice } from './held.ts';
 import { nextMondayMorning, tomorrowMorning } from './Schedule.tsx';
 
 const file = (n: number, size = 10) => ({
@@ -163,5 +163,18 @@ describe('writing defaults', () => {
     expect(draftBody(draft({ font }))).toMatchObject({ composeFont: font });
     expect(sendBody(draft(), 10)).not.toHaveProperty('composeFont');
     expect(draftBody(draft())).not.toHaveProperty('composeFont');
+  });
+});
+
+describe('a send whose mail server takes its time', () => {
+  it('is said once at 20 s and once at a minute, then no more, and is polled less and less', () => {
+    expect(waitingNotice(19_000, 0)).toBeNull();
+    expect(waitingNotice(20_000, 0)).toEqual({ text: 'Le serveur de mail vérifie le message.', said: 1 });
+    expect(waitingNotice(40_000, 1)).toBeNull();
+    const long = waitingNotice(60_000, 1);
+    expect(long?.said).toBe(2);
+    expect(long?.text).toMatch(/quelques minutes.*fermer cette fenêtre/);
+    expect(waitingNotice(600_000, 2)).toBeNull();
+    expect([0, 59_000, 61_000, 400_000].map(pollDelay)).toEqual([2_000, 2_000, 5_000, 15_000]);
   });
 });

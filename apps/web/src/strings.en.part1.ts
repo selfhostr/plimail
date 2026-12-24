@@ -284,6 +284,9 @@ export const part1: Pick<
     badRecipient: (text: string) => `Unrecognized address: ${text}`,
     noAccount: 'No account to send from.',
     sendFailed: 'Sending failed.',
+    sendWaiting: 'The mail server is checking the message.',
+    sendWaitingLong:
+      'The mail server is still checking the message, which can take a few minutes. You can close this window: sending goes on.',
     sendUnknown: 'The message may have been sent: check Sent.',
     undoTooLate: 'Too late: the message has been sent.',
     undoFailed: 'Undo failed: check Sent.',

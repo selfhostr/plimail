@@ -2,11 +2,12 @@ import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import type { BuiltMessage } from './compose.ts';
 import { renderRaw } from './compose.ts';
-import { DeliveryError } from './errors.ts';
+import { DeliveryError, mayHaveBeenDelivered } from './errors.ts';
 import { assertSmtpEnabled } from './guard.ts';
 import type { HandledOriginal } from './input.ts';
 import type { DraftPointer, Later, Log, OutgoingMailbox, SendBookkeeping, SentRowMeta } from './ports.ts';
 import { defaultLater, silentLog } from './ports.ts';
+import { ANSWER_TIMEOUT_MS, type SendOptions } from './transport.ts';
 
 // What happens once a message is built: SMTP, then the bookkeeping that can no longer turn a delivered
 // message into a failure (specs/api/mail-send.md, "After SMTP accepted the message").
@@ -29,7 +30,7 @@ export type SendResult = {
 /** A recipient refused at RCPT while the server took the message for the others. */
 export type Refusal = { recipient: string; responseCode: number | null };
 
-export type SmtpSend = (mail: Mail.Options) => Promise<SMTPTransport.SentMessageInfo>;
+export type SmtpSend = (mail: Mail.Options, options?: SendOptions) => Promise<SMTPTransport.SentMessageInfo>;
 
 export type Delivery = {
   userId: string;
@@ -50,9 +51,15 @@ export type DeliverDeps = {
   later?: Later;
   log?: Log;
   appendTimeoutMs?: number;
+  /** ANSWER_TIMEOUT_MS unless set (tests). */
+  answerTimeoutMs?: number;
+  /** Waits before each look into Sent for a message whose sending ended without an answer (tests). */
+  sentLookupDelaysMs?: number[];
 };
 
 export type DeliverHooks = {
+  /** The server has the whole message and only its answer is waited for, for minutes at times. */
+  onAwaitingAnswer?: () => void;
   /** Awaited the moment SMTP accepted, before any bookkeeping (held and scheduled sends record it). */
   onAccepted?: (refusals: Refusal[]) => Promise<void> | void;
 };
@@ -98,6 +105,23 @@ function refusalsOf(info: SMTPTransport.SentMessageInfo): Refusal[] {
   });
 }
 
+/** Whether the server's own Sent copy of the message appears within the usual delays. Never throws. */
+async function copyInSent(d: Delivery, deps: DeliverDeps, log: Log): Promise<boolean> {
+  if (!d.serverAutoSaves) return false;
+  try {
+    const folder = await deps.bookkeeping.sentFolder(d.accountId);
+    if (!folder) return false;
+    for (const ms of deps.sentLookupDelaysMs ?? AUTO_SAVE_LOOKUP_MS) {
+      await new Promise((r) => setTimeout(r, ms));
+      if ((await deps.mailbox.findUidByMessageId(d.accountId, folder, d.built.messageId)) !== null)
+        return true;
+    }
+  } catch (err) {
+    log.warn({ err }, 'Sent lookup after a send without an answer failed');
+  }
+  return false;
+}
+
 /**
  * Sends over SMTP and records the message. Rejects only when SMTP did not accept it, with a
  * DeliveryError (its `cause` carries `smtpStage`). Once accepted, it always resolves.
@@ -117,9 +141,15 @@ export async function deliverAndRecord(
     await deps.bookkeeping
       .recordSeal?.(d.userId, d.built)
       .catch((err) => log.warn({ err }, 'seal not recorded'));
-    info = await d.send(d.built.mail);
+    info = await d.send(d.built.mail, {
+      answerTimeoutMs: deps.answerTimeoutMs ?? ANSWER_TIMEOUT_MS,
+      ...(hooks.onAwaitingAnswer ? { onBodySent: hooks.onAwaitingAnswer } : {}),
+    });
   } catch (err) {
-    throw new DeliveryError(err);
+    // No answer came: a server that files the Sent copy itself tells by it whether the message left.
+    if (!mayHaveBeenDelivered(err) || !(await copyInSent(d, deps, log))) throw new DeliveryError(err);
+    log.info({ accountId: d.accountId }, 'smtp gave no answer, but the message is in Sent: it left');
+    info = { rejected: [] } as unknown as SMTPTransport.SentMessageInfo;
   }
   const refusals = refusalsOf(info);
   const rejected = refusals.map((r) => r.recipient);

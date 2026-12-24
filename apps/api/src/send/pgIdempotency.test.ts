@@ -90,7 +90,7 @@ describe('PgIdempotencyKeys', () => {
     expect(await keys.get(b, 'k')).toBeNull();
   });
 
-  it('skips and revives an expired key, keeps the answer 24 h and the marker 5 min, and goes with its user', async () => {
+  it('skips and revives an expired key, keeps the answer 24 h and the marker past the longest send, and goes with its user', async () => {
     const keys = new PgIdempotencyKeys(t.db);
     const a = await user();
     await keys.reserve(a, 'm');
@@ -101,7 +101,7 @@ describe('PgIdempotencyKeys', () => {
       [a],
     );
     expect(rows.map((r) => [r.key, Number(r.minutes)])).toEqual([
-      ['m', 5],
+      ['m', 32],
       ['r', 24 * 60],
     ]);
     await t.pool.query(

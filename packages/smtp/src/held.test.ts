@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeliveryError } from './errors.ts';
-import { HeldSends, holdMs, IdempotencyCache } from './held.ts';
+import { HeldSends, holdMs, IDEMPOTENCY_INFLIGHT_TTL_MS, IdempotencyCache } from './held.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -130,10 +130,10 @@ describe('IdempotencyCache', () => {
     vi.advanceTimersByTime(2 * 60 * 60 * 1000);
     expect(cache.get('u', 'k')).toBeNull();
   });
-  it('lets an in-flight marker lapse after 5 min, and frees a released key', () => {
+  it('lets an in-flight marker lapse past the longest send, and frees a released key', () => {
     const cache = new IdempotencyCache(Date.now);
     cache.reserve('u', 'k');
-    vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+    vi.advanceTimersByTime(IDEMPOTENCY_INFLIGHT_TTL_MS + 1);
     expect(cache.reserve('u', 'k')).toBe(true);
     cache.release('u', 'k');
     expect(cache.get('u', 'k')).toBeNull();

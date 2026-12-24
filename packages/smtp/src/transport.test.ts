@@ -6,6 +6,8 @@ import {
   createStageTracker,
   ehloName,
   isBusyRefusal,
+  SESSION_BASE_MS,
+  SHORT_ANSWER_TIMEOUT_MS,
   type SmtpAccount,
   type StagedError,
   sendWithRetry,
@@ -204,7 +206,8 @@ describe('sendWithRetry', () => {
       port: 25,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
-      socketTimeout: 60_000,
+      // never before the limits of the session itself
+      socketTimeout: expect.toSatisfy((ms: number) => ms > SESSION_BASE_MS + SHORT_ANSWER_TIMEOUT_MS),
       transactionLog: true,
     });
   });

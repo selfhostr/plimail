@@ -507,8 +507,9 @@ export function smtpConnector(
     };
     // An OAuth token the server rejects at AUTH is refreshed once and the send tried once more.
     if (tokens)
-      return (mail) => sendWithOAuthRetry(mail, failover, () => sendAccessToken(tokens, account.id, true));
-    return (mail) => sendWithRetry(mail, failover);
+      return (mail, on) =>
+        sendWithOAuthRetry(mail, { ...failover, ...on }, () => sendAccessToken(tokens, account.id, true));
+    return (mail, on) => sendWithRetry(mail, { ...failover, ...on });
   };
 }
 

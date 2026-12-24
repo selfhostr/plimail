@@ -146,6 +146,8 @@ export const HeldSendStatusName = z.enum([
 
 export const HeldSendStatus = z.object({
   status: HeldSendStatusName,
+  /** With `sending`: the mail server has the whole message and has not answered yet, which may take minutes. */
+  awaitingServer: z.boolean().optional(),
   result: SendResult.optional(),
   error: z.string().optional(),
   code: z.string().optional(),

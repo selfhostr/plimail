@@ -62,7 +62,7 @@ object PlimailHttp {
     fun retrofit(client: Call.Factory): Retrofit =
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
-            .callFactory(client)
+            .callFactory(BusyCallFactory(client))
             .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(JsonConverterFactory)

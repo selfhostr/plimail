@@ -120,4 +120,32 @@ describe.skipIf(!url)('stoppable (postgres)', () => {
     expect(err).toMatchObject({ code: '57014' });
     expect(err).not.toBeInstanceOf(QueryStoppedError);
   });
+
+  it('has one time for all its statements, and looks for a stop before each', async () => {
+    const { db } = open(1);
+    const nap = (trx: Database) => sql`SELECT pg_sleep(0.12)`.execute(trx);
+    const from = performance.now();
+    const err = await stoppable(db, { timeoutMs: 300 }, async (trx, next) => {
+      for (let i = 0; i < 20; i++) {
+        await next();
+        await nap(trx);
+      }
+    }).catch((e) => e);
+    expect(err).toMatchObject({ code: '57014' });
+    expect(performance.now() - from).toBeLessThan(600);
+
+    // stopped between two statements, when there is no query to cancel
+    const stop = new AbortController();
+    let steps = 0;
+    const stopped = await stoppable(db, { signal: stop.signal, timeoutMs: 5_000 }, async (_trx, next) => {
+      await next();
+      steps++;
+      stop.abort();
+      await next();
+      steps++;
+    }).catch((e) => e);
+    expect(stopped).toBeInstanceOf(QueryStoppedError);
+    expect(steps).toBe(1);
+    await sql`SELECT 1`.execute(db);
+  });
 });

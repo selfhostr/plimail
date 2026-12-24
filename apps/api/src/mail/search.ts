@@ -113,18 +113,25 @@ export async function searchMessages(
 ): Promise<Record<string, unknown>[] | null> {
   const { plan, q } = await planOf(db, o, false);
   if (plan.kind === 'no_account') return null;
-  const timeout = Math.max(1, Math.trunc(o.timeoutMs ?? SEARCH_TIMEOUT_MS));
+  const until = performance.now() + (o.timeoutMs ?? SEARCH_TIMEOUT_MS);
+  // One time for the whole search, whatever its parts.
+  const left = () => {
+    throwIfStopped(o.signal);
+    const ms = Math.trunc(until - performance.now());
+    if (ms < 1) throw new SearchTimeoutError();
+    return ms;
+  };
   const text = o.semantic?.enabled
     ? parseSearchQuery(q.trim())
         .terms.filter((t) => !t.negate)
         .map((t) => t.value)
         .join(' ')
     : '';
-  if (!text) return plan.kind === 'empty' ? [] : await page(db, plan, o.limit, o.offset, timeout, o.signal);
+  if (!text) return plan.kind === 'empty' ? [] : await page(db, plan, o.limit, o.offset, left(), o.signal);
 
   // Both legs read up to the end of the requested page; the fused list is cut at the page.
   const need = Math.min(o.offset + o.limit, LEG_MAX);
-  const lexical = plan.kind === 'empty' ? [] : await page(db, plan, need, 0, timeout, o.signal);
+  const lexical = plan.kind === 'empty' ? [] : await page(db, plan, need, 0, left(), o.signal);
   throwIfStopped(o.signal);
   const scope = (await planOf(db, o, true)).plan;
   let meaning: string[] | null = null;
@@ -134,12 +141,14 @@ export async function searchMessages(
         where: scope.where,
         text,
         limit: need,
-        timeoutMs: timeout,
+        timeoutMs: left(),
         signal: o.signal,
       });
     } catch (err) {
-      if ((err as { code?: string }).code === '57014') throw new SearchTimeoutError();
-      throw err;
+      const late = err instanceof SearchTimeoutError || (err as { code?: string }).code === '57014';
+      if (!late) throw err;
+      // What the words found is there: better than nothing.
+      if (lexical.length === 0) throw new SearchTimeoutError();
     }
   }
   if (meaning === null) return lexical.slice(o.offset, o.offset + o.limit);
@@ -147,7 +156,7 @@ export async function searchMessages(
   const fused = fuseRanks([lexical.map((r) => String(r.id)), meaning]).slice(o.offset, o.offset + o.limit);
   const missing = fused.filter((id) => !rows.has(id));
   if (missing.length > 0) {
-    const more = await byIds(db, missing, timeout, o.signal);
+    const more = await byIds(db, missing, left(), o.signal);
     for (const r of more) rows.set(String(r.id), r);
   }
   return fused.map((id) => rows.get(id)).filter((r): r is Record<string, unknown> => r !== undefined);
@@ -162,8 +171,9 @@ async function page(
   signal: AbortSignal | undefined,
 ): Promise<Record<string, unknown>[]> {
   try {
-    return await stoppable(db, { signal, timeoutMs: timeout }, async (trx) => {
-      const ids = plan.words ? await findPage(trx, plan.words, limit, offset) : null;
+    return await stoppable(db, { signal, timeoutMs: timeout }, async (trx, next) => {
+      const ids = plan.words ? await findPage(trx, next, plan.words, limit, offset) : null;
+      await next();
       const where = ids ? sql`m.id = ANY(${ids}::uuid[])` : plan.where;
       const { rows } = await sql<Record<string, unknown>>`
         SELECT ${ROW_COLUMNS}, m.thread_id

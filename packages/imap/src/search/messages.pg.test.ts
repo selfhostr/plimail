@@ -283,8 +283,9 @@ describe.skipIf(!url)('message search (postgres)', () => {
     const { id: account, user_id: owner } = mine.rows[0];
     // 'common' in most, 'every7' in one of seven, 'old' only in the oldest, 'rare' in three; dates tie and miss
     await pool.query(
-      `INSERT INTO messages (account_id, uid, folder, subject, body_text, date, is_read, is_starred, has_attachments, is_deleted)
+      `INSERT INTO messages (account_id, uid, folder, subject, from_name, to_addresses, body_text, date, is_read, is_starred, has_attachments, is_deleted)
        SELECT $1, g, CASE WHEN g % 5 = 0 THEN 'Archive' ELSE 'INBOX' END, 'mail ' || g,
+         'sender' || g % 9, jsonb_build_array(jsonb_build_object('email', 'reader' || g % 60 || '@example.org')),
          concat_ws(' ', CASE WHEN g % 10 <> 0 THEN 'common' END, CASE WHEN g % 7 = 0 THEN 'every7' END,
            CASE WHEN g > 550 THEN 'oldword' END, CASE WHEN g IN (3, 300, 599) THEN 'rareword' END),
          CASE WHEN g % 97 = 0 THEN NULL ELSE '2026-01-01'::timestamptz - (g / 3) * interval '1 hour' END,
@@ -293,8 +294,7 @@ describe.skipIf(!url)('message search (postgres)', () => {
       [account],
     );
     await pool.query('ANALYZE messages');
-    const sizes = { min: 40, perHit: 2, max: 200 };
-    let short = 0;
+    const short = { few: 0, walk: 0 };
     for (const q of [
       'common',
       'every7',
@@ -307,6 +307,10 @@ describe.skipIf(!url)('message search (postgres)', () => {
       'common in:archive',
       'nothinghasthis',
       '"common every7"',
+      'common from:sender3',
+      'common to:reader5',
+      'rareword to:reader5',
+      'common subject:mail',
     ]) {
       const plan = await planSearch(db, { userId: owner, accountId: account, q });
       if (plan.kind !== 'ready' || !plan.words) throw new Error(q);
@@ -319,14 +323,24 @@ describe.skipIf(!url)('message search (postgres)', () => {
       ] as const) {
         const { rows } = await sql<{ id: string }>`SELECT m.id FROM messages m WHERE ${plan.where}
           ORDER BY ${SEARCH_ORDER} LIMIT ${limit} OFFSET ${offset}`.execute(db);
-        const found = await db
-          .transaction()
-          .execute((trx) => findPage(trx, plan.words as SearchWords, limit, offset, 20, sizes));
-        if (found === null) continue;
-        short++;
-        expect(found, `${q} ${limit}/${offset}`).toEqual(rows.map((r) => r.id));
+        // 60 mails looked at first; then few mails with the word are all read, or the newest are walked
+        for (const [way, few] of [
+          ['few', 1_000],
+          ['walk', 5],
+        ] as const) {
+          const found = await db
+            .transaction()
+            .execute((trx) =>
+              findPage(trx, async () => {}, plan.words as SearchWords, limit, offset, 60, few),
+            );
+          if (found === null) continue;
+          short[way]++;
+          expect(found, `${q} ${limit}/${offset} ${way}`).toEqual(rows.map((r) => r.id));
+        }
       }
     }
-    expect(short).toBeGreaterThan(30);
+    // each way was taken, or this compares nothing
+    expect(short.few).toBeGreaterThanOrEqual(15);
+    expect(short.walk).toBeGreaterThanOrEqual(10);
   });
 });

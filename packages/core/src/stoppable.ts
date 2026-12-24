@@ -29,16 +29,33 @@ export const throwIfStopped = (signal: AbortSignal | undefined): void => {
   if (signal?.aborted) throw new QueryStoppedError();
 };
 
+/** The time is over: the error PostgreSQL gives a statement past its timeout, for a step that had none left. */
+export class NoTimeLeftError extends Error {
+  override name = 'NoTimeLeftError';
+  readonly code = '57014';
+  constructor() {
+    super('no time left for the next query');
+  }
+}
+
 /**
- * Runs `work` in a transaction whose statements may take `timeoutMs` each, and which `signal` ends at once with
- * QueryStoppedError. For readings: what it wrote is rolled back.
+ * Called before each statement of a reading made of several: gives it what is left of the time, and throws when there is
+ * none (NoTimeLeftError) or when nobody waits any more (QueryStoppedError).
+ */
+export type NextStep = () => Promise<void>;
+
+/**
+ * Runs `work` in a transaction that `signal` ends at once with QueryStoppedError. It has `timeoutMs` in all when it
+ * calls its second argument before each statement; without that each statement has them for itself. For readings: what
+ * it wrote is rolled back.
  */
 export async function stoppable<T>(
   db: Kysely<DB>,
   opts: { signal?: AbortSignal | undefined; timeoutMs: number },
-  work: (trx: Kysely<DB>) => Promise<T>,
+  work: (trx: Kysely<DB>, next: NextStep) => Promise<T>,
 ): Promise<T> {
   const { signal } = opts;
+  const until = performance.now() + opts.timeoutMs;
   const cancel = cancellers.get(db);
   throwIfStopped(signal);
   try {
@@ -57,9 +74,17 @@ export async function stoppable<T>(
         // refused or not, it is waited for below
         cancelling?.catch(() => {});
       };
+      const next: NextStep = async () => {
+        throwIfStopped(signal);
+        const left = Math.floor(until - performance.now());
+        if (left < 1) throw new NoTimeLeftError();
+        await sql`SELECT set_config('statement_timeout', ${String(left)}, true)`.execute(trx);
+        // a stop during that round trip found nothing to cancel
+        throwIfStopped(signal);
+      };
       signal?.addEventListener('abort', stop, { once: true });
       try {
-        return await work(trx);
+        return await work(trx, next);
       } finally {
         signal?.removeEventListener('abort', stop);
         if (cancelling) {

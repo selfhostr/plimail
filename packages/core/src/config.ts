@@ -19,7 +19,10 @@ const envSchema = z.object({
 
 export type Config = {
   databaseUrl: string;
-  /** Connections of the pool (`PG_POOL_MAX`). */
+  /**
+   * Connections of the pool (`PG_POOL_MAX`). The server needs one more, to cancel queries nobody waits for (db.ts), so
+   * `max_connections` of PostgreSQL must be above this plus one for each API process.
+   */
   dbPoolMax: number;
   /** `statement_timeout` of every pooled connection, 0 for none (`PG_STATEMENT_TIMEOUT_MS`). */
   dbStatementTimeoutMs: number;

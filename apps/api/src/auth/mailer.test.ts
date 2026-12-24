@@ -369,6 +369,7 @@ describe('SettingsMailer: the last try with the system email, for the admin page
       await t.close();
     }
   });
+});
 
 it('at start, only a system email whose server offers no encryption is warned about', async () => {
   const said = async (error: string | null, configured = true) => {

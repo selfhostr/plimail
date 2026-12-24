@@ -24,6 +24,7 @@ import { k } from '../settings/kit/strings.ts';
 import { PasskeyConfirm } from '../settings/security/PasskeyConfirm.tsx';
 import s from './Admin.module.css';
 import { executeRestore, isRefusal, planRestore, type RestorePlan } from './backupApi.ts';
+import { tooNewText } from './person/identity.tsx';
 import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
 import { Setting, TextInput } from './Setting.tsx';
 import { ad, bytes, dayTime } from './strings.ts';
@@ -51,7 +52,15 @@ const clock = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-dig
 
 // ── 1. Confirming who is asking ─────────────────────────────────────────────
 
-function Confirm({ kind, until }: { kind: string; until: string | null }) {
+function Confirm({
+  kind,
+  until,
+  newUntil,
+}: {
+  kind: string;
+  until: string | null;
+  newUntil?: string | undefined;
+}) {
   const confirm = useBackupConfirm();
   const [secret, setSecret] = useState('');
   const totp = kind === 'totp';
@@ -72,6 +81,14 @@ function Confirm({ kind, until }: { kind: string; until: string | null }) {
       </>
     );
   if (kind === 'oidc') return <Note>{b.oidc}</Note>;
+  // Set less than an hour ago: said before asking, with the hour, rather than after a refusal.
+  if (newUntil && (kind === 'totp' || kind === 'password'))
+    return (
+      <>
+        <Note>{tooNewText(kind, newUntil)}</Note>
+        {passkey}
+      </>
+    );
   return (
     <form className={s.rows} onSubmit={submit} aria-label={b.confirmTitle}>
       <Setting
@@ -463,7 +480,7 @@ export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
   return (
     <Grid>
       <Group title={b.confirmTitle} wide>
-        <Confirm kind={reauth.data.reauth} until={confirmed ? until : null} />
+        <Confirm kind={reauth.data.reauth} until={confirmed ? until : null} newUntil={reauth.data.newUntil} />
       </Group>
       <Group title={b.exportTitle} hint={b.exportInfo} wide>
         {locked ? <Note>{b.needConfirm}</Note> : <Export />}

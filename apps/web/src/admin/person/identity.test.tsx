@@ -77,6 +77,7 @@ it('says the same for an authenticator added an hour ago', async () => {
   const { d } = await promote();
   expect(await within(d).findByText(/Votre application d’authentification a été ajoutée/)).toBeTruthy();
   expect(within(d).queryByLabelText('Code de double authentification')).toBeNull();
+});
 
 it('is asked before the sign-up mode, the API tokens and the removal of the system email', async () => {
   const user = userEvent.setup();

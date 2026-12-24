@@ -55,6 +55,14 @@ describe('admin: backup, confirmation', () => {
     expect(await screen.findByRole('button', { name: 'Préparer la sauvegarde' })).toBeTruthy();
   });
 
+  it('says the hour before asking when the password was changed less than an hour ago', async () => {
+    adminMock.newUntil = new Date(Date.now() + 30 * 60_000).toISOString();
+    await open();
+    expect(await screen.findByText(/Votre mot de passe a été changé il y a moins d’une heure/)).toBeTruthy();
+    expect(screen.getByText(/Possible à partir de \d{2}[:h ]\d{2}/)).toBeTruthy();
+    expect(screen.queryByLabelText('Mot de passe')).toBeNull();
+  });
+
   it('explains why an admin without a password cannot back up', async () => {
     adminMock.reauth = 'oidc';
     await open();

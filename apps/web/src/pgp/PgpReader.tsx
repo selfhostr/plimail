@@ -30,7 +30,10 @@ export function pgpSigns(reading: PgpReading): Sign[] {
       key: 'encrypted',
       tone: 'neutral',
       icon: <IconLock />,
-      label: verdict && verdict !== 'checking' && verdict !== 'none' ? r.encryptedSigned : r.encrypted,
+      label:
+        verdict && verdict !== 'checking' && verdict !== 'none' && verdict !== 'partial'
+          ? r.encryptedSigned
+          : r.encrypted,
       text: r.encryptedText,
     });
   }
@@ -126,7 +129,7 @@ export function PgpBody({ reading }: { reading: Extract<PgpReading, { kind: 'enc
   );
 }
 
-/** What a message of the reading pane takes from OpenPGP: the plates beside the sender, and the body of an encrypted one. */
+/** What a message of the reading pane takes from OpenPGP: the plates beside the sender, and the body when it is not the server's. */
 export type PgpPart = { signs: Sign[]; body: ReactNode | null };
 
 /**
@@ -145,8 +148,15 @@ export function PgpHost({
   children: (part: PgpPart) => ReactNode;
 }) {
   const reading = usePgpReading(id, kind, from);
-  return children({
-    signs: pgpSigns(reading),
-    body: reading.kind === 'encrypted' ? <PgpBody reading={reading} /> : null,
-  });
+  let body: ReactNode | null = null;
+  if (reading.kind === 'encrypted') body = <PgpBody reading={reading} />;
+  else if (reading.kind === 'signed' && reading.text !== null)
+    body = (
+      <div className={s.pgpBody}>
+        <pre className={s.plain} data-pgp-signed-text>
+          {reading.text}
+        </pre>
+      </div>
+    );
+  return children({ signs: pgpSigns(reading), body });
 }

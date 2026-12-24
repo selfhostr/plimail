@@ -1,6 +1,7 @@
 import { Editor } from '@tiptap/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { composeExtensions } from './Editor.tsx';
+import { pictureSource } from './savedDraft.ts';
 
 const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
 
@@ -42,5 +43,24 @@ describe('compose editor, images in the text', () => {
     editor = new Editor({ extensions: composeExtensions(() => {}), content: '<p>Voici le plan</p>' });
     editor.chain().setTextSelection(6).setImage({ src: LOGO }).run();
     expect(editor.getHTML()).toBe(`<p>Voici<img src="${LOGO}"> le plan</p>`);
+  });
+
+  it('never loads a remote picture of the message it was opened with, and sends it as it was', () => {
+    const html =
+      '<blockquote><p>Bonjour <img src="https://t.test/a.png" alt="A" width="600"> <img src="https://t.test/b.png"></p></blockquote>';
+    const proxied = '/api/mail/messages/d1/image?u=https%3A%2F%2Ft.test%2Fb.png&s=x';
+    editor = new Editor({
+      extensions: composeExtensions(() => {}, pictureSource(html, { 'https://t.test/b.png': proxied })),
+      content: html,
+    });
+    const [a, b] = editor.view.dom.querySelectorAll('img');
+    expect(a?.hasAttribute('src')).toBe(false);
+    expect(a?.hasAttribute('data-held')).toBe(true);
+    expect(a?.getAttribute('alt')).toBe('A');
+    expect(b?.getAttribute('src')).toBe(proxied);
+    expect(editor.getHTML()).toBe(html);
+    // Typing beside it reads the page again: the address stays.
+    editor.chain().setTextSelection(3).insertContent('!').run();
+    expect(editor.getHTML()).toContain('src="https://t.test/a.png"');
   });
 });

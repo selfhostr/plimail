@@ -250,6 +250,37 @@ describe('mail.renderBody', () => {
     }
   });
 
+  it('believes no sender in the Junk folder', async () => {
+    const w = await world({ imageWhitelist: { domains: ['known.example'] } });
+    await w.contact({ display_name: 'Ann', primary_email: 'ann@known.example' });
+    const id = await w.message({ html: '<img src="https://cdn.example/a.png">' }, true, 'ann@known.example');
+    const blocked = async () =>
+      (await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).remoteImagesBlocked;
+    expect(await blocked()).toBe(false);
+    await q("INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, 'Junk', 'Junk', '/')", [
+      w.accountId,
+    ]);
+    await q("UPDATE messages SET folder = 'Junk' WHERE id = $1", [id]);
+    expect(await blocked()).toBe(true);
+  });
+
+  it('asks before the remote images of a draft: they are those of the mail it quotes', async () => {
+    const w = await world();
+    await w.contact({ display_name: 'Me', primary_email: w.address });
+    const id = await w.message(
+      { html: '<blockquote><img src="https://cdn.example/a.png"></blockquote>' },
+      true,
+      w.address,
+    );
+    await q(`UPDATE messages SET flags = '["\\\\Draft"]' WHERE id = $1`, [id]);
+    const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+    expect(body).toMatchObject({ remoteImagesBlocked: true, hasBlockedRemoteImages: true });
+    expect(body.html).not.toContain('cdn.example');
+    // The composer asks for them by name: the draft it saves again keeps them.
+    const named = await jsonOf(await w.get(`/api/mail/messages/${id}/body?remoteImages=1`));
+    expect(named.html).toContain('/image?u=https%3A%2F%2Fcdn.example%2Fa.png');
+  });
+
   it('drops relative references of a body stored before, dark-scheme CSS included, in both routes', async () => {
     const w = await world();
     const proxy = 'image?u=https%3A%2F%2Fcdn.example%2Fa.png';

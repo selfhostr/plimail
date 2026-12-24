@@ -25,9 +25,17 @@ type Entity = {
   start: number;
   end: number;
   bodyStart: number;
+  /**
+   * Its header block has one reading only. Another parser (the mail server's, which decides what is shown) could take
+   * another type or boundary from a block with a repeated Content-Type, a line that is no header or a sloppy boundary.
+   */
+  sure: boolean;
 };
 
-function params(value: string): { type: string; params: Record<string, string> } {
+/** A boundary as RFC 2046 writes it: quoted, or a plain token. */
+const BOUNDARY = /^(?:"[\w'()+,\-./:=? ]{0,69}[\w'()+,\-./:=?]"|[\w'+\-.]{1,70})$/;
+
+function params(value: string): { type: string; params: Record<string, string>; sure: boolean } {
   const parts: string[] = [];
   let cur = '';
   let quoted = false;
@@ -42,36 +50,46 @@ function params(value: string): { type: string; params: Record<string, string> }
   parts.push(cur);
   const [first = '', ...rest] = parts.map((p) => p.trim()).filter(Boolean);
   const out: Record<string, string> = {};
+  // An escape in a quoted value is read in more than one way.
+  let sure = !value.includes('\\');
   for (const p of rest) {
     const eq = p.indexOf('=');
     if (eq < 0) continue;
     const v = p.slice(eq + 1).trim();
-    out[p.slice(0, eq).trim().toLowerCase()] = /^".*"$/s.test(v) ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v;
+    const name = p.slice(0, eq).trim().toLowerCase();
+    if (name.startsWith('boundary') && (name !== 'boundary' || 'boundary' in out || !BOUNDARY.test(v)))
+      sure = false;
+    out[name] = /^".*"$/s.test(v) ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v;
   }
-  return { type: first.trim().toLowerCase(), params: out };
+  return { type: first.trim().toLowerCase(), params: out, sure };
 }
 
 /** The entity between `start` and `end`: its Content-Type and where its body starts. */
 function readEntity(str: string, start: number, end: number): Entity {
   const sub = str.slice(start, end);
-  const crlf = sub.indexOf('\r\n\r\n');
-  const lf = sub.indexOf('\n\n');
   let headEnd = sub.length;
   let bodyOffset = sub.length;
-  if (sub.startsWith('\r\n') || sub.startsWith('\n')) {
-    headEnd = 0;
-    bodyOffset = sub.startsWith('\r\n') ? 2 : 1;
-  } else if (crlf >= 0 && (lf < 0 || crlf <= lf)) {
-    headEnd = crlf;
-    bodyOffset = crlf + 4;
-  } else if (lf >= 0) {
-    headEnd = lf;
-    bodyOffset = lf + 2;
+  const blank = /^\r?\n|\r?\n\r?\n/.exec(sub);
+  if (blank) {
+    headEnd = blank.index;
+    bodyOffset = blank.index + blank[0].length;
   }
-  const unfolded = sub.slice(0, headEnd).replace(/\r?\n[ \t]+/g, ' ');
-  const line = unfolded.split(/\r?\n/).find((l) => /^content-type:/i.test(l));
+  const head = sub.slice(0, headEnd);
+  const lines = head.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/);
+  const named = (re: RegExp) => lines.filter((l) => re.test(l));
+  const types = named(/^content-type[ \t]*:/i);
+  const encodings = named(/^content-transfer-encoding[ \t]*:/i);
+  const line = types[0];
   const ct = params(line ? line.slice(line.indexOf(':') + 1) : 'text/plain');
-  return { type: ct.type || 'text/plain', params: ct.params, start, end, bodyStart: start + bodyOffset };
+  const type = ct.type || 'text/plain';
+  const sure =
+    ct.sure &&
+    types.length <= 1 &&
+    encodings.length <= 1 &&
+    lines.every((l) => l === '' || /^[!-9;-~]+[ \t]*:/.test(l)) &&
+    !/\n[ \t]+\r?(?:\n|$)/.test(head) &&
+    (!type.startsWith('multipart/') || encodings.every((l) => /:\s*(?:7bit|8bit|binary)\s*$/i.test(l)));
+  return { type, params: ct.params, start, end, bodyStart: start + bodyOffset, sure };
 }
 
 /** The [start, end) of each part of a multipart body; a part ends before the line break of the next delimiter. */
@@ -102,6 +120,24 @@ function splitMultipart(str: string, start: number, end: number, boundary: strin
     pos = partStart;
   }
   return ranges;
+}
+
+/**
+ * The multipart is its two parts and nothing else, for every parser: two delimiters then the closing one (or the
+ * end), each alone on its line. A third part, a part after the closing delimiter, or a line that only starts like
+ * the delimiter would be shown by one parser and not seen by another.
+ */
+function onlyTwoParts(str: string, start: number, end: number, boundary: string): boolean {
+  const delim = `--${boundary}`;
+  const seen: string[] = [];
+  for (let at = str.indexOf(delim, start); at >= 0 && at < end; at = str.indexOf(delim, at + 1)) {
+    if (at !== start && str[at - 1] !== '\n') continue;
+    const eol = str.indexOf('\n', at);
+    const line = str.slice(at, eol < 0 || eol > end ? end : eol).replace(/[ \t\r]+$/, '');
+    seen.push(line === delim ? 'part' : line === `${delim}--` ? 'close' : 'other');
+    if (seen.length > 3) return false;
+  }
+  return /^part,part(?:,close)?$/.test(seen.join());
 }
 
 const ARMORED_MESSAGE = /-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/;
@@ -140,8 +176,16 @@ function findPgpMime(str: string, node: Entity): Analyzed | null {
     const parts = splitMultipart(str, node.bodyStart, node.end, boundary);
     const [first, second] = parts;
     if (!first || !second) return null;
-    const sig = ARMORED_SIGNATURE.exec(bodyOf(str, readEntity(str, second[0], second[1])));
+    const sigPart = readEntity(str, second[0], second[1]);
+    const sig = ARMORED_SIGNATURE.exec(bodyOf(str, sigPart));
     if (!sig) return null;
+    const whole =
+      node.sure &&
+      onlyTwoParts(str, node.bodyStart, node.end, boundary) &&
+      sigPart.sure &&
+      sigPart.type === 'application/pgp-signature' &&
+      bodyOf(str, sigPart).trim() === sig[0];
+    if (!whole) return { kind: 'partlySigned' };
     return {
       kind: 'signed',
       signedBytes: binaryToBytes(str.slice(first[0], first[1]).replace(/\r?\n/g, '\r\n')),
@@ -153,8 +197,8 @@ function findPgpMime(str: string, node: Entity): Analyzed | null {
 
 /**
  * The OpenPGP content of a message's raw source, or null. Only a signature over everything the reader shows can
- * say the message is signed; one over a part (a list footer added after it, a signed block quoted in a reply)
- * says nothing about the rest, so it is `partlySigned`.
+ * say the message is signed; one over a part (a list footer added after it, a third part beside it, a signed block
+ * quoted in a reply) says nothing about the rest, so it is `partlySigned`. In doubt about what is shown, too.
  */
 export async function analyzeRaw(raw: Uint8Array): Promise<Analyzed | null> {
   const str = bytesToBinary(raw);
@@ -163,9 +207,8 @@ export async function analyzeRaw(raw: Uint8Array): Promise<Analyzed | null> {
   if (top) return top;
   if (root.type === 'multipart/mixed' && root.params.boundary) {
     const first = splitMultipart(str, root.bodyStart, root.end, root.params.boundary)[0];
-    if (first && findPgpMime(str, readEntity(str, first[0], first[1]))?.kind === 'signed') {
-      return { kind: 'partlySigned' };
-    }
+    const inner = first ? findPgpMime(str, readEntity(str, first[0], first[1])) : null;
+    if (inner?.kind === 'signed' || inner?.kind === 'partlySigned') return { kind: 'partlySigned' };
   }
   const parsed = await (await postalMime()).parse(raw);
   const text = (parsed.text ?? '').trim();
@@ -175,10 +218,24 @@ export async function analyzeRaw(raw: Uint8Array): Promise<Analyzed | null> {
   if (sig) {
     // Signed only when the signed text is all the reader shows: no HTML alternative, no other part.
     const whole =
-      sig.index === 0 && sig[0].length === text.length && !parsed.html && parsed.attachments.length === 0;
+      root.sure &&
+      root.type === 'text/plain' &&
+      sig.index === 0 &&
+      sig[0].length === text.length &&
+      !parsed.html &&
+      parsed.attachments.length === 0;
     return whole ? { kind: 'inlineSigned', cleartext: sig[0] } : { kind: 'partlySigned' };
   }
   return null;
+}
+
+/**
+ * Whether an inline signed block shows lines its signature does not cover: the headers of the signature's armor
+ * (`Comment:`, `Version:`), which anyone can write.
+ */
+export function hasArmorHeaders(cleartext: string): boolean {
+  const armor = cleartext.slice(cleartext.lastIndexOf('-----BEGIN PGP SIGNATURE-----'));
+  return /^[^\n]*\n[ \t]*\S/.test(armor);
 }
 
 /** The addresses the message was delivered to, from its own headers, for choosing a key. */
@@ -208,6 +265,8 @@ export type Opened = {
   attachments: Array<{ filename: string; mimeType: string; bytes: Uint8Array }>;
   /** The decrypted entity is itself multipart/signed: what to verify (sign, then encrypt). */
   signed: { signedBytes: Uint8Array; signature: string } | null;
+  /** It holds a signature that covers a part of it only. */
+  partlySigned: boolean;
 };
 
 const BLOCKS = 'p,div,li,tr,h1,h2,h3,h4,blockquote,table';
@@ -237,6 +296,7 @@ export async function openPlaintext(data: Uint8Array): Promise<Opened> {
       subject: null,
       attachments: [],
       signed: null,
+      partlySigned: false,
     };
   }
   const inner = await analyzeRaw(data);
@@ -254,5 +314,6 @@ export async function openPlaintext(data: Uint8Array): Promise<Opened> {
           : new Uint8Array(a.content as ArrayBuffer),
     })),
     signed: inner?.kind === 'signed' ? { signedBytes: inner.signedBytes, signature: inner.signature } : null,
+    partlySigned: inner?.kind === 'partlySigned',
   };
 }

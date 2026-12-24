@@ -18,7 +18,7 @@ import { cleanPastedHtml } from './paste.ts';
 import { mergeSuggestions } from './Recipients.tsx';
 import { forgetRecents, matchRecents, RECENTS_MAX, readRecents, rememberRecipients } from './recents.ts';
 import type { Body, Message } from './reply.ts';
-import { restoreImageSources, savedDraftOf } from './savedDraft.ts';
+import { pictureSource, restoreImageSources, savedDraftOf } from './savedDraft.ts';
 import { signatureHasImage, signatureOf, signatureText } from './signature.ts';
 
 describe('mailto links', () => {
@@ -264,6 +264,24 @@ describe('a draft reopened from Drafts', () => {
   it('points its pictures back at their own address, never into the draft', () => {
     expect(restoreImageSources(body?.html ?? '')).toBe(
       '<p>Bonjour</p><img src="https://cdn.x.test/logo.png">',
+    );
+  });
+
+  it('shows its remote pictures through the proxy when they show without asking, else only their place', () => {
+    const own = 'https://cdn.x.test/logo.png';
+    const proxied = '/api/mail/messages/abc/image?u=https%3A%2F%2Fcdn.x.test%2Flogo.png';
+    const asked = savedDraftOf(m, body, 'account:acc', []);
+    expect(asked.images).toBeUndefined();
+    expect(pictureSource(asked.html, asked.images)(own)).toBeNull();
+    const always = savedDraftOf(m, body, 'account:acc', [], true);
+    expect(always.html).toBe(asked.html);
+    expect(pictureSource(always.html, always.images)(own)).toBe(proxied);
+    // Nothing but the proxy stands in for it, whatever a copy kept in this browser says.
+    expect(pictureSource(always.html, { [own]: 'https://evil.test/x' })(own)).toBeNull();
+    // What the user puts in the text afterwards is theirs to see.
+    expect(pictureSource(always.html)('https://other.test/p.png')).toBe('https://other.test/p.png');
+    expect(pictureSource('<img src="data:image/png;base64,AAAA">')('data:image/png;base64,AAAA')).toBe(
+      'data:image/png;base64,AAAA',
     );
   });
 

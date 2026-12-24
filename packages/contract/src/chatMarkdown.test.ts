@@ -52,3 +52,29 @@ describe('links of a message', () => {
     expect(linksOf(post, true)).toEqual(['https://a.ch/1', 'https://a.ch/2', 'https://a.ch/3']);
   });
 });
+
+describe('a text of any shape', () => {
+  // Twenty times the longest message, except where the length of one line alone used to matter.
+  const N = 80_000;
+  it.each([
+    ['opening marks that nothing closes', ' *a'.repeat(N / 3)],
+    ['opening bold marks that nothing closes', ' **a'.repeat(N / 4)],
+    ['underscores closed inside a word', `${' _a'.repeat(N / 3)}x_b`],
+    ['brackets that open no link', '['.repeat(N)],
+    ['brackets before a target that does not close', `${'['.repeat(N / 2)}](${'()'.repeat(N / 4)}`],
+    ['a heading with a wide gap', `# a${' '.repeat(N)}b`],
+    ['a list item with a wide gap', `-${' '.repeat(N)}\u2028`],
+    ['a line of tildes with a backtick', `${'~'.repeat(2000)}\``],
+  ])('is read in one pass: %s', (_name, text) => {
+    const started = performance.now();
+    plainText(text);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it('keeps the marks that close, near or far, and the runs', () => {
+    expect(plainText('*a _b* c_ **d*e** f*')).toBe('a _b c_ d*e f*');
+    expect(plainText('**a *b*** ***c*** ****d****')).toBe('a b c d');
+    expect(plainText('[a [b](https://a.ch) [c](x [d](https://b.ch)')).toBe('a [b [c](x d');
+    expect(plainText('# titre ##  \n## #\n#  a # b#')).toBe('titre # a # b#');
+  });
+});

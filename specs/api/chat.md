@@ -71,7 +71,8 @@ member of the organisation », it is not them, except as said here.
 - **They are not told.** Their own `role` is `member`, in `chat.me` as in the lists, `features.rooms` is false while
   they are in no room, and no answer or event sent to an external person says that someone is external.
 - **The calendar.** Sharing one ([calendar.md#sharing](calendar.md#sharing)) with the address of someone they
-  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has.
+  share no conversation or voice room with, a member too, answers, and lists, as an address nobody here has. A direct
+  message counts once the member opened it or wrote in it, not when the external person alone did.
 - **The members are.** They see them in `chat.members` and may write to them; `ChatMember.external` is then `true`.
 - **Becoming external** ([chatAdmin.setMember](#chatadminsetmember)) takes a member out of every team and voice room,
   ends their call, deletes the webhooks they made and disables the bots they made (their connections are cut; an admin
@@ -312,6 +313,11 @@ uses the title). A post sent without a title (an old client, a webhook) is liste
 post (chat.deleteMessage) loses its title; it stays in the list as deleted only while it has a reply that is not
 deleted, else it leaves the list (it can still be opened by its id, shown as deleted).
 
+`ChatConversation.postsSince` is when the team became a posts channel (`chat_posts_channels.created_at`). A message
+written before that is listed as a post but stays an ordinary message for the rights: its author only edits it, and of
+the managers only the organisation admins delete it. Switching a channel to posts gives nobody a right on what others
+had already written there.
+
 ### The title of a post
 
 One rule for the list and the open post, computed on the server so that every client shows the same. A post is
@@ -362,7 +368,8 @@ Who may (one rule, `mayEditChatMessage` of the contract, which the web app also 
 
 - the author of a message, anywhere (an external person included);
 - in a posts channel, every member of the organisation who is in the channel, for any post, a webhook's or a bot's
-  included; an external person only for their own;
+  included; an external person only for their own, and everybody only for their own among the messages older than
+  `postsSince` ([Posts channels](#posts-channels));
 - the replies of a post: their author, and the administrators of the organisation who are in the channel;
 - an ordinary channel or a direct message: the author only, an administrator too.
   Anyone else: `403 { "code": "chat_not_author" }` (`chat_message_webhook` for a webhook's message). A webhook's card is
@@ -389,7 +396,8 @@ left. Storage: `chat_message_edits.edited_by` (0098, optional).
 
 - A person's message: its author. In a posts channel (never the bot channel) also a manager, the team's creator or an
   organisation admin (as for [chat.deleteTeam](#chatdeleteteam)), who may delete any post or reply, and who deletes a
-  post's replies with it in the same transaction, with one `delete` event per message really deleted. An author who
+  post's replies with it in the same transaction, with one `delete` event per message really deleted; the creator
+  who is no organisation admin not for what is older than `postsSince`. An author who
   is not a manager deletes their own post or reply only: the replies of others stay. In an ordinary channel or a
   direct message a manager has no such right.
 - A webhook's message, in any team conversation (a posts channel or an ordinary one): a manager of the team, or the
@@ -479,13 +487,43 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
   run or apply (HTML, XML, SVG, JavaScript, CSS, ...) is served as `application/octet-stream`.
 - Files are stored in Postgres (`chat_attachments`), like the compose uploads (`mail_attachment_uploads`).
 
+- An organisation keeps at most a number of gigabytes of files, sent and unsent ones together: 20, or what the
+  instance admin sets with [chatAdmin.setFiles](#chatadminsetfiles). Past it a new file is refused; the ones already
+  there stay, whatever the new number.
+- Uploads are held in memory until stored, so the bytes on their way are bounded by the memory of the server (its
+  container's limit when there is one): an eighth of it, from 128 to 512 MiB; one person has a third of that, at least
+  what 5 files of 25 MiB take, and 10 files at once. The next ones wait, their body unread; after 8 s the answer is `503
+  chat_upload_busy` with `Retry-After: 0`: the client sends the file again, and that try waits in turn. An upload that
+  sends nothing for 45 s is `408 chat_upload_stalled`.
+- 8 downloads at once per person, 64 in all. The next ones wait; after 10 s one more is served all the same while fewer
+  than 32 are on their way in all. Past 500 waiting ones of a person the answer is 429. A download is read from the
+  database in slices of 1 MiB, each once the one before has left; a client that takes nothing for 180 s is cut off.
+
+## Limits
+
+Per person, on all their devices together; past one of them `429 { "error": "Too many requests", "code":
+"rate_limited" }` with `Retry-After`. An external person has the second number.
+
+| What                                                                                  | Limit                               |
+| ------------------------------------------------------------------------------------- | ----------------------------------- |
+| [chat.send](#chatsend)                                                                | 120 (60) a minute                   |
+| edits, deletions and removed previews of messages, [chat.updateTeam](#chatupdateteam) | 120 (60) a minute                   |
+| reactions put or taken off                                                            | 240 (120) a minute                  |
+| [chat.openDirect](#chatopendirect); of which direct messages that did not exist       | 120 (60) a minute; 100 (30) an hour |
+| [chat.createTeam](#chatcreateteam)                                                    | 60 an hour                          |
+| [chat.createWebhook](#chatcreatewebhook), deleted ones included                       | 60 an hour                          |
+| [chat.getAttachment](#chatgetattachment)                                              | 1200 (600) a minute                 |
+
+The bots ([chat-bots.md](chat-bots.md)) and the incoming webhooks ([below](#chatwebhookingress)) have their own.
+
 ## chat.uploadAttachment
 
 `POST /api/chat/conversations/:id/attachments`. The raw file is the body, its type in `Content-Type`, its name in
 `X-Filename` (`encodeURIComponent`, at most 200 characters decoded, no `/`, `\` or control character: `400 {
 "error": "Invalid attachment filename" }`). An empty body is `415 { "error": "The file is empty" }`; a larger
 one than the limit `413 { "error": "File too large", "code": "chat_attachment_too_large", "maxBytes" }` (the body
-is not read past the limit). In a direct message whose other member left, `409 chat_direct_closed`.
+is not read past the limit). An organisation without room left is `413 { "error", "code": "chat_files_full",
+"maxBytes" }`. In a direct message whose other member left, `409 chat_direct_closed`.
 
 201 `{ "attachment": ChatAttachment }`.
 
@@ -737,7 +775,8 @@ curl -s -d "{\"text\":\"Part two\",\"replyTo\":\"$id\"}" -H 'content-type: appli
 - An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked
   before the token is looked up (a known token gives its hit back): past 30 in 15 minutes the address gets `429 { "error": "Too many requests", "code": "rate_limited" }` with
   `Retry-After`.
-- One webhook may post 30 messages a minute; past that `429` as above.
+- One webhook may post 30 messages a minute, and all the webhooks one person made 120 together, the deleted ones
+  included; past that `429` as above.
 - Every refusal (unknown token, body that does not validate, rate limit) is logged as a warning with the reason, the webhook id when
   known and the client address; never the token or the body.
 - The token never reaches a log: wherever the API logs a request path (the 500 handler), it reads
@@ -820,6 +859,17 @@ previews](#link-previews) (on by default).
 
 `PUT /api/admin/chat/link-previews`. Body `{ "enabled": boolean }`. Kept in `system_settings` (`chat_link_previews`), in
 force at once. 200: the same shape.
+
+## chatAdmin.getFiles
+
+`GET /api/admin/chat/files`. 200 `{ "limitGb": number }`: the gigabytes (2^30 bytes) of files each organisation may
+keep in the chat ([Files](#files)), 20 until an admin sets it. What each one keeps now is `fileBytes` in
+[chatAdmin.listOrgs](#chatadminlistorgs).
+
+## chatAdmin.setFiles
+
+`PUT /api/admin/chat/files`. Body `{ "limitGb": number }`, a whole number from 1 to 100000. Kept in `system_settings`
+(`chat_files_limit_gb`), in force at the next upload; nothing already stored is removed. 200 as chatAdmin.getFiles.
 
 ## Typing
 

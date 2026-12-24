@@ -64,6 +64,8 @@ type Conv = {
   createdBy?: string | null;
   /** A posts channel. */
   posts?: boolean;
+  /** When it was switched to posts. */
+  postsSince?: string;
   /** The organisation's bot channel (chatBots.ts). */
   bots?: boolean;
   /** What the caller chose for it (specs/api/chat.md#mute-and-hide). */
@@ -88,6 +90,7 @@ let state: {
   /** A Giphy key saved from the administration. */
   gifKey: boolean;
   linkPreviews: boolean;
+  filesLimitGb: number;
 } | null = null;
 
 const chatOff = () => {
@@ -429,6 +432,7 @@ function seed() {
     orgs: [{ id: ORG.id, name: ORG.name, createdAt: ago(60 * 24 * 30) }],
     gifKey: false,
     linkPreviews: true,
+    filesLimitGb: 20,
     attachments: stored,
     reactions: rx,
     photos: new Map([[uid(1), 1]]),
@@ -579,6 +583,7 @@ function summary(c: Conv): ChatConversation {
     lastReadSeq: String(read),
     createdBy: c.kind === 'team' ? (c.createdBy ?? null) : null,
     posts: c.kind === 'team' && !!c.posts,
+    ...(c.posts && c.postsSince ? { postsSince: c.postsSince } : {}),
     ...(c.bots ? { bots: true } : {}),
     lastMessage: newest
       ? {
@@ -1092,6 +1097,7 @@ export const chatHandlers = [
     const b = await body<{ name?: string; memberIds?: string[]; posts?: boolean }>(request);
     if (b.memberIds && adminIds().some((id) => c.members.has(id) && !b.memberIds?.includes(id)))
       return fail(409, 'Organisation admins stay in every channel', { code: 'chat_admin_stays' });
+    if (b.posts && !c.posts) c.postsSince = new Date().toISOString();
     if (b.posts !== undefined) c.posts = b.posts;
     if (b.name) c.name = b.name.trim().replace(/^#+/, '').trim();
     if (b.memberIds) c.members = new Set([...b.memberIds, ...adminIds()]);
@@ -1166,7 +1172,12 @@ export const chatHandlers = [
     const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
     if (!c || !m) return notFound();
     const role = db().roles.get(fx.me.id) ?? 'member';
-    const viewer = { userId: fx.me.id, orgAdmin: role === 'admin', external: role === 'external' };
+    const viewer = {
+      userId: fx.me.id,
+      orgAdmin: role === 'admin',
+      external: role === 'external',
+      postsSince: c.postsSince,
+    };
     if (!mayEditChatMessage(m, viewer, !!c.posts)) {
       return m.webhook
         ? fail(403, 'Not editable', { code: 'chat_message_webhook' })
@@ -1663,6 +1674,11 @@ export const chatHandlers = [
     db().linkPreviews = (await body<{ enabled: boolean }>(request)).enabled;
     return { enabled: db().linkPreviews };
   }),
+  mockRoute(route('chatAdmin.getFiles'), () => ({ limitGb: db().filesLimitGb })),
+  mockRoute(route('chatAdmin.setFiles'), async ({ request }) => {
+    db().filesLimitGb = (await body<{ limitGb: number }>(request)).limitGb;
+    return { limitGb: db().filesLimitGb };
+  }),
   mockRoute(route('chatAdmin.getGifs'), () => gifSettings()),
   mockRoute(route('chatAdmin.setGifKey'), () => {
     db().gifKey = true;
@@ -1679,6 +1695,7 @@ export const chatHandlers = [
       (o): ChatAdminOrg => ({
         ...o,
         memberCount: o.id === ORG.id ? db().roles.size : 0,
+        fileBytes: o.id === ORG.id ? 3_435_973_837 : 0,
       }),
     ),
   })),

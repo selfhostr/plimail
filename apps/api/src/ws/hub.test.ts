@@ -4,7 +4,7 @@ import type { EngineEvent } from '@plimail/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
-import { WS_STALE_MS, type WsHub } from './hub.ts';
+import { WS_FRAME_LIMIT, WS_STALE_MS, type WsHub } from './hub.ts';
 
 type Opened = { ws: WebSocket; frames: unknown[]; closed: Promise<{ code: number; reason: string }> };
 
@@ -242,6 +242,60 @@ describe('WsHub delivery', () => {
     await until(() => o.frames.length === 2);
     expect(o.frames[1]).toEqual({ type: 'message_flags', changes: [{ id: 'm1', is_read: true }] });
     o.ws.close();
+  });
+});
+
+describe('WsHub limits of one socket', () => {
+  it('cuts a client that stopped reading, and goes on serving the others', async () => {
+    const { url, deps } = await start();
+    const stalled = await connected(url, await loginCookie(deps, { userId: 'a' }, 's1'));
+    const reading = await connected(url, await loginCookie(deps, { userId: 'a' }, 's2'));
+    stalled.ws.pause();
+    const error = 'x'.repeat(200_000);
+    // Forty megabytes: far more than the system keeps for a connection by itself.
+    for (let i = 0; i < 200 && deps.hub.count('a') === 2; i++) {
+      deps.hub.send('a', { type: 'account_error', accountId: 'acc1', error, code: 'connection' });
+      await until(() => reading.frames.length === i + 2, 5000);
+    }
+    await until(() => deps.hub.count('a') === 1);
+    expect(deps.hub.onlineUsers()).toEqual(['a']);
+    reading.ws.close();
+  });
+
+  it('closes a socket that sends too many frames', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    for (let i = 0; i <= WS_FRAME_LIMIT.max; i++) o.ws.send(JSON.stringify({ type: 'ping' }));
+    expect(await o.closed).toEqual({ code: 1008, reason: 'Too many frames' });
+    expect(o.frames.length).toBeLessThanOrEqual(WS_FRAME_LIMIT.max + 1);
+  });
+
+  it.each([
+    ['logged out', 'Unauthorized', (hub: WsHub) => hub.closeSession('s1', 'Unauthorized')],
+    ['locked', 'Locked', (hub: WsHub) => hub.closeSession('s1', 'Locked')],
+    ['revoked with the others of its user', 'Unauthorized', (hub: WsHub) => hub.closeUser('a', 's2')],
+  ])('refuses a socket whose session is %s while it is looked up', async (_name, reason, end) => {
+    const { url, deps } = await start();
+    const find = deps.users.find.bind(deps.users);
+    let go = () => {};
+    const gate = new Promise<void>((r) => {
+      go = r;
+    });
+    const asked = vi.fn();
+    deps.users.find = async (id) => {
+      asked();
+      const user = await find(id);
+      await gate;
+      return user;
+    };
+    const o = open(`${url}/ws`, { cookie: await loginCookie(deps, { userId: 'a' }, 's1') });
+    await until(() => asked.mock.calls.length > 0);
+    end(deps.hub);
+    await new Promise((r) => setImmediate(r));
+    go();
+    await until(() => o.frames.length > 0 || o.ws.readyState === WebSocket.CLOSED);
+    expect(o.frames).toEqual([]);
+    expect(await o.closed).toEqual({ code: 1008, reason });
   });
 });
 

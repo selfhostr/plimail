@@ -31,8 +31,10 @@ type Ctx = Context<AppEnv>;
 const adminRequired = (c: Ctx) =>
   c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
 
+type BotDeps = Pick<AppDeps, 'db' | 'log' | 'hub' | 'botPolls' | 'rooms'>;
+
 /** The org's members are told to read `chat.bots` again. */
-export async function tellBots(deps: AppDeps, orgId: string): Promise<void> {
+export async function tellBots(deps: BotDeps, orgId: string): Promise<void> {
   try {
     tell(deps, await orgMemberUserIds(deps.db, orgId), { type: 'chat', kind: 'bots' });
   } catch (err) {
@@ -41,14 +43,14 @@ export async function tellBots(deps: AppDeps, orgId: string): Promise<void> {
 }
 
 /** Cuts the bots a change of the org's people disabled, and tells its members. */
-export async function cutBots(deps: AppDeps, orgId: string, botIds: readonly string[]): Promise<void> {
+export async function cutBots(deps: BotDeps, orgId: string, botIds: readonly string[]): Promise<void> {
   if (botIds.length === 0) return;
   for (const id of botIds) await cutBot(deps, id);
   await tellBots(deps, orgId);
 }
 
 /** A bot that is disabled, deleted or has a new token: its long polls end and it leaves its voice room. */
-export async function cutBot(deps: AppDeps, botId: string): Promise<void> {
+export async function cutBot(deps: BotDeps, botId: string): Promise<void> {
   deps.botPolls?.end(botId);
   try {
     await deps.rooms?.botEnded(botId);

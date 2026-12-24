@@ -23,6 +23,17 @@ describe('admin: organisations', () => {
     expect(screen.queryByText(/Giphy|transcription/i)).toBeNull();
   });
 
+  it('says what the files take, and sets the room every organisation has for them', async () => {
+    const { user, link } = await open();
+    expect(link.textContent).toMatch(/3,2\sGo/);
+    const space = (await screen.findByRole('combobox', {
+      name: 'Place des fichiers par organisation',
+    })) as HTMLSelectElement;
+    expect(space.selectedOptions[0]?.text).toBe('20 Go');
+    await user.selectOptions(space, '50 Go');
+    await waitFor(() => expect(space.selectedOptions[0]?.text).toBe('50 Go'));
+  });
+
   it('opens an organisation on its own page, with its members, its actions and a way back', async () => {
     const { user, link, router } = await open();
     await user.click(link);

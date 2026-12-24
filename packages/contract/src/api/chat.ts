@@ -127,6 +127,8 @@ export const ChatConversation = z.object({
   createdBy: z.string().nullable().optional(),
   /** A posts channel (specs/api/chat.md#posts-channels): a list of titled posts with replies. Since v2.3. */
   posts: z.boolean().optional(),
+  /** Since when it is one: an older message is its author's only (`mayEditChatMessage`). A posts channel only. */
+  postsSince: IsoInstant.optional(),
   /** The organisation's bot channel (specs/api/chat-bots.md#the-bot-channel). Since v2.5. */
   bots: z.boolean().optional(),
   /** The caller's own choice, else their default (specs/api/chat.md#mute-and-hide). Since v2.6. */
@@ -280,6 +282,10 @@ export const ChatMessage = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
+/** Gigabytes of files an organisation may keep in the chat: the administrator's choice (chatAdmin.setFiles). */
+export const CHAT_FILES_LIMIT_GB_DEFAULT = 20;
+export const CHAT_FILES_LIMIT_GB_MAX = 100_000;
+
 /** Longest post title, once trimmed. */
 export const CHAT_POST_TITLE_MAX = 200;
 export const CHAT_POSTS_PAGE_MAX = 50;
@@ -370,6 +376,8 @@ export const ChatAdminOrg = z.object({
   name: z.string(),
   createdAt: IsoInstant,
   memberCount: z.number().int().nonnegative(),
+  /** What the files of its chat take. Always set; optional for older servers. */
+  fileBytes: z.number().int().nonnegative().optional(),
 });
 export type ChatAdminOrg = z.infer<typeof ChatAdminOrg>;
 
@@ -585,6 +593,7 @@ export const chatRoutes = defineRoutes([
       403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatcreateteam`,
   },
@@ -606,6 +615,7 @@ export const chatRoutes = defineRoutes([
       403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatupdateteam`,
   },
@@ -629,6 +639,7 @@ export const chatRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       404: NotFound,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatopendirect`,
   },
@@ -693,6 +704,7 @@ export const chatRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatsend`,
   },
@@ -750,6 +762,7 @@ export const chatRoutes = defineRoutes([
       403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chateditmessage`,
   },
@@ -765,6 +778,7 @@ export const chatRoutes = defineRoutes([
       401: ErrorBody,
       403: CodedErrorBody,
       404: NotFound,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatdeletemessage`,
   },
@@ -780,6 +794,7 @@ export const chatRoutes = defineRoutes([
       401: ErrorBody,
       403: CodedErrorBody,
       404: NotFound,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatremovepreview`,
   },
@@ -837,10 +852,12 @@ export const chatRoutes = defineRoutes([
       400: MaybeCodedErrorBody,
       401: ErrorBody,
       404: NotFound,
+      408: CodedErrorBody,
       409: CodedErrorBody,
       413: TooLargeBody,
       415: MaybeCodedErrorBody,
       429: CodedErrorBody,
+      503: CodedErrorBody,
     },
     spec: `${SPEC}#chatuploadattachment`,
   },
@@ -859,7 +876,7 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/conversations/:id/attachments/:attachmentId',
     auth: 'session',
     params: AttachmentParams,
-    responses: { 200: BinaryBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    responses: { 200: BinaryBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound, 429: CodedErrorBody },
     spec: `${SPEC}#chatgetattachment`,
   },
   {
@@ -874,6 +891,7 @@ export const chatRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chataddreaction`,
   },
@@ -888,6 +906,7 @@ export const chatRoutes = defineRoutes([
       400: ErrorBody,
       401: ErrorBody,
       404: NotFound,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatremovereaction`,
   },
@@ -976,6 +995,7 @@ export const chatRoutes = defineRoutes([
       401: ErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#chatcreatewebhook`,
   },
@@ -1013,6 +1033,12 @@ export const ChatGifSettings = z.object({
   source: z.enum(['database', 'environment']).nullable(),
 });
 export type ChatGifSettings = z.infer<typeof ChatGifSettings>;
+
+/** chatAdmin.getFiles and setFiles: the gigabytes of files each organisation may keep in the chat. */
+export const ChatFilesSettings = z.object({
+  limitGb: z.number().int().min(1).max(CHAT_FILES_LIMIT_GB_MAX),
+});
+export type ChatFilesSettings = z.infer<typeof ChatFilesSettings>;
 
 /** Whether the server reads the links of the messages to show a preview (on by default). */
 export const ChatLinkPreviewSettings = z.object({ enabled: z.boolean() });
@@ -1149,5 +1175,22 @@ export const chatAdminRoutes = defineRoutes([
     body: ChatLinkPreviewSettings,
     responses: { 200: ChatLinkPreviewSettings, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
     spec: `${SPEC}#chatadminsetlinkpreviews`,
+  },
+  {
+    id: 'chatAdmin.getFiles',
+    method: 'GET',
+    path: '/api/admin/chat/files',
+    auth: 'session',
+    responses: { 200: ChatFilesSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadmingetfiles`,
+  },
+  {
+    id: 'chatAdmin.setFiles',
+    method: 'PUT',
+    path: '/api/admin/chat/files',
+    auth: 'session',
+    body: ChatFilesSettings,
+    responses: { 200: ChatFilesSettings, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadminsetfiles`,
   },
 ]);

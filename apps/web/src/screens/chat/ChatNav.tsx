@@ -4,6 +4,7 @@ import { Button, cx, IconCompose, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { showToast } from '../../toast/store.ts';
 import { type MenuPoint, menuOn } from '../calendar/ContextMenu.tsx';
 import p from '../mail/Popover.module.css';
 import { Avatar } from './Avatar.tsx';
@@ -24,6 +25,7 @@ import n from './ChatNav.module.css';
 import { sortByOrder, useChannelOrder, useSortable } from './channelOrder.ts';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { MarkedName } from './ExternalTag.tsx';
+import { failureText } from './failure.ts';
 import { HiddenNav } from './HiddenNav.tsx';
 import { IconHash, IconMessage, IconRoom } from './icons.tsx';
 import m from './Menus.module.css';
@@ -132,7 +134,15 @@ export function ChatNav() {
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
-    openDirect.mutate(userId, { onSuccess: ({ conversation }) => open(conversation.id) });
+    openDirect.mutate(userId, {
+      onSuccess: ({ conversation }) => open(conversation.id),
+      onError: (err) =>
+        void showToast({
+          text: failureText(err, tc.rooms.actionFailed),
+          tone: 'error',
+          close: { label: tc.rooms.dismiss },
+        }),
+    });
 
   return (
     <>

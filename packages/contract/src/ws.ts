@@ -25,6 +25,7 @@ export const WsCloseReason = {
   restarting: 'Restarting',
   /** The user already holds the most sockets the server allows (10). */
   tooManyConnections: 'Too many connections',
+  tooManyFrames: 'Too many frames',
 } as const;
 
 // Client to server (the frames themselves are in wsClient.ts)

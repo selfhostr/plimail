@@ -8,7 +8,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../app/api.ts';
+import { formatNumber } from '../i18n/core.ts';
 import { tc } from '../screens/chat/strings.ts';
+import { formatSize } from '../screens/compose/draft.ts';
 import { Select } from '../settings/Controls.tsx';
 import {
   ConfirmDialog,
@@ -27,6 +29,7 @@ import page from '../settings/SettingsPage.module.css';
 import s from './Admin.module.css';
 import { adx } from './extra.ts';
 import { isForbidden, useAdminUsers } from './queries.ts';
+import { useFileSpace, useSetFileSpace } from './services.ts';
 
 /** This page's own address: an organisation is its hash. */
 const ORGS = { to: '/settings/admin/$page', params: { page: 'chat' } } as const;
@@ -310,6 +313,37 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
   );
 }
 
+const GB = 1024 ** 3;
+const sizeOf = (bytes: number) =>
+  bytes < GB ? formatSize(bytes) : adx.orgs.gigabytes(formatNumber(bytes / GB, { maximumFractionDigits: 1 }));
+
+const SPACES = [5, 10, 20, 50, 100, 200, 500, 1000];
+
+/** How much room the files of the chat have, the same for each organisation. */
+function FileSpace() {
+  const g = adx.orgs;
+  const space = useFileSpace();
+  const save = useSetFileSpace();
+  if (!space.data) return null;
+  const now = space.data.limitGb;
+  const choices = [...new Set([...SPACES, now])].sort((a, b) => a - b);
+  return (
+    <Group title={g.files} wide>
+      <Row label={g.fileSpace}>
+        <span className={s.pick}>
+          <Select
+            aria-label={g.fileSpace}
+            value={now}
+            options={choices.map((n) => ({ value: n, label: g.gigabytes(formatNumber(n)) }))}
+            onChange={(n) => save.mutate(n)}
+          />
+        </span>
+      </Row>
+      {save.isError && <ErrorText>{g.failed}</ErrorText>}
+    </Group>
+  );
+}
+
 function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: string | null }) {
   const g = adx.orgs;
   const [creating, setCreating] = useState(false);
@@ -331,7 +365,11 @@ function Orgs({ orgs, cameFrom }: { orgs: readonly ChatAdminOrg[]; cameFrom: str
             <li key={o.id}>
               <Link ref={o.id === cameFrom ? last : undefined} {...ORGS} hash={o.id} className={s.orgLink}>
                 <span className={s.orgName}>{o.name}</span>
-                <span className={s.orgCount}>{g.memberCount(o.memberCount)}</span>
+                <span className={s.orgCount}>
+                  {[g.memberCount(o.memberCount), o.fileBytes ? sizeOf(o.fileBytes) : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
                 <IconChevronRight width={16} height={16} aria-hidden="true" />
               </Link>
             </li>
@@ -357,5 +395,11 @@ export function ChatSection({ onForbidden }: { onForbidden: () => void }) {
   if (orgs.isPending) return <Loading />;
   if (orgs.isError) return isForbidden(orgs.error) ? null : <ErrorText>{k.loadError}</ErrorText>;
   const open = orgs.data.orgs.find((o) => o.id === hash);
-  return open ? <OrgPage key={open.id} org={open} /> : <Orgs orgs={orgs.data.orgs} cameFrom={cameFrom} />;
+  if (open) return <OrgPage key={open.id} org={open} />;
+  return (
+    <>
+      <Orgs orgs={orgs.data.orgs} cameFrom={cameFrom} />
+      {orgs.data.orgs.length > 0 && <FileSpace />}
+    </>
+  );
 }

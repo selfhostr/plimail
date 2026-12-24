@@ -6,6 +6,7 @@ import { formatDate } from '../../i18n/core.ts';
 import { useCreateWebhook, useRevokeWebhook, useWebhooks } from './api.ts';
 import s from './Chat.module.css';
 import { ConfirmDialog } from './Dialogs.tsx';
+import { failureText } from './failure.ts';
 import { IconCopy } from './icons.tsx';
 import { tc } from './strings.ts';
 
@@ -33,8 +34,8 @@ export function Webhooks({ conversationId }: { conversationId: string }) {
       setCopied(false);
       setAdding(false);
       setName('');
-    } catch {
-      setError(tc.saveFailed);
+    } catch (err) {
+      setError(failureText(err, tc.saveFailed));
     }
   }
 

@@ -37,7 +37,11 @@ listener, so broadcasts reach sockets on both.
 
 **Frame limits.** `maxPayload` 16 KiB and `maxFragments` 1: a client frame larger than 16 KiB, or a
 message split over several frames, closes the connection instead of being buffered. The client only
-ever sends a ping or an activity.
+ever sends a ping, an activity or a typing signal: past 100 frames in 10 s the socket is closed
+`1008` `Too many frames`. The pings of the protocol itself are bounded by the `ws` library (`maxPendingAutoPongs`).
+
+**Unsent data.** A socket whose client stopped reading is cut (no close frame, which would wait behind the
+rest) once more than 1 MiB waits for it. The client connects again and reads what it missed over REST.
 
 **Origin check** (before the session lookup):
 
@@ -63,6 +67,7 @@ the server never runs with an `APP_URL` whose origin no browser can send.
 | user row gone, or session revoked (new)     | close `1008` `Unauthorized`                                                                                                                                                              |
 | session is screen-locked (`session.locked`) | close `1008` `Locked`                                                                                                                                                                    |
 | user already holds 10 open sockets (new)    | first its sockets silent for 75 s (half-open: a slept laptop, a phone on a new network) are terminated; if 10 live ones remain, close `1008` `Too many connections`, logged as a warning |
+| session ended or locked during the lookup   | closed as an open socket is: `1008` `Unauthorized` or `Locked`                                                                                                                           |
 | otherwise                                   | authenticated                                                                                                                                                                            |
 
 On success the server:

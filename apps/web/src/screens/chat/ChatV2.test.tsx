@@ -85,6 +85,26 @@ describe('files', () => {
     expect(screen.queryByText('a.txt', { selector: '[class*=pendingName]' })).toBeNull();
   });
 
+  it('sends a file again by itself when the server had no room for it just then', async () => {
+    let tries = 0;
+    server.use(
+      http.post(`*${route('chat.uploadAttachment').path}`, () => {
+        tries += 1;
+        // Nothing answers the third time here: the mock server does.
+        return tries < 3
+          ? HttpResponse.json({ error: 'Busy', code: 'chat_upload_busy' }, { status: 503 })
+          : undefined;
+      }),
+    );
+    await openGeneral();
+    const zone = screen.getByRole('textbox').closest('[class*=composerWrap]') as HTMLElement;
+    const file = new File(['z'], 'occupe.txt', { type: 'text/plain' });
+    fireEvent.drop(zone, { dataTransfer: { files: [file], types: ['Files'] } });
+    await screen.findByText('occupe.txt', { selector: '[class*=pendingName]' });
+    await waitFor(() => expect(tries).toBe(3));
+    await waitFor(() => expect(screen.queryByText(/serveur est occupé/)).toBeNull());
+  });
+
   it('takes files dropped on the composer', async () => {
     await openGeneral();
     const zone = screen.getByRole('textbox').closest('[class*=composerWrap]') as HTMLElement;

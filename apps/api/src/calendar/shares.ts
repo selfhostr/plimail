@@ -19,7 +19,7 @@ import {
   verifiedAddressesOf,
   verifiedAddressHolders,
 } from '../accounts/addressVerification.ts';
-import { metIds, placeOf } from '../chat/people.ts';
+import { acquaintedIds, placeOf } from '../chat/people.ts';
 import { FALLBACK_COLOR } from './store.ts';
 
 type SharesTable = {
@@ -74,7 +74,8 @@ export async function ownedCalendar(db: Database, userId: string, calendarId: st
 
 /**
  * The ids among `userIds` that the user is not to learn of: for an external person of an organisation
- * (specs/api/chat.md#external-people), everyone they share no conversation with, a member they could write to included.
+ * (specs/api/chat.md#external-people), everyone they share no conversation with, a member they could write to included,
+ * or did write to without an answer.
  * Nobody for anyone else.
  */
 export async function strangersTo(
@@ -84,7 +85,7 @@ export async function strangersTo(
 ): Promise<Set<string>> {
   const place = userIds.length > 0 ? await placeOf(db, userId) : null;
   if (!place?.external) return new Set();
-  const met = await metIds(db, place, userIds);
+  const met = await acquaintedIds(db, place, userIds);
   return new Set(userIds.filter((id) => !met.has(id)));
 }
 

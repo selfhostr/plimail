@@ -297,7 +297,15 @@ export function patchMessage(
   });
 }
 
-export type UploadError = 'too_large' | 'type' | 'limit' | 'rate' | 'conversation' | 'other';
+export type UploadError =
+  | 'too_large'
+  | 'type'
+  | 'limit'
+  | 'full'
+  | 'rate'
+  | 'busy'
+  | 'conversation'
+  | 'other';
 
 /** A file that could not be uploaded: `kind` says why, for the text shown to the user. */
 export class UploadFailure extends Error {
@@ -308,17 +316,28 @@ export class UploadFailure extends Error {
   }
 }
 
+/** Which limit a 413 is about: the file's, the user's files not sent yet, or the room of their organisation. */
+function tooLargeKind(answer: string): UploadError {
+  try {
+    const { code } = JSON.parse(answer) as { code?: string };
+    if (code === 'chat_files_full') return 'full';
+    if (code === 'chat_attachment_storage_full') return 'limit';
+  } catch {
+    // an answer of a proxy
+  }
+  return 'too_large';
+}
+
 /**
  * Uploads `file` to a conversation (chat.uploadAttachment: the raw bytes, the name in `X-Filename`). It is a
  * plain XHR rather than `api.call` because only an XHR reports the progress of what it sends.
  */
-export function uploadAttachment(
+function sendFile(
   conversationId: string,
   file: File,
   onProgress: (fraction: number) => void,
-  signal?: AbortSignal,
-  /** More request headers: the `X-Voice-*` ones of a voice note. */
-  extraHeaders: Record<string, string> = {},
+  signal: AbortSignal | undefined,
+  extraHeaders: Record<string, string>,
 ): Promise<ChatAttachment> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -346,13 +365,15 @@ export function uploadAttachment(
       }
       const kind: UploadError =
         xhr.status === 413
-          ? 'too_large'
+          ? tooLargeKind(xhr.responseText)
           : xhr.status === 415
             ? 'type'
             : xhr.status === 409
               ? 'limit'
-              : xhr.status === 429
-                ? 'rate'
+              : xhr.status === 429 || xhr.status === 503
+                ? xhr.status === 503
+                  ? 'busy'
+                  : 'rate'
                 : xhr.status === 404
                   ? 'conversation'
                   : 'other';
@@ -361,6 +382,41 @@ export function uploadAttachment(
     signal?.addEventListener('abort', () => xhr.abort());
     xhr.send(file);
   });
+}
+
+/** Files sent at once from this page; the next ones wait here. */
+const UPLOADS_AT_ONCE = 4;
+/** Tries of a file the server had no memory for: each has waited 8 s there. */
+const UPLOAD_TRIES = 8;
+let sending = 0;
+const waiting: (() => void)[] = [];
+
+/** Uploads a file (`sendFile`) in its turn, and again when the server had no room to receive it just then. */
+export async function uploadAttachment(
+  conversationId: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+  /** More request headers: the `X-Voice-*` ones of a voice note. */
+  extraHeaders: Record<string, string> = {},
+): Promise<ChatAttachment> {
+  if (sending >= UPLOADS_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  else sending += 1;
+  try {
+    for (let tries = 1; ; tries++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        return await sendFile(conversationId, file, onProgress, signal, extraHeaders);
+      } catch (err) {
+        if (!(err instanceof UploadFailure && err.kind === 'busy') || tries >= UPLOAD_TRIES) throw err;
+        onProgress(0);
+      }
+    }
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else sending -= 1;
+  }
 }
 
 /** A file taken off the composer before it is sent: the server drops it (only its uploader could see it). */

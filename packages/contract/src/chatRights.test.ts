@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editedByOther, mayEditChatMessage } from './chatRights.ts';
+import { editedByOther, mayEditChatMessage, writtenBeforePosts } from './chatRights.ts';
 
 const post = { authorId: 'u-author', webhook: false, parentId: null };
 const reply = { authorId: 'u-author', webhook: false, parentId: 'p1' };
@@ -30,6 +30,18 @@ describe('who may edit a chat message', () => {
   it('an ordinary channel keeps the author only, administrators included', () => {
     expect(mayEditChatMessage(post, who('boss', true), false)).toBe(false);
     expect(mayEditChatMessage(hook, who('boss', true), false)).toBe(false);
+  });
+  it('what is older than the posts of the channel is its author’s only', () => {
+    const postsSince = '2026-12-24T10:00:00.000Z';
+    const old = { ...post, createdAt: '2026-12-24T09:59:59.999Z' };
+    const since = { ...post, createdAt: postsSince };
+    for (const by of [who('member'), who('boss', true)]) {
+      expect(mayEditChatMessage(old, { ...by, postsSince }, true)).toBe(false);
+      expect(mayEditChatMessage({ ...old, ...hook }, { ...by, postsSince }, true)).toBe(false);
+      expect(mayEditChatMessage(since, { ...by, postsSince }, true)).toBe(true);
+    }
+    expect(mayEditChatMessage(old, { ...who('u-author'), postsSince }, true)).toBe(true);
+    expect(writtenBeforePosts(old, undefined)).toBe(false);
   });
   it('says when the editor is not the author', () => {
     expect(editedByOther(post, 'u-author')).toBe(false);

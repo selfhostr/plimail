@@ -7,11 +7,11 @@ import { addPersonPost, addWebhookPost, setMyChatRole } from '../../mocks/chat.t
 import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
-async function makeChannel(name: string): Promise<string> {
+async function makeChannel(name: string, posts = true): Promise<string> {
   const res = await fetch('/api/chat/teams', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, memberIds: [fx.me.id], posts: true }),
+    body: JSON.stringify({ name, memberIds: [fx.me.id], posts }),
   });
   return ((await res.json()) as { team: { id: string } }).team.id;
 }
@@ -188,6 +188,36 @@ describe('editing a post', () => {
     const replies = await screen.findByRole('list', { name: '1 réponse' });
     await user.click(within(replies).getByRole('button', { name: 'Plus' }));
     expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
+  });
+
+  it('what was written before the channel had posts is its author’s: no pencil nor delete, even for its creator', async () => {
+    setMyChatRole('member');
+    const user = userEvent.setup();
+    const id = await makeChannel('ancien', false);
+    addPersonPost(id, 'Refusé');
+    await send(id, { text: 'Mon ancien' });
+    await new Promise((r) => setTimeout(r, 5));
+    await fetch(`/api/chat/teams/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ posts: true }),
+    });
+    addPersonPost(id, 'x', { title: 'Nouveau' });
+    await renderApp(`/chat?c=${id}`);
+    await user.click(await screen.findByRole('button', { name: /Plus : Nouveau/ }));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Modifier',
+      'Supprimer le post',
+    ]);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /Plus : Mon ancien/ }));
+    expect(screen.getByRole('menuitem', { name: 'Modifier' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /Plus : Refusé/ })).toBeNull();
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await user.click(within(list).getByRole('button', { name: /^Refusé/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Refusé' });
+    expect(screen.queryByRole('button', { name: 'Modifier le post' })).toBeNull();
   });
 
   it('an administrator edits the replies of others; the editor named in « modifié par »', async () => {

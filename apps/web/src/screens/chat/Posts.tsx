@@ -9,6 +9,7 @@ import {
   type ChatPostSummary,
   type EditViewer,
   mayEditChatMessage,
+  writtenBeforePosts,
 } from '@plimail/contract';
 import { Button, cx, IconButton, IconTrash } from '@plimail/ui';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
+import { failureText } from './failure.ts';
 import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
@@ -69,19 +71,27 @@ function DeleteDialog(props: {
   );
 }
 
-/** May the caller delete this message of a post? The author theirs, a webhook's creator its, a manager any. */
-const mayDeleteMessage = (
-  m: ChatMessage,
-  who: { manager: boolean; selfId: string; mineHooks: ReadonlySet<string> },
+type Deleter = { manager: boolean; viewer: EditViewer; mineHooks: ReadonlySet<string> };
+
+/**
+ * May the caller delete this? The author theirs, a webhook's creator its, a manager any; what a person wrote before
+ * the channel had posts is no post, and of the managers only the organisation admins delete it.
+ */
+const mayDelete = (
+  m: { authorId: string | null; webhookId?: string | null | undefined; webhook: boolean; createdAt: string },
+  who: Deleter,
 ) =>
-  !m.deletedAt &&
-  (who.manager ||
-    (!m.webhook && m.authorId === who.selfId) ||
-    (m.webhook && m.webhookId != null && who.mineHooks.has(m.webhookId)));
+  (who.manager && (m.webhook || who.viewer.orgAdmin || !writtenBeforePosts(m, who.viewer.postsSince))) ||
+  (m.webhook ? m.webhookId != null && who.mineHooks.has(m.webhookId) : m.authorId === who.viewer.userId);
+
+const mayDeleteMessage = (m: ChatMessage, who: Deleter) => !m.deletedAt && mayDelete(m, who);
+
+const mayDeletePost = (p: ChatPostSummary, who: Deleter) =>
+  !p.deleted && mayDelete({ ...p, webhook: p.webhookId != null }, who);
 
 /** The same rule for a row of the list (a post, never a reply). */
 const mayEditPost = (p: ChatPostSummary, viewer: EditViewer) =>
-  !p.deleted && mayEditChatMessage({ authorId: p.authorId, webhook: p.webhookId != null }, viewer, true);
+  !p.deleted && mayEditChatMessage({ ...p, webhook: p.webhookId != null }, viewer, true);
 
 /** May the caller edit this message of a posts channel? The contract's rule, the one the server applies. */
 const mayEditMessage = (m: ChatMessage, viewer: EditViewer) =>
@@ -105,13 +115,13 @@ export function PostMenu(props: {
   const post = view.data?.post;
   if (!post) return null;
   const mayEdit = mayEditMessage(post, props.viewer);
-  const mayDelete = mayDeleteMessage(post, { ...props, selfId: props.viewer.userId });
-  if (!mayEdit && !mayDelete) return null;
+  const deletable = mayDeleteMessage(post, props);
+  if (!mayEdit && !deletable) return null;
   const live = (view.data?.replies ?? []).filter((r) => !r.deletedAt).length;
   return (
     <>
       {mayEdit && <IconButton icon={<IconEdit />} aria-label={tc.posts.editPost} onPress={props.onEdit} />}
-      {mayDelete && (
+      {deletable && (
         <MenuTrigger>
           <IconButton icon={<IconMore />} aria-label={tc.more} />
           <Popover placement="bottom end" offset={6} className={menus.popover} aria-label={tc.more}>
@@ -321,39 +331,37 @@ function PostList(props: {
                     <li key={p.id} className={s.postItem}>
                       <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
                       {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
-                      {!p.deleted &&
-                        (props.manager ||
-                          p.authorId === props.selfId ||
-                          mayEditPost(p, props.viewer) ||
-                          (p.webhookId != null && props.mineHooks.has(p.webhookId))) && (
-                          <span className={s.postRowTool}>
-                            <MenuTrigger>
-                              <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
-                              <Popover placement="bottom end" offset={6} className={menus.popover}>
-                                <Menu
-                                  aria-label={tc.more}
-                                  className={pop.menu}
-                                  onAction={(key) =>
-                                    key === 'edit'
-                                      ? props.onEditPost(p.id)
-                                      : setDeleting({ id: p.id, post: true, replies: p.replyCount })
-                                  }
-                                >
-                                  {mayEditPost(p, props.viewer) && (
-                                    <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
-                                      <IconEdit size={16} />
-                                      {tc.edit}
-                                    </MenuItem>
-                                  )}
+                      {(mayDeletePost(p, props) || mayEditPost(p, props.viewer)) && (
+                        <span className={s.postRowTool}>
+                          <MenuTrigger>
+                            <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
+                            <Popover placement="bottom end" offset={6} className={menus.popover}>
+                              <Menu
+                                aria-label={tc.more}
+                                className={pop.menu}
+                                onAction={(key) =>
+                                  key === 'edit'
+                                    ? props.onEditPost(p.id)
+                                    : setDeleting({ id: p.id, post: true, replies: p.replyCount })
+                                }
+                              >
+                                {mayEditPost(p, props.viewer) && (
+                                  <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
+                                    <IconEdit size={16} />
+                                    {tc.edit}
+                                  </MenuItem>
+                                )}
+                                {mayDeletePost(p, props) && (
                                   <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
                                     <IconTrash size="md" />
                                     {tb.postDelete.deletePost}
                                   </MenuItem>
-                                </Menu>
-                              </Popover>
-                            </MenuTrigger>
-                          </span>
-                        )}
+                                )}
+                              </Menu>
+                            </Popover>
+                          </MenuTrigger>
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -684,7 +692,9 @@ function PostEditor(props: {
             return setError(tc.posts.conflict);
           }
           setError(
-            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+            err instanceof ApiError && err.code === 'chat_message_deleted'
+              ? tc.editGone
+              : failureText(err, tc.editFailed),
           );
         },
       },

@@ -11,6 +11,9 @@ export const adx = defineStrings('admin.extra.adx', {
     orgName: 'Nom de l’organisation',
     noOrgs: 'Aucune organisation. Créez-en une, puis ajoutez-y des utilisateurs : ils verront la Messagerie.',
     memberCount: (n: number) => `${n} membre${n > 1 ? 's' : ''}`,
+    files: 'Fichiers',
+    fileSpace: 'Place des fichiers par organisation',
+    gigabytes: (n: string) => `${n} Go`,
     rename: 'Renommer',
     delete: 'Supprimer l’organisation',
     deleteConfirm: (name: string) =>

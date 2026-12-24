@@ -566,6 +566,36 @@ describe('chat posts', () => {
     expect((await w.call(b.m1, 'GET', `/api/chat/conversations/${b.team}/posts/${p.id}`)).status).toBe(404);
   });
 
+  it('a channel switched to posts gives nobody a right on what was written before', async () => {
+    const w = await world();
+    const a = await w.org('Switch', false);
+    const { team } = await w.ok(a.m1, 'POST', '/api/chat/teams', { name: 'Switch-own', memberIds: [a.m2] });
+    const at = (id: string) => `/api/chat/conversations/${team.id}/messages/${id}`;
+    const send = async (who: string, text: string) =>
+      (await jsonOf(await w.post(who, team.id, { text }))).message.id as string;
+    const old = await send(a.m2, 'refused');
+    const second = await send(a.m2, 'second');
+    await new Promise((r) => setTimeout(r, 5));
+    await w.ok(a.m1, 'PATCH', `/api/chat/teams/${team.id}`, { posts: true });
+    const { conversations } = await w.ok(a.m1, 'GET', '/api/chat/conversations');
+    const since = conversations.find((c: Row) => c.id === team.id).postsSince;
+    expect(Date.parse(since)).toBeGreaterThan(0);
+    // Neither the creator who switched it, nor an administrator, rewrites it; its author still does.
+    for (const who of [a.m1, a.admin]) {
+      const res = await w.call(who, 'PATCH', at(old), { text: 'agreed' });
+      expect([res.status, (await jsonOf(res)).code]).toEqual([403, 'chat_not_author']);
+    }
+    expect((await w.ok(a.m2, 'PATCH', at(old), { text: 'refused.' })).message.text).toBe('refused.');
+    // Deleting it: the administrators of the organisation as before, not the creator.
+    expect((await w.call(a.m1, 'DELETE', at(old))).status).toBe(403);
+    await w.ok(a.admin, 'DELETE', at(old));
+    await w.ok(a.m2, 'DELETE', at(second));
+    // A post made since is everybody's, and its manager's to delete.
+    const fresh = await send(a.m2, 'a post');
+    expect((await w.ok(a.m1, 'PATCH', at(fresh), { text: 'a better post' })).message.editedBy.id).toBe(a.m1);
+    await w.ok(a.m1, 'DELETE', at(fresh));
+  });
+
   it('shows a post as the last message of the conversation by its title', async () => {
     const w = await world();
     const a = await w.org('P8');

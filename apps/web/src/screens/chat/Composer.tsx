@@ -28,6 +28,7 @@ import b from './Bots.module.css';
 import { applyCompletion, type CommandChoice, completions, isForBot, knownCommand } from './botCommands.ts';
 import s from './Chat.module.css';
 import { EmojiButton } from './EmojiPicker.tsx';
+import { failureText } from './failure.ts';
 import { GifButton } from './GifPicker.tsx';
 import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt, type ShownReply } from './model.ts';
@@ -163,7 +164,7 @@ export function Composer(props: {
     if (err instanceof ApiError && err.code === 'chat_reply_to_invalid') {
       props.reply?.onCancel();
       setError(tr.gone);
-    } else setError(props.post ? tc.posts.failed : tc.sendFailed);
+    } else setError(failureText(err, props.post ? tc.posts.failed : tc.sendFailed));
   };
 
   const putEmoji = (emoji: string) => {

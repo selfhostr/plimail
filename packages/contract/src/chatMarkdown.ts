@@ -36,12 +36,18 @@ export function safeHref(url: string): string | null {
 const isAlnum = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 const isSpace = (ch: string | undefined) => ch === undefined || /\s/.test(ch);
 
-/** The index of the closing run `mark` after `from` that follows a non-space and is not escaped, or -1. */
-function closing(text: string, mark: string, from: number): number {
+type Closing = { at: number; end: number };
+const NO_CLOSING: Closing = { at: Number.POSITIVE_INFINITY, end: -1 };
+
+/**
+ * The closing run `mark` after `from` that follows a non-space and is not escaped: where it was found (`at`) and the
+ * index of its mark (`end`), or NO_CLOSING.
+ */
+function closing(text: string, mark: string, from: number): Closing {
   let i = from;
   while (i < text.length) {
     const at = text.indexOf(mark, i);
-    if (at < 0) return -1;
+    if (at < 0) return NO_CLOSING;
     if (at > from && text[at - 1] !== '\\' && !isSpace(text[at - 1])) {
       // A longer run (`***`) closes with its last characters: skip into it for a single mark.
       if (mark.length === 1 && text[at + 1] === mark) {
@@ -51,11 +57,47 @@ function closing(text: string, mark: string, from: number): number {
       // `***` closes a bold inside which an italic ends: the bold takes the last two marks.
       let end = at;
       if (mark.length === 2) while (text[end + 2] === mark[0]) end += 1;
-      return end;
+      return { at, end };
     }
     i = at + 1;
   }
-  return -1;
+  return NO_CLOSING;
+}
+
+/**
+ * `closing` for the marks of one text, read from left to right: what a search found (or that there is nothing more)
+ * stands for every later start before it, so the text is walked once per mark and not once per opening mark.
+ */
+function closings(text: string): (mark: string, from: number) => number {
+  const found = new Map<string, Closing>();
+  return (mark, from) => {
+    let c = found.get(mark);
+    if (!c || c.at <= from) {
+      c = closing(text, mark, from);
+      found.set(mark, c);
+    }
+    return c.end;
+  };
+}
+
+const TARGET = /\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/y;
+
+/** `[label](target)` at a `[` of one text, read from left to right. The next `]` and its target are looked up once. */
+function links(text: string): (at: number) => { label: string; target: string; end: number } | null {
+  let close = -1;
+  let target: RegExpExecArray | null = null;
+  return (at) => {
+    if (close <= at) {
+      const next = text.indexOf(']', at + 1);
+      close = next < 0 ? Number.POSITIVE_INFINITY : next;
+      TARGET.lastIndex = next + 1;
+      target = next < 0 ? null : TARGET.exec(text);
+    }
+    if (!target) return null;
+    const label = text.slice(at + 1, close);
+    if (label.includes('\n')) return null;
+    return { label, target: target[1] as string, end: close + 1 + target[0].length };
+  };
 }
 
 /** A written address without the punctuation that ends its sentence; a closing bracket it opened itself stays. */
@@ -81,10 +123,11 @@ export function parseInline(text: string, depth = 0): Inline[] {
     if (buf) out.push({ t: 'text', text: buf });
     buf = '';
   };
+  const closingOf = closings(text);
+  const linkAt = links(text);
   let i = 0;
   while (i < text.length) {
     const ch = text[i] as string;
-    const rest = () => text.slice(i);
     if (ch === '\\' && i + 1 < text.length && /[\\`*_{}[\]()#+\-.!~>|]/.test(text[i + 1] as string)) {
       buf += text[i + 1];
       i += 2;
@@ -114,7 +157,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
     if (depth < MAX_DEPTH) {
       const pair = ch === '*' && text[i + 1] === '*' ? '**' : ch === '~' && text[i + 1] === '~' ? '~~' : null;
       if (pair && !isSpace(text[i + 2])) {
-        const end = closing(text, pair, i + 2);
+        const end = closingOf(pair, i + 2);
         if (end > 0) {
           flush();
           out.push({
@@ -127,7 +170,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
       }
       if ((ch === '*' || ch === '_') && text[i + 1] !== ch && !isSpace(text[i + 1])) {
         const word = ch === '_' && isAlnum(text[i - 1]);
-        const end = word ? -1 : closing(text, ch, i + 1);
+        const end = word ? -1 : closingOf(ch, i + 1);
         if (end > 0 && !(ch === '_' && isAlnum(text[end + 1]))) {
           flush();
           out.push({ t: 'em', children: parseInline(text.slice(i + 1, end), depth + 1) });
@@ -136,22 +179,22 @@ export function parseInline(text: string, depth = 0): Inline[] {
         }
       }
       if (ch === '[') {
-        const m = /^\[([^\]\n]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)/.exec(rest());
+        const m = linkAt(i);
         if (m) {
           flush();
-          const label = m[1] || m[2] || '';
-          const href = safeHref(m[2] ?? '');
+          const label = m.label || m.target;
+          const href = safeHref(m.target);
           // An unsafe link shows its label as text: nothing to click.
           out.push(
             href ? { t: 'link', href, children: parseInline(label, depth + 1) } : { t: 'text', text: label },
           );
-          i += m[0].length;
+          i = m.end;
           continue;
         }
       }
     }
     if ((ch === 'h' || ch === 'H') && !isAlnum(text[i - 1])) {
-      const m = /^https?:\/\/[^\s<>]+/i.exec(rest());
+      const m = /^https?:\/\/[^\s<>]+/i.exec(text.slice(i));
       if (m) {
         const url = trimUrl(m[0]);
         const href = safeHref(url);
@@ -170,12 +213,40 @@ export function parseInline(text: string, depth = 0): Inline[] {
   return out;
 }
 
-const fence = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/;
-const heading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
-const bullet = /^( {0,3})([-*+])[ \t]+(.*)$/;
-const numbered = /^( {0,3})(\d{1,9})[.)][ \t]+(.*)$/;
+// Each of these reads a line once, whatever it holds: no two parts of a pattern can take the same characters.
+const fenceMark = /^ {0,3}(`{3,}|~{3,})/;
+const headingLine = /^ {0,3}(#{1,6})[ \t]+(?![ \t])(.*)$/;
+const bullet = /^( {0,3})([-*+])[ \t]+(?![ \t])(.*)$/;
+const numbered = /^( {0,3})(\d{1,9})[.)][ \t]+(?![ \t])(.*)$/;
 const rule = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const quoteLine = /^ {0,3}>[ \t]?(.*)$/;
+
+/** The line that opens a code block: its mark and its language; null for any other line. */
+function fenceOf(line: string): { mark: string; lang: string } | null {
+  const m = fenceMark.exec(line);
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  if (rest.includes('`')) return null;
+  return { mark: m[1] as string, lang: /^\s*(\S*)/.exec(rest)?.[1] ?? '' };
+}
+
+const blank = (ch: string | undefined) => ch === ' ' || ch === '\t';
+
+/** The level and the text of a heading line, without the `#` that may close it; null for any other line. */
+function headingOf(line: string): { level: number; text: string } | null {
+  const m = headingLine.exec(line);
+  if (!m) return null;
+  const text = m[2] as string;
+  let end = text.length;
+  while (blank(text[end - 1])) end -= 1;
+  let marks = end;
+  while (text[marks - 1] === '#') marks -= 1;
+  if (marks < end && blank(text[marks - 1])) {
+    end = marks;
+    while (blank(text[end - 1])) end -= 1;
+  }
+  return { level: (m[1] as string).length, text: text.slice(0, end) };
+}
 
 export function parseBlocks(text: string, depth = 0): Block[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -188,10 +259,10 @@ export function parseBlocks(text: string, depth = 0): Block[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] as string;
-    const f = fence.exec(line);
+    const f = fenceOf(line);
     if (f) {
       endPara();
-      const mark = f[1] as string;
+      const { mark } = f;
       const body: string[] = [];
       i += 1;
       while (i < lines.length && !(lines[i] as string).trim().startsWith(mark)) {
@@ -199,7 +270,7 @@ export function parseBlocks(text: string, depth = 0): Block[] {
         i += 1;
       }
       i += 1;
-      blocks.push({ t: 'code', text: body.join('\n'), lang: f[2] ?? '' });
+      blocks.push({ t: 'code', text: body.join('\n'), lang: f.lang });
       continue;
     }
     if (line.trim() === '') {
@@ -207,10 +278,10 @@ export function parseBlocks(text: string, depth = 0): Block[] {
       i += 1;
       continue;
     }
-    const h = heading.exec(line);
+    const h = headingOf(line);
     if (h) {
       endPara();
-      blocks.push({ t: 'h', level: (h[1] as string).length, children: parseInline(h[2] ?? '') });
+      blocks.push({ t: 'h', level: h.level, children: parseInline(h.text) });
       i += 1;
       continue;
     }

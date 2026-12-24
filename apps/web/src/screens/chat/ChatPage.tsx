@@ -41,6 +41,7 @@ import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
+import { failureText } from './failure.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import {
@@ -152,7 +153,7 @@ function Conversation({
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const [reactError, setReactError] = useState(false);
+  const [reactError, setReactError] = useState<string | null>(null);
   const [answered, setAnswered] = useAnswering(id);
   const [replyKey, setReplyKey] = useState(0);
   // The members column starts closed on a phone: the messages need the width.
@@ -264,8 +265,11 @@ function Conversation({
   };
 
   const toggleReaction = (messageId: string, emoji: string, add: boolean) => {
-    setReactError(false);
-    react.mutate({ messageId, emoji, add }, { onError: () => setReactError(true) });
+    setReactError(null);
+    react.mutate(
+      { messageId, emoji, add },
+      { onError: (err) => setReactError(failureText(err, tc.reactionFailed)) },
+    );
   };
 
   // The creator of a team and the organisation admins manage it (rename, members, delete); any member may
@@ -277,7 +281,12 @@ function Conversation({
   const hasWebhooks = useChatMe().data?.features.createChannels !== false;
   // The rule of who edits what is the contract's. The server never tells a person that they are external: inside a
   // conversation, « cannot create channels » is what they have in common (chat.me `features.createChannels`).
-  const viewer = { userId: selfId, orgAdmin: isAdmin, external: !hasWebhooks };
+  const viewer = {
+    userId: selfId,
+    orgAdmin: isAdmin,
+    external: !hasWebhooks,
+    postsSince: conversation.postsSince,
+  };
   const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
   const showsHooks =
     conversation.kind === 'team' &&
@@ -524,7 +533,7 @@ function Conversation({
             </div>
             {reactError && (
               <p className={cx(s.note, s.error)} role="alert">
-                {tc.reactionFailed}
+                {reactError}
               </p>
             )}
             <Composer
@@ -704,7 +713,7 @@ function MessageView({
           }),
         )}
       >
-        {tc.edited}
+        {message.editedBy ? tc.editedBy(message.editedBy.name) : tc.edited}
       </span>
     ) : null;
   // Emoji alone (nothing else on the message): drawn large, and moving when it arrives or is clicked.
@@ -845,7 +854,9 @@ function MessageEditor({
         onSuccess: onDone,
         onError: (err) =>
           setError(
-            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+            err instanceof ApiError && err.code === 'chat_message_deleted'
+              ? tc.editGone
+              : failureText(err, tc.editFailed),
           ),
       },
     );

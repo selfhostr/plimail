@@ -6,7 +6,7 @@ import { normalizeAddress, PROOF_VALID_MS } from '../accounts/addressVerificatio
 import * as shares from '../calendar/shares.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createKit, ics, type Kit, XRW } from '../calendar/testKit.ts';
-import { adminCreateOrg, adminSetMember, openDirect } from '../chat/store.ts';
+import { adminCreateOrg, adminSetMember, insertMessage, openDirect } from '../chat/store.ts';
 import { loginCookie, TEST_ENCRYPTION_KEY } from '../testing.ts';
 
 let kit: Kit;
@@ -658,6 +658,15 @@ describe('public link sealing', () => {
   });
 });
 
+const said = (authorId: string, text: string) => ({
+  authorId,
+  authorName: '',
+  webhookId: null,
+  text,
+  card: null,
+  mentions: [],
+});
+
 describe('shares made by an external person of an organisation', () => {
   /** Ann is external in Bob's organisation; `meet` puts them in one conversation. */
   async function external() {
@@ -680,6 +689,13 @@ describe('shares made by an external person of an organisation', () => {
       shares,
       become: (role: 'external' | 'member') => adminSetMember(db, org.id, kit.userId, role),
       meet: () => openDirect(db, org.id, bobId, kit.userId),
+      /** Ann opens the conversation and writes in it. */
+      write: async () => {
+        const id = await openDirect(db, org.id, kit.userId, bobId);
+        await insertMessage(db, org.id, id, said(kit.userId, 'hello'));
+        return id;
+      },
+      answer: (id: string) => insertMessage(db, org.id, id, said(bobId, 'yes?')),
     };
   }
   const plain = ({ id: _, email: __, ...rest }: Record<string, unknown>) => rest;
@@ -703,6 +719,16 @@ describe('shares made by an external person of an organisation', () => {
     expect(await w.targets('bob@example.org')).toEqual([{ name: 'Bob B.', email: 'bob@example.org' }]);
     expect(await w.inbox()).toHaveLength(1);
     expect((await w.list())[0]).toMatchObject({ kind: 'user', name: 'Bob B.' });
+  });
+
+  it('opening a conversation alone does not make a member known: they open it or answer', async () => {
+    const w = await external();
+    await w.become('external');
+    const id = await w.write();
+    expect(await w.targets('bob@example.org')).toEqual([]);
+    expect(await json(await w.share('bob@example.org'))).toMatchObject({ kind: 'email', name: null });
+    await w.answer(id);
+    expect(await w.targets('bob@example.org')).toEqual([{ name: 'Bob B.', email: 'bob@example.org' }]);
   });
 
   it('hides who accepted a share made while they were a member', async () => {

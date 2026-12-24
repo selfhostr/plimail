@@ -82,7 +82,9 @@ final class RecoveryEmailUITests: XCTestCase {
         press(submit)
         reads(app, "recoveryPending", "En attente : ouvrez le lien envoyé à ailleurs@example.org.")
         reads(app, "recoveryActive", "Aucune adresse de secours.")
+        sleep(3)
         shot("secours-en-attente")
+        XCTAssertTrue(app.buttons["recoveryCancel"].isHittable, "nothing over the page: iOS has no password to offer to keep")
 
         // Cancelled without a password, asked again, the link sent once more.
         press(app.buttons["recoveryCancel"])

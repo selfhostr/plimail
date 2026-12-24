@@ -216,7 +216,7 @@ struct RecoveryEmailForm: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { close() } }
             }
         }
         .presentationBackground(Color.canvas)
@@ -226,6 +226,14 @@ struct RecoveryEmailForm: View {
             if case .resend(let pending) = purpose { email = pending }
             focus = purpose == .add || purpose == .change ? .email : .password
         }
+    }
+
+    /// The fields are emptied first: iOS would otherwise offer to keep the recovery address and the account's password as one
+    /// sign-in, over the page.
+    private func close() {
+        email = ""
+        password = ""
+        DispatchQueue.main.async { dismiss() }
     }
 
     private func send() async {
@@ -238,7 +246,7 @@ struct RecoveryEmailForm: View {
         do {
             try await store.client.updateRecoveryEmail(next, password: password)
             done(next.map { Words.sent($0).text } ?? Words.removed.text)
-            dismiss()
+            close()
         } catch {
             let refusal = error as? RecoveryEmailError
             if refusal == .wrongPassword { password = "" }

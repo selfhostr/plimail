@@ -100,8 +100,7 @@ struct InboxView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var showingMailboxes = false
-    /// UI tests: `-openAssistant` opens the conversation, which no button leads to for now.
-    @State private var showingAI = ProcessInfo.processInfo.arguments.contains("-openAssistant")
+    @State private var showingAI = false
     @State private var showingContacts = false
     @State private var searching = false
     @State private var searchFilter = SearchFilter.all
@@ -198,6 +197,8 @@ struct InboxView: View {
             }
             .coversShellBar(!path.isEmpty || searching || selection != nil || showingAI || showingContacts)
             .navigationDestination(isPresented: $showingAI) { AIView() }
+            // UI tests: `-openAssistant` opens the conversation, which no button leads to for now.
+            .task { if ProcessInfo.processInfo.arguments.contains("-openAssistant") { showingAI = true } }
             .navigationDestination(isPresented: $showingContacts) { ContactsView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)

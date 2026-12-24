@@ -59,6 +59,7 @@ export const localCalendarRoutes = defineRoutes([
     body: z.object({
       uid: z.string(),
       recurrenceId: z.string().nullable().optional(),
+      messageId: z.string().optional(),
       calendarId: z.string().optional(),
     }),
     responses: {

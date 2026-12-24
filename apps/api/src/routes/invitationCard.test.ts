@@ -37,6 +37,7 @@ async function mailed(
   method: string,
   o: Parameters<typeof ics>[0],
   from: string | null = method === 'REPLY' ? (o.attendees?.[0]?.email ?? null) : (o.organizer ?? null),
+  verdict: { sender_verified?: boolean; sender_email?: string } = {},
 ) {
   const msg = await k.pg.db
     .insertInto('messages')
@@ -44,6 +45,7 @@ async function mailed(
       account_id: accountId,
       folder: 'INBOX',
       from_email: from,
+      ...verdict,
       uid: String(++seq),
       message_id: `<${o.uid}-${seq}@x>`,
       date: new Date(),
@@ -179,6 +181,70 @@ describe('calendar.getMessageInvitation', () => {
     expect(invitation).toMatchObject({ verified: false, sequence: 3, messageIds: [spoof] });
     const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
     expect(invitations).toMatchObject([{ sequence: 0, start: '2099-03-01T09:00:00.000Z', verified: true }]);
+  });
+
+  it('flags a mail whose sender only names themselves for the organizer, or whose From is not vouched for', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const eve = 'mallory@evil.example';
+    const delegated = await mailed(kit, account, 'REQUEST', { ...meeting, sentBy: eve }, eve, {
+      sender_verified: true,
+    });
+    const sender = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm2' }, eve, {
+      sender_verified: true,
+      sender_email: 'boss@example.org',
+    });
+    const forged = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm3' }, 'boss@example.org', {
+      sender_verified: false,
+    });
+    const real = await mailed(kit, account, 'REQUEST', { ...meeting, uid: 'm4' }, 'boss@example.org', {
+      sender_verified: true,
+      sender_email: 'assistant@example.org',
+    });
+    const verified = async (id: string) => (await card(id)).invitation.verified;
+    expect(await verified(delegated)).toBe(false);
+    expect(await verified(sender)).toBe(false);
+    expect(await verified(forged)).toBe(false);
+    expect(await verified(real)).toBe(true);
+  });
+
+  it('writes an unverified change over the event only when it is answered from its own card', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'm1.ics', ics(meeting));
+    const eve = 'mallory@evil.example';
+    const moved = {
+      ...meeting,
+      sentBy: eve,
+      sequence: 3,
+      start: '20990305T090000Z',
+      end: '20990305T100000Z',
+    };
+    const update = await mailed(kit, account, 'REQUEST', moved, eve, { sender_verified: true });
+    expect((await card(update)).invitation).toMatchObject({
+      verified: false,
+      start: '2099-03-05T09:00:00.000Z',
+      previousStart: '2099-03-01T09:00:00.000Z',
+    });
+    const puts = () => kit.deps.calendar.seen.filter((r) => r.method === 'PUT').map((r) => r.body ?? '');
+    // An app that does not name the mail answers the meeting it knows.
+    const plain = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'm1',
+      status: 'TENTATIVE',
+    });
+    expect(plain.status).toBe(200);
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0]).not.toContain('20990305');
+    // The person read that it is not verified, and takes it.
+    const taken = await kit.call('POST', '/api/calendar/invitations/reply', {
+      uid: 'm1',
+      status: 'ACCEPTED',
+      messageId: update,
+    });
+    expect(taken.status).toBe(200);
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1]).toContain('20990305');
   });
 
   it('flags a reply in which the sender answers for another attendee', async () => {

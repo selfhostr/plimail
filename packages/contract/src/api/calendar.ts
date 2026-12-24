@@ -202,8 +202,8 @@ export const Invitation = z.object({
   calendarId: Uuid.nullable(),
   readOnly: z.boolean(),
   /**
-   * False when the mail did not come from the ORGANIZER (for a REPLY: from the attendee it answers for).
-   * Such an invitation is shown flagged and never revises, cancels or takes over a known meeting.
+   * False when nothing vouches that the mail comes from the ORGANIZER (for a REPLY: from the attendee it answers
+   * for). To be said in words; such a mail never revises, cancels or takes over a known meeting by itself.
    */
   verified: z.boolean(),
 });
@@ -766,6 +766,8 @@ export const calendarRoutes = defineRoutes([
     body: z.object({
       uid: z.string().min(1).max(1000),
       recurrenceId: z.string().max(40).nullable().optional(),
+      /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
+      messageId: Uuid.optional(),
       calendarId: Uuid.optional(),
     }),
     responses: {
@@ -789,6 +791,8 @@ export const calendarRoutes = defineRoutes([
       uid: z.string().min(1).max(1000),
       recurrenceId: z.string().max(40).nullable().optional(),
       status: Partstat,
+      /** The mail whose card the answer is given from (`calendar.getMessageInvitation`), when it is one. */
+      messageId: Uuid.optional(),
       calendarId: Uuid.optional(),
       ...MailOptions,
     }),

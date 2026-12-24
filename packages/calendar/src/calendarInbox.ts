@@ -17,9 +17,9 @@ export type MailInviteRow = {
   account_name?: string | null;
   special_use?: string | null;
   date?: Date | string | null;
-  /** The message's From and Sender addresses: who mailed it, matched against ORGANIZER. */
+  /** The message's From, matched against ORGANIZER, and what the receiving server says of it. */
   from_email?: string | null;
-  sender_email?: string | null;
+  sender_verified?: boolean | null;
 };
 
 /** A `calendar_events` row with its calendar's `read_only`. */
@@ -66,9 +66,8 @@ export type Invitation = {
   calendarId: string | null;
   readOnly: boolean;
   /**
-   * False when the mailed object did not come from its ORGANIZER (RFC 6047 3: From or Sender is
-   * neither the ORGANIZER nor its SENT-BY). Such a mail is shown but never updates, cancels or
-   * takes over a meeting already known.
+   * False when nothing but the mail's own words says that it comes from its ORGANIZER (`fromOrganizer`).
+   * Such a mail is shown but never updates, cancels or takes over a meeting already known.
    */
   verified: boolean;
   /** What the answer is written over: the mailed object, or the calendar's copy. Never sent to the browser. */
@@ -89,46 +88,33 @@ const hiddenFolder = (row: { special_use?: string | null }): number =>
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
 
-/** The addresses a message was mailed by: its From and Sender, lowercased. */
-export function mailSenders(row: { from_email?: string | null; sender_email?: string | null }): Set<string> {
-  const out = new Set<string>();
-  for (const a of [row.from_email, row.sender_email]) {
-    const e = String(a || '')
-      .trim()
-      .toLowerCase();
-    if (e) out.add(e);
-  }
-  return out;
-}
+/** Who mailed a message: its From, and `messages.sender_verified` (specs/api/mail-sender-verified.md). */
+export type MailSender = { from_email?: string | null; sender_verified?: boolean | null };
 
 /**
- * Whether a mailed REQUEST or CANCEL comes from the meeting's ORGANIZER (RFC 6047 3, RFC 5546 3.2):
- * From or Sender is the ORGANIZER's address or its SENT-BY. A mail with no sender known is not.
+ * Whether the mail is from `address`: its From is that address, and the server that received it does not refuse to
+ * vouch for it (null: nothing could be said, the From alone counts). A Sender header or a SENT-BY is written by
+ * whoever sends the mail and says nothing of the address it speaks for.
  */
-export function fromOrganizer(
-  row: { from_email?: string | null; sender_email?: string | null },
-  ev: Pick<ItipEvent, 'organizer' | 'organizerSentBy'>,
-): boolean {
-  const senders = mailSenders(row);
-  const org = ev.organizer?.email;
-  return Boolean((org && senders.has(org)) || (ev.organizerSentBy && senders.has(ev.organizerSentBy)));
+export function mailedBy(row: MailSender, address: string | null | undefined): boolean {
+  const from = String(row.from_email || '')
+    .trim()
+    .toLowerCase();
+  return from !== '' && from === address?.toLowerCase() && row.sender_verified !== false;
 }
 
+/** Whether a mailed REQUEST or CANCEL comes from the meeting's ORGANIZER (RFC 6047 3, RFC 5546 3.2). */
+export const fromOrganizer = (row: MailSender, ev: Pick<ItipEvent, 'organizer'>): boolean =>
+  mailedBy(row, ev.organizer?.email);
+
 /**
- * The attendee a mailed REPLY speaks for (RFC 5546 3.2.3): the one whose address, or SENT-BY, is the
- * mail's From or Sender. Null when no attendee of the reply sent it: an answer given for someone else.
+ * The attendee a mailed REPLY speaks for (RFC 5546 3.2.3): the one who sent the mail. Null when no attendee of the
+ * reply sent it: an answer given for someone else.
  */
-export function replyingAttendee(
-  row: { from_email?: string | null; sender_email?: string | null },
+export const replyingAttendee = (
+  row: MailSender,
   ev: Pick<ItipEvent, 'attendees'>,
-): ItipEvent['attendees'][number] | null {
-  const senders = mailSenders(row);
-  return (
-    ev.attendees.find((a) => senders.has(a.email)) ??
-    ev.attendees.find((a) => a.sentBy && senders.has(a.sentBy)) ??
-    null
-  );
-}
+): ItipEvent['attendees'][number] | null => ev.attendees.find((a) => mailedBy(row, a.email)) ?? null;
 
 /** Two objects with the same UID are the same meeting only when the same ORGANIZER runs them. */
 export const sameOrganizer = (a: Pick<ItipEvent, 'organizer'>, b: Pick<ItipEvent, 'organizer'>): boolean =>
@@ -188,7 +174,17 @@ export type InvitationSources = {
   replies?: InviteReplyRow[];
   myEmails?: string[];
   nowMs?: number;
+  /** The message the user answers from: it counts although nothing vouches for its sender (`invitationOf`). */
+  chosen?: string | null;
 };
+
+const byArrival = (a: MailEntry, b: MailEntry): number => timeOf(a.row.date) - timeOf(b.row.date);
+
+/** Of mails nothing vouches for, the invitation that arrived first and its copies: a later one replaces nothing. */
+function firstUnverified(mails: MailEntry[]): MailEntry[] {
+  const open = mails.filter((m) => m.method === 'REQUEST' && !hiddenFolder(m.row)).sort(byArrival);
+  return open.filter((m) => m.row.ical === open[0]?.row.ical);
+}
 
 /**
  * Every invitation still to come, soonest first, with `status` the user's answer so far
@@ -200,6 +196,7 @@ export function invitations({
   replies = [],
   myEmails = [],
   nowMs = Date.now(),
+  chosen = null,
 }: InvitationSources): Invitation[] {
   const mine = new Set(myEmails.map((e) => e.toLowerCase()));
   const groups = new Map<string, Group>();
@@ -226,16 +223,15 @@ export function invitations({
   for (const [key, { mail: received, calendar: copies }] of groups) {
     copies.sort(newerCopy);
     const copy = copies[0] ?? null;
-    // Only the organizer revises or cancels a meeting, and a UID already in a calendar belongs to that
-    // event's organizer: a mail failing either is no revision of it (RFC 5546 3.2, RFC 6047 3).
-    const trusted = received.filter(
-      (m) => fromOrganizer(m.row, m.ev) && (!copy || sameOrganizer(m.ev, copy.ev)),
-    );
-    // Unverified mail alone is still shown, flagged, when nothing else knows the meeting: a new
-    // invitation forwarded or sent through a service. It is never merged with anything, and an
-    // unverified CANCEL withdraws nothing.
-    const verified = Boolean(copy || trusted.length);
-    const mails = verified ? trusted : received.filter((m) => m.method !== 'CANCEL');
+    // Only the organizer revises or cancels a meeting (RFC 5546 3.2, RFC 6047 3), and a UID belongs to the
+    // organizer of the event in the calendar, else of the invitation that arrived first (the date is the
+    // server's): a mail failing either is no revision of it.
+    const known = copy ?? received.filter((m) => m.method === 'REQUEST').sort(byArrival)[0];
+    const same = received.filter((m) => !known || sameOrganizer(m.ev, known.ev));
+    const trusted = same.filter((m) => fromOrganizer(m.row, m.ev) || m.row.message_id === chosen);
+    // Unverified mail alone is still shown, flagged, when nothing else knows the meeting: a new invitation
+    // forwarded or sent through a service. An unverified CANCEL withdraws nothing.
+    const mails = copy || trusted.length ? trusted : firstUnverified(same);
     mails.sort(newerMail);
     const latest = mails[0] ?? null;
     const cancelled = Boolean(latest && (latest.method === 'CANCEL' || latest.ev.cancelled));
@@ -246,6 +242,12 @@ export function invitations({
     const source: MailEntry | CopyEntry | null = fromMail ? request : copy;
     if (!source) continue;
     const { ev } = source;
+    // The calendar's copy is as good as the mail it was written from, when that mail is there.
+    const sameRevision = same.filter((m) => m.method === 'REQUEST' && m.ev.sequence === ev.sequence);
+    const verified =
+      fromMail && request
+        ? fromOrganizer(request.row, ev)
+        : sameRevision.length === 0 || sameRevision.some((m) => fromOrganizer(m.row, m.ev));
     if (ev.cancelled || !ev.me || !ev.organizer?.email || mine.has(ev.organizer.email)) continue;
     if (!fromMail && copy?.row.read_only) continue;
 
@@ -294,6 +296,35 @@ export function invitations({
     });
   }
   return out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+}
+
+/**
+ * The invitation an answer is about. `messageId` names the mail whose card the user answers from: one that revises a
+ * known meeting without anything vouching for its sender is in no list, and is taken only when named, by the
+ * person who read that it is not verified. Undefined when that mail opens nothing any more.
+ */
+export function invitationOf(
+  sources: InvitationSources,
+  uid: string,
+  recurrenceId: string | null,
+  messageId?: string | null,
+): Invitation | undefined {
+  const about = (i: Invitation) => i.uid === uid && (i.recurrenceId || null) === (recurrenceId || null);
+  const known = invitations(sources).find(about);
+  if (!messageId || known?.messageIds.includes(messageId)) return known;
+  const row = sources.mail?.find((m) => m.message_id === messageId);
+  const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find((e) => e.uid === uid);
+  if (!row || !ev || fromOrganizer(row, ev)) return known;
+  const asked = invitations({ ...sources, chosen: messageId }).find(about);
+  if (asked?.source === 'mail') return asked.messageId === messageId ? asked : undefined;
+  // Already taken into the calendar from this mail: the copy there is the meeting the card shows, if it says the same.
+  const shown = occurrence(row.ical, recurrenceId, sources.nowMs ?? Date.now());
+  const taken =
+    asked?.messageIds.includes(messageId) &&
+    asked.sequence === ev.sequence &&
+    asked.start === shown?.start &&
+    asked.end === shown.end;
+  return taken ? asked : undefined;
 }
 
 export type PublicInvitation = Omit<Invitation, 'ical' | 'calendarIcal'>;

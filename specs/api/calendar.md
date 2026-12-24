@@ -853,13 +853,25 @@ Rules: higher SEQUENCE wins, then DTSTAMP; at equal revision CANCEL beats REQUES
 dropped when it is at least as new as the calendar's copy; own organized meetings, read-only copies, past
 meetings and meetings with the user not invited are dropped.
 
-Sender checks (RFC 5546 3.2, RFC 6047 3): a mailed REQUEST or CANCEL counts as a revision of a meeting only
-when the message's From or Sender is the ORGANIZER's address or its `SENT-BY`, and, when the calendars hold
-a copy with that UID, when the copy has the same ORGANIZER (a mail reusing the UID of another organizer's
-event, or of the user's own, never revises, cancels or takes it over). Mail failing either is ignored
-whenever the meeting is otherwise known. A meeting known only from such mail is still listed, with
-`verified: false`, built from that mail alone; an unverified CANCEL withdraws nothing. No
-Authentication-Results verdict is stored for messages, so DKIM is not part of the check.
+<a id="sender-checks"></a>Sender checks (RFC 5546 3.2, RFC 6047 3): a mail speaks for the ORGANIZER of a meeting (`verified`) only when its
+From is the ORGANIZER's address and the server that received it does not refuse to vouch for that From
+(`sender_verified` of [mail-sender-verified.md](mail-sender-verified.md) is not `false`; `null`, nothing could be said:
+the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
+
+- Only a verified mail revises or cancels a meeting already known, and only one of the same ORGANIZER: the calendar
+  copy's, else that of the invitation that arrived first. Any other mail changes nothing in the list; its own card
+  ([calendar.getMessageInvitation](#calendargetmessageinvitation)) shows it with `verified: false`, and the person
+  decides (`messageId` of [calendar.replyInvitation](#calendarreplyinvitation)).
+- A meeting known only from unverified mail is listed with `verified: false`, from the mail that arrived first and
+  its copies: a later unverified mail replaces it no more than a verified one. An unverified CANCEL withdraws nothing.
+- A calendar copy is `verified` unless the mails of that same revision are all unverified (it was put there from one).
+- Clients say `verified: false` in words.
+
+In practice: an invitation, update or cancellation from Outlook, Google or Apple whose From is the organizer is
+verified, also when an assistant sent it on their behalf (From the organizer, Sender the assistant). Unverified: an
+invitation forwarded as it is, one an assistant sends from their own address (`SENT-BY`), one sent by a service or
+for a shared calendar, and any mail for which the receiving server gives no verdict that holds (Microsoft 365 for mail between two
+people of one organisation, a server that writes no `Authentication-Results`).
 
 Response 200:
 
@@ -901,12 +913,13 @@ part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
   is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
   `previousStart` is the start of that revision; otherwise `false` and `null`.
 - `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`:
-  the one whose address or `SENT-BY` is the mail's From or Sender, else (unverified) the first attendee not
+  the one who sent the mail, else (unverified) the first attendee not
   the user; otherwise `null`. A REPLY is only shown: nothing writes its PARTSTAT anywhere.
-- `verified`: a `REQUEST` or `CANCEL` sent by its ORGANIZER (From, Sender or `SENT-BY`) and not reusing the
-  UID of a calendar copy run by another organizer; a `REPLY` sent by the attendee it answers for. When
-  false the card is read from the mail alone: it is linked to no calendar copy and no earlier revision, and
-  is not taken for the meeting the list shows unless the list holds this very mail.
+- `verified`: a `REQUEST` or `CANCEL` from its ORGANIZER ([sender checks](#sender-checks)) and not reusing the
+  UID of a calendar copy run by another organizer; a `REPLY` from the attendee it answers for, by the same
+  checks. When false the card is read from the mail alone, and is not taken for the meeting the list shows unless
+  the list holds this very mail. `eventId` and `previousStart` still say which event of the same organizer it
+  would change.
 
 An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
 `messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or
@@ -922,8 +935,8 @@ Errors: 401, 404, and 500 `Could not load the invitation` when reading fails.
 `POST /api/calendar/invitations/add`. Auth: session. New in the rewrite (#49, 2026-12-02 18:39): "Add to
 calendar" without answering.
 
-Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `calendarId` (optional, a
-writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
+Body: `uid` (1..1000), `recurrenceId` (optional, max 40, null for the series), `messageId` (optional, as in
+`calendar.replyInvitation`), `calendarId` (optional, a writable calendar of the user). `CALDAV_READ_ONLY`: 503 `caldav_read_only` first. Shares the one-at-a-time
 lock of `calendar.replyInvitation` (409 `busy`).
 
 The invitation must be open (as `calendar.replyInvitation` finds it), else 404 `{ code: "gone" }`. One that
@@ -943,7 +956,7 @@ came from a mail or from a calendar.
 
 Body: `uid` (string, 1..1000), `recurrenceId` (string max 40 or null, default null), `status`
 (`ACCEPTED`|`DECLINED`|`TENTATIVE`), `calendarId` (uuid, optional: where to put a mail-only invitation),
-`timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
+`messageId` (uuid, optional: the mail whose card the answer is given from), `timezone`, `lang`, `mailLabels`. Errors 400: `Invalid invitation`, `Invalid occurrence`, `Invalid answer`,
 `Invalid calendar`, `Invalid time zone`.
 
 Behaviour:
@@ -952,6 +965,10 @@ Behaviour:
   gets 409 `{ error, code: "busy" }`.
 - The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
   code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
+- `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
+  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. It is `gone`
+  when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer. Without it
+  (older apps) the answer is to the known meeting, never to such a mail.
 - Source `calendar`: same as `calendar.replyEvent` (the calendar copy is answered, REPLY mailed in mail mode),
   for the occurrence if `recurrenceId` is given.
 - Source `mail`: the REPLY is mailed **first** (the organizer waits for it), from the invited address if it is

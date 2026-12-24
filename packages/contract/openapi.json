@@ -20474,6 +20474,9 @@
                     ],
                     "maxLength": 40
                   },
+                  "messageId": {
+                    "type": "string"
+                  },
                   "calendarId": {
                     "type": "string"
                   }
@@ -20627,6 +20630,9 @@
                       "DECLINED",
                       "TENTATIVE"
                     ]
+                  },
+                  "messageId": {
+                    "type": "string"
                   },
                   "calendarId": {
                     "type": "string"

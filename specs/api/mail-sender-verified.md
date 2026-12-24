@@ -10,7 +10,8 @@ it. This page says what the server records, from what, and what it does not clai
 conversation and the message (a conversation row: the opener's; `reply_sender_verified`: the newest message's), and as
 `senderVerified` by `mail.getBody`. `true`: the server that received the mail vouches for the From domain, or the mail
 is one this instance sent (below). `false`: it does not. `null`: not looked at yet, or nothing can be said. A client
-treats everything but `true` as no, and draws nothing else for it: no mark, no warning.
+treats everything but `true` as no, and draws nothing else for it: no mark, no warning. One use says it in words: an
+invitation in a mail that is `false` is shown as not verified ([calendar.md](calendar.md#sender-checks)).
 
 It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes.
 

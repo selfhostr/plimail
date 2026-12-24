@@ -47,6 +47,12 @@
   font-size: var(--fs-sm);
 }
 
+.unverified {
+  margin: 0;
+  color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
+}
+
 .row {
   display: flex;
   align-items: center;

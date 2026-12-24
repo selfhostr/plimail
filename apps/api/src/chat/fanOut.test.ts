@@ -2,12 +2,24 @@
 // and for each member exactly what a reading made for them alone gives.
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database } from '@plimail/core';
+import { PushStore } from '@plimail/push';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppDeps } from '../env.ts';
 import { tellChanged } from '../routes/chat.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { ChatPresenceTracker } from './presence.ts';
+import { type ChatPushDeps, createChatPusher } from './push.ts';
+import { chatPushReads } from './pushReads.ts';
 import { reactionsForEach, reactionsOf } from './reactions.ts';
-import { createTeam, insertMessage, messageOf } from './store.ts';
+import { settingsOf } from './settings.ts';
+import {
+  createTeam,
+  insertMessage,
+  messageOf,
+  unreadTotal,
+  unreadTotalOfUser,
+  unreadTotalsOfUsers,
+} from './store.ts';
 
 let t: TestDb;
 let n = 0;
@@ -114,4 +126,134 @@ describe('a changed message', () => {
     expect(await cost(20)).toBe(five);
     expect(five).toBeLessThan(15);
   });
+});
+
+describe('the push of a message', () => {
+  const NOW = Date.UTC(2026, 11, 17, 12, 0);
+
+  /** The pusher as main.ts wires it, or each read made for one user alone. */
+  function pusher(db: Database, way: 'together' | 'alone') {
+    const hub = { isOnline: () => false, onlineUsers: () => [], onPresence: () => () => {}, send() {} };
+    const presence = new ChatPresenceTracker({ db: () => db, hub, log, now: () => NOW });
+    const store = new PushStore(db);
+    const sent: Array<{ endpoint: string; badge: unknown }> = [];
+    const reads: Omit<ReturnType<typeof chatPushReads>, 'reachable'> & Pick<ChatPushDeps, 'reachable'> =
+      way === 'together'
+        ? chatPushReads(db, presence)
+        : {
+            isDoNotDisturb: (id) => presence.isDoNotDisturb(id),
+            rules: (id) => store.notifyRules(id),
+            badge: async (id) => (await store.unreadCount(id)) + (await unreadTotalOfUser(db, id)),
+            list: (id) => store.list(id),
+            removeIds: (ids) => store.removeIds(ids),
+          };
+    const { reachable, isDoNotDisturb, rules, badge } = reads;
+    return {
+      sent,
+      push: createChatPusher({
+        log,
+        env: {},
+        now: () => NOW,
+        attention: () => null,
+        settings: (id) => settingsOf(db, id),
+        ...(reachable ? { reachable } : {}),
+        isDoNotDisturb,
+        rules,
+        badge,
+        web: {
+          store: reads,
+          send: async (target, body) => {
+            sent.push({ endpoint: target.endpoint, badge: JSON.parse(String(body)).badgeCount });
+          },
+        },
+      }),
+    };
+  }
+  const message = (w: Awaited<ReturnType<typeof world>>) => ({
+    conversationId: w.team,
+    kind: 'team' as const,
+    teamName: 't',
+    messageId: w.message.id,
+    seq: w.message.seq,
+    authorId: w.ids[0] as string,
+    authorName: 'p',
+    excerpt: 'x',
+    mentions: w.message.mentions,
+  });
+  const browser = (id: string) =>
+    q("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a')", [
+      id,
+      `https://b.example/${id}`,
+    ]);
+  const quiet = JSON.stringify({
+    quietHours: { enabled: true, start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6], timezone: 'UTC' },
+  });
+
+  it('decides and sends as one reading per member does', async () => {
+    const w = await world(12);
+    const [, dnd, quietNamed, quietAlone, meeting, muted, noBrowser, unread] = w.ids as string[];
+    for (const id of w.ids) if (id !== noBrowser) await browser(id);
+    await q("INSERT INTO chat_presence_settings (user_id, status) VALUES ($1, 'dnd')", [dnd]);
+    for (const id of [quietNamed, quietAlone])
+      await q('UPDATE users SET preferences = $2 WHERE id = $1', [id, quiet]);
+    await q(
+      "INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'none')",
+      [w.team, muted],
+    );
+    const [acc] = await q(
+      "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+      [meeting],
+    );
+    const [cal] = await q(
+      "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+      [acc.id, meeting],
+    );
+    const ical =
+      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261217T113000Z\r\nDTEND:20261217T123000Z\r\nSUMMARY:m\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    await q(
+      "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, 'm.ics', $3, $4, $5)",
+      [cal.id, meeting, ical, new Date(NOW - 1_800_000), new Date(NOW + 1_800_000)],
+    );
+    const [box] = await q(
+      "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2) RETURNING id",
+      [unread, `b${n}@x.test`],
+    );
+    await q("INSERT INTO messages (account_id, uid, folder, is_read) VALUES ($1, 1, 'INBOX', false)", [
+      box.id,
+    ]);
+
+    const alone = pusher(t.db, 'alone');
+    const together = pusher(t.db, 'together');
+    const expected = await alone.push.notify(message(w), w.ids);
+    const got = await together.push.notify(message(w), w.ids);
+    const byUser = (m: Map<string, string>) => Object.fromEntries([...m].sort());
+    expect(byUser(got)).toEqual(byUser(expected));
+    const sorted = (s: typeof alone.sent) => [...s].sort((a, b) => (a.endpoint < b.endpoint ? -1 : 1));
+    expect(sorted(together.sent)).toEqual(sorted(alone.sent));
+    // And the case has every outcome in it.
+    expect(
+      [dnd, quietNamed, quietAlone, meeting, muted, noBrowser, unread].map((id) => got.get(id as string)),
+    ).toEqual(['dnd', 'sent', 'quiet', 'dnd', 'muted', 'none', 'sent']);
+    expect(together.sent.find((s) => s.endpoint.endsWith(unread as string))?.badge).toBe(2);
+    const totals = await unreadTotalsOfUsers(t.db, w.ids);
+    for (const id of w.ids) expect(totals.get(id) ?? 0).toBe(await unreadTotal(t.db, w.org, id));
+  });
+
+  it.each([false, true])(
+    'costs the same for five members and for twenty (browsers: %s)',
+    async (browsers) => {
+      const cost = async (members: number) => {
+        const w = await world(members);
+        if (browsers) for (const id of w.ids) await browser(id);
+        const { db, seen } = counted();
+        const p = pusher(db, 'together');
+        await p.push.notify(message(w), w.ids);
+        expect(p.sent).toHaveLength(browsers ? members - 1 : 0);
+        return seen.queries;
+      };
+      const five = await cost(5);
+      expect(await cost(20)).toBe(five);
+      expect(five).toBeLessThan(10);
+    },
+  );
 });

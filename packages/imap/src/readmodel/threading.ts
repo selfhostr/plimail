@@ -112,7 +112,12 @@ export function normalizeSubject(subject: string | null | undefined): string {
 export function storedNormalizedSubject(subject: string | null | undefined): string {
   let s = subject ?? '';
   for (let i = 0; i < 3; i++) s = s.replace(STORED_PREFIX, '');
-  return s.replace(/^ +| +$/g, '').toLowerCase();
+  // Loops, not ` +$`: that pattern starts again at each space of a long run in the middle.
+  let start = 0;
+  let end = s.length;
+  while (s[start] === ' ') start++;
+  while (end > start && s[end - 1] === ' ') end--;
+  return s.slice(start, end).toLowerCase();
 }
 
 export const hasReplyPrefix = (subject: string | null | undefined): boolean =>

@@ -37,7 +37,7 @@ export function htmlToText(html: string): string {
       }
       return ENTITIES[e.toLowerCase()] ?? m;
     })
-    .replace(/[ \t]+\n/g, '\n')
+    .replace(/[ \t]+/g, (run, at: number, all: string) => (all[at + run.length] === '\n' ? '' : run))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

@@ -12,10 +12,10 @@
   },
   "dependencies": {
     "@plimail/core": "workspace:*",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "parse5": "^8.1.1",
     "postal-mime": "^4.2.1",
-    "sanitize-html": "^2.18.2"
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

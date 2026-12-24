@@ -160,7 +160,8 @@ export function createRuleForwarder(deps: RuleForwarderDeps): RuleForwarder {
     const parsed = await parseMessage(raw);
     const h = parsed.headers;
     const html = parsed.html ? withoutDarkScheme(sanitizeEmail(parsed.html)) : null;
-    const plain = parsed.text ?? (html ? composeHtmlToText(html) : '');
+    const plain =
+      parsed.text ?? (html ? composeHtmlToText(sanitizeEmail(html, { onWarning: () => {} })) : '');
 
     // Attachments: every listed part, within 25 MB together. An inline image the HTML refers to by cid keeps
     // its cid. A part that cannot be fetched stops the forward: a copy missing a file is a silent loss.

@@ -69,6 +69,11 @@ export type ChatPushDeps = {
    * `active` on another page, which holds back only the browsers (the page itself notifies); or null.
    */
   attention: (userId: string, conversationId: string) => 'active' | 'foreground' | null;
+  /**
+   * Whether the user has any install or browser subscription at all: for the others nothing more is read. Absent, or
+   * a failure: they may have.
+   */
+  reachable?: (userId: string) => Promise<boolean>;
   /** The user's notification rules (quiet hours), read fresh at each push. */
   rules: (userId: string) => Promise<Pick<NotifyRules, 'quietHours'>>;
   /** What the members chose for the conversation, by user id, read fresh at each message (absent: nothing). */
@@ -232,6 +237,7 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     if (chosen && isSilent(chosen)) return { outcome: 'muted' };
     const seen = deps.attention(userId, message.conversationId);
     if (seen === 'foreground') return { outcome: seen };
+    if (!(await mayReach(userId))) return { outcome: seen ?? 'none', apps: 0, web: 0 };
     if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return { outcome: 'dnd' };
     const mentioned = message.mentions.includes(userId);
     if (!mentioned) {
@@ -262,6 +268,11 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       if (shown.size > COALESCE_CAP) shown.delete(shown.keys().next().value as string);
     }
     return { outcome: apps + web > 0 ? 'sent' : (seen ?? 'none'), apps, web };
+  }
+
+  async function mayReach(userId: string): Promise<boolean> {
+    const known = await deps.reachable?.(userId).catch(() => true);
+    return known !== false || deps.live?.any(userId) === true;
   }
 
   /** The icon's number, read once per user and push; null (left out of the payload) when it cannot be read. */

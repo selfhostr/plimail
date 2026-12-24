@@ -177,6 +177,15 @@ function crOnlyAsCrlf(raw: Uint8Array, warn?: Warn): Uint8Array {
   return out;
 }
 
+/** Spaces and tabs before a line end go. Each run is read once, however long. */
+const withoutLineEndBlanks = (text: string): string =>
+  text.replace(/[ \t]+/g, (run, at: number) => {
+    const next = at + run.length;
+    return next === text.length || text[next] === '\n' || (text[next] === '\r' && text[next + 1] === '\n')
+      ? ''
+      : run;
+  });
+
 export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
   const { warnings, warn } = warningList();
   const raw = crOnlyAsCrlf(input, warn);
@@ -270,7 +279,7 @@ export async function parseMessage(input: Uint8Array): Promise<ParsedMessage> {
       warn(`part ${leaf.partId}: charset "${leaf.charset.slice(0, 64)}" is unknown${as}`);
     }
     if (!isBodyText(leaf) || leaf.cte !== 'base64') continue;
-    const encoded = latin1.decode(leaf.body).replace(/[ \t]+(?=\r?\n|$)/g, '');
+    const encoded = withoutLineEndBlanks(latin1.decode(leaf.body));
     const invalid = encoded.length - encoded.replace(NOT_BASE64, '').length;
     if (invalid === 0) continue;
     if (leaves.length === 1 && invalid > 4 && invalid * 100 > encoded.length) {

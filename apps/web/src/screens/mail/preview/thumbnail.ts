@@ -1,5 +1,5 @@
 // What a small tile of the reading pane shows of an attachment before it is opened: the first page of a PDF
-// drawn to an image, or the first few lines of a text-like file. Reached only by dynamic import, it never
+// drawn to an image, or the first few lines of a Word or text-like file. Reached only by dynamic import, it never
 // throws: anything it cannot show is `null` and the tile keeps its icon.
 import type { PreviewKind } from '../attachmentFiles.ts';
 import { decodeText } from './decode.ts';
@@ -58,9 +58,9 @@ export async function firstPageThumbnail(
       }
     }
     if (kind === 'docx') {
-      const mammoth = await import('mammoth');
-      const { value } = await mammoth.extractRawText({ arrayBuffer: bytes });
-      const lines = textLines(value);
+      // Not mammoth: it converts the whole document, and nobody asked for this one yet.
+      const { docxHead } = await import('./docx.ts');
+      const lines = textLines(await docxHead(data));
       return lines.length && !aborted(signal) ? { kind: 'text', lines } : null;
     }
     if (kind === 'text' || kind === 'markdown' || kind === 'csv') {

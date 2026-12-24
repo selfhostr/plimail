@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./riskyExtensions": "./src/body/riskyExtensions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -19,7 +20,7 @@
     "@plimail/mime": "workspace:*",
     "htmlparser2": "^12.0.0",
     "imapflow": "^2.12.2",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "re2js": "^2.10.0"
   },
   "devDependencies": {

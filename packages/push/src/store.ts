@@ -119,15 +119,23 @@ export class PushStore {
     return !!row;
   }
 
-  /**
-   * The subscriptions to send to: those whose sign-in still holds. The others are deleted here, except one whose
-   * session is there under an older epoch: a password change writes the new epoch, then moves its own session to it.
-   * One from before the sign-ins were recorded holds until `legacy_until`, while the user has a session at all.
-   */
+  /** The subscriptions to send to, `lists` for one user. */
   async list(userId: string): Promise<Subscription[]> {
+    return (await this.lists([userId])).get(userId) ?? [];
+  }
+
+  /**
+   * The subscriptions to send to, of many users in one query: those whose sign-in still holds; a user without one is
+   * absent. The only reading a send may use. The others are deleted here, except one whose session is there under an
+   * older epoch: a password change writes the new epoch, then moves its own session to it. One from before the sign-ins
+   * were recorded holds until `legacy_until`, while its user has a session at all.
+   */
+  async lists(userIds: readonly string[]): Promise<Map<string, Subscription[]>> {
+    const out = new Map<string, Subscription[]>();
+    if (userIds.length === 0) return out;
     const owner = sql`p.user_id`;
-    const { rows } = await sql<Subscription & { valid: boolean; ended: boolean }>`
-      SELECT p.id, p.endpoint, p.p256dh, p.auth,
+    const { rows } = await sql<Subscription & { user_id: string; valid: boolean; ended: boolean }>`
+      SELECT p.user_id, p.id, p.endpoint, p.p256dh, p.auth,
         CASE WHEN b.device_token_id IS NOT NULL THEN ${tokenSignInValid(owner, sql`b.device_token_id`)}
              WHEN b.session_hash IS NOT NULL THEN ${sessionSignInValid(owner, sql`b.session_hash`)}
              WHEN b.legacy_until > NOW() THEN
@@ -135,12 +143,13 @@ export class PushStore {
              ELSE false END AS valid,
         (b.session_hash IS NULL OR NOT ${sessionExists(owner, sql`b.session_hash`)}) AS ended
       FROM push_subscriptions p LEFT JOIN push_subscription_sign_ins b ON b.subscription_id = p.id
-      WHERE p.user_id = ${userId}
+      WHERE p.user_id = ANY(${[...userIds]}::uuid[])
       ORDER BY p.id`.execute(this.db);
     await this.removeIds(rows.filter((r) => !r.valid && r.ended).map((r) => r.id));
-    return rows
-      .filter((r) => r.valid)
-      .map(({ id, endpoint, p256dh, auth }) => ({ id, endpoint, p256dh, auth }));
+    for (const { user_id, valid, ended: _ended, ...sub } of rows) {
+      if (valid) out.set(user_id, [...(out.get(user_id) ?? []), sub]);
+    }
+    return out;
   }
 
   /** The subscriptions these cookie sessions made, once they ended. */
@@ -194,12 +203,18 @@ export class PushStore {
 
   /** The user's notification rules from `users.preferences`, read fresh on every push like the mute. */
   async notifyRules(userId: string): Promise<NotifyRules> {
-    const row = await this.db
+    return (await this.notifyRulesOfUsers([userId])).get(userId) ?? notifyRulesOf(undefined);
+  }
+
+  /** `notifyRules` of many users in one query; an unknown user is absent. */
+  async notifyRulesOfUsers(userIds: readonly string[]): Promise<Map<string, NotifyRules>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('users')
-      .select('preferences')
-      .where('id', '=', userId)
-      .executeTakeFirst();
-    return notifyRulesOf(row?.preferences);
+      .select(['id', 'preferences'])
+      .where('id', 'in', [...userIds])
+      .execute();
+    return new Map(rows.map((r) => [r.id, notifyRulesOf(r.preferences)]));
   }
 
   /**
@@ -245,16 +260,23 @@ export class PushStore {
 
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
   async unreadCount(userId: string): Promise<number> {
-    const row = await this.db
+    return (await this.unreadCounts([userId])).get(userId) ?? 0;
+  }
+
+  /** `unreadCount` of many users in one query; absent: 0. */
+  async unreadCounts(userIds: readonly string[]): Promise<Map<string, number>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select((eb) => eb.fn.countAll<string>().as('total'))
-      .where('a.user_id', '=', userId)
+      .select((eb) => ['a.user_id', eb.fn.countAll<string>().as('total')])
+      .where('a.user_id', 'in', [...userIds])
       .where('a.enabled', '=', true)
       .where('m.folder', '=', 'INBOX')
       .where('m.is_read', '=', false)
       .where('m.is_deleted', '=', false)
-      .executeTakeFirstOrThrow();
-    return Number(row.total);
+      .groupBy('a.user_id')
+      .execute();
+    return new Map(rows.map((r) => [r.user_id, Number(r.total)]));
   }
 }

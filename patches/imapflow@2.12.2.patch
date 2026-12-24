@@ -1,0 +1,44 @@
+diff --git a/dist/cjs/download.js b/dist/cjs/download.js
+index 3df672636d97a442151f18055f0723bf7ea38267..b3f7226fe09afb05598d1f89e92126eb0558e628 100644
+--- a/dist/cjs/download.js
++++ b/dist/cjs/download.js
+@@ -318,7 +318,7 @@ async function downloadMessage(client, range, part, options) {
+         }
+         if (transferEncoding.value) {
+             meta.encoding = transferEncoding.value
+-                .replace(/\(.*\)/g, '')
++                .slice(0, 256).replace(/\(.*\)/g, '')
+                 .toLowerCase()
+                 .trim();
+         }
+@@ -687,7 +687,7 @@ async function downloadMessageParts(client, range, parts, options) {
+             }
+             if (transferEncoding.value) {
+                 meta.encoding = transferEncoding.value
+-                    .replace(/\(.*\)/g, '')
++                    .slice(0, 256).replace(/\(.*\)/g, '')
+                     .toLowerCase()
+                     .trim();
+             }
+diff --git a/dist/esm/download.js b/dist/esm/download.js
+index ef1f899d5ad90eba608dede6aa3732dcc2ed427b..58b1323958fc585e4220339bd3096090ffbd6894 100644
+--- a/dist/esm/download.js
++++ b/dist/esm/download.js
+@@ -311,7 +311,7 @@ export async function downloadMessage(client, range, part, options) {
+         }
+         if (transferEncoding.value) {
+             meta.encoding = transferEncoding.value
+-                .replace(/\(.*\)/g, '')
++                .slice(0, 256).replace(/\(.*\)/g, '')
+                 .toLowerCase()
+                 .trim();
+         }
+@@ -680,7 +680,7 @@ export async function downloadMessageParts(client, range, parts, options) {
+             }
+             if (transferEncoding.value) {
+                 meta.encoding = transferEncoding.value
+-                    .replace(/\(.*\)/g, '')
++                    .slice(0, 256).replace(/\(.*\)/g, '')
+                     .toLowerCase()
+                     .trim();
+             }

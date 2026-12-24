@@ -29,7 +29,6 @@ import {
   bccFromHeaders,
   bodyImagePrefs,
   bodyRow,
-  buildZip,
   contentDisposition,
   FetchTimeoutError,
   fetchBodyInto,
@@ -86,7 +85,7 @@ import {
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { moveToAccount } from '../mail/moveToAccount.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
-import { PartSizes } from '../mail/partStream.ts';
+import { PartSizes, pullStream } from '../mail/partStream.ts';
 import { setMessagePinned, setThreadMuted } from '../mail/pinMute.ts';
 import {
   cadenceOf,
@@ -111,6 +110,7 @@ import {
   thumbnailKind,
 } from '../mail/thumbnails.ts';
 import { unsubscribe } from '../mail/unsubscribe.ts';
+import { zipStream } from '../mail/zip.ts';
 import type { Api, InputPart, RouteModule } from '../route.ts';
 
 type ReadRoute = (typeof mailReadRoutes)[number];
@@ -174,16 +174,15 @@ const bulkInvalid = (badIds: string, flag?: [string, string]) =>
     return 'ids array required';
   });
 
+const downloadHeaders = (type: string, name: string, size: number) => ({
+  'Content-Type': servedAttachmentType(type),
+  'Content-Disposition': contentDisposition(name),
+  'Content-Length': String(size),
+  ...attachmentSafetyHeaders,
+});
+
 const download = (bytes: Uint8Array, type: string, name: string) =>
-  new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': servedAttachmentType(type),
-      'Content-Disposition': contentDisposition(name),
-      'Content-Length': String(bytes.byteLength),
-      ...attachmentSafetyHeaders,
-    },
-  });
+  new Response(bytes, { status: 200, headers: downloadHeaders(type, name, bytes.byteLength) });
 
 const NOT_PREVIEWABLE = 'Not previewable';
 
@@ -853,7 +852,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       }
       const fitting = all.filter((a) => a.size <= MAX_ATTACHMENT_BYTES);
       if (fitting.length === 0) return fail(c, 413, 'All attachments exceed the 50 MB per-file limit.');
-      // One ZIP at a time per user: it is built in memory, so parallel requests multiply the peak.
+      // One ZIP at a time per user: its files are read in memory first, so parallel requests multiply the peak.
       const userId = c.get('userId');
       if (zipsInProgress.has(userId))
         return fail(c, 429, 'A ZIP is already being prepared, try again shortly');
@@ -880,9 +879,12 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
         }
         if (files.length === 0) return fail(c, 404, 'Could not fetch attachments');
         const names = uniqueNames(files.map((f) => safeFilename(f.filename)));
-        const zip = buildZip(files.map((f, i) => ({ name: names[i] as string, content: f.content })));
+        const zip = zipStream(files.map((f, i) => ({ name: names[i] as string, content: f.content })));
         const base = truncateName(row.subject ?? '', 100).trim() || 'attachments';
-        return download(zip, 'application/zip', `${base}-attachments.zip`);
+        return new Response(pullStream(zip.chunks), {
+          status: 200,
+          headers: downloadHeaders('application/zip', `${base}-attachments.zip`, zip.size),
+        });
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
           return fail(c, 404, 'Could not fetch attachments');

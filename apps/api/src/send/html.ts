@@ -17,24 +17,81 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** Readable text of compose HTML: blocks and `<br>` become line breaks, links keep their target. */
+/**
+ * Replaces the tags `tag` finds. Such an expression looks for the next ">" from each "<": what follows the last one
+ * holds no tag and is kept from it, or a text full of "<" would be read again from each of them.
+ */
+function replaceTags(html: string, tag: RegExp, by: string): string {
+  const last = html.lastIndexOf('>') + 1;
+  return html.slice(0, last).replace(tag, by) + html.slice(last);
+}
+
+/** Drops `<name ...>...</name>`, content included, for each of `names`; one that is never closed stays. In one pass. */
+function dropElements(html: string, names: readonly string[]): string {
+  // Where the next closing tag of each name is; null once there is none left, so that it is looked for only once.
+  const close = new Map<string, { at: number; end: number } | null>();
+  let out = '';
+  let from = 0;
+  for (const m of html.matchAll(new RegExp(`<(${names.join('|')})\\b`, 'gi'))) {
+    if (m.index < from) continue;
+    const name = (m[1] as string).toLowerCase();
+    let next = close.get(name);
+    if (next !== null && (next === undefined || next.at <= m.index)) {
+      const closing = new RegExp(`</${name}\\s*>`, 'gi');
+      closing.lastIndex = m.index;
+      const found = closing.exec(html);
+      next = found ? { at: found.index, end: closing.lastIndex } : null;
+      close.set(name, next);
+    }
+    if (!next) continue;
+    out += html.slice(from, m.index);
+    from = next.end;
+  }
+  return out + html.slice(from);
+}
+
+/** Writes the address of each link after its text, unless the text is the address. In one pass. */
+function spellLinks(html: string): string {
+  // ASCII only: lower-casing other letters can change the length, and the places would no longer match.
+  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  let out = '';
+  let from = 0;
+  let close = 0;
+  while (from < html.length) {
+    const open = lower.indexOf('<a', from);
+    const end = open === -1 ? -1 : html.indexOf('>', open);
+    // Looked for again only once passed: many links before one far closing tag must not each read up to it.
+    if (end !== -1 && close < end) close = lower.indexOf('</a>', end);
+    if (end === -1 || close === -1) break;
+    const href = /^<a\s(?:[^>]*\s)?href\s*=\s*(["'])(https?:[^"']*)\1/i.exec(
+      html.slice(open, Math.min(end, open + 8_192)),
+    );
+    if (!href) {
+      out += html.slice(from, end + 1);
+      from = end + 1;
+      continue;
+    }
+    const inner = html.slice(end + 1, close);
+    const label = replaceTags(inner, /<[^>]*>/g, '').trim();
+    out += html.slice(from, open) + (label && label !== href[2] ? `${inner} (${href[2]})` : inner);
+    from = close + 4;
+  }
+  return out + html.slice(from);
+}
+
+/**
+ * Readable text of a mail's HTML: blocks and `<br>` become line breaks, links keep their target. A stranger's own HTML
+ * comes here too (a forward, a quote), so every step reads it once.
+ */
 export function composeHtmlToText(html: string): string {
-  const text = html
-    .replace(/<(script|style|head|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(
-      /<a\b[^>]*\bhref\s*=\s*(["'])(https?:[^"']*)\1[^>]*>([\s\S]*?)<\/a>/gi,
-      (_m, _q, href: string, inner: string) => {
-        const label = inner.replace(/<[^>]*>/g, '').trim();
-        return label && label !== href ? `${inner} (${href})` : inner;
-      },
-    )
-    .replace(/<li\b[^>]*>/gi, '\n- ')
-    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote|pre|ul|ol|table)\s*>/gi, '\n')
-    .replace(/<(p|div|h[1-6]|tr|blockquote|pre|ul|ol|table)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]*>/g, '');
+  let text = dropElements(html, ['script', 'style', 'head', 'title']).replace(/<br\s*\/?>/gi, '\n');
+  text = spellLinks(text);
+  text = replaceTags(text, /<li\b[^>]*>/gi, '\n- ');
+  text = text.replace(/<\/(p|div|h[1-6]|li|tr|blockquote|pre|ul|ol|table)\s*>/gi, '\n');
+  text = replaceTags(text, /<(p|div|h[1-6]|tr|blockquote|pre|ul|ol|table)\b[^>]*>/gi, '\n');
+  text = replaceTags(text, /<[^>]*>/g, '');
   return decodeEntities(text)
-    .replace(/[ \t ]+\n/g, '\n')
+    .replace(/[ \t\u00a0]+/g, (run, at: number, all: string) => (all[at + run.length] === '\n' ? '' : run))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

@@ -86,9 +86,22 @@ function hostOf(value: string): string {
   return HOST.test(host) && /[a-z]/.test(host.slice(host.lastIndexOf('.') + 1)) ? host : '';
 }
 
+/** `value` with a space for each `( ... )`. One pass: a sender may write thousands of `(` that nothing closes. */
+function withoutComments(value: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = value.indexOf('(', from);
+    const close = open < 0 ? -1 : value.indexOf(')', open + 1);
+    if (close < 0) return out + value.slice(from);
+    out += `${value.slice(from, open)} `;
+    from = close + 1;
+  }
+}
+
 /** `by <host>` of a Received header ('' when it names none, like Google's `by 2002:a17:...`). */
 function receivedByOf(value: string): string {
-  const m = /\bby\s+([^\s;()]+)/i.exec(value.replace(/\([^)]*\)/g, ' '));
+  const m = /\bby\s+([^\s;()]+)/i.exec(withoutComments(value));
   return m?.[1] ? hostOf(m[1]) : '';
 }
 

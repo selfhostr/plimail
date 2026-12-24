@@ -3,6 +3,7 @@ import { createTestDb, type TestDb } from '../testing/db.ts';
 import { subscribeBrowser } from '../testing/push.ts';
 import {
   type DueForPush,
+  MAX_USER_DELIVERIES,
   mobileReminderPayload,
   REMINDER_CATCH_UP_MS,
   type ReminderPayload,
@@ -160,6 +161,48 @@ describe('the reminder push', () => {
     s.setClock(NOW + 60_000);
     await s.make().tick();
     expect(s.sent).toHaveLength(1);
+  });
+
+  it('a push service that never answers holds neither the look nor the other users', async () => {
+    const s = await setup();
+    const start = NOW + 10 * 60_000;
+    const event = (i: number) => ics(start, 15).replace('SUMMARY:Standup', `SUMMARY:Event ${i}`);
+    for (let i = 0; i < MAX_USER_DELIVERIES + 3; i++) await s.add(event(i), start, start + 1_800_000);
+    // The same events for a second user, with their own browser.
+    const other = (await s.q("INSERT INTO users (username) VALUES ('other') RETURNING id")).rows[0]
+      ?.id as string;
+    await s.q(
+      "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://p.test/2', 'k', 'a')",
+      [other],
+    );
+    const cal = await s.addCalendar('other');
+    await s.q('UPDATE calendars SET user_id = $2 WHERE id = $1', [cal, other]);
+    const theirs = await s.add(event(0), start, start + 1_800_000, cal);
+    await s.q('UPDATE calendar_events SET user_id = $2 WHERE id = $1', [theirs, other]);
+
+    const asked: string[] = [];
+    let release = () => {};
+    const stuck = new Promise<number>((r) => {
+      release = () => r(1);
+    });
+    const pusher = s.make({
+      push: (userId) => {
+        asked.push(userId);
+        return userId === s.user ? stuck : Promise.resolve(1);
+      },
+    });
+    const ended = await Promise.race([
+      pusher.tick().then(() => true),
+      new Promise((r) => setTimeout(r, 20_000, false)),
+    ]);
+    expect(ended).toBe(true);
+    expect(asked.filter((u) => u === other)).toHaveLength(1);
+    // Theirs are bounded; the ones past the bound were not claimed and go out at a later look.
+    expect(asked.filter((u) => u === s.user)).toHaveLength(MAX_USER_DELIVERIES);
+    release();
+    await pusher.stop();
+    await s.make().tick();
+    expect(s.sent).toHaveLength(3);
   });
 
   it('sends once when two processes look at the same moment', async () => {

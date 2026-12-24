@@ -1,9 +1,10 @@
 // The attachment scan of one message (`mail.getAttachmentScan`): reads each attachment's bytes up to a cap,
-// scans them (attachmentScan.ts) and keeps the verdicts, never the bytes, in memory. A part that cannot be
+// scans them (attachmentScan.ts, in a thread: attachmentScanThread.ts) and keeps the verdicts, never the bytes, in memory. A part that cannot be
 // read is scanned by its name alone and says so (`scanned: false`): one bad part never hides the others.
 import type { AttachmentScan } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { type ScanResult, scanAttachment } from './attachmentScan.ts';
+import { scanBytes } from './attachmentScanThread.ts';
 import type { Attachment } from './body.ts';
 
 /** Largest attachment whose bytes are read, decoded. */
@@ -87,7 +88,13 @@ export class AttachmentScanner {
         return { result: scanAttachment(p.filename, null), keep: false };
       }
       if (bytes.byteLength > MAX_SCAN_BYTES) return { result: scanAttachment(p.filename, null), keep: true };
-      return { result: scanAttachment(p.filename, bytes), keep: true };
+      try {
+        return { result: await scanBytes(p.filename, bytes), keep: true };
+      } catch (err) {
+        // Kept: the same bytes would take as long at every opening of the message.
+        log.warn({ ...context, err, part: p.part }, 'attachment scan: not finished, name checked only');
+        return { result: scanAttachment(p.filename, null), keep: true };
+      }
     } catch (err) {
       // Not kept: the next request tries the fetch again.
       log.warn({ ...context, err, part: p.part }, 'attachment scan: fetch failed, name checked only');

@@ -246,7 +246,7 @@ class ChatTypingViewModelTest {
         val reads = routes.calls("GET $base/messages").size
         live.bus.tryEmit(LiveEvent.Reconnected)
         assertTrue(vm.state.value.typing.isEmpty())
-        vm.state.until { routes.calls("GET $base/messages").size > reads }
+        routes.awaitCalls("GET $base/messages", reads + 1)
         live.bus.tryEmit(LiveEvent.Typing(TEAM, null, LEA, "Léa"))
         job.cancel()
         // Off the front: nothing stays on, and nothing is sent.

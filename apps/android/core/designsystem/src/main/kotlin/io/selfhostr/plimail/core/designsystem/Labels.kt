@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** A label of the user (`labels.list`): what a chip and the picker draw. [color] is an opaque ARGB value, null when the server's is not a colour. */
+@androidx.compose.runtime.Immutable
 data class LabelOption(val id: String, val name: String, val color: Long?)
 
 /** `#7da9ff` as an opaque ARGB value; null when it is not a colour. */

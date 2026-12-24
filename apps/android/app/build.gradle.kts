@@ -26,6 +26,9 @@ android {
             }
         }
     }
+    // The libraries bring their texts in 85 languages: the four of Plimail stay. The app's own are in French, without a
+    // language of their own (`values`): no filter touches them.
+    androidResources { localeFilters += listOf("fr", "en", "de", "it") }
     buildFeatures {
         // BuildConfig.VERSION_NAME for Réglages > À propos.
         buildConfig = true
@@ -39,6 +42,8 @@ android {
         release {
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             isMinifyEnabled = true
+            // The resources no code names go with the code (res/raw/keep.xml: the sounds, named at run time).
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }

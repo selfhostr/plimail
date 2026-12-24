@@ -1,5 +1,10 @@
 package io.selfhostr.plimail.feature.maillist
 
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PictureCache
+import io.selfhostr.plimail.core.network.PlimailHttp
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MemoryMailCache
 import io.selfhostr.plimail.core.testing.MockServer
@@ -13,8 +18,12 @@ import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -674,5 +683,164 @@ class InboxViewModelTest {
         vm.moveTo(picker.sections.single().targets.single())
         assertEquals(listOf(yesterday.id()), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
         assertEquals("""{"ids":["${today.id()}"],"folder":"Archive"}""", routes.take("POST /api/mail/messages/bulk-move").body.readUtf8())
+    }
+
+    private fun mailId(n: Int) = "%08d-0000-4000-8000-00000000000a".format(n)
+
+    /** Mail [n]: the higher, the older. */
+    private fun nth(n: Int, id: String = mailId(n)) = row(id, NOON.minusHours(n.toLong()).toInstant().toString(), subject = "Sujet $n", read = true)
+
+    private fun page(numbers: IntRange, next: String?) = list(*numbers.map { nth(it) }.toTypedArray(), next = next)
+
+    /** A list read down to its third page, 150 rows. */
+    private suspend fun threePages(): InboxViewModel {
+        routes.on("GET /api/mail/messages", 200, page(1..50, "c1"))
+        val vm = vm()
+        vm.resumed()
+        vm.state.await { it.rows.size == 50 && !it.loading }
+        for ((n, next) in listOf(2 to "c2", 3 to "c3")) {
+            routes.replace("GET /api/mail/messages", 200, page((n * 50 - 49)..(n * 50), next))
+            vm.loadMore()
+            vm.state.await { it.rows.size == n * 50 && !it.loadingMore }
+        }
+        return vm
+    }
+
+    @Test
+    fun `back on the list its pages stay, a new mail on top, one gone from the first page gone`() = runBlocking<Unit> {
+        val vm = threePages()
+        val before = routes.count("GET /api/mail/messages")
+        // 0 came, 7 was deleted on the web: the first page now ends at 50 again.
+        routes.replace("GET /api/mail/messages", 200, list(*((0..50) - 7).map { nth(it) }.toTypedArray(), next = "fresh"))
+        vm.resumed()
+        val s = vm.state.await { it.newMails == 1 && it.rows.size == 150 }
+        assertEquals(((0..150) - 7).map(::mailId), s.rows.map { it.id })
+        assertFalse(s.endReached)
+        // One request, as before; and the next page goes on from the last row, not from the first page.
+        assertEquals(before + 1, routes.count("GET /api/mail/messages"))
+        repeat(before + 1) { routes.take("GET /api/mail/messages") }
+        vm.loadMore()
+        assertEquals("c3", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("cursor"))
+    }
+
+    @Test
+    fun `a pull starts the list again from its first page`() = runBlocking<Unit> {
+        val vm = threePages()
+        routes.on("POST /api/mail/sync", 200, """{"ok":true}""")
+        routes.replace("GET /api/mail/messages", 200, page(1..50, "c1"))
+        vm.refresh()
+        assertEquals(50, vm.state.await { it.rows.size == 50 }.rows.size)
+    }
+
+    @Test
+    fun `what the reader did to a mail far down shows on the list, which does not read that page again`() = runBlocking<Unit> {
+        val vm = threePages()
+        repo.goneInReader(listOf(mailId(120)))
+        repo.changedInReader(mailId(130), read = false, starred = true)
+        routes.replace("GET /api/mail/messages", 200, page(1..50, "c1"))
+        vm.resumed()
+        val s = vm.state.await { it.rows.size == 149 && it.rows.any { r -> r.starred } }
+        assertTrue(s.rows.none { it.id == mailId(120) })
+        assertTrue(s.rows.single { it.starred }.let { it.id == mailId(130) && it.unread })
+    }
+
+    private val news = MutableSharedFlow<MailNews>(extraBufferCapacity = 64)
+    private val pushed = PushedMail()
+
+    /** The list on screen, following the socket and the pushes. */
+    private suspend fun CoroutineScope.followed(gapMs: Long = 0): Pair<InboxViewModel, Job> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = InboxViewModel(repo, { NOON }, undo, live = object : LiveMail { override fun news() = news }, pushed = pushed)
+        vm.liveGapMs = gapMs
+        vm.resumed()
+        vm.state.await { it.rows.size == 2 && !it.loading && it.accounts.isNotEmpty() }
+        val job = launch { vm.follow() }
+        news.subscriptionCount.await { it == 1 }
+        return vm to job
+    }
+
+    private fun arrived(vararg ids: String, folder: String = "INBOX", account: String = ACCOUNT_A, all: Boolean = true) =
+        MailNews.Arrived(account, folder, ids.toList(), all)
+
+    @Test
+    fun `new mail told by the socket comes on the open list with one read, the push for it asks nothing`() = runBlocking<Unit> {
+        val (vm, job) = followed()
+        val reads = routes.count("GET /api/mail/messages")
+        routes.replace("GET /api/mail/messages", 200, list(nth(0), today, yesterday))
+        news.emit(arrived(mailId(0)))
+        assertEquals(mailId(0), vm.state.await { it.rows.size == 3 && it.newMails == 1 }.rows[0].id)
+        pushed.tell(arrived(mailId(0)))
+        kotlinx.coroutines.delay(300)
+        assertEquals(reads + 1, routes.count("GET /api/mail/messages"))
+        // Nothing was synced for it, and the accounts were not read again.
+        assertEquals(0, routes.count("POST /api/mail/sync"))
+        assertEquals(1, routes.count("GET /api/accounts"))
+        job.cancel()
+    }
+
+    @Test
+    fun `a push alone does it too, when the socket is down`() = runBlocking<Unit> {
+        val (vm, job) = followed()
+        routes.replace("GET /api/mail/messages", 200, list(nth(0), today, yesterday))
+        pushed.tell(arrived(mailId(0)))
+        vm.state.await { it.rows.size == 3 }
+        job.cancel()
+    }
+
+    @Test
+    fun `a quiet list asks nothing, nor for mail of another folder, nor once the list has left`() = runBlocking<Unit> {
+        val (_, job) = followed()
+        val reads = routes.count("GET /api/mail/messages")
+        // The socket opened just after the list was read.
+        news.emit(MailNews.Connected)
+        news.emit(arrived("x", folder = "Archive"))
+        news.emit(arrived(today.id()))
+        kotlinx.coroutines.delay(400)
+        assertEquals(reads, routes.count("GET /api/mail/messages"))
+        job.cancelAndJoin()
+        news.emit(arrived("y"))
+        kotlinx.coroutines.delay(200)
+        assertEquals(reads, routes.count("GET /api/mail/messages"))
+    }
+
+    @Test
+    fun `a burst of new mail is two reads, not one each`() = runBlocking<Unit> {
+        val (_, job) = followed(gapMs = 400)
+        val reads = routes.count("GET /api/mail/messages")
+        repeat(30) {
+            news.emit(arrived("new-$it", all = false))
+            kotlinx.coroutines.delay(5)
+        }
+        kotlinx.coroutines.delay(1_200)
+        assertEquals(reads + 2, routes.count("GET /api/mail/messages"))
+        job.cancel()
+    }
+
+    @Test
+    fun `the erase of a sign-out takes the pictures too`(@org.junit.jupiter.api.io.TempDir tmp: java.io.File) = runBlocking<Unit> {
+        val pictures = PictureCache(tmp)
+        val calls = pictures.over(PlimailHttp.client(mock.current))
+        mock.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "image/png").setHeader("Cache-Control", "private, max-age=86400").setBody("a photo")
+        }
+        fun photo() = tmp.walk().any { it.isFile && it.readText(Charsets.ISO_8859_1) == "a photo" }
+        calls.newCall(okhttp3.Request.Builder().url("http://plimail.invalid/api/chat/photos/u1").build()).execute().use { it.body!!.bytes() }
+        assertTrue(photo())
+        MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping(), pictures = pictures).clear()
+        assertFalse(photo())
+    }
+
+    @Test
+    fun `the rows are built away from the main thread`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val threads = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val vm = InboxViewModel(repo, { NOON.also { threads += Thread.currentThread().name } }, undo)
+        // The first frame, on the empty list, is the only one made here.
+        vm.state.await { it.rows.size == 2 }
+        threads.clear()
+        vm.toggleStar(vm.state.value.rows[0].id)
+        vm.state.await { it.rows[0].starred }
+        assertTrue(threads.isNotEmpty() && threads.all { it.startsWith("DefaultDispatcher") }, threads.toString())
     }
 }

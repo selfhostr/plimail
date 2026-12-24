@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.maillist
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -9,6 +10,9 @@ import io.selfhostr.plimail.api.models.MailLabel
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.parseLabelColor
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
@@ -17,6 +21,7 @@ import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
+import io.selfhostr.plimail.feature.maillist.data.MailPage
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -25,15 +30,23 @@ import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.ownAddresses
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -61,6 +74,7 @@ sealed interface InboxTitle {
 data class AccountChip(val id: String, val initials: String, val color: Long, val name: String = initials)
 
 /** A row of the list, ready to draw. */
+@Immutable
 data class MessageItem(
     val id: String,
     val threadId: String?,
@@ -231,29 +245,66 @@ class InboxViewModel @Inject constructor(
     private val clock: MailClock,
     private val undoCenter: UndoCenter,
     favicons: FaviconCache? = null,
+    private val live: LiveMail? = null,
+    private val pushed: PushedMail? = null,
 ) : ViewModel() {
     /** Where the rows get their senders' icons. */
     val favicons: FaviconSource? = favicons
     private val local = MutableStateFlow(Local())
     private var noticeJob: Job? = null
 
-    val state: StateFlow<InboxUiState> = combine(
+    /** At least that long between two reads the server's news ask for. */
+    internal var liveGapMs = 5_000L
+
+    /** When the list was last asked. */
+    @Volatile
+    private var readAt = System.nanoTime() - FRESH_NS
+
+    /** What the server and the phone say of the list, its rows ready to draw. */
+    private class Built(val mailbox: Mailbox, val page: MailPage?, val meta: Meta, val rows: List<MessageItem>, val ids: Set<String>)
+
+    private val builder = RowBuilder()
+
+    /** Built apart from the main thread (hundreds of rows, their dates), and again only when one of its sources changes. */
+    private val built: Flow<Built> = combine(
         repo.current,
         repo.pages,
         combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
         combine(repo.accounts, repo.folders, repo.labels, repo.online, ::Meta),
-        local,
-    ) { mailbox, pages, hidden, meta, l ->
-        val (accounts, folders, labels, online) = meta
+        ::build,
+    ).flowOn(Dispatchers.Default)
+
+    private fun build(mailbox: Mailbox, pages: Map<Mailbox, MailPage>, hidden: Set<String>, meta: Meta): Built {
         val page = pages[mailbox]
-        val byId = labels.associate { it.id to it.toOption() }
-        val own = ownAddresses(accounts)
-        val sentBox = sentBox(mailbox, folders)
-        val rows = page?.rows.orEmpty().filter { it.id !in hidden }
-            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox, grouped = repo.grouped.value) }
-        val ids = rows.mapTo(HashSet()) { it.id }
-        val selection = l.selection?.filterTo(HashSet()) { it in ids }
-        InboxUiState(
+        val how = RowBuilder.How(
+            now = clock.now(),
+            unified = mailbox !is Mailbox.Folder,
+            labels = meta.labels,
+            own = ownAddresses(meta.accounts),
+            sentBox = sentBox(mailbox, meta.folders),
+            grouped = repo.grouped.value,
+        )
+        val rows = builder.build(page?.rows.orEmpty().filter { it.id !in hidden }, how)
+        return Built(mailbox, page, meta, rows, rows.mapTo(HashSet()) { it.id })
+    }
+
+    /** The first value is made at once: a list in memory is there on the first frame. */
+    val state: StateFlow<InboxUiState> = combine(built, local, ::draw).stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        draw(
+            build(repo.current.value, repo.pages.value, repo.hidden.value + undoCenter.hidden.value, Meta(repo.accounts.value, repo.folders.value, repo.labels.value, repo.online.value)),
+            local.value,
+        ),
+    )
+
+    private fun draw(list: Built, l: Local): InboxUiState {
+        val (accounts, folders, labels, online) = list.meta
+        val mailbox = list.mailbox
+        val page = list.page
+        val rows = list.rows
+        val selection = l.selection?.filterTo(HashSet()) { it in list.ids }
+        return InboxUiState(
             title = titleOf(mailbox, folders, accounts),
             selectedAccount = (mailbox as? Mailbox.Folder)?.takeIf { it.isInbox }?.accountId,
             accounts = accounts.orEmpty().map { it.toChip() },
@@ -276,7 +327,7 @@ class InboxViewModel @Inject constructor(
             newMails = l.arrived[mailbox]?.count ?: 0,
             newMailsMore = l.arrived[mailbox]?.more ?: false,
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
+    }
 
     private val trackers = HashMap<Mailbox, Arrivals>()
 
@@ -298,7 +349,7 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch {
             repo.current.collectLatest { mailbox ->
                 local.update { it.copy(selection = null, moving = false, confirmMarkAll = false, loading = true) }
-                load { repo.loadFirst(mailbox) }
+                load { repo.loadFirst(mailbox, keepOlder = true) }
                 local.update { it.copy(loading = false) }
             }
         }
@@ -322,7 +373,7 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch {
             repo.online.drop(1).filter { it }.collect {
                 val mailbox = repo.current.value
-                load { repo.loadFirst(mailbox) }
+                load { repo.loadFirst(mailbox, keepOlder = true) }
                 quietly { repo.refreshAccounts() }
                 quietly { repo.refreshLabels() }
             }
@@ -336,7 +387,8 @@ class InboxViewModel @Inject constructor(
 
     /**
      * Back on the list (from the reader, which may have archived, deleted or moved the mail, or the app brought
-     * back to the front): the first page and the accounts are read again, quietly. The first showing is the initial load's job.
+     * back to the front): the first page and the accounts are read again, quietly, and the rows further down stay. The first
+     * showing is the initial load's job.
      */
     fun resumed() {
         if (!shownOnce) {
@@ -347,7 +399,7 @@ class InboxViewModel @Inject constructor(
         if (resuming?.isActive == true) return
         val mailbox = repo.current.value
         resuming = viewModelScope.launch {
-            launch { load { repo.loadFirst(mailbox) } }
+            launch { load { repo.loadFirst(mailbox, keepOlder = true) } }
             // An account may have been added or removed in Réglages, or on the web: the filters follow. The mailbox of an
             // account that is gone gives way to every inbox.
             launch {
@@ -361,6 +413,43 @@ class InboxViewModel @Inject constructor(
     }
 
     private var resuming: Job? = null
+
+    /**
+     * New mail, told by the server while the list is in front (the screen calls it then, and cancels it): the first page is
+     * read again as at a return, so it comes above under the pill, without a pull. Never on a timer: nothing is asked while
+     * nothing comes, one read serves a burst, and none is made for mail that is there already.
+     */
+    suspend fun follow() = coroutineScope {
+        val told = ArrayList<MailNews>()
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            merge(live?.news() ?: emptyFlow(), pushed?.news ?: emptyFlow()).collect {
+                told += it
+                wake.trySend(Unit)
+            }
+        }
+        for (ask in wake) {
+            // A read on its way (a pull, the return to the list) may bring it already.
+            local.first { !it.refreshing && !it.loading }
+            resuming?.join()
+            val news = told.toList()
+            told.clear()
+            val mailbox = repo.current.value
+            if (news.none { it.changes(mailbox) }) continue
+            load { repo.loadFirst(mailbox, keepOlder = true) }
+            delay(liveGapMs)
+        }
+    }
+
+    private fun MailNews.changes(mailbox: Mailbox): Boolean = when (this) {
+        // Just read: the socket opens a moment after the list.
+        MailNews.Connected -> System.nanoTime() - readAt > FRESH_NS
+        is MailNews.Arrived -> when (mailbox) {
+            Mailbox.Unified -> inInbox && repo.accounts.value?.firstOrNull { it.id == accountId }?.includeInUnifiedInbox != false
+            is Mailbox.Folder -> mailbox.accountId == accountId && (mailbox.path == folder || (inInbox && mailbox.isInbox))
+            is Mailbox.Label -> false
+        } && !(all && repo.pages.value[mailbox]?.rows.orEmpty().mapTo(HashSet()) { it.id }.containsAll(ids))
+    }
 
     private var shownOnce = false
 
@@ -477,7 +566,7 @@ class InboxViewModel @Inject constructor(
         local.update { it.copy(selection = null) }
         viewModelScope.launch {
             repo.markAllRead(mailbox, targets)
-            load { repo.loadFirst(mailbox) }
+            load { repo.loadFirst(mailbox, keepOlder = true) }
         }
     }
 
@@ -611,6 +700,7 @@ class InboxViewModel @Inject constructor(
 
     /** A read that failed leaves what was kept on screen, under the banner that says it is not up to date. */
     private suspend fun load(block: suspend () -> Unit) {
+        readAt = System.nanoTime()
         try {
             block()
             local.update { it.copy(stale = false) }
@@ -636,6 +726,7 @@ class InboxViewModel @Inject constructor(
 
     private companion object {
         const val NOTICE_MS = 4_000L
+        const val FRESH_NS = 5_000_000_000L
     }
 }
 
@@ -702,6 +793,42 @@ private const val DEFAULT_COLOR = 0xFF7DA9FFL
 private const val MAX_LINE = 400
 
 private fun String.forOneLine(): String = if (length <= MAX_LINE) this else take(MAX_LINE)
+
+/**
+ * The rows of a list, ready to draw. A row that did not change is the same object as before, so that a star or a count
+ * draws one row again and not the whole screen. Used by one thread at a time.
+ */
+internal class RowBuilder {
+    /** What the rows are drawn with, besides themselves. */
+    data class How(
+        val now: ZonedDateTime,
+        val unified: Boolean,
+        val labels: List<MailLabel>,
+        val own: Set<String>,
+        val sentBox: Boolean,
+        val grouped: Boolean,
+    )
+
+    private var how: How? = null
+    private var made = HashMap<String, Pair<MailRow, MessageItem>>()
+
+    fun build(rows: List<MailRow>, how: How): List<MessageItem> {
+        // A row says the hour or the day of its mail: it holds until midnight, or another time zone.
+        val day = how.copy(now = how.now.toLocalDate().atStartOfDay(how.now.zone))
+        val before = if (day == this.how) made else HashMap()
+        val byId = how.labels.associate { it.id to it.toOption() }
+        val next = HashMap<String, Pair<MailRow, MessageItem>>(rows.size * 2)
+        val items = rows.map { row ->
+            val known = before[row.id]?.takeIf { it.first == row }
+                ?: (row to row.toItem(how.now, how.unified, byId, how.own, how.sentBox, how.grouped))
+            next[row.id] = known
+            known.second
+        }
+        this.how = day
+        made = next
+        return items
+    }
+}
 
 /**
  * A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). The user's own

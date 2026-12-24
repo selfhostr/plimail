@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Which conversation the user is reading right now. The app has no chat socket, so the server counts it as never
- * active and pushes every message; a push for the conversation on screen, with the app in front, would only say what
+ * Which conversation the user is reading right now. The app never says on its socket what it shows, so the server
+ * counts it as never active and pushes every message; a push for the conversation on screen, with the app in front, would only say what
  * the thread shows already. The thread marks itself here while it is resumed (the app in front, the screen on top), and
  * the push service asks [swallow]: true means the message is not shown as a notification and the thread reads again at
  * once, instead of at its next tick.

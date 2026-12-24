@@ -63,7 +63,7 @@ class PlimailMessagingService : FirebaseMessagingService() {
         NewMailPayload.parse(plain)?.let {
             notifier.show(it, registrar.preview())
             // After the notification: downloading the mail never delays it, nor stops it.
-            runCatching { newMail.newMail() }.onFailure { e -> Log.w(TAG, "push: the mail will not be kept now (${e.javaClass.simpleName})") }
+            runCatching { newMail.newMail(it) }.onFailure { e -> Log.w(TAG, "push: the mail will not be kept now (${e.javaClass.simpleName})") }
             return
         }
         CalendarReminderPayload.parse(plain)?.let { reminders.show(it, hidden = registrar.hidesContent()) }

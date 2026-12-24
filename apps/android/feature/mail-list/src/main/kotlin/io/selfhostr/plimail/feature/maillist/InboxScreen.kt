@@ -85,8 +85,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
@@ -121,6 +124,8 @@ fun InboxRoute(
         viewModel.resumed()
         onPauseOrDispose {}
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.follow() } }
     val actions = object : InboxActions {
         override fun openMailboxes() = onOpenMailboxes()
         override fun showAll() = viewModel.showAll()

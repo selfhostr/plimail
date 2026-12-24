@@ -175,7 +175,7 @@ internal fun ChatThreadRoute(
     viewModel: ChatThreadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
+    PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel.connected, viewModel::sync)
     // The socket (who is typing, messages and edits at once) only while this screen is on the front: the last screen that
     // leaves it closes the connection, and nothing is sent from the background.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

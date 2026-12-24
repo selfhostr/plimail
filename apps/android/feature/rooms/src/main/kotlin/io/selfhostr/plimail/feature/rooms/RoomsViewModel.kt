@@ -27,7 +27,7 @@ data class RoomsUiState(
 
 /**
  * The rooms of the chat list: one read of `chat.rooms` at the start, again each time the server's socket says the rooms
- * changed (and on a slow poll, for a network where the socket does not hold). A failed read keeps what is shown.
+ * changed (and on a slow poll while the socket does not hold). A failed read keeps what is shown.
  */
 @HiltViewModel
 internal class RoomsViewModel @Inject constructor(

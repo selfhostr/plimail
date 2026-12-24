@@ -189,7 +189,9 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
                         style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.sp),
                         color = colors.ink,
                     )
-                    if (state.thread.size > 1) ThreadStrip(state.thread, shown.id, actions::select)
+                    // Its place is kept while the other mails are on their way: the body under it does not move.
+                    val conversation = if (state.threadLoading) maxOf(state.thread.size, state.threadCount) else state.thread.size
+                    if (conversation > 1) ThreadStrip(state.thread, conversation, shown.id, actions::select)
                     LabelChips(state.messageLabels)
                     MessageContent(shown, state, actions, renderBody)
                 }
@@ -529,15 +531,18 @@ private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thum
     }
 }
 
-/** iOS `ThreadStrip`: the mails of the conversation, four at first, the one on screen tinted. */
+/**
+ * iOS `ThreadStrip`: the mails of the conversation, four at first, the one on screen tinted. [count] is above their number
+ * while some are on their way.
+ */
 @Composable
-private fun ThreadStrip(messages: List<ReaderMessage>, selected: String, onSelect: (String) -> Unit) {
+private fun ThreadStrip(messages: List<ReaderMessage>, count: Int, selected: String, onSelect: (String) -> Unit) {
     val colors = PlimailTheme.colors
     var expanded by rememberSaveable { mutableStateOf(false) }
     val shown = if (expanded) messages else messages.take(THREAD_FOLDED)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface2)) {
         Text(
-            stringResource(R.string.read_thread_title, messages.size),
+            stringResource(R.string.read_thread_title, count),
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp).semantics { heading() },
             style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.SemiBold), color = colors.ink2,
         )
@@ -575,9 +580,16 @@ private fun ThreadStrip(messages: List<ReaderMessage>, selected: String, onSelec
                 }
             }
         }
-        if (messages.size > shown.size) {
+        // One still to come takes the room of its row: a name over a line of text.
+        repeat(minOf(count, THREAD_FOLDED) - shown.size) {
+            Column(Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("", style = TextStyle(fontSize = FontSize.base), maxLines = 1)
+                Text("", style = TextStyle(fontSize = FontSize.md), maxLines = 1)
+            }
+        }
+        if (!expanded && count > THREAD_FOLDED) {
             Text(
-                stringResource(R.string.read_thread_show_all, messages.size),
+                stringResource(R.string.read_thread_show_all, count),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = true }
                     .padding(horizontal = 12.dp, vertical = 13.dp),
                 style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium), color = colors.info,

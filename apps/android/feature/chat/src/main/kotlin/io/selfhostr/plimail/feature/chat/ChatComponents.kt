@@ -49,22 +49,21 @@ import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.decoratedPhoto
 import io.selfhostr.plimail.core.designsystem.rememberAvatarDecoration
-import kotlinx.coroutines.delay
+import io.selfhostr.plimail.feature.rooms.pollWhileDown
+import kotlinx.coroutines.flow.Flow
 
 /**
- * Runs [tick] when the screen comes to the foreground and every [intervalMs] while it stays there. The app has no
- * chat socket yet, so this is what keeps a list or a thread current; it stops with the screen.
+ * Runs [tick] when the screen comes to the foreground, then every [intervalMs] as long as the socket is not [connected]:
+ * what changes comes by it, the poll is for the networks and the moments without it. It stops with the screen.
  */
 @Composable
-internal fun PollWhileStarted(intervalMs: Long, tick: () -> Unit) {
+internal fun PollWhileStarted(intervalMs: Long, connected: Flow<Boolean>, tick: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val current by rememberUpdatedState(tick)
-    LaunchedEffect(owner, intervalMs) {
+    LaunchedEffect(owner, intervalMs, connected) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                current()
-                delay(intervalMs)
-            }
+            current()
+            pollWhileDown(intervalMs, connected) { current() }
         }
     }
 }

@@ -12,11 +12,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import io.selfhostr.plimail.feature.rooms.BotTicks
 import io.selfhostr.plimail.feature.rooms.ChatLive
 import io.selfhostr.plimail.feature.rooms.LiveEvent
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -284,8 +286,8 @@ data class ChatThreadUiState(
 }
 
 /**
- * One conversation. The newest page is read on opening and again at each tick of the poll (the app has no chat
- * socket yet), merged by message id, so a reaction put by someone else arrives with the next tick; older pages are
+ * One conversation. The newest page is read on opening and again each time the server's socket says a message came or
+ * changed ([follow]); without the socket, at each tick of the poll. It is merged by message id; older pages are
  * read when the list is scrolled to its top. Everything shown is marked read up to the newest message's `seq`.
  * Files upload as they are picked and go with the message; a picked GIF is sent as a message of its link. The user's own
  * messages can be edited (the composer takes the text) and deleted; both are answered by the message as the server holds
@@ -317,6 +319,15 @@ internal class ChatThreadViewModel @Inject constructor(
     private var gifLoad: Job? = null
     private var markedSeq = 0L
     private var ticks = 0
+
+    /** The members may show something else than what was read: the next load reads them again. */
+    private var peopleStale = false
+
+    /** The socket or a push asked to read again: once after the read on its way, whatever their number. */
+    private val again = Channel<Unit>(Channel.CONFLATED)
+
+    /** The socket holds: [follow] keeps the thread current, the poll rests. */
+    val connected: StateFlow<Boolean> get() = live.connected
     private var resolved = false
     private var botsRead = false
     private var webhooksRead = false
@@ -344,12 +355,23 @@ internal class ChatThreadViewModel @Inject constructor(
         }
         viewModelScope.launch { repository.usualNotifications()?.let { u -> _state.update { it.copy(usual = u) } } }
         viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
-        viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
+        viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) syncSoon() } }
+        viewModelScope.launch {
+            for (ask in again) {
+                load?.join()
+                sync()
+                load?.join()
+            }
+        }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
     }
 
     fun sync() = reload(refreshing = false)
+
+    private fun syncSoon() {
+        again.trySend(Unit)
+    }
 
     fun refresh() = reload(refreshing = true)
 
@@ -386,7 +408,8 @@ internal class ChatThreadViewModel @Inject constructor(
                 }
                 markRead()
                 // Who is on, who has a photo and what each shows change slowly: one read of the members every few ticks, and on a pull.
-                if (ticks++ % DIRECTORY_EVERY == 0 || refreshing) {
+                if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
+                    peopleStale = false
                     val directory = repository.directory(id)
                     _state.update { s ->
                         // A direct message's other person is the member who is not the user.
@@ -436,7 +459,8 @@ internal class ChatThreadViewModel @Inject constructor(
                     }
                     markListRead(page.posts.firstOrNull())
                 }
-                if (ticks++ % DIRECTORY_EVERY == 0 || refreshing) {
+                if (ticks++ % DIRECTORY_EVERY == 0 || refreshing || peopleStale) {
+                    peopleStale = false
                     val directory = repository.directory(id)
                     _state.update { s -> s.copy(photos = directory.photos, presence = directory.presence, people = directory.people) }
                 }
@@ -611,25 +635,47 @@ internal class ChatThreadViewModel @Inject constructor(
             } else {
                 merge(botTicks.botTicks().map { BotEvent.Bots }, botTicks.edits().filter { it == id }.map { BotEvent.Edited })
             }
-        }.collect { if (it == BotEvent.Bots) readBots() else sync() }
+        }.collect { if (it == BotEvent.Bots) readBots() else syncSoon() }
     }
 
     private fun onLive(event: LiveEvent) {
         when (event) {
             LiveEvent.Reconnected -> {
                 clearTyping()
-                sync()
+                peopleStale = true
+                syncSoon()
             }
             is LiveEvent.Typing -> noteTyping(event)
             is LiveEvent.Posted -> if (event.conversationId == id) {
                 val author = event.authorId
                 if (author != null && event.parentId == postId) removeTypist(author)
-                if (event.authorId == null || event.authorId != _state.value.myId) sync()
+                if (author == null || author != _state.value.myId) syncSoon() else ownMessage(event.messageId)
             }
-            is LiveEvent.Edited -> if (event.conversationId == id) sync()
+            is LiveEvent.Edited -> if (event.conversationId == id) syncSoon()
+            is LiveEvent.Reaction -> if (event.conversationId == id) {
+                parseReactions(event.reactions)?.let { setReactions(event.messageId, it) } ?: syncSoon()
+            }
+            is LiveEvent.Presence -> ChatStatus.of(event.status)?.let { status ->
+                _state.update { s ->
+                    val member = s.people[event.userId] ?: return@update s
+                    s.copy(presence = s.presence + (event.userId to status), people = s.people + (event.userId to member.copy(status = event.status)))
+                }
+            }
+            is LiveEvent.Changed -> if (event.people) {
+                peopleStale = true
+                syncSoon()
+            }
             is LiveEvent.Quote -> if (event.conversationId == id) {
                 ChatReplies.parseQuote(event.quote)?.let { q -> _state.update { it.copy(messages = ChatReplies.applyQuote(it.messages, q)) } }
             }
+        }
+    }
+
+    /** The user's own message: this phone's comes with the answer to its send, another device's is to be read. */
+    private fun ownMessage(messageId: String?) {
+        viewModelScope.launch {
+            val settled = _state.first { !it.sending && !it.voiceSending }
+            if (messageId == null || settled.messages.none { it.id == messageId }) syncSoon()
         }
     }
 

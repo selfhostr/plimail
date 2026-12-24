@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -57,10 +58,10 @@ object PlimailHttp {
     fun socketClient(client: OkHttpClient): OkHttpClient.Builder =
         client.newBuilder().followRedirects(false).followSslRedirects(false)
 
-    fun retrofit(client: OkHttpClient): Retrofit =
+    fun retrofit(client: Call.Factory): Retrofit =
         Retrofit.Builder()
             .baseUrl(ServerUrlInterceptor.PLACEHOLDER_BASE)
-            .client(client)
+            .callFactory(client)
             .addConverterFactory(EnumValueConverterFactory)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(JsonConverterFactory)

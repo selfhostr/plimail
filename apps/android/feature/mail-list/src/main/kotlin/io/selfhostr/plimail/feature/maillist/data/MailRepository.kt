@@ -27,12 +27,15 @@ import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
+import io.selfhostr.plimail.core.network.PictureCache
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.feature.maillist.offline.OfflineMail
 import io.selfhostr.plimail.feature.maillist.offline.epochMs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,13 +45,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The pages of one list read so far, in server order. */
-data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total: Int) {
+/**
+ * The pages of one list read so far, in server order. [phone]: the ids of the rows at the end that only the phone gave,
+ * below what the server was asked: they go when the server gives that part.
+ */
+data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total: Int, val phone: Set<String> = emptySet()) {
     val endReached: Boolean get() = nextCursor == null
 }
 
@@ -80,6 +87,8 @@ class MailRepository @Inject constructor(
     private val grouping: ConversationGrouping,
     /** Keeps the recent mail on the phone after each list read; none in most tests. */
     private val offline: OfflineMail? = null,
+    /** The pictures kept on the phone, erased with the mail. */
+    private val pictures: PictureCache? = null,
 ) {
     /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
     val online: StateFlow<Boolean> = network.online
@@ -142,12 +151,19 @@ class MailRepository @Inject constructor(
         _labels.value = emptyList()
         _unreadTotal.value = null
         offline?.stop()
-        try {
-            cache.clear()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "the mail kept on the phone could not be deleted at sign-out", e)
+        // To its end once begun, whoever asked for it.
+        withContext(NonCancellable) {
+            // Before the mail: whose mail this is goes with it, and says at the next start whether an erase is still due.
+            try {
+                withContext(Dispatchers.IO) { pictures?.clear() }
+            } catch (e: Exception) {
+                Log.e(TAG, "the pictures kept on the phone could not all be deleted at sign-out", e)
+            }
+            try {
+                cache.clear()
+            } catch (e: Exception) {
+                Log.e(TAG, "the mail kept on the phone could not be deleted at sign-out", e)
+            }
         }
     }
 
@@ -256,8 +272,11 @@ class MailRepository @Inject constructor(
      * Reads the first page again and replaces what was cached: new mail on top, removed mail gone. What the phone kept
      * shows at once, whatever another list waits for: the whole of a list not in memory, the mail that came since for one
      * that is. When the server does not answer, everything kept of the list is there to scroll.
+     *
+     * [keepOlder]: a quiet read, that the user did not ask for: the next pages read before stay under the first one, so the
+     * list keeps its length and its place ([mergeFirst]).
      */
-    suspend fun loadFirst(mailbox: Mailbox) {
+    suspend fun loadFirst(mailbox: Mailbox, keepOlder: Boolean = false) {
         read { showKept(mailbox, all = false) }
         loading.withLock {
             val gen = cache.generation
@@ -273,7 +292,12 @@ class MailRepository @Inject constructor(
                 throw e
             }
             if (asked != session) return
-            _pages.update { if (asked != session) it else it + (mailbox to page) }
+            withContext(Dispatchers.Default) {
+                _pages.update { pages ->
+                    val known = pages[mailbox].takeIf { keepOlder && grouped == grouping.grouped.value }
+                    if (asked != session) pages else pages + (mailbox to (known?.let { mergeFirst(it, page, grouped) } ?: page))
+                }
+            }
             keep(gen) {
                 cache.replaceList(mailbox.key, mailbox.accountId, page.rows.map { it.toCached() }, page.total)
                 // One mail per row: a kept one missing from this page left the folder. A conversation hides its mails.
@@ -300,13 +324,19 @@ class MailRepository @Inject constructor(
         val gen = cache.generation
         val inMemory = _pages.value[mailbox]
         val base = inMemory ?: cache.list(mailbox.key)?.let { kept -> MailPage(kept.rows.map { it.toRow() }, nextCursor = null, kept.total) }
-        val kept = folder(mailbox)?.let { (accounts, path) -> cache.folderRows(accounts, path) }.orEmpty().map { it.toRow() }
+        val kept = folder(mailbox)?.let { (accounts, path) -> cache.folderRows(accounts, path) }.orEmpty()
         if (base == null && kept.isEmpty()) return
-        val before = base ?: MailPage(emptyList(), null, 0)
-        val rows = withKept(before.rows, kept, grouped = grouping.grouped.value, older = all || before.nextCursor == null)
+        // Not from the server: the whole of it goes when the server answers.
+        val before = (base ?: MailPage(emptyList(), null, 0)).let { b -> if (inMemory == null) b.copy(phone = b.rows.mapTo(HashSet()) { it.id }) else b }
+        val served = before.rows.filter { it.id !in before.phone }.mapTo(HashSet()) { it.id }
+        val merged = withContext(Dispatchers.Default) {
+            val rows = withKept(before.rows, kept.map { it.toRow() }, grouped = grouping.grouped.value, older = all || served.isEmpty())
+            val phone = rows.drop(rows.indexOfLast { it.id in served } + 1).mapTo(HashSet()) { it.id }
+            before.copy(rows = rows, total = maxOf(before.total, rows.size), phone = phone)
+        }
         _pages.update { pages ->
             // Read from the server meanwhile: that is newer. Signed out meanwhile: it is not for the next one.
-            if (asked != session || gen != cache.generation || pages[mailbox] !== inMemory) pages else pages + (mailbox to before.copy(rows = rows, total = maxOf(before.total, rows.size)))
+            if (asked != session || gen != cache.generation || pages[mailbox] !== inMemory) pages else pages + (mailbox to merged)
         }
     }
 
@@ -336,8 +366,9 @@ class MailRepository @Inject constructor(
         keep(gen) { cache.appendList(mailbox.key, mailbox.accountId, next.rows.map { it.toCached() }, next.total) }
         _pages.update { pages ->
             val now = pages[mailbox] ?: return@update pages
-            val known = now.rows.mapTo(HashSet()) { it.id }
-            pages + (mailbox to MailPage(now.rows + next.rows.filter { it.id !in known }, next.nextCursor, next.total))
+            val served = now.rows.filter { it.id !in now.phone }
+            val known = served.mapTo(HashSet()) { it.id }
+            pages + (mailbox to MailPage(served + next.rows.filter { it.id !in known }, next.nextCursor, next.total))
         }
     }
 
@@ -371,7 +402,7 @@ class MailRepository @Inject constructor(
             threaded = if (grouping.grouped.value && !flat(folder)) "true" else null,
             cursor = cursor,
         ).bodyOrThrow()
-        return MailPage(res.rows(), res.nextCursor, res.total)
+        return withContext(Dispatchers.Default) { MailPage(res.rows(), res.nextCursor, res.total) }
     }
 
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */
@@ -412,6 +443,21 @@ class MailRepository @Inject constructor(
 
     /** The reader marks a message read on the server when it opens it: the list shows it read meanwhile. */
     fun markReadLocally(id: String) = editRows(listOf(id)) { it.withRead(true) }
+
+    /** The row of a mail in the lists read so far: what the reader shows while it reads the message. */
+    fun row(id: String): MailRow? = _pages.value.values.firstNotNullOfOrNull { page -> page.rows.firstOrNull { it.id == id } }
+
+    /**
+     * What the reader changed on the server: only the first page of a list is read again on the way back, so a row further
+     * down learns it here.
+     */
+    fun changedInReader(id: String, read: Boolean? = null, starred: Boolean? = null, labels: List<String>? = null) =
+        editRows(listOf(id)) { row ->
+            (if (read != null) row.withRead(read) else row).let { it.copy(isStarred = starred ?: it.isStarred, labels = labels ?: it.labels) }
+        }
+
+    /** As [changedInReader]: these left their folder, or the server no longer has them. */
+    suspend fun goneInReader(ids: List<String>) = dropRows(ids)
 
     /**
      * Archives now: the rows leave the list, and come back if the server refused. A conversation row takes
@@ -791,7 +837,7 @@ internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean
     val dates = rowDates.filter { it > 0 }
     val newest = dates.maxOrNull() ?: 0
     val oldest = dates.minOrNull() ?: 0
-    // Each date is read once: there may be two thousand rows, on the main thread.
+    // Each date is read once: there may be two thousand rows.
     val missing = kept.map { it to epochMs(it.date) }.filter { (row, date) ->
         row.id !in known && when {
             rows.isEmpty() || date > newest -> true
@@ -809,6 +855,29 @@ internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean
     }
     return result + waiting.map { it.first }
 }
+
+/**
+ * The first page just read ([fresh]) over the pages [known] before it. What it covers is the server's word: rows it lacks
+ * there are gone. Below its last row, the known ones stay, with the place where the next page starts. Nothing of it known
+ * (more than a page of new mail): how much lies between is not known either, so it takes the place of everything.
+ */
+internal fun mergeFirst(known: MailPage, fresh: MailPage, grouped: Boolean): MailPage {
+    val last = fresh.rows.lastOrNull()
+    if (last == null || fresh.endReached) return fresh
+    val served = known.rows.filter { it.id !in known.phone }
+    val ids = fresh.rows.mapTo(HashSet()) { it.id }
+    if (served.none { it.id in ids }) return fresh
+    // By its place when the last row did not move; mails of the same second have no other order here.
+    val at = served.indexOfLast { it.id == last.id && it.date == last.date }
+    val end = epochMs(last.date)
+    val below = if (at >= 0) served.drop(at + 1) else served.filter { epochMs(it.date) <= end }
+    // A conversation that got a mail moved up, under the id of that mail.
+    val threads = if (grouped) fresh.rows.mapNotNullTo(HashSet()) { it.conversation } else emptySet()
+    val older = below.filter { it.id !in ids && (it.conversation == null || it.conversation !in threads) }
+    return if (older.isEmpty()) fresh else MailPage(fresh.rows + older, known.nextCursor, fresh.total)
+}
+
+private val MailRow.conversation: Pair<String, String>? get() = threadId?.let { accountId to it }
 
 /** The user's own addresses, lower case: every account's address and its aliases (iOS `MailStore.ownAddresses`). */
 fun ownAddresses(accounts: List<AccountWithAliases>?): Set<String> =

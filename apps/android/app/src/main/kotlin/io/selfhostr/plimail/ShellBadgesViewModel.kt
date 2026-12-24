@@ -5,13 +5,20 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.core.network.LiveMail
+import io.selfhostr.plimail.core.network.MailNews
+import io.selfhostr.plimail.core.network.PushedMail
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.feature.chat.ChatBadge
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -24,6 +31,8 @@ class ShellBadgesViewModel @Inject constructor(
     private val mail: MailRepository,
     private val calendar: CalendarApi,
     private val chat: ChatBadge,
+    private val live: LiveMail,
+    private val pushed: PushedMail,
 ) : ViewModel() {
     val unread: StateFlow<Int?> = mail.unreadTotal
 
@@ -47,6 +56,19 @@ class ShellBadgesViewModel @Inject constructor(
         }
     }
 
+    /**
+     * While the app is in front: the server's socket stays open whatever screen shows (opened and closed with each of them,
+     * it would connect again at every step), and Courrier's badge follows the mail that comes, one read for a burst.
+     */
+    suspend fun follow() = coroutineScope {
+        val asked = Channel<Unit>(Channel.CONFLATED)
+        launch { merge(live.news(), pushed.news).collect { if (it is MailNews.Arrived && it.inInbox) asked.trySend(Unit) } }
+        for (ask in asked) {
+            quietly { mail.refreshUnread() }
+            delay(GAP_MS)
+        }
+    }
+
     // A badge that cannot be read keeps its last value: the screens report their own failures.
     private suspend fun quietly(block: suspend () -> Unit) {
         try {
@@ -55,5 +77,9 @@ class ShellBadgesViewModel @Inject constructor(
             throw e
         } catch (_: Exception) {
         }
+    }
+
+    private companion object {
+        const val GAP_MS = 5_000L
     }
 }

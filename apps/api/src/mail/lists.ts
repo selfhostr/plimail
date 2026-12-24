@@ -15,7 +15,7 @@ export const ROW_COLUMNS = sql`m.id, m.uid, m.folder, m.message_id, m.subject, m
   coalesce(m.is_read, false) AS is_read, coalesce(m.is_starred, false) AS is_starred,
   coalesce(m.has_attachments, false) AS has_attachments, m.account_id,
   a.name AS account_name, a.email_address AS account_email, a.color AS account_color, m.delivery_addresses,
-  m.sender_verified, ${LABEL_IDS} AS labels`;
+  m.sender_verified, m.sender_failed, ${LABEL_IDS} AS labels`;
 
 /**
  * Whether the row's thread is one the user muted: the same `mutedThreads` list as Réglages > Notifications
@@ -464,6 +464,7 @@ async function threadedPage(
              first_value(l.from_name) OVER opener AS opener_from_name,
              first_value(l.from_email) OVER opener AS opener_from_email,
              first_value(l.sender_verified) OVER opener AS opener_sender_verified,
+             first_value(l.sender_failed) OVER opener AS opener_sender_failed,
              first_value(l.has_contact_photo) OVER opener AS opener_photo,
              row_number() OVER (PARTITION BY l.thread_key ORDER BY l.date DESC NULLS LAST, l.is_read ASC, l.id) AS rn
       FROM listed l
@@ -471,10 +472,10 @@ async function threadedPage(
     )
     SELECT r.id, r.uid, r.folder, r.message_id, r.thread_key AS thread_id,
            r.opener_subject AS subject, r.opener_from_name AS from_name, r.opener_from_email AS from_email,
-           r.from_name AS reply_from_name, r.from_email AS reply_from_email, r.sender_verified AS reply_sender_verified, r.subject AS reply_subject,
+           r.from_name AS reply_from_name, r.from_email AS reply_from_email, r.sender_verified AS reply_sender_verified, r.sender_failed AS reply_sender_failed, r.subject AS reply_subject,
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
            r.is_read, r.is_starred, r.thread_attachments AS has_attachments, r.account_id, r.account_name, r.account_email,
-           r.account_color, r.delivery_addresses, r.opener_sender_verified AS sender_verified, r.labels, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
+           r.account_color, r.delivery_addresses, r.opener_sender_verified AS sender_verified, r.opener_sender_failed AS sender_failed, r.labels, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
            r.is_bulk, r.reaction_emoji, r.is_pinned, r.is_muted, r.is_answered, r.is_forwarded, r.is_replied_all, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total

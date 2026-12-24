@@ -15,6 +15,23 @@ invitation in a mail that is `false` is shown as not verified ([calendar.md](cal
 
 It is decided once per message, at the first sync that sees it (or by the backfill, below), and then never changes.
 
+## Three states
+
+`sender_verified` false says two different things: the server reported a failure, or it said nothing that counts (no
+header, `none` results, as Microsoft 365 writes between two people of one organisation). `messages.sender_failed` (nullable
+boolean, migration `0105_sender_failed`) keeps them apart: true when the server's own header reports a failure (`fail`,
+`softfail`, `hardfail`, `permerror` or `policy` for DMARC or a DKIM signature) and the mail is not verified. It is given beside
+the other as `sender_failed`, `reply_sender_failed` and `senderFailed` (`mail.getBody`), optional and nullable. Mail judged before the
+column has null and stays so: no backfill.
+
+One function reads the two, `senderState(verified, failed)` of `packages/contract/src/senderState.ts`:
+
+| State | When | What a client or the server does |
+|---|---|---|
+| `verified` | `sender_verified` true | may say so |
+| `failed` | not verified, `sender_failed` true | the only one that refuses something or shows a warning |
+| `unknown` | anything else, null included | no badge, no warning, no refusal that was not there before |
+
 ## From the header of the receiving server
 
 Only an `Authentication-Results` header (RFC 8601) written by the server that received the mail counts.

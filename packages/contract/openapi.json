@@ -55506,6 +55506,12 @@
               "null"
             ]
           },
+          "senderFailed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "senderEmail": {
             "type": [
               "string",
@@ -55669,6 +55675,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -55860,6 +55872,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -59529,6 +59547,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -60887,6 +60911,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -63197,6 +63227,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64044,6 +64080,12 @@
               "null"
             ]
           },
+          "sender_failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "labels": {
             "type": "array",
             "items": {
@@ -64066,6 +64108,12 @@
             ]
           },
           "reply_sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reply_sender_failed": {
             "type": [
               "boolean",
               "null"
@@ -64280,6 +64328,12 @@
             }
           },
           "sender_verified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "sender_failed": {
             "type": [
               "boolean",
               "null"

@@ -168,11 +168,14 @@ async function batch(deps: SnippetDeps, accountId: string, folder: string, uids:
     if (!known?.trusted_authserv_id) return -1;
     let written = 0;
     // The mails the server no longer has, or whose headers it would not give, get false: nothing more can be said.
-    const byUid = new Map(rows.map((r, i) => [r.uid, verdicts[i] ?? false]));
+    const byUid = new Map(rows.map((r, i) => [r.uid, verdicts[i]]));
     for (const uid of uids) {
       const res = await tx
         .updateTable('messages')
-        .set({ sender_verified: byUid.get(uid) ?? false })
+        .set({
+          sender_verified: byUid.get(uid)?.verified ?? false,
+          sender_failed: byUid.get(uid)?.failed ?? false,
+        })
         .where('account_id', '=', accountId)
         .where('folder', '=', folder)
         .where('uid', '=', String(uid))

@@ -57,6 +57,7 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '0-bienvenue');
     await axe(page);
     await page.getByRole('button', { name: 'Ajouter un compte mail' }).click();
+    await page.getByRole('button', { name: /^Autre/ }).click();
     await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@perso.test');
     await shot(page, '1-adresse');
     await axe(page);
@@ -121,6 +122,7 @@ test('Réglages > Comptes adds an account with the same detect, test and create 
   await page.goto('/settings/accounts');
   await page.getByRole('button', { name: 'Ajouter un compte' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un compte mail' });
+  await dialog.getByRole('button', { name: /^Autre/ }).click();
   await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@exemple.ch');
   await dialog.getByRole('button', { name: 'Continuer' }).click();
   await expect(dialog.getByText(/Réglages de exemple\.ch trouvés/)).toBeVisible();

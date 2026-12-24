@@ -1,25 +1,22 @@
 // What the screens show of a Microsoft account: the code to type at Microsoft for a personal one, and why nothing
 // can be done here yet for one this server has no app for. `useMicrosoft*` give the words and the one button that
 // comes next; the dialog below and the first-run page place them.
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useMe } from '../../app/api.ts';
-import { FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
+import { kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
+import { navigation, oauthStartHref } from './oauthParams.ts';
+import { StepDialog, type StepView } from './StepDialog.tsx';
 import { useAccountsScope } from './scope.ts';
 import { a } from './strings.ts';
+import { signInsQuery } from './useAccountForm.ts';
 import { type MicrosoftFailure, useMicrosoftSignIn } from './useMicrosoftSignIn.ts';
 
 const m = a.microsoft;
 /** The title of the group in the administration, the same in every language. */
 const MICROSOFT_365 = 'Microsoft 365';
-
-/** One step of the way: what it says, and the button that goes on. */
-export type MicrosoftView = {
-  body: ReactNode;
-  action: { label: string; run: () => void } | null;
-  extra?: ReactNode;
-};
 
 const { wrongAccount, ...plainErrors } = a.oauth.errors;
 
@@ -51,12 +48,44 @@ function CodeLine({ code }: { code: string }) {
   );
 }
 
+/**
+ * A work account does not take the code: with the server's own app it goes to Microsoft's page, else an administrator
+ * has to set that app up first.
+ */
+function WorkAccount({ from, onActivate }: { from: 'settings' | 'app'; onActivate: () => void }) {
+  const signIns = useQuery(signInsQuery());
+  const isAdmin = useMe().data?.user.isAdmin === true;
+  if (signIns.isPending) return null;
+  if (signIns.data?.microsoft.configured)
+    return (
+      <p className={s.workLine}>
+        {m.workAsk}
+        <TextButton onPress={() => navigation.go(oauthStartHref('microsoft', { from }))}>
+          {m.workGo}
+        </TextButton>
+      </p>
+    );
+  return (
+    <p className={s.workLine}>
+      {isAdmin ? m.workLineAdmin : m.workLine}
+      {isAdmin && <TextButton onPress={onActivate}>{m.activate}</TextButton>}
+    </p>
+  );
+}
+
+/** What a new account has beside the code: the way of the work accounts, and another way without an app for the code. */
+export type NewMicrosoft = { from: 'settings' | 'app'; onActivate: () => void; onUnavailable: () => void };
+
 export function useMicrosoftCode(opts: {
+  /** The address to sign in with; empty when none was typed. */
   email: string;
   accountId?: string | undefined;
+  fresh?: NewMicrosoft | undefined;
   onDone: (accountId: string) => void;
-}): MicrosoftView {
-  const { state, restart, retry } = useMicrosoftSignIn(opts);
+}): StepView {
+  const { state, restart, retry } = useMicrosoftSignIn({ ...opts, onUnavailable: opts.fresh?.onUnavailable });
+  // Not under an address that is known to be a personal one.
+  const work = opts.fresh && !opts.email && <WorkAccount {...opts.fresh} />;
   switch (state.step) {
     case 'preparing':
       return {
@@ -72,11 +101,12 @@ export function useMicrosoftCode(opts: {
       return {
         body: (
           <>
-            <p className={s.say}>{m.how(opts.email)}</p>
+            <p className={s.say}>{opts.email ? m.how(opts.email) : m.howNew}</p>
             <CodeLine code={userCode} />
             <Status tone="busy" live>
               {m.waiting}
             </Status>
+            {work}
           </>
         ),
         action: { label: m.open, run: () => void window.open(verificationUri, '_blank', 'noopener') },
@@ -112,9 +142,12 @@ export function useMicrosoftCode(opts: {
     case 'failed':
       return {
         body: (
-          <p role="alert" className={s.say}>
-            {failureText(state.failure)}
-          </p>
+          <>
+            <p role="alert" className={s.say}>
+              {failureText(state.failure)}
+            </p>
+            {work}
+          </>
         ),
         action: { label: state.failure.error === 'expired' ? m.newCode : m.restart, run: restart },
       };
@@ -126,17 +159,15 @@ export function useMicrosoftBlocked({
   email,
   work,
   onManual,
-  onChangeAddress,
   onActivate,
 }: {
   email: string;
   work: boolean;
   /** The mailbox is elsewhere after all: its servers, typed by hand. */
   onManual: () => void;
-  onChangeAddress: () => void;
   /** An administrator goes to Administration > Services et clés > Microsoft 365. */
   onActivate: () => void;
-}): MicrosoftView {
+}): StepView {
   const { own, words } = useAccountsScope();
   const isAdmin = useMe().data?.user.isAdmin === true;
   const text = words ? words.microsoft : !work ? m.personalOff : isAdmin ? m.workAdmin(email) : m.work(email);
@@ -146,73 +177,75 @@ export function useMicrosoftBlocked({
         {text}
       </p>
     ),
-    action:
-      own && work && isAdmin
-        ? { label: m.activate, run: onActivate }
-        : { label: a.form.changeAddress, run: onChangeAddress },
-    ...(work && { extra: <TextButton onPress={onManual}>{m.manual}</TextButton> }),
+    ...(own && work && isAdmin
+      ? {
+          action: { label: m.activate, run: onActivate },
+          extra: <TextButton onPress={onManual}>{m.manual}</TextButton>,
+        }
+      : { action: { label: m.manual, run: onManual } }),
   };
 }
 
-function MicrosoftDialog({
-  title,
-  view,
-  onClose,
-}: {
-  title: string;
-  view: MicrosoftView;
-  onClose: () => void;
-}) {
-  return (
-    <FormDialog
-      open
-      title={title}
-      submitLabel={view.action?.label ?? m.open}
-      canSubmit={view.action !== null}
-      onSubmit={() => view.action?.run()}
-      onClose={onClose}
-      extraAction={view.extra}
-    >
-      {view.body}
-    </FormDialog>
-  );
-}
-
 /** Opens the settings of the instance's own Microsoft app, and lights them up. */
-export function openMicrosoftSettings(navigate: (to: { to: string; params: { page: string } }) => unknown) {
+function openMicrosoftSettings(navigate: (to: { to: string; params: { page: string } }) => unknown) {
   void navigate({ to: '/settings/admin/$page', params: { page: 'services' } });
   void import('../search/reveal.ts').then(({ reveal }) =>
     reveal({ name: MICROSOFT_365, group: MICROSOFT_365 }),
   );
 }
 
-export function MicrosoftBlockedDialog({
-  onClose,
-  ...opts
-}: Omit<Parameters<typeof useMicrosoftBlocked>[0], 'onActivate'> & { onClose: () => void }) {
+/** The first-run page and the dialog both leave for the administration: what they close first is theirs. */
+export function useActivate(leave: () => void): () => void {
   const navigate = useNavigate();
-  const view = useMicrosoftBlocked({
-    ...opts,
-    onActivate: () => {
-      onClose();
-      openMicrosoftSettings(navigate as never);
-    },
-  });
-  return <MicrosoftDialog title={a.form.addTitle} view={view} onClose={onClose} />;
+  return () => {
+    leave();
+    openMicrosoftSettings(navigate as never);
+  };
 }
 
-/** Adds a personal Microsoft account, or signs one in again (`account`). */
+export function MicrosoftBlockedDialog({
+  onBack,
+  onClose,
+  ...opts
+}: Omit<Parameters<typeof useMicrosoftBlocked>[0], 'onActivate'> & {
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const view = useMicrosoftBlocked({ ...opts, onActivate: useActivate(onClose) });
+  return <StepDialog title={a.form.addMicrosoft} view={view} onBack={onBack} onClose={onClose} />;
+}
+
+/** A new personal account. */
+export function MicrosoftNewDialog({
+  email,
+  onUnavailable,
+  onBack,
+  onClose,
+}: {
+  email: string;
+  onUnavailable: () => void;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const onActivate = useActivate(onClose);
+  const view = useMicrosoftCode({
+    email,
+    fresh: { from: 'settings', onActivate, onUnavailable },
+    onDone: onClose,
+  });
+  return <StepDialog title={a.form.addMicrosoft} view={view} onBack={onBack} onClose={onClose} />;
+}
+
+/** An account signed in again. */
 export function MicrosoftCodeDialog({
   email,
   accountId,
   onClose,
 }: {
   email: string;
-  accountId?: string | undefined;
+  accountId: string;
   onClose: () => void;
 }) {
   const view = useMicrosoftCode({ email, accountId, onDone: onClose });
-  return (
-    <MicrosoftDialog title={accountId ? m.again(email) : a.form.addTitle} view={view} onClose={onClose} />
-  );
+  return <StepDialog title={m.again(email)} view={view} onClose={onClose} />;
 }

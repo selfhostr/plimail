@@ -149,3 +149,82 @@ strong.say {
   line-height: 1.2;
   user-select: all;
 }
+
+/* The way of the work accounts, under the code. */
+.workLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+/* Who hosts the mailbox: a whole line to press for each. */
+.providers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.providers > li + li {
+  border-top: 1px solid var(--c-line);
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-6) var(--space-8);
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.provider[data-hovered],
+.provider[data-pressed] {
+  background: var(--c-selected);
+}
+
+.provider[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.provider > :last-child {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
+.providerLogo {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.providerText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.providerName {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+}
+
+.providerKnown {
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}

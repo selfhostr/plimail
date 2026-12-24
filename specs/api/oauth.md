@@ -38,7 +38,12 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
 
 ## One way in: the address
 
-Adding an account starts with the address alone (`specs/api/accounts.md#accountsautodiscover`). The answer of
+Adding an account starts with who hosts it, in the web front (`ProviderChoice`): « Google » leaves for Google's page
+when `integrations.status` says `google.signIn`, else asks for the address and an app password; « Microsoft » starts a
+sign-in with a code at once, with no address (`oauth.deviceStart`; on `409` `not_configured` it asks for the address),
+and sends a work account to `GET /oauth/microsoft` when `microsoft.configured`, else says who turns Microsoft 365 on;
+« Autre » asks for the address (`specs/api/accounts.md#accountsautodiscover`). For someone else's account an
+administrator never starts a sign-in: an app password for Google, a sentence for Microsoft. The answer of
 `accounts.autodiscover` says what to show, in `signIn` (`oauth/method.ts` decides, nothing else does):
 
 | The address                                        | `signIn`                                                                                                                                                |

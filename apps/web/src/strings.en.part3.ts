@@ -460,10 +460,9 @@ export const part3: Pick<
   onboarding: {
     title: 'Add your first mailbox',
     sub: 'Plimail reads your mail on your own server. It only keeps what it needs to display it quickly.',
-    steps: ['Welcome', 'Address', 'Sign-in', 'Folders', 'Sync', 'Appearance'],
+    steps: ['Welcome', 'Account', 'Sign-in', 'Folders', 'Sync', 'Appearance'],
     stepsLabel: 'Steps',
     address: 'Email address',
-    addressHint: 'Plimail finds the server settings on its own.',
     addressPlaceholder: 'name@example.com',
     next: 'Continue',
     back: 'Back',

@@ -39,7 +39,18 @@ export const a: Shape<typeof fr> = {
         `Sie haben sich als ${signedInAs} angemeldet, nicht als ${expected}. Beginnen Sie erneut mit dem richtigen Konto.`,
     },
   },
+  choice: {
+    label: 'Kontotyp',
+    other: 'Andere',
+    otherKnown: 'Jede andere Adresse',
+  },
   microsoft: {
+    howNew:
+      'Öffnen Sie die Seite von Microsoft, geben Sie diesen Code ein und melden Sie sich bei Ihrem Konto an.',
+    workLine: 'Geschäftskonto: Der Administrator dieses Servers muss Microsoft 365 zuerst aktivieren.',
+    workLineAdmin: 'Geschäftskonto: Aktivieren Sie zuerst Microsoft 365.',
+    workAsk: 'Geschäftskonto?',
+    workGo: 'Mit Microsoft 365 anmelden',
     again: (email: string) => `${email} erneut verbinden`,
     preparing: 'Code wird angefordert…',
     how: (email: string) =>
@@ -154,6 +165,12 @@ export const a: Shape<typeof fr> = {
     jmapToken: 'API-Token',
     jmapTokenHint: 'Wird unverändert an den Server gesendet, statt eines Passworts.',
     addTitle: 'E-Mail-Konto hinzufügen',
+    addGoogle: 'Google-Konto hinzufügen',
+    addMicrosoft: 'Microsoft-Konto hinzufügen',
+    googleRefused: {
+      title: 'Google hat die Anmeldung abgelehnt',
+      hint: 'Prüfen Sie die Adresse und das App-Passwort oder erstellen Sie ein neues.',
+    },
     editTitle: (name: string) => `${name} bearbeiten`,
     email: 'E-Mail-Adresse',
     detect: 'Einstellungen erkennen',
@@ -200,8 +217,8 @@ export const a: Shape<typeof fr> = {
     skipVerify: 'Serverzertifikat nicht prüfen',
     skipVerifyHint: 'Vermeiden: nur für einen Testserver oder ein selbstsigniertes Zertifikat.',
     next: 'Weiter',
-    addressHint: 'Plimail erkennt Ihren Anbieter und führt Sie weiter.',
-    changeAddress: 'Adresse ändern',
+    manual: 'Manuelle Einstellungen (IMAP oder JMAP)',
+    back: 'Zurück',
     redirecting: (p: string) => `Weiterleitung zu ${p}…`,
     test: 'Verbindung testen',
     submitAdd: 'Hinzufügen',

@@ -35,8 +35,6 @@ export const adu = defineStrings('admin.person.strings.adu', {
     davEmpty: 'Aucun compte.',
     removeMail: (name: string, email: string) =>
       `${name} (${email}) disparaît de Plimail pour cette personne. Son courrier reste sur le serveur.`,
-    addressHint:
-      'Gmail et Outlook sans mot de passe : seule la personne peut les ajouter, depuis son compte.',
     microsoft: 'Seule la personne peut connecter un compte Microsoft, depuis ses propres réglages.',
     fromMail: 'Utiliser un de ses comptes mail',
     senderHint: 'Affiché à ceux qui reçoivent ses messages.',

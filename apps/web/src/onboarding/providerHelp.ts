@@ -1,6 +1,6 @@
 // Where to get the password of the providers that refuse the usual one, one step per line. Found by the domain of the
-// address, or by who hosts it (a company's domain at Google). Microsoft is not here: it takes no password at all
-// (settings/accounts/MicrosoftSignIn.tsx).
+// address; an address hosted by Google has its own step (settings/accounts/GoogleStep.tsx). Microsoft is not here: it
+// takes no password at all (settings/accounts/MicrosoftSignIn.tsx).
 import { t } from '../strings.ts';
 
 export type HelpProvider = 'google' | 'icloud' | 'proton' | 'yahoo';
@@ -12,9 +12,7 @@ const domains: [HelpProvider, RegExp][] = [
   ['yahoo', /^(yahoo\.[a-z.]+|ymail\.com)$/],
 ];
 
-/** `host`: what `accounts.autodiscover` says of the address. */
-export function helpProviderOf(email: string, host?: string | null): HelpProvider | null {
-  if (host === 'google') return 'google';
+export function helpProviderOf(email: string): HelpProvider | null {
   const domain = email.split('@')[1]?.trim().toLowerCase() ?? '';
   return domains.find(([, re]) => re.test(domain))?.[0] ?? null;
 }

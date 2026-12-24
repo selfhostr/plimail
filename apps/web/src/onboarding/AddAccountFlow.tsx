@@ -1,23 +1,20 @@
-// The first-run page: address, automatic lookup, password, connection test, folders, first sync. The
-// detect, test and create steps are `useAccountForm`, the same logic as Réglages > Comptes; this file only
+// The first-run page: who hosts the mailbox, how to get in, the folders, the first sync. The steps up to the account are
+// `useAccountForm` and the same pieces as Réglages > Comptes (ProviderChoice, GoogleStep, MicrosoftSignIn); this file
 // draws them as a page and adds the folder choice and the first sync.
 import { route } from '@plimail/client';
 import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
-import { type FormEvent, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../app/api.ts';
 import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
-import {
-  type MicrosoftView,
-  openMicrosoftSettings,
-  useMicrosoftBlocked,
-  useMicrosoftCode,
-} from '../settings/accounts/MicrosoftSignIn.tsx';
+import { googleStep } from '../settings/accounts/GoogleStep.tsx';
+import { useActivate, useMicrosoftBlocked, useMicrosoftCode } from '../settings/accounts/MicrosoftSignIn.tsx';
 import { OAuthResultNotice } from '../settings/accounts/oauth.tsx';
+import { ProviderChoice } from '../settings/accounts/ProviderChoice.tsx';
+import type { StepView } from '../settings/accounts/StepDialog.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
-import { InfoTip } from '../settings/kit/InfoTip.tsx';
+import { Field } from '../settings/kit/Kit.tsx';
 import { useOnline } from '../status/useOnline.ts';
 import { t } from '../strings.ts';
 import { FoldersStep } from './FoldersStep.tsx';
@@ -27,8 +24,9 @@ import { SyncStep } from './SyncStep.tsx';
 import { ThemeStep } from './ThemeStep.tsx';
 import { WelcomeStep } from './WelcomeStep.tsx';
 
-type Step = 'welcome' | 'address' | 'server' | 'folders' | 'sync' | 'theme';
-const order: readonly Step[] = ['welcome', 'address', 'server', 'folders', 'sync', 'theme'];
+/** `account`: the steps of `useAccountForm`, two on the left of the page (which account, then how to get in). */
+type Step = 'welcome' | 'account' | 'folders' | 'sync' | 'theme';
+const LEFT = ['welcome', 'which', 'account', 'folders', 'sync', 'theme'] as const;
 
 export function AddAccountFlow({
   onDone,
@@ -42,7 +40,6 @@ export function AddAccountFlow({
   const online = useOnline();
   const [step, setStep] = useState<Step>('welcome');
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
   // Signed in at Microsoft: no password was given that could open a calendar.
   const [byCode, setByCode] = useState(false);
   const form = useAccountForm(
@@ -54,28 +51,8 @@ export function AddAccountFlow({
     },
     { addAnyway: false, from: 'app' },
   );
-  const { draft, set, detect, discovered, test, testRunning, save } = form;
-  const redirecting = form.redirecting;
-
-  const submitAddress = (e: FormEvent) => {
-    e.preventDefault();
-    const email = draft.email.trim();
-    detect.mutate(email, {
-      onSuccess: (r) => {
-        // Google and Microsoft: the browser is already leaving for the provider's own page.
-        if (r.signIn === 'redirect') return;
-        setManual(false);
-        setStep('server');
-      },
-      onError: (err) => {
-        // A bad address or a rate limit is said on this step; anything else leaves the servers to type.
-        const status = (err as { status?: number }).status;
-        if (status === 400 || status === 429) return;
-        setManual(true);
-        setStep('server');
-      },
-    });
-  };
+  const { draft, set, detect, discovered, test, testRunning, save, redirecting } = form;
+  const choosing = step === 'account' && (form.step === 'provider' || form.step === 'address');
 
   /** Back from the sync step after an error: the account does not work, so it goes and the form returns. */
   const restart = () => {
@@ -83,21 +60,27 @@ export function AddAccountFlow({
       void api.call(route('accounts.delete'), { params: { id: accountId } }).catch(() => undefined);
     setAccountId(null);
     void queryClient.invalidateQueries({ queryKey: ['accounts.list'] });
-    setStep('server');
+    setStep('account');
   };
 
-  const toAddress = () => {
-    form.changeAddress();
-    setStep('address');
-  };
+  // The button that was pressed is gone with its step: the keyboard and the screen reader go on from the title, unless
+  // the new step has taken them to its field.
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = `${step} ${form.step}`;
+  const last = useRef(shown);
+  useEffect(() => {
+    if (last.current === shown) return;
+    last.current = shown;
+    if (!document.activeElement || document.activeElement === document.body) title.current?.focus();
+  }, [shown]);
 
-  const index = order.indexOf(step);
+  const index = LEFT.indexOf(choosing ? 'which' : step);
   return (
     <div className={s.page}>
       <aside className={s.rail}>
         <span className={s.brand}>Plimail</span>
         <ol className={s.steps} aria-label={t.onboarding.stepsLabel}>
-          {order.map((id, i) => (
+          {LEFT.map((id, i) => (
             <li
               key={id}
               className={s.step}
@@ -114,67 +97,83 @@ export function AddAccountFlow({
       </aside>
       <main id="main" className={s.scroll} tabIndex={-1}>
         <OAuthResultNotice />
-        {step === 'welcome' && <WelcomeStep onStart={() => setStep('address')} onSkip={onDone} />}
+        {step === 'welcome' && <WelcomeStep onStart={() => setStep('account')} onSkip={onDone} />}
         {step === 'theme' && <ThemeStep onDone={onDone} />}
         {step !== 'welcome' && step !== 'theme' && (
           <>
-            <h1 className={s.title}>{step === 'sync' ? t.onboarding.syncTitle : t.onboarding.title}</h1>
-            <p className={s.sub}>
-              {step === 'address'
-                ? t.onboarding.sub
-                : step === 'folders'
-                  ? t.onboarding.folders
-                  : draft.email}
-            </p>
-          </>
-        )}
-        {step === 'address' && (
-          <form className={s.form} onSubmit={submitAddress} aria-label={t.onboarding.steps[0]}>
-            <div className={s.row}>
-              <span className={s.lbl}>
-                <span className={s.labelLine}>
-                  {t.onboarding.address}
-                  <InfoTip>{t.onboarding.addressHint}</InfoTip>
-                </span>
-              </span>
-              <input
-                className={s.input}
-                type="email"
-                autoComplete="email"
-                required
-                aria-label={t.onboarding.address}
-                aria-invalid={form.detectError ? true : undefined}
-                placeholder={t.onboarding.addressPlaceholder}
-                value={draft.email}
-                onChange={(e) => set('email', e.target.value)}
-              />
-            </div>
-            {form.detectError && (
-              <p role="alert" className={s.error}>
-                {form.detectError}
+            <h1 ref={title} tabIndex={-1} className={s.title}>
+              {step === 'sync' ? t.onboarding.syncTitle : t.onboarding.title}
+            </h1>
+            {(step !== 'account' || form.step === 'provider' || form.step === 'details') && (
+              <p className={s.sub}>
+                {step === 'account' && form.step === 'provider'
+                  ? t.onboarding.sub
+                  : step === 'folders'
+                    ? t.onboarding.folders
+                    : draft.email}
               </p>
             )}
+          </>
+        )}
+        {step === 'account' && form.step === 'provider' && (
+          <div className={s.pane}>
+            <div className={s.choice}>
+              <ProviderChoice onChoose={(p) => void form.choose(p)} />
+            </div>
+            {redirecting && <p role="status">{a.form.redirecting(a.mail.oauth(redirecting))}</p>}
             {!online && <p className={s.error}>{t.offline.banner}</p>}
             <div className={s.actions}>
-              <Button
-                variant="primary"
-                type="submit"
-                isDisabled={detect.isPending || !online || redirecting !== null}
-              >
-                {redirecting
+              <Button onPress={() => setStep('welcome')}>{t.onboarding.back}</Button>
+              <Button onPress={() => setStep('theme')}>{t.onboarding.skip}</Button>
+            </div>
+          </div>
+        )}
+        {step === 'account' && form.step === 'address' && (
+          <StepPage
+            label={t.onboarding.steps[1] ?? ''}
+            back={form.back}
+            view={{
+              body: (
+                <>
+                  <Field
+                    label={t.onboarding.address}
+                    type="email"
+                    autoComplete="email"
+                    autoFocus
+                    placeholder={t.onboarding.addressPlaceholder}
+                    value={draft.email}
+                    onChange={(v) => set('email', v)}
+                  />
+                  {form.detectError && (
+                    <p role="alert" className={s.error}>
+                      {form.detectError}
+                    </p>
+                  )}
+                  {!online && <p className={s.error}>{t.offline.banner}</p>}
+                </>
+              ),
+              action: {
+                label: redirecting
                   ? a.form.redirecting(a.mail.oauth(redirecting))
                   : detect.isPending
                     ? t.onboarding.searching
-                    : t.onboarding.next}
-              </Button>
-              <Button onPress={() => setStep('theme')}>{t.onboarding.skip}</Button>
-            </div>
-          </form>
+                    : t.onboarding.next,
+                run: () => detect.mutate(draft.email.trim()),
+                disabled: draft.email.trim() === '' || !online,
+              },
+              pending: detect.isPending || redirecting !== null,
+            }}
+          />
         )}
-        {step === 'server' && form.step === 'code' && (
+        {step === 'account' && form.step === 'google' && (
+          <StepPage label={a.form.addGoogle} view={googleStep(form)} back={form.back} />
+        )}
+        {step === 'account' && form.step === 'code' && (
           <MicrosoftCodeStep
-            email={draft.email.trim()}
-            onBack={toAddress}
+            email={form.microsoftEmail}
+            onUnavailable={form.codeUnavailable}
+            onLeave={onLeave}
+            onBack={form.back}
             onDone={(id) => {
               setAccountId(id);
               setByCode(true);
@@ -182,35 +181,27 @@ export function AddAccountFlow({
             }}
           />
         )}
-        {step === 'server' && form.step === 'blocked' && (
+        {step === 'account' && form.step === 'blocked' && (
           <MicrosoftBlockedStep
-            email={draft.email.trim()}
+            email={form.microsoftEmail}
             work={discovered?.microsoftAccount !== 'personal'}
-            onManual={() => {
-              form.typeServers();
-              setManual(true);
-            }}
-            onChangeAddress={toAddress}
+            onManual={form.typeServers}
             onLeave={onLeave}
+            onBack={form.back}
           />
         )}
-        {step === 'server' && form.step === 'details' && (
+        {step === 'account' && form.step === 'details' && (
           <ServerStep
             draft={draft}
             set={set}
             email={draft.email.trim()}
             test={test}
             busy={testRunning || save.isPending}
-            manual={manual}
-            lookupFailed={manual && form.detectError !== null}
+            manual={form.showServer}
+            lookupFailed={form.detectError !== null}
             source={discovered ? (a.form.sources[discovered.source] ?? discovered.source) : null}
-            host={discovered?.provider ?? null}
-            onSubmit={() => {
-              // A name is needed to save; the address is the default one.
-              if (!draft.name.trim()) set('name', draft.email.trim());
-              void form.submit();
-            }}
-            onBack={toAddress}
+            onSubmit={() => void form.submit()}
+            onBack={form.back}
           />
         )}
         {step === 'folders' && accountId && (
@@ -227,54 +218,64 @@ export function AddAccountFlow({
   );
 }
 
-/** A step of Microsoft's, in the rows of this page. */
-function MicrosoftStep({ view, back }: { view: MicrosoftView; back?: () => void }) {
+/** A step the dialog of Réglages has too, on this page. */
+function StepPage({ label, view, back }: { label: string; view: StepView; back: () => void }) {
   return (
-    <div className={s.microsoft}>
+    <form
+      className={s.pane}
+      aria-label={label}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!view.pending && view.action && !view.action.disabled) view.action.run();
+      }}
+    >
       {view.body}
       <div className={s.actions}>
-        {back && <Button onPress={back}>{t.onboarding.back}</Button>}
+        <Button onPress={back} isDisabled={view.pending ?? false}>
+          {t.onboarding.back}
+        </Button>
         {view.extra}
         {view.action && (
-          <Button variant="primary" onPress={view.action.run}>
+          <Button variant="primary" type="submit" isDisabled={view.pending || view.action.disabled || false}>
             {view.action.label}
           </Button>
         )}
       </div>
-    </div>
+    </form>
   );
 }
 
 function MicrosoftCodeStep({
   onBack,
+  onLeave,
+  onUnavailable,
   ...opts
 }: {
   email: string;
   onBack: () => void;
+  onLeave: () => void;
+  onUnavailable: () => void;
   onDone: (accountId: string) => void;
 }) {
-  return <MicrosoftStep view={useMicrosoftCode(opts)} back={onBack} />;
+  const onActivate = useActivate(onLeave);
+  const view = useMicrosoftCode({ ...opts, fresh: { from: 'app', onActivate, onUnavailable } });
+  return <StepPage label={a.form.addMicrosoft} view={view} back={onBack} />;
 }
 
 function MicrosoftBlockedStep({
+  onBack,
   onLeave,
   ...opts
 }: {
   email: string;
   work: boolean;
   onManual: () => void;
-  onChangeAddress: () => void;
+  onBack: () => void;
   onLeave: () => void;
 }) {
-  const navigate = useNavigate();
-  const view = useMicrosoftBlocked({
-    ...opts,
-    onActivate: () => {
-      onLeave();
-      openMicrosoftSettings(navigate as never);
-    },
-  });
-  return <MicrosoftStep view={view} />;
+  const view = useMicrosoftBlocked({ ...opts, onActivate: useActivate(onLeave) });
+  return <StepPage label={a.form.addMicrosoft} view={view} back={onBack} />;
 }
 
 /** The calendar and contacts of the new account, offered unticked above the folders. */

@@ -1,5 +1,5 @@
-// Adding a mail account starts with the address alone: Gmail gives the steps to an app password, Outlook.com and
-// Hotmail a code to type at Microsoft, a Microsoft 365 address says who turns it on, any other asks for a password.
+// Adding a mail account starts with who hosts it. Google: the address and the steps to an app password. Microsoft: a
+// code to type there. Any other: the address, then the password, or the servers typed by hand.
 // In both themes, with the mock server's data: a screenshot of each and axe with no violation.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -36,70 +36,72 @@ async function openDialog(page: Page, theme: string) {
   return dialog;
 }
 
+const sizes = [
+  [1440, 900],
+  [390, 844],
+] as const;
+
 for (const theme of themes) {
-  test(`${theme} add account: the address first, then the password form`, async ({ page }) => {
-    mkdirSync(outDir, { recursive: true });
-    const dialog = await openDialog(page, theme);
-    await expect(dialog.getByLabel('Mot de passe')).toHaveCount(0);
-    await expect(dialog.getByRole('link', { name: /Se connecter avec/ })).toHaveCount(0);
-    await page.screenshot({ path: join(outDir, `address-${theme}.png`) });
-    expect(await violations(page)).toEqual([]);
-
-    await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@exemple.ch');
-    await dialog.getByRole('button', { name: 'Continuer' }).click();
-    await expect(dialog.getByLabel('Mot de passe')).toBeVisible();
-    await page.screenshot({ path: join(outDir, `password-${theme}.png`) });
-    expect(await violations(page)).toEqual([]);
-  });
-
-  for (const [width, height] of [
-    [1440, 900],
-    [390, 844],
-  ] as const) {
-    test(`${theme} ${width} add account: Gmail, Outlook.com and Microsoft 365`, async ({ page }) => {
+  for (const [width, height] of sizes) {
+    test(`${theme} ${width} add account: every step from the three choices`, async ({ page }) => {
       mkdirSync(outDir, { recursive: true });
       await page.setViewportSize({ width, height });
+      // The person does not answer Microsoft while the picture is taken.
+      await page.addInitScript(() => {
+        Object.assign(window, { __mockMicrosoftWaits: true });
+      });
       const shot = async (name: string) => {
         await page.screenshot({ path: join(outDir, `${name}-${width}-${theme}.png`) });
         expect(await violations(page)).toEqual([]);
         // Nothing is wider than the window.
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       };
-      const type = async (email: string) => {
-        const dialog = await openDialog(page, theme);
-        await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill(email);
-        await dialog.getByRole('button', { name: 'Continuer' }).click();
-        return page.getByRole('dialog', { name: 'Ajouter un compte mail' });
-      };
-      const gmail = await type('marie@gmail.com');
-      await expect(gmail.getByLabel('Mot de passe d’application')).toBeVisible();
-      await expect(gmail.getByRole('listitem')).toHaveCount(2);
-      await shot('gmail');
+      const dialog = page.getByRole('dialog', { name: /^Ajouter un compte/ });
+      const choose = (name: RegExp) => dialog.getByRole('button', { name }).click();
+      const back = () => dialog.getByRole('button', { name: 'Retour' }).click();
 
-      // The person does not answer Microsoft while the picture is taken.
-      await page.addInitScript(() => {
-        Object.assign(window, { __mockMicrosoftWaits: sessionStorage.getItem('waits') !== 'no' });
-      });
-      const code = await type('marie@outlook.com');
-      await expect(code.getByLabel('Code à saisir chez Microsoft')).toHaveText('KX7PQ2MD');
-      await shot('code');
-      await page.evaluate(() => sessionStorage.setItem('waits', 'no'));
+      await openDialog(page, theme);
+      await expect(dialog.getByRole('list', { name: 'Type de compte' }).getByRole('button')).toHaveCount(3);
+      await shot('1-choice');
 
-      const expired = await type('expire@outlook.com');
-      await expect(expired.getByRole('button', { name: 'Nouveau code' })).toBeVisible();
-      await shot('expired');
+      await choose(/^Google/);
+      await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@gmail.com');
+      await shot('2-google');
+      await dialog.getByLabel('Mot de passe d’application').fill('wrong');
+      await dialog.getByRole('button', { name: 'Ajouter' }).click();
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      await shot('3-google-refused');
+      await back();
 
-      const imap = await type('imap@outlook.com');
-      await expect(imap.getByRole('link', { name: 'Ouvrir Outlook.com' })).toBeVisible();
-      await shot('imap-off');
+      await choose(/^Microsoft/);
+      await expect(dialog.getByLabel('Code à saisir chez Microsoft')).toHaveText('KX7PQ2MD');
+      await expect(dialog.getByText(/^Compte professionnel/)).toBeVisible();
+      await shot('4-microsoft');
+      await back();
 
-      const work = await type('marie@entreprise.test');
-      await expect(work.getByRole('button', { name: 'Activer Microsoft 365' })).toBeVisible();
-      await shot('work');
-      await work.getByRole('button', { name: 'Activer Microsoft 365' }).click();
+      await choose(/^Autre/);
+      await expect(dialog.getByRole('textbox', { name: 'Adresse e-mail' })).toBeFocused();
+      await shot('5-other');
+      await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@exemple.ch');
+      await dialog.getByRole('button', { name: 'Continuer' }).click();
+      await expect(dialog.getByLabel('Mot de passe')).toBeVisible();
+      await shot('6-other-password');
+      await back();
+      await dialog.getByRole('button', { name: /^Réglages manuels/ }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Serveur IMAP' })).toBeVisible();
+      await shot('7-manual-imap');
+      await dialog.getByText('JMAP', { exact: true }).click();
+      await expect(dialog.getByRole('textbox', { name: /URL de session JMAP/ })).toBeVisible();
+      await shot('8-manual-jmap');
+      await back();
+
+      await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@entreprise.test');
+      await dialog.getByRole('button', { name: 'Continuer' }).click();
+      await expect(dialog.getByRole('button', { name: 'Activer Microsoft 365' })).toBeVisible();
+      await shot('9-work');
+      await dialog.getByRole('button', { name: 'Activer Microsoft 365' }).click();
       const group = page.getByRole('region', { name: 'Microsoft 365' });
       await expect(group.getByLabel('ID de l’application')).toBeInViewport();
-      await shot('admin');
     });
   }
 
@@ -122,30 +124,42 @@ for (const theme of themes) {
 }
 
 for (const theme of themes) {
-  for (const width of [1440, 390]) {
-    test(`${theme} ${width} first run: the steps of Gmail and the code of Outlook.com`, async ({ page }) => {
+  for (const [width, height] of sizes) {
+    test(`${theme} ${width} first run: the same choices and steps`, async ({ page }) => {
       mkdirSync(outDir, { recursive: true });
-      await page.setViewportSize({ width, height: 844 });
+      await page.setViewportSize({ width, height });
       await page.addInitScript((t) => {
         localStorage.setItem('plimail.theme', t);
         Object.assign(window, { __mockNoAccounts: true, __mockMicrosoftWaits: true });
       }, theme);
-      for (const [email, name, sign] of [
-        ['marie@gmail.com', 'first-gmail', 'Mot de passe d’application'],
-        ['marie@outlook.com', 'first-code', 'Code à saisir chez Microsoft'],
-      ] as const) {
-        await page.goto('/mail');
-        await page.getByRole('button', { name: 'Ajouter un compte mail' }).click();
-        await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill(email);
-        await page.getByRole('button', { name: 'Continuer' }).click();
-        await expect(page.getByLabel(sign)).toBeVisible();
+      const shot = async (name: string) => {
         await page.waitForLoadState('networkidle');
         await page.evaluate((t) => {
           document.documentElement.dataset.theme = t;
         }, theme);
-        await page.screenshot({ path: join(outDir, `${name}-${width}-${theme}.png`) });
+        await page.screenshot({ path: join(outDir, `first-${name}-${width}-${theme}.png`) });
         expect(await violations(page)).toEqual([]);
-      }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      };
+      const back = () => page.getByRole('button', { name: 'Retour' }).click();
+      await page.goto('/mail');
+      await page.getByRole('button', { name: 'Ajouter un compte mail' }).click();
+      await expect(page.getByRole('list', { name: 'Type de compte' })).toBeVisible();
+      await shot('1-choice');
+      await page.getByRole('button', { name: /^Google/ }).click();
+      await expect(page.getByLabel('Mot de passe d’application')).toBeVisible();
+      await shot('2-google');
+      await back();
+      await page.getByRole('button', { name: /^Microsoft/ }).click();
+      await expect(page.getByLabel('Code à saisir chez Microsoft')).toBeVisible();
+      await shot('3-microsoft');
+      await back();
+      await page.getByRole('button', { name: /^Autre/ }).click();
+      await page.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@exemple.ch');
+      await shot('4-other');
+      await page.getByRole('button', { name: 'Continuer' }).click();
+      await expect(page.getByLabel('Mot de passe', { exact: true })).toBeVisible();
+      await shot('5-other-password');
     });
   }
 }

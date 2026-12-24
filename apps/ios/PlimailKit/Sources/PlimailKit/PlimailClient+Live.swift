@@ -47,7 +47,7 @@ extension PlimailClient {
         // Idle time allowed on the socket: the pings (25 s) and their answers keep it alive.
         let configuration = Self.urlSession().configuration
         configuration.timeoutIntervalForRequest = 70
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration, delegate: NoForeignRedirects(), delegateQueue: nil)
         let socket = session.webSocketTask(with: request)
         socket.resume()
         let pinger = Task {

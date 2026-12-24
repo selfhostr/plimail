@@ -15,6 +15,15 @@ enum MockServerControl {
     /// A server that accepts the connection and never answers (`true`), or answers again.
     static func setSilent(_ silent: Bool) -> Bool { call("silent?on=\(silent ? 1 : 0)") }
 
+    /// A captive Wi-Fi's page answers every API request: `redirect` (to another host), `html200`, `html401`; "" lifts it.
+    static func setCaptive(_ mode: String) -> Bool { call("captive?mode=\(mode)") }
+
+    /// Whether the phone followed the redirect to the sign-in page, and with a credential.
+    static func portalLog() -> (hits: Int, withCredentials: Int) {
+        let log = get("portal-log")
+        return (log?["hits"] as? Int ?? -1, log?["withCredentials"] as? Int ?? -1)
+    }
+
     /// Every API answer comes `ms` milliseconds late (0: at once).
     static func setSlow(ms: Int) -> Bool { call("slow?ms=\(ms)") }
 

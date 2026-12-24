@@ -246,6 +246,7 @@ extension PlimailClient {
             ) { request, body, baseURL in
                 try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
             }
+            try ApiShapeMiddleware.verify(response, operationID: operation)
             switch response.status.code {
             case 200:
                 guard let body else { throw PlimailError.rejected("emptyBody", message: nil) }

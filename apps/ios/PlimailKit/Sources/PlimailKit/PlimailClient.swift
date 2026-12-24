@@ -28,14 +28,16 @@ public final class PlimailClient: Sendable {
     private init(serverURL: URL, store: any CredentialStore, optionalTransport transport: (any ClientTransport)?) {
         self.serverURL = serverURL
         self.store = store
-        let transport = transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession()))
+        let transport = transport ?? URLSessionTransport(configuration: .init(session: Self.urlSession(), httpBodyProcessingMode: .buffered))
         self.transport = transport
         client = Client(
             serverURL: serverURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
             transport: transport,
             // The signals and the colours first: they read the answer the credential's retry, if any, ended with.
-            middlewares: [FileTypeMiddleware(), SignalsMiddleware(), EventColorMiddleware(), AuthMiddleware(store: store)]
+            middlewares: [
+                FileTypeMiddleware(), SignalsMiddleware(), EventColorMiddleware(), AuthMiddleware(store: store), ApiShapeMiddleware(),
+            ]
         )
     }
 
@@ -46,7 +48,7 @@ public final class PlimailClient: Sendable {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 30
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: NoForeignRedirects(), delegateQueue: nil)
     }
 
     public var hasCredential: Bool { store.load() != nil }
@@ -269,5 +271,20 @@ extension MessageSummary {
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {
         (list ?? []).map { MailAddress(name: $0.name, email: $0.email) }
+    }
+}
+
+/// A redirect to another host (a captive Wi-Fi's sign-in page) is not followed, so that the token never leaves for it; the
+/// answer is the redirect itself, which `ApiShapeMiddleware` takes for "no server". One on the same host and scheme
+/// goes on.
+final class NoForeignRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let from = task.originalRequest?.url
+        let to = request.url
+        let same = from?.host() == to?.host() && from?.scheme == to?.scheme && from?.port == to?.port
+        completionHandler(same ? request : nil)
     }
 }

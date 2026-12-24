@@ -142,14 +142,14 @@ extension PlimailClient {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 120
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: NoForeignRedirects(), delegateQueue: nil)
     }()
 
     public func aiSettings() async throws -> AiSettings {
         let request = try aiRequest(method: "GET", path: "settings", body: nil, accept: "application/json")
         let (data, response) = try await Self.aiSession.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AiFailure(code: nil, message: nil) }
-        if http.statusCode == 401 {
+        if http.statusCode == 401, (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("json") {
             store.save(nil)
             throw PlimailError.unauthorized(nil)
         }
@@ -240,7 +240,7 @@ extension PlimailClient {
                     if http.statusCode != 200 {
                         var data = Data()
                         for try await byte in bytes { data.append(byte) }
-                        if http.statusCode == 401 {
+                        if http.statusCode == 401, (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("json") {
                             self.store.save(nil)
                             throw PlimailError.unauthorized(nil)
                         }

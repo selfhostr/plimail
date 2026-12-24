@@ -241,6 +241,7 @@ extension PlimailClient {
                 (data, response) = try await Self.manageSession.data(for: request)
             }
             guard let http = response as? HTTPURLResponse else { throw PlimailError.rejected("response", message: nil) }
+            try ApiShapeMiddleware.verify(code: http.statusCode, type: http.value(forHTTPHeaderField: "Content-Type"), operationID: "file")
             switch http.statusCode {
             case 200..<300: return data
             case 401: throw PlimailError.unauthorized((try? JSONDecoder().decode(APIFailure.self, from: data))?.error)

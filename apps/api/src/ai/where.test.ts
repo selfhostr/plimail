@@ -50,3 +50,17 @@ it('does not say where a name that cannot be looked up is, nor waits for it', as
   expect(await placeOfAddress('https://slow.example.org', () => new Promise(() => {}))).toBe('unknown');
   expect(Date.now() - started).toBeLessThan(5_000);
 });
+
+it('looks a name up once, however many ask at the same time', async () => {
+  let asked = 0;
+  const slow = async () => {
+    asked++;
+    await new Promise((done) => setTimeout(done, 20));
+    return ['93.184.216.34'];
+  };
+  const places = await Promise.all(
+    Array.from({ length: 5 }, () => placeOfAddress('https://a.example.org', slow)),
+  );
+  expect(places).toEqual(Array(5).fill({ host: 'a.example.org' }));
+  expect(asked).toBe(1);
+});

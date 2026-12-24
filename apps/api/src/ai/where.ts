@@ -15,7 +15,7 @@ const KEEP_UNKNOWN_MS = 60_000;
 export type Place = { host: string } | 'inside' | 'unknown';
 
 /** What was found, by the resolver that found it (the instance's; the tests have theirs). */
-const seen = new WeakMap<HostResolver, Map<string, { place: Place; until: number }>>();
+const seen = new WeakMap<HostResolver, Map<string, { place: Promise<Place>; until: number }>>();
 
 export async function placeOfAddress(baseUrl: string, resolve: HostResolver): Promise<Place> {
   let host: string;
@@ -30,14 +30,16 @@ export async function placeOfAddress(baseUrl: string, resolve: HostResolver): Pr
   if (!/[.:]/.test(host) || INSIDE.test(host) || validateHostLiteral(host) !== null) return 'inside';
   // An address, not a name: public, as just checked.
   if (host.includes(':') || /^[\d.]+$/.test(host)) return { host };
-  const known = seen.get(resolve) ?? new Map<string, { place: Place; until: number }>();
+  const known = seen.get(resolve) ?? new Map<string, { place: Promise<Place>; until: number }>();
   seen.set(resolve, known);
   const kept = known.get(host);
   if (kept && kept.until > Date.now()) return kept.place;
-  const place = await lookedUp(host, resolve);
-  // Only the addresses an administrator saved come here: a handful.
-  known.set(host, { place, until: Date.now() + (place === 'unknown' ? KEEP_UNKNOWN_MS : KEEP_MS) });
-  return place;
+  // Kept while it is looked up: those who ask meanwhile wait for the same answer. Only the addresses an
+  // administrator saved come here: a handful.
+  const entry = { place: lookedUp(host, resolve), until: Date.now() + KEEP_MS };
+  known.set(host, entry);
+  if ((await entry.place) === 'unknown') entry.until = Date.now() + KEEP_UNKNOWN_MS;
+  return entry.place;
 }
 
 async function lookedUp(host: string, resolve: HostResolver): Promise<Place> {

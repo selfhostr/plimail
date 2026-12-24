@@ -206,7 +206,7 @@ export function allSettings(): Setting[] {
     ]),
     ...page({ admin: 'users' }, [t.admin.pages.users, 'users']),
     ...page({ admin: 'signup' }, [ad.signup.mode, 'users'], [ad.signup.pending, 'users']),
-    ...page({ admin: 'chat' }, [t.admin.pages.chat, 'users']),
+    ...page({ admin: 'chat' }, [t.admin.pages.chat, 'users'], [adx.orgs.files, null, adx.orgs.fileSpace]),
     ...page(
       { admin: 'services' },
       [

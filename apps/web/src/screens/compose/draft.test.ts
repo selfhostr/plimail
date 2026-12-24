@@ -146,6 +146,9 @@ describe('compose draft', () => {
     expect(outcomeOf('failed')).toBe('reopen');
     expect(outcomeOf('lost')).toBe('reopen');
     expect(outcomeOf('unknown')).toBe('check');
+    // It may have left: never opened again, which would invite to send it twice.
+    expect(outcomeOf('failed', 'check_sent')).toBe('check');
+    expect(outcomeOf('failed', 'auth_failed')).toBe('reopen');
   });
 
   it('schedules tomorrow and next Monday at 08:00', () => {

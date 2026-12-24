@@ -282,6 +282,24 @@ describe('compose', () => {
     expect(screen.queryByRole('button', { name: 'Envoyer' })).toBeNull();
   });
 
+  it('a send that may have left says to check Sent, not that it failed', async () => {
+    server.use(
+      http.post(`*${route('mailSend.send').path}`, () =>
+        HttpResponse.json(
+          { error: 'This message may already have been sent.', code: 'check_sent' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { pane } = await openNew();
+    await addTo('mathieu@selfhostr.test');
+    await addSubject();
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    expect((await within(pane).findByRole('alert')).textContent).toBe(
+      'Le message est peut-être parti : vérifiez Envoyés.',
+    );
+  });
+
   it('Envoyer on the notice sends the held message at once, without waiting for the delay', async () => {
     const sentNow: string[] = [];
     server.use(

@@ -2,7 +2,7 @@
 // window the outcome is polled (`mailSend.sendStatus`, spec "Undo send"), as long as the server may wait for the mail
 // server's answer: some take minutes to check a message. It is said once at 20 s and once at a minute. Polled
 // because a delivery that fails after the bar is gone must not go unnoticed: `failed` and `lost` bring
-// the message back in the composer, `unknown` asks the user to check Sent.
+// the message back in the composer, `unknown` and `failed` with `check_sent` ask the user to check Sent.
 import { route } from '@plimail/client';
 import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
@@ -26,8 +26,13 @@ export function waitingNotice(elapsedMs: number, said: number): { text: string; 
 
 type Status = 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled' | 'lost' | 'unknown';
 
+/** The server's code for a message that may have left: the connection ended before the mail server's last word. */
+export const CHECK_SENT = 'check_sent';
+
 /** What to do with a final status; `null` while it is not final. */
-export function outcomeOf(status: Status): 'done' | 'reopen' | 'check' | null {
+export function outcomeOf(status: Status, code?: string): 'done' | 'reopen' | 'check' | null {
+  // Said as a failure, but opening it again would invite to send it twice.
+  if (status === 'failed' && code === CHECK_SENT) return 'check';
   switch (status) {
     case 'sent':
     case 'cancelled':
@@ -52,7 +57,7 @@ export function watchHeldSend(pendingId: string, untilMs: number, draft: Compose
   const tick = async () => {
     try {
       const res = await api.call(route('mailSend.sendStatus'), { params: { id: pendingId } });
-      const outcome = outcomeOf(res.status);
+      const outcome = outcomeOf(res.status, res.code);
       if (outcome === 'reopen') {
         useCompose
           .getState()

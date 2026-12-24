@@ -33,10 +33,10 @@ export function verdictOf(signature: Signature, senderKeys: readonly SenderKey[]
   return row?.verified ? 'verified' : 'good';
 }
 
-/** `text`: what the signature covers, when the body as the server gives it shows more than that. */
+/** `text`: what a good inline signature covers, shown in place of the body. */
 type Checked = { verdict: Verdict; text: string | null };
 
-async function verifySigned(analyzed: Analyzed, senderKeys: readonly SenderKey[]): Promise<Checked> {
+export async function verifySigned(analyzed: Analyzed, senderKeys: readonly SenderKey[]): Promise<Checked> {
   const armored = senderKeys.map((k) => k.armored);
   if (analyzed.kind === 'partlySigned') return { verdict: 'partial', text: null };
   if (analyzed.kind === 'signed') {
@@ -45,9 +45,9 @@ async function verifySigned(analyzed: Analyzed, senderKeys: readonly SenderKey[]
   }
   if (analyzed.kind === 'inlineSigned') {
     const { text, signature } = await verifyCleartext(analyzed.cleartext, armored);
-    const verdict = verdictOf(signature, senderKeys);
-    const more = signature.state === 'good' && (await mime()).hasArmorHeaders(analyzed.cleartext);
-    return { verdict, text: more ? text : null };
+    // The body as the server gives it is the whole block, with what anyone can write in its armor (a `Comment:`, lines
+    // around a second BEGIN or before END): under a good signature only what OpenPGP.js read as signed is shown.
+    return { verdict: verdictOf(signature, senderKeys), text: signature.state === 'good' ? text : null };
   }
   return { verdict: 'none', text: null };
 }
@@ -84,7 +84,7 @@ export type PgpReading =
       kind: 'signed';
       verdict: Verdict | 'checking';
       signer: string | null;
-      /** Shown in place of the body: the signed text alone, when the body holds lines nobody signed. */
+      /** Shown in place of the body: the signed text alone, for a good inline signature. */
       text: string | null;
     }
   | {

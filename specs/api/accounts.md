@@ -321,7 +321,9 @@ mail is synced and read, every write is refused (see "JMAP accounts are read-onl
 SMTP fields are ignored (stored null). The session is found and signed in to before anything is saved:
 `jmap_session_url` is the session URL, or a host or origin whose `/.well-known/jmap` leads to it; without it,
 the domain of `email_address` is looked up (SRV `_jmap._tcp.<domain>`, then
-`https://<domain>/.well-known/jmap`). Discovery sends no credentials and follows at most 5 redirects; every
+`https://<domain>/.well-known/jmap`). A server that only the SRV record names, outside that domain, gets no
+credentials: the answer is an error naming it, and the user confirms by giving its address as
+`jmap_session_url`. Discovery sends no credentials, never goes from https to http and follows at most 5 redirects; every
 request goes through the guarded transport (https only and public hosts only, unless the admin allows
 insecure servers or private hosts). Credentials: `jmap_token` (an API token, sent as Bearer; stored in
 `auth_pass`, `auth_user` null) or `auth_pass` with `auth_user` (default: the address) as Basic. The session
@@ -597,7 +599,8 @@ Checks, in order, all before any connection:
   accounts can be added`; it is never tested as IMAP.
 - A JMAP account (`protocol: "jmap"`, or a saved JMAP account): the JMAP probe of `create` (discovery,
   then the session with the credentials), nothing saved. A saved account is tested at its stored session
-  URL with its stored secret unless a new one is typed; a typed `jmap_session_url` on another host without
+  URL with its stored secret unless a new one is typed, and that secret goes to the saved host only, also when
+  the address redirects; a typed `jmap_session_url` on another host without
   a new secret is `400 { error, code: "password_required_for_host" }`. Answers
   `200 { "ok": true, "protocol": "jmap", "jmap": <result>, "session_url": <url found> | null }`.
 - No IMAP host: `400 IMAP host required`.

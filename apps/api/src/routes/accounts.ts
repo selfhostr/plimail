@@ -274,7 +274,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       auth_pass?: string | null;
       jmap_token?: string;
     },
-    where: { url: string | null; stored?: { user: string | null; secret: string } },
+    where: { url: string | null; stored?: { user: string | null; secret: string; host: string | null } },
   ): Promise<
     | { error: string; code?: 'password_required_for_host' }
     | {
@@ -291,6 +291,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
     if (body.jmap_token && body.auth_pass) return { error: 'Give a password or an API token, not both' };
     let user: string | null;
     let secret: string;
+    let onlyHost: string | undefined;
     if (body.jmap_token) {
       user = null;
       secret = body.jmap_token;
@@ -299,6 +300,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       secret = body.auth_pass;
     } else if (where.stored) {
       ({ user, secret } = where.stored);
+      onlyHost = where.stored.host ?? '';
     } else return { error: 'Password or API token required' };
     if ([email, user ?? ''].some((v) => hasHeaderInjectionChars(v))) {
       return { error: 'Name and email address cannot contain control characters' };
@@ -312,6 +314,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           user === null
             ? { type: 'bearer', token: secret }
             : { type: 'basic', username: user, password: secret },
+        ...(onlyHost === undefined ? {} : { onlyHost }),
       },
       settings,
       acc.testTimeoutMs,
@@ -965,14 +968,14 @@ export const registerAccountRoutes: RouteModule = (api) => {
         const saved = stored ? await store.jmapSettings(stored.id) : null;
         const typed = body.jmap_session_url?.trim() || null;
         const url = typed ?? saved?.sessionUrl ?? null;
-        let kept: { user: string | null; secret: string } | undefined;
+        let kept: { user: string | null; secret: string; host: string | null } | undefined;
         if (stored && !body.auth_pass && !body.jmap_token) {
           // The stored secret only goes to the host the account already uses (as for IMAP).
           if (typed && hostOf(typed) !== hostOf(saved?.sessionUrl ?? null)) {
             return c.json(passwordNeeded('imap'), 400);
           }
           const secret = stored.auth_pass ? decrypt(stored.auth_pass, acc.encryptionKey) : null;
-          if (secret) kept = { user: stored.auth_user, secret };
+          if (secret) kept = { user: stored.auth_user, secret, host: hostOf(saved?.sessionUrl ?? null) };
         }
         const found = await probeJmap(
           { ...body, email_address: body.email_address ?? stored?.email_address ?? '' },

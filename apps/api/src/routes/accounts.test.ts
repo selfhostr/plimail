@@ -178,6 +178,7 @@ describe('accounts', () => {
         url: 'https://jmap.example.org/jmap/session',
         email: 'me@example.org',
         auth: { type: 'basic', username: 'me@example.org', password: 'secret' },
+        onlyHost: 'jmap.example.org',
       });
       const elsewhere = await call('POST', '/api/accounts/test', {
         accountId: saved.json.id,

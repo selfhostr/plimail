@@ -56,7 +56,13 @@ export type SmtpProbeTarget = {
 };
 
 /** A JMAP account: the URL typed (session URL, host or origin; null: the address's domain) and its credentials. */
-export type JmapProbeTarget = { url: string | null; email: string; auth: JmapAuth };
+export type JmapProbeTarget = {
+  url: string | null;
+  email: string;
+  auth: JmapAuth;
+  /** The credentials are the stored ones: they go to this host only, wherever the address leads. */
+  onlyHost?: string;
+};
 
 /** The session found (null when discovery found none) and, signed in, the mail account it names. */
 export type JmapProbeResult = { probe: ProbeResult; sessionUrl: string | null; jmapAccountId: string | null };
@@ -249,6 +255,16 @@ export function createAccountProber(opts: ProberOptions = {}): AccountProber {
           () => {},
         );
         sessionUrl = found.sessionUrl;
+        const { host } = new URL(sessionUrl);
+        // Nothing was sent yet but anonymous requests.
+        if (t.onlyHost !== undefined && host.toLowerCase() !== t.onlyHost) {
+          const error = `JMAP: this address leads to another server, ${host}. Type the password again to use it`;
+          return { probe: failed(t.email, error, false), sessionUrl, jmapAccountId: null };
+        }
+        if (found.unconfirmed) {
+          const error = `JMAP: the mail server found for this address is ${host}, on another domain, and nothing was sent to it. If it is your provider's, enter ${sessionUrl} as the session URL and try again`;
+          return { probe: failed(t.email, error, false), sessionUrl, jmapAccountId: null };
+        }
         const client = new JmapClient({
           sessionUrl,
           auth: t.auth,

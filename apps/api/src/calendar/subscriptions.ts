@@ -9,7 +9,7 @@
 // - Several API processes may share the database: a due subscription is claimed (`FOR UPDATE SKIP LOCKED`,
 //   then a lease written into `next_refresh_at`) before it is fetched.
 import { createHash } from 'node:crypto';
-import { IcsImportError, resourceInfo, splitImport } from '@plimail/calendar';
+import { eventLoopYielder, IcsImportError, resourceInfo, splitImportAsync } from '@plimail/calendar';
 import { type Database, decrypt, encrypt, type Logger } from '@plimail/core';
 import { type ColumnType, type Generated, sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
@@ -247,10 +247,11 @@ export type Feed = { name: string | null; events: FeedEvent[]; skipped: number }
 const CONTROL = /[\x00-\x1f\x7f]+/g;
 
 /** The events of a feed, one per UID (a series with its exceptions), as an import reads them. */
-export function readFeed(text: string): Feed {
-  let entries: ReturnType<typeof splitImport>;
+export async function readFeed(text: string): Promise<Feed> {
+  const pause = eventLoopYielder();
+  let entries: Awaited<ReturnType<typeof splitImportAsync>>;
   try {
-    entries = splitImport(text);
+    entries = await splitImportAsync(text, pause);
   } catch (err) {
     if (err instanceof IcsImportError) {
       throw new FeedError(
@@ -267,6 +268,7 @@ export function readFeed(text: string): Feed {
   const events: FeedEvent[] = [];
   let skipped = 0;
   for (const e of entries) {
+    await pause();
     if (!e.ok) {
       skipped++;
       continue;
@@ -573,7 +575,7 @@ export async function subscribe(
   }
   const fetched = await fetchFeed(deps.outbound, target.url, { etag: null, lastModified: null });
   if (!fetched.changed) throw new FeedError('The server answered HTTP 304', 'http_status', 502);
-  const feed = readFeed(fetched.text);
+  const feed = await readFeed(fetched.text);
   const displayName = input.name?.replace(/[\r\n]+/g, ' ').trim() || null;
   const row = await tables
     .insertInto('calendar_subscriptions')
@@ -632,7 +634,7 @@ export async function refreshSubscription(
       await markSuccess(db, row.id);
       return 'unchanged';
     }
-    const feed = readFeed(fetched.text);
+    const feed = await readFeed(fetched.text);
     const meta = { etag: fetched.etag, lastModified: fetched.lastModified, name: feed.name };
     if (!(await storeFeed(db, row.id, feed, meta))) {
       return 'gone';

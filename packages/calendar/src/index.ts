@@ -10,6 +10,7 @@ export * from './calendarStore.ts';
 export * from './errors.ts';
 export * from './eventColor.ts';
 export * from './icalEvents.ts';
+export * from './icalGuard.ts';
 export * from './icsImport.ts';
 export * from './inviteParts.ts';
 export * from './mailInvites.ts';

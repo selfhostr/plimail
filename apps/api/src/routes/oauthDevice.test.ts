@@ -464,7 +464,9 @@ describe('who may use it', () => {
 
   it('the release ships its Microsoft app, with no secret', () => {
     expect(isShipped(BUILTIN_APPS.microsoft, 'microsoft')).toBe(true);
-    expect(BUILTIN_APPS.microsoft).toEqual({ clientId: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/) });
+    expect(BUILTIN_APPS.microsoft).toEqual({
+      clientId: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    });
   });
 
   it('is not offered in a build with a placeholder, nor in a shadow run', async () => {

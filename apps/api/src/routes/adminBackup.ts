@@ -63,9 +63,6 @@ type ReauthUser = {
   totp_secret: string | null;
 };
 
-/** After a restore, until the restoring admin's own sockets close: time for the answer to reach the browser. */
-export const OWN_SOCKET_CLOSE_MS = 3_000;
-
 export function registerAdminBackupRoutes(api: Api): void {
   const R = byId(adminRoutes);
   const { deps } = api;
@@ -401,12 +398,14 @@ export function registerAdminBackupRoutes(api: Api): void {
         }
         let result: Awaited<ReturnType<typeof executeRestore>>;
         try {
-          result = await executeRestore(deps.db, backup, {
-            encryptionKey: deps.config.encryptionKey,
-            planHash: plan.planHash,
-            onProgress: (kind, rows) => lines.push({ kind, rows }),
-            now,
-          });
+          const work = () =>
+            executeRestore(deps.db, backup, {
+              encryptionKey: deps.config.encryptionKey,
+              planHash: plan.planHash,
+              onProgress: (kind, rows) => lines.push({ kind, rows }),
+              now,
+            });
+          result = await (deps.sessionsReplacing?.during(work) ?? work());
         } catch (err) {
           if (quiet) {
             deps.send.scheduler?.start();
@@ -415,12 +414,9 @@ export function registerAdminBackupRoutes(api: Api): void {
           throw err;
         }
         if (quiet) {
-          // The sockets of every previous user close with their sessions. The restoring admin's last, once this answer
-          // has brought the browser its new session: a closed socket makes the app ask at once who is signed in,
-          // and with the old cookie it would show the sign-in page in the place of the result.
-          const me = c.get('userId');
-          for (const id of previousUsers) if (id !== me) deps.hub.closeUser(id);
-          setTimeout(() => deps.hub.closeUser(me), OWN_SOCKET_CLOSE_MS).unref();
+          // The sockets of every previous user close with their sessions, the restoring admin's included: the browser
+          // that restores shows nothing but the restore until it has its new session (apps/web/src/app/restoring.ts).
+          for (const id of previousUsers) deps.hub.closeUser(id);
           // The restored tables decide who may be in a voice room.
           void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
           deps.mailAccounts.policy.invalidate();

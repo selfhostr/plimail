@@ -238,7 +238,18 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Wiederherstellung abgeschlossen: ${rows} ${rows > 1 ? 'Einträge' : 'Eintrag'}.`,
     doneNothing: 'Nichts wiederherzustellen: Das Backup entspricht bereits dem Stand der Instanz.',
-    doneSignedOut: 'Sie wurden abgemeldet.',
+    doneSignedOut:
+      'Sie wurden abgemeldet: Das Backup enthält keinen Administrator mit dem Namen Ihres Kontos. Bitte mit einem Konto aus dem Backup erneut anmelden.',
+    runningTitle: 'Wiederherstellung läuft',
+    keepOpen: 'Diese Seite bis zum Ende geöffnet lassen.',
+    elsewhere:
+      'In einem anderen Tab wird ein Backup wiederhergestellt. Diese Seite lädt am Ende von selbst neu.',
+    lostTitle: 'Keine Antwort',
+    lost: 'Die Verbindung zum Server wurde unterbrochen: Die Wiederherstellung ist möglicherweise erfolgt. Fortfahren, um den Stand des Servers zu sehen.',
+    doneTitle: 'Wiederherstellung abgeschlossen',
+    doneNothingTitle: 'Nichts wiederherzustellen',
+    doneSignedIn: 'Sie bleiben angemeldet. Die anderen Benutzer müssen sich erneut anmelden.',
+    continue: 'Fortfahren',
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 

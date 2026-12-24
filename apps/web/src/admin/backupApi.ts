@@ -34,6 +34,10 @@ export async function planRestore(file: File, passphrase: string): Promise<Resto
   return BackupRestorePlan.parse(await res.json());
 }
 
+/** Whether the server itself answered that it refused or gave up: nothing was changed then. A proxy's own page is not that. */
+export const isRefusal = (err: unknown): boolean =>
+  err instanceof ApiError && typeof (err.body as { error?: unknown } | null | undefined)?.error === 'string';
+
 /**
  * The execution, for the plan the dry run returned. Progress lines come as they are written; the last line
  * is the result. An `{ error }` line means the restore rolled back and nothing changed.
@@ -50,7 +54,7 @@ export async function executeRestore(
   });
   if (!res.ok) throw await failure(res);
   const reader = res.body?.getReader();
-  if (!reader) throw new ApiError('admin.backupRestore', 500, undefined);
+  if (!reader) throw new Error('The answer to the restore is incomplete.');
   const decoder = new TextDecoder();
   let pending = '';
   let result: RestoreResult | null = null;
@@ -70,6 +74,7 @@ export async function executeRestore(
     if (done) break;
   }
   line(pending);
-  if (!result) throw new ApiError('admin.backupRestore', 500, { error: 'The restore did not finish.' });
+  // Cut short: nobody can tell here whether the restore was made, so this is not a refusal.
+  if (!result) throw new Error('The answer to the restore is incomplete.');
   return result;
 }

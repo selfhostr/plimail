@@ -8,6 +8,7 @@ import { startEarlyQueries } from './app/earlyStart.ts';
 import { startFirstScreenClock, whenFirstScreenReady } from './app/firstScreen.ts';
 import { load, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
+import { restoring } from './app/restoring.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { initLanguage } from './i18n/core.ts';
 import { LanguageRoot } from './i18n/react.tsx';
@@ -32,10 +33,10 @@ async function main() {
     await startMockApi();
   }
   if (workerWanted(import.meta.env.MODE, 'serviceWorker' in navigator)) {
-    // Never reload under a compose window (or a send that can still be undone): the update waits for it to close.
+    // Never reload under a compose window (or a send that can still be undone), nor under the result of a restore: the update waits for it to close.
     setReloadGuard(() => {
       const { sessions, toast } = useCompose.getState();
-      return sessions.length === 0 && !(toast?.undo && toast.undo.until > Date.now());
+      return restoring() === null && sessions.length === 0 && !(toast?.undo && toast.undo.until > Date.now());
     });
     useCompose.subscribe(recheckReload);
     registerAppWorker().catch((err) => console.warn('service worker: not registered', err));

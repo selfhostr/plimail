@@ -49,6 +49,7 @@ import {
   SettingsPage,
   StatusPage,
 } from './lazy.ts';
+import { RestoreGuard } from './RestoreGuard.tsx';
 import { SignOutGuard } from './SignOutGuard.tsx';
 
 /** Fetches the code of every screen but mail, for a first visit without a wait. */
@@ -82,11 +83,13 @@ function SignedOutTheme() {
 const top = createRootRoute({
   component: () => (
     <AriaRouter>
-      <AuthWatcher />
-      <SignedOutTheme />
-      <SignOutGuard>
-        <Outlet />
-      </SignOutGuard>
+      <RestoreGuard>
+        <AuthWatcher />
+        <SignedOutTheme />
+        <SignOutGuard>
+          <Outlet />
+        </SignOutGuard>
+      </RestoreGuard>
     </AriaRouter>
   ),
 });

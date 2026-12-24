@@ -18,7 +18,6 @@ import { resumeScheduled, type ScheduledContext } from '../send/scheduled.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { PgUserDirectory } from '../users.ts';
-import { OWN_SOCKET_CLOSE_MS } from './adminBackup.ts';
 
 const KEY_A = 'aa'.repeat(32);
 const KEY_B = 'bb'.repeat(32);
@@ -557,13 +556,7 @@ describe('admin backup round trip', () => {
     const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
     expect(run.status).toBe(200);
     await run.text();
-    // The sockets of the others at once; the admin's own once the browser has its new session, or it would ask who is
-    // signed in with the old one and leave for the sign-in page.
-    expect(closed.mock.calls.map((c) => c[0])).toContain(ids.alice);
-    expect(closed.mock.calls.map((c) => c[0])).not.toContain(ids.admin);
-    await vi.waitFor(() => expect(closed.mock.calls.map((c) => c[0])).toContain(ids.admin), {
-      timeout: OWN_SOCKET_CLOSE_MS + 3_000,
-    });
+    expect(closed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining([ids.alice, ids.admin]));
     for (const table of ['push_subscriptions', 'push_subscription_sign_ins', 'messages'])
       expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
     // Only the admin who restored is signed in.

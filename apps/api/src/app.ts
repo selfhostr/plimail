@@ -17,7 +17,7 @@ import {
 import { logAuthRefusals, refusalLog } from './refusalLog.ts';
 import { type CreateApiOptions, createApi, type RouteModule } from './route.ts';
 import { routeModules } from './routes/index.ts';
-import { Session, sessionMiddleware } from './session.ts';
+import { Session, SessionsReplacing, sessionMiddleware } from './session.ts';
 import { mountStatic } from './static.ts';
 
 export type CreateAppOptions = CreateApiOptions & {
@@ -41,7 +41,9 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   app.use('*', corsMiddleware(config.corsOrigin));
   app.use('*', securityHeaders(config.trustProxy, config.appUrl, config.livekit?.publicUrl ?? null));
   // `/oauth/*` is outside `/api` but is a session route like the rest (oauth.result, the provider sign-ins).
+  deps.sessionsReplacing ??= new SessionsReplacing();
   const sessionMw = sessionMiddleware({
+    replacing: deps.sessionsReplacing,
     store: deps.sessions,
     secret: config.sessionSecret,
     isSecure: (c) => requestIsSecure(c, config.trustProxy),

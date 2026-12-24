@@ -236,7 +236,18 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Ripristino completato: ${rows} element${rows > 1 ? 'i' : 'o'}.`,
     doneNothing: "Niente da ripristinare: il backup corrisponde già allo stato dell'istanza.",
-    doneSignedOut: 'Sei stato disconnesso.',
+    doneSignedOut:
+      'Sei stato disconnesso: il backup non contiene un amministratore con il nome del tuo account. Accedi di nuovo con un account del backup.',
+    runningTitle: 'Ripristino in corso',
+    keepOpen: 'Tieni aperta questa pagina fino alla fine.',
+    elsewhere:
+      'In un’altra scheda è in corso il ripristino di un backup. Questa pagina si ricaricherà da sola alla fine.',
+    lostTitle: 'Nessuna risposta',
+    lost: 'La connessione al server si è interrotta: il ripristino potrebbe essere stato fatto. Continua per vedere lo stato del server.',
+    doneTitle: 'Ripristino completato',
+    doneNothingTitle: 'Niente da ripristinare',
+    doneSignedIn: 'Resti connesso. Gli altri utenti devono accedere di nuovo.',
+    continue: 'Continua',
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 

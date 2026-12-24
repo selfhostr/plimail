@@ -1,6 +1,8 @@
 import { ApiError } from '@plimail/client';
 import { BackupRestoreRefusal } from '@plimail/contract';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { load, RestoreScreen } from '../app/lazy.ts';
+import { holdForRestore, RestoreRefused } from '../app/restoring.ts';
 import { formatDate } from '../i18n/core.ts';
 import { Toggle } from '../settings/Controls.tsx';
 import {
@@ -21,7 +23,7 @@ import {
 import { k } from '../settings/kit/strings.ts';
 import { PasskeyConfirm } from '../settings/security/PasskeyConfirm.tsx';
 import s from './Admin.module.css';
-import { executeRestore, planRestore, type RestorePlan, type RestoreResult } from './backupApi.ts';
+import { executeRestore, isRefusal, planRestore, type RestorePlan } from './backupApi.ts';
 import { errorText, isForbidden, useBackupConfirm, useBackupPrepare, useBackupReauth } from './queries.ts';
 import { Setting, TextInput } from './Setting.tsx';
 import { ad, bytes, dayTime } from './strings.ts';
@@ -257,17 +259,27 @@ function Counts({ counts, empty }: { counts: Record<string, number>; empty: stri
   );
 }
 
-function Restore() {
-  const [file, setFile] = useState<File | null>(null);
-  const [pass, setPass] = useState('');
+type Attempt = { file: File; pass: string; error: string };
+/** The restore the server refused: the page comes back with its file, its passphrase and why. */
+let refused: Attempt | null = null;
+
+function Restore({ last }: { last: Attempt | null }) {
+  const [file, setFile] = useState<File | null>(last?.file ?? null);
+  const [pass, setPass] = useState(last?.pass ?? '');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!last || !input.current || typeof DataTransfer === 'undefined') return;
+    const files = new DataTransfer();
+    files.items.add(last.file);
+    input.current.files = files.files;
+    input.current.scrollIntoView?.({ block: 'center' });
+  }, [last]);
   const [analysing, setAnalysing] = useState(false);
   const [plan, setPlan] = useState<RestorePlan | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(last?.error ?? null);
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState('');
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState('');
-  const [result, setResult] = useState<RestoreResult | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const c = b.restoreConfirm;
 
@@ -275,7 +287,6 @@ function Restore() {
   const reset = () => {
     setPlan(null);
     setError(null);
-    setResult(null);
   };
 
   const analyse = async (ev: FormEvent) => {
@@ -297,19 +308,28 @@ function Restore() {
     setRunning(true);
     setDialogError(null);
     try {
-      const done = await executeRestore(file, pass, plan, (kind, rows) => {
-        const label = kindLabel(kind);
-        if (label) setProgress(b.progress(label, rows));
-      });
-      setAsking(false);
-      setPlan(null);
-      setResult(done);
+      // Its code first: from there on nothing is asked of the server but the restore.
+      await load(RestoreScreen);
     } catch (err) {
       setDialogError(backupError(err));
-    } finally {
       setRunning(false);
-      setTyped('');
+      return;
     }
+    // This page goes away with the rest of the app until the end (app/restoring.ts).
+    await holdForRestore(async (progress) => {
+      try {
+        return await executeRestore(file, pass, plan, (kind, rows) => {
+          const label = kindLabel(kind);
+          if (label) progress(b.progress(label, rows));
+        });
+      } catch (err) {
+        if (!isRefusal(err)) throw err;
+        refused = { file, pass, error: backupError(err) };
+        throw new RestoreRefused();
+      }
+    }).catch((err: unknown) => {
+      if (!(err instanceof RestoreRefused)) throw err;
+    });
   };
 
   // The admin who restores is one of them.
@@ -321,6 +341,7 @@ function Restore() {
           {(aria) => (
             <input
               {...aria}
+              ref={input}
               type="file"
               className={s.file}
               accept=".gz,.tgz,application/gzip,application/x-gzip"
@@ -382,21 +403,6 @@ function Restore() {
         </div>
       )}
 
-      <p role="status" className={s.notice}>
-        {running ? `${b.running} ${progress}` : ''}
-        {result ? (result.alreadyRestored ? b.doneNothing : b.done(result.rows)) : ''}
-      </p>
-      {result && (
-        <div className={s.rows}>
-          {result.signedOut && <Note>{b.doneSignedOut}</Note>}
-          <div className={s.actions}>
-            <PrimaryButton onPress={() => window.location.assign('/')}>
-              {result.signedOut ? b.signIn : b.reload}
-            </PrimaryButton>
-          </div>
-        </div>
-      )}
-
       <ConfirmDialog
         open={asking}
         title={c.title}
@@ -422,6 +428,10 @@ function Restore() {
 
 export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
   const reauth = useBackupReauth();
+  const [last] = useState(() => refused);
+  useEffect(() => {
+    refused = null;
+  }, []);
   const { refetch } = reauth;
   useEffect(() => {
     if (isForbidden(reauth.error)) onForbidden();
@@ -454,7 +464,8 @@ export function BackupSection({ onForbidden }: { onForbidden: () => void }) {
         {locked ? <Note>{b.needConfirm}</Note> : <Export />}
       </Group>
       <Group title={b.restoreTitle} hint={b.restoreInfo} wide>
-        {locked ? <Note>{b.needConfirm}</Note> : <Restore />}
+        {locked && last && <ErrorText>{last.error}</ErrorText>}
+        {locked ? <Note>{b.needConfirm}</Note> : <Restore last={last} />}
       </Group>
     </Grid>
   );

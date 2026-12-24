@@ -30,6 +30,8 @@ export const a = defineStrings('screens.auth.strings.a', {
     pinForgotten: 'Reconnectez-vous, puis choisissez un nouveau code PIN.',
     reset:
       "Mot de passe changé. Connectez-vous avec le nouveau. Vos clés d'accès, vos navigateurs de confiance, vos applications et vos jetons d'API ont été déconnectés : ajoutez de nouveau vos clés d'accès dans Réglages > Sécurité.",
+    restored:
+      "Une sauvegarde a été restaurée : elle ne contient pas d'administrateur du nom de votre compte. Reconnectez-vous avec un compte de la sauvegarde.",
     signedOut: 'Vous êtes déconnecté.',
     sso: "La connexion unique n'est pas disponible sur ce serveur.",
   },

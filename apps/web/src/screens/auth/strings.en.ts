@@ -31,6 +31,8 @@ export const a: Shape<typeof fr> = {
     pinForgotten: 'Sign in again, then choose a new PIN code.',
     reset:
       'Password changed. Sign in with the new one. Your passkeys, trusted browsers, apps and API tokens were signed out: add your passkeys again in Settings > Security.',
+    restored:
+      "A backup was restored, and it has no administrator with your account's name. Sign in again with an account from the backup.",
     signedOut: 'You are signed out.',
     sso: 'Single sign-on is not available on this server.',
   },

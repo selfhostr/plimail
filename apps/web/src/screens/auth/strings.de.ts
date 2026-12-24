@@ -31,6 +31,8 @@ export const a: Shape<typeof fr> = {
     pinForgotten: 'Erneut anmelden und danach einen neuen PIN-Code wählen.',
     reset:
       'Passwort geändert. Mit dem neuen Passwort anmelden. Passkeys, vertrauenswürdige Browser, Apps und API-Token wurden abgemeldet: Passkeys unter Einstellungen > Sicherheit erneut hinzufügen.',
+    restored:
+      'Ein Backup wurde wiederhergestellt und enthält keinen Administrator mit dem Namen Ihres Kontos. Bitte mit einem Konto aus dem Backup erneut anmelden.',
     signedOut: 'Abgemeldet.',
     sso: 'Single Sign-on ist auf diesem Server nicht verfügbar.',
   },

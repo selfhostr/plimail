@@ -510,6 +510,10 @@ Execution, `replace`:
   while nothing changed answers `alreadyRestored: true` and writes nothing. What counts as a change: the number of
   rows of each table, the users with their password, two-factor, rights and recovery address, and the settings.
 - The WebSockets of every previous user are closed.
+- A request that was under way during the restore sends no cookie for a session the restore ended: it would take
+  the place of the new one in the restoring admin's browser.
+- The web app shows only the restore, in every tab of that browser, from the execution to « Continue »
+  (apps/web/src/app/restoring.ts): then every page is loaded afresh, without its offline copy.
 - Around the write: the scheduled sender stops, the mail connections of the previous users close; after the
   commit (or a failure) they start again, for the restored users. No process restart.
 - Every other session ends with its user. The restoring admin moves to a new session of the backup's admin of

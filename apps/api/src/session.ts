@@ -353,7 +353,30 @@ export type SessionOptions = {
   /** Whether the request reached the proxy over HTTPS; decides the `Secure` attribute. */
   isSecure: (c: Context) => boolean;
   now?: () => number;
+  /** Restores of a backup (they end every session): a request that met one sends no cookie for a session now gone. */
+  replacing?: SessionsReplacing;
 };
+
+/** Told by the restore of a backup when it starts to replace the sessions, and when it has. */
+export class SessionsReplacing {
+  /** Odd while a restore runs. */
+  private turns = 0;
+
+  async during<T>(work: () => Promise<T>): Promise<T> {
+    this.turns += 1;
+    try {
+      return await work();
+    } finally {
+      this.turns += 1;
+    }
+  }
+
+  /** Called as a request starts: whether a restore ran at any moment since. */
+  watch(): () => boolean {
+    const then = this.turns;
+    return () => this.turns !== then || then % 2 === 1;
+  }
+}
 
 export function serializeSessionCookie(id: string, secret: string, secure: boolean, now: number): string {
   const expires = new Date(now + SESSION_IDLE_MS);
@@ -403,6 +426,7 @@ export function sessionMiddleware(
 ): MiddlewareHandler<{ Variables: { session: Session } }> {
   const now = opts.now ?? Date.now;
   return async (c, next) => {
+    const metRestore = opts.replacing?.watch();
     const cookie = c.req.header('cookie');
     const id = sessionIdFromCookieHeader(cookie, opts.secret);
     const stored = id ? await opts.store.get(id) : null;
@@ -412,13 +436,13 @@ export function sessionMiddleware(
     await next();
 
     try {
-      await persist(c, session);
+      await persist(c, session, metRestore);
     } finally {
       for (const hook of session.afterSave) hook();
     }
   };
 
-  async function persist(c: Context, session: Session): Promise<void> {
+  async function persist(c: Context, session: Session, metRestore?: () => boolean): Promise<void> {
     for (const old of session.dropped) await opts.store.destroy(old);
     if (!session.shouldPersist) return;
     const t = now();
@@ -433,6 +457,8 @@ export function sessionMiddleware(
         return;
     } else {
       await opts.store.touch(session.id, expiresAt);
+      // It would take the place of the new session the restore has just given this browser.
+      if (metRestore?.() && !(await opts.store.get(session.id))) return;
     }
     c.res.headers.append('Set-Cookie', serializeSessionCookie(session.id, opts.secret, opts.isSecure(c), t));
   }

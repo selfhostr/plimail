@@ -233,7 +233,17 @@ export const ad: Shape<typeof fr> = {
     progress: (kind: string, rows: number) => `${kind}: ${rows}`,
     done: (rows: number) => `Restore complete: ${rows} record${rows > 1 ? 's' : ''}.`,
     doneNothing: 'Nothing to restore: the backup is already the instance’s current state.',
-    doneSignedOut: 'You have been signed out.',
+    doneSignedOut:
+      "You were signed out: the backup has no administrator with your account's name. Sign in again with an account from the backup.",
+    runningTitle: 'Restoring a backup',
+    keepOpen: 'Keep this page open until it has finished.',
+    elsewhere: 'A backup is being restored in another tab. This page will reload by itself at the end.',
+    lostTitle: 'No answer',
+    lost: 'The connection to the server was cut: the restore may have been made. Continue to see the state of the server.',
+    doneTitle: 'Restore complete',
+    doneNothingTitle: 'Nothing to restore',
+    doneSignedIn: 'You stay signed in. The other users must sign in again.',
+    continue: 'Continue',
     reload: 'Reload the app',
     signIn: 'Sign in again',
 

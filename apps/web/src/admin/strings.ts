@@ -237,7 +237,18 @@ export const ad = defineStrings('admin.strings.ad', {
     progress: (kind: string, rows: number) => `${kind} : ${rows}`,
     done: (rows: number) => `Restauration terminée : ${rows} enregistrement${rows > 1 ? 's' : ''}.`,
     doneNothing: 'Rien à restaurer : la sauvegarde est déjà celle de l’instance.',
-    doneSignedOut: 'Vous avez été déconnecté.',
+    doneSignedOut:
+      "Vous avez été déconnecté : la sauvegarde ne contient pas d'administrateur du nom de votre compte. Reconnectez-vous avec un compte de la sauvegarde.",
+    runningTitle: 'Restauration en cours',
+    keepOpen: 'Gardez cette page ouverte jusqu’à la fin.',
+    elsewhere:
+      'Une sauvegarde est en cours de restauration dans un autre onglet. Cette page se rechargera d’elle-même à la fin.',
+    lostTitle: 'Réponse perdue',
+    lost: 'La connexion au serveur s’est coupée : la restauration a peut-être été faite. Continuez pour voir l’état du serveur.',
+    doneTitle: 'Restauration terminée',
+    doneNothingTitle: 'Rien à restaurer',
+    doneSignedIn: 'Vous restez connecté. Les autres utilisateurs doivent se reconnecter.',
+    continue: 'Continuer',
     reload: "Recharger l'application",
     signIn: 'Se reconnecter',
 

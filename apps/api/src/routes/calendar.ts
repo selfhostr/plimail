@@ -14,11 +14,13 @@ import {
   inviteInfo,
   kyselySyncStore,
   MAX_REMINDER_MINUTES,
+  OccurrenceQuota,
   occurrenceOnly,
   REMINDER_REACH_MS,
   remindersBetween,
   removeOccurrence,
   roleOf,
+  StepQuota,
   searchEvents,
   setEventReminders,
   splitSeries,
@@ -648,15 +650,21 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const events = [];
       // This process also runs the mail engine: a large calendar or a long series must not hold it up.
       const pause = eventLoopYielder();
+      const quota = new OccurrenceQuota();
       for (const row of rows) {
         await pause();
         try {
-          for (const occ of await expandResourceAsync(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+          const opts = { floatingTz, ...quota.next() };
+          for (const occ of quota.keep(await expandResourceAsync(row.ical, fromMs, toMs, opts, pause))) {
             events.push(withEventFields(occ, row, mine));
           }
         } catch (err) {
           deps.log.warn({ err, eventId: row.id }, 'calendar: could not expand an event');
         }
+      }
+      if (quota.truncated) {
+        deps.log.warn({ userId, events: events.length }, 'calendar: too many occurrences, some left out');
+        return c.json({ events, truncated: true }, 200);
       }
       return c.json({ events }, 200);
     },
@@ -711,10 +719,11 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const myEmails = rows.length > 0 ? await rt.invites.knownAddresses(userId) : [];
       const reminders = [];
       const pause = eventLoopYielder();
+      const quota = new StepQuota();
       for (const row of rows) {
         await pause();
         try {
-          const opts = { floatingTz, defaultMinutes, myEmails };
+          const opts = { floatingTz, defaultMinutes, myEmails, steps: quota.take() };
           for (const due of await remindersBetween(row.ical, fromMs, toMs, opts, pause)) {
             reminders.push({
               key: `${row.id}|${due.recurrenceId ?? ''}|${Math.floor(Date.parse(due.at) / 60_000)}`,

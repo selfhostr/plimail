@@ -8,6 +8,7 @@ import { deleteContact } from '../contacts/store.ts';
 import { createKit, type Kit } from '../contacts/testkit.ts';
 import { registerAuthRoutes } from '../routes/auth.ts';
 import { createTestApp } from '../testing.ts';
+import { multigetHrefs, sentSyncToken } from './index.ts';
 
 let kit: Kit;
 let clock = 1_000_000;
@@ -566,6 +567,49 @@ describe('sync-collection (RFC 6578) and multiget', () => {
     expect(text).toContain(
       `<D:response><D:href>${cardPath('m3')}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`,
     );
+  });
+});
+
+describe('multiget limits', () => {
+  const bookUrl = () => `/carddav/${kit.userId}/${bookId}/`;
+  const multiget = (hrefs: string) =>
+    dav('REPORT', bookUrl(), { body: `<C:addressbook-multiget>${hrefs}</C:addressbook-multiget>` });
+
+  test('an href sent many times is answered once', async () => {
+    await dav('PUT', cardPath('once'), { body: card('once', 'once@example.org') });
+    const text = await (await multiget(`<D:href>${cardPath('once')}</D:href>`.repeat(500))).text();
+    expect(text.match(/<D:response>/g)).toHaveLength(1);
+  });
+
+  test('many spellings of one large card stop at the total, with a 507 for the rest', async () => {
+    const note = `NOTE:${'&'.repeat(4_000_000)}\r\n`;
+    expect(
+      (await dav('PUT', cardPath('large'), { body: card('large', 'large@example.org', note) })).status,
+    ).toBe(201);
+    const hrefs = Array.from(
+      { length: 30 },
+      (_, i) => `<D:href>http://h${i}.test${cardPath('large')}</D:href>`,
+    );
+    const res = await multiget(hrefs.join(''));
+    const text = await res.text();
+    expect(res.status).toBe(207);
+    expect(text.match(/<D:response>/g)).toHaveLength(30);
+    expect(text).toContain('507 Insufficient Storage');
+    expect(text.length).toBeLessThan(130_000_000);
+  });
+
+  test('a body over 4 MiB is 413, and elements left open are read in one pass', async () => {
+    expect((await multiget(' '.repeat(4 * 1024 * 1024))).status).toBe(413);
+    for (const open of ['<href>', '<D:href x', '<sync-token>', '<sync-token x']) {
+      const since = performance.now();
+      const body = open.repeat(300_000);
+      expect(multigetHrefs(body)).toEqual([]);
+      expect(sentSyncToken(body)).toBe('');
+      expect(performance.now() - since).toBeLessThan(3000);
+    }
+    expect(
+      multigetHrefs('<a:href a="1"> /x&amp;y.vcf </a:href\n><href>/z.vcf</href><href>/z.vcf</href>'),
+    ).toEqual(['/x&y.vcf', '/z.vcf']);
   });
 });
 

@@ -525,6 +525,21 @@ describe('listing and searching events', () => {
     expect(events.map((e: { calendarId: string }) => e.calendarId)).toEqual([a.calendarId]);
   });
 
+  it('says so when an answer cannot hold every occurrence, and keeps the ordinary events', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i).join(',');
+    const everyMinute = `RRULE:FREQ=DAILY;BYHOUR=${upTo(24)};BYMINUTE=${upTo(60)}`;
+    for (let i = 0; i < 8; i++) {
+      await kit.seedEvent(cal, `dense${i}.ics`, ics({ uid: `dense${i}`, extra: [everyMinute] }));
+    }
+    await kit.seedEvent(cal, 'plain.ics', ics({ uid: 'plain', summary: 'Plain' }));
+    const body = await json(await kit.call('GET', `/api/calendar/events${range}`));
+    expect(body.truncated).toBe(true);
+    expect(body.events.length).toBeLessThanOrEqual(24_500);
+    expect(body.events.some((e: { summary: string }) => e.summary === 'Plain')).toBe(true);
+  });
+
   it('skips a resource it cannot parse instead of failing', async () => {
     kit = await createKit();
     const cal = await kit.seedCalendar();

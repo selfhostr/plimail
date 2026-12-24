@@ -3,7 +3,7 @@
 // limits (size, nesting, component count) before any of it reaches ical.js, so a hostile file costs bounded work.
 import { createHash } from 'node:crypto';
 import { isCostly } from './errors.ts';
-import { importPreview } from './icalEvents.ts';
+import { eventLoopYielder, importPreview } from './icalEvents.ts';
 
 /** The largest file an import takes, in characters. */
 export const MAX_IMPORT_CHARS = 5_000_000;
@@ -15,6 +15,12 @@ export const MAX_IMPORT_COMPONENTS = 100_000;
 export const MAX_IMPORT_DEPTH = 4;
 /** One event resource larger than this (an inline attachment, usually) is reported as failed. */
 export const MAX_IMPORT_RESOURCE_CHARS = 1_000_000;
+
+/**
+ * The most characters of time zone definitions the resources of one file may take together: each event gets a
+ * copy of the zones it names, so one large definition would be repeated once per event.
+ */
+export const MAX_IMPORT_ZONE_CHARS = 50_000_000;
 
 export type IcsImportErrorCode = 'not_vcalendar' | 'malformed' | 'too_large';
 
@@ -116,6 +122,28 @@ const TZID_PARAM = /;TZID=(?:"([^"]*)"|([^:;]*))/gi;
  * Throws `IcsImportError` for a file refused as a whole.
  */
 export function splitImport(ics: string): ImportEntry[] {
+  const steps = importSteps(ics);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** splitImport for code running beside the mail engine: a large file gives the event loop back as it is read. */
+export async function splitImportAsync(
+  ics: string,
+  pause: () => Promise<void> = eventLoopYielder(),
+): Promise<ImportEntry[]> {
+  const steps = importSteps(ics);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+    await pause();
+  }
+}
+
+// Yields before each event.
+function* importSteps(ics: string): Generator<void, ImportEntry[], void> {
   const zones = new Map<string, string>();
   const groups = new Map<string, string[][]>();
   for (const block of topComponents(ics)) {
@@ -142,25 +170,30 @@ export function splitImport(ics: string): ImportEntry[] {
     }
   }
   const entries: ImportEntry[] = [];
+  let zoneChars = 0;
   for (const [uid, events] of groups) {
+    yield;
     const body = events.map((l) => l.join('\r\n'));
     const unfolded = unfold(body.join('\r\n'));
     const named = new Set<string>();
     for (const m of unfolded.matchAll(TZID_PARAM)) named.add((m[1] ?? m[2] ?? '').trim());
+    const definitions = [...named].flatMap((id) => zones.get(id) ?? []);
+    zoneChars += definitions.reduce((n, zone) => n + zone.length, 0);
+    const fallback = clean(/^SUMMARY(?:;[^:\r\n]*)?:(.*)$/im.exec(unfolded)?.[1] ?? '') || clean(uid);
+    if (definitions.length && zoneChars > MAX_IMPORT_ZONE_CHARS) {
+      entries.push({ ok: false, uid, summary: fallback, reason: 'Event too large' });
+      continue;
+    }
     const ical = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//Plimail//Calendar//EN',
       'CALSCALE:GREGORIAN',
-      ...[...named].flatMap((id) => {
-        const zone = zones.get(id);
-        return zone ? [zone] : [];
-      }),
+      ...definitions,
       ...body,
       'END:VCALENDAR',
       '',
     ].join('\r\n');
-    const fallback = clean(/^SUMMARY(?:;[^:\r\n]*)?:(.*)$/im.exec(unfolded)?.[1] ?? '') || clean(uid);
     if (ical.length > MAX_IMPORT_RESOURCE_CHARS) {
       entries.push({ ok: false, uid, summary: fallback, reason: 'Event too large' });
       continue;

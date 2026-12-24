@@ -242,6 +242,8 @@ function timeOf(d: DateValue): Time | null {
 type Hooked = {
   check_contracting_rules(): boolean;
   expand_year_days(year: number): number;
+  increment_month(): void;
+  ruleDayOfWeek(dow: string, weekStart?: number): [number, number];
   init(): void;
 };
 
@@ -255,6 +257,8 @@ export function guard(it: Iterator, budget: RuleBudget): Iterator {
   const hooked = it as unknown as Hooked;
   const check = hooked.check_contracting_rules.bind(it);
   const expand = hooked.expand_year_days.bind(it);
+  const nextMonth = hooked.increment_month.bind(it);
+  const dayOfWeek = hooked.ruleDayOfWeek.bind(it);
   hooked.check_contracting_rules = () => {
     if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
     if (performance.now() > budget.deadline) throw new RecurrenceRuleError(TOO_DEAR_TEXT);
@@ -268,6 +272,19 @@ export function guard(it: Iterator, budget: RuleBudget): Iterator {
     if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
     if (performance.now() > budget.deadline) throw new RecurrenceRuleError(TOO_DEAR_TEXT);
     return expand(year);
+  };
+  // A MONTHLY rule starts by turning month after month to its BYDAY, before any candidate is checked: forever
+  // when its INTERVAL only falls on months without that day. The clock is enough for the BYDAY values.
+  hooked.increment_month = () => {
+    if (--budget.left < 0) throw new RecurrenceRuleError(NEVER_TEXT);
+    if (performance.now() > budget.deadline) throw new RecurrenceRuleError(TOO_DEAR_TEXT);
+    nextMonth();
+  };
+  let read = 0;
+  hooked.ruleDayOfWeek = (dow, weekStart) => {
+    if (++read % 256 === 0 && performance.now() > budget.deadline)
+      throw new RecurrenceRuleError(TOO_DEAR_TEXT);
+    return dayOfWeek(dow, weekStart);
   };
   return it;
 }

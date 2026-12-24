@@ -8,6 +8,7 @@ import {
   fold,
   matches,
   type Occurrence,
+  OccurrenceQuota,
   occurrenceOnly,
   SEARCH_CANDIDATES,
   type SearchHit,
@@ -106,10 +107,12 @@ export async function shownOccurrences(
 ): Promise<Array<Occurrence & { eventId: string }>> {
   const out: Array<Occurrence & { eventId: string }> = [];
   const pause = eventLoopYielder();
+  const quota = new OccurrenceQuota();
   for (const row of await shownEventRows(db, userId, { fromMs, toMs })) {
     await pause();
     try {
-      for (const occ of await expandResourceAsync(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+      const opts = { floatingTz, ...quota.next() };
+      for (const occ of quota.keep(await expandResourceAsync(row.ical, fromMs, toMs, opts, pause))) {
         out.push({ ...occ, eventId: row.id });
       }
     } catch (err) {

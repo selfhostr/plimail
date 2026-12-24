@@ -536,7 +536,12 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/events',
     auth: 'session',
     query: z.object({ from: z.string(), to: z.string(), tz: z.string().optional() }),
-    responses: { 200: z.object({ events: z.array(Occurrence) }), 400: ErrorBody, 401: ErrorBody },
+    responses: {
+      /** `truncated`: the calendars hold more occurrences in the window than one answer takes; some are left out. */
+      200: z.object({ events: z.array(Occurrence), truncated: z.boolean().optional() }),
+      400: ErrorBody,
+      401: ErrorBody,
+    },
     spec: `${SPEC}#calendarlistevents`,
   },
   {

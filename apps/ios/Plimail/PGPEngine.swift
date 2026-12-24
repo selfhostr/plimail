@@ -30,7 +30,7 @@ struct PGPVerification: Decodable, Sendable, Hashable {
     var state: String
     var keyId: String?
     var fingerprint: String?
-    /// What the signature covers, when the message shows more than that: shown in its place.
+    /// What a good signature of an inline message covers: shown in place of the message.
     var text: String?
 }
 

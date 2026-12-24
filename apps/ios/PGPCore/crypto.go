@@ -38,7 +38,7 @@ type Verification struct {
 	State       string `json:"state"`
 	KeyID       string `json:"keyId,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
-	// What the signature covers, when the block it is in shows more than that (VerifyCleartext): shown in its place.
+	// What a good signature covers (VerifyCleartext): the only text to show, whatever else stands in the block.
 	Text string `json:"text,omitempty"`
 }
 
@@ -148,7 +148,7 @@ func VerifyCleartext(cleartext string, keysJSON []byte) []byte {
 		return marshal(Verification{State: "bad"})
 	}
 	v := verificationOf(&result.VerifyResult)
-	if v.State == "good" && hasArmorHeaders(cleartext) {
+	if v.State == "good" {
 		v.Text = string(result.Cleartext())
 	}
 	return marshal(v)

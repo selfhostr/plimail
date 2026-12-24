@@ -28,7 +28,7 @@ final class PGPReader {
     private(set) var phase: Phase = .checking
     /// The decrypted message, when `ready`.
     private(set) var plain: PGPOpened?
-    /// Of a signed message that shows lines nobody signed: the signed text, in place of the body.
+    /// Of an inline message with a good signature: the signed text, shown in place of the body.
     private(set) var signedText: String?
     /// The signature of the decrypted message.
     private(set) var plainVerdict: PGPVerdict = .unsigned

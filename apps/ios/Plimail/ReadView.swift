@@ -472,7 +472,7 @@ struct ReadView: View {
             // Never the server's body of an encrypted message: it is the ciphertext's wrapper.
             if let plain = pgp.plain { PGPPlainView(plain: plain) }
         } else if let signed = pgp?.signedText {
-            // The message shows more than what is signed (the lines of the signature's armor): the signed text alone.
+            // A good signature inside the text: what it covers, and nothing else of the message.
             PGPPlainText(text: signed)
         } else if let content {
             MessageBodyView(

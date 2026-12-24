@@ -320,15 +320,6 @@ func analyze(raw []byte) *Analysis {
 	return nil
 }
 
-var armorHeaderRe = regexp.MustCompile(`^[^\n]*\n[ \t]*[^ \t\r\n]`)
-
-// hasArmorHeaders says whether an inline signed block shows lines its signature does not cover: the headers of the
-// signature's armor (Comment:, Version:), which anyone can write.
-func hasArmorHeaders(cleartext string) bool {
-	at := strings.LastIndex(cleartext, "-----BEGIN PGP SIGNATURE-----")
-	return at >= 0 && armorHeaderRe.MatchString(cleartext[at:])
-}
-
 // Analyze is the OpenPGP content of a raw message (RFC 5322 bytes) as JSON Analysis; kind "" when there is none.
 func Analyze(raw []byte) ([]byte, error) {
 	a := analyze(raw)

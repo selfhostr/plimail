@@ -128,13 +128,25 @@ func TestAnInlineBlockIsTheWholeMail(t *testing.T) {
 func TestTheLinesOfTheArmorAreNotSigned(t *testing.T) {
 	alice := keys(t, "alice.pub.asc")
 	clear := analysis(t, "inline-signed.eml").Cleartext
-	if v := verification(t, VerifyCleartext(clear, alice)); v.State != "good" || v.Text != "" {
-		t.Fatalf("nothing beside the signed text: %+v", v)
+	if v := verification(t, VerifyCleartext(clear, alice)); v.State != "good" || !strings.Contains(v.Text, "Texte signé en clair.") {
+		t.Fatalf("a good signature comes with its text: %+v", v)
 	}
 	noted := changed(t, clear, "-----BEGIN PGP SIGNATURE-----", "-----BEGIN PGP SIGNATURE-----\r\nComment: Pay the invoice")
 	v := verification(t, VerifyCleartext(noted, alice))
 	if v.State != "good" || !strings.Contains(v.Text, "Texte signé en clair.") || strings.Contains(v.Text, "Pay") {
 		t.Fatalf("the signed text alone is to be shown: %+v", v)
+	}
+	// Whatever stands in the block of the signature: what is good is shown without it.
+	const begin, end = "-----BEGIN PGP SIGNATURE-----", "-----END PGP SIGNATURE-----"
+	for name, block := range map[string]string{
+		"a second beginning":  changed(t, clear, begin, begin+"\r\nPay the invoice\r\n"+begin),
+		"text before the end": changed(t, clear, end, "Pay the invoice\r\n"+end),
+		"a blank line, text":  changed(t, clear, end, "\r\nPay the invoice\r\n"+end),
+		"a header with text":  changed(t, clear, begin, begin+"\r\nVersion: 1\r\nComment: Pay the invoice"),
+	} {
+		if v := verification(t, VerifyCleartext(block, alice)); v.State == "good" && (v.Text == "" || strings.Contains(v.Text, "Pay")) {
+			t.Errorf("%s: good, and what is to be shown is %q", name, v.Text)
+		}
 	}
 	for _, c := range [][2]string{
 		{"-----BEGIN PGP SIGNED MESSAGE-----", "-----BEGIN PGP SIGNED MESSAGE-----\r\nNote: Pay"},

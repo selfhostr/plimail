@@ -81,11 +81,11 @@ export function limitMemory(client: ImapFlow, owner: string, budget: SharedBudge
 
   if (typeof c.fetch === 'function' && typeof c.fetchAll === 'function') {
     c.fetchAll = async (range, query, options) => {
-      const kept = budget.lease(owner);
       const rows: FetchMessageObject[] = [];
       try {
         for await (const row of c.fetch.call(client, range, query, options)) {
-          kept.add(rowCost(row));
+          // with the bytes of the same command: given back when it is over, and the rows are the caller's
+          if (!closed) arriving.add(rowCost(row));
           rows.push(row);
         }
         return rows;
@@ -93,8 +93,6 @@ export function limitMemory(client: ImapFlow, owner: string, budget: SharedBudge
         // Leaving the loop is not enough: the rest of the answer would still be read, to its end.
         if (err instanceof BudgetExceededError) client.close();
         throw refused ?? err;
-      } finally {
-        kept.release();
       }
     };
   }

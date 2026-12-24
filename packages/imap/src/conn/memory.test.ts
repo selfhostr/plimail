@@ -159,6 +159,16 @@ describe('an honest server, with the limits of production', () => {
     expect(rows.reduce((sum, r) => sum + rowCost(r), 0)).toBeLessThan(64 * MB);
   }, 60_000);
 
+  it('reads a mail of 150 MB on the smallest machine, when nothing else is being read', async () => {
+    const port = await imapServer(async (write) => {
+      await write(literal(1, 150 * MB));
+    });
+    const small = new SharedBudget({ what: 'test', perOwner: 64 * MB, total: 128 * MB, alone: 160 * MB });
+    const c = await open(port, small);
+    const rows = await c.fetchAll('1', { uid: true, headers: true }, { uid: true });
+    expect(rows[0]?.headers?.length).toBe(150 * MB);
+  }, 60_000);
+
   it('reads a mail with 50 MB attached, and one of 150 MB', async () => {
     let size = 70 * MB;
     const port = await imapServer(async (write) => {

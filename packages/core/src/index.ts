@@ -4,8 +4,10 @@ export {
   type BudgetLease,
   FairSlots,
   mailServerMemory,
+  memoryShare,
   SharedBudget,
   SlotTimeoutError,
+  usableMemory,
 } from './budget.ts';
 export { type Config, ConfigError, loadConfig, parseConfig } from './config.ts';
 export { decrypt, decryptBytes, deriveKey, encrypt, encryptBytes } from './crypto.ts';

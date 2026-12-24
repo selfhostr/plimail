@@ -4,7 +4,7 @@
 // allows it. Sessions of one account run one after the other, so two saves cannot interleave their read and
 // write of the script, and a refused login is not tried again with the same password for 10 minutes.
 import { isIP } from 'node:net';
-import { type Database, decrypt, type Logger } from '@plimail/core';
+import { type Database, decrypt, FairSlots, type Logger, SlotTimeoutError } from '@plimail/core';
 import {
   type Address,
   MANAGESIEVE_PORT,
@@ -23,6 +23,7 @@ import { SieveReadOnlyError, sieveReadOnly } from './readOnly.ts';
 export type SieveAccount = Pick<
   AccountRow,
   | 'id'
+  | 'user_id'
   | 'email_address'
   | 'imap_host'
   | 'smtp_host'
@@ -65,6 +66,14 @@ export type SieveConnectOptions = {
   /** Extra trusted CA certificates (tests). */
   ca?: ManageSieveOptions['ca'];
 };
+
+/**
+ * Sessions at once, and of one user: each holds a pooled database connection for its lock (pgAccountLock), so a user
+ * whose server is slow keeps one of them, never all.
+ */
+export const SIEVE_SESSIONS = { total: 3, perOwner: 1 };
+/** How long a session waits for its place. */
+const SIEVE_WAIT_MS = 60_000;
 
 export const SIEVE_AUTH_BACKOFF_MS = 10 * 60 * 1000;
 
@@ -115,6 +124,7 @@ export function createAccountSieve(opts: {
   const now = opts.now ?? Date.now;
   const readOnly = opts.readOnly ?? (() => sieveReadOnly());
   const serialize = createKeyedSerializer();
+  const slots = new FairSlots(SIEVE_SESSIONS);
   /** Account id -> the stored (encrypted) password the server refused, and when. */
   const refused = new Map<string, { pass: string; at: number }>();
   const lookup = async (host: string): Promise<Address[]> =>
@@ -135,7 +145,7 @@ export function createAccountSieve(opts: {
         throw new SieveAccountError('host_refused', "The account's password is only sent to its own servers");
       }
       const locked = opts.lock ?? (<T>(_id: string, fn: () => Promise<T>) => fn());
-      return serialize(account.id, () =>
+      const session = () =>
         locked(account.id, async () => {
           const failed = refused.get(account.id);
           if (failed && failed.pass === stored && now() - failed.at < SIEVE_AUTH_BACKOFF_MS) {
@@ -169,8 +179,16 @@ export function createAccountSieve(opts: {
             }
             throw err;
           }
-        }),
-      );
+        });
+      return serialize(account.id, async () => {
+        try {
+          return await slots.run(account.user_id, session, SIEVE_WAIT_MS);
+        } catch (err) {
+          if (err instanceof SlotTimeoutError)
+            throw new SieveError('timeout', 'Too many server filter sessions at the same time');
+          throw err;
+        }
+      });
     },
   };
 }

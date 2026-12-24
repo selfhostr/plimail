@@ -46,7 +46,10 @@ Old paths below are in the old backend (`backend/src/...`); "front" paths are in
 - **Rate limit.** 20 sessions a minute per user, every route counted (each is a login on the mail server):
   `429 { "error": "Too many requests to the mail server; try again in a minute", "code": "rate_limited" }`.
   Checked after the account is found, before connecting.
-- Every command has a 15 s deadline; a session that misses it is destroyed.
+- Every command has a 15 s deadline and the whole session 60 s; a session that misses one is destroyed. An answer
+  holds at most 256 KB, a script 4 MB.
+- At most 3 sessions at once in the process and **one per user**; the next ones wait up to 60 s for their turn
+  (each holds a database connection for the lock above).
 - **Body flags.** `activate`, `replaceActive` and `overwrite` are booleans in the front's requests. Any other
   value is read as the old router read it: absent takes the route's default, anything else counts by its
   truthiness (`null`, `0`, `""` are false; `1`, `"yes"` are true). It is never a 400 (`backend/src/routes/sieve.js` l. 163,

@@ -503,6 +503,45 @@ describe('script writes switched off (shadow run)', () => {
   });
 });
 
+describe('sessions at once', () => {
+  it('a user whose server is slow has one session, and one database connection, at a time', async () => {
+    let locked = 0;
+    let most = 0;
+    const waiting: Array<() => void> = [];
+    const account = createAccountSieve({
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      log: createTestDeps().log,
+      settings: async () => ({
+        allowPrivateHosts: true,
+        allowInsecureTls: true,
+        allowNonstandardPorts: false,
+      }),
+      resolveHost: async () => [],
+      // as pgAccountLock: a connection is held from here to the end of the session
+      lock: async () => {
+        most = Math.max(most, ++locked);
+        await new Promise<void>((go) => waiting.push(go));
+        locked--;
+        return undefined as never;
+      },
+    });
+    const id = (n: number) => `0000000${n}-2222-4333-8444-555555555555`;
+    const greedy = Array.from({ length: 5 }, (_, n) => account.run(accountRow(id(n)), async () => {}));
+    const other = account.run(accountRow(id(9), { user_id: 'other' }), async () => {});
+    await expect.poll(() => waiting.length).toBe(2);
+    expect(locked).toBe(2);
+    let ended = false;
+    void Promise.all([...greedy, other]).then(() => {
+      ended = true;
+    });
+    while (!ended) {
+      for (const go of waiting.splice(0)) go();
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(most).toBe(2);
+  });
+});
+
 describe('order of the first checks (as the old backend)', () => {
   it('answers 404 for an :accountId that is not a UUID before looking at name, content or rules', async () => {
     const s = await boot();

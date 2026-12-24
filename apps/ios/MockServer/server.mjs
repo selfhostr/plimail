@@ -863,6 +863,11 @@ var silent = false;
 // `GET /__mock/kept-log` says what the phone asked for ahead of any opening: the bodies read with `prefetch=1`, the
 // attachments, and every mark of read.
 const keptLog = { prefetched: [], attachments: [], reads: [] };
+// `GET /__mock/captive?mode=redirect|html200|html401`: the sign-in page of an airport Wi-Fi answers every API request in
+// place of the server (a redirect to another host, a 200 or a 401 in HTML). `GET /__mock/portal-log` says whether the
+// phone went to the page the redirect names, and with what.
+var captive = '';
+const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
 const device = {
   id: 'd0000000-0000-4000-8000-000000000001',
   name: 'iPhone',
@@ -956,6 +961,17 @@ const mockServer = createServer(async (req, res) => {
     return send(res, 200, { slowMs });
   }
   if (route === 'GET /__mock/kept-log') return send(res, 200, keptLog);
+  if (route === 'GET /__mock/captive') {
+    captive = url.searchParams.get('mode') ?? '';
+    return send(res, 200, { captive });
+  }
+  if (route === 'GET /__mock/portal-log') return send(res, 200, portalLog);
+  if (route === 'GET /portal') {
+    portalLog.hits += 1;
+    portalLog.hosts.push(`${req.headers.host} ${req.headers['user-agent'] ?? ''}`);
+    if (req.headers.authorization || req.headers.cookie) portalLog.withCredentials += 1;
+    return send(res, 200, { portal: true });
+  }
   if (route === 'GET /__mock/silent') {
     silent = url.searchParams.get('on') === '1';
     return send(res, 200, { silent });
@@ -979,6 +995,10 @@ const mockServer = createServer(async (req, res) => {
     slowMs = 0;
     silent = false;
     for (const key of Object.keys(keptLog)) keptLog[key] = [];
+    captive = '';
+    portalLog.hits = 0;
+    portalLog.withCredentials = 0;
+    portalLog.hosts = [];
     return send(res, 200, { reset: true });
   }
   // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
@@ -1062,6 +1082,14 @@ const mockServer = createServer(async (req, res) => {
   }
   if (offline) return req.socket.destroy();
   if (silent) return;
+  if (captive === 'redirect') {
+    res.writeHead(302, { Location: `http://127.0.0.1:${req.socket.localPort}/portal` });
+    return res.end();
+  }
+  if (captive === 'html200' || captive === 'html401') {
+    res.writeHead(captive === 'html200' ? 200 : 401, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<html><body>Sign in to the airport Wi-Fi</body></html>');
+  }
   if (slowMs > 0) await new Promise((done) => setTimeout(done, slowMs));
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });

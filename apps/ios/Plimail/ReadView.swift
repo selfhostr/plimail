@@ -882,7 +882,7 @@ struct ReadView: View {
                 store.show(String(localized: "Cette pièce jointe n'est pas gardée sur le téléphone."), isError: true)
                 return nil
             }
-            let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
+            let data = try await store.client.attachment(messageId: current.id, part: attachment.part, type: attachment.type)
             guard !data.isEmpty else { throw URLError(.zeroByteResource) }
             return try AttachmentFile.write(
                 data, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)

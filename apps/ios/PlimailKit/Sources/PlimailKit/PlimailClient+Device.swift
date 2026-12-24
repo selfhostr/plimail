@@ -444,10 +444,12 @@ extension PlimailClient {
                 store.save(nil)
                 return .signedOut
             }
-            if answer?.value2?.error == "Not authenticated" || answer?.value1 == nil && answer?.value2 == nil {
+            if answer?.value2?.error == "Not authenticated" {
                 store.save(nil)
                 throw PlimailError.unauthorized(nil)
             }
+            // A 401 that is not our JSON (nothing readable in it) is not a refused PIN, nor a refused session.
+            if answer?.value1 == nil && answer?.value2 == nil { throw URLError(.badServerResponse) }
             return .wrongPin
         case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
         case let other: throw Self.rejection(other)

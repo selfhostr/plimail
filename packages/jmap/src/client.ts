@@ -9,7 +9,9 @@
 //   then thrown as JmapRateLimitError. Nothing else is retried here: a 5xx may have run the methods, and
 //   only the caller knows whether running them twice is harmless.
 // - A changed `sessionState` in a response makes the next call fetch the session again first.
-// - Every exchange has a deadline for its headers and one for its whole body, and a byte cap.
+// - Every exchange has a deadline for its headers and one for its whole body, and a byte cap; what is arriving counts
+//   in the memory its user may hold (`memory`). `close()` ends the exchanges under way.
+import type { BudgetLease, SharedBudget } from '@plimail/core';
 import {
   JMAP_ERROR_PREFIX,
   JmapAuthError,
@@ -54,9 +56,14 @@ export type JmapClientOptions = {
   maxDownloadBytes?: number;
   /** 429 retries before JmapRateLimitError, and the longest Retry-After the client waits for. */
   rateLimit?: { retries: number; maxWaitMs: number };
+  /** The memory shared with the other accounts, and the user this client works for. */
+  memory?: { budget: SharedBudget; owner: string };
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 };
+
+/** Of one call: a lower cap on the answer than the client's, and who counts its bytes once it is read. */
+export type JmapCallOptions = { maxBytes?: number; onSize?: (bytes: number) => void };
 
 const DEFAULTS = {
   headersTimeoutMs: 15_000,
@@ -86,6 +93,8 @@ export class JmapClient {
   private readonly auth: JmapAuth;
   private readonly transport: JmapTransport;
   private readonly opts: typeof DEFAULTS;
+  private readonly memory: JmapClientOptions['memory'];
+  private readonly closed = new AbortController();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private cached: JmapSession | null = null;
@@ -103,8 +112,33 @@ export class JmapClient {
       maxDownloadBytes: options.maxDownloadBytes ?? DEFAULTS.maxDownloadBytes,
       rateLimit: options.rateLimit ?? DEFAULTS.rateLimit,
     };
+    this.memory = options.memory;
     this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.now = options.now ?? Date.now;
+  }
+
+  /** Ends every exchange under way and refuses the next ones: the account was stopped. */
+  close(): void {
+    this.closed.abort();
+  }
+
+  private assertOpen(): void {
+    if (this.closed.signal.aborted) throw new JmapTransportError('timeout', 'the account was stopped');
+  }
+
+  /** The body of `res`, its bytes counted in the user's memory until `use` is done with them. */
+  private async withBody<T>(
+    res: JmapHttpResponse,
+    maxBytes: number,
+    deadline: AbortSignal,
+    use: (bytes: Uint8Array) => T,
+  ): Promise<T> {
+    const held: BudgetLease | undefined = this.memory?.budget.lease(this.memory.owner);
+    try {
+      return use(await readBody(res, maxBytes, deadline, held && ((n) => held.add(n))));
+    } finally {
+      held?.release();
+    }
   }
 
   private authorization(): string {
@@ -124,7 +158,8 @@ export class JmapClient {
     body?: Uint8Array,
   ): Promise<{ res: JmapHttpResponse; deadline: AbortSignal }> {
     for (let attempt = 0; ; attempt++) {
-      const deadline = AbortSignal.timeout(this.opts.timeoutMs);
+      this.assertOpen();
+      const deadline = AbortSignal.any([AbortSignal.timeout(this.opts.timeoutMs), this.closed.signal]);
       const headersDeadline = AbortSignal.timeout(this.opts.headersTimeoutMs);
       let res: JmapHttpResponse;
       try {
@@ -184,13 +219,20 @@ export class JmapClient {
     return new JmapHttpError(res.status, `JMAP: HTTP ${res.status}`, wait);
   }
 
-  private async readJson(res: JmapHttpResponse, deadline: AbortSignal): Promise<unknown> {
-    const bytes = await readBody(res, this.opts.maxResponseBytes, deadline);
-    try {
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch {
-      throw new JmapProtocolError('JMAP: the response is not JSON');
-    }
+  private readJson(
+    res: JmapHttpResponse,
+    deadline: AbortSignal,
+    opts: JmapCallOptions = {},
+  ): Promise<unknown> {
+    const max = Math.min(opts.maxBytes ?? Number.POSITIVE_INFINITY, this.opts.maxResponseBytes);
+    return this.withBody(res, max, deadline, (bytes) => {
+      opts.onSize?.(bytes.byteLength);
+      try {
+        return JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        throw new JmapProtocolError('JMAP: the response is not JSON');
+      }
+    });
   }
 
   /** The session, fetched once and again after a response announced a new `sessionState`, or on `refresh`. */
@@ -216,7 +258,11 @@ export class JmapClient {
    * One API request. `using` defaults to core and mail. Checks the session's limits first; answers
    * the server's method responses as they are (an `error` invocation is not thrown: see `call`).
    */
-  async request(calls: JmapInvocation[], using: string[] = [CORE, MAIL]): Promise<JmapResponse> {
+  async request(
+    calls: JmapInvocation[],
+    using: string[] = [CORE, MAIL],
+    opts: JmapCallOptions = {},
+  ): Promise<JmapResponse> {
     const session = await this.session();
     for (const cap of using) {
       if (!(cap in session.capabilities)) throw new JmapCapabilityError(cap);
@@ -236,7 +282,7 @@ export class JmapClient {
       { 'Content-Type': 'application/json', Accept: 'application/json' },
       body,
     );
-    const parsed = await this.readJson(res, deadline);
+    const parsed = await this.readJson(res, deadline, opts);
     if (
       !isObject(parsed) ||
       !Array.isArray(parsed.methodResponses) ||
@@ -271,8 +317,9 @@ export class JmapClient {
     name: string,
     args: Record<string, unknown>,
     using?: string[],
+    opts?: JmapCallOptions,
   ): Promise<T> {
-    const { methodResponses } = await this.request([[name, args, 'c0']], using);
+    const { methodResponses } = await this.request([[name, args, 'c0']], using, opts);
     const answer = methodResponses.find((r) => r[2] === 'c0');
     if (!answer) throw new JmapProtocolError(`JMAP: no answer to ${name}`);
     return methodResult<T>(answer, name);
@@ -324,7 +371,7 @@ export class JmapClient {
       type: opts.type ?? 'application/octet-stream',
     });
     const { res, deadline } = await this.exchange('GET', url, { Accept: '*/*' });
-    return readBody(res, opts.maxBytes ?? this.opts.maxDownloadBytes, deadline);
+    return this.withBody(res, opts.maxBytes ?? this.opts.maxDownloadBytes, deadline, (bytes) => bytes);
   }
 }
 

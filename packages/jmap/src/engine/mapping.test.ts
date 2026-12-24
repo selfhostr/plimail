@@ -102,3 +102,24 @@ describe('bodyOfRaw', () => {
     );
   });
 });
+
+describe('a mailbox tree no honest server lists', () => {
+  it('refuses a chain whose paths would fill the memory, too many mailboxes, and a cycle stays harmless', () => {
+    const chain = Array.from({ length: 5_000 }, (_, i) => ({
+      id: `m${i}`,
+      name: 'x'.repeat(1_000),
+      parentId: i > 0 ? `m${i - 1}` : null,
+    }));
+    expect(() => mailboxFolders(chain)).toThrow(/too long|too deep/);
+    expect(() => mailboxFolders([...chain].reverse())).toThrow(/too long|too deep/);
+    expect(() =>
+      mailboxFolders(Array.from({ length: 10_001 }, (_, i) => ({ id: `m${i}`, name: `m${i}` }))),
+    ).toThrow(/more than 10000/);
+    const nested = Array.from({ length: 50 }, (_, i) => ({
+      id: `m${i}`,
+      name: `Folder ${i}`,
+      parentId: i > 0 ? `m${i - 1}` : null,
+    }));
+    expect(mailboxFolders(nested).at(-1)?.path.split('/')).toHaveLength(50);
+  });
+});

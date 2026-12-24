@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.maillist
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +21,7 @@ import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
+import io.selfhostr.plimail.feature.maillist.data.MailPage
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -28,10 +30,12 @@ import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.ownAddresses
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -69,6 +74,7 @@ sealed interface InboxTitle {
 data class AccountChip(val id: String, val initials: String, val color: Long, val name: String = initials)
 
 /** A row of the list, ready to draw. */
+@Immutable
 data class MessageItem(
     val id: String,
     val threadId: String?,
@@ -254,23 +260,51 @@ class InboxViewModel @Inject constructor(
     @Volatile
     private var readAt = System.nanoTime() - FRESH_NS
 
-    val state: StateFlow<InboxUiState> = combine(
+    /** What the server and the phone say of the list, its rows ready to draw. */
+    private class Built(val mailbox: Mailbox, val page: MailPage?, val meta: Meta, val rows: List<MessageItem>, val ids: Set<String>)
+
+    private val builder = RowBuilder()
+
+    /** Built apart from the main thread (hundreds of rows, their dates), and again only when one of its sources changes. */
+    private val built: Flow<Built> = combine(
         repo.current,
         repo.pages,
         combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
         combine(repo.accounts, repo.folders, repo.labels, repo.online, ::Meta),
-        local,
-    ) { mailbox, pages, hidden, meta, l ->
-        val (accounts, folders, labels, online) = meta
+        ::build,
+    ).flowOn(Dispatchers.Default)
+
+    private fun build(mailbox: Mailbox, pages: Map<Mailbox, MailPage>, hidden: Set<String>, meta: Meta): Built {
         val page = pages[mailbox]
-        val byId = labels.associate { it.id to it.toOption() }
-        val own = ownAddresses(accounts)
-        val sentBox = sentBox(mailbox, folders)
-        val rows = page?.rows.orEmpty().filter { it.id !in hidden }
-            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox, grouped = repo.grouped.value) }
-        val ids = rows.mapTo(HashSet()) { it.id }
-        val selection = l.selection?.filterTo(HashSet()) { it in ids }
-        InboxUiState(
+        val how = RowBuilder.How(
+            now = clock.now(),
+            unified = mailbox !is Mailbox.Folder,
+            labels = meta.labels,
+            own = ownAddresses(meta.accounts),
+            sentBox = sentBox(mailbox, meta.folders),
+            grouped = repo.grouped.value,
+        )
+        val rows = builder.build(page?.rows.orEmpty().filter { it.id !in hidden }, how)
+        return Built(mailbox, page, meta, rows, rows.mapTo(HashSet()) { it.id })
+    }
+
+    /** The first value is made at once: a list in memory is there on the first frame. */
+    val state: StateFlow<InboxUiState> = combine(built, local, ::draw).stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        draw(
+            build(repo.current.value, repo.pages.value, repo.hidden.value + undoCenter.hidden.value, Meta(repo.accounts.value, repo.folders.value, repo.labels.value, repo.online.value)),
+            local.value,
+        ),
+    )
+
+    private fun draw(list: Built, l: Local): InboxUiState {
+        val (accounts, folders, labels, online) = list.meta
+        val mailbox = list.mailbox
+        val page = list.page
+        val rows = list.rows
+        val selection = l.selection?.filterTo(HashSet()) { it in list.ids }
+        return InboxUiState(
             title = titleOf(mailbox, folders, accounts),
             selectedAccount = (mailbox as? Mailbox.Folder)?.takeIf { it.isInbox }?.accountId,
             accounts = accounts.orEmpty().map { it.toChip() },
@@ -293,7 +327,7 @@ class InboxViewModel @Inject constructor(
             newMails = l.arrived[mailbox]?.count ?: 0,
             newMailsMore = l.arrived[mailbox]?.more ?: false,
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
+    }
 
     private val trackers = HashMap<Mailbox, Arrivals>()
 
@@ -754,6 +788,42 @@ internal fun parseColor(hex: String?): Long? = parseLabelColor(hex)
 internal fun MailLabel.toOption() = LabelOption(id, name, parseLabelColor(color))
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
+
+/**
+ * The rows of a list, ready to draw. A row that did not change is the same object as before, so that a star or a count
+ * draws one row again and not the whole screen. Used by one thread at a time.
+ */
+internal class RowBuilder {
+    /** What the rows are drawn with, besides themselves. */
+    data class How(
+        val now: ZonedDateTime,
+        val unified: Boolean,
+        val labels: List<MailLabel>,
+        val own: Set<String>,
+        val sentBox: Boolean,
+        val grouped: Boolean,
+    )
+
+    private var how: How? = null
+    private var made = HashMap<String, Pair<MailRow, MessageItem>>()
+
+    fun build(rows: List<MailRow>, how: How): List<MessageItem> {
+        // A row says the hour or the day of its mail: it holds until midnight, or another time zone.
+        val day = how.copy(now = how.now.toLocalDate().atStartOfDay(how.now.zone))
+        val before = if (day == this.how) made else HashMap()
+        val byId = how.labels.associate { it.id to it.toOption() }
+        val next = HashMap<String, Pair<MailRow, MessageItem>>(rows.size * 2)
+        val items = rows.map { row ->
+            val known = before[row.id]?.takeIf { it.first == row }
+                ?: (row to row.toItem(how.now, how.unified, byId, how.own, how.sentBox, how.grouped))
+            next[row.id] = known
+            known.second
+        }
+        this.how = day
+        made = next
+        return items
+    }
+}
 
 /**
  * A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). The user's own

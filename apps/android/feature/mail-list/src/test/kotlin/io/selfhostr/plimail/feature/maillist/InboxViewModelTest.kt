@@ -830,4 +830,17 @@ class InboxViewModelTest {
         MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping(), pictures = pictures).clear()
         assertFalse(photo())
     }
+
+    @Test
+    fun `the rows are built away from the main thread`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val threads = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val vm = InboxViewModel(repo, { NOON.also { threads += Thread.currentThread().name } }, undo)
+        // The first frame, on the empty list, is the only one made here.
+        vm.state.await { it.rows.size == 2 }
+        threads.clear()
+        vm.toggleStar(vm.state.value.rows[0].id)
+        vm.state.await { it.rows[0].starred }
+        assertTrue(threads.isNotEmpty() && threads.all { it.startsWith("DefaultDispatcher") }, threads.toString())
+    }
 }

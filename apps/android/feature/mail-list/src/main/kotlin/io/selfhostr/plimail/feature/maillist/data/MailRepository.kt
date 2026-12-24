@@ -292,9 +292,11 @@ class MailRepository @Inject constructor(
                 throw e
             }
             if (asked != session) return
-            _pages.update { pages ->
-                val known = pages[mailbox].takeIf { keepOlder && grouped == grouping.grouped.value }
-                if (asked != session) pages else pages + (mailbox to (known?.let { mergeFirst(it, page, grouped) } ?: page))
+            withContext(Dispatchers.Default) {
+                _pages.update { pages ->
+                    val known = pages[mailbox].takeIf { keepOlder && grouped == grouping.grouped.value }
+                    if (asked != session) pages else pages + (mailbox to (known?.let { mergeFirst(it, page, grouped) } ?: page))
+                }
             }
             keep(gen) {
                 cache.replaceList(mailbox.key, mailbox.accountId, page.rows.map { it.toCached() }, page.total)
@@ -322,17 +324,19 @@ class MailRepository @Inject constructor(
         val gen = cache.generation
         val inMemory = _pages.value[mailbox]
         val base = inMemory ?: cache.list(mailbox.key)?.let { kept -> MailPage(kept.rows.map { it.toRow() }, nextCursor = null, kept.total) }
-        val kept = folder(mailbox)?.let { (accounts, path) -> cache.folderRows(accounts, path) }.orEmpty().map { it.toRow() }
+        val kept = folder(mailbox)?.let { (accounts, path) -> cache.folderRows(accounts, path) }.orEmpty()
         if (base == null && kept.isEmpty()) return
         // Not from the server: the whole of it goes when the server answers.
         val before = (base ?: MailPage(emptyList(), null, 0)).let { b -> if (inMemory == null) b.copy(phone = b.rows.mapTo(HashSet()) { it.id }) else b }
         val served = before.rows.filter { it.id !in before.phone }.mapTo(HashSet()) { it.id }
-        val rows = withKept(before.rows, kept, grouped = grouping.grouped.value, older = all || served.isEmpty())
-        val phone = rows.drop(rows.indexOfLast { it.id in served } + 1).mapTo(HashSet()) { it.id }
+        val merged = withContext(Dispatchers.Default) {
+            val rows = withKept(before.rows, kept.map { it.toRow() }, grouped = grouping.grouped.value, older = all || served.isEmpty())
+            val phone = rows.drop(rows.indexOfLast { it.id in served } + 1).mapTo(HashSet()) { it.id }
+            before.copy(rows = rows, total = maxOf(before.total, rows.size), phone = phone)
+        }
         _pages.update { pages ->
             // Read from the server meanwhile: that is newer. Signed out meanwhile: it is not for the next one.
-            if (asked != session || gen != cache.generation || pages[mailbox] !== inMemory) pages
-            else pages + (mailbox to before.copy(rows = rows, total = maxOf(before.total, rows.size), phone = phone))
+            if (asked != session || gen != cache.generation || pages[mailbox] !== inMemory) pages else pages + (mailbox to merged)
         }
     }
 
@@ -398,7 +402,7 @@ class MailRepository @Inject constructor(
             threaded = if (grouping.grouped.value && !flat(folder)) "true" else null,
             cursor = cursor,
         ).bodyOrThrow()
-        return MailPage(res.rows(), res.nextCursor, res.total)
+        return withContext(Dispatchers.Default) { MailPage(res.rows(), res.nextCursor, res.total) }
     }
 
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */
@@ -833,7 +837,7 @@ internal fun withKept(rows: List<MailRow>, kept: List<MailRow>, grouped: Boolean
     val dates = rowDates.filter { it > 0 }
     val newest = dates.maxOrNull() ?: 0
     val oldest = dates.minOrNull() ?: 0
-    // Each date is read once: there may be two thousand rows, on the main thread.
+    // Each date is read once: there may be two thousand rows.
     val missing = kept.map { it to epochMs(it.date) }.filter { (row, date) ->
         row.id !in known && when {
             rows.isEmpty() || date > newest -> true

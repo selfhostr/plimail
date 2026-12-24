@@ -34070,7 +34070,48 @@
               "messageId"
             ]
           },
+          "event": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "recurrenceId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "eventId",
+              "recurrenceId"
+            ]
+          },
+          "calendar": {
+            "type": "boolean"
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "files": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
           "search": {
+            "type": "boolean"
+          },
+          "otherMails": {
             "type": "boolean"
           }
         },
@@ -34217,6 +34258,9 @@
       "AiFoundMessage": {
         "type": "object",
         "properties": {
+          "ref": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -34261,6 +34305,27 @@
           },
           "hasAttachments": {
             "type": "boolean"
+          },
+          "files": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "part",
+                "name"
+              ]
+            }
           }
         },
         "required": [
@@ -34675,7 +34740,7 @@
             "maxLength": 20000
           },
           "searches": {
-            "maxItems": 4,
+            "maxItems": 5,
             "type": "array",
             "items": {
               "type": "string",
@@ -34688,6 +34753,53 @@
             "items": {
               "$ref": "#/components/schemas/AiFoundMessage"
             }
+          },
+          "event": {
+            "$ref": "#/components/schemas/AiEventItem"
+          },
+          "events": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiEventItem"
+            }
+          },
+          "reads": {
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiRead"
+            }
+          },
+          "files": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "size"
+              ]
+            }
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
           }
         },
         "required": [
@@ -38729,6 +38841,9 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/HeldSendStatusName"
+          },
+          "awaitingServer": {
+            "type": "boolean"
           },
           "result": {
             "$ref": "#/components/schemas/SendResult"
@@ -49751,6 +49866,118 @@
           "phone",
           "none"
         ]
+      },
+      "AiEventItem": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "eventId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "recurrenceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "allDay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eventId",
+          "recurrenceId",
+          "summary",
+          "start",
+          "end",
+          "allDay"
+        ]
+      },
+      "AiModelName": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "AiRead": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/AiFoundMessage"
+          },
+          "calendar": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 10
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "calendarSearch": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "event": {
+            "$ref": "#/components/schemas/AiEventItem"
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "part": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "messageId",
+              "part",
+              "name"
+            ]
+          },
+          "inbox": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "waiting"
+            ]
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
       }
     },
     "securitySchemes": {

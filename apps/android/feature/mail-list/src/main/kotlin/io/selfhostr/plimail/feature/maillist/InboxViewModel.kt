@@ -298,7 +298,7 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch {
             repo.current.collectLatest { mailbox ->
                 local.update { it.copy(selection = null, moving = false, confirmMarkAll = false, loading = true) }
-                load { repo.loadFirst(mailbox) }
+                load { repo.loadFirst(mailbox, keepOlder = true) }
                 local.update { it.copy(loading = false) }
             }
         }
@@ -322,7 +322,7 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch {
             repo.online.drop(1).filter { it }.collect {
                 val mailbox = repo.current.value
-                load { repo.loadFirst(mailbox) }
+                load { repo.loadFirst(mailbox, keepOlder = true) }
                 quietly { repo.refreshAccounts() }
                 quietly { repo.refreshLabels() }
             }
@@ -336,7 +336,8 @@ class InboxViewModel @Inject constructor(
 
     /**
      * Back on the list (from the reader, which may have archived, deleted or moved the mail, or the app brought
-     * back to the front): the first page and the accounts are read again, quietly. The first showing is the initial load's job.
+     * back to the front): the first page and the accounts are read again, quietly, and the rows further down stay. The first
+     * showing is the initial load's job.
      */
     fun resumed() {
         if (!shownOnce) {
@@ -347,7 +348,7 @@ class InboxViewModel @Inject constructor(
         if (resuming?.isActive == true) return
         val mailbox = repo.current.value
         resuming = viewModelScope.launch {
-            launch { load { repo.loadFirst(mailbox) } }
+            launch { load { repo.loadFirst(mailbox, keepOlder = true) } }
             // An account may have been added or removed in Réglages, or on the web: the filters follow. The mailbox of an
             // account that is gone gives way to every inbox.
             launch {
@@ -477,7 +478,7 @@ class InboxViewModel @Inject constructor(
         local.update { it.copy(selection = null) }
         viewModelScope.launch {
             repo.markAllRead(mailbox, targets)
-            load { repo.loadFirst(mailbox) }
+            load { repo.loadFirst(mailbox, keepOlder = true) }
         }
     }
 

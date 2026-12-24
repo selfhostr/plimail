@@ -5,6 +5,8 @@ import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MemoryMailCache
@@ -12,6 +14,8 @@ import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.maillist.data.MailRepository
+import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,7 +59,7 @@ class ReadViewModelTest {
         mock.close()
     }
 
-    private fun vm(threadId: String? = null, unified: Boolean = false): ReadViewModel {
+    private fun vm(threadId: String? = null, unified: Boolean = false, list: MailRepository? = null): ReadViewModel {
         val client = PlimailHttp.client(mock.current)
         return ReadViewModel(
             SavedStateHandle(mapOf("messageId" to MESSAGE, "threadId" to threadId, "unified" to unified)),
@@ -68,8 +72,18 @@ class ReadViewModelTest {
             undo,
             cache,
             network,
+            list = list,
         )
     }
+
+    /** The list the mail was opened from, with [rows] (the shape of `mail.getMessage` is a row's). */
+    private suspend fun listWith(vararg rows: String): MailRepository {
+        routes["GET /api/mail/messages"] = json(200, """{"messages":[${rows.joinToString(",") { it.dropLast(1) + ROW }}],"total":${rows.size},"nextCursor":null}""")
+        return MailRepository(mock.api(), mock.api(), mock.api(), cache, network, ConversationGrouping(InMemoryConversationGroupingPrefs(false), mock.api(), mock.api()))
+            .also { it.loadFirst(Mailbox.Unified) }
+    }
+
+    private fun MailRepository.rows() = pages.value.getValue(Mailbox.Unified).rows
 
     private fun basics(read: Boolean = false) {
         routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(read = read))
@@ -806,5 +820,40 @@ class ReadViewModelTest {
         cache.clear()
         vm.ready()
         assertNull(cache.message(MESSAGE))
+    }
+
+    @Test
+    fun `the list learns what the reader did, once the server took it`() = runTest {
+        basics(read = true)
+        val list = listWith(messageJson(read = true), messageJson(EARLIER, read = true))
+        val vm = vm(list = list)
+        vm.ready()
+        routes["PATCH /api/mail/messages/$MESSAGE/star"] = json(200, """{"ok":true,"is_starred":true}""")
+        vm.toggleFlag()
+        until { list.rows().first { it.id == MESSAGE }.starred }
+        routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":["$MESSAGE"],"noArchiveFolder":[]}""")
+        vm.archive()
+        assertEquals(2, list.rows().size)
+        until { undo.hidden.value.isEmpty() }
+        assertEquals(listOf(EARLIER), list.rows().map { it.id })
+    }
+
+    @Test
+    fun `a mail the server refused to move stays in the list, one it no longer has leaves it`() = runTest {
+        basics(read = true)
+        val list = listWith(messageJson(read = true))
+        val vm = vm(list = list)
+        vm.ready()
+        routes["POST /api/mail/messages/bulk-archive"] = json(200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT"]}""")
+        vm.archive()
+        until { undo.hidden.value.isEmpty() }
+        assertEquals(1, list.rows().size)
+        routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Message not found"}""")
+        vm(list = list)
+        until { list.rows().isEmpty() }
+    }
+
+    private companion object {
+        const val ROW = ""","thread_id":null,"reply_from_name":null,"reply_from_email":null,"reply_subject":null,"is_bulk":null,"reaction_emoji":null,"has_contact_photo":false,"labels":[]}"""
     }
 }

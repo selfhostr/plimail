@@ -30,6 +30,7 @@ import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
+import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.offline.epochMs
 import io.selfhostr.plimail.feature.maillist.offline.parts
 import io.selfhostr.plimail.feature.maillist.offline.searchText
@@ -65,6 +66,8 @@ class ReadViewModel @Inject constructor(
     private val cache: MailCache,
     private val network: NetworkMonitor,
     favicons: FaviconCache? = null,
+    /** The lists: they learn here what changed, as they read only their first page again on the way back. */
+    private val list: MailRepository? = null,
 ) : ViewModel() {
     /** Where the top line gets the sender's icon (the list's cache: an icon shown there is shown here at once). */
     val favicons: FaviconSource? = favicons
@@ -204,7 +207,10 @@ class ReadViewModel @Inject constructor(
         val detail = try {
             mail.mailGetMessage(id).bodyOrThrow()
         } catch (e: ApiException) {
-            if (e.status == 404 && !e.meansNoServer()) quietly { cache.guarded(gen) { cache.remove(listOf(id)) } }
+            if (e.status == 404 && !e.meansNoServer()) {
+                quietly { cache.guarded(gen) { cache.remove(listOf(id)) } }
+                list?.goneInReader(listOf(id))
+            }
             throw e
         }
         quietly {
@@ -262,6 +268,8 @@ class ReadViewModel @Inject constructor(
             if (runCatchingApi { mail.mailSetStar(messageId, MailSetStarRequest(starred = starred)).bodyOrThrow() } == null) {
                 updateMessage(messageId) { it.copy(isStarred = !starred) }
                 notice(ReadNotice.ActionFailed)
+            } else {
+                list?.changedInReader(messageId, starred = starred)
             }
         }
     }
@@ -269,8 +277,12 @@ class ReadViewModel @Inject constructor(
     /** Sent at once, then the reader closes; « Annuler » marks it read again. */
     fun markUnread() = act(ReadNotice.ActionFailed) {
         mail.mailSetRead(messageId, MailSetReadRequest(read = false)).bodyOrThrow()
+        list?.changedInReader(messageId, read = false)
         undo.offer(ToastText(R.string.read_done_unread)) {
-            undo.launchQuietly { mail.mailSetRead(messageId, MailSetReadRequest(read = true)).bodyOrThrow() }
+            undo.launchQuietly {
+                mail.mailSetRead(messageId, MailSetReadRequest(read = true)).bodyOrThrow()
+                list?.changedInReader(messageId, read = true)
+            }
         }
         true
     }
@@ -356,7 +368,8 @@ class ReadViewModel @Inject constructor(
         _state.update { it.copy(labelSheet = false) }
         val before = _state.value.message?.labelIds ?: return
         if ((add.isEmpty() && remove.isEmpty()) || refusedOffline()) return
-        updateMessage(messageId) { it.copy(labelIds = withLabels(it.labelIds, add, remove)) }
+        val after = withLabels(before, add, remove)
+        updateMessage(messageId) { it.copy(labelIds = after) }
         viewModelScope.launch {
             val result = runCatchingApi {
                 labelsApi.labelsApply(MailLabelApplyBody(ids = listOf(messageId), add = add.ifEmpty { null }, remove = remove.ifEmpty { null })).bodyOrThrow()
@@ -364,6 +377,8 @@ class ReadViewModel @Inject constructor(
             if (result == null || result.failed.isNotEmpty()) {
                 updateMessage(messageId) { it.copy(labelIds = before) }
                 notice(ReadNotice.LabelsFailed)
+            } else {
+                list?.changedInReader(messageId, labels = after)
             }
         }
     }
@@ -468,7 +483,11 @@ class ReadViewModel @Inject constructor(
                 failure
             }
             // It left its folder: the phone does not show it there without a network.
-            if (problem == null) quietly { cache.guarded(gen) { cache.remove(listOf(messageId)) } }
+            if (problem == null) {
+                quietly { cache.guarded(gen) { cache.remove(listOf(messageId)) } }
+                // Before its row stops being hidden.
+                if (cache.generation == gen) list?.goneInReader(listOf(messageId))
+            }
             problem?.let { undo.inform(ToastText(it)) }
         }
         _events.trySend(ReadEvent.Close)

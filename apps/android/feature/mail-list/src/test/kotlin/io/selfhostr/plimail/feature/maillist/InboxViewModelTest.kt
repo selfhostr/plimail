@@ -675,4 +675,63 @@ class InboxViewModelTest {
         assertEquals(listOf(yesterday.id()), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
         assertEquals("""{"ids":["${today.id()}"],"folder":"Archive"}""", routes.take("POST /api/mail/messages/bulk-move").body.readUtf8())
     }
+
+    private fun mailId(n: Int) = "%08d-0000-4000-8000-00000000000a".format(n)
+
+    /** Mail [n]: the higher, the older. */
+    private fun nth(n: Int, id: String = mailId(n)) = row(id, NOON.minusHours(n.toLong()).toInstant().toString(), subject = "Sujet $n", read = true)
+
+    private fun page(numbers: IntRange, next: String?) = list(*numbers.map { nth(it) }.toTypedArray(), next = next)
+
+    /** A list read down to its third page, 150 rows. */
+    private suspend fun threePages(): InboxViewModel {
+        routes.on("GET /api/mail/messages", 200, page(1..50, "c1"))
+        val vm = vm()
+        vm.resumed()
+        vm.state.await { it.rows.size == 50 && !it.loading }
+        for ((n, next) in listOf(2 to "c2", 3 to "c3")) {
+            routes.replace("GET /api/mail/messages", 200, page((n * 50 - 49)..(n * 50), next))
+            vm.loadMore()
+            vm.state.await { it.rows.size == n * 50 && !it.loadingMore }
+        }
+        return vm
+    }
+
+    @Test
+    fun `back on the list its pages stay, a new mail on top, one gone from the first page gone`() = runBlocking<Unit> {
+        val vm = threePages()
+        val before = routes.count("GET /api/mail/messages")
+        // 0 came, 7 was deleted on the web: the first page now ends at 50 again.
+        routes.replace("GET /api/mail/messages", 200, list(*((0..50) - 7).map { nth(it) }.toTypedArray(), next = "fresh"))
+        vm.resumed()
+        val s = vm.state.await { it.newMails == 1 && it.rows.size == 150 }
+        assertEquals(((0..150) - 7).map(::mailId), s.rows.map { it.id })
+        assertFalse(s.endReached)
+        // One request, as before; and the next page goes on from the last row, not from the first page.
+        assertEquals(before + 1, routes.count("GET /api/mail/messages"))
+        repeat(before + 1) { routes.take("GET /api/mail/messages") }
+        vm.loadMore()
+        assertEquals("c3", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("cursor"))
+    }
+
+    @Test
+    fun `a pull starts the list again from its first page`() = runBlocking<Unit> {
+        val vm = threePages()
+        routes.on("POST /api/mail/sync", 200, """{"ok":true}""")
+        routes.replace("GET /api/mail/messages", 200, page(1..50, "c1"))
+        vm.refresh()
+        assertEquals(50, vm.state.await { it.rows.size == 50 }.rows.size)
+    }
+
+    @Test
+    fun `what the reader did to a mail far down shows on the list, which does not read that page again`() = runBlocking<Unit> {
+        val vm = threePages()
+        repo.goneInReader(listOf(mailId(120)))
+        repo.changedInReader(mailId(130), read = false, starred = true)
+        routes.replace("GET /api/mail/messages", 200, page(1..50, "c1"))
+        vm.resumed()
+        val s = vm.state.await { it.rows.size == 149 && it.rows.any { r -> r.starred } }
+        assertTrue(s.rows.none { it.id == mailId(120) })
+        assertTrue(s.rows.single { it.starred }.let { it.id == mailId(130) && it.unread })
+    }
 }

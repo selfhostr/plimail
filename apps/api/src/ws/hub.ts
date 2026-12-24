@@ -540,7 +540,7 @@ export class WsHub {
     this.write(ws, userId, JSON.stringify({ type: 'connected' }));
     let windowEnds = 0;
     let frames = 0;
-    /** Counts a frame of any kind; false once the socket sent too many of them (it is then closing). */
+    /** Counts a frame; false once the socket sent too many of them (it is then closing). */
     const counted = (): boolean => {
       if (ws.readyState !== ws.OPEN) return false;
       const at = Date.now();
@@ -554,9 +554,6 @@ export class WsHub {
       ws.close(WsCloseCode.policy, WsCloseReason.tooManyFrames);
       return false;
     };
-    // The frames of the protocol itself, which the library answers alone.
-    ws.on('ping', counted);
-    ws.on('pong', counted);
     // Attached only now, so frames sent during the lookup or to a refused socket are never parsed.
     ws.on('message', (raw, isBinary) => {
       if (!counted()) return;

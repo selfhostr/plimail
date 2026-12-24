@@ -418,7 +418,8 @@ describe('voice notes: transcription', () => {
     const statuses: unknown[] = [];
     for (let i = 0; i < 3; i++) {
       const message = await w.sendVoice(a.m1, a.team, '', heavy);
-      statuses.push(message.attachments[0]?.voice?.transcript?.status);
+      const voice = message.attachments[0]?.voice as { transcript: { status: string } };
+      statuses.push(voice.transcript.status);
       if (statuses[i] === 'pending') await w.settled(message.attachments[0]?.id as string);
     }
     expect(statuses).toEqual(['pending', 'pending', 'unavailable']);

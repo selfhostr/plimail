@@ -254,7 +254,7 @@ describe('WsHub limits of one socket', () => {
     const error = 'x'.repeat(200_000);
     // Forty megabytes: far more than the system keeps for a connection by itself.
     for (let i = 0; i < 200 && deps.hub.count('a') === 2; i++) {
-      deps.hub.send('a', { type: 'account_error', accountId: 'acc1', error });
+      deps.hub.send('a', { type: 'account_error', accountId: 'acc1', error, code: 'connection' });
       await until(() => reading.frames.length === i + 2, 5000);
     }
     await until(() => deps.hub.count('a') === 1);
@@ -262,14 +262,10 @@ describe('WsHub limits of one socket', () => {
     reading.ws.close();
   });
 
-  it.each([
-    ['frames', (ws: WebSocket) => ws.send(JSON.stringify({ type: 'ping' }))],
-    ['pings of the protocol', (ws: WebSocket) => ws.ping()],
-  ])('closes a socket that sends too many %s', async (_name, one) => {
+  it('closes a socket that sends too many frames', async () => {
     const { url, deps } = await start();
     const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
-    for (let i = 0; i < WS_FRAME_LIMIT.max; i++) one(o.ws);
-    o.ws.send(JSON.stringify({ type: 'activity', visible: true }));
+    for (let i = 0; i <= WS_FRAME_LIMIT.max; i++) o.ws.send(JSON.stringify({ type: 'ping' }));
     expect(await o.closed).toEqual({ code: 1008, reason: 'Too many frames' });
     expect(o.frames.length).toBeLessThanOrEqual(WS_FRAME_LIMIT.max + 1);
   });

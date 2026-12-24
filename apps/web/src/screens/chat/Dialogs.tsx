@@ -8,8 +8,8 @@ import { type ChatMember, useDeleteTeam, useSaveTeam } from './api.ts';
 import { ChannelIcon } from './ChannelIcon.tsx';
 import s from './Chat.module.css';
 import { useAddable } from './ExternalTag.tsx';
-import { PeoplePicker, withAdmins } from './PeoplePicker.tsx';
 import { failureText } from './failure.ts';
+import { PeoplePicker, withAdmins } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
 export function ChatModal(props: {

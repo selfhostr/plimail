@@ -25,6 +25,7 @@ import s from './Chat.module.css';
 import { Composer } from './Composer.tsx';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
+import { failureText } from './failure.ts';
 import { IconEdit, IconMore, IconPaperclip, IconReplies } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import menus from './Menus.module.css';
@@ -34,7 +35,6 @@ import { tb } from './moreStrings.ts';
 import { type PostMark, postMark } from './postMark.ts';
 import { MessageMenu } from './Reactions.tsx';
 import { useScrollView } from './scrollView.ts';
-import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';
@@ -81,11 +81,8 @@ const mayDelete = (
   m: { authorId: string | null; webhookId?: string | null | undefined; webhook: boolean; createdAt: string },
   who: Deleter,
 ) =>
-  (who.manager &&
-    (m.webhook || who.viewer.orgAdmin || !writtenBeforePosts(m, who.viewer.postsSince))) ||
-  (m.webhook
-    ? m.webhookId != null && who.mineHooks.has(m.webhookId)
-    : m.authorId === who.viewer.userId);
+  (who.manager && (m.webhook || who.viewer.orgAdmin || !writtenBeforePosts(m, who.viewer.postsSince))) ||
+  (m.webhook ? m.webhookId != null && who.mineHooks.has(m.webhookId) : m.authorId === who.viewer.userId);
 
 const mayDeleteMessage = (m: ChatMessage, who: Deleter) => !m.deletedAt && mayDelete(m, who);
 
@@ -335,36 +332,36 @@ function PostList(props: {
                       <PostRow post={p} onOpen={() => props.onOpen(p.id)} />
                       {/* A webhook's post has no author id: a manager or the webhook's creator may delete it. */}
                       {(mayDeletePost(p, props) || mayEditPost(p, props.viewer)) && (
-                          <span className={s.postRowTool}>
-                            <MenuTrigger>
-                              <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
-                              <Popover placement="bottom end" offset={6} className={menus.popover}>
-                                <Menu
-                                  aria-label={tc.more}
-                                  className={pop.menu}
-                                  onAction={(key) =>
-                                    key === 'edit'
-                                      ? props.onEditPost(p.id)
-                                      : setDeleting({ id: p.id, post: true, replies: p.replyCount })
-                                  }
-                                >
-                                  {mayEditPost(p, props.viewer) && (
-                                    <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
-                                      <IconEdit size={16} />
-                                      {tc.edit}
-                                    </MenuItem>
-                                  )}
-                                  {mayDeletePost(p, props) && (
-                                    <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
-                                      <IconTrash size="md" />
-                                      {tb.postDelete.deletePost}
-                                    </MenuItem>
-                                  )}
-                                </Menu>
-                              </Popover>
-                            </MenuTrigger>
-                          </span>
-                        )}
+                        <span className={s.postRowTool}>
+                          <MenuTrigger>
+                            <IconButton icon={<IconMore />} aria-label={`${tc.more} : ${nameOf(p)}`} />
+                            <Popover placement="bottom end" offset={6} className={menus.popover}>
+                              <Menu
+                                aria-label={tc.more}
+                                className={pop.menu}
+                                onAction={(key) =>
+                                  key === 'edit'
+                                    ? props.onEditPost(p.id)
+                                    : setDeleting({ id: p.id, post: true, replies: p.replyCount })
+                                }
+                              >
+                                {mayEditPost(p, props.viewer) && (
+                                  <MenuItem id="edit" textValue={tc.edit} className={pop.item}>
+                                    <IconEdit size={16} />
+                                    {tc.edit}
+                                  </MenuItem>
+                                )}
+                                {mayDeletePost(p, props) && (
+                                  <MenuItem id="delete" className={cx(pop.item, pop.itemDanger)}>
+                                    <IconTrash size="md" />
+                                    {tb.postDelete.deletePost}
+                                  </MenuItem>
+                                )}
+                              </Menu>
+                            </Popover>
+                          </MenuTrigger>
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

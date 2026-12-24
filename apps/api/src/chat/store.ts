@@ -1507,7 +1507,8 @@ export async function deleteMessage(
     } else if (
       who.manager &&
       who.posts &&
-      (who.orgAdmin || !writtenBeforePosts({ createdAt: iso(row.created_at) as string }, iso(row.posts_since)))
+      (who.orgAdmin ||
+        !writtenBeforePosts({ createdAt: iso(row.created_at) as string }, iso(row.posts_since)))
     ) {
       cascade = true;
     } else {

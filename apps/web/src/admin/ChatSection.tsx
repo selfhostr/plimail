@@ -315,9 +315,7 @@ function OrgPage({ org }: { org: ChatAdminOrg }) {
 
 const GB = 1024 ** 3;
 const sizeOf = (bytes: number) =>
-  bytes < GB
-    ? formatSize(bytes)
-    : adx.orgs.gigabytes(formatNumber(bytes / GB, { maximumFractionDigits: 1 }));
+  bytes < GB ? formatSize(bytes) : adx.orgs.gigabytes(formatNumber(bytes / GB, { maximumFractionDigits: 1 }));
 
 const SPACES = [5, 10, 20, 50, 100, 200, 500, 1000];
 

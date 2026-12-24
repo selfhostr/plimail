@@ -41,6 +41,7 @@ import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { dayLabel } from './dayLabel.ts';
 import { ExternalTag } from './ExternalTag.tsx';
+import { failureText } from './failure.ts';
 import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { LinkPreviews } from './LinkPreviews.tsx';
 import {
@@ -59,7 +60,6 @@ import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { ReplyLine, useAnswering } from './reply/Reply.tsx';
 import { useScrollView } from './scrollView.ts';
-import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 import { ToLatest } from './ToLatest.tsx';
 import { useAutoGrow } from './useAutoGrow.ts';

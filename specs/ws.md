@@ -37,8 +37,8 @@ listener, so broadcasts reach sockets on both.
 
 **Frame limits.** `maxPayload` 16 KiB and `maxFragments` 1: a client frame larger than 16 KiB, or a
 message split over several frames, closes the connection instead of being buffered. The client only
-ever sends a ping, an activity or a typing signal: past 100 frames in 10 s (the protocol's own pings
-included) the socket is closed `1008` `Too many frames`.
+ever sends a ping, an activity or a typing signal: past 100 frames in 10 s the socket is closed
+`1008` `Too many frames`. The pings of the protocol itself are bounded by the `ws` library (`maxPendingAutoPongs`).
 
 **Unsent data.** A socket whose client stopped reading is cut (no close frame, which would wait behind the
 rest) once more than 1 MiB waits for it. The client connects again and reads what it missed over REST.

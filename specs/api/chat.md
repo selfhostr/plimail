@@ -499,14 +499,14 @@ file stays with its message (deleting the team deletes it; its uploader leaving 
 Per person, on all their devices together; past one of them `429 { "error": "Too many requests", "code":
 "rate_limited" }` with `Retry-After`. An external person has the second number.
 
-| What                                                                                        | Limit                    |
-| ------------------------------------------------------------------------------------------- | ------------------------ |
-| [chat.send](#chatsend)                                                                      | 120 (60) a minute        |
-| edits, deletions and removed previews of messages, [chat.updateTeam](#chatupdateteam)       | 120 (60) a minute        |
-| reactions put or taken off                                                                  | 240 (120) a minute       |
-| [chat.openDirect](#chatopendirect); of which direct messages that did not exist             | 120 (60) a minute; 100 (30) an hour |
-| [chat.createTeam](#chatcreateteam)                                                          | 60 an hour               |
-| [chat.getAttachment](#chatgetattachment)                                                    | 1200 (600) a minute      |
+| What                                                                                  | Limit                               |
+| ------------------------------------------------------------------------------------- | ----------------------------------- |
+| [chat.send](#chatsend)                                                                | 120 (60) a minute                   |
+| edits, deletions and removed previews of messages, [chat.updateTeam](#chatupdateteam) | 120 (60) a minute                   |
+| reactions put or taken off                                                            | 240 (120) a minute                  |
+| [chat.openDirect](#chatopendirect); of which direct messages that did not exist       | 120 (60) a minute; 100 (30) an hour |
+| [chat.createTeam](#chatcreateteam)                                                    | 60 an hour                          |
+| [chat.getAttachment](#chatgetattachment)                                              | 1200 (600) a minute                 |
 
 The bots ([chat-bots.md](chat-bots.md)) and the incoming webhooks ([below](#chatwebhookingress)) have their own.
 

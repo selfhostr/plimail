@@ -20,11 +20,11 @@ import {
 } from './api.ts';
 import { BotAvatar } from './BotAvatar.tsx';
 import { ExternalTag } from './ExternalTag.tsx';
+import { failureText } from './failure.ts';
 import { IconCheck, IconMessage, IconMicOff, IconOut } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
 import { settingsItems, useSettingsAction } from './mute.tsx';
-import { failureText } from './failure.ts';
 import { tc } from './strings.ts';
 
 export type MenuPerson = {
@@ -85,7 +85,10 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
   // The menu is gone by the time the server answers: these promises outlive it, a mutation's callbacks do not.
   const failed = (err: unknown) =>
     void showToast({
-      text: failureText(err, tc.rooms.actionFailed), tone: 'error', close: { label: tc.rooms.dismiss } });
+      text: failureText(err, tc.rooms.actionFailed),
+      tone: 'error',
+      close: { label: tc.rooms.dismiss },
+    });
   const act = (key: string) => {
     onClose();
     if (conversation && setSettings(conversation, key)) return;

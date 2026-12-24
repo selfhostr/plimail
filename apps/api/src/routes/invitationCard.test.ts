@@ -305,6 +305,35 @@ describe('calendar.getMessageInvitation', () => {
     expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org']]);
   });
 
+  it('answers an update of the same assistant for its new time, without naming a mail as the phones do', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    const desk = 'desk@example.org';
+    const moved = { ...meeting, sentBy: desk, start: '20990304T090000Z', end: '20990304T100000Z' };
+    const verdict = { sender_verified: true, sender_failed: false };
+    const list = async () => (await json(await kit.call('GET', '/api/calendar/invitations'))).invitations;
+    const accept = () =>
+      kit.call('POST', '/api/calendar/invitations/reply', {
+        uid: 'm1',
+        status: 'ACCEPTED',
+        calendarId: cal.calendarId,
+      });
+    await mailed(kit, account, 'REQUEST', { ...meeting, sentBy: desk }, desk, verdict);
+    expect(await list()).toMatchObject([{ start: '2099-03-01T09:00:00.000Z', verified: false }]);
+    expect((await accept()).status).toBe(200);
+    expect(await list()).toEqual([]);
+    // Moved once answered: asked again, for the new time, and answered for it.
+    await mailed(kit, account, 'REQUEST', { ...moved, sequence: 1 }, desk, verdict);
+    expect(await list()).toMatchObject([{ start: '2099-03-04T09:00:00.000Z', source: 'mail' }]);
+    expect((await accept()).status).toBe(200);
+    expect(kit.deps.calendar.sent.map((m) => m.to)).toEqual([['boss@example.org'], ['boss@example.org']]);
+    expect(kit.deps.calendar.sent.at(-1)?.icalEvent.content).toContain('20990304T090000Z');
+    // Someone else who knows the UID is not asked about.
+    await mailed(kit, account, 'REQUEST', { ...moved, sequence: 5 }, 'eve@evil.example', verdict);
+    expect(await list()).toEqual([]);
+  });
+
   it('mails nobody when ORGANIZER is a list of addresses', async () => {
     kit = await createKit();
     const account = await mailAccount(kit);

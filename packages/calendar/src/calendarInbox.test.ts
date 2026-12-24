@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type CalendarCopyRow,
   fromOrganizer,
+  type InvitationSources,
   invitationOf,
   invitations,
   type MailInviteRow,
@@ -344,6 +345,148 @@ describe('iMIP sender checks', () => {
     ).toBeUndefined();
     const other = { ...copy, ical: copy.ical.replaceAll('carla@partner.example.com', 'zoe@example.org') };
     expect(invitationOf({ ...base, calendar: [other] }, UID, null, id)).toBeUndefined();
+  });
+
+  // The list, as the phones read it: they answer by UID alone, without naming a mail.
+  describe('the list, when the mail is not from the ORGANIZER itself', () => {
+    const DAY3 = '2026-12-03T09:00:00.000Z';
+    const DAY4 = '2026-12-04T09:00:00.000Z';
+    const DESK = 'desk@partner.example.com';
+    const moved = (seq: number, ics = REQUEST) => revision(ics, seq).replaceAll('20261203T1', '20261204T1');
+    const later = { date: '2026-11-12T09:00:00Z' };
+    const latest = { date: '2026-11-14T09:00:00Z' };
+    const desk = (id: string, over: Partial<MailInviteRow> = {}) =>
+      mailRow({ message_id: id, from_email: DESK, ...over });
+    const answered = {
+      uid: UID,
+      recurrence_id: '',
+      partstat: 'ACCEPTED',
+      sequence: 0,
+      answered_at: '2026-11-11T08:00:00Z',
+    };
+    /** The list, and what an answer without `messageId` is about: always the same meeting. */
+    const listed = (sources: Omit<InvitationSources, 'myEmails' | 'nowMs'>) => {
+      const all = { ...sources, myEmails: ME, nowMs: NOW };
+      const list = invitations(all);
+      expect(invitationOf(all, UID, null)).toEqual(list[0]);
+      return list;
+    };
+
+    it.each([
+      ['an assistant with SENT-BY', DESK, 'carla@partner.example.com'],
+      ['a shared Google calendar', 'ann@partner.example.com', 'c_1a2b3c@group.calendar.google.com'],
+      ['a service', 'noreply@booking.example', 'carla@partner.example.com'],
+    ])('%s: the update moves the meeting, the cancellation withdraws it', (_, from, organizer) => {
+      const of = (ics: string) => ics.replaceAll('carla@partner.example.com', organizer);
+      for (const verdict of [{ sender_verified: true, sender_failed: false }, { sender_verified: null }]) {
+        const first = desk('d1', { from_email: from, ical: of(REQUEST), ...verdict });
+        const update = desk('d2', {
+          from_email: from.toUpperCase(),
+          ical: of(moved(1)),
+          ...later,
+          ...verdict,
+        });
+        const withdraw = desk('d3', {
+          from_email: from,
+          ical: of(cancel(2)),
+          method: 'CANCEL',
+          ...latest,
+          ...verdict,
+        });
+        expect(listed({ mail: [first, update] })).toMatchObject([
+          { sequence: 1, start: DAY4, verified: false, messageId: 'd2', messageIds: ['d2', 'd1'] },
+        ]);
+        expect(listed({ mail: [first, update, withdraw] })).toEqual([]);
+        // Not from the card of an earlier mail either.
+        const all = { mail: [first, update, withdraw], myEmails: ME, nowMs: NOW };
+        expect(invitationOf(all, UID, null, 'd2')).toBeUndefined();
+      }
+    });
+
+    it('a mail that arrived out of order, or an older revision, does not take the meeting back', () => {
+      expect(listed({ mail: [desk('d2', { ical: moved(1) }), desk('d1', later)] })).toMatchObject([
+        { sequence: 1, start: DAY4 },
+      ]);
+    });
+
+    it('once answered, the same sender still moves or withdraws the meeting in the calendar', () => {
+      const mail = [desk('d1'), desk('d2', { ical: moved(1), ...later })];
+      const withdraw = desk('d3', { ical: cancel(2), method: 'CANCEL', ...latest });
+      const known = { calendar: [copy], replies: [answered] };
+      expect(listed({ mail, ...known })).toMatchObject([
+        { source: 'mail', status: 'NEEDS-ACTION', sequence: 1, start: DAY4, eventId: copy.id },
+      ]);
+      expect(listed({ mail: [...mail, withdraw], ...known })).toEqual([]);
+      // Nothing says who brought a copy that was not answered from a mail, or was before this one came.
+      expect(listed({ mail, calendar: [copy] })).toMatchObject([{ source: 'calendar', start: DAY3 }]);
+      const after = mail.map((m) => ({ ...m, ...later }));
+      expect(listed({ mail: after, ...known })).toMatchObject([{ source: 'calendar', start: DAY3 }]);
+    });
+
+    it('someone else who knows the UID changes nothing, whatever their server says', () => {
+      for (const verdict of [{ sender_verified: true }, { sender_verified: null }]) {
+        const update = spoofed({ ical: sentBy(moved(7)), ...later, ...verdict });
+        const withdraw = spoofed({
+          message_id: 'f2',
+          ical: sentBy(cancel(8)),
+          method: 'CANCEL',
+          ...later,
+          ...verdict,
+        });
+        for (const first of [desk('d1'), mailRow({ message_id: 'd1' })]) {
+          for (const known of [{}, { calendar: [copy], replies: [answered] }]) {
+            expect(listed({ mail: [first, update, withdraw], ...known })).toMatchObject([
+              { sequence: 0, start: DAY3, messageIds: ['d1'] },
+            ]);
+          }
+        }
+      }
+    });
+
+    it('a forged From of the same sender changes nothing: the server reports it, or files it in Junk', () => {
+      for (const forged of [{ sender_failed: true }, { junk: true }, { special_use: '\\Junk' }]) {
+        const update = desk('d2', { ical: moved(7), ...later, ...forged });
+        const withdraw = desk('d3', { ical: cancel(8), method: 'CANCEL', ...later, ...forged });
+        for (const known of [{}, { calendar: [copy], replies: [answered] }]) {
+          expect(listed({ mail: [desk('d1'), update, withdraw], ...known })).toMatchObject([
+            { sequence: 0, start: DAY3, messageIds: ['d1'] },
+          ]);
+        }
+      }
+    });
+
+    it("the organizer's own mail counts before an assistant's", () => {
+      const update = desk('d2', { ical: moved(1), ...later });
+      expect(listed({ mail: [desk('d1'), mailRow(), update] })).toMatchObject([
+        { sequence: 0, start: DAY3, verified: true },
+      ]);
+    });
+
+    it('goes on with the next organizer only once the first one withdrew it', () => {
+      const carl = 'carl@other.example';
+      const theirs = (over: Partial<MailInviteRow> = {}) =>
+        mailRow({
+          message_id: 'n1',
+          from_email: carl,
+          ical: moved(2).replaceAll('carla@partner.example.com', carl),
+          ...later,
+          ...over,
+        });
+      const withdraw = mailRow({ message_id: 'c1', ical: cancel(1), method: 'CANCEL', ...later });
+      expect(listed({ mail: [mailRow(), withdraw, theirs()] })).toMatchObject([
+        { organizer: { email: carl }, start: DAY4, verified: true, messageIds: ['n1'] },
+      ]);
+      // While it stands, anyone could name themselves: it stays with the first.
+      const stays = [{ organizer: { email: 'carla@partner.example.com' }, start: DAY3 }];
+      expect(listed({ mail: [mailRow(), theirs({ sender_verified: true })] })).toMatchObject(stays);
+      expect(listed({ mail: [mailRow(), theirs()], calendar: [copy] })).toMatchObject(stays);
+      // Withdrawn, and nobody the mail is really from took it over.
+      for (const other of [{ from_email: SPOOF }, { sender_failed: true }, { junk: true }])
+        expect(listed({ mail: [mailRow(), withdraw, theirs(other)] })).toEqual([]);
+      // Nor when the withdrawal itself was forged.
+      const forged = { ...withdraw, sender_failed: true };
+      expect(listed({ mail: [mailRow(), forged, theirs()] })).toMatchObject(stays);
+    });
   });
 
   it('a CANCEL not from the organizer withdraws nothing', () => {

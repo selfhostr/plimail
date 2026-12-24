@@ -32,6 +32,7 @@ import {
   consumePinAttempt,
   EMAIL_CODE_SEND_LIMIT,
   RECOVERY_EMAIL_LINK_LIMIT,
+  RESET_LINK_LIMIT,
   SECOND_FACTOR_LIMIT,
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
@@ -1388,13 +1389,23 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
     }
     const user = holders[0];
     if (!user?.password_hash) return;
+    // Said to nobody but the log: the answer that already went out is the same for every address.
+    const limitKey = `reset-link:${user.id}`;
+    if (auth.limiter.consume(limitKey, RESET_LINK_LIMIT.max, RESET_LINK_LIMIT.windowMs).limited) {
+      log.warn({ userId: user.id }, 'forgot-password: too many reset links for this account, none sent');
+      return;
+    }
     const token = randomBytes(32).toString('hex');
     const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
     // System email only, no fallback option: a personal account would keep the link in its Sent folder.
-    await auth.mailer.send({
+    const mail = {
       to: address,
       subject: 'Reset your Plimail password',
       text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+    };
+    await auth.mailer.send(mail).catch((err) => {
+      auth.limiter.release(limitKey);
+      throw err;
     });
     // Only once the mail is out: a failed send leaves the earlier link working.
     await db.transaction().execute(async (trx) => {

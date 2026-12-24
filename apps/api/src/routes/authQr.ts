@@ -11,6 +11,7 @@ import {
   DEVICE_NAME_MAX,
   DEVICE_PLATFORMS,
   type DevicePlatform,
+  deviceSessionId,
   listActiveDevices,
 } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -161,6 +162,17 @@ export function registerAuthQrRoutes(api: Api): void {
 
   function ownerOf(c: Ctx): string {
     return ownerKey(c.get('session').id ?? '');
+  }
+
+  /**
+   * Whether the sign-in that approved a request still holds. Ending one session or the others does not move the epoch,
+   * so an approval waiting to be collected would otherwise open a new sign-in after it.
+   */
+  async function approverSignedIn(userId: string, owner: string | null): Promise<boolean> {
+    const sessions = await deps.sessions.listUser(userId);
+    if (sessions.some((s) => ownerKey(s.id) === owner)) return true;
+    const devices = await listActiveDevices(deps.db, userId, deps.auth.now(), deps.config.deviceLifetimes);
+    return devices.some((d) => ownerKey(deviceSessionId(d.id)) === owner);
   }
 
   /** The `mfa_enforcement = required` check: the account must hold some second factor. */
@@ -465,8 +477,8 @@ export function registerAuthQrRoutes(api: Api): void {
       .select([...USER_COLUMNS, sessionEpochSql.as('session_epoch')])
       .where('id', '=', pairing.userId)
       .executeTakeFirst();
-    if (!user || Number(user.session_epoch) !== epoch) {
-      // A password changed (or the account went) since the approval: nothing is issued.
+    if (!user || Number(user.session_epoch) !== epoch || !(await approverSignedIn(user.id, pairing.owner))) {
+      // A password changed, the browser was signed out or the account went since the approval: nothing is issued.
       store.end(pairing, 'expired');
       announce(pairing);
       return gone();
@@ -600,6 +612,7 @@ export function registerAuthQrRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user || Number(user.session_epoch) !== epoch) return gone();
+    if (!(await approverSignedIn(user.id, request.owner))) return gone();
     // Nobody typed a credential in this browser: not a fresh re-authentication (no `reauthAt`).
     const answer = await completeSignIn(c, user, null, epoch, { reauthenticated: false });
     const ip = clientIp(c);

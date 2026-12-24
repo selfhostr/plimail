@@ -2084,7 +2084,7 @@ shows the QR needs no polling (the long-poll of [auth.qrPairStatus](#authqrpairs
 - A browser signed in by B is a normal session: listed by [auth.sessions](#authsessions), ended by
   [auth.revokeSession](#authrevokesession) or `auth.revokeOtherSessions`.
 - Pending requests: the user denies them; logging out the session that created a pairing (A) or that
-  scanned a request (B) cancels it; an epoch bump (password change, reset, admin) between approval and
+  scanned a request (B), or ending it from another one, cancels it, approved or not; an epoch bump (password change, reset, admin) between approval and
   completion makes the completion fail (`404`): the token or session is never issued under an old epoch.
 
 ### Rate limits

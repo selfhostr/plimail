@@ -20,6 +20,7 @@ import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
 import io.selfhostr.plimail.api.endpoints.AutoreplyApi
 import io.selfhostr.plimail.api.endpoints.RulesApi
+import io.selfhostr.plimail.api.endpoints.SieveApi
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.api.endpoints.SyncApi
 import io.selfhostr.plimail.api.endpoints.SystemApi
@@ -123,6 +124,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun autoreplyApi(retrofit: Retrofit): AutoreplyApi = retrofit.create(AutoreplyApi::class.java)
+
+    @Provides
+    @Singleton
+    fun sieveApi(retrofit: Retrofit): SieveApi = retrofit.create(SieveApi::class.java)
 
     @Provides
     @Singleton

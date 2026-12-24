@@ -5,6 +5,7 @@ import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.AutoreplyApi
 import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.RulesApi
+import io.selfhostr.plimail.api.endpoints.SieveApi
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
@@ -33,6 +34,11 @@ private fun acct(id: String, extra: String = "") = """
      "signature_enabled":true,"categorization_enabled":false,"auto_cc_addresses":[],"auto_bcc_addresses":[],"aliases":[]$extra}
 """.trimIndent()
 
+private fun sieve(placement: String, exists: Boolean = true) = """
+    {"supported":true,"implementation":"Dovecot","extensions":[],"scripts":[],"active":"plimail","otherActive":null,"placement":"$placement",
+     "canInclude":true,"plimail":{"exists":$exists,"managed":true,"rules":[],"vacation":null,"content":null}}
+""".trimIndent()
+
 private fun body(r: RecordedRequest): JsonObject = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
 
 private fun ruleRow(id: String, enabled: Boolean, conditions: String, actions: String) = """
@@ -57,7 +63,7 @@ class ManageSettingsTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun account(id: String) = AccountFormViewModel(SavedStateHandle(mapOf("id" to id)), mock.api<AccountsApi>())
+    private fun account(id: String) = AccountFormViewModel(SavedStateHandle(mapOf("id" to id)), mock.api<AccountsApi>(), mock.api<SieveApi>())
     private fun rules() = RulesViewModel(mock.api<RulesApi>(), mock.api<AccountsApi>())
     private fun rule(id: String?) = RuleEditViewModel(SavedStateHandle(if (id == null) emptyMap() else mapOf("id" to id)), mock.api<RulesApi>(), mock.api<AccountsApi>())
 
@@ -120,6 +126,60 @@ class ManageSettingsTest {
         vm.delete()
         assertTrue(vm.state.until { it.done }.done)
         assertEquals(1, routes.calls("DELETE /api/accounts/a").size)
+    }
+
+    private suspend fun removal(sieve: String, answer: String): AccountFormViewModel {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("GET /api/sieve/a", 200, sieve)
+        routes.on("DELETE /api/accounts/a", 200, answer)
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
+        vm.askDelete()
+        return vm
+    }
+
+    private fun asked() = routes.calls("DELETE /api/accounts/a").single().requestUrl!!.queryParameter("serverFilters")
+
+    @Test
+    fun `removing an account also stops its filters on the server, unless unticked`() = runTest {
+        val vm = removal(sieve("active"), """{"ok":true,"serverFilters":"off"}""")
+        assertTrue(vm.state.value.offersStop && vm.state.value.stopFilters)
+        vm.delete()
+        assertFalse(vm.state.until { it.done }.filtersLeft)
+        assertEquals("off", asked())
+    }
+
+    @Test
+    fun `unticked, the server is not asked to stop anything`() = runTest {
+        val vm = removal(sieve("included"), """{"ok":true}""")
+        vm.setStopFilters(false)
+        vm.delete()
+        assertFalse(vm.state.until { it.done }.filtersLeft)
+        assertNull(asked())
+    }
+
+    @Test
+    fun `nothing is offered where nothing of Plimail runs, or for a Google account`() = runTest {
+        for (status in listOf(sieve("inactive"), sieve("active", exists = false), """{"supported":false,"reason":"unreachable"}""")) {
+            routes.reset("GET /api/sieve/a")
+            assertFalse(removal(status, """{"ok":true}""").state.until { !it.offersStop }.offersStop)
+        }
+        routes.reset("GET /api/accounts")
+        routes.on("GET /api/accounts", 200, "[${acct("g", ""","oauth_provider":"google"""")}]")
+        val google = account("g")
+        google.state.until { !it.loading && it.form.email.isNotEmpty() }
+        google.askDelete()
+        assertFalse(google.state.value.offersStop)
+        assertTrue(routes.calls("GET /api/sieve/g").isEmpty())
+    }
+
+    @Test
+    fun `filters that could not be stopped are said before the screen closes`() = runTest {
+        val vm = removal(sieve("active"), """{"ok":true,"serverFilters":"failed"}""")
+        vm.delete()
+        assertFalse(vm.state.until { it.filtersLeft }.done)
+        vm.filtersLeftRead()
+        assertTrue(vm.state.value.done)
     }
 
     @Test

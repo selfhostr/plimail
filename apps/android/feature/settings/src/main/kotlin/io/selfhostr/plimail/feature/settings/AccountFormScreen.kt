@@ -2,16 +2,25 @@ package io.selfhostr.plimail.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -24,6 +33,7 @@ import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
+import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 
 @Composable
@@ -141,9 +151,34 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
         AlertDialog(
             onDismissRequest = vm::cancelDelete,
             title = { Text(stringResource(R.string.settings_account_delete_title)) },
-            text = { Text(stringResource(R.string.settings_account_delete_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+                    Text(stringResource(R.string.settings_account_delete_body))
+                    if (state.offersStop) StopFiltersRow(state.stopFilters, vm::setStopFilters)
+                }
+            },
             confirmButton = { TextButton(onClick = vm::delete) { Text(stringResource(R.string.settings_delete), color = colors.warningInk) } },
             dismissButton = { TextButton(onClick = vm::cancelDelete) { Text(stringResource(R.string.settings_cancel)) } },
         )
+    }
+    if (state.filtersLeft) {
+        AlertDialog(
+            onDismissRequest = vm::filtersLeftRead,
+            title = { Text(stringResource(R.string.settings_account_deleted_title)) },
+            text = { Text(stringResource(R.string.settings_account_filters_left)) },
+            confirmButton = { TextButton(onClick = vm::filtersLeftRead) { Text(stringResource(R.string.settings_ok)) } },
+        )
+    }
+}
+
+@Composable
+internal fun StopFiltersRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Size.touch).testTag("stopFilters").toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.size(Space.s5))
+        Text(stringResource(R.string.settings_account_stop_filters), Modifier.weight(1f))
     }
 }

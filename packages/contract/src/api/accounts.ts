@@ -200,6 +200,22 @@ export const AliasBody = z.object({
 
 export const ReconnectQuery = z.object({ wait: z.string().optional() });
 
+/**
+ * `delete?serverFilters=off`: also stops the filters and the out-of-office reply Plimail put on the mail server, which
+ * otherwise go on running there without the account.
+ */
+export const RemoveAccountQuery = z.object({ serverFilters: z.literal('off').optional() });
+
+/**
+ * `serverFilters`, only when asked: `off` they are stopped, `none` there were none running, `failed` they may still
+ * run, `unknown` the server cannot be asked and nothing says there were any. The account is removed in every case.
+ */
+export const AccountRemoved = z.object({
+  ok: z.literal(true),
+  serverFilters: z.enum(['off', 'none', 'failed', 'unknown']).optional(),
+});
+export type AccountRemoved = z.infer<typeof AccountRemoved>;
+
 /** Answer of `reconnect` without `wait`. */
 export const ReconnectAccepted = OkBody;
 
@@ -345,7 +361,8 @@ export const accountsRoutes = defineRoutes([
     path: '/api/accounts/:id',
     auth: 'session',
     params: AccountIdParams,
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
+    query: RemoveAccountQuery,
+    responses: { 200: AccountRemoved, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#accountsdelete`,
   },
   {

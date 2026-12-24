@@ -103,17 +103,23 @@ function looksLikeHtml(text: string): boolean {
 const isDegenerateText = (text: string): boolean =>
   /<!--/.test(text) || /<\/[a-z][a-z0-9:-]*\s*>/i.test(text) || /^\s*(?:\(\s*\)|\[\s*\]|<\s*>)/.test(text);
 
+// The raw HTML of a stranger: htmlparser2 pays the depth of the tree at each start tag (../../../mime html5.ts), and a
+// preview never needs what comes after this many.
+const MAX_TAGS = 5_000;
+
 function visibleHtmlText(html: string): string {
   let out = '';
   let skipDepth = 0;
   let visible = 0;
   let done = false;
+  let tags = 0;
   const separate = () => {
     if (out && !/\s$/.test(out)) out += ' ';
   };
   const parser = new Parser(
     {
       onopentag(name) {
+        if (++tags >= MAX_TAGS) done = true;
         if (SKIP_TAGS.has(name)) skipDepth++;
         else if (!skipDepth) separate();
       },
@@ -138,7 +144,7 @@ function visibleHtmlText(html: string): string {
     { decodeEntities: true, lowerCaseTags: true },
   );
   try {
-    const chunk = 65536;
+    const chunk = 16384;
     for (let i = 0; i < html.length && !done; i += chunk) parser.write(html.slice(i, i + chunk));
     parser.end();
   } catch {

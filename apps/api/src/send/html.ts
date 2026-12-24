@@ -34,7 +34,7 @@ export function composeHtmlToText(html: string): string {
     .replace(/<(p|div|h[1-6]|tr|blockquote|pre|ul|ol|table)\b[^>]*>/gi, '\n')
     .replace(/<[^>]*>/g, '');
   return decodeEntities(text)
-    .replace(/[ \t ]+\n/g, '\n')
+    .replace(/[ \t\u00a0]+/g, (run, at: number, all: string) => (all[at + run.length] === '\n' ? '' : run))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

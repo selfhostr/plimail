@@ -339,7 +339,8 @@ export const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
 /** All the inline images of one body together. */
 export const MAX_INLINE_TOTAL_BYTES = 30 * 1024 * 1024;
 
-const HTTP_IMAGE = /<img\b[^>]*\bsrc\s*=\s*["']?\s*http:\/\//i;
+// One place for each run of white space, and no `<` inside a tag (stored bodies escape it): linear on any body.
+const HTTP_IMAGE = /<img\b[^<>]*\bsrc\s*=\s*(?:["']\s*)?http:\/\//i;
 
 /** A stored body worth fetching again: unresolved cid: images, http images from before, image parts. */
 export function needsRepair(row: BodyRow): boolean {

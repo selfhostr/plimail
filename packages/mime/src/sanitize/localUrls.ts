@@ -16,7 +16,7 @@
 // escapes are decoded and comments skipped is dropped whole.
 import { mapSrcset } from './remoteImages.ts';
 import { type AttrEdit, editTag, type ScannedAttr, scanTags } from './tags.ts';
-import { decodeAttr, encodeAttr } from './text.ts';
+import { decodeAttr, encodeAttr, trimChars } from './text.ts';
 
 /** `held`: as `serve`, in a body whose images storage took out: the references that start so stay. */
 export type LocalUrlPass = 'store' | 'serve' | { held: string };
@@ -54,18 +54,20 @@ export function keptSrcset(value: string, pass: LocalUrlPass): string | null {
     return kept ?? DROPPED;
   });
   if (!dropped) return marked;
-  const out = marked
-    .split(new RegExp(`${DROPPED}[^,]*(?:,|$)`))
-    .join('')
-    .replace(/^[\s,]+|[\s,]+$/g, '');
+  const out = trimChars(
+    marked.split(new RegExp(`${DROPPED}[^,]*(?:,|$)`)).join(''),
+    (c) => c === 0x2c || /\s/.test(String.fromCharCode(c)),
+  );
   return out === '' ? null : out;
 }
 
 // --- CSS ---------------------------------------------------------------------------------------
 
-const URL_TOKEN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]*))\s*\)/gi;
+// Each run of white space has one place to go: with `\s*` on both sides of a part that may be empty, a long run was split
+// in every way, for minutes.
+const URL_TOKEN = /url\(\s*(?:"([^"]*)"\s*|'([^']*)'\s*|([^\s"'()]+)\s*)?\)/gi;
 const IMPORT_RULE =
-  /@import\s*(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]*))\s*\)|"([^"]*)"|'([^']*)')[^;]*;?/gi;
+  /@import\s*(?:url\(\s*(?:"([^"]*)"\s*|'([^']*)'\s*|([^\s"'()]+)\s*)?\)|"([^"]*)"|'([^']*)')[^;]*;?/gi;
 // Functions whose quoted strings are image URLs.
 const IMAGE_FUNCTION = /(?:-webkit-)?image-set\(|\bimage\(|\bsrc\(|cross-fade\(/gi;
 

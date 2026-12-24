@@ -217,7 +217,13 @@ export function keyProblem(bytes: Uint8Array, email: string, now: Date): 'revoke
 
 function validDate(value: string | null | undefined): Date | null {
   if (!value) return null;
-  const t = Date.parse(value.replace(/\s*\([^)]*\)\s*$/, ''));
+  // The comment that may end a date, `(CET)`, read from the end: one pass, whatever the sender wrote.
+  let date = value.trimEnd();
+  if (date.endsWith(')')) {
+    const open = date.indexOf('(', date.lastIndexOf(')', date.length - 2) + 1);
+    if (open >= 0) date = date.slice(0, open).trimEnd();
+  }
+  const t = Date.parse(date);
   return Number.isNaN(t) ? null : new Date(t);
 }
 

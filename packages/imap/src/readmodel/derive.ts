@@ -28,8 +28,10 @@ function addressesIn(value: string): string[] {
     const part = current.trim();
     current = '';
     if (!part) return;
-    const angle = /<([^>]+)>\s*$/.exec(part);
-    const email = angle ? (angle[1] as string) : part.includes('@') ? part : '';
+    // `<...>` at the end, read from the end: a stranger may write thousands of `<`.
+    const open = part.endsWith('>') ? part.indexOf('<', part.lastIndexOf('>', part.length - 2) + 1) : -1;
+    const angle = open >= 0 ? part.slice(open + 1, -1) : '';
+    const email = angle || (part.includes('@') ? part : '');
     const v = email.trim().toLowerCase();
     if (v.includes('@')) out.push(v);
   };

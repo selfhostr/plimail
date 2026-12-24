@@ -20,6 +20,7 @@ import {
   refOf,
   roleFolder,
   rolePaths,
+  SPAM_RULE,
 } from './store.ts';
 
 /**
@@ -68,6 +69,20 @@ const CARRIED = [
 ] as const;
 
 const carriedList = sql.join(CARRIED.map((c) => sql.ref(c)));
+
+/** What the receiving server said of the sender (specs/api/mail-sender-verified.md): of the mail, not of its folder. */
+const VERDICT = sql`sender_verified, sender_failed`;
+/**
+ * The verdict of the moved row `m`, for its new place. Not into nor out of Junk, where a mail is never verified: the next
+ * sync judges it again there, from its headers.
+ */
+const carriedVerdict = (m: string, dest: string) => {
+  const kept = (
+    column: string,
+  ) => sql`CASE WHEN EXISTS (SELECT 1 FROM folders f WHERE f.account_id = ${sql.ref(`${m}.account_id`)}
+    AND f.path IN (${sql.ref(`${m}.folder`)}, ${dest}) AND (${SPAM_RULE} OR f.path = (SELECT a.folder_mappings->>'spam' FROM email_accounts a WHERE a.id = f.account_id))) THEN NULL ELSE ${sql.ref(`${m}.${column}`)} END`;
+  return { verified: kept('sender_verified'), failed: kept('sender_failed') };
+};
 
 type DroppedRow = { message_id: string | null; thread_id: string | null; date: Date | null };
 /** Per account and destination folder: the rows dropped after a move without a new UID, waiting for a sync. */
@@ -121,6 +136,7 @@ export async function relocate(
     });
     return null;
   }
+  const verdict = carriedVerdict('messages', dest);
   return db.transaction().execute(async (trx) => {
     const there = await trx
       .selectFrom('messages')
@@ -134,7 +150,13 @@ export async function relocate(
       if (there) await trx.deleteFrom('messages').where('id', '=', there.id).execute();
       await trx
         .updateTable('messages')
-        .set({ folder: dest, uid: String(newUid), synced_at: sql`now()` })
+        .set({
+          folder: dest,
+          uid: String(newUid),
+          synced_at: sql`now()`,
+          sender_verified: sql<boolean | null>`${verdict.verified}`,
+          sender_failed: sql<boolean | null>`${verdict.failed}`,
+        })
         .where('id', '=', row.id)
         .execute();
       return row.id;
@@ -154,8 +176,9 @@ export async function relocate(
       return there.id;
     }
     const { rows } = await sql<{ id: string }>`
-      INSERT INTO messages (account_id, folder, uid, ${carriedList})
-      SELECT account_id, ${dest}, ${String(newUid)}, ${carriedList} FROM messages WHERE id = ${row.id}
+      INSERT INTO messages (account_id, folder, uid, ${carriedList}, ${VERDICT})
+      SELECT account_id, ${dest}, ${String(newUid)}, ${carriedList}, ${verdict.verified}, ${verdict.failed}
+      FROM messages WHERE id = ${row.id}
       RETURNING id`.execute(trx);
     // The new row keeps the pin of the old one, which the delete below takes away.
     if (rows[0])
@@ -185,6 +208,7 @@ export async function relocateMany(
     throw new Error('relocateMany: one account at a time');
   const ids = moves.map((m) => m.row.id);
   const uids = moves.map((m) => String(m.newUid));
+  const verdict = carriedVerdict('messages', dest);
   await ctx.db.transaction().execute(async (trx) => {
     const there = await sql<{ id: string; uid: string }>`
       SELECT id, uid FROM messages
@@ -212,8 +236,8 @@ export async function relocateMany(
     }
     const fresh = moves.filter((m) => !synced.has(String(m.newUid)));
     if (fresh.length > 0) {
-      await sql`INSERT INTO messages (account_id, folder, uid, ${carriedList})
-        SELECT account_id, ${dest}, v.new_uid, ${carriedList}
+      await sql`INSERT INTO messages (account_id, folder, uid, ${carriedList}, ${VERDICT})
+        SELECT account_id, ${dest}, v.new_uid, ${carriedList}, ${verdict.verified}, ${verdict.failed}
         FROM unnest(${fresh.map((m) => m.row.id)}::uuid[], ${fresh.map((m) => String(m.newUid))}::bigint[]) AS v(old_id, new_uid)
         JOIN messages ON messages.id = v.old_id`.execute(trx);
       // The new rows keep the pin of the old ones, which the delete below takes away.
@@ -841,8 +865,12 @@ export async function copyMessage(
   }
   try {
     if (uid === null) throw new Error('no destination uid');
-    const { rows } = await sql<{ id: string }>`INSERT INTO messages (account_id, folder, uid, ${carriedList})
-      SELECT account_id, ${folder}, ${String(uid)}, ${carriedList} FROM messages WHERE id = ${row.id}
+    const verdict = carriedVerdict('messages', folder);
+    const { rows } = await sql<{
+      id: string;
+    }>`INSERT INTO messages (account_id, folder, uid, ${carriedList}, ${VERDICT})
+      SELECT account_id, ${folder}, ${String(uid)}, ${carriedList}, ${verdict.verified}, ${verdict.failed}
+      FROM messages WHERE id = ${row.id}
       ON CONFLICT DO NOTHING RETURNING id`.execute(ctx.db);
     // A sync already filed that uid: its row stands, and the folder's sync settles the counts.
     if (rows.length === 0) throw new Error('destination uid already filed');

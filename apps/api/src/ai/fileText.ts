@@ -12,6 +12,8 @@ const MEMORY_MB = 384;
 /** Files read at once on the instance, and how many may wait. */
 const CONCURRENCY = 2;
 const MAX_WAITING = 32;
+/** Of those, what one person may have waiting: the files of a question, given at once. One is read at a time. */
+const MAX_WAITING_EACH = 5;
 
 // Next to the bundle (dist/fileTextWorker.mjs) or next to this file in development (type stripping).
 function workerUrl(): URL {
@@ -49,25 +51,38 @@ function run(job: FileJob, timeoutMs: number): Promise<FileText> {
   });
 }
 
-let running = 0;
-const waiting: Array<() => void> = [];
+/** Whose files are being read: one each, so that nobody's slow files hold every slot. */
+const reading = new Set<string>();
+const waiting: Array<{ owner: string; go: () => void }> = [];
 
-/** Reads a file, whatever it is named. Never throws: a file that cannot be read says why. */
+/** Starts what may start, in the order it came. */
+function startNext(): void {
+  while (reading.size < CONCURRENCY) {
+    const at = waiting.findIndex((w) => !reading.has(w.owner));
+    if (at === -1) return;
+    const [next] = waiting.splice(at, 1);
+    if (!next) return;
+    reading.add(next.owner);
+    next.go();
+  }
+}
+
+/** Reads a file of `owner`, whatever it is named. Never throws: a file that cannot be read says why. */
 export async function fileText(
+  owner: string,
   bytes: Uint8Array,
   maxChars: number,
   timeoutMs = FILE_READ_TIMEOUT_MS,
 ): Promise<FileText> {
-  if (running >= CONCURRENCY) {
-    if (waiting.length >= MAX_WAITING) return { ok: false, reason: 'busy' };
-    await new Promise<void>((go) => waiting.push(go));
-  } else running++;
+  if (reading.has(owner) || reading.size >= CONCURRENCY) {
+    const own = waiting.filter((w) => w.owner === owner).length;
+    if (waiting.length >= MAX_WAITING || own >= MAX_WAITING_EACH) return { ok: false, reason: 'busy' };
+    await new Promise<void>((go) => waiting.push({ owner, go }));
+  } else reading.add(owner);
   try {
     return await run({ bytes, maxChars }, timeoutMs);
   } finally {
-    // A slot that frees up is handed over as it is.
-    const next = waiting.shift();
-    if (next) next();
-    else running--;
+    reading.delete(owner);
+    startNext();
   }
 }

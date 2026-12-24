@@ -965,7 +965,7 @@ export function registerAiRoutes(api: Api): void {
       const got = await withTimeout(ops.fetchPart(refOf(row), part), BODY_FETCH_TIMEOUT_MS);
       if (!got) return { ok: false, reason: 'broken' };
       if (got.content.byteLength > AI_FILE_MAX_BYTES) return { ok: false, reason: 'too_large' };
-      return fileText(got.content, AI_ATTACHMENT_MAX_CHARS);
+      return fileText(userId, got.content, AI_ATTACHMENT_MAX_CHARS);
     },
   });
 
@@ -999,7 +999,7 @@ export function registerAiRoutes(api: Api): void {
           413,
         );
       }
-      const result = await files.readNew(stored.id, data);
+      const result = await files.readNew(userId, stored.id, data);
       return c.json(
         fileView({ id: stored.id, name, size: stored.size }, result, seesImages(target.model)),
         201,

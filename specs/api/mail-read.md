@@ -881,8 +881,8 @@ antivirus: it reads names, magic bytes and container headers, runs nothing, and 
     the BLOCK tier. Not for `epub` (books carry scripts by design). Only the first level is read.
   - `pdfScript`: a PDF naming `/JavaScript`, `/JS`, `/OpenAction`, `/AA` or `/Launch`, as a whole name
     (`/JSON` is another name), `#xx` escapes decoded (`/J#61vaScript`). Looked for in the file's text and
-    in its Flate object streams (`/Type /ObjStm`), at most 256 of them, 8 MiB each and 32 MiB in all once
-    inflated.
+    in its Flate object streams (`/Type /ObjStm`), at most 256 of them tried, 8 MiB each and 32 MiB in all once
+    inflated, a stream that does not inflate counting too.
 
   A ZIP is read from its central directory (the End Of Central Directory record searched over the last
   64 KiB, ZIP64 read, an archive after other data found from the directory's end), else from its local
@@ -894,11 +894,12 @@ antivirus: it reads names, magic bytes and container headers, runs nothing, and 
 - **`scanned`.** `true` when the bytes were read and checked. `false` when only the name was: a stored
   size over 25 MiB decoded (the stored size counts encoded bytes, so up to a third more plus 64 KiB is
   still read; over it, no IMAP read), bytes over 25 MiB once read, the server not returning the part, a
-  failed or timed out fetch (40 s, as a body), or past the first 100 attachments of the message. A failed
+  failed or timed out fetch (40 s, as a body), a check not finished within 10 s, or past the first 100
+  attachments of the message. A failed
   part never fails the answer and never hides the others; it is logged as a warning (message id and part).
   The frontend must show `scanned: false` as "not analysed", never as safe.
 - **Reading.** Each part is fetched whole (`fetchParts`), at most 4 parts at once in the process, and
-  dropped once scanned.
+  dropped once scanned. A PDF, and any part over 256 KiB, is scanned in a worker thread.
 - **Cache.** In memory, per process: the verdicts of 5000 parts, least recently used out first, keyed as
   the download's ETag (row id, account, folder, UIDVALIDITY, UID, Message-ID, part). Never the bytes. A
   failed fetch is not kept, so the next request tries again. Two requests for the same part at once share

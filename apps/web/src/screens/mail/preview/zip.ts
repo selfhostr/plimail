@@ -36,13 +36,20 @@ export function listZip(bytes: Uint8Array): ZipEntry[] {
   return out;
 }
 
-export async function readZipEntry(bytes: Uint8Array, e: ZipEntry, maxBytes: number): Promise<Uint8Array> {
+/** An entry's bytes. Past `maxBytes` it throws or, with `truncate`, gives the first `maxBytes`. */
+export async function readZipEntry(
+  bytes: Uint8Array,
+  e: ZipEntry,
+  maxBytes: number,
+  { truncate = false } = {},
+): Promise<Uint8Array> {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (e.offset + 30 > bytes.length || u32(v, e.offset) !== 0x04034b50) throw new Error('broken zip entry');
   const start = e.offset + 30 + u16(v, e.offset + 26) + u16(v, e.offset + 28);
   const data = bytes.subarray(start, start + e.compressedSize);
   if (data.length !== e.compressedSize) throw new Error('truncated zip entry');
-  if (e.method === 0) {
+  if (e.method === 0 || data.length === 0) {
+    if (data.length > maxBytes && truncate) return data.subarray(0, maxBytes);
     if (data.length > maxBytes) throw new Error('zip entry too large');
     return data;
   }
@@ -64,7 +71,10 @@ export async function readZipEntry(bytes: Uint8Array, e: ZipEntry, maxBytes: num
     total += value.length;
     if (total > maxBytes) {
       await reader.cancel();
-      throw new Error('zip entry too large');
+      if (!truncate) throw new Error('zip entry too large');
+      chunks.push(value.subarray(0, value.length - (total - maxBytes)));
+      total = maxBytes;
+      break;
     }
     chunks.push(value);
   }
@@ -74,5 +84,61 @@ export async function readZipEntry(bytes: Uint8Array, e: ZipEntry, maxBytes: num
     out.set(c, at);
     at += c.length;
   }
+  return out;
+}
+
+/** What an Office file may unfold to, all its entries together, to be opened by a library. */
+export const MAX_UNZIPPED = 40 * 1024 * 1024;
+
+/**
+ * The same files in a ZIP without compression, for the libraries that inflate whatever they are given; throws when
+ * they unfold to more than `maxTotal`, whatever their headers claim. The library gets this copy and not the original:
+ * two readers can see different files in one crafted ZIP, and the ones measured here must be the ones it opens.
+ */
+export async function unfoldZip(
+  bytes: Uint8Array,
+  maxTotal = MAX_UNZIPPED,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const files: { name: Uint8Array; data: Uint8Array; offset: number }[] = [];
+  const encoder = new TextEncoder();
+  let left = maxTotal;
+  let offset = 0;
+  let directory = 0;
+  for (const e of listZip(bytes)) {
+    const data = await readZipEntry(bytes, e, left);
+    left -= data.length;
+    const name = encoder.encode(e.name);
+    files.push({ name, data, offset });
+    offset += 30 + name.length + data.length;
+    directory += 46 + name.length;
+  }
+  const out = new Uint8Array(offset + directory + 22);
+  const v = new DataView(out.buffer);
+  /** What the local header and the directory say alike, from the version to the length of the name; no CRC. */
+  const header = (at: number, name: Uint8Array, size: number) => {
+    v.setUint16(at, 20, true);
+    v.setUint16(at + 2, 0x0800, true); // the name is UTF-8
+    v.setUint32(at + 14, size, true);
+    v.setUint32(at + 18, size, true);
+    v.setUint16(at + 22, name.length, true);
+  };
+  let p = offset;
+  for (const { name, data, offset: at } of files) {
+    v.setUint32(at, 0x04034b50, true);
+    header(at + 4, name, data.length);
+    out.set(name, at + 30);
+    out.set(data, at + 30 + name.length);
+    v.setUint32(p, 0x02014b50, true);
+    v.setUint16(p + 4, 20, true);
+    header(p + 6, name, data.length);
+    v.setUint32(p + 42, at, true);
+    out.set(name, p + 46);
+    p += 46 + name.length;
+  }
+  v.setUint32(p, 0x06054b50, true);
+  v.setUint16(p + 8, files.length, true);
+  v.setUint16(p + 10, files.length, true);
+  v.setUint32(p + 12, directory, true);
+  v.setUint32(p + 16, offset, true);
   return out;
 }

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./riskyExtensions": "./src/body/riskyExtensions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

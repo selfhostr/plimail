@@ -129,8 +129,8 @@ class ComposeViewModelTest {
         assertTrue(shares.file(id, "f0").isFile)
         vm.discard()
         until("closed") { it.closed }
-        assertNull(shares.item(id))
-        assertTrue(sharesDir.list().orEmpty().isEmpty())
+        // The item leaves the list, then its files leave the disk, on the thread that closed the composer.
+        until("deleted") { shares.item(id) == null && sharesDir.list().orEmpty().isEmpty() }
     }
 
     private fun until(what: String = "", condition: (ComposeUiState) -> Boolean) {

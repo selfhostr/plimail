@@ -9,6 +9,7 @@ import io.selfhostr.plimail.api.models.MailLabel
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.parseLabelColor
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isEncryptedSnippet
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
@@ -87,6 +88,8 @@ data class MessageItem(
     /** The domain whose icon the avatar shows; null draws the initial. */
     val faviconDomain: String? = null,
     val accountId: String = "",
+    /** An OpenPGP message the phone holds no key for: the row says « Message chiffré », never the armor line. */
+    val encrypted: Boolean = false,
 ) {
     val initial: String get() = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 }
@@ -721,7 +724,8 @@ internal fun MailRow.toItem(
         threadId = threadId.takeIf { grouped },
         sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
         subject = subject?.takeIf { it.isNotBlank() },
-        preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
+        preview = snippet?.takeIf { it.isNotBlank() && !it.isEncryptedSnippet() }?.trim(),
+        encrypted = snippet.isEncryptedSnippet(),
         time = listTime(date, now.toLocalDate()),
         today = date != null && !date.toLocalDate().isBefore(now.toLocalDate()),
         unread = unread,

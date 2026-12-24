@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.assistant
 
+import io.selfhostr.plimail.core.network.isEncryptedSnippet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -217,7 +218,7 @@ private fun Found(found: List<AiFoundMessage>, onOpen: (String) -> Unit) {
                     mail.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.assistant_no_subject),
                     color = colors.inkBody, style = TextStyle(fontSize = FontSize.base), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                mail.snippet?.takeIf { it.isNotBlank() }?.let {
+                mail.snippet?.takeIf { it.isNotBlank() && !it.isEncryptedSnippet() }?.let {
                     Text(it, color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }

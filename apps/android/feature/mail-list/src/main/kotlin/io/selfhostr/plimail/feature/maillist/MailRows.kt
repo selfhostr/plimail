@@ -152,7 +152,7 @@ internal fun MessageRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                row.preview?.let {
+                (if (row.encrypted) stringResource(R.string.mail_encrypted_message) else row.preview)?.let {
                     Text(it, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (row.labels.isNotEmpty()) LabelChips(row.labels, Modifier.padding(top = 2.dp))

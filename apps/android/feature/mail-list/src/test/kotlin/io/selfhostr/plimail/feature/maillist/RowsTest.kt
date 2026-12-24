@@ -37,6 +37,16 @@ class RowsTest {
     }
 
     @Test
+    fun `an encrypted message's armor line is never the preview`() {
+        val armor = mail("news@github.com").copy(snippet = "-----BEGIN PGP MESSAGE-----").toItem(NOON, unified = false, own = own)
+        assertTrue(armor.encrypted)
+        assertNull(armor.preview)
+        val plain = mail("news@github.com").copy(snippet = "Bonjour").toItem(NOON, unified = false, own = own)
+        assertFalse(plain.encrypted)
+        assertEquals("Bonjour", plain.preview)
+    }
+
+    @Test
     fun `a sent row shows the recipient's icon, a received one the sender's`() {
         val sent = mail("noe@exemple.ch", "Banque" to "info@raiffeisen.ch").toItem(NOON, unified = false, own = own)
         assertTrue(sent.toRecipients)

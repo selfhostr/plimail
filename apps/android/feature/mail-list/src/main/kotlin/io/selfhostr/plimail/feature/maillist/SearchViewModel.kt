@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.network.ApiException
+import io.selfhostr.plimail.core.network.isEncryptedSnippet
 import io.selfhostr.plimail.core.network.meansNoServer
 import io.selfhostr.plimail.feature.maillist.data.FaviconCache
 import io.selfhostr.plimail.feature.maillist.data.FaviconSource
@@ -87,7 +88,7 @@ fun localMatches(rows: List<MailRow>, query: String): List<MailRow> {
     val words = query.split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return rows
     return rows.filter { row ->
-        val text = listOf(row.sender, row.fromEmail.orEmpty(), row.subject.orEmpty(), row.snippet.orEmpty()).joinToString(" ")
+        val text = listOf(row.sender, row.fromEmail.orEmpty(), row.subject.orEmpty(), row.snippet.takeUnless { it.isEncryptedSnippet() }.orEmpty()).joinToString(" ")
         words.all { text.contains(it, ignoreCase = true) }
     }
 }

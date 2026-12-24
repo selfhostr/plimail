@@ -12,8 +12,8 @@ import {
   tokensEnabled,
 } from '../auth/apiTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp, tooMany } from '../auth/http.ts';
-import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import { clientIp, reauthAttempt, tooMany } from '../auth/http.ts';
+import { SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
@@ -94,7 +94,7 @@ export function registerApiTokenRoutes(api: Api): void {
       return { confirmedWith: 'totp' };
     }
     if (reauth === 'password') {
-      const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+      const attempt = reauthAttempt(c);
       if (attempt.limited) {
         return tooMany(c, attempt.resetMs, {
           error: 'Too many attempts. Try again later.',

@@ -14,7 +14,7 @@ import {
 import { sql } from 'kysely';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, completeSignIn, signInBudgetHit, TOO_MANY, tooMany, USER_COLUMNS } from '../auth/http.ts';
-import { consumeLoginAttempt, PASSKEY_OPTIONS_LIMIT, rateLimitAddress } from '../auth/limits.ts';
+import { PASSKEY_OPTIONS_LIMIT, rateLimitAddress } from '../auth/limits.ts';
 import {
   CHALLENGE_TTL_MS,
   cleanPasskeyName,
@@ -193,8 +193,7 @@ export function registerPasskeyRoutes(api: Api): void {
       .executeTakeFirst();
     if (!user) return failed();
     const who = { username: user.username, userId: user.id };
-    const attempt = consumeLoginAttempt(deps.auth.limiter, user.username, ip);
-    if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
+    // No limit on the account: a signature cannot be guessed, and wrong passwords must not hold a passkey back.
     const handle = response.response?.userHandle;
     if (handle && handle !== userHandleBase64Url(user.id)) return failed(who);
 
@@ -235,7 +234,6 @@ export function registerPasskeyRoutes(api: Api): void {
       deps.log.warn({ passkeyId: passkey.id }, 'passkey sign-in refused: the counter did not go up');
       return failed(who);
     }
-    attempt.succeeded();
     budget.release();
     return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
   });

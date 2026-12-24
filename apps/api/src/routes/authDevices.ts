@@ -25,13 +25,14 @@ import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
   clientIp,
+  signInAttempt,
   signInBudgetHit,
   TOO_MANY,
   tooMany,
   USER_COLUMNS,
   type UserRow,
 } from '../auth/http.ts';
-import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
+import { EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import {
@@ -305,7 +306,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
       }
       const login = username.toLowerCase().trim();
       // The same per-account budget as auth.login: a guess here counts against the web sign-in too.
-      const attempt = consumeLoginAttempt(deps.auth.limiter, login, ip);
+      const attempt = await signInAttempt(c, login, ip);
       if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
       const user = await deps.db
         .selectFrom('users')

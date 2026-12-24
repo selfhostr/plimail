@@ -693,7 +693,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ pin: z.string(), currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: PinRefusedBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: PinRefusedBody, 429: CodedErrorBody },
     spec: `${SPEC}#authsetlockpin`,
   },
   {
@@ -702,7 +702,7 @@ export const authRoutes = defineRoutes([
     path: '/api/auth/lock-pin',
     auth: 'session',
     body: z.object({ currentPin: z.string().optional() }),
-    responses: { 200: OkBody, 401: ErrorBody, 403: PinRefusedBody },
+    responses: { 200: OkBody, 401: ErrorBody, 403: PinRefusedBody, 429: CodedErrorBody },
     spec: `${SPEC}#authremovelockpin`,
   },
   {

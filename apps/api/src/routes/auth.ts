@@ -15,9 +15,11 @@ import {
   clearDeviceCookie,
   clientIp,
   completeSignIn,
-  familiarSignIn,
   forgetDevice,
+  reauthAttempt,
   rememberDevice,
+  sessionKey,
+  signInAttempt,
   signInBudgetHit,
   TOO_MANY,
   tooMany,
@@ -25,7 +27,7 @@ import {
   USER_COLUMNS,
 } from '../auth/http.ts';
 import {
-  consumeLoginAttempt,
+  consumePinAttempt,
   EMAIL_CODE_SEND_LIMIT,
   RECOVERY_EMAIL_LINK_LIMIT,
   SECOND_FACTOR_LIMIT,
@@ -91,8 +93,6 @@ export const SECOND_FACTOR_MS = 5 * 60 * 1000;
 export const EMAIL_CODE_MS = 10 * 60 * 1000;
 const SETUP_MS = 10 * 60 * 1000;
 const RESET_LINK_MS = 60 * 60 * 1000;
-const UNLOCK_FAILS = 5;
-const UNLOCK_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_PIN_RE = /^\d{4,6}$/;
 /** Where the PIN's length is kept: `users.preferences`, no column of its own. Only the hash proves a PIN. */
 const PIN_LENGTH_KEY = 'lockPinLength';
@@ -280,8 +280,7 @@ export async function requireReauth(
   if (!user.hash) {
     return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
   }
-  const ip = clientIp(c);
-  const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+  const attempt = reauthAttempt(c);
   if (attempt.limited) {
     return tooMany(c, attempt.resetMs, {
       error: 'Too many attempts. Try again later.',
@@ -403,7 +402,7 @@ export function registerAuthRoutes(api: Api): void {
   });
 
   api.route(loose(R['auth.login']), async (c, { body }) => {
-    const budget = await signInBudgetHit(c);
+    const budget = await signInBudgetHit(c, undefined, body.username);
     if (budget instanceof Response) return budget;
     const { username, password } = body;
     if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
@@ -415,10 +414,8 @@ export function registerAuthRoutes(api: Api): void {
         return c.json({ error: 'Password login is disabled. Please sign in with your SSO provider.' }, 403);
       }
       const name = username.toLowerCase().trim();
-      const attempt = consumeLoginAttempt(deps.auth.limiter, name, ip);
-      if (attempt.limited && !(attempt.accountWideOnly && (await familiarSignIn(c, name, ip)))) {
-        return tooMany(c, attempt.resetMs, { error: TOO_MANY });
-      }
+      const attempt = await signInAttempt(c, name, ip);
+      if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
 
       const user = await deps.db
         .selectFrom('users')
@@ -748,20 +745,18 @@ export function registerAuthRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!row?.lock_pin_hash) return c.json({ error: 'No lock PIN set for this account' }, 400);
-    const failKey = `unlock:${userId}`;
-    if (!(await verifyPassword(pin, row.lock_pin_hash))) {
-      // Only failures count, so a right PIN is never throttled; the 5th failure signs out.
-      const fail = deps.auth.limiter.consume(failKey, UNLOCK_FAILS - 1, UNLOCK_WINDOW_MS);
-      if (fail.limited) {
-        deps.auth.limiter.reset(failKey);
+    // Counted before the PIN is compared; the last try allowed, when wrong, signs out, and so does one beyond it.
+    const attempt = consumePinAttempt(deps.auth.limiter, 'unlock', sessionKey(c));
+    if (attempt.limited || !(await verifyPassword(pin, row.lock_pin_hash))) {
+      if (attempt.limited || attempt.left === 0) {
         // Everyone signed in on this browser goes, or a switch would step around the lock.
         if (c.get('session').deviceId === null) await endBundle(c);
         c.get('session').signOut();
         return c.json({ error: 'Too many attempts', signedOut: true as const }, 401);
       }
-      return c.json({ error: 'Incorrect PIN', attemptsLeft: Math.max(0, UNLOCK_FAILS - fail.count) }, 401);
+      return c.json({ error: 'Incorrect PIN', attemptsLeft: attempt.left }, 401);
     }
-    deps.auth.limiter.reset(failKey);
+    attempt.succeeded();
     // A PIN set before the length was kept: the one just verified tells it.
     if (LOCK_PIN_RE.test(pin)) {
       await deps.db
@@ -781,7 +776,7 @@ export function registerAuthRoutes(api: Api): void {
    * Whether the PIN may be changed or removed: no PIN yet; the current PIN, when given, right; without it, a
    * full sign-in (password, and the second factor when on) of the last REAUTH_FRESH_MS in this session, so a
    * forgotten PIN is replaced by signing in again. A PIN unlock is not a sign-in: the lock drops `reauthAt`.
-   * `null` when there is no PIN; else the 403 to answer, or `undefined` when it may.
+   * `null` when there is no PIN; else the 403 or 429 to answer, or `undefined` when it may.
    */
   async function pinChangeRefusal(c: Ctx, given: unknown): Promise<Response | null | undefined> {
     const row = await deps.db
@@ -792,9 +787,18 @@ export function registerAuthRoutes(api: Api): void {
     if (!row?.lock_pin_hash) return null;
     const pin = str(given);
     if (pin) {
-      return (await verifyPassword(pin, row.lock_pin_hash))
-        ? undefined
-        : c.json({ error: 'Current PIN is incorrect' }, 403);
+      const attempt = consumePinAttempt(deps.auth.limiter, 'confirm', sessionKey(c));
+      if (attempt.limited) {
+        return tooMany(c, attempt.resetMs, {
+          error: 'Too many attempts. Try again later.',
+          code: 'rate_limited',
+        });
+      }
+      if (!(await verifyPassword(pin, row.lock_pin_hash))) {
+        return c.json({ error: 'Current PIN is incorrect' }, 403);
+      }
+      attempt.succeeded();
+      return undefined;
     }
     if (reauthenticatedRecently(c.get('session').data, deps.auth.now())) return undefined;
     return c.json(
@@ -1132,7 +1136,7 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'This account signs in without a password', code: 'no_password' }, 400);
     }
     const ip = clientIp(c);
-    const attempt = consumeLoginAttempt(deps.auth.limiter, user.username.toLowerCase().trim(), ip);
+    const attempt = reauthAttempt(c);
     if (attempt.limited) {
       return tooMany(c, attempt.resetMs, {
         error: 'Too many attempts. Try again later.',

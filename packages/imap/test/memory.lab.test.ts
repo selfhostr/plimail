@@ -58,7 +58,6 @@ describe('the memory an IMAP server may take, on Dovecot', () => {
       const rows = await client.fetchAll('1:*', { uid: true, flags: true }, { uid: true });
       expect(rows).toHaveLength(COUNT);
       const each = budget.peak / COUNT;
-      console.log(`flags: ${Math.round(each)} bytes a message, ${Math.floor(budget.perOwner / each)} in a share`);
       expect(budget.perOwner / each).toBeGreaterThan(150_000);
       expect(budget.heldBy('owner')).toBe(0);
     } finally {
@@ -73,7 +72,7 @@ describe('the memory an IMAP server may take, on Dovecot', () => {
     try {
       await client.mailboxOpen('Big');
       const raw = await client.fetchOne('1', { source: true }, { uid: true });
-      expect(raw && raw.source?.length).toBeGreaterThan(54 * MB);
+      expect((raw || undefined)?.source?.length).toBeGreaterThan(54 * MB);
       const { content } = await client.download('1', '2', { uid: true });
       let bytes = 0;
       for await (const chunk of content) bytes += (chunk as Buffer).length;

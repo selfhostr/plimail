@@ -309,13 +309,27 @@ describe.skipIf(!url)('the original is marked answered or forwarded once the mai
   // Last: the folder's cached UIDVALIDITY is made stale, which the next sync of INBOX repairs.
   it('a reply whose original has a stale UIDVALIDITY marks nothing: not on the server, the row or an event', async () => {
     const row = (await rowOf(ids.stale)) as { id: string };
+    const validity = async () =>
+      Number(
+        (
+          await pool.query(`SELECT uid_validity FROM folders WHERE account_id = $1 AND path = 'INBOX'`, [
+            accountId,
+          ])
+        ).rows[0].uid_validity,
+      );
+    const stale = (await validity()) + 1000;
+    // Every write gives the stale value, the engine's included: its next look at INBOX, often under way since the
+    // tests before, puts the true one back, and the reply would then rightly mark the message.
+    await pool.query(`CREATE FUNCTION keep_stale() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN NEW.uid_validity := ${stale}; RETURN NEW; END $$`);
     await pool.query(
-      `UPDATE folders SET uid_validity = uid_validity + 1000 WHERE account_id = $1 AND path = 'INBOX'`,
-      [accountId],
+      `CREATE TRIGGER keep_stale BEFORE INSERT OR UPDATE ON folders FOR EACH ROW EXECUTE FUNCTION keep_stale()`,
     );
+    await pool.query('UPDATE folders SET uid_validity = uid_validity WHERE account_id = $1', [accountId]);
     const before = events.length;
     expect((await reply(row.id, 'replyAll')).status).toBe(200);
     expect(await serverFlags(ids.stale)).toEqual([]);
+    expect(await validity()).toBe(stale);
     expect((await rowOf(ids.stale))?.flags ?? []).not.toContain('\\Answered');
     const marked = events
       .slice(before)

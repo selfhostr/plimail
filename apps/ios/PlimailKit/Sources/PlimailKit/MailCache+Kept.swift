@@ -164,7 +164,7 @@ extension MailCache {
     /// The search of the kept mail, for when the server does not answer: sender, subject and text, every word of the query
     /// in at least one of them. Newest first. `accountId` and `folder` narrow it as the server's search would.
     public func searchKept(_ text: String, accountId: String? = nil, folder: String? = nil, limit: Int = 50) -> [MessageSummary] {
-        let words = text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let words = Self.folded(text).split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
         var found: [(MessageSummary, Date)] = []
         var seen = Set<String>()
@@ -177,7 +177,7 @@ extension MailCache {
             if let folder, detail.folder != folder { continue }
             let haystack = [
                 detail.subject, detail.from?.name, detail.from?.email, opened.body.plainText,
-            ].compactMap { $0?.lowercased() }.joined(separator: "\n")
+            ].compactMap { $0.map(Self.folded) }.joined(separator: "\n")
             guard words.allSatisfy({ haystack.contains($0) }) else { continue }
             let summary = MessageSummary(
                 id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
@@ -187,6 +187,11 @@ extension MailCache {
             found.append((summary, detail.date ?? .distantPast))
         }
         return found.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+
+    /// Without case or accents, so that "reservation" finds "Réservation" and "Zurich" finds "Zürich".
+    static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
     private static func snippet(_ body: MessageBody) -> String? {

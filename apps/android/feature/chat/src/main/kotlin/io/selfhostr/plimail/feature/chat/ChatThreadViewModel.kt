@@ -540,7 +540,8 @@ internal class ChatThreadViewModel @Inject constructor(
                 direct = !c.isTeam,
                 kindResolved = true,
                 peerId = peer?.id,
-                title = if (it.title.isBlank()) c.name else it.title,
+                // The server's name of the conversation, over the one the way in gave: that one may be old, or not its own.
+                title = c.name.ifBlank { it.title },
                 people = if (peer != null) it.people + (peer.id to peer) else it.people,
             )
         }

@@ -521,6 +521,19 @@ describe('Filtres du serveur (Sieve)', () => {
     expect(sieveSaves[1]?.body).toMatchObject({ replaceActive: true });
   });
 
+  it("shows the active script Plimail did not write, also once it includes Plimail's", async () => {
+    Object.assign(sieveState()[fx.id(103)] as object, {
+      otherActive: null,
+      placement: 'included',
+      exists: true,
+    });
+    const { user, group } = await openServer('Gmail');
+    expect(await within(group).findByText(/exécute aussi le script « mon-script »/)).toBeTruthy();
+    await user.click(within(group).getByRole('button', { name: 'Voir ce script' }));
+    const text = await within(group).findByRole('textbox', { name: 'Script « mon-script »' });
+    expect((text as HTMLTextAreaElement).value).toContain('redirect "ailleurs@exemple.test"');
+  });
+
   it('can store the filters without activating them', async () => {
     const { user, group } = await openServer('Proton');
     await within(group).findByRole('button', { name: 'Nouveau filtre' });

@@ -394,7 +394,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             throw error
         }
         // The user may have closed the microphone while it was being made again: it is closed again, never left open.
-        if !lock.withLock({ micWanted }) { try? await local.setMicrophone(enabled: false) }
+        if !lock.withLock({ micWanted }) { _ = try? await local.setMicrophone(enabled: false) }
         publishPeers(force: true)
     }
 

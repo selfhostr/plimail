@@ -183,3 +183,34 @@ describe('security notification', () => {
     expect(one('later', 'x')?.title).toBe('Server words');
   });
 });
+
+describe('the notice about a shared calendar', () => {
+  it('says in one line that it moved, or asks who it is for', () => {
+    const line = (ref: string) =>
+      buildNotices({
+        ...none,
+        server: [
+          {
+            id: 'n3',
+            kind: 'calendar_share',
+            at: '2026-12-24T10:00:00Z',
+            title: 'Famille',
+            detail: 'info@example.org',
+            accountId: null,
+            ref,
+            read: false,
+          },
+        ],
+      })[0];
+    expect(line('moved:c1')).toMatchObject({
+      level: 'info',
+      title:
+        'Le partage de « Famille » avec info@example.org passe à une autre personne, qui a prouvé cette adresse',
+      detail: null,
+      href: '/calendar',
+    });
+    expect(line('ask:c1')?.title).toBe(
+      'Une autre personne a prouvé info@example.org : à qui partager « Famille » ?',
+    );
+  });
+});

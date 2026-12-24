@@ -535,6 +535,13 @@ Source: `backend/src/routes/accounts.js` l. 85-88, 225-233, 278-303, 318-450; `s
   sends of the account), then the live connection is dropped in the background so a slow logout does not
   block the response.
 - `404 Account not found`; `500 Failed to delete account`.
+- `?serverFilters=off` (optional; without it nothing is asked of the mail server, and the answer is as above): once the
+  account is gone, also stops the filters and the out-of-office reply Plimail put on the mail server. Plimail's
+  script is no longer active, or its include leaves the user's own script, which is otherwise untouched; the script
+  stays stored. The answer waits at most 10 s for the server and adds `serverFilters`: `off`, `none` (nothing of
+  Plimail's ran), `failed` (they may still run: login refused, server read-only, or a reply known to run there on a
+  server that does not answer) or `unknown` (no filters Plimail can reach, and no sign of any). The account is
+  removed in every case. `adminAccounts.removeMail` takes and answers the same.
 
 Front: before deleting, the account screen asks `GET /api/mail/scheduled/count?accountId=` (other spec) to warn how
 many unsent scheduled messages go with it.

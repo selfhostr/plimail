@@ -4,6 +4,7 @@ import {
   type CallResult,
   type Client,
   createClient,
+  isServerBusy,
   LockedError,
   type RouteById,
   route,
@@ -14,7 +15,10 @@ import { reportCallError } from '../screens/auth/session.ts';
 import { pushedStale } from './push.ts';
 
 const client = createClient({
-  onResponseMismatch: import.meta.env.PROD ? 'report' : 'throw',
+  // Read at each call: laterServer.test.tsx runs the screens as the shipped app does.
+  get onResponseMismatch() {
+    return import.meta.env.PROD ? ('report' as const) : ('throw' as const);
+  },
   onMismatch: (err) => console.error(err.message, err.issues),
 });
 
@@ -43,9 +47,10 @@ export function createQueryClient() {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
-        // A dead or locked session does not come back by retrying.
+        // A dead or locked session does not come back by retrying; a busy server was already asked again (client).
         retry: (count, err) =>
-          !(err instanceof SessionExpiredError || err instanceof LockedError) && count < 2,
+          !(err instanceof SessionExpiredError || err instanceof LockedError || isServerBusy(err)) &&
+          count < 2,
       },
     },
   });

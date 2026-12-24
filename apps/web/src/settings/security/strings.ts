@@ -166,6 +166,8 @@ export const sec = defineStrings('settings.security.strings.sec', {
       reply_to: 'Adresse de réponse',
       assistant: 'Serveur de l’assistant',
     },
+    /** A kind a later server added. */
+    otherKind: 'Autre accès',
   },
   events: {
     title: 'Activité du compte',

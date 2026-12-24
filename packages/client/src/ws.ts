@@ -4,6 +4,7 @@
 // session after the upgrade, may still refuse it (1008), and only sends events from that frame on.
 // No DOM import: the WebSocket constructor and the timers are injected, so the same code runs in React Native.
 import { type WsClientMessage, WsServerEvent } from '@plimail/contract';
+import { onlyUnknownValues } from './unknownValue.ts';
 
 export const PING_INTERVAL_MS = 25_000;
 export const BACKOFF_MIN_MS = 1_000;
@@ -46,6 +47,11 @@ export type WsManagerOptions = {
   onSessionRefused?: () => void;
   /** A frame that is not valid JSON or not a known event. Logged, never applied. */
   onInvalidFrame?: (raw: unknown, reason: string) => void;
+  /**
+   * An event of a known type that holds a value a later server added (a new `kind`): `refuse` it as an invalid frame
+   * (the default: dev and tests), or `apply` it (production), so that what it is about is read again all the same.
+   */
+  unknownValues?: 'refuse' | 'apply';
   /** Jitter source, `Math.random` by default. */
   random?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -146,6 +152,12 @@ export function createWsManager(options: WsManagerOptions): WsManager {
     }
     const parsed = WsServerEvent.safeParse(json);
     if (!parsed.success) {
+      // An unknown `type` is an issue of the event itself: nothing here knows what to do with it.
+      const known = parsed.error.issues.every((issue) => issue.path.length > 0);
+      if (options.unknownValues === 'apply' && known && onlyUnknownValues(json, parsed.error.issues)) {
+        options.onEvent(json as WsServerEvent);
+        return;
+      }
       options.onInvalidFrame?.(raw, 'not a known event');
       return;
     }

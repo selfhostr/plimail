@@ -169,6 +169,10 @@ export const ts: Shape<typeof fr> = {
     scheduledFailed: 'Invio programmato non riuscito',
     scheduledUncertain: 'Invio programmato incerto',
     scheduledUncertainHint: "Il server non ha confermato l'invio: controlla prima di inviare di nuovo.",
+    shareMoved: (calendar: string, address: string) =>
+      `La condivisione di «${calendar}» con ${address} passa a un'altra persona, che ha verificato questo indirizzo`,
+    shareAsk: (calendar: string, address: string) =>
+      `Un'altra persona ha verificato ${address}: per chi è «${calendar}»?`,
     ruleFailed: (rule: string) => `Regola non riuscita: ${rule}`,
     newSignIn: 'Nuovo accesso tramite codice QR',
     security: {
@@ -179,6 +183,7 @@ export const ts: Shape<typeof fr> = {
       still_acting: 'L’accesso è cambiato: controlla cosa agisce ancora per te',
     } as Record<string, string>,
     aiQuota: "Quota dell'assistente IA raggiunta",
+    unknown: 'Nuova notifica',
     update: (version: string) => `Plimail ${version} è disponibile`,
     updateHint: (current: string) => `Versione installata: ${current}.`,
     open: 'Visualizza',

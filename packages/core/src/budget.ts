@@ -98,6 +98,21 @@ export class SharedBudget {
   }
 }
 
+/**
+ * A request found no database connection in time: too many slow queries of the same user, or of everybody. Not a
+ * fault of the request: it is answered `503 server_busy` and logged once by whoever answers it (createLogger leaves
+ * it out of every other line).
+ */
+export class ServerBusyError extends Error {
+  override name = 'ServerBusyError';
+  readonly code = 'server_busy';
+  /** Seconds before it is worth trying again. */
+  static readonly retryAfter = 5;
+  constructor(options?: ErrorOptions) {
+    super('no database connection in time', options);
+  }
+}
+
 /** No place came free within the time the caller could wait. */
 export class SlotTimeoutError extends Error {
   override name = 'SlotTimeoutError';

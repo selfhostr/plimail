@@ -1,6 +1,6 @@
 // The reactions to a message (`mail.getReactions`) and sending one (`mailSend.sendReaction`).
 // A reaction is mail: the server sends it as a short reply (RFC 9078) and the Sent copy comes back in the list.
-import { ApiError, NetworkError, route } from '@plimail/client';
+import { isSwitchedOff, NetworkError, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../app/api.ts';
@@ -27,7 +27,7 @@ export function groupReactions(list: readonly Reaction[], own: ReadonlySet<strin
 export function reactionError(err: unknown): string {
   const e = t.reactions.errors;
   if (err instanceof NetworkError) return e.network;
-  if (err instanceof ApiError && err.status === 503) return e.smtp;
+  if (isSwitchedOff(err)) return e.smtp;
   return e.generic;
 }
 

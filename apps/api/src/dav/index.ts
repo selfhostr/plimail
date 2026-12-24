@@ -3,11 +3,12 @@
 // directly, with its own auth (HTTP Basic) and its own checks.
 import { parseVCard } from '@plimail/calendar';
 import { VCardText } from '@plimail/contract';
-import { asUser, type Database } from '@plimail/core';
+import type { Database } from '@plimail/core';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { bumpSyncToken, isUniqueViolation, md5, UUID_RE } from '../contacts/store.ts';
 import type { AppEnv } from '../env.ts';
+import { runForUser } from '../guards.ts';
 import { authenticate } from './auth.ts';
 import {
   hrefProp,
@@ -153,7 +154,7 @@ export function mountDav(app: Hono<AppEnv>): void {
     const out = await authenticate(c as unknown as Context<AppEnv>);
     if (typeof out !== 'string') return out;
     c.set('davUserId', out);
-    return asUser(out, next);
+    await runForUser(c as unknown as Context<AppEnv>, out, next);
   });
 
   dav.on('OPTIONS', '/carddav/*', (c) =>

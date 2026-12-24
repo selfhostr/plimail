@@ -166,6 +166,10 @@ export const ts: Shape<typeof fr> = {
     scheduledFailed: 'Scheduled send failed',
     scheduledUncertain: 'Scheduled send uncertain',
     scheduledUncertainHint: 'The server did not confirm the send: check before sending again.',
+    shareMoved: (calendar: string, address: string) =>
+      `The sharing of “${calendar}” with ${address} moves to another person, who proved this address`,
+    shareAsk: (calendar: string, address: string) =>
+      `Someone else proved ${address}: who is “${calendar}” for?`,
     ruleFailed: (rule: string) => `Rule failed: ${rule}`,
     newSignIn: 'New sign-in by QR code',
     security: {
@@ -176,6 +180,7 @@ export const ts: Shape<typeof fr> = {
       still_acting: 'Your access changed: check what still acts for you',
     } as Record<string, string>,
     aiQuota: 'AI assistant quota reached',
+    unknown: 'New notification',
     update: (version: string) => `Plimail ${version} is available`,
     updateHint: (current: string) => `Installed version: ${current}.`,
     open: 'View',

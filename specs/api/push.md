@@ -294,8 +294,32 @@ works only when both are set.
 
 `GET /api/push/devices`.
 
-200 `{ "devices": PushDevice[] }`, oldest first. The Settings > Security device list shows them next to
-the device tokens, matched by `deviceTokenId`.
+200 `{ "devices": PushDevice[], "vapidPublicKey": string | null, "relayUrl": string | null }`, oldest first. The
+Settings > Security device list shows them next to the device tokens, matched by `deviceTokenId`. `vapidPublicKey` and
+`relayUrl` are those of `push.config` (absent from an older instance): with them this one call is all an app needs to
+know whether its registration still stands.
+
+### Keeping a registration alive
+
+Nobody tells an app that its registration is dead: the instance deletes the install when the relay answers 404 or 410,
+and keeps one it can no longer reach after its VAPID key or its relay changed (the relay answers 401 or 403). The app
+asks. The rule, for both apps:
+
+- With push on, signed in and a network: compare what the app kept with the present push token and instance; if either
+  differs, register again. Otherwise call `push.listDevices` once a week, and once after an update of the app. Look
+  without waiting for the app to be opened, when the system allows it.
+- The install is not in `devices`: register with the relay. **Another** relay token than before: it had forgotten the
+  phone, so call `push.registerDevice`. **The same** token: the relay still knows the phone, so the user removed it from
+  another device: stay off, and say so.
+- The install is there, but `vapidPublicKey` or `relayUrl` are not those it was registered with: register again, then
+  `push.unregisterDevice` on the old install.
+- The install is there and nothing was delivered (`lastPushAt`) nor registered for 30 days: register again. The relay
+  drops a registration that never got a push after 60 days, and takes this for a use.
+- Lost twice with no push delivered between: ask FCM or APNs for a new push token first. After a loss, look again a day
+  later rather than a week.
+- At most one attempt an hour by the app itself, noted before it starts. An attempt never starts another one. A tap of
+  the user does not wait.
+- When it could not be put right, the notification settings say it in one sentence with a button.
 
 ## push.registerDevice
 

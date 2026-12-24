@@ -146,7 +146,23 @@ export type SearchPlan =
   /** Nothing to search for (an empty query, or only `in:`): no row, rather than a whole folder. */
   | { kind: 'empty'; parsed: ParsedSearch }
   /** `where` reads `messages m`; order by SEARCH_ORDER. */
-  | { kind: 'ready'; parsed: ParsedSearch; accountIds: string[]; where: RawBuilder<unknown> };
+  | {
+      kind: 'ready';
+      parsed: ParsedSearch;
+      accountIds: string[];
+      where: RawBuilder<unknown>;
+      /** The same conditions in two parts, when there are words to find (see findPage). */
+      words?: SearchWords;
+    };
+
+export type SearchWords = {
+  /** The words to find: each one unpacks and folds a whole mail to be checked (about 25 us). */
+  text: RawBuilder<unknown>;
+  /** The words of `text` the trigram index can look up; null when there is none ("fa", a CJK word). */
+  indexed: RawBuilder<unknown> | null;
+  /** Everything else: account, folder, flags, dates, words left out. */
+  rest: RawBuilder<unknown>;
+};
 
 /** The accounts searched: the given one if it is the user's and enabled, else the unified scope. */
 async function scopeAccounts(db: Database, userId: string, accountId: string | undefined): Promise<string[]> {
@@ -172,6 +188,8 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
   ]);
 
   const conds: RawBuilder<unknown>[] = [];
+  const words: RawBuilder<unknown>[] = [];
+  const indexed: RawBuilder<unknown>[] = [];
   filters.forEach((f, i) => {
     const c = filterCondition(f, folded[i] ?? '');
     if (c) conds.push(c);
@@ -179,10 +197,17 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
   parsed.terms.forEach((t, i) => {
     const at = filters.length + i;
     if (o.skipTerms && !t.negate) return;
-    conds.push(termCondition(folded[at] ?? '', stems[at] ?? null, t.negate));
+    const c = termCondition(folded[at] ?? '', stems[at] ?? null, t.negate);
+    if (t.negate) {
+      conds.push(c);
+      return;
+    }
+    words.push(c);
+    if (/[a-z0-9]{3}/.test(folded[at] ?? '')) indexed.push(c);
   });
   conds.push(...(o.extra ?? []));
-  if (conds.length === 0 && !o.skipTerms) return { kind: 'empty', parsed } satisfies SearchPlan;
+  if (conds.length + words.length === 0 && !o.skipTerms)
+    return { kind: 'empty', parsed } satisfies SearchPlan;
 
   // `is_deleted = false` (not coalesce) so the partial index idx_messages_search_order applies.
   const where: RawBuilder<unknown>[] = [
@@ -207,12 +232,83 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
   } else {
     where.push(sql`m.folder = ${scope}`);
   }
+  const all = (list: RawBuilder<unknown>[]) => sql.join(list, sql` AND `);
   return {
     kind: 'ready',
     parsed,
     accountIds,
-    where: sql.join(where, sql` AND `),
+    where: all([...where, ...words]),
+    ...(words.length > 0
+      ? { words: { text: all(words), indexed: indexed.length > 0 ? all(indexed) : null, rest: all(where) } }
+      : {}),
   } satisfies SearchPlan;
+}
+
+/** Up to this many mails with the words, every one of them is checked: under 100 ms. */
+const RARE_MAX = 2_000;
+/** Newest mails of the scope read one by one, before anything else: about 15 ms when it was for nothing. */
+const FIRST_LOOK = 500;
+/** The same for words more common than RARE_MAX: at least, for each hit, at most. */
+const NEWEST = { min: 8_000, perHit: 100, max: 50_000 };
+
+/**
+ * The ids of one page of a search with words, newest first; null when the planner's own way is to be taken.
+ *
+ * PostgreSQL has no statistics on a text this long, takes every word for a rare one, and reads ALL the mails that have
+ * it before it sorts them: seconds for a word that is in most mails, whose 50 newest are among the last few hundred.
+ * So: the newest few hundred mails first, enough for a word people use often. Then a rare word (at most RARE_MAX mails have it, the index says so at once) is answered from those mails; a common one
+ * by walking further back until the page is full. Every way answers exactly what `where` would.
+ */
+export async function findPage(
+  trx: Database,
+  words: SearchWords,
+  limit: number,
+  offset: number,
+  rareMax = RARE_MAX,
+  newest = NEWEST,
+): Promise<string[] | null> {
+  const need = offset + limit;
+  // Compiling these queries takes longer (250 ms) than running them.
+  await sql`SELECT set_config('jit', 'off', true)`.execute(trx);
+  // The inner LIMIT keeps the words out of the walk, the outer one ends it with the page.
+  const walk = async (window: number) => {
+    const { rows } = await sql<{ id: string }>`
+      SELECT m.id FROM (
+        SELECT * FROM messages m WHERE ${words.rest} ORDER BY ${SEARCH_ORDER} LIMIT ${window}
+      ) m WHERE ${words.text} ORDER BY ${SEARCH_ORDER} LIMIT ${need}`.execute(trx);
+    return rows.map((r) => r.id);
+  };
+  const look = Math.min(FIRST_LOOK, newest.min);
+  if (need <= look) {
+    const ids = await walk(look);
+    if (ids.length === need) return ids.slice(offset);
+  }
+  if (words.indexed) {
+    const only = (on: 'on' | 'off') =>
+      sql`SELECT set_config('enable_seqscan', ${on}, true), set_config('enable_indexscan', ${on}, true)`;
+    await only('off').execute(trx);
+    const { rows: hits } = await sql<{ id: string }>`
+      SELECT m.id FROM messages m WHERE ${words.indexed} LIMIT ${rareMax + 1}`.execute(trx);
+    await only('on').execute(trx);
+    if (hits.length <= rareMax) {
+      const { rows } = await sql<{ id: string }>`
+        SELECT m.id FROM messages m
+        WHERE m.id = ANY(${hits.map((h) => h.id)}::uuid[]) AND ${words.rest} AND ${words.text}
+        ORDER BY ${SEARCH_ORDER} LIMIT ${limit} OFFSET ${offset}`.execute(trx);
+      return rows.map((r) => r.id);
+    }
+  }
+  const window = Math.min(newest.max, Math.max(newest.min, need * newest.perHit));
+  const ids = await walk(window);
+  if (ids.length < need) {
+    const { rows: scope } = await sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM (SELECT 1 FROM messages m WHERE ${words.rest} LIMIT ${window}) x`.execute(
+      trx,
+    );
+    // Older mails of the scope were not read.
+    if ((scope[0]?.n ?? window) >= window) return null;
+  }
+  return ids.slice(offset);
 }
 
 /**
@@ -227,6 +323,8 @@ export async function searchMessageIds(db: Database, o: MessageSearchOptions): P
   try {
     return await db.transaction().execute(async (trx) => {
       await sql`SELECT set_config('statement_timeout', ${String(timeout)}, true)`.execute(trx);
+      const page = plan.words && (await findPage(trx, plan.words, o.limit, o.offset));
+      if (page) return page;
       const { rows } = await sql<{ id: string }>`
         SELECT m.id FROM messages m WHERE ${plan.where}
         ORDER BY ${SEARCH_ORDER} LIMIT ${o.limit} OFFSET ${o.offset}`.execute(trx);

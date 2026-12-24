@@ -73,7 +73,7 @@ export const d = defineStrings('settings.data.strings.d', {
   deleteAction: 'Supprimer…',
   deleteDialogTitle: 'Supprimer votre compte Plimail ?',
   deleteDialogIntro:
-    'Cela supprime votre compte Plimail et ses données sur ce serveur. Vos mails restent chez votre fournisseur (Gmail, OVH…), vos boîtes ne sont pas supprimées. Pensez à exporter vos données avant.',
+    'Cela supprime votre compte Plimail et ses données sur ce serveur. Vos mails restent chez votre fournisseur (Gmail, OVH…), vos boîtes ne sont pas supprimées. Les filtres et la réponse d’absence que Plimail a mis sur vos serveurs de mail seront arrêtés. Pensez à exporter vos données avant.',
   password: 'Mot de passe',
   passwordHint: 'Pour confirmer que c’est bien vous.',
   typeWord: 'supprimer',

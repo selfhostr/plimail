@@ -6,6 +6,8 @@ import {
   buildQuery,
   type CallResult,
   createClient,
+  isServerBusy,
+  isSwitchedOff,
   LockedError,
   NetworkError,
   ResponseMismatchError,
@@ -165,5 +167,62 @@ describe('types', () => {
     void c.call(route('accounts.reorder'), { body: { ids: 'x' } }).catch(() => {});
     // @ts-expect-error `from` and `to` are required in the query of calendar.listEvents
     void c.call(route('calendar.listEvents'), { query: {} }).catch(() => {});
+  });
+});
+
+describe('503 server_busy', () => {
+  const BUSY = { error: 'The server is busy, try again in a moment', code: 'server_busy' };
+  const answers = (...list: Array<() => Response>) => {
+    let i = 0;
+    return vi.fn<typeof fetch>(async () => (list[Math.min(i++, list.length - 1)] as () => Response)());
+  };
+  const busy = () => {
+    const res = respond(503, BUSY);
+    res.headers.set('Retry-After', '5');
+    return res;
+  };
+
+  it('sends a read again after Retry-After, twice at most', async () => {
+    vi.useFakeTimers();
+    try {
+      const once = answers(busy, () => respond(200, [folder]));
+      const ok = createClient({ fetch: once }).call(route('mail.listFolders'), {
+        params: { id: ACCOUNT_ID },
+      });
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(once).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2_200);
+      expect(await ok).toHaveLength(1);
+
+      const always = answers(busy);
+      const failed = createClient({ fetch: always })
+        .call(route('mail.listFolders'), { params: { id: ACCOUNT_ID } })
+        .catch((e) => e);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const err = await failed;
+      expect(always).toHaveBeenCalledTimes(3);
+      expect([isServerBusy(err), isSwitchedOff(err)]).toEqual([true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops waiting when the caller goes away, and leaves a write and any other 503 alone', async () => {
+    const f = answers(busy);
+    const c = createClient({ fetch: f });
+    const gone = new AbortController();
+    const call = c.call(route('mail.listFolders'), { params: { id: ACCOUNT_ID } }, { signal: gone.signal });
+    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    gone.abort();
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(c.call(route('auth.logout'))).rejects.toMatchObject({ status: 503 });
+    expect(f).toHaveBeenCalledTimes(2);
+
+    const off = answers(() => respond(503, { error: 'off', code: 'caldav_read_only' }));
+    const err = await createClient({ fetch: off })
+      .call(route('mail.listFolders'), { params: { id: ACCOUNT_ID } })
+      .catch((e) => e);
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(isSwitchedOff(err)).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ import { server } from '../../mocks/server.ts';
 import {
   accountCalls,
   accountsHandlers,
+  filtersStuck,
   oauthOffered,
   resetAccountsMocks,
 } from '../../mocks/settings/accounts.ts';
@@ -266,6 +267,46 @@ describe('delete an account', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
     await waitFor(() => expect(within(list).queryByText('Factures')).toBeNull());
     expect(calls('accounts.delete')).toHaveLength(1);
+  });
+
+  const STOP = /Arrêter aussi les filtres et la réponse d’absence/;
+
+  it('offers to stop what Plimail runs on the mail server, ticked', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Perso'), 'Perso', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('checkbox', { name: STOP })).toHaveProperty('checked', true);
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
+    await waitFor(() => expect(within(list).queryByText('Perso')).toBeNull());
+    expect(calls('accounts.delete')[0]?.body).toEqual({ serverFilters: 'off' });
+    expect(screen.queryByText(/n’ont pas pu être arrêtés/)).toBeNull();
+  });
+
+  it('leaves them when unticked', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Perso'), 'Perso', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: STOP }));
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
+    await waitFor(() => expect(within(list).queryByText('Perso')).toBeNull());
+    expect(calls('accounts.delete')[0]?.body).toEqual({ serverFilters: null });
+  });
+
+  it('says when they could not be stopped: the account is deleted all the same', async () => {
+    filtersStuck.on = true;
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Perso'), 'Perso', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer le compte' }));
+    expect(await screen.findByText(/n’ont pas pu être arrêtés sur le serveur de mail/)).toBeTruthy();
+    expect(within(list).queryByText('Perso')).toBeNull();
+  });
+
+  it('offers nothing where the server runs nothing of Plimail', async () => {
+    const { user, list } = await open();
+    await pick(user, rowOf(list, 'Proton'), 'Proton', 'Supprimer');
+    const dialog = await screen.findByRole('alertdialog');
+    await waitFor(() => expect(within(dialog).queryByRole('checkbox')).toBeNull());
   });
 
   it('does nothing when cancelled', async () => {

@@ -170,6 +170,7 @@ export const sec: Shape<typeof fr> = {
       reply_to: 'Antwortadresse',
       assistant: 'Server des Assistenten',
     },
+    otherKind: 'Anderer Zugriff',
   },
   events: {
     title: 'Kontoaktivität',

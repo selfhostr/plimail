@@ -42,12 +42,14 @@ import {
 import { clientIp } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
-import { syncShareBindings } from '../calendar/shares.ts';
+import { addressProved } from '../calendar/shareHolders.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
 import { signInMethod } from '../oauth/method.ts';
 import type { InputPart, RouteModule } from '../route.ts';
+import { appSieve } from '../sieve/accountSieve.ts';
+import { repliesOnServer, STOP_FILTERS_WAIT_MS, stopServerFilters } from '../sieve/stopServerFilters.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import { byId } from './helpers.ts';
 
@@ -500,7 +502,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         (engine as typeof engine & { register?(id: string, p: string): void }).register?.(account.id, 'jmap');
       connect(account).catch(() => {});
       // The address is verified on its own, in the background: this answer neither waits for it nor fails with it.
-      verifier.startInBackground(account, rateLimitAddress(clientIp(c)));
+      verifier.startInBackground(account, rateLimitAddress(clientIp(c)), c.req.header('accept-language'));
       return c.json(withSyncStatus(publicAccount(account)), 200);
     },
     {
@@ -751,6 +753,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
         );
       } else if (reconnects) {
         const client = rateLimitAddress(clientIp(c));
+        const accept = c.req.header('accept-language');
         serialized(updated.id, async () => {
           await engine.stop(updated.id);
           const fresh = await store.find(userId, updated.id);
@@ -758,7 +761,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
           // auth failure's backoff ends.
           if (fresh?.enabled && (fresh.protocol === 'imap' || fresh.protocol === 'jmap')) {
             // Added with a wrong password, corrected now: no code went out yet.
-            verifier.startInBackground(fresh, client);
+            verifier.startInBackground(fresh, client, accept);
             await connect(fresh, 'reconnect');
           }
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
@@ -770,7 +773,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
 
   api.route(
     remove,
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       try {
         // An OAuth account's grant is read before the row goes, and revoked after (oauth/service.ts).
         const owned = await store.find(ownerId(c), params.id);
@@ -781,13 +784,23 @@ export const registerAccountRoutes: RouteModule = (api) => {
               return null;
             })
           : null;
+        const stop = query.serverFilters === 'off';
+        const replies = stop && (await repliesOnServer(deps.db, owned.id).catch(() => false));
         // The row goes first (messages and folders with it); the slow logout must not block the answer.
         if (!(await store.delete(ownerId(c), params.id))) return notFound(c);
         if (revoke) void revoke();
         engine
           .stop(params.id)
           .catch((err) => log.warn({ err, accountId: params.id }, 'disconnect after delete failed'));
-        return c.json({ ok: true as const }, 200);
+        if (!stop) return c.json({ ok: true as const }, 200);
+        // The account is gone already: a mail server that does not answer only leaves its filters running.
+        const serverFilters = await stopServerFilters(
+          { sieve: appSieve(deps), log },
+          owned,
+          replies,
+          STOP_FILTERS_WAIT_MS,
+        );
+        return c.json({ ok: true as const, serverFilters }, 200);
       } catch (err) {
         log.error({ err }, 'account delete failed');
         return c.json({ error: 'Failed to delete account' }, 500);
@@ -1218,7 +1231,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
     async (c, { params }) => {
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
-      const sent = await verifier.send(account, rateLimitAddress(clientIp(c)));
+      const sent = await verifier.send(
+        account,
+        rateLimitAddress(clientIp(c)),
+        c.req.header('accept-language'),
+      );
       if (sent.ok) return c.json({ sent: true as const, expires_at: sent.expiresAt.toISOString() }, 200);
       switch (sent.reason) {
         case 'invalid_address':
@@ -1286,7 +1303,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (sameHash(codeHash(verifyKey, account.id, row.address, cleanCode(body.code)), pending)) {
         if (await store.markAddressVerified(account.id, pending, now)) {
           // Calendar shares made to this address while nobody proved it are this user's now (pending).
-          await syncShareBindings(deps.db, [row.address]).catch((err: unknown) => {
+          await addressProved(deps, account.id, row.address).catch((err: unknown) => {
             log.warn({ err, accountId: account.id }, 'calendar shares not bound after an address proof');
           });
           return c.json({ verified: true as const }, 200);

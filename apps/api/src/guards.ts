@@ -1,11 +1,36 @@
 // Authentication guards (specs/api/auth.md#authentication-guards).
-import { asUser } from '@plimail/core';
-import type { MiddlewareHandler } from 'hono';
+import { asUser, ServerBusyError } from '@plimail/core';
+import type { Context, MiddlewareHandler, Next } from 'hono';
 import { sessionEpochOf } from './auth/sessionEpoch.ts';
 import type { AppEnv, UserDirectory, UserRecord } from './env.ts';
+import { loggedPath } from './refusalLog.ts';
 import type { Session } from './session.ts';
 
 export const NOT_AUTHENTICATED = 'Not authenticated';
+
+/** `503 server_busy` (contract ServerBusyBody): no database connection came free for the request in time. */
+export function serverBusy(c: Context): Response {
+  c.header('Retry-After', String(ServerBusyError.retryAfter));
+  return c.json({ error: 'The server is busy, try again in a moment', code: 'server_busy' as const }, 503);
+}
+
+/**
+ * The rest of the request for this user (asUser). When one of its queries found no connection in time and it
+ * failed, whatever the route made of that, the answer is `503 server_busy`; logged once, here.
+ */
+export async function runForUser(c: Context, userId: string, next: Next): Promise<void> {
+  let busy = false;
+  await asUser(userId, next, () => {
+    busy = true;
+  });
+  if (!busy) return;
+  const failed = c.res.status >= 500;
+  if (failed) c.res = serverBusy(c);
+  c.get('deps').log.warn(
+    { userId, method: c.req.method, path: loggedPath(c), failed },
+    'no free database connection for a request: too many slow ones at once',
+  );
+}
 
 /**
  * The signed-in user of a session, or null: no `userId`, the user row is gone, or the session was
@@ -31,7 +56,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   users.touchLastSeen(user.id);
   c.set('userId', user.id);
-  return asUser(user.id, next);
+  await runForUser(c, user.id, next);
 };
 
 /** Admin rights are re-read from the database on every request, so a revoked admin is stopped at once. */
@@ -49,5 +74,5 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   users.touchLastSeen(userId);
   c.set('userId', userId);
-  return asUser(userId, next);
+  await runForUser(c, userId, next);
 };

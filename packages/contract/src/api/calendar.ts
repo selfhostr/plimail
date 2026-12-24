@@ -300,6 +300,8 @@ export const Share = z.object({
   permission: SharePermission,
   /** `pending`: the person has not accepted yet. */
   status: z.enum(['active', 'pending']),
+  /** Somebody else proved this address after the person the calendar is shared with (`calendar.updateShare` `toNewHolder`). */
+  newHolder: z.object({ name: z.string().nullable() }).optional(),
 });
 export const PublicLink = z.object({ url: z.string(), createdAt: IsoInstant });
 export const SharedWithMe = z.object({
@@ -871,7 +873,8 @@ export const calendarRoutes = defineRoutes([
     path: '/api/calendar/calendars/:id/shares/:shareId',
     auth: 'session',
     params: z.object({ id: Uuid, shareId: Uuid }),
-    body: z.object({ permission: SharePermission }),
+    /** `toNewHolder`: the calendar is now for the last person who proved the address (`Share.newHolder`), pending. */
+    body: z.object({ permission: SharePermission, toNewHolder: z.boolean().optional() }),
     responses: {
       200: Share,
       400: CodedError,

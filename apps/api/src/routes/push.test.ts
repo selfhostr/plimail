@@ -152,9 +152,15 @@ describe('push.registerDevice', () => {
     await w.call('POST', '/api/push/devices', reg({ platform: 'ios', endpoint: endpoint(2) }));
     const list = await w.call('GET', '/api/push/devices');
     expect((list.body.devices as Row[]).map((d) => d.platform)).toEqual(['android', 'ios']);
-    expect(JSON.stringify(list.body)).not.toContain('push.example.org');
+    // Never an endpoint; the key and the relay an app compares its registration with, as in push.config.
+    expect(JSON.stringify(list.body.devices)).not.toContain('push.example.org');
+    expect(list.body).toMatchObject({ vapidPublicKey: 'BPub', relayUrl: RELAY });
     // Bob sees none of Ann's.
-    expect((await w.call('GET', '/api/push/devices', undefined, w.bobCookie)).body).toEqual({ devices: [] });
+    expect((await w.call('GET', '/api/push/devices', undefined, w.bobCookie)).body).toEqual({
+      devices: [],
+      vapidPublicKey: 'BPub',
+      relayUrl: RELAY,
+    });
   });
 
   it(`refuses more than ${MAX_PUSH_DEVICES} installs, but still updates an existing one`, async () => {
@@ -209,7 +215,7 @@ describe('one phone, two users', () => {
     ]);
     const bobDevice = (await w.call('POST', '/api/push/devices', reg(), w.bobCookie)).body.device as Row;
     expect(bobDevice.id).not.toBe(annDevice.id);
-    expect((await w.call('GET', '/api/push/devices')).body).toEqual({ devices: [] });
+    expect((await w.call('GET', '/api/push/devices')).body).toMatchObject({ devices: [] });
     expect(await q('SELECT 1 FROM push_subscriptions WHERE endpoint = $1', [endpoint(1)])).toEqual([]);
     const store = pushDevicesOf(w.deps);
     expect(await store.targets(w.ann)).toEqual([]);

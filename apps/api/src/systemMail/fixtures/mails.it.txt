@@ -1,0 +1,157 @@
+=== sign-in code
+Il tuo codice di accesso a Plimail
+---
+Il tuo codice di accesso: 123456
+
+È valido per 10 minuti.
+
+Se non stai effettuando l’accesso, non dare questo codice a nessuno e cambia la tua password.
+
+=== verification
+Il tuo codice di verifica Plimail: 12345678
+---
+Il tuo codice di verifica: 12345678
+
+Qualcuno ha chiesto di usare ann@example.org in Plimail. Il codice è valido per 30 minuti.
+
+Se non sei stato tu, ignora questa mail.
+
+=== reset
+Reimposta la tua password di Plimail
+---
+È stata richiesta una nuova password per il tuo account Plimail.
+
+Scegli una nuova password:
+https://mail.example.com/?reset_token=abc&x=1
+
+Il link è valido per 1 ora e funziona una sola volta.
+
+Se non hai chiesto nulla, ignora questa mail: la tua password non cambia.
+
+=== recovery confirm
+Conferma il tuo indirizzo di recupero Plimail
+---
+Questo indirizzo è stato inserito come indirizzo di recupero di un account Plimail. Una volta confermato, riceverà i link per cambiare la password e i codici di accesso.
+
+Conferma questo indirizzo:
+https://mail.example.com/?reset_token=abc&x=1
+
+Il link è valido per 24 ore.
+
+Se non hai chiesto nulla, ignora questa mail: l’indirizzo non verrà usato.
+
+=== recovery changed
+Il tuo indirizzo di recupero Plimail è cambiato
+---
+L’indirizzo di recupero dell’account Plimail “ann <b>” ora è n*w@example.org.
+
+L’indirizzo che riceve questa mail non riceverà più i link per cambiare la password né i codici di accesso.
+
+Se non sei stato tu, accedi e cambia la tua password, oppure avvisa il tuo amministratore.
+
+=== recovery removed
+Il tuo indirizzo di recupero Plimail è cambiato
+---
+L’indirizzo di recupero dell’account Plimail “ann <b>” è stato rimosso.
+
+L’indirizzo che riceve questa mail non riceverà più i link per cambiare la password né i codici di accesso.
+
+Se non sei stato tu, accedi e cambia la tua password, oppure avvisa il tuo amministratore.
+
+=== password changed
+Una modifica di sicurezza sul tuo account Plimail
+---
+La password dell’account Plimail “ann <b>” è stata cambiata.
+
+Indirizzo IP: 203.0.113.7
+
+Se non sei stato tu, reimposta la password dalla pagina di accesso o avvisa il tuo amministratore, poi guarda in Impostazioni, Sicurezza.
+
+=== passkey added
+Una modifica di sicurezza sul tuo account Plimail
+---
+Una passkey è stata aggiunta all’account Plimail “ann <b>”.
+
+Se non sei stato tu, reimposta la password dalla pagina di accesso o avvisa il tuo amministratore, poi guarda in Impostazioni, Sicurezza.
+
+=== two-factor on
+Una modifica di sicurezza sul tuo account Plimail
+---
+L’autenticazione a due fattori dell’account Plimail “ann <b>” è stata attivata.
+
+Se non sei stato tu, reimposta la password dalla pagina di accesso o avvisa il tuo amministratore, poi guarda in Impostazioni, Sicurezza.
+
+=== two-factor off
+Una modifica di sicurezza sul tuo account Plimail
+---
+L’autenticazione a due fattori dell’account Plimail “ann <b>” è stata disattivata.
+
+Se non sei stato tu, reimposta la password dalla pagina di accesso o avvisa il tuo amministratore, poi guarda in Impostazioni, Sicurezza.
+
+=== signed out, reset
+Il tuo account Plimail è stato disconnesso ovunque
+---
+L’account Plimail “ann <b>” è stato disconnesso ovunque. La sua password è stata cambiata con un link inviato a questo indirizzo.
+
+Tutti i browser e tutte le app sono disconnessi. Le passkey, i browser attendibili e i token API sono stati rimossi.
+
+Accedi con la password, poi aggiungi di nuovo le tue passkey in Impostazioni, Sicurezza.
+
+Se non te lo aspettavi, avvisa il tuo amministratore.
+
+=== signed out, password
+Il tuo account Plimail è stato disconnesso ovunque
+---
+L’account Plimail “ann <b>” è stato disconnesso ovunque. Un amministratore gli ha dato una nuova password.
+
+Tutti i browser e tutte le app sono disconnessi. Le passkey, i browser attendibili e i token API sono stati rimossi.
+
+Accedi con la password, poi aggiungi di nuovo le tue passkey in Impostazioni, Sicurezza.
+
+Se non te lo aspettavi, avvisa il tuo amministratore.
+
+=== signed out, revoked
+Il tuo account Plimail è stato disconnesso ovunque
+---
+L’account Plimail “ann <b>” è stato disconnesso ovunque. Lo ha fatto un amministratore.
+
+Tutti i browser e tutte le app sono disconnessi. Le passkey, i browser attendibili e i token API sono stati rimossi.
+
+Accedi con la password, poi aggiungi di nuovo le tue passkey in Impostazioni, Sicurezza.
+
+Se non te lo aspettavi, avvisa il tuo amministratore.
+
+=== deletion
+Il tuo account Plimail verrà eliminato
+---
+L’account Plimail “ann <b>” verrà eliminato il 31 dicembre 2026, con le sue impostazioni, regole, firme e con i calendari e i contatti conservati da Plimail.
+
+Fino ad allora funziona come prima. Puoi annullare l’eliminazione in Impostazioni, I miei dati.
+
+La tua posta resta presso il tuo provider.
+
+Se non hai chiesto nulla, accedi, annulla l’eliminazione e cambia la tua password.
+
+=== invite, a day
+Il tuo invito a Plimail
+---
+Con questo invito puoi creare il tuo account Plimail.
+
+Crea il mio account:
+https://mail.example.com/?reset_token=abc&x=1
+
+L’invito è valido per 1 giorno e funziona una sola volta.
+
+Se non te lo aspettavi, ignora questa mail.
+
+=== invite, a week
+Il tuo invito a Plimail
+---
+Con questo invito puoi creare il tuo account Plimail.
+
+Crea il mio account:
+https://mail.example.com/?reset_token=abc&x=1
+
+L’invito è valido per 7 giorni e funziona una sola volta.
+
+Se non te lo aspettavi, ignora questa mail.

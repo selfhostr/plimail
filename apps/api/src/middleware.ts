@@ -1,13 +1,14 @@
 // The request chain of specs/api/auth.md#request-chain: CORS, security headers, session, body size,
 // CSRF header, screen lock; plus the JSON error and 404 answers.
 
-import type { Logger } from '@plimail/core';
+import { type Logger, ServerBusyError } from '@plimail/core';
 import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
+import { serverBusy } from './guards.ts';
 import { AUTH_REFUSALS_LOGGED, loggedPath, type RefusalLog } from './refusalLog.ts';
 
 export const MB = 1024 * 1024;
@@ -329,6 +330,8 @@ export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
       c.header('Retry-After', '5');
       return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
+    // logged by the guard that ran the request for its user
+    if (err instanceof ServerBusyError) return serverBusy(c);
     log.error({ err, method: c.req.method, path: loggedPath(c) }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);
   };

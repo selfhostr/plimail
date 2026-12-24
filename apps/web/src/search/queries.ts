@@ -29,6 +29,14 @@ export function asRow(r: SearchResult): Row {
   };
 }
 
+// not randomUUID: a server reached over plain HTTP has none
+const TAB = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
+  b.toString(16).padStart(2, '0'),
+).join('');
+
+/** This tab and the place in it: a new search from there ends the one before on the server, never another tab's. */
+export const searchWindow = (place: 'list' | 'palette') => `${TAB}:${place}`;
+
 /** `?acc=` value for "all the mailboxes": no account is sent, the server searches every one of the user's. */
 export const ALL_ACCOUNTS = 'all';
 
@@ -51,7 +59,14 @@ export function useSearchResults(q: string, scope: Scope, acc = '', inTrash = fa
     queryFn: async ({ pageParam, signal }): Promise<ListPage> => {
       const res = await api.call(
         route('search.messages'),
-        { query: { ...params, limit: String(SEARCH_PAGE), offset: String(pageParam) } },
+        {
+          query: {
+            ...params,
+            limit: String(SEARCH_PAGE),
+            offset: String(pageParam),
+            window: searchWindow('list'),
+          },
+        },
         { signal },
       );
       return { messages: res.messages.map(asRow), total: pageParam + res.messages.length } as ListPage;

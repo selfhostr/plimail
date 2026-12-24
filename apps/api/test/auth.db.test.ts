@@ -401,7 +401,7 @@ describe('second factor', () => {
     });
     const mail = deps.auth.mailer.sent[0];
     expect(mail?.to).toBe('alice@example.com');
-    const code = /code is: (\d{6})/.exec(mail?.text ?? '')?.[1];
+    const code = /sign-in code: (\d{6})/.exec(mail?.text ?? '')?.[1];
     expect((await c.post('/api/auth/2fa/verify-email-otp', { code: '000000' })).status).toBe(401);
     const ok = await c.post('/api/auth/2fa/verify-email-otp', { code });
     expect(ok.body.user.username).toBe('alice');

@@ -146,6 +146,7 @@ describe('every way in ends', () => {
     expect(await count('trusted_devices', id)).toBe(0);
     expect((await browser.req('GET', '/api/auth/me')).status).toBe(401);
     expect((await phone.req('GET', '/api/auth/me')).status).toBe(401);
+    await backgroundIdle();
     expect(deps.auth.mailer.sent).toHaveLength(1);
     expect(deps.auth.mailer.sent[0]).toMatchObject({ to: 'alice@example.com' });
     expect(deps.auth.mailer.sent[0]?.text).toMatch(/passkeys/);
@@ -164,6 +165,7 @@ describe('every way in ends', () => {
     expect((await admin.post(`/api/admin/users/${id}/${path}`, body)).status).toBe(200);
     expect(await count('passkeys', id)).toBe(0);
     expect(await count('trusted_devices', id)).toBe(0);
+    await backgroundIdle();
     expect(deps.auth.mailer.sent.map((m) => m.to)).toEqual(['alice@example.com']);
   });
 
@@ -358,5 +360,26 @@ describe('mailed links and codes', () => {
     await pruneExpiredCodes(db, now);
     for (const table of ['email_otp_tokens', 'password_reset_tokens', 'recovery_email_changes'])
       expect([await count(table, ids.old), await count(table, ids.recent)], table).toEqual([0, 1]);
+  });
+
+  it('deletes an invitation 30 days after it expired, used or not, and not before', async () => {
+    const admin = await addUser('inviter');
+    const invite = (email: string, days: number, used: boolean) =>
+      sql`INSERT INTO invites (created_by, email, token, expires_at, used_at) VALUES (${admin}, ${email}, ${email},
+        ${new Date(now - days * 24 * 60 * MINUTE).toISOString()}::timestamptz, ${used ? new Date(now) : null})`.execute(
+        db,
+      );
+    await invite('old-used@x.test', 31, true);
+    await invite('old@x.test', 31, false);
+    await invite('recent@x.test', 29, true);
+    await invite('pending@x.test', -5, false);
+    await pruneExpiredCodes(db, now);
+    const left = await db
+      .selectFrom('invites')
+      .select('email')
+      .where('email', 'like', '%@x.test')
+      .orderBy('email')
+      .execute();
+    expect(left.map((r) => r.email)).toEqual(['pending@x.test', 'recent@x.test']);
   });
 });

@@ -7,8 +7,15 @@ import { sec } from './strings.ts';
 
 const t = sec.stillActing;
 
-/** Where each kind is changed or removed. */
-const PAGE = { forward: 'rules', public_link: 'calendar', reply_to: 'accounts', assistant: 'ai' } as const;
+/** Where each kind is changed or removed. A kind a later server added has no page here, and is still listed. */
+const PAGE: Record<string, string | undefined> = {
+  forward: 'rules',
+  public_link: 'calendar',
+  reply_to: 'accounts',
+  assistant: 'ai',
+};
+
+const kindName = (kind: keyof typeof t.kinds): string => t.kinds[kind] ?? t.otherKind;
 
 /**
  * What goes on acting for the user whatever they change: the forwards of their rules, the public calendar links, the
@@ -26,18 +33,23 @@ export function StillActingGroup() {
   return (
     <Group title={t.title} hint={t.hint}>
       <List label={t.title}>
-        {items.map((i) => (
-          <li key={`${i.kind}:${i.name}:${i.target}`}>
-            <Row label={t.kinds[i.kind]} hint={[i.name, i.target].filter(Boolean).join(' · ')}>
-              <TextButton
-                aria-label={`${t.open} : ${t.kinds[i.kind]}, ${i.name}`}
-                onPress={() => void navigate({ to: '/settings/$section', params: { section: PAGE[i.kind] } })}
-              >
-                {t.open}
-              </TextButton>
-            </Row>
-          </li>
-        ))}
+        {items.map((i) => {
+          const section = PAGE[i.kind];
+          return (
+            <li key={`${i.kind}:${i.name}:${i.target}`}>
+              <Row label={kindName(i.kind)} hint={[i.name, i.target].filter(Boolean).join(' · ')}>
+                {section && (
+                  <TextButton
+                    aria-label={`${t.open} : ${kindName(i.kind)}, ${i.name}`}
+                    onPress={() => void navigate({ to: '/settings/$section', params: { section } })}
+                  >
+                    {t.open}
+                  </TextButton>
+                )}
+              </Row>
+            </li>
+          );
+        })}
       </List>
     </Group>
   );

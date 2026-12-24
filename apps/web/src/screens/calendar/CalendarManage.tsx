@@ -1,4 +1,4 @@
-import { ApiError, buildPath } from '@plimail/client';
+import { ApiError, buildPath, isSwitchedOff } from '@plimail/client';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
@@ -50,8 +50,7 @@ type Dialogue =
   | { kind: 'subscribe' };
 
 function errorText(err: unknown): string {
-  if (err instanceof ApiError && (err.code === 'caldav_read_only' || err.status === 503))
-    return tc.manage.readOnlyServer;
+  if (isSwitchedOff(err)) return tc.manage.readOnlyServer;
   if (err instanceof ApiError && err.status === 400) return plainError(err, tc.manage.badUrl);
   if (err instanceof ApiError && err.status === 502) return tc.manage.unreachable;
   return writeError(err);

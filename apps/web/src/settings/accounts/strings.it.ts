@@ -115,6 +115,9 @@ export const a: Shape<typeof fr> = {
     reconnectBusy: (name: string) => `${name}: connessione in corso, il server non ha ancora risposto.`,
     reconnectFailed: (name: string, why: string) => `${name}: connessione non riuscita. ${why}`,
     actionError: 'Azione non riuscita. Riprova tra un attimo.',
+    stopFilters: 'Ferma anche i filtri e la risposta automatica che Plimail ha messo sul server di posta',
+    filtersLeft: (name: string) =>
+      `L’account ${name} è eliminato, ma non è stato possibile fermare i filtri e la risposta automatica sul server di posta: potrebbero essere ancora attivi. Fermali presso il tuo provider di posta.`,
     removeTitle: (name: string) => `Eliminare l’account ${name}?`,
     removeBody: (name: string, email: string) =>
       `${name} (${email}) scompare da Plimail insieme alle sue cartelle sincronizzate. La tua posta resta sul server: potrai aggiungere di nuovo l’account più tardi.`,

@@ -33,6 +33,7 @@ import {
 import type { LinkInfo, LinkReason } from './links.ts';
 import type { MessageAuthentication, SafeMessageBody } from './routes.ts';
 import s from './Safety.module.css';
+import { scanReasons } from './ScanBadge.tsx';
 import {
   authSummary,
   type Impersonation,
@@ -390,10 +391,10 @@ export function DownloadDialog({
               <>
                 {ask.risk.reasons?.length ? (
                   <>
-                    {ask.risk.reasons.map((r) => (
-                      <li key={r} data-tone={ask.risk.level === 'block' ? 'warning' : undefined}>
+                    {scanReasons({ reasons: ask.risk.reasons }).map((said) => (
+                      <li key={said} data-tone={ask.risk.level === 'block' ? 'warning' : undefined}>
                         <IconAlert />
-                        <span>{scanText.reasons[r]}</span>
+                        <span>{said}</span>
                       </li>
                     ))}
                     <li>

@@ -91,6 +91,14 @@ import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
+import { requestLanguage } from '../systemMail/language.ts';
+import {
+  pageTexts,
+  recoveryChangedMail,
+  recoveryConfirmMail,
+  resetMail,
+  signInCodeMail,
+} from '../systemMail/mails.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 import { pushDevicesOf, pushSignIn } from './push.ts';
 import { dropFromBundle, endBundle, lockBundle } from './sessionBundle.ts';
@@ -120,8 +128,6 @@ const AVATAR_RE = /^data:image\/(jpeg|png|gif|webp);base64,/;
 const REGISTRATION_LOCK = 7936352;
 const RECOVERY_EMAIL_LOCK = 7936353;
 export const RECOVERY_EMAIL_TAKEN = 'This recovery email is already used by another account.';
-const RECOVERY_LINK_INVALID =
-  'This confirmation link is not valid: it was already used, it expired, or a newer one was sent. Nothing was changed.';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -136,6 +142,13 @@ export function maskEmail(email: string): string {
       ? `${local[0] ?? ''}*`
       : `${local[0]}${'*'.repeat(Math.min(local.length - 2, 4))}${local[local.length - 1]}`;
   return `${masked}@${domain}`;
+}
+
+/** The page of a link that no longer works: in the browser's language, since nothing says whose link it was. */
+async function invalidLink(c: Ctx) {
+  const lang = await requestLanguage(c, null);
+  const { title, text } = pageTexts(lang).invalid;
+  return c.html(recoveryPage(lang, title, text), 400);
 }
 
 class Refusal extends Error {
@@ -184,11 +197,7 @@ export async function sendEmailCode(c: Ctx, userId: string, to: string): Promise
     .insertInto('email_otp_tokens')
     .values({ user_id: userId, code_hash: sha256(code), expires_at: new Date(auth.now() + EMAIL_CODE_MS) })
     .execute();
-  await auth.mailer.send({
-    to,
-    subject: 'Your Plimail sign-in code',
-    text: `Your sign-in code is: ${code}\n\nThis code expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
-  });
+  await auth.mailer.send({ to, ...signInCodeMail(await requestLanguage(c, userId), code) });
 }
 
 /** Marks the user's newest unused, unexpired email code with this value as used; false when there is none. */
@@ -1073,8 +1082,7 @@ export function registerAuthRoutes(api: Api): void {
     try {
       await deps.auth.mailer.send({
         to: email,
-        subject: 'Confirm your Plimail recovery email',
-        text: `This address was entered as the recovery email of the Plimail account "${user.username}". Password reset links and sign-in codes will come here once you confirm it.\n\nOpen the link below to confirm. It expires in 24 hours.\n\n${link}\n\nIf you did not ask for this, ignore this email: the address will not be used.`,
+        ...recoveryConfirmMail(await requestLanguage(c, userId), link),
       });
     } catch (err) {
       deps.log.error({ err }, 'recovery email confirmation not sent');
@@ -1101,14 +1109,10 @@ export function registerAuthRoutes(api: Api): void {
       const change = RECOVERY_TOKEN_RE.test(token)
         ? await findRecoveryChange(deps.db, token, new Date(deps.auth.now()))
         : undefined;
-      if (!change) return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
-      return c.html(
-        recoveryPage(
-          'Confirm your recovery email',
-          `Use ${change.email} as the recovery email of the Plimail account "${change.username}"? Password reset links and sign-in codes will then go to this address.`,
-          { token },
-        ),
-      );
+      if (!change) return invalidLink(c);
+      const lang = await requestLanguage(c, change.user_id);
+      const { title, text } = pageTexts(lang).confirm;
+      return c.html(recoveryPage(lang, title, text(change.email, change.username), { token }));
     },
     { rawBody: true },
   );
@@ -1118,7 +1122,7 @@ export function registerAuthRoutes(api: Api): void {
     async (c, { query }) => {
       const token = typeof query.token === 'string' ? query.token.trim() : '';
       if (!RECOVERY_TOKEN_RE.test(token)) {
-        return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
+        return invalidLink(c);
       }
       const now = new Date(deps.auth.now());
       let outcome: RecoveryEmailChange | 'taken' | 'invalid';
@@ -1143,24 +1147,17 @@ export function registerAuthRoutes(api: Api): void {
         await deps.db.transaction().execute(async (trx) => void (await takeRecoveryChange(trx, token, now)));
         outcome = 'taken';
       }
-      if (outcome === 'invalid') return c.html(recoveryPage('Link not valid', RECOVERY_LINK_INVALID), 400);
+      if (outcome === 'invalid') return invalidLink(c);
       if (outcome === 'taken') {
-        return c.html(
-          recoveryPage(
-            'Address already in use',
-            'This address is already the recovery email of another Plimail account, so it was not set. Nothing was changed.',
-          ),
-          409,
-        );
+        const lang = await requestLanguage(c, null);
+        const { title, text } = pageTexts(lang).taken;
+        return c.html(recoveryPage(lang, title, text), 409);
       }
       notifyRecoveryEmailChange(c, outcome);
       logRecoveryEmailChange(c, outcome);
-      return c.html(
-        recoveryPage(
-          'Recovery email confirmed',
-          `${outcome.email} is now the recovery email of the Plimail account "${outcome.username}".`,
-        ),
-      );
+      const lang = await requestLanguage(c, outcome.userId);
+      const { title, text } = pageTexts(lang).done;
+      return c.html(recoveryPage(lang, title, text(outcome.email ?? '', outcome.username ?? '')));
     },
     { rawBody: true },
   );
@@ -1426,11 +1423,7 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
     const token = randomBytes(32).toString('hex');
     const link = `${config.appUrl ?? ''}/?reset_token=${token}`;
     // System email only, no fallback option: a personal account would keep the link in its Sent folder.
-    const mail = {
-      to: address,
-      subject: 'Reset your Plimail password',
-      text: `You requested a password reset for your Plimail account.\n\nOpen the link below to set a new password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-    };
+    const mail = { to: address, ...resetMail(await requestLanguage(c, user.id), link) };
     await auth.mailer.send(mail).catch((err) => {
       auth.limiter.release(limitKey);
       throw err;
@@ -1519,12 +1512,12 @@ export function notifyRecoveryEmailChange(c: Ctx, change: RecoveryEmailChange): 
   const { previous, email, username } = change;
   if (!previous || previous === email || smtpDisabled()) return;
   const { auth, log } = c.get('deps');
-  const now = email ? `is now ${maskEmail(email)}` : 'was removed';
-  void auth.mailer
-    .send({
+  const send = async () => {
+    const lang = await requestLanguage(c, change.userId);
+    await auth.mailer.send({
       to: previous,
-      subject: 'Your Plimail recovery email was changed',
-      text: `The recovery email of the Plimail account "${username}" ${now}. Password reset links and sign-in codes no longer go to this address.\n\nIf you did not make this change, sign in and change your password, or contact your administrator.`,
-    })
-    .catch((err) => log.warn({ err }, 'recovery email change notice not sent'));
+      ...recoveryChangedMail(lang, username, email ? maskEmail(email) : null),
+    });
+  };
+  void background(send()).catch((err) => log.warn({ err }, 'recovery email change notice not sent'));
 }

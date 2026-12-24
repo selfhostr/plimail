@@ -1,4 +1,4 @@
-import { ApiError } from '@plimail/client';
+import { ApiError, isSwitchedOff } from '@plimail/client';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
 import {
@@ -172,7 +172,7 @@ export type SaveError = 'conflict' | 'readOnly' | 'failed';
 export function saveErrorOf(err: unknown): SaveError {
   if (err instanceof ApiError) {
     if (err.status === 409) return 'conflict';
-    if (err.status === 503) return 'readOnly';
+    if (isSwitchedOff(err)) return 'readOnly';
   }
   return 'failed';
 }

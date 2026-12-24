@@ -490,7 +490,14 @@ export const SearchQuery = z.object({
   folder: z.string().optional(),
   limit: queryInt(z.string()).optional(),
   offset: queryInt(z.string()).optional(),
+  window: z.string().max(80).optional().meta({
+    description:
+      'A random id of the window and of the place it searches from. A newer search with the same one ends this one.',
+  }),
 });
+
+/** `409`: a newer search of the same window took the place of this one, which was stopped. */
+export const SearchReplacedBody = ErrorBody.extend({ code: z.literal('search_replaced') });
 
 /** `query` is the `q` sent, untrimmed; absent when `q` was blank or the user has no account. */
 export const SearchResponse = z.object({
@@ -832,6 +839,7 @@ export const mailReadRoutes = defineRoutes([
       200: SearchResponse,
       400: ErrorBody,
       401: ErrorBody,
+      409: SearchReplacedBody,
       429: ErrorBody,
       500: ErrorBody,
       503: ErrorBody,
@@ -848,6 +856,7 @@ export const mailReadRoutes = defineRoutes([
       200: ContactSuggestionsResponse,
       400: ErrorBody,
       401: ErrorBody,
+      409: SearchReplacedBody,
       429: ErrorBody,
       500: ErrorBody,
     },

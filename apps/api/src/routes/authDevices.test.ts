@@ -385,7 +385,7 @@ describe('auth.deviceLogin with a second factor', () => {
     expect(resend.body).toEqual({ ok: true, emailHint: 'a*n@example.org' });
     const mails = deps.auth.mailer.sent;
     expect(mails).toHaveLength(2);
-    const code = /code is: (\d{6})/.exec(mails[1]?.text ?? '')?.[1] as string;
+    const code = /sign-in code: (\d{6})/.exec(mails[1]?.text ?? '')?.[1] as string;
     expect((await deviceLogin({ challenge, code: '111111' })).status).toBe(401);
     const step2 = await deviceLogin({ challenge, code });
     expect(step2.status).toBe(200);

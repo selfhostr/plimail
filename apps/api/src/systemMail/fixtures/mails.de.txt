@@ -1,0 +1,157 @@
+=== sign-in code
+Ihr Anmeldecode für Plimail
+---
+Ihr Anmeldecode: 123456
+
+Er ist 10 Minuten gültig.
+
+Wenn Sie sich gerade nicht anmelden, geben Sie diesen Code niemandem und ändern Sie Ihr Passwort.
+
+=== verification
+Ihr Bestätigungscode für Plimail: 12345678
+---
+Ihr Bestätigungscode: 12345678
+
+Jemand möchte ann@example.org in Plimail verwenden. Der Code ist 30 Minuten gültig.
+
+Wenn Sie das nicht waren, ignorieren Sie diese E-Mail.
+
+=== reset
+Ihr Plimail-Passwort zurücksetzen
+---
+Für Ihr Plimail-Konto wurde ein neues Passwort angefordert.
+
+Neues Passwort wählen:
+https://mail.example.com/?reset_token=abc&x=1
+
+Der Link ist 1 Stunde gültig und funktioniert nur einmal.
+
+Wenn Sie nichts angefordert haben, ignorieren Sie diese E-Mail: Ihr Passwort ändert sich nicht.
+
+=== recovery confirm
+Bestätigen Sie Ihre Wiederherstellungsadresse für Plimail
+---
+Diese Adresse wurde als Wiederherstellungsadresse eines Plimail-Kontos eingegeben. Nach der Bestätigung erhält sie Links zum Zurücksetzen des Passworts und Anmeldecodes.
+
+Diese Adresse bestätigen:
+https://mail.example.com/?reset_token=abc&x=1
+
+Der Link ist 24 Stunden gültig.
+
+Wenn Sie nichts angefordert haben, ignorieren Sie diese E-Mail: Die Adresse wird nicht verwendet.
+
+=== recovery changed
+Ihre Wiederherstellungsadresse für Plimail wurde geändert
+---
+Die Wiederherstellungsadresse für das Plimail-Konto „ann <b>“ ist jetzt n*w@example.org.
+
+Die Adresse, an die diese E-Mail ging, erhält keine Links zum Zurücksetzen des Passworts und keine Anmeldecodes mehr.
+
+Wenn Sie das nicht waren, melden Sie sich an und ändern Sie Ihr Passwort, oder informieren Sie Ihren Administrator.
+
+=== recovery removed
+Ihre Wiederherstellungsadresse für Plimail wurde geändert
+---
+Die Wiederherstellungsadresse für das Plimail-Konto „ann <b>“ wurde entfernt.
+
+Die Adresse, an die diese E-Mail ging, erhält keine Links zum Zurücksetzen des Passworts und keine Anmeldecodes mehr.
+
+Wenn Sie das nicht waren, melden Sie sich an und ändern Sie Ihr Passwort, oder informieren Sie Ihren Administrator.
+
+=== password changed
+Eine Sicherheitsänderung an Ihrem Plimail-Konto
+---
+Das Passwort für das Plimail-Konto „ann <b>“ wurde geändert.
+
+IP-Adresse: 203.0.113.7
+
+Wenn Sie das nicht waren, setzen Sie Ihr Passwort auf der Anmeldeseite zurück oder informieren Sie Ihren Administrator, und sehen Sie dann unter Einstellungen, Sicherheit nach.
+
+=== passkey added
+Eine Sicherheitsänderung an Ihrem Plimail-Konto
+---
+Zum Plimail-Konto „ann <b>“ wurde ein Passkey hinzugefügt.
+
+Wenn Sie das nicht waren, setzen Sie Ihr Passwort auf der Anmeldeseite zurück oder informieren Sie Ihren Administrator, und sehen Sie dann unter Einstellungen, Sicherheit nach.
+
+=== two-factor on
+Eine Sicherheitsänderung an Ihrem Plimail-Konto
+---
+Die Zwei-Faktor-Authentifizierung für das Plimail-Konto „ann <b>“ wurde aktiviert.
+
+Wenn Sie das nicht waren, setzen Sie Ihr Passwort auf der Anmeldeseite zurück oder informieren Sie Ihren Administrator, und sehen Sie dann unter Einstellungen, Sicherheit nach.
+
+=== two-factor off
+Eine Sicherheitsänderung an Ihrem Plimail-Konto
+---
+Die Zwei-Faktor-Authentifizierung für das Plimail-Konto „ann <b>“ wurde deaktiviert.
+
+Wenn Sie das nicht waren, setzen Sie Ihr Passwort auf der Anmeldeseite zurück oder informieren Sie Ihren Administrator, und sehen Sie dann unter Einstellungen, Sicherheit nach.
+
+=== signed out, reset
+Ihr Plimail-Konto wurde überall abgemeldet
+---
+Das Plimail-Konto „ann <b>“ wurde überall abgemeldet. Sein Passwort wurde mit einem Link geändert, der an diese Adresse ging.
+
+Alle Browser und Apps sind abgemeldet. Die Passkeys, vertrauenswürdigen Browser und API-Tokens wurden entfernt.
+
+Melden Sie sich mit dem Passwort an und fügen Sie Ihre Passkeys unter Einstellungen, Sicherheit wieder hinzu.
+
+Wenn Sie das nicht erwartet haben, informieren Sie Ihren Administrator.
+
+=== signed out, password
+Ihr Plimail-Konto wurde überall abgemeldet
+---
+Das Plimail-Konto „ann <b>“ wurde überall abgemeldet. Ein Administrator hat ein neues Passwort dafür festgelegt.
+
+Alle Browser und Apps sind abgemeldet. Die Passkeys, vertrauenswürdigen Browser und API-Tokens wurden entfernt.
+
+Melden Sie sich mit dem Passwort an und fügen Sie Ihre Passkeys unter Einstellungen, Sicherheit wieder hinzu.
+
+Wenn Sie das nicht erwartet haben, informieren Sie Ihren Administrator.
+
+=== signed out, revoked
+Ihr Plimail-Konto wurde überall abgemeldet
+---
+Das Plimail-Konto „ann <b>“ wurde überall abgemeldet. Das hat ein Administrator veranlasst.
+
+Alle Browser und Apps sind abgemeldet. Die Passkeys, vertrauenswürdigen Browser und API-Tokens wurden entfernt.
+
+Melden Sie sich mit dem Passwort an und fügen Sie Ihre Passkeys unter Einstellungen, Sicherheit wieder hinzu.
+
+Wenn Sie das nicht erwartet haben, informieren Sie Ihren Administrator.
+
+=== deletion
+Ihr Plimail-Konto wird gelöscht
+---
+Das Plimail-Konto „ann <b>“ wird am 31. Dezember 2026 gelöscht, mit seinen Einstellungen, Regeln, Signaturen und den von Plimail gespeicherten Kalendern und Kontakten.
+
+Bis dahin funktioniert es wie bisher. Sie können die Löschung unter Einstellungen, Meine Daten abbrechen.
+
+Ihre E-Mails bleiben bei Ihrem Mailanbieter.
+
+Wenn Sie das nicht angefordert haben, melden Sie sich an, brechen Sie die Löschung ab und ändern Sie Ihr Passwort.
+
+=== invite, a day
+Ihre Einladung zu Plimail
+---
+Mit dieser Einladung können Sie Ihr Plimail-Konto erstellen.
+
+Mein Konto erstellen:
+https://mail.example.com/?reset_token=abc&x=1
+
+Die Einladung ist 1 Tag gültig und funktioniert nur einmal.
+
+Wenn Sie sie nicht erwartet haben, ignorieren Sie diese E-Mail.
+
+=== invite, a week
+Ihre Einladung zu Plimail
+---
+Mit dieser Einladung können Sie Ihr Plimail-Konto erstellen.
+
+Mein Konto erstellen:
+https://mail.example.com/?reset_token=abc&x=1
+
+Die Einladung ist 7 Tage gültig und funktioniert nur einmal.
+
+Wenn Sie sie nicht erwartet haben, ignorieren Sie diese E-Mail.

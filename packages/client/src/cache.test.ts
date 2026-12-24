@@ -351,6 +351,20 @@ describe('applyEvent', () => {
     expect(accounts?.[1]).toEqual(account(B));
   });
 
+  // Such an event comes only through a socket told to apply it (ws.ts, `unknownValues`).
+  it.each([
+    [{ type: 'notification', id: 'n1', kind: 'later_kind' }, ['notifications']],
+    [
+      { type: 'chat', kind: 'later_kind' },
+      ['chatBots', 'chatConversations', 'chatMe', 'chatMessages', 'chatRooms'],
+    ],
+    [{ type: 'accounts_changed', kind: 'later_kind' }, Object.keys(keys)],
+  ])('reads again what an event of an unknown kind is about: %j', async (event, invalidates) => {
+    const { qc, invalidated } = seeded();
+    await applyEvent(qc, event as unknown as WsServerEvent, { now: NOW });
+    expect(invalidated()).toEqual([...invalidates].sort());
+  });
+
   it('message_flags patches the rows in place, wherever they are cached', async () => {
     const { qc } = seeded();
     await applyEvent(qc, { type: 'message_flags', accountId: A, changes: [{ id: 'm1', is_read: true }] });

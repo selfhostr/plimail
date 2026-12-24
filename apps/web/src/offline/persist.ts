@@ -18,6 +18,8 @@ export const RECENT = 15;
 export const MAX_LISTS = 30;
 /** Messages kept beyond those of the kept lists (opened from search, a thread, a link). */
 export const MAX_LOOSE = 60;
+/** Conversations kept, the most recently fetched first: each opened mail stores the one it belongs to. */
+export const MAX_THREADS = 60;
 
 /** The queries kept, by the route id their key starts with. Searches are not: they are one-off. */
 const KEPT = new Set([
@@ -76,7 +78,10 @@ function messageIdOf(queryKey: QueryKey): string | null {
     : null;
 }
 
-/** Which stored entries to drop: lists beyond `MAX_LISTS`, messages neither recent in a kept list nor recent. */
+/**
+ * Which stored entries to drop: lists beyond `MAX_LISTS`, messages neither recent in a kept list nor recent,
+ * conversations beyond `MAX_THREADS`.
+ */
 export function toPrune(entries: StoredQuery[], renders: string[]): { queries: string[]; renders: string[] } {
   const lists = entries
     .filter((e) => e.queryKey[0] === 'mail.listMessages')
@@ -89,12 +94,16 @@ export function toPrune(entries: StoredQuery[], renders: string[]): { queries: s
       return id !== null && !kept.has(id);
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
+  const threads = entries
+    .filter((e) => e.queryKey[0] === 'mail.getThread')
+    .sort((a, b) => b.updatedAt - a.updatedAt);
   const looseKept = new Set(loose.slice(0, MAX_LOOSE).map((e) => messageIdOf(e.queryKey)));
   const keep = (id: string) => kept.has(id) || looseKept.has(id);
   return {
     queries: [
       ...dropLists.map((e) => storeKey(e.queryKey)),
       ...loose.slice(MAX_LOOSE).map((e) => storeKey(e.queryKey)),
+      ...threads.slice(MAX_THREADS).map((e) => storeKey(e.queryKey)),
     ],
     renders: renders.filter((k) => !keep(k.split(':')[0] ?? '')),
   };
@@ -208,18 +217,47 @@ async function saveRenders(
 /** How long after a list arrives its newest messages are saved for offline reading. */
 export const WARM_DELAY_MS = 10_000;
 
+/** Writes before old entries are looked for again, and the least time between two such passes. */
+export const PRUNE_WRITES = 20;
+export const PRUNE_EVERY_MS = 5 * 60_000;
+
+const isList = (e: StoredQuery) => e.queryKey[0] === 'mail.listMessages';
+
+const whenIdle = (fn: () => void) =>
+  typeof requestIdleCallback === 'function'
+    ? requestIdleCallback(fn, { timeout: 30_000 })
+    : setTimeout(fn, 1);
+
 /** Starts saving the kept queries as they arrive, and restoring them when a query starts offline. */
 export function startPersistence(qc: QueryClient, kv: KV, userId: string): () => void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const warmed = new Set<string>();
   let writes = 0;
+  let prunedAt = 0;
+  /** What is stored besides the lists, by key, without the contents: a mail is read once, not at each pass. */
+  const stored = new Map<string, StoredQuery>();
   let stopped = false;
   const alive = () => !stopped;
 
   const prune = async () => {
-    const entries = (await kv.getAll<StoredQuery>('queries')).filter((e) => e.userId === userId);
+    const keys = new Set(await kv.keys('queries'));
+    for (const k of stored.keys()) if (!keys.has(k)) stored.delete(k);
+    const lists: StoredQuery[] = [];
+    for (const k of keys) {
+      if (stored.has(k)) continue;
+      const e = await kv.get<StoredQuery>('queries', k);
+      if (e && isList(e)) lists.push(e);
+      else if (e) stored.set(k, { ...e, data: null });
+    }
+    const entries = [...stored.values(), ...lists].filter((e) => e.userId === userId);
     const drop = toPrune(entries, await kv.keys('renders'));
-    for (const k of drop.queries) await kv.delete('queries', k);
+    const seen = new Map(entries.map((e) => [storeKey(e.queryKey), e.updatedAt]));
+    for (const k of drop.queries) {
+      stored.delete(k);
+      // Another tab may have read it since: it is not old any more.
+      const now = await kv.get<StoredQuery>('queries', k);
+      if (now && now.updatedAt === seen.get(k)) await kv.delete('queries', k);
+    }
     for (const k of drop.renders) await kv.delete('renders', k);
     await pruneInlineImages(kv);
   };
@@ -233,22 +271,29 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
         timers.delete(key);
         const data = query.state.data;
         if (data === undefined) return;
-        const stored: StoredQuery = {
+        const entry: StoredQuery = {
           queryKey: query.queryKey,
           data: trimmed(query.queryKey, data),
           updatedAt: query.state.dataUpdatedAt,
           userId,
         };
         void kv
-          .put('queries', key, stored)
+          .put('queries', key, entry)
           .then(async () => {
             if (stopped) return;
-            if (++writes % 20 === 0) await prune();
+            if (!isList(entry)) stored.set(key, { ...entry, data: null });
+            if (++writes >= PRUNE_WRITES && Date.now() - prunedAt >= PRUNE_EVERY_MS) {
+              writes = 0;
+              prunedAt = Date.now();
+              whenIdle(() => {
+                if (alive()) void prune().catch(() => undefined);
+              });
+            }
             if (query.queryKey[0] === 'mail.listMessages' && !warmed.has(key) && canServeOffline()) {
               warmed.add(key);
               // Not while the screen is still loading: this is for a later offline moment, not for now.
               await new Promise((resolve) => setTimeout(resolve, WARM_DELAY_MS));
-              await saveRenders(qc, kv, userId, recentIds(stored.data), alive);
+              await saveRenders(qc, kv, userId, recentIds(entry.data), alive);
             }
           })
           .catch(() => undefined);

@@ -93,6 +93,7 @@ export const adx: Shape<typeof fr> = {
     shared: 'Gleiches Konto wie der Assistent',
     environment: 'Der aus der Serverkonfiguration',
     other: 'Ein anderer Dienst',
+    disabled: 'Deaktiviert',
     address: 'Adresse',
     none: 'Das Konto des Assistenten transkribiert nicht. Wählen Sie einen anderen Dienst.',
     incomplete: 'Schlüssel fehlt',

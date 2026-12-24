@@ -191,7 +191,8 @@ describe('a meeting', () => {
       [{ name: 'search_mail', args: { query: 'from:marc@fenetres.example' } }],
       'Le devis est de 8 420 francs [m1] pour ce point [e1].',
     );
-    const a = await w.ask('Prépare mon rendez-vous de 14 h');
+    // As the web sends it: the user asked for a meeting to be prepared, which is done from the mails of its guests.
+    const a = await w.ask('Prépare mon rendez-vous de 14 h', { otherMails: true });
     const [, event, mails] = given();
     expect(event?.text).toContain('Choisir la couleur');
     expect(mails?.results[0]).toMatchObject({ subject: 'Devis pour les fenêtres' });

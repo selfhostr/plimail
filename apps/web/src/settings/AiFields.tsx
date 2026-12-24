@@ -16,6 +16,13 @@ import { Empty, ErrorText, Group } from './kit/Kit.tsx';
 
 const st = ta.settings;
 
+/** Where a text or a voice goes: a provider, or this server, whose service may have no name of its own. */
+function nameOf(p: { label: string; local: boolean } | null | undefined): string {
+  if (!p?.local) return p?.label ?? '';
+  if (p.label) return `${p.label}, ${st.providerLocal}`;
+  return st.providerLocal.charAt(0).toLocaleUpperCase() + st.providerLocal.slice(1);
+}
+
 export function AiFields() {
   const query = useAiSettings();
   const update = useUpdateAiSettings();
@@ -27,16 +34,21 @@ export function AiFields() {
     return <ErrorText>{st.loadError}</ErrorText>;
   }
   const data = query.data;
+  // The notes of the chat are transcribed with the assistant on or off: who does it is said all the same.
+  const voice = data.voiceNotes && (
+    <Row label={st.voiceNotes}>{() => <span>{nameOf(data.voiceNotes)}</span>}</Row>
+  );
   if (!isAvailable(data)) {
     return (
       <Group title={t.sections.ai} bare>
         <Empty>{st.adminOff}</Empty>
+        {voice}
       </Group>
     );
   }
 
-  // The instance's provider, model and keys belong to its administrators: the others only switch the assistant
-  // on or off for themselves and pick the translation language.
+  // The instance's provider, model and keys belong to its administrators: the others see where their text goes, switch
+  // the assistant on or off for themselves and pick the translation language.
   const showProvider = !(data.instance && me.data?.user.isAdmin !== true);
   const personal = data.source === 'personal';
   const provider = personal ? (data.providers.find((p) => p.id === data.provider) ?? null) : null;
@@ -55,6 +67,9 @@ export function AiFields() {
           )}
         </Row>
 
+        {!showProvider && data.instance && (
+          <Row label={st.provider}>{() => <span>{nameOf(data.instance)}</span>}</Row>
+        )}
         {showProvider && (
           <>
             <Row label={st.provider} hint={personal && data.hasKey ? st.providerKeyWarning : undefined}>
@@ -116,6 +131,8 @@ export function AiFields() {
             ) : null}
           </>
         )}
+
+        {voice}
 
         <Row label={st.translateTo}>
           {(aria) => (

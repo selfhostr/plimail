@@ -13,10 +13,6 @@ export const ta: Shape<typeof fr> = {
     title: 'Cerca nelle mie e-mail',
     intro:
       "Descrivi con parole tue l'e-mail che cerchi: l'IA fa delle ricerche nella tua casella e ti elenca ciò che trova.",
-    notice: (provider: string) =>
-      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate a ${provider}. Se gli estratti non bastano, può leggere anche il testo di al massimo 3 e-mail.`,
-    noticeLocal: (provider: string) =>
-      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate al modello di questo server (${provider}): nulla lascia il server.`,
     placeholder: 'Es.: la fattura Swisscom di novembre',
     suggestions: [
       'La fattura Swisscom di novembre',
@@ -103,6 +99,12 @@ export const ta: Shape<typeof fr> = {
     searchingContacts: 'Ricerca nei contatti…',
     readingInbox: 'Lettura della posta in arrivo…',
     model: (name: string) => `Risposta di ${name}`,
+    mayHold: 'Questo testo può riprendere elementi di:',
+  },
+  otherMails: {
+    wants: (searches: readonly string[]) =>
+      `L’assistente vorrebbe cercare anche nelle altre tue e-mail: ${searches.map((q) => `«${q}»`).join(', ')}.`,
+    allow: 'Cerca nelle mie e-mail',
   },
   files: {
     label: 'File inviati con la tua richiesta',
@@ -154,8 +156,6 @@ export const ta: Shape<typeof fr> = {
     week: { label: 'Che cosa c’è nella mia settimana?', ask: 'Che cosa c’è nella mia settimana?' },
     write: { label: 'Scrivi una mail', ask: 'Scrivi una mail a ' },
   },
-  sendsTo: (provider: string) => `Il testo viene inviato a ${provider}.`,
-  sendsToLocal: (provider: string) => `Il testo resta su questo server (${provider}).`,
   disabled: 'L’assistente IA è disattivato: non viene inviato nulla.',
   enableIn: 'Attiva nelle impostazioni',
   openSettings: 'Apri le impostazioni dell’assistente',
@@ -227,6 +227,7 @@ export const ta: Shape<typeof fr> = {
     enableHint: 'Ciò che legge per risponderti viene inviato al fornitore scelto.',
     provider: 'Provider',
     providerLocal: 'su questo server',
+    voiceNotes: 'Trascrizione delle note vocali',
     model: 'Modello',
     baseUrl: 'Indirizzo del server',
     providerKeyWarning: 'Cambiandolo si elimina la chiave salvata.',

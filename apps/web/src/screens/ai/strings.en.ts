@@ -13,10 +13,6 @@ export const ta: Shape<typeof fr> = {
     title: 'Search my mail',
     intro:
       'Describe the email you are looking for in your own words: the AI runs searches in your mailbox and lists what it finds.',
-    notice: (provider: string) =>
-      `AI search sends your request, the headers and short snippets of the emails found to ${provider}. When snippets are not enough, it may also read the text of up to 3 emails.`,
-    noticeLocal: (provider: string) =>
-      `AI search sends your request, the headers and short snippets of the emails found to this server's model (${provider}): nothing leaves the server.`,
     placeholder: 'E.g. the Swisscom invoice from November',
     suggestions: ['The Swisscom invoice from November', "Marc's emails about the quote", 'My train tickets'],
     searching: 'Searching your mail…',
@@ -99,6 +95,12 @@ export const ta: Shape<typeof fr> = {
     searchingContacts: 'Searching the contacts…',
     readingInbox: 'Reading the inbox…',
     model: (name: string) => `Answered by ${name}`,
+    mayHold: 'This text may hold details from:',
+  },
+  otherMails: {
+    wants: (searches: readonly string[]) =>
+      `The assistant would also like to look in your other emails: ${searches.map((q) => `“${q}”`).join(', ')}.`,
+    allow: 'Search my mail',
   },
   files: {
     label: 'Files sent with your request',
@@ -150,8 +152,6 @@ export const ta: Shape<typeof fr> = {
     week: { label: 'What is in my week?', ask: 'What is in my week?' },
     write: { label: 'Write an email', ask: 'Write an email to ' },
   },
-  sendsTo: (provider: string) => `The text is sent to ${provider}.`,
-  sendsToLocal: (provider: string) => `The text stays on this server (${provider}).`,
   disabled: 'The AI assistant is turned off: nothing is sent.',
   enableIn: 'Turn on in settings',
   openSettings: 'Open the assistant settings',
@@ -221,6 +221,7 @@ export const ta: Shape<typeof fr> = {
     enableHint: 'What it reads to answer you is sent to the chosen provider.',
     provider: 'Provider',
     providerLocal: 'on this server',
+    voiceNotes: 'Voice note transcription',
     model: 'Model',
     baseUrl: 'Server address',
     providerKeyWarning: 'Changing it deletes the saved key.',

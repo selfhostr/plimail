@@ -10,6 +10,10 @@
 //   those marks stand for.
 // Either way the model names messages only by the refs this request gave it: it cannot reach a row it was not
 // shown, and a row is only shown when the user's own search found it.
+//
+// What a mail says is written by a stranger, who may ask the model to go and look elsewhere. So once the model has
+// the text of one in front of it, the tools that open other mails wait for the user: they are refused, and what they
+// were for is told (`asked`). The messages found before that can still be read: the user's question led to them.
 import {
   AI_ASSISTANT_MAX_READS,
   AI_ASSISTANT_READ_MAX_CHARS,
@@ -25,6 +29,7 @@ import {
   type AiEventItem,
   type AiFoundMessage,
   type AiRead,
+  type SseAsk,
 } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { listContacts } from '../contacts/store.ts';
@@ -146,6 +151,11 @@ export const ASSISTANT_TOOLS: ToolDef[] = [
     },
   },
 ];
+/** The answer to a call that waits for the user: the interface asks them, with what was wanted. */
+const NOT_AGREED = {
+  error:
+    'not done: the user has to agree before other mails are looked at for this question, and is being asked. Do not call it again. Answer from what you have, and say in a few words what is missing if it matters.',
+};
 /** People `find_contact` gives at most. */
 const MAX_CONTACTS = 8;
 
@@ -183,6 +193,7 @@ export function assistantToolsTask(now: Date): string {
     'PLIMAIL. For how to do something in this application, call plimail_help and answer from it, in one or two sentences with the names of the pages as given. When it does not tell, say that you do not know.',
     'WRITING. A reply or an email you write is a proposal the user opens, changes and sends. When they correct it ("shorter", "more formal", "add that..."), give the whole new body again, not only what changed.',
     'PREPARING A MEETING. Find it in the calendar, read it, then search the last emails with its guests (from: their address): say what it is about, who comes, what was last said, and what is still open.',
+    'OTHER MAILS. Do the searches you need before you read a mail. With a mail or an event open, or once you have read one, a search may be refused until the user agrees: that is normal, do not insist.',
     'AMBIGUITY. When two people, emails or events fit and the answer depends on which, ask one short question that names them, instead of choosing. When there is only one, do not ask.',
     'When you rely on a message you found, cite it right after the claim with its ref in square brackets, such as [m1] (one ref per pair of brackets, only refs the tools gave): the user sees it as a link to the email. Never write the ref in any other way, and name the sender or subject in your sentence when it helps.',
     'Say so when nothing matches, and what you looked for. When a tool answers with an error, correct the call and try once more, or say what you could not see.',
@@ -261,6 +272,13 @@ export class SearchSession {
   /** `list_inbox`, `find_contact` and `plimail_help`: the Assistant of Courrier only. */
   private readonly lookup: Lookup | undefined;
   private lookups = 0;
+  /** The model has read a stranger's text: no other mail without the user. Never with `freely`. */
+  private closed: boolean;
+  private readonly freely: boolean;
+  /** Text read in this round: the calls made beside it were asked for before the model saw it. */
+  private justRead = false;
+  private readonly refused: string[] = [];
+  private refusedInbox: SseAsk['inbox'];
 
   constructor(o: {
     db: Database;
@@ -274,7 +292,14 @@ export class SearchSession {
     calendar?: CalendarSession;
     /** Gives the assistant's other tools; `addresses` are the user's own. */
     lookup?: Lookup;
+    /**
+     * `open`: a mail or an invitation is in front of the model from the start. Absent: the user asked for their
+     * mails to be searched, or agreed to it.
+     */
+    guard?: { open: boolean };
   }) {
+    this.freely = o.guard === undefined;
+    this.closed = o.guard?.open === true;
     this.lookup = o.lookup;
     this.db = o.db;
     this.log = o.log;
@@ -284,6 +309,17 @@ export class SearchSession {
     this.read = o.read;
     this.attachments = o.attachments;
     this.calendar = o.calendar;
+  }
+
+  /** To call before the calls of each answer of the model. */
+  nextRound(): void {
+    if (this.justRead && !this.freely) this.closed = true;
+  }
+
+  /** What was refused for want of the user's agreement; undefined when nothing was. */
+  asked(): SseAsk | undefined {
+    if (!this.refused.length && !this.refusedInbox) return undefined;
+    return { searches: this.refused, ...(this.refusedInbox ? { inbox: this.refusedInbox } : {}) };
   }
 
   /** Runs one call of the model and gives what goes back to it, as text. `onSearch` sees each query run, `onRead` each read. */
@@ -301,6 +337,7 @@ export class SearchSession {
     if (c.name === 'read_mail' && this.read) return this.readMail(c, onRead);
     if (c.name === 'read_attachment' && this.attachments) return this.readAttachment(c, onRead);
     const fromCalendar = await this.calendar?.call(c.name, c.args, onRead);
+    if (this.calendar?.readOthers) this.justRead = true;
     if (fromCalendar !== undefined) return fromCalendar;
     if (this.lookup && ['list_inbox', 'find_contact', 'plimail_help'].includes(c.name)) {
       if (this.lookups >= AI_LOOKUP_MAX_CALLS) {
@@ -340,8 +377,14 @@ export class SearchSession {
             .slice(0, MAX_NAME)
         : '';
     const { query } = built;
+    const shown = [query, attachment && `"${attachment}"`].filter(Boolean).join(' ');
+    if (this.closed) {
+      if (!this.refused.includes(shown) && this.refused.length < AI_SEARCH_MAX_SEARCHES)
+        this.refused.push(shown);
+      return JSON.stringify(NOT_AGREED);
+    }
     this.searches += 1;
-    await onSearch([query, attachment && `"${attachment}"`].filter(Boolean).join(' '));
+    await onSearch(shown);
     let rows: Record<string, unknown>[] | null;
     try {
       rows = await searchMessages(this.db, {
@@ -352,6 +395,7 @@ export class SearchSession {
         limit: AI_SEARCH_MAX_RESULTS,
         offset: 0,
         timeoutMs: this.timeoutMs,
+        withoutSpam: true,
         semantic: this.semantic,
       });
     } catch (err) {
@@ -437,6 +481,10 @@ export class SearchSession {
     }
     const kind = c.args.kind === 'waiting' ? 'waiting' : c.args.kind === 'unread' ? 'unread' : null;
     if (!kind) return { error: 'kind must be "unread" or "waiting"' };
+    if (this.closed) {
+      this.refusedInbox ??= kind;
+      return NOT_AGREED;
+    }
     await onRead({ inbox: kind });
     const mine = (await lookup.addresses()).map((a) => a.toLowerCase());
     const { rows, more, bulk } = await inboxRows(this.db, this.userId, kind, mine, lookup.now);
@@ -510,6 +558,7 @@ export class SearchSession {
       return JSON.stringify({ error: 'the message could not be read' });
     }
     if (text === undefined) return JSON.stringify({ error: 'the message could not be read' });
+    this.justRead = true;
     const { ref: _ref, ...message } = found;
     await onRead({ message });
     const files = found.hasAttachments ? await this.attachments?.list(found.id) : undefined;
@@ -566,6 +615,7 @@ export class SearchSession {
         error: 'it is an image: it can only be seen when the user adds it to their question',
       });
     }
+    this.justRead = true;
     return JSON.stringify({
       name: cut(file.filename),
       ...(result.pages === undefined ? {} : { pages: result.pages }),

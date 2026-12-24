@@ -24,6 +24,7 @@ import { UUID_RE } from '@plimail/smtp';
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
+import { MAX_QUESTION_CHARS } from '../ai/budget.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
 import {
   createConversation,
@@ -82,8 +83,10 @@ import {
   loadTranscription,
   resolveTranscription,
   saveTranscription,
+  transcriberOf,
   transcriptionKeyTarget,
 } from '../ai/transcription.ts';
+import { type Where, whereOf } from '../ai/where.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
 import { DEFAULT_WORKING_HOURS, sanitizeWorkingHours } from '../auth/preferences.ts';
@@ -91,6 +94,7 @@ import { calendarRuntime } from '../calendar/runtime.ts';
 import { shownOccurrence } from '../calendar/shown.ts';
 import { conversationMemberIds, conversationOf, placeOf } from '../chat/store.ts';
 import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
+import { transcriptionNow } from '../chat/voiceJobs.ts';
 import type { AppEnv } from '../env.ts';
 import { attachmentsOf, BODY_FETCH_TIMEOUT_MS, bodyRow, withTimeout } from '../mail/body.ts';
 import { MailOps } from '../mail/engine.ts';
@@ -116,6 +120,8 @@ const wire = (p: AiProviderConfig): AiProvider => ({
 type Policy = {
   offer: AiProviderConfig[];
   instance: Target | null;
+  /** Questions a day on the instance's account; null: no limit. */
+  dailyLimit: number | null;
 };
 
 /** A few short sentences are asked for; a provider that writes more is cut there. */
@@ -134,21 +140,26 @@ function translateTo(state: UserAiState): string {
 }
 
 /** `hasKey` is whether a key this user can use is stored (see ai/key.ts), not whether the column is set. */
-function view(policy: Policy, state: UserAiState, hasKey: boolean): AiSettingsData {
+function view(
+  policy: Policy,
+  state: UserAiState,
+  hasKey: boolean,
+  /** Who gets the text on the instance's account, and the voice notes. */
+  to: { instance: Where | null; voiceNotes: AiSettingsData['voiceNotes'] },
+): AiSettingsData {
   const s = state.settings;
   const i = policy.instance;
   return {
     enabled: s.enabled && available(policy),
     source: sourceOf(policy, s),
-    instance: i
-      ? { provider: i.provider.id, label: i.provider.label, model: i.model, local: i.provider.local }
-      : null,
+    instance: i && to.instance ? { provider: i.provider.id, model: i.model, ...to.instance } : null,
     provider: s.provider,
     model: s.model,
     baseUrl: s.baseUrl,
     hasKey,
     translateTo: translateTo(state),
     providers: policy.offer.map(wire),
+    ...(to.voiceNotes ? { voiceNotes: to.voiceNotes } : {}),
   };
 }
 
@@ -196,10 +207,32 @@ export function registerAiRoutes(api: Api): void {
     instanceTarget(cfg, eff, inst, deps.config.encryptionKey, deps.log);
 
   async function policyOf(cfg: AiConfig, state: UserAiState): Promise<Policy> {
-    if (!state.allowed || !deps.ai) return { offer: [], instance: null };
+    if (!state.allowed || !deps.ai) return { offer: [], instance: null, dailyLimit: null };
     const inst = await loadInstance(deps.db, deps.log);
     const eff = effectiveInstance(cfg, inst);
-    return { offer: personalOffer(cfg, eff), instance: instanceTargetOf(cfg, eff, inst) };
+    return {
+      offer: personalOffer(cfg, eff),
+      instance: instanceTargetOf(cfg, eff, inst),
+      dailyLimit: eff.dailyLimit,
+    };
+  }
+
+  /** Who transcribes the notes this person sends: nobody when they are in no chat, or when AI is off for them. */
+  async function voiceNotesOf(userId: string, state: UserAiState): Promise<AiSettingsData['voiceNotes']> {
+    if (!state.allowed || !deps.ai || !(await placeOf(deps.db, userId))) return undefined;
+    const resolved = await transcriptionNow(deps);
+    if (!resolved) return undefined;
+    const eff = effectiveInstance(config(), await loadInstance(deps.db, deps.log));
+    return transcriberOf(resolved, instanceProvider(config(), eff), deps.mailAccounts.resolveHost);
+  }
+
+  async function goesTo(userId: string, state: UserAiState, policy: Policy) {
+    const i = policy.instance;
+    const [instance, voiceNotes] = await Promise.all([
+      i ? whereOf(i.provider, i.baseUrl, deps.mailAccounts.resolveHost) : null,
+      voiceNotesOf(userId, state),
+    ]);
+    return { instance, voiceNotes };
   }
 
   api.route(ai.getSettings, async (c) => {
@@ -207,7 +240,8 @@ export function registerAiRoutes(api: Api): void {
     const userId = c.get('userId');
     const state = await loadAiState(deps.db, userId);
     const policy = await policyOf(config(), state);
-    return c.json(view(policy, state, keyOf(userId, state.settings) !== null), 200);
+    const to = await goesTo(userId, state, policy);
+    return c.json(view(policy, state, keyOf(userId, state.settings) !== null, to), 200);
   });
 
   api.route(
@@ -278,7 +312,8 @@ export function registerAiRoutes(api: Api): void {
         next.enabled = body.enabled;
       }
       await saveAiSettings(deps.db, userId, next);
-      return c.json(view(policy, { ...state, settings: next }, keyOf(userId, next) !== null), 200);
+      const to = await goesTo(userId, state, policy);
+      return c.json(view(policy, { ...state, settings: next }, keyOf(userId, next) !== null, to), 200);
     },
     { onInvalid: invalidRequest },
   );
@@ -297,6 +332,7 @@ export function registerAiRoutes(api: Api): void {
       model: eff.model,
       hasKey,
       allowPersonal: eff.allowPersonal,
+      dailyLimit: eff.dailyLimit,
       fromEnvironment: eff.fromEnvironment,
       ready: instanceTargetOf(cfg, eff, inst) !== null,
       providers: cfg.catalog.map(wire),
@@ -326,6 +362,7 @@ export function registerAiRoutes(api: Api): void {
         baseUrl: before.baseUrl,
         model: before.model,
         allowPersonal: before.allowPersonal,
+        dailyLimit: before.dailyLimit,
       };
       if (body.provider !== undefined) {
         if (body.provider !== null && !cfg.catalog.some((p) => p.id === body.provider)) {
@@ -350,6 +387,7 @@ export function registerAiRoutes(api: Api): void {
         }
       }
       if (body.allowPersonal !== undefined) next.allowPersonal = body.allowPersonal;
+      if (body.dailyLimit !== undefined) next.dailyLimit = body.dailyLimit;
       const target = instanceKeyTarget(provider, { ...next, fromEnvironment: false });
       // As for a user's key: a key is never sent to another provider or address than the one it was given for.
       let apiKey: string | null | undefined;
@@ -414,6 +452,7 @@ export function registerAiRoutes(api: Api): void {
       defaultModel: defaultModelFor(cfg, inst, own.stored),
       via: resolved?.via ?? null,
       shared: shared?.via === 'own' ? null : (shared?.via ?? null),
+      off: own.stored.off === true,
       ready: resolved !== null && deps.ai !== undefined,
     };
   }
@@ -434,6 +473,7 @@ export function registerAiRoutes(api: Api): void {
     async (c, { body }) => {
       const own = await loadTranscription(deps.db, deps.log);
       const next = { ...own.stored };
+      if (body.off !== undefined) next.off = body.off;
       if (body.model !== undefined) next.model = body.model?.trim() || null;
       if (body.baseUrl !== undefined) {
         if (!body.baseUrl?.trim()) next.baseUrl = null;
@@ -478,7 +518,7 @@ export function registerAiRoutes(api: Api): void {
   async function ready(c: Context<AppEnv>, userId: string): Promise<Ready | Response> {
     const services = deps.ai;
     const state = await loadAiState(deps.db, userId);
-    const policy: Policy = services ? await policyOf(services.config, state) : { offer: [], instance: null };
+    const policy = await policyOf(config(), state);
     if (!services || !available(policy) || !state.settings.enabled) {
       return c.json(
         { error: 'The assistant is turned off: nothing was sent', code: 'ai_disabled' as const },
@@ -521,10 +561,32 @@ export function registerAiRoutes(api: Api): void {
     done(): void;
     /** Gives back the hourly unit (nothing was sent). */
     refund(): void;
+    /** Characters this run sent to the provider and got back so far, as they count. */
+    spent(): number;
   };
 
-  /** The instance's own limits: the hourly quota, then the runs in flight. 429 when either is reached. */
-  function admit(c: Context<AppEnv>, services: AiServices, userId: string): Admitted | Response {
+  /**
+   * The instance's own limits: what the person used of its account today, the hourly quota, then the runs in flight.
+   * 429 when one is reached. What goes through `target` is counted from here on.
+   */
+  function admit(c: Context<AppEnv>, r: Ready, userId: string, target: Target): Admitted | Response {
+    const { services, policy } = r;
+    // An account of one's own is one's own to spend.
+    const shared = sourceOf(policy, r.state.settings) === 'instance';
+    const wait = shared ? services.budget.wait(userId, policy.dailyLimit) : 0;
+    if (wait > 0) {
+      return c.json(
+        {
+          error: 'The daily limit of the assistant is reached, try again later',
+          code: 'ai_quota' as const,
+          // Clients count `retryAfter` down in minutes: hours go in a field of their own, and those that do not know
+          // it say that the quota is reached, without a time.
+          retryAfter: wait <= HOUR_MS ? Math.ceil(wait / 1000) : null,
+          resetAfter: Math.ceil(wait / 1000),
+        },
+        429,
+      );
+    }
     const quota = services.limiter.consume(`ai:${userId}`, services.config.runsPerHour, HOUR_MS);
     if (quota.limited) {
       return c.json(
@@ -550,8 +612,17 @@ export function registerAiRoutes(api: Api): void {
     const abort = new AbortController();
     const untrack = services.runs.track(abort);
     const clientGone = c.req.raw.signal;
+    const day = shared ? services.budget.meter(userId) : null;
+    let spent = 0;
+    target.meter = {
+      add: (chars) => {
+        spent += chars;
+        day?.add(chars);
+      },
+    };
     return {
       abort,
+      spent: () => spent,
       signal: clientGone ? AbortSignal.any([abort.signal, clientGone]) : abort.signal,
       done: () => {
         untrack();
@@ -605,7 +676,7 @@ export function registerAiRoutes(api: Api): void {
     if (r instanceof Response) return r;
     const target = targetFor(c, userId, r);
     if (target instanceof Response) return target;
-    const run = admit(c, r.services, userId);
+    const run = admit(c, r, userId, target);
     if (run instanceof Response) return run;
     const logFailure = logFailureOf(target, 'voice_summary', Date.now());
     try {
@@ -613,9 +684,9 @@ export function registerAiRoutes(api: Api): void {
         .trim()
         .slice(0, VOICE_SUMMARY_MAX_CHARS);
       if (!answer) throw new AiFailure(502, 'ai_provider_error', 'The assistant answered with nothing');
-      // The address of the provider is this member's own: what it answers is theirs to read, not a summary that
-      // the others see under someone's voice.
-      if (sourceOf(r.policy, r.state.settings) === 'personal' && !target.provider.baseUrl) {
+      // The account is this member's own, and so may be the model or the server behind it: what it answers is theirs
+      // to read, not a summary that the others see under someone's voice.
+      if (sourceOf(r.policy, r.state.settings) === 'personal') {
         return c.json({ summary: answer, transcript: { ...t, summary: answer } }, 200);
       }
       await saveSummary(deps.db, seat.orgId, params.attachmentId, answer);
@@ -675,7 +746,7 @@ export function registerAiRoutes(api: Api): void {
 
       const target = targetFor(c, userId, r);
       if (target instanceof Response) return target;
-      const run = admit(c, services, userId);
+      const run = admit(c, r, userId, target);
       if (run instanceof Response) return run;
       let handedToStream = false;
       const logFailure = logFailureOf(target, body.action, Date.now());
@@ -840,8 +911,10 @@ export function registerAiRoutes(api: Api): void {
         try {
           let res = first;
           let played = 1;
-          while (res.calls.length > 0 && played < o.rounds) {
+          let last = false;
+          while (res.calls.length > 0 && !last) {
             exchange.push(res.assistant);
+            session.nextRound();
             const results: string[] = [];
             for (const call of res.calls) {
               results.push(
@@ -854,7 +927,9 @@ export function registerAiRoutes(api: Api): void {
             }
             exchange.push(...toolResults(target, res.calls, results));
             played += 1;
-            res = await round(played >= o.rounds);
+            // Out of rounds, or of what one question may send: the model answers with what it has.
+            last = played >= o.rounds || run.spent() >= MAX_QUESTION_CHARS;
+            res = await round(last);
           }
           const text = res.text.trim();
           if (text) await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text }) });
@@ -868,6 +943,8 @@ export function registerAiRoutes(api: Api): void {
               await stream.writeSSE({ event: 'found', data: JSON.stringify(data) });
             }
           }
+          const asked = session.asked();
+          if (asked) await stream.writeSSE({ event: 'ask', data: JSON.stringify(asked) });
           const proposal = o.calendar?.proposal;
           if (proposal) await stream.writeSSE({ event: 'proposal', data: JSON.stringify(proposal) });
           await stream.writeSSE({
@@ -965,7 +1042,7 @@ export function registerAiRoutes(api: Api): void {
       const got = await withTimeout(ops.fetchPart(refOf(row), part), BODY_FETCH_TIMEOUT_MS);
       if (!got) return { ok: false, reason: 'broken' };
       if (got.content.byteLength > AI_FILE_MAX_BYTES) return { ok: false, reason: 'too_large' };
-      return fileText(got.content, AI_ATTACHMENT_MAX_CHARS);
+      return fileText(userId, got.content, AI_ATTACHMENT_MAX_CHARS);
     },
   });
 
@@ -999,7 +1076,7 @@ export function registerAiRoutes(api: Api): void {
           413,
         );
       }
-      const result = await files.readNew(stored.id, data);
+      const result = await files.readNew(userId, stored.id, data);
       return c.json(
         fileView({ id: stored.id, name, size: stored.size }, result, seesImages(target.model)),
         201,
@@ -1025,7 +1102,7 @@ export function registerAiRoutes(api: Api): void {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
       // One mail in context: the one answered while writing, or the one open while reading.
-      const { draft, replyTo, message, event, calendar, search } = body.context;
+      const { draft, replyTo, message, event, calendar, search, otherMails } = body.context;
       if (draft ? message : replyTo) {
         return bad(
           c,
@@ -1048,7 +1125,7 @@ export function registerAiRoutes(api: Api): void {
       if (target instanceof Response) return target;
       const { services } = r;
 
-      const run = admit(c, services, userId);
+      const run = admit(c, r, userId, target);
       if (run instanceof Response) return run;
       if (search) {
         return toolChat(c, {
@@ -1115,7 +1192,11 @@ export function registerAiRoutes(api: Api): void {
         files: given,
         model,
       });
-      if (draft) return streamedChat(c, target, services, run, plain);
+      // « Chercher dans mes mails » turned off means no tool at all. The iPhone app says so by leaving `search` out:
+      // its request has nothing open and no zone either, which every client with the tools of the Assistant sends.
+      const lookedUp =
+        search !== false && (mailRef || event || calendar || body.context.timeZone !== undefined);
+      if (draft || !lookedUp) return streamedChat(c, target, services, run, plain);
       const addresses = () => calendarRuntime(deps).invites.knownAddresses(userId);
       let about: Awaited<ReturnType<typeof loadResources>>;
       let calendarSession: CalendarSession | undefined;
@@ -1162,6 +1243,9 @@ export function registerAiRoutes(api: Api): void {
           attachments: attachmentsFor(userId, message?.messageId),
           lookup: { addresses, now: services.now(), language: r.state.language ?? null },
           ...(calendarSession ? { calendar: calendarSession } : {}),
+          ...(otherMails
+            ? {}
+            : { guard: { open: mail !== undefined || open !== undefined || opened.length > 0 } }),
         }),
         rounds: AI_ASSISTANT_MAX_ROUNDS + (calendar ? AI_CALENDAR_MAX_CALLS : 0),
         action: 'chat',

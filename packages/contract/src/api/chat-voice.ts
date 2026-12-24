@@ -56,6 +56,8 @@ export const ChatTranscriptionSettings = z.object({
   via: z.enum(['own', 'environment', 'instance']).nullable(),
   /** What serves when the admin saved no address: the environment's service, the assistant's account, or nothing. */
   shared: z.enum(['environment', 'instance']).nullable(),
+  /** An administrator turned the transcription off: nothing serves, what was saved is kept. */
+  off: z.boolean().optional(),
   /** Voice notes are transcribed. */
   ready: z.boolean(),
 });
@@ -64,6 +66,7 @@ export type ChatTranscriptionSettings = z.infer<typeof ChatTranscriptionSettings
 export const ChatTranscriptionPatch = z.object({
   baseUrl: z.string().max(2000).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
+  off: z.boolean().optional(),
   /** Write only. null or an empty string deletes the stored key. */
   apiKey: z.string().max(4000).nullable().optional(),
 });

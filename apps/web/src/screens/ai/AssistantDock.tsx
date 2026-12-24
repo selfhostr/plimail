@@ -26,6 +26,7 @@ import {
 import { closeDock, type DockCompose, type DockEvent, type DockMail, useAssistantDock } from './dock.ts';
 import { filesToSend } from './files.tsx';
 import { IconCheck, IconChecklist, IconReply, IconSummary, IconTranslate } from './icons.tsx';
+import { asksForOtherMails } from './ownRequest.ts';
 import { dockBox, sameBox } from './place.ts';
 import { useAiSettings } from './queries.ts';
 import { languageLabel, ta } from './strings.ts';
@@ -129,6 +130,7 @@ function ReadChat({ autoFocus, onClose }: Common) {
       message: q.mail ? { messageId: q.mail.id } : null,
       ...(q.event ? { event: { eventId: q.event.eventId, recurrenceId: q.event.recurrenceId } } : {}),
       ...(q.files ? { files: q.files.map((f) => f.id) } : {}),
+      ...(q.otherMails ? { otherMails: true } : {}),
       calendar: true,
       timeZone: zone,
     }),
@@ -141,8 +143,17 @@ function ReadChat({ autoFocus, onClose }: Common) {
     placed.current = true;
   }, [openEvent]);
   const about = { ...(mail ? { mail } : {}), ...(event ? { event } : {}) };
-  const ask = (content: string, kind?: string) =>
-    chat.send({ content, ...about, ...filesToSend(), ...(kind ? { kind } : {}) });
+  const ask = (content: string, kind?: string, typed = false) =>
+    chat.send({
+      content,
+      ...about,
+      ...filesToSend(),
+      ...(kind ? { kind } : {}),
+      // These two are for the mails about the event: that is what was pressed. Or it is what was typed.
+      ...(kind === 'prepare' || kind === 'related' || asksForOtherMails(content, { typed, mailOpen: !!mail })
+        ? { otherMails: true }
+        : {}),
+    });
 
   const mine = new Set((accounts.data ?? []).map((x) => x.email_address?.toLowerCase()));
   const guestsOf = (e: ChatMessage['event']) =>
@@ -252,7 +263,7 @@ function ReadChat({ autoFocus, onClose }: Common) {
       }}
       heading={st.titles[mail ? 'mail' : event ? 'event' : 'nothing']}
       starters={starters}
-      onAsk={(content) => ask(content)}
+      onAsk={(content, typed) => ask(content, undefined, typed)}
       actions={actions}
       autoFocus={autoFocus}
       onClose={onClose}
@@ -333,7 +344,7 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
         { id: 'shorten', icon: <IconSummary />, label: st.shorten.label, ask: () => ask(st.shorten.ask) },
         { id: 'tone', icon: <IconCompose />, label: st.tone.label, ask: () => ask(st.tone.ask) },
       ]}
-      onAsk={ask}
+      onAsk={(content) => ask(content)}
       actions={() => [
         {
           id: 'replace',

@@ -416,7 +416,7 @@ describe('ai.chat looking into the calendar', () => {
     const id = await add(w.userId, await calendar(w.userId), LUNCH);
     model([]);
     await events(await chat(w, askBody('?', about(id, null, { calendar: true }))));
-    await events(await chat(w, askBody('?')));
+    await events(await chat(w, askBody('?', { timeZone: 'UTC' })));
     expect(toolNames(0)).toContain('list_events');
     expect(toolNames(1)).toEqual(MAIL_TOOLS);
     expect(system(1)).not.toContain('list_events');

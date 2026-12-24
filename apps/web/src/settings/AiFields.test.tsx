@@ -1,8 +1,10 @@
 import { ai } from '@plimail/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { aiSettings, resetAiMock } from '../mocks/aiFixtures.ts';
+import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
@@ -36,6 +38,32 @@ describe('Réglages › Assistant IA', () => {
     await waitFor(() => expect(aiSettings().enabled).toBe(false));
     expect(puts).toEqual([{ enabled: false }]);
     await waitFor(() => expect(toggle.checked).toBe(false));
+  });
+
+  it.each([
+    ['Mistral AI', false, 'Mistral AI'],
+    ['Ollama', true, 'Ollama, sur ce serveur'],
+  ])('says where the text goes to someone who cannot change it: %s', async (label, local, said) => {
+    server.use(http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, isAdmin: false } })));
+    resetAiMock({ provider: null, instance: { provider: 'p', label, model: 'm', local } }, 0);
+    const { main } = await open();
+    expect(await within(main).findByText(said)).toBeTruthy();
+    expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+  });
+
+  it.each([
+    [{ label: 'stt.example.org', local: false }, 'stt.example.org'],
+    [{ label: '', local: true }, 'Sur ce serveur'],
+  ])('says who transcribes the voice notes: %o', async (voiceNotes, said) => {
+    resetAiMock({ voiceNotes }, 0);
+    const { main } = await open();
+    expect(within(main).getByText('Transcription des notes vocales')).toBeTruthy();
+    expect(within(main).getByText(said)).toBeTruthy();
+  });
+
+  it('says nothing of voice notes when nobody transcribes them', async () => {
+    const { main } = await open();
+    expect(within(main).queryByText('Transcription des notes vocales')).toBeNull();
   });
 
   it('asks for the address of a provider that has one, and for no key it does not need', async () => {

@@ -29,8 +29,8 @@ export class AiFiles {
   }
 
   /** Reads bytes just stored under `id`. */
-  async readNew(id: string, bytes: Uint8Array): Promise<FileText> {
-    const result = await this.read(bytes, AI_FILE_MAX_CHARS);
+  async readNew(userId: string, id: string, bytes: Uint8Array): Promise<FileText> {
+    const result = await this.read(userId, bytes, AI_FILE_MAX_CHARS);
     // Busy is about the server at that moment, not about the file.
     if (result.ok || result.reason !== 'busy') {
       this.kept.set(id, result);
@@ -47,7 +47,7 @@ export class AiFiles {
     const row = await useUpload(this.db, userId, id, now, !this.kept.has(id));
     if (!row) return undefined;
     const known = this.kept.get(id);
-    const result = known ?? (row.data ? await this.readNew(id, row.data) : undefined);
+    const result = known ?? (row.data ? await this.readNew(userId, id, row.data) : undefined);
     return result && { id, name: row.filename, size: row.size, result };
   }
 

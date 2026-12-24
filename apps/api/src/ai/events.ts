@@ -247,6 +247,12 @@ export class CalendarSession {
     this.addresses = o.addresses;
   }
 
+  /**
+   * The model was given words someone else chose, that the user may not have looked at: an event read whole, or the
+   * title of an invitation they did not accept (ai/search.ts then lets no other mail be opened without them).
+   */
+  readOthers = false;
+
   /** Runs one call of the model and gives what goes back to it; undefined when the tool is not one of these. */
   async call(name: string, args: Record<string, unknown>, onRead: OnRead): Promise<string | undefined> {
     const run =
@@ -417,6 +423,8 @@ export class CalendarSession {
           await this.own(),
           this.onSkip,
         );
+        // Only their titles come back, not who sent them.
+        if (overlaps.length) this.readOthers = true;
         this.proposal = { event, ...(overlaps.length ? { overlaps } : {}) };
         return {
           proposed: true,
@@ -492,7 +500,9 @@ export class CalendarSession {
       read: { event },
       answer: async () => {
         const o = await shownOccurrence(this.db, this.userId, known, this.timeZone);
-        return o ? { ref, text: eventText(o, this.timeZone) } : { error: 'the event could not be read' };
+        if (!o) return { error: 'the event could not be read' };
+        this.readOthers = true;
+        return { ref, text: eventText(o, this.timeZone) };
       },
     };
   }
@@ -506,7 +516,9 @@ export class CalendarSession {
     const mine = events.length ? await this.own() : new Set<string>();
     return events.map((o) => {
       const { start, end } = when(o, this.timeZone);
-      const { myStatus } = roleOf(o, mine);
+      const { myStatus, organizerIsMe } = roleOf(o, mine);
+      if (o.organizer && !organizerIsMe && !/^(?:ACCEPTED|TENTATIVE)$/i.test(myStatus ?? ''))
+        this.readOthers = true;
       return {
         ref: this.remember(o),
         title: line(o.summary),

@@ -73,7 +73,9 @@ export function codeOf(body: unknown): AiErrorCode | 'unknown' {
 }
 
 export function retryAfterOf(body: unknown): number | null {
-  const v = (body as { retryAfter?: unknown } | null)?.retryAfter;
+  const { retryAfter, resetAfter } = (body ?? {}) as { retryAfter?: unknown; resetAfter?: unknown };
+  // The daily limit says its hours in a field of its own.
+  const v = resetAfter ?? retryAfter;
   return typeof v === 'number' ? v : null;
 }
 

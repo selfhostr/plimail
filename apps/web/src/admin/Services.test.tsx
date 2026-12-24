@@ -98,6 +98,16 @@ describe('admin: the assistant', () => {
     expect(aiSettings().providers).toEqual([]);
   });
 
+  it('sets how much one person may ask in a day, or no limit', async () => {
+    onOpenRouter();
+    const { assistant, user } = await open();
+    const limit = assistant.getByRole('combobox', { name: 'Questions par personne et par jour' });
+    expect((limit as HTMLSelectElement).value).toBe('300');
+    await user.selectOptions(limit, '100');
+    await user.selectOptions(limit, 'Sans limite');
+    await waitFor(() => expect(puts).toEqual([{ dailyLimit: 100 }, { dailyLimit: null }]));
+  });
+
   it('tests the account: the model that answered, or why not, in words', async () => {
     onOpenRouter();
     const { assistant, user } = await open();
@@ -200,6 +210,34 @@ describe('admin: the transcription', () => {
     await user.selectOptions(notes.getByRole('combobox', { name: 'Service' }), 'Même compte que l’assistant');
     await waitFor(() => expect(transcriptionPuts.at(-1)).toEqual({ baseUrl: null, model: null }));
     await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
+  });
+
+  it('turns it off and on again, and keeps the service that was set', async () => {
+    onOpenRouter();
+    const { notes, user } = await open();
+    const service = () => notes.getByRole('combobox', { name: 'Service' }) as HTMLSelectElement;
+    await user.selectOptions(service(), 'Désactivée');
+    // Nothing else to say nor to set.
+    await waitFor(() => expect(notes.queryByRole('combobox', { name: 'Modèle' })).toBeNull());
+    expect(service().selectedOptions[0]?.text).toBe('Désactivée');
+    expect(notes.queryByRole('button', { name: 'Tester' })).toBeNull();
+    expect(notes.queryByText(/En vigueur/)).toBeNull();
+
+    await user.selectOptions(service(), 'Un autre service');
+    await user.type(notes.getByLabelText('Adresse'), 'https://stt.example.org/v1');
+    await user.tab();
+    expect(await notes.findByLabelText('Clé API')).toBeTruthy();
+    await user.selectOptions(service(), 'Désactivée');
+    await waitFor(() => expect(notes.queryByLabelText('Adresse')).toBeNull());
+    await user.selectOptions(service(), 'Un autre service');
+    const address = (await notes.findByLabelText('Adresse')) as HTMLInputElement;
+    expect(address.value).toBe('https://stt.example.org/v1');
+    expect(transcriptionPuts).toEqual([
+      { off: true },
+      { baseUrl: 'https://stt.example.org/v1', model: null, off: false },
+      { off: true },
+      { off: false },
+    ]);
   });
 
   it('refuses an address that is not https, in its own words', async () => {

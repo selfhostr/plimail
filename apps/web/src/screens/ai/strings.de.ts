@@ -13,10 +13,6 @@ export const ta: Shape<typeof fr> = {
     title: 'In meinen E-Mails suchen',
     intro:
       'Beschreiben Sie in eigenen Worten die E-Mail, die Sie suchen: Die KI durchsucht Ihr Postfach und listet auf, was sie findet.',
-    notice: (provider: string) =>
-      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an ${provider}. Reichen die Auszüge nicht, kann sie auch den Text von höchstens 3 E-Mails lesen.`,
-    noticeLocal: (provider: string) =>
-      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an das Modell dieses Servers (${provider}): Nichts verlässt den Server.`,
     placeholder: 'Z. B. die Swisscom-Rechnung vom November',
     suggestions: [
       'Die Swisscom-Rechnung vom November',
@@ -103,6 +99,12 @@ export const ta: Shape<typeof fr> = {
     searchingContacts: 'Suche in den Kontakten…',
     readingInbox: 'Der Posteingang wird gelesen…',
     model: (name: string) => `Beantwortet von ${name}`,
+    mayHold: 'Dieser Text kann Angaben enthalten aus:',
+  },
+  otherMails: {
+    wants: (searches: readonly string[]) =>
+      `Der Assistent möchte auch in Ihren anderen E-Mails suchen: ${searches.map((q) => `„${q}“`).join(', ')}.`,
+    allow: 'In meinen E-Mails suchen',
   },
   files: {
     label: 'Mit Ihrer Anfrage gesendete Dateien',
@@ -157,8 +159,6 @@ export const ta: Shape<typeof fr> = {
     week: { label: 'Was steht diese Woche an?', ask: 'Was steht diese Woche an?' },
     write: { label: 'E-Mail schreiben', ask: 'Schreibe eine E-Mail an ' },
   },
-  sendsTo: (provider: string) => `Der Text wird an ${provider} gesendet.`,
-  sendsToLocal: (provider: string) => `Der Text bleibt auf diesem Server (${provider}).`,
   disabled: 'Der KI-Assistent ist ausgeschaltet: Es wird nichts gesendet.',
   enableIn: 'In den Einstellungen einschalten',
   openSettings: 'Assistenten-Einstellungen öffnen',
@@ -231,6 +231,7 @@ export const ta: Shape<typeof fr> = {
     enableHint: 'Was er für seine Antwort liest, wird an den gewählten Anbieter gesendet.',
     provider: 'Anbieter',
     providerLocal: 'auf diesem Server',
+    voiceNotes: 'Transkription der Sprachnotizen',
     model: 'Modell',
     baseUrl: 'Serveradresse',
     providerKeyWarning: 'Ein Wechsel löscht den gespeicherten Schlüssel.',

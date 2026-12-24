@@ -351,6 +351,8 @@ export const ad = defineStrings('admin.strings.ad', {
     local: 'sur ce serveur',
     address: 'Adresse',
     allowPersonal: 'Autoriser chacun à utiliser son propre compte',
+    dailyLimit: 'Questions par personne et par jour',
+    noLimit: 'Sans limite',
     loadError: "Impossible de lire la configuration de l'assistant.",
   },
 

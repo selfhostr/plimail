@@ -3,6 +3,7 @@
 // assistant is off, as with an empty `AI_PROVIDERS`.
 import { MemoryRateLimiter, type RateLimiter } from '../auth/limits.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
+import { AiBudget } from './budget.ts';
 import type { AiConfig } from './config.ts';
 import { type AiHttp, createAiHttp } from './http.ts';
 import { ModelCatalog } from './models.ts';
@@ -41,6 +42,8 @@ export type AiServices = {
   http: AiHttp;
   /** Runs per user per hour. */
   limiter: RateLimiter & { prune?(): void };
+  /** What each person used of the instance's account today. */
+  budget: AiBudget;
   /** Runs in flight, by user. */
   running: Map<string, number>;
   /** Abort handles of the runs in flight, aborted first at shutdown. */
@@ -71,6 +74,7 @@ export function createAiServices(config: AiConfig, opts: AiServicesOptions = {})
     http,
     models: new ModelCatalog(http, now),
     limiter: new MemoryRateLimiter(now),
+    budget: new AiBudget(now),
     running: new Map(),
     runs: new AiRuns(),
     now: () => new Date(now()),

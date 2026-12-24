@@ -47786,6 +47786,9 @@
           },
           "search": {
             "type": "boolean"
+          },
+          "otherMails": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -48156,6 +48159,14 @@
           },
           "allowPersonal": {
             "type": "boolean"
+          },
+          "dailyLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000
           }
         }
       },
@@ -48185,6 +48196,14 @@
           },
           "allowPersonal": {
             "type": "boolean"
+          },
+          "dailyLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           },
           "fromEnvironment": {
             "type": "boolean"
@@ -48332,6 +48351,11 @@
               "integer",
               "null"
             ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "resetAfter": {
+            "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
           }
@@ -48582,6 +48606,21 @@
             "items": {
               "$ref": "#/components/schemas/AiProvider"
             }
+          },
+          "voiceNotes": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "local": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "local"
+            ]
           }
         },
         "required": [
@@ -52389,6 +52428,9 @@
             ],
             "maxLength": 200
           },
+          "off": {
+            "type": "boolean"
+          },
           "apiKey": {
             "type": [
               "string",
@@ -52441,6 +52483,9 @@
               "instance",
               null
             ]
+          },
+          "off": {
+            "type": "boolean"
           },
           "ready": {
             "type": "boolean"

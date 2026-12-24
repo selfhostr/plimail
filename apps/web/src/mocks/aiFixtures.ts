@@ -70,6 +70,7 @@ const initialInstance: AiInstanceSettingsData = {
   model: null,
   hasKey: false,
   allowPersonal: true,
+  dailyLimit: 300,
   fromEnvironment: true,
   ready: false,
   providers,

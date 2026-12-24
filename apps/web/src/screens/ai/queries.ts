@@ -46,10 +46,13 @@ export function providerOf(settings: AiSettingsData | undefined) {
   return p ? { label: p.label, local: p.local } : null;
 }
 
-/** `90` is `1:30`. */
+/** `90` is `1:30`, and `3690` `1:01:30`. */
 export function countdown(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const minutes = Math.floor(s / 60);
+  const start = minutes < 60 ? `${minutes}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}`;
+  return `${start}:${two(s % 60)}`;
 }
 
 /** Whether a stored setup can run: an address, a key and a model where the provider needs them. */

@@ -92,6 +92,7 @@ export const adx: Shape<typeof fr> = {
     shared: 'Same account as the assistant',
     environment: 'The one in the server’s configuration',
     other: 'Another service',
+    disabled: 'Off',
     address: 'Address',
     none: 'The assistant’s account does not transcribe. Choose another service.',
     incomplete: 'Key missing',

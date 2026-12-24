@@ -95,7 +95,8 @@ async function seed(userId: string, row: Record<string, unknown>): Promise<strin
 
 const askBody = (content: string, context: Record<string, unknown> = {}) => ({
   messages: [{ role: 'user', content }],
-  context: { draft: null, replyTo: null, ...context },
+  // As the web asks: a request with no zone and nothing open is a phone's, whose switch is off.
+  context: { draft: null, replyTo: null, timeZone: 'UTC', ...context },
 });
 
 function chat(w: World, body: unknown) {

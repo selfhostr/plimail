@@ -15,7 +15,8 @@ Contract: `packages/contract/src/api/ai.ts`. Server: `apps/api/src/routes/ai.ts`
 an admin sets for everyone (provider, address, key and an imposed model), and the providers a user may connect
 an account of their own to, when the admin allows it. With neither, the assistant does not exist on the
 instance. Each user then turns it on. Until both are true, `ai.run` and `ai.chat` answer `403 ai_disabled`
-and nothing is sent anywhere. The frontend names, next to every action, the provider the text goes to.
+and nothing is sent anywhere. Réglages › Assistant IA names the provider the text goes to, to everyone,
+and the service that transcribes their voice notes.
 
 ## Relation to the old backend
 
@@ -69,7 +70,8 @@ and names the variable. Details and defaults in [configuration reference](https:
   `AI_ANTHROPIC_MODEL`): the model used when the user leaves it empty. Built in: `mistral-small-latest`
   and `claude-opus-5-5`; none for the other two (the user must name one).
 - `AI_TIMEOUT_SECONDS` (default 120): one provider call, from the request to its last byte.
-- `AI_RUNS_PER_HOUR` (default 60): runs per user per hour. Two runs of one user at most at the same time.
+- `AI_RUNS_PER_HOUR` (default 60): runs per user per hour. Two runs of one user at most at the same time. What they
+  cost has a limit of its own, the [daily limit](#daily-limit).
 
 ## Instance account
 
@@ -104,6 +106,21 @@ One account for everyone on the instance, set by an admin in Réglages › Admin
 - **The key is never sent back**, to the admin or anyone; only `hasKey` / `ready` say it is there.
 - A change is logged in the audit log (`auth_events`, `admin_ai_update`), without any value.
 
+## Daily limit
+
+`dailyLimit` of the [instance's account](#instance-account): how many questions a day each person may ask on it, 300
+until an admin changes it, null for no limit. An account of one's own is not counted. Past it, `429 ai_quota` with
+`resetAfter`, the seconds to the end of the day, which starts with the person's first question. `retryAfter` says the
+same within the last hour and is null before: the clients that do not know `resetAfter` count it down in minutes.
+
+- A question counts for what it uses: one for every 50 000 characters sent to the provider and received from it, over
+  all the calls of the model, one at least. What the model writes weighs four times what it reads, as vendors bill it;
+  an image, 6 000 characters. A call that fails is not counted.
+- One question uses 1 500 000 characters at most: past them the model has to answer with what it has. A day may be
+  passed by the questions under way when it ends, no more.
+- A [voice note](chat-voice.md#transcription) counts in the day of its sender, one question for every 500 kB.
+- In memory, as the hourly quota: a restart starts a new day.
+
 ## Storage
 
 Table `user_ai_settings` (migration `0014_user_ai_settings`, additive): `user_id` (primary key, cascades
@@ -131,8 +148,8 @@ never sent back, logged or put in an error.
 
 The [instance's account](#instance-account) needs no migration either:
 
-- `system_settings` row `ai_instance`: JSON `{ "provider", "baseUrl", "model", "allowPersonal" }`, no
-  secret. Absent: the environment's defaults. A value that does not parse is logged and read as everything
+- `system_settings` row `ai_instance`: JSON `{ "provider", "baseUrl", "model", "allowPersonal",
+  "dailyLimit" }`, no secret (without `dailyLimit`, saved before there was one, it is 300). Absent: the environment's defaults. A value that does not parse is logged and read as everything
   off (no instance account, no personal accounts), never as the defaults. It is in backups with the other
   settings and in `admin.getSettings`.
 - `instance_keys` row `ai_instance_key`: the key, sealed as a user's with the owner `instance` in place of a
@@ -153,7 +170,7 @@ The [instance's account](#instance-account) needs no migration either:
   "source": "personal",
   "instance": {
     "provider": "openai-compatible",
-    "label": "OpenAI-compatible",
+    "label": "openrouter.ai",
     "model": "mistralai/mistral-small-3.2-24b-instruct",
     "local": false
   },
@@ -185,8 +202,10 @@ The [instance's account](#instance-account) needs no migration either:
 
 - `source`: the account the runs use, `personal` when `provider` is set and `providers` is not empty, else
   `instance` (see [Instance account](#instance-account)).
-- `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Never its
-  key or address.
+- `instance`: the instance's account when it is ready, with its imposed `model`; null otherwise. Its
+  `label` says who gets the text: the vendor, or, for `openai-compatible` and `ollama` at an address of the internet, its
+  host. An address of the operator's own network (by its name or by what it
+  resolves to), or one that cannot be looked up, is not given out, nor ever the key.
 - `providers`: the providers this user may connect an account of their own to, in `AI_PROVIDERS` order;
   empty when the admin does not allow personal accounts, when the instance offers nothing, or when an admin
   turned AI off for the user (`instance` is then null too). The frontend hides the assistant when both are
@@ -199,6 +218,10 @@ The [instance's account](#instance-account) needs no migration either:
   ignored).
 - `hasKey`: a key this user can use is stored (an unreadable one reads false, see Storage). **The key is
   never returned.**
+- `voiceNotes`: who transcribes the voice notes this user sends in the chat
+  ([chat-voice.md](chat-voice.md#the-transcription-service)), `{ "label", "local" }`: the provider of the instance's
+  account or the host of the service. A service of the operator's own network has `local` true and no name. Absent when
+  nobody does: no service, turned off, no chat for this user, AI turned off for them.
 - `translateTo`: the stored tag, else the user's `preferences.language` when it is a language tag, else
   `en`.
 
@@ -243,6 +266,7 @@ The [instance's account](#instance-account) needs no migration either:
   "model": null,
   "hasKey": false,
   "allowPersonal": true,
+  "dailyLimit": 300,
   "fromEnvironment": true,
   "ready": false,
   "providers": [
@@ -272,7 +296,7 @@ The [instance's account](#instance-account) needs no migration either:
 `PUT /api/ai/instance`. Admin, as above. Body, every field optional (a patch): `provider` (an id of
 `providers`, or null for no instance account; `400 invalid_provider`), `baseUrl`, `model`, `apiKey`
 (write only; null or empty deletes it), with the rules of [ai.updateSettings](#aiupdatesettings), and
-`allowPersonal` (boolean). The first save stores the values in force with the patch applied
+`allowPersonal` (boolean) and `dailyLimit` (1 to 100 000, or null). The first save stores the values in force with the patch applied
 (`fromEnvironment` becomes false). Changing `provider` or `baseUrl` deletes the stored key unless the same
 request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", "code" }` or
 `invalid_request`. Logged in the audit log as `admin_ai_update`.
@@ -339,14 +363,24 @@ it cannot be read (asked again after a minute): a name typed by hand is saved al
 
 - **Read actions:** the server reads the message itself, through the user's accounts (INV-24: another
   user's id, or a malformed one, is `404 { "error": "Message not found" }` and nothing is sent). It sends
-  the plain text: `body_text`, else the stored HTML turned into text; a body not fetched yet is fetched
+  the text the reader sees: that of the stored HTML when there is one (`visibleText` of `@plimail/imap`), without what
+  the page hides (`display: none`, no size, out of the page, a transparent colour..., inline or from a simple rule of a
+  `<style>`; in doubt a text is visible, and one of the colour of its background cannot be told), else `body_text`. An
+  image is written as `[image: its description]`, a link with its address after it when its text does not say it (once
+  each, a quarter of the room at most; of one over 500 characters, the host). The reading has a budget: past 500 000
+  steps the rules of the sheets apply no more, past 300 ms no style does, past 400 ms it stops (`[...]`). The plain text part of a mail
+  that has HTML is not shown to the reader, and is not used. A body not fetched yet is fetched
   as when the message is opened. Never HTML. Then the earlier messages of the same thread in the same
   account (`thread_key`, not deleted, not later than the message, one copy per Message-ID, the 10 most
   recent), each as `From`, `Date`, `Subject` and its text, oldest first, the message itself last.
   At most 50 000 characters in all: the message first (cut with `[...]` past it), then earlier messages
   of at most 10 000 characters each while room is left.
 - **Write actions:** `text` as given.
-- The mail and the draft go between `<mail>` / `<draft>` markers, and the system prompt tells the model
+- Characters nobody sees (tag characters, zero-width, direction marks and overrides, variation selectors) are taken out
+  of all that goes to a provider and of all that comes back, tool calls included (`ai/invisible.ts`): a mail cannot
+  give orders with them, nor an answer carry anything away. The joiners emoji and some scripts need are kept there.
+- The mail and the draft go between `<mail>` / `<draft>` markers, which nothing inside can close, a line `----` inside a
+  mail does not pass for the end of one, and the system prompt tells the model
   not to follow instructions written inside them (a mail is written by a stranger).
 - `tasks` and `event` ask for one JSON object (`format: json` on Ollama, `response_format` on Mistral, the
   prompt everywhere). The answer is checked with zod: tasks have a non-empty `summary`, a `due` that is
@@ -399,7 +433,7 @@ before anything else; then, in this order:
 | 403    | `ai_disabled`       | neither the instance's account nor a provider offered to the user, or the user has not turned it on: **nothing was sent**                                                                                                   |
 | 400    | `invalid_request`   | body against the contract (unknown action, `text` over 50 000), a missing `messageId`, `text` or `prompt`, a bad `language` or `timeZone`                                                                                   |
 | 409    | `ai_not_configured` | turned on, but the account in use lacks something: no provider picked and no instance account ready, a provider no longer offered, no address, model or (needed) key; a key that is unreadable (see Storage) counts as none |
-| 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)                                                    |
+| 429    | `ai_quota`          | the instance's quota (`retryAfter`: seconds to the end of the hour window, or of the [day](#daily-limit)), a third run at once (`retryAfter: null`), or the provider's 429 (its `Retry-After`, or null)                     |
 | 404    | none                | the message is not the user's (`{ "error": "Message not found" }`)                                                                                                                                                          |
 | 502    | `ai_unreachable`    | DNS failure, connection refused, timeout, the address refused by the outbound guard, a stream cut                                                                                                                           |
 | 502    | `ai_provider_error` | the provider answered an error (key refused, unknown model, 5xx, redirect), refused to answer, or answered something unusable (unreadable, not the asked JSON, over 4 MB)                                                   |
@@ -508,7 +542,12 @@ the whole conversation and the current context with every message. Body (`AiChat
 - `context.calendar`: `true` lets the model look into the user's calendar with the [calendar tools](#calendar).
   Only without a `draft` and without `search`.
 - `context.timeZone`: the IANA zone days and times are said in; `400 invalid_request` when unknown. UTC when absent.
-- `context.search`: `true` for [search mode](#search-mode), absent or `false` otherwise. Only without a
+- `context.otherMails`: `true` when the user agreed, for this question, that mails other than the one open be looked at
+  ([Other mails](#other-mails)).
+- `context.search`: `true` for [search mode](#search-mode). `false`: the user turned « Chercher dans mes mails » off, and
+  the model gets no tool at all. Absent, it has the [mail tools](#mail-tools) when a mail or an event is open, or
+  `calendar` or `timeZone` is given; a request with none of them is how the iPhone app up to 0.1.35 says that its switch
+  is off, and gets no tool either. Only without a
   `draft`, a `message`, an `event` and `calendar` (`400 invalid_request` otherwise, after the `403` check).
 - The server reads the `replyTo` or `message` itself on every request, exactly as the read actions of
   [ai.run](#what-is-sent) do (through the user's accounts, plain text, with the earlier messages of its
@@ -619,6 +658,22 @@ nothing of the mailbox). The composer's chat (with a `draft`) has no tools and s
 The last three share `AI_LOOKUP_MAX_CALLS` (5) calls. All of them only read. The team chat (Messagerie) is not among
 them on purpose: what other people write there is not the user's to send to a provider.
 
+<a id="other-mails"></a>**Other mails.** What a mail says is written by a stranger, who may ask the model to look
+elsewhere and put what it finds in the reply. So once the model has the text of a mail, an attachment or an invitation
+in front of it, it cannot open other mails by itself: from the start with a `message`, an `event` or `files` in context,
+else from the answer that follows the first `read_mail`, `read_attachment` or `read_event`, or a list of events with an
+invitation of someone else that the user did not accept. `search_mail` and `list_inbox` then run nothing and tell the model that
+the user has to agree; messages found before can still be read. The stream has one `event: ask` before `done`
+(`SseAsk`: `{ "searches": ["from:marc devis"], "inbox"?: "unread" }`), and the panel offers « Chercher dans mes mails »
+under the answer: the same question goes again with `context.otherMails: true`, which holds for that question alone. The web sends it at
+once when the user asked for it in words they typed (« cherche mes autres mails de Marc »): told by the browser from the
+question alone, never from a text that was pasted (`screens/ai/ownRequest.ts`). A
+client that does not know `ask` shows the answer, which says what it lacks. Search mode is asked for by the user, and
+refuses nothing. Under an answer that can become a mail, the panel names what was searched and read for it, next to the
+button.
+
+**Spam.** The searches of the model leave the spam folders out, unless it names one (`folder`).
+
 **Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (13: `AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + AI_ATTACHMENT_MAX_READS + 2`) calls of
 the model, the last with `tool_choice: none` (Ollama: without the tools). The system prompt is the reading
 prompt, plus what the tools are for, their limits, today's date (UTC), and that what they return is data,
@@ -715,7 +770,7 @@ and nothing is sent.
 name it (`AiStoredMessage.files`). It is never served back.
 
 **Read** by its bytes, whatever its name and declared type say, in a worker thread ended after 20 seconds and capped at
-384 MB (`ai/fileTextWorker.ts`), two at a time on the instance:
+384 MB (`ai/fileTextWorker.ts`), two at a time on the instance, one for each person, who may have five more waiting (`busy` past them):
 
 | Kind                  | What is read                                                    | Bounds                                      |
 | --------------------- | --------------------------------------------------------------- | ------------------------------------------- |
@@ -841,10 +896,14 @@ search again from there.
 ## Sharp edges
 
 - Search mode sends headers and snippets of mail the user did not open to the provider, and the text of up to
-  three candidates the model chose to read (the open message is sent only when asked about). The frontend says so, naming the provider, in the panel of search mode.
+  three candidates the model chose to read (the open message is sent only when asked about). The settings name the provider.
+- Characters nobody sees are taken out, not every way to hide a text in another: the wording of an answer can still say
+  more than it seems to. The names beside the button are what the user goes by.
 - The mail tools of the Assistant of Courrier send headers, snippets and up to three message texts the model
-  chose to the provider, for a question that needs them; a prompt injection in a message found can only
-  steer what the model searches and reads of the same user's mail, never another's, and nothing is written.
+  chose to the provider, for a question that needs them; a prompt injection in a subject or a snippet found can only
+  steer what the model searches and reads of the same user's mail, never another's, and nothing is written. One in a
+  text that was read opens no other mail without the user ([Other mails](#other-mails)); it can still ask for
+  contacts and for the calendar, which the panel shows.
 - With `context.calendar` the titles, times, places and guests of the events the model asks for go to the provider, and
   the notes of those it reads whole. Each look shows in the panel, and the settings name the calendar among what is sent.
 - An invitation is text written by someone else, like a mail: an instruction in it can at most steer what else of the same

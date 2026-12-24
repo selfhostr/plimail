@@ -54,14 +54,17 @@ attachment`, the same safety headers); the web plays it from the downloaded byte
 When a message with a voice note is sent, the server queues one background job per note, after the answer to
 [chat.send](chat.md#chatsend):
 
-1. No speech-to-text service ([below](#the-transcription-service)): `unavailable` at once.
+1. No speech-to-text service ([below](#the-transcription-service)), or AI turned off for the sender by an administrator
+   (`users.ai_enabled`): `unavailable` at once, nothing is sent.
 2. The sender's hourly AI quota (`ai.runsPerHour`, the same counter as the assistant) is charged one unit per started MiB of the
-   audio (its declared length is not trusted; a note never costs more than the whole hourly quota). Over
-   it: `unavailable`. The quota is the sender's, not the readers'.
+   audio (its declared length is not trusted; a note never costs more than the whole hourly quota), and their
+   [day](ai.md#daily-limit) one question for every 500 kB. Over one of them: `unavailable`. The quota is the sender's, not
+   the readers'.
 3. Otherwise `pending`; the audio goes to `POST {base}/audio/transcriptions` (multipart: `file`, `model`,
    `response_format=json`; no `language`, so the provider detects the language of the note). The answer's `text`
    (and `language` when given) is stored, status `done`; any failure is logged without the audio and stored as
-   `failed`, and the quota is given back, except when the service did not answer in time (it may have done the work).
+   `failed`, and the units of the hour are given back (not what it counts in the day), except when the service did not
+   answer in time (it may have done the work).
 4. Each change of status is pushed to every member of the conversation as a [WebSocket](#websocket) event.
 
 A job is lost when the process stops: on read, a note still `pending` after 10 minutes is reported `failed`. At
@@ -74,7 +77,8 @@ address) unless the address comes from the environment.
 
 An OpenAI-compatible speech-to-text endpoint: `POST {baseUrl}/audio/transcriptions`, which OpenAI, Mistral
 (Voxtral) and self-hosted Whisper servers (speaches / faster-whisper-server, whisper.cpp server) answer. It is
-resolved in this order, on every job (a change needs no restart):
+resolved in this order, on every job (a change needs no restart), unless an admin turned the transcription off (`off`):
+nothing serves then, and what was saved is kept for when it is back.
 
 1. The admin's own service ([chatAdmin.updateTranscription](#chatadminupdatetranscription)): a `baseUrl` (https,
    public host), a `model` and optionally a key, stored in the database (the key encrypted and bound to the
@@ -110,14 +114,14 @@ notes still work: they are sent and played, and the web shows a discreet « Tran
 
 `GET /api/admin/chat/transcription`. Instance admin. 200 `ChatTranscriptionSettings`: `{ baseUrl: string | null,
 model: string | null, hasKey: boolean, defaultModel: string, via: "own" | "environment" | "instance" | null,
-shared: "environment" | "instance" | null, ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
+shared: "environment" | "instance" | null, off: boolean, ready: boolean }`. `baseUrl`, `model` are the admin's saved values (null: none); `via` says where the service in
 force comes from (null: none, `ready` false); `defaultModel` is the model used when `model` is null; `shared` is what
 serves, or would, without an address of the admin's.
 
 ## chatAdmin.updateTranscription
 
 `PUT /api/admin/chat/transcription`. Instance admin. Body `{ baseUrl?: string | null, model?: string | null,
-apiKey?: string | null }`; a missing field is kept, null or an empty string clears it. `baseUrl` must be an https
+apiKey?: string | null, off?: boolean }`; a missing field is kept, null or an empty string clears it. `baseUrl` must be an https
 URL on a public host (`400 { "code": "invalid_base_url" }`). Changing the address drops the stored key unless a
 new one is sent (a key is never sent to another address than the one it was given for). 200
 `ChatTranscriptionSettings`. Never returns the key.
@@ -150,8 +154,8 @@ without any provider call or quota.
   [ai.run](ai.md#airun), the caller's own assistant account and quota (the summary goes through the same chat
   provider as the assistant, the instance's or the user's own). Nothing is cached on failure.
 
-When the caller's account is at an address they typed themselves (an `openai-compatible` provider the instance gives
-no address for), the summary is answered to them only: nothing is cached and no event is sent. The first summary
+When the caller's account is one of their own, the summary is answered to them only: nothing is cached and no event is
+sent. They choose the model and may choose the server, so what comes back is not a summary others can be shown. The first summary
 cached stays; one is cut at 2000 characters.
 
 The summary is written in the language of the transcription, in a few short sentences, and says nothing the

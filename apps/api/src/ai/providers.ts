@@ -7,6 +7,7 @@
 import type { AiProviderConfig } from './config.ts';
 import { AiFailure, failureOfHttp, failureOfStatus, unusableAnswer } from './errors.ts';
 import type { AiHttp, AiHttpResponse } from './http.ts';
+import { VisibleText, withoutInvisible, withoutInvisibleIn } from './invisible.ts';
 import { reasoningOf } from './modelTraits.ts';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -51,14 +52,30 @@ export type ToolRound = { text: string; calls: ToolCall[]; assistant: unknown; m
 /** Filled while an answer is read: the model the provider says it is from, which may not be the one asked for. */
 export type Seen = { model?: string };
 
+/** Told the characters a request sends to the provider, and those of its answer at their weight. */
+export type Meter = { add(chars: number): void };
+
+/** What a vendor asks for the text a model writes, next to the text it reads. */
+const ANSWER_WEIGHT = 4;
+/** An image costs about what a page of text does, whatever its bytes. */
+const IMAGE_CHARS = 6_000;
+
 export type Target = {
   provider: AiProviderConfig;
   baseUrl: string;
   apiKey: string | null;
   model: string;
+  /** Counts what goes through this target, when somebody has to (ai/budget.ts). */
+  meter?: Meter;
 };
 
 type Built = { url: string; headers: Record<string, string>; body: string };
+
+/** The answer, counted: what came with it (the thinking of a model) is written by it too. */
+function answered(t: Target, raw: string): string {
+  t.meter?.add(Math.min(raw.length, MAX_OUTPUT_TOKENS * 4) * ANSWER_WEIGHT);
+  return raw;
+}
 
 /** The user turn, with its images in the shape of the protocol. */
 function userTurn(t: Target, chat: Chat): unknown {
@@ -93,7 +110,16 @@ function userTurn(t: Target, chat: Chat): unknown {
   }
 }
 
-export function buildRequest(t: Target, chat: Chat, stream: boolean, use?: ToolUse): Built {
+/** What the model gets is what a person can see: see ai/invisible.ts. */
+const visibleChat = (chat: Chat): Chat => ({
+  ...chat,
+  system: withoutInvisible(chat.system),
+  user: withoutInvisible(chat.user),
+  ...(chat.history ? { history: withoutInvisibleIn(chat.history) } : {}),
+});
+
+export function buildRequest(t: Target, asked: Chat, stream: boolean, use?: ToolUse): Built {
+  const chat = visibleChat(asked);
   const turns: unknown[] = [...(chat.history ?? []), userTurn(t, chat)];
   if (use) turns.push(...use.exchange);
   const messages = [{ role: 'system', content: chat.system }, ...turns];
@@ -175,10 +201,16 @@ export async function open(
   stream: boolean,
   signal?: AbortSignal,
 ): Promise<AiHttpResponse> {
-  return send(http, t, buildRequest(t, chat, stream), signal);
+  return send(http, t, chat, buildRequest(t, chat, stream), signal);
 }
 
-async function send(http: AiHttp, t: Target, built: Built, signal?: AbortSignal): Promise<AiHttpResponse> {
+async function send(
+  http: AiHttp,
+  t: Target,
+  chat: Chat,
+  built: Built,
+  signal?: AbortSignal,
+): Promise<AiHttpResponse> {
   let res: AiHttpResponse;
   try {
     res = await http({ ...built, trusted: t.provider.trusted, signal });
@@ -189,6 +221,8 @@ async function send(http: AiHttp, t: Target, built: Built, signal?: AbortSignal)
     res.cancel();
     throw failureOfStatus(res.status, res.headers);
   }
+  const images = chat.images ?? [];
+  t.meter?.add(built.body.length + images.reduce((sum, i) => sum + IMAGE_CHARS - i.data.length, 0));
   return res;
 }
 
@@ -235,7 +269,7 @@ export async function complete(
   seen?: Seen,
 ): Promise<string> {
   const res = await open(http, t, chat, false, signal);
-  return textOf(t, await readAll(res), seen);
+  return textOf(t, answered(t, await readAll(res)), seen);
 }
 
 function textOf(t: Target, raw: string, seen?: Seen): string {
@@ -271,18 +305,17 @@ function textOf(t: Target, raw: string, seen?: Seen): string {
     }
   }
   if (typeof text !== 'string') throw unusableAnswer();
-  return text;
+  return withoutInvisible(text);
 }
 
+/** The arguments of a call, some of which are shown to the user (a search, a proposed event). */
 const argsOf = (v: unknown): Record<string, unknown> => {
-  if (typeof v === 'string') {
-    try {
-      return obj(JSON.parse(v));
-    } catch {
-      return {};
-    }
+  if (typeof v !== 'string') return withoutInvisibleIn(obj(v));
+  try {
+    return withoutInvisibleIn(obj(JSON.parse(v)));
+  } catch {
+    return {};
   }
-  return obj(v);
 };
 
 /** One non-streamed round with tools: the text (possibly empty) and the calls the model asks for. */
@@ -293,7 +326,10 @@ export async function completeRound(
   use: ToolUse,
   signal?: AbortSignal,
 ): Promise<ToolRound> {
-  const raw = await readAll(await send(http, t, buildRequest(t, chat, false, use), signal));
+  const raw = answered(
+    t,
+    await readAll(await send(http, t, chat, buildRequest(t, chat, false, use), signal)),
+  );
   let data: Json;
   try {
     data = obj(JSON.parse(raw));
@@ -345,7 +381,7 @@ export async function completeRound(
       const blocks = Array.isArray(data.content) ? (data.content as unknown[]).map(obj) : [];
       for (const b of blocks) {
         if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
-          calls.push({ id: b.id, name: b.name, args: obj(b.input) });
+          calls.push({ id: b.id, name: b.name, args: argsOf(b.input) });
         }
       }
       // Sent back as they came (thinking blocks included): the API checks them.
@@ -367,7 +403,8 @@ function textOrEmpty(t: Target, raw: string, seen: Seen): string {
 }
 
 /** The turns that give the results of `calls` back to the model, `results[i]` for `calls[i]`. */
-export function toolResults(t: Target, calls: ToolCall[], results: string[]): unknown[] {
+export function toolResults(t: Target, calls: ToolCall[], given: string[]): unknown[] {
+  const results = given.map(withoutInvisible);
   switch (t.provider.protocol) {
     case 'anthropic':
       return [
@@ -437,6 +474,17 @@ const parse = (s: string): Json => {
  * way (an error event, a refusal, a cut connection, an unreadable event, no end marker).
  */
 export async function* deltas(t: Target, res: AiHttpResponse, seen?: Seen): AsyncIterable<string> {
+  const visible = new VisibleText();
+  for await (const piece of pieces(t, res, seen)) {
+    t.meter?.add(piece.length * ANSWER_WEIGHT);
+    const text = visible.push(piece);
+    if (text) yield text;
+  }
+  const rest = visible.end();
+  if (rest) yield rest;
+}
+
+async function* pieces(t: Target, res: AiHttpResponse, seen?: Seen): AsyncIterable<string> {
   let finished = false;
   let written = false;
   let cut = false;

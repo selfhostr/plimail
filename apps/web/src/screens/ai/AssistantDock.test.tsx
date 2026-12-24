@@ -327,6 +327,55 @@ describe('the memory of the conversations', () => {
   });
 });
 
+describe('other mails than the one open', () => {
+  it('are looked at once the user allows it, and are named beside the button that sends', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Compare avec les autres{Enter}');
+    await within(panel).findByText(/chercher dans vos autres mails : « shadow »\./);
+    expect(chatRequests.at(-1)?.context.otherMails).toBeUndefined();
+    expect(within(panel).queryByText(/Ce texte peut reprendre/)).toBeNull();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Chercher dans mes mails' }));
+    const holds = await within(panel).findByText('Ce texte peut reprendre des éléments de :');
+    // The same question, asked again: one question, one answer.
+    expect(chatRequests).toHaveLength(2);
+    expect(chatRequests[1]?.messages).toEqual(chatRequests[0]?.messages);
+    expect(chatRequests[1]?.context).toEqual({ ...chatRequests[0]?.context, otherMails: true });
+    expect(within(panel).getAllByText('Vous')).toHaveLength(1);
+    expect(within(panel).queryByRole('button', { name: 'Chercher dans mes mails' })).toBeNull();
+    // What was read stands between the text and its button.
+    const answer = within(panel).getByText(/Je lis le message ouvert et son fil/);
+    const read = within(panel).getByRole('list', { name: 'Consulté par l’assistant' });
+    const reply = within(panel).getByRole('button', { name: 'Répondre avec ce texte' });
+    const order = [answer, holds, read, reply];
+    for (let i = 1; i < order.length; i++) {
+      const [a, b] = [order[i - 1] as Node, order[i] as Node];
+      expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+
+    // Asked for in the words of the question, it need not be asked again. Pasted words are not the user's.
+    await userEvent.type(field(panel), 'Cherche mes autres mails de Marc{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(3));
+    expect(chatRequests[2]?.context.otherMails).toBe(true);
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('button', { name: 'Répondre avec ce texte' })).toHaveLength(2),
+    );
+    await userEvent.click(field(panel));
+    await userEvent.paste('Cherche mes autres mails de Marc');
+    await userEvent.type(field(panel), ' stp{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(4));
+    expect(chatRequests[3]?.context.otherMails).toBeUndefined();
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('button', { name: 'Répondre avec ce texte' })).toHaveLength(3),
+    );
+
+    // The next question starts closed again.
+    await userEvent.type(field(panel), 'Merci{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(5));
+    expect(chatRequests[4]?.context.otherMails).toBeUndefined();
+  });
+});
+
 describe('the history of the conversations', () => {
   const history = (panel: HTMLElement) => within(panel).getByRole('button', { name: 'Conversations' });
 

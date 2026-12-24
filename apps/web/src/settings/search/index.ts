@@ -212,10 +212,9 @@ export function allSettings(): Setting[] {
       [
         ad.ai.title,
         null,
-        ...([ad.ai.provider, x.key, x.model, ad.ai.allowPersonal] as const).map((s): [string, Topic] => [
-          s,
-          'ai',
-        ]),
+        ...([ad.ai.provider, x.key, x.model, ad.ai.dailyLimit, ad.ai.allowPersonal] as const).map(
+          (s): [string, Topic] => [s, 'ai'],
+        ),
       ],
       [adx.transcription.title, 'voice', x.state, adx.transcription.service, x.model],
       [adx.chat.title, null, [adx.gif.key, 'links'], [adx.chat.linkPreviews, 'links']],

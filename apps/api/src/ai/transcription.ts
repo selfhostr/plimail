@@ -2,13 +2,15 @@
 // Settings in the `system_settings` row `ai_transcription` (JSON, no secret), the key in the `instance_keys` row
 // `ai_transcription_key` (encrypted, and bound like every AI key to the address it was given for). Resolved on
 // every use, in this order: the admin's own address, the environment's (`AI_TRANSCRIPTION_URL`), the instance's AI
-// account when it speaks the OpenAI protocol. Nothing is required: without any, voice notes go without text.
+// account when it speaks the OpenAI protocol; none of them when the admin turned it off. Nothing is required: without any, voice notes go without text.
 import type { Database, Logger } from '@plimail/core';
 import type { Generated } from 'kysely';
-import type { AiConfig } from './config.ts';
+import type { HostResolver } from '../accounts/hosts.ts';
+import type { AiConfig, AiProviderConfig } from './config.ts';
 import { effectiveInstance, type InstanceState, instanceKeyTarget, instanceProvider } from './instance.ts';
 import { type AiKeyTarget, openAiKey } from './key.ts';
 import type { TranscriptionFallback, TranscriptionTarget } from './transcribe.ts';
+import { placeOfAddress, type Where, whereOf } from './where.ts';
 
 export const TRANSCRIPTION_SETTING = 'ai_transcription';
 export const TRANSCRIPTION_KEY_NAME = 'ai_transcription_key';
@@ -48,7 +50,12 @@ const fallbackModel = (baseUrl: string | null | undefined, providerId?: string):
       ? MISTRAL_TRANSCRIPTION_MODEL
       : DEFAULT_TRANSCRIPTION_MODEL;
 
-export type StoredTranscription = { baseUrl: string | null; model: string | null };
+export type StoredTranscription = {
+  baseUrl: string | null;
+  model: string | null;
+  /** The admin wants no transcription, whatever could do it. */
+  off?: boolean;
+};
 export type TranscriptionState = { stored: StoredTranscription; apiKey: string | null };
 export type TranscriptionVia = 'own' | 'environment' | 'instance';
 
@@ -78,7 +85,7 @@ export async function loadTranscription(
   if (setting) {
     try {
       const v = JSON.parse(setting.value) as Record<string, unknown>;
-      stored = { baseUrl: str(v?.baseUrl), model: str(v?.model) };
+      stored = { baseUrl: str(v?.baseUrl), model: str(v?.model), off: v?.off === true };
     } catch {
       log.error({ key: TRANSCRIPTION_SETTING }, 'transcription settings unreadable; ignored');
     }
@@ -137,6 +144,7 @@ export function resolveTranscription(
   encryptionKey: string,
   log: Pick<Logger, 'error'>,
 ): Resolved | null {
+  if (own.stored.off) return null;
   const model = own.stored.model ?? cfg.transcription.model;
   const bindingUrl = own.stored.baseUrl ?? cfg.transcription.baseUrl;
   if (bindingUrl) {
@@ -166,6 +174,21 @@ export function resolveTranscription(
     fallback: fallbackFor(baseUrl),
     target: { baseUrl, apiKey, model: own.stored.model ?? fallback, trusted: provider.trusted },
   };
+}
+
+/**
+ * The service as the people whose notes go to it are told. One of the operator's own network has no name here, and one
+ * whose place is not known is told by what it speaks.
+ */
+export async function transcriberOf(
+  r: Resolved,
+  account: AiProviderConfig | undefined,
+  resolve: HostResolver,
+): Promise<Where> {
+  if (r.via === 'instance' && account) return whereOf(account, r.target.baseUrl, resolve);
+  const place = await placeOfAddress(r.target.baseUrl, resolve);
+  if (place === 'inside') return { label: '', local: true };
+  return { label: place === 'unknown' ? 'OpenAI-compatible' : place.host, local: false };
 }
 
 /** Where a transcription would be sent, whether or not its key is there; null when nothing could take it. */

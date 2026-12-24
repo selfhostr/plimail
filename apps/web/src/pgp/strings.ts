@@ -134,6 +134,11 @@ export const pgp = defineStrings('pgp.strings.pgp', {
     signInfo:
       'Prouve que le message vient de vous et n’a pas été modifié. Votre clé est créée au premier usage.',
     encryptNeedsRecipients: 'Ajoutez d’abord un destinataire.',
+    close: 'Fermer',
+    notKept: 'Non enregistré',
+    closeLoses: 'Un message à chiffrer n’est enregistré nulle part : fermé, il est perdu.',
+    copyNotDeleted:
+      'La copie déjà enregistrée dans les brouillons n’a pas pu être supprimée. Elle le sera à l’envoi.',
     notScheduled: 'Un message signé ou chiffré ne peut pas être planifié : envoyez-le maintenant.',
     noOwnKey: 'Aucune clé PGP pour cette adresse. Ajoutez-en une dans Réglages, Sécurité.',
     needKeys: (emails: string[]) =>

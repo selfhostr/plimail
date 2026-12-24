@@ -66,7 +66,6 @@ export type PgpCompose = {
   dialog: ReactNode;
   /** The message goes out signed (Options > Signer avec PGP). */
   sign: boolean;
-  setSign: (on: boolean) => void;
   /** Why "Envoyer chiffré" cannot be chosen now, or null. */
   cannotEncrypt: string | null;
   /** Why the message cannot go as chosen, or null. */
@@ -89,7 +88,7 @@ export function usePgpCompose(o: {
   signatureHtml: string | null;
 }): PgpCompose {
   const { draft, accounts, signatureHtml } = o;
-  const [sign, setSign] = useState(false);
+  const sign = !!draft.sign;
   const own = useOwnKeys();
   const { unlock, dialog: unlockDialog } = useUnlock();
   const me = identity(accounts, draft.from);
@@ -193,5 +192,5 @@ export function usePgpCompose(o: {
     </>
   );
 
-  return { dialog, sign, setSign, cannotEncrypt, problemFor, build };
+  return { dialog, sign, cannotEncrypt, problemFor, build };
 }

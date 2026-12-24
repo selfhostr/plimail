@@ -36,6 +36,7 @@ import {
   addRecipients,
   type ComposeDraft,
   clockLabel,
+  type DraftPointer,
   draftBody,
   draftKeepsFiles,
   emptyDraft,
@@ -370,10 +371,12 @@ function localNotice(missingFiles: string[] | undefined): string {
 function HeaderButtons({
   onPopOut,
   onClose,
+  closeLabel = t.composer.close,
 }: {
   /** Absent while the form loads, or in the window of its own. */
   onPopOut?: () => void;
   onClose: () => void;
+  closeLabel?: string;
 }) {
   const chrome = useChrome();
   return (
@@ -403,7 +406,7 @@ function HeaderButtons({
           )}
         </>
       ) : null}
-      <Button className={s.iconBtn} aria-label={t.composer.close} onPress={onClose}>
+      <Button className={s.iconBtn} aria-label={closeLabel} onPress={onClose}>
         <IconClose />
       </Button>
     </div>
@@ -431,6 +434,12 @@ type SaveState =
   | { kind: 'saving' }
   | { kind: 'saved'; at: Date; withoutFiles: boolean }
   | { kind: 'failed' };
+
+const deleteCopy = (pointer: DraftPointer) =>
+  api.call(route('mailSend.deleteDraft'), {
+    params: { uid: String(pointer.uid) },
+    query: { accountId: pointer.accountId, folder: pointer.folder },
+  });
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiError && err.message && !err.message.startsWith('HTTP ')
@@ -492,7 +501,7 @@ export function ComposeForm(props: {
   const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = useState(false);
   /** « Chiffrer avec PGP » of « … »: Envoyer sends the message encrypted. */
-  const [encrypt, setEncrypt] = useState(false);
+  const encrypt = !!draft.encrypt;
   const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
     null,
   );
@@ -540,7 +549,8 @@ export function ComposeForm(props: {
   const saveNow = (): Promise<boolean> => {
     clearTimeout(timer.current);
     chain.current = chain.current.then(async () => {
-      if (finished.current || !dirty.current) return true;
+      // To be encrypted: no copy in the clear goes to Drafts. It stays unsaved, and closing says so.
+      if (finished.current || !dirty.current || draftRef.current.encrypt) return true;
       const d = outgoing(draftRef.current);
       if (isBlank(d) && !d.pointer) {
         dirty.current = false;
@@ -589,6 +599,37 @@ export function ComposeForm(props: {
     pending.current = true;
     localTimer.current = setTimeout(keepNow, LOCAL_MS);
   };
+
+  /** Turned on, what was saved in the clear goes: the copy here with `keepNow`, the one in Drafts now. */
+  const setEncrypt = (on: boolean) => {
+    update({ encrypt: on });
+    if (!on) return;
+    setSave({ kind: 'idle' });
+    keepNow();
+    chain.current = chain.current.then(async () => {
+      const { pointer, encrypt } = draftRef.current;
+      if (!pointer || !encrypt || finished.current) return true;
+      try {
+        await deleteCopy(pointer);
+        draftRef.current = { ...draftRef.current, pointer: null };
+        setDraft(draftRef.current);
+        keepNow();
+      } catch {
+        // The pointer stays: the server deletes that copy when the message is sent.
+        setError(pgp.compose.copyNotDeleted);
+      }
+      return true;
+    });
+  };
+
+  // A message to be encrypted is written down nowhere: the browser asks before the page goes with it.
+  const unkept = encrypt && !isBlank(draft);
+  useEffect(() => {
+    if (!unkept) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unkept]);
 
   // Leaving without closing (another message opened, another screen): what was written is saved, and
   // files still being read are dropped.
@@ -713,7 +754,9 @@ export function ComposeForm(props: {
 
   // The window always goes. A draft the server did not take stays in this browser and is tried again
   // in the background; once saved, its copy here goes too. Still unsaved at the next load, it reopens.
+  // One to be encrypted is kept nowhere: closing it loses it, so it is asked.
   const close = async () => {
+    if (draftRef.current.encrypt && !isBlank(draftRef.current)) return setConfirmDelete(true);
     for (const c of readers.current.values()) c.abort();
     if (!dirty.current || (await saveNow())) return closeCompose();
     keepNow();
@@ -749,10 +792,7 @@ export function ComposeForm(props: {
     const pointer = draftRef.current.pointer;
     try {
       if (pointer) {
-        await api.call(route('mailSend.deleteDraft'), {
-          params: { uid: String(pointer.uid) },
-          query: { accountId: pointer.accountId, folder: pointer.folder },
-        });
+        await deleteCopy(pointer);
       }
       for (const c of readers.current.values()) c.abort();
       closeCompose();
@@ -984,8 +1024,9 @@ export function ComposeForm(props: {
     { triggerClassName: s.iconBtn, subject: () => draftRef.current.subject },
   );
 
-  const status =
-    save.kind === 'saving'
+  const status = encrypt
+    ? pgp.compose.notKept
+    : save.kind === 'saving'
       ? t.composer.saving
       : save.kind === 'failed'
         ? tc.saveFailedKept
@@ -1041,7 +1082,11 @@ export function ComposeForm(props: {
       <header className={s.header} onPointerDown={chrome?.onGripDown} onClick={chrome?.onHeaderClick}>
         {/* Folded among others, a window is told apart by its subject. */}
         <h2 className={s.title}>{chrome?.minimized && draft.subject.trim() ? draft.subject : title}</h2>
-        <HeaderButtons onPopOut={popOut} onClose={() => void close()} />
+        <HeaderButtons
+          onPopOut={popOut}
+          onClose={() => void close()}
+          {...(encrypt ? { closeLabel: pgp.compose.close } : {})}
+        />
       </header>
       <input
         ref={fileInput}
@@ -1237,7 +1282,7 @@ export function ComposeForm(props: {
               encrypt={encrypt}
               cannotEncrypt={pgpc.cannotEncrypt}
               onChange={update}
-              onSign={pgpc.setSign}
+              onSign={(sign) => update({ sign })}
               onEncrypt={setEncrypt}
               onTemplate={(html) => editor?.chain().focus().insertContent(html).run()}
             />
@@ -1277,7 +1322,7 @@ export function ComposeForm(props: {
             <Heading slot="title" className={s.dialogTitle}>
               {t.composer.deleteTitle}
             </Heading>
-            <p className={s.dialogText}>{t.composer.deleteHint}</p>
+            <p className={s.dialogText}>{encrypt ? pgp.compose.closeLoses : t.composer.deleteHint}</p>
             <div className={s.dialogActions}>
               <Button className={s.textBtn} onPress={() => setConfirmDelete(false)} autoFocus>
                 {t.composer.cancel}

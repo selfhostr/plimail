@@ -130,6 +130,10 @@ export const pgp: Shape<typeof fr> = {
     sign: 'Sign with PGP',
     signInfo: 'Proves the message comes from you and wasn’t altered. Your key is created on first use.',
     encryptNeedsRecipients: 'Add a recipient first.',
+    close: 'Close',
+    notKept: 'Not saved',
+    closeLoses: 'A message to be encrypted isn’t saved anywhere: once closed, it is lost.',
+    copyNotDeleted: 'The copy already saved in Drafts couldn’t be deleted. It will be when you send.',
     notScheduled: 'A signed or encrypted message can’t be scheduled: send it now.',
     noOwnKey: 'No PGP key for this address. Add one in Settings, Security.',
     needKeys: (emails: string[]) =>

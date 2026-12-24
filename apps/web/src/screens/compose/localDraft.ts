@@ -5,6 +5,9 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { type ComposeDraft, isBlank } from './draft.ts';
 
+/** The messages to be encrypted: kept for this page only (the lock screen, another screen), never written down. */
+const inMemory = new Map<string, LocalEntry>();
+
 const PREFIX = 'plimail.compose.';
 
 export type LocalEntry = {
@@ -26,6 +29,12 @@ export function composeUser(queryClient: QueryClient): string | undefined {
 /** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
 export function keepLocal(user: string, id: string, draft: ComposeDraft): boolean {
   const key = keyOf(user, id);
+  inMemory.delete(key);
+  if (draft.encrypt) {
+    dropLocal(user, id);
+    inMemory.set(key, { draft, at: Date.now() });
+    return true;
+  }
   try {
     if (isBlank(draft) && !draft.pointer) {
       localStorage.removeItem(key);
@@ -57,6 +66,8 @@ export function keepLocal(user: string, id: string, draft: ComposeDraft): boolea
 }
 
 export function readLocal(user: string, id: string): LocalEntry | null {
+  const held = inMemory.get(keyOf(user, id));
+  if (held) return held;
   try {
     const raw = localStorage.getItem(keyOf(user, id));
     if (!raw) return null;
@@ -68,6 +79,7 @@ export function readLocal(user: string, id: string): LocalEntry | null {
 }
 
 export function dropLocal(user: string, id: string): void {
+  inMemory.delete(keyOf(user, id));
   try {
     localStorage.removeItem(keyOf(user, id));
   } catch {

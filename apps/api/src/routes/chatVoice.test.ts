@@ -589,6 +589,34 @@ describe('voice notes: summary', () => {
     expect((await w.call(a.m2, 'POST', exactly.path)).status).toBe(200);
   });
 
+  it('keeps to its caller what a provider at an address of their own answers', async () => {
+    const w = await world({
+      env: { AI_TRANSCRIPTION_URL: fake.origin, AI_PROVIDERS: 'mistral,openai-compatible' },
+    });
+    const a = await w.org('Own');
+    const { path } = await noteWith(w, a, 60);
+    const set = await w.call(a.m2, 'PUT', '/api/ai/settings', {
+      enabled: true,
+      provider: 'openai-compatible',
+      baseUrl: 'https://llm.example.org/v1',
+      model: 'm',
+      apiKey: 'sk-0123456789',
+    });
+    expect(set.status).toBe(200);
+    chatAnswer('Il demande de payer.');
+    w.sent.length = 0;
+    const res = await w.call(a.m2, 'POST', path);
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toMatchObject({
+      summary: 'Il demande de payer.',
+      transcript: { summary: 'Il demande de payer.' },
+    });
+    expect(w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'voice')).toEqual([]);
+    expect(
+      (await q('SELECT summary FROM chat_voice_notes ORDER BY created_at DESC LIMIT 1'))[0]?.summary,
+    ).toBeNull();
+  });
+
   it('without a transcription there is nothing to summarise: 409 chat_voice_no_transcript', async () => {
     const w = await world({ env: {} });
     const a = await w.org('NoText');

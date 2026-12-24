@@ -149,6 +149,10 @@ without any provider call or quota.
   [ai.run](ai.md#airun), the caller's own assistant account and quota (the summary goes through the same chat
   provider as the assistant, the instance's or the user's own). Nothing is cached on failure.
 
+When the caller's account is at an address they typed themselves (an `openai-compatible` provider the instance gives
+no address for), the summary is answered to them only: nothing is cached and no event is sent. The first summary
+cached stays; one is cut at 2000 characters.
+
 The summary is written in the language of the transcription, in a few short sentences, and says nothing the
 transcription does not. The text of the note is the only thing sent to the provider.
 

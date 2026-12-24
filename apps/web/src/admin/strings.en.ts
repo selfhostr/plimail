@@ -160,6 +160,11 @@ export const ad: Shape<typeof fr> = {
     saved: 'Settings saved.',
     testOk: 'Connected to the SMTP server: credentials accepted. No email sent.',
     testFailed: (why: string) => `The test failed: ${why}`,
+    lastFailed: (why: string) => `The last send failed: ${why}`,
+    lastFailedOther: 'The last send failed. Run the test to see why.',
+    noStarttls: 'this server does not offer an encrypted connection (STARTTLS), so nothing is sent.',
+    noStarttlsOut:
+      'Choose a server that encrypts (port 587 or 465), or turn on “Allow insecure TLS” (an instance setting, only for a server on your own network).',
     notConfigured: 'Invitations and password resets are not sent.',
     remove: 'Remove the configuration',
     removeConfirm: {

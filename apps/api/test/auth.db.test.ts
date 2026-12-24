@@ -1059,6 +1059,7 @@ describe('admin settings, invites and system email', () => {
       .executeTakeFirstOrThrow();
     expect(stored.value).not.toContain('secret');
     expect((await b.get('/api/admin/system-email')).body).toEqual({
+      lastFailure: null,
       config: {
         host: '127.0.0.1',
         port: 1025,

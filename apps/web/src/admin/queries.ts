@@ -260,7 +260,12 @@ export function useSaveSystemEmail(guard: Guard) {
 
 /** Checks the stored configuration against the SMTP server: connection and sign-in, no mail is sent. */
 export function useTestSystemEmail() {
-  return useMutation({ mutationFn: () => api.call(route('admin.testSystemEmail'), {}) });
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.call(route('admin.testSystemEmail'), {}),
+    // The server remembers the last try: the state follows it.
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSystemEmail'] }),
+  });
 }
 
 export function useDeleteSystemEmail() {

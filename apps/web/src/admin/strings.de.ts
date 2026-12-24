@@ -164,6 +164,12 @@ export const ad: Shape<typeof fr> = {
     saved: 'Einstellungen gespeichert.',
     testOk: 'Verbindung zum SMTP-Server hergestellt: Zugangsdaten akzeptiert. Keine E-Mail gesendet.',
     testFailed: (why: string) => `Der Test ist fehlgeschlagen: ${why}`,
+    lastFailed: (why: string) => `Der letzte Versand ist fehlgeschlagen: ${why}`,
+    lastFailedOther: 'Der letzte Versand ist fehlgeschlagen. Starten Sie den Test, um den Grund zu sehen.',
+    noStarttls:
+      'dieser Server bietet keine verschlüsselte Verbindung (STARTTLS) an, daher wird nichts gesendet.',
+    noStarttlsOut:
+      'Wählen Sie einen Server mit Verschlüsselung (Port 587 oder 465) oder aktivieren Sie „Unsicheres TLS erlauben“ (eine Einstellung der Instanz, nur für einen Server in Ihrem eigenen Netz).',
     notConfigured: 'Einladungen und Passwort-Zurücksetzungen werden nicht gesendet.',
     remove: 'Konfiguration entfernen',
     removeConfirm: {

@@ -516,7 +516,11 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/system-email',
     auth: 'session',
     responses: {
-      200: z.object({ config: SystemEmailConfig.nullable() }),
+      200: z.object({
+        config: SystemEmailConfig.nullable(),
+        /** The last try with it that failed since the server started (`at`, and the SMTP error as it came); null otherwise. */
+        lastFailure: z.object({ at: z.string(), message: z.string() }).nullable().optional(),
+      }),
       401: ErrorBody,
       403: ErrorBody,
     },

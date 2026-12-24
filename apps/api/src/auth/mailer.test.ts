@@ -301,3 +301,66 @@ describe('SettingsMailer: a server that does not offer STARTTLS', () => {
     expect((await heard(lax)).signedIn).toBe(false);
   });
 });
+
+describe('SettingsMailer: the last try with the system email, for the admin page', () => {
+  async function build(behaviour: { fail: Error | null }) {
+    const t = await createTestDb();
+    await t.db
+      .insertInto('system_settings')
+      .values({
+        key: 'system_email_config',
+        value: JSON.stringify({ host: 'smtp.example.com', user: 'sys', pass: encrypt('pw', KEY) }),
+      })
+      .execute();
+    const mailer = new SettingsMailer(t.db, KEY, log, {
+      resolve: async () => ['93.184.216.34'],
+      createTransport: () => ({
+        sendMail: async () => {
+          if (behaviour.fail) throw behaviour.fail;
+        },
+        verify: async () => {
+          if (behaviour.fail) throw behaviour.fail;
+        },
+        close: () => {},
+      }),
+    });
+    return { t, mailer };
+  }
+  const mail = { to: 'a@example.com', subject: 's', text: 't' };
+
+  it('remembers a failed send or test, as the server said it, and forgets it once one works', async () => {
+    const behaviour = {
+      fail: new Error('Error upgrading connection with STARTTLS: 502 5.5.1 not implemented'),
+    };
+    const { t, mailer } = await build(behaviour);
+    try {
+      expect(mailer.lastFailure()).toBeNull();
+      await expect(mailer.send(mail)).rejects.toThrow('STARTTLS');
+      expect(mailer.lastFailure()).toMatchObject({
+        message: 'Error upgrading connection with STARTTLS: 502 5.5.1 not implemented',
+      });
+      expect(Number.isNaN(Date.parse(mailer.lastFailure()?.at ?? ''))).toBe(false);
+      behaviour.fail = null as unknown as Error;
+      await mailer.verify();
+      expect(mailer.lastFailure()).toBeNull();
+      behaviour.fail = new Error('connect ECONNREFUSED');
+      await expect(mailer.verify()).rejects.toThrow('ECONNREFUSED');
+      expect(mailer.lastFailure()).not.toBeNull();
+      mailer.clearFailure();
+      expect(mailer.lastFailure()).toBeNull();
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('does not take a refused recipient for a failing server', async () => {
+    const refused = Object.assign(new Error('550 no such user'), { code: 'EENVELOPE' });
+    const { t, mailer } = await build({ fail: refused });
+    try {
+      await expect(mailer.send(mail)).rejects.toThrow('550');
+      expect(mailer.lastFailure()).toBeNull();
+    } finally {
+      await t.close();
+    }
+  });
+});

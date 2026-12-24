@@ -116,29 +116,32 @@ internal fun missingCallPermissions(context: Context): Array<String> = buildList
 private fun Context.has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 /** What the call screen does when it shows up or the call changes. */
-internal enum class Entry { Join, Leave, Stay }
+internal enum class Entry { Join, Ask, Leave, Stay }
 
 /**
  * Only the user's tap joins a room: the screen joins once ([entered] is saved with the screen, so a rotation, an unlock,
  * the way back from the viewer or from the settings, or a restart of the process does not join again). A screen that
  * had entered and finds no call any more (left from the notification, removed, restored with nothing) goes back instead
  * of joining. [asking]: the system's permission dialog of the join is open, the call is not started yet.
+ * [asked]: the user tapped this room, its call bar or its notification ([CallAsked]), or is in it already; a screen that is
+ * there for any other reason offers the join and does nothing by itself.
  */
-internal fun entry(entered: Boolean, asking: Boolean, state: CallState): Entry = when {
-    !entered -> Entry.Join
+internal fun entry(entered: Boolean, asking: Boolean, state: CallState, asked: Boolean): Entry = when {
+    !entered -> if (asked) Entry.Join else Entry.Ask
     state.phase == CallPhase.Idle && !asking -> Entry.Leave
     else -> Entry.Stay
 }
 
 /**
- * The call screen of [roomId]. Entering it joins the room (asking for the microphone, the notifications and Bluetooth
- * first, a refusal of any being fine: listening only, no notification, no headset) unless the user is already in it; leaving
- * it with back keeps the call going.
+ * The call screen of [roomId]. Entering it by a tap ([asked]) joins the room (asking for the microphone, the notifications
+ * and Bluetooth first, a refusal of any being fine: listening only, no notification, no headset) unless the user is already
+ * in it; leaving it with back keeps the call going.
  */
 @Composable
 internal fun CallRoute(
     roomId: String,
     roomName: String,
+    asked: Boolean,
     onBack: () -> Unit,
     onClose: () -> Unit,
     onOpenShare: (String) -> Unit,
@@ -187,17 +190,31 @@ internal fun CallRoute(
             askJoin.launch(missing)
         }
     }
-    LaunchedEffect(entered, asking, state.phase) {
-        when (entry(entered, asking, state)) {
+    val inThisRoom = state.roomId == roomId && state.active
+    val step = entry(entered, asking, state, asked || inThisRoom)
+    LaunchedEffect(step, state.phase) {
+        when (step) {
             Entry.Join -> {
                 entered = true
-                if (!(state.roomId == roomId && state.active)) joinWithPermissions()
+                if (!inThisRoom) joinWithPermissions()
             }
+            Entry.Ask -> Unit
             Entry.Leave -> close()
             Entry.Stay -> Unit
         }
     }
 
+    if (step == Entry.Ask) {
+        AskToJoin(
+            roomName,
+            onJoin = {
+                entered = true
+                joinWithPermissions()
+            },
+            onBack = onBack,
+        )
+        return
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalRoomPhotos provides viewModel.photos, LocalCallConnection provides state.connection) {
     CallScreen(
         state,
@@ -274,6 +291,31 @@ internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallA
             } else {
                 People(state, shareViews, cameraViews, actions, Modifier.weight(1f))
                 Controls(state, actions)
+            }
+        }
+    }
+}
+
+/** A room nobody tapped: nothing is joined, no microphone opens, until the user says so. */
+@Composable
+internal fun AskToJoin(roomName: String, onJoin: () -> Unit, onBack: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Surface(Modifier.fillMaxSize().testTag("callAsk"), color = colors.canvas) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
+                RoundIconButton(Symbols.ChevronLeft, stringResource(R.string.rooms_back), onBack, Modifier.testTag("callBack"))
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    roomName,
+                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 16.dp).semantics { heading() },
+                )
+                PrimaryButton(stringResource(R.string.rooms_rejoin), onClick = onJoin, modifier = Modifier.widthIn(max = 320.dp).testTag("callJoin"))
             }
         }
     }

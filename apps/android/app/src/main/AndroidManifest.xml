@@ -33,6 +33,13 @@
                 android:resource="@xml/share_targets" />
         </activity>
 
+        <!-- The same activity for the app's own notifications, widgets, shortcuts and hand-offs (core/ui OwnEntry). Not
+             exported, no filter: MainActivity reads what to open from here only, never from another app's intent. -->
+        <activity-alias
+            android:name=".OwnEntry"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- A mailto: link from any app: this activity has no screen. It parses the link and hands only the parsed link
              to the running MainActivity (see MailtoEntryActivity), so MainActivity keeps its normal launch mode. -->
         <activity

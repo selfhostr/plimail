@@ -1,7 +1,6 @@
 package io.selfhostr.plimail
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,6 +17,7 @@ import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_ID
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_NAME
 import io.selfhostr.plimail.core.push.NotificationPreview
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.core.ui.OwnEntry
 import io.selfhostr.plimail.feature.chat.RecentChat
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.core.auth.shareOwner
@@ -88,6 +88,13 @@ internal object ShareShortcuts {
                     val shortcuts = plan.chats.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)).mapIndexed { i, chat -> shortcut(context, chat, i) }
                     ShortcutManagerCompat.enableShortcuts(context, shortcuts)
                     ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+                    // Pinned on the home screen, no longer among the last ones: made again, so that one of an earlier
+                    // version of the app opens its conversation by the app's own entry too.
+                    val others = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+                        .filter { it.isEnabled && it.id !in shortcuts.map { s -> s.id } }
+                    if (others.isNotEmpty()) {
+                        ShortcutManagerCompat.updateShortcuts(context, others.map { shortcut(context, RecentChat(it.id, it.shortLabel.toString()), 0) })
+                    }
                 }
             }
         }
@@ -97,8 +104,7 @@ internal object ShareShortcuts {
         val name = chat.name.ifBlank { context.getString(R.string.app_name) }
         // Tapped from the launcher, it opens the conversation as a notification does; from the share sheet, the system
         // starts ShareEntryActivity with the shortcut's id.
-        val open = Intent(Intent.ACTION_VIEW).setClass(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = OwnEntry.intent(context)
             .putExtra(EXTRA_OPEN_CHAT_ID, chat.id)
             .putExtra(EXTRA_OPEN_CHAT_NAME, chat.name)
         return ShortcutInfoCompat.Builder(context, chat.id)

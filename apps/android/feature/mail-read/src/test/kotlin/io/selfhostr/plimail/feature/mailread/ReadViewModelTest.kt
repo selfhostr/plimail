@@ -105,7 +105,10 @@ class ReadViewModelTest {
     fun `opens the message, its body and attachments, and marks it read`() = runTest {
         basics()
         val vm = vm()
-        val s = vm.ready()
+        vm.ready()
+        // The mark leaves right after the message shows, on a request of its own.
+        until { routes.calls("PATCH /api/mail/messages/$MESSAGE/read").isNotEmpty() }
+        val s = vm.state.value
         assertNull(s.error)
         val message = s.message!!
         assertEquals("Réunion de jeudi", message.subject)

@@ -36,7 +36,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +46,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -269,13 +270,21 @@ class InboxViewModel @Inject constructor(
     private val builder = RowBuilder()
 
     /** Built apart from the main thread (hundreds of rows, their dates), and again only when one of its sources changes. */
-    private val built: Flow<Built> = combine(
+    private val built: StateFlow<Built> = combine(
         repo.current,
         repo.pages,
         combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
         combine(repo.accounts, repo.folders, repo.labels, repo.online, ::Meta),
         ::build,
-    ).flowOn(Dispatchers.Default)
+    ).flowOn(Dispatchers.Default).stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        // The first value is made at once: a list in memory is there on the first frame.
+        build(
+            repo.current.value, repo.pages.value, repo.hidden.value + undoCenter.hidden.value,
+            Meta(repo.accounts.value, repo.folders.value, repo.labels.value, repo.online.value),
+        ),
+    )
 
     private fun build(mailbox: Mailbox, pages: Map<Mailbox, MailPage>, hidden: Set<String>, meta: Meta): Built {
         val page = pages[mailbox]
@@ -291,15 +300,9 @@ class InboxViewModel @Inject constructor(
         return Built(mailbox, page, meta, rows, rows.mapTo(HashSet()) { it.id })
     }
 
-    /** The first value is made at once: a list in memory is there on the first frame. */
-    val state: StateFlow<InboxUiState> = combine(built, local, ::draw).stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        draw(
-            build(repo.current.value, repo.pages.value, repo.hidden.value + undoCenter.hidden.value, Meta(repo.accounts.value, repo.folders.value, repo.labels.value, repo.online.value)),
-            local.value,
-        ),
-    )
+    /** With the rows as last built, whichever of the two changed: the count of the new mails never comes before their rows. */
+    val state: StateFlow<InboxUiState> = combine(built, local) { _, l -> draw(built.value, l) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, draw(built.value, local.value))
 
     private fun draw(list: Built, l: Local): InboxUiState {
         val (accounts, folders, labels, online) = list.meta
@@ -343,7 +346,7 @@ class InboxViewModel @Inject constructor(
     init {
         // What each list read adds above its first known row, kept apart from the screen (it may be away meanwhile).
         viewModelScope.launch {
-            combine(repo.current, repo.pages) { mailbox, pages -> mailbox to pages[mailbox]?.rows?.map { it.id } }.collect { (mailbox, ids) ->
+            built.map { it.mailbox to it.page?.rows?.map { row -> row.id } }.distinctUntilChanged().collect { (mailbox, ids) ->
                 if (ids == null) return@collect
                 val arrived = trackers.getOrPut(mailbox) { Arrivals() }.observe(ids)
                 if (arrived.count > 0) local.update { it.copy(arrived = it.arrived + (mailbox to ((it.arrived[mailbox] ?: Arrived.None) + arrived))) }

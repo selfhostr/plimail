@@ -112,6 +112,9 @@ export const a: Shape<typeof fr> = {
     reconnectBusy: (name: string) => `${name}: connecting, the server hasn't answered yet.`,
     reconnectFailed: (name: string, why: string) => `${name}: connection failed. ${why}`,
     actionError: 'The action failed. Try again in a moment.',
+    stopFilters: 'Also stop the filters and the out-of-office reply Plimail put on the mail server',
+    filtersLeft: (name: string) =>
+      `The account ${name} is deleted, but the filters and the out-of-office reply could not be stopped on the mail server: they may still run there. Stop them at your mail provider.`,
     removeTitle: (name: string) => `Delete the account ${name}?`,
     removeBody: (name: string, email: string) =>
       `${name} (${email}) disappears from Plimail, along with its synced folders. Your mail stays on the server: you can add the account again later.`,

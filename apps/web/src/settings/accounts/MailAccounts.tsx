@@ -6,6 +6,7 @@ import { pushedStale } from '../../app/push.ts';
 import { type AccountSync, useSyncState } from '../../app/sync.ts';
 import { ts } from '../../syncstatus/strings.ts';
 import {
+  Check,
   ConfirmDialog,
   Empty,
   ErrorText,
@@ -19,6 +20,7 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { ago } from '../kit/strings.ts';
+import { useSieveStatus } from '../rules/sieveApi.tsx';
 import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
@@ -103,6 +105,7 @@ export function MailAccounts() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<MailAccount | 'new' | null>(null);
   const [removing, setRemoving] = useState<MailAccount | null>(null);
+  const [stopFilters, setStopFilters] = useState(true);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   /** The account a « Reconnecter » link sent here to be signed in again with a code. */
   const [againId, setAgainId] = useState(() => (own ? takeSignIn() : null));
@@ -149,10 +152,21 @@ export function MailAccounts() {
       onError: (err) => setNotice({ text: scope.why?.(err) ?? verifyError(err), error: true }),
     });
   };
+  // What Plimail runs on the mail server would outlive the account: offered, unless the server says there is nothing.
+  // Someone else's server is not asked about: it is offered for each account that can have some.
+  const mayRun = removing?.protocol === 'imap' && !removing.oauth_provider;
+  const onServer = useSieveStatus(own && mayRun ? removing.id : '');
+  const filtersRun =
+    onServer.data?.supported === true &&
+    onServer.data.plimail.exists &&
+    onServer.data.placement !== 'inactive';
+  const offersStop = mayRun && (!onServer.data || filtersRun);
   const remove = useMutation({
-    mutationFn: (acc: MailAccount) => scope.mail.remove(acc.id),
-    onSuccess: () => {
+    mutationFn: (acc: MailAccount) => scope.mail.remove(acc.id, offersStop && stopFilters),
+    onSuccess: ({ serverFilters }, acc) => {
       setRemoving(null);
+      if (serverFilters === 'failed' || (serverFilters === 'unknown' && filtersRun))
+        setNotice({ text: a.mail.filtersLeft(acc.name), error: true });
       void refresh();
     },
   });
@@ -252,7 +266,10 @@ export function MailAccounts() {
                         id: 'remove',
                         label: a.mail.actions.remove,
                         danger: true,
-                        onAction: () => setRemoving(acc),
+                        onAction: () => {
+                          setStopFilters(true);
+                          setRemoving(acc);
+                        },
                       },
                     ]}
                   />
@@ -291,7 +308,9 @@ export function MailAccounts() {
           remove.reset();
           setRemoving(null);
         }}
-      />
+      >
+        {offersStop && <Check label={a.mail.stopFilters} checked={stopFilters} onChange={setStopFilters} />}
+      </ConfirmDialog>
     </Group>
   );
 }

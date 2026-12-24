@@ -1,9 +1,12 @@
 // Deleting a user and everything Plimail holds for them (specs/api/auth.md#account-deletion). The admin's deletion
 // and the user's own one, which a background tick runs once its grace period is over, are the same function.
-// Nothing here talks to the user's mail or DAV servers: their mail stays where it is.
+// Their mail and DAV servers keep what they hold. Only an administrator's deletion talks to one: it stops the filters
+// and the reply Plimail put there, which nobody could stop from Plimail afterwards.
 import type { DB } from '@plimail/core';
 import { type Kysely, sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
+import { appSieve } from '../sieve/accountSieve.ts';
+import { mayHaveServerFilters, repliesOnServer, stopServerFilters } from '../sieve/stopServerFilters.ts';
 import { logAuthEvent } from './events.ts';
 
 /** How long a user's own deletion waits, during which the account works and the deletion can be cancelled. */
@@ -13,7 +16,10 @@ export const ACCOUNT_DELETION_TICK_MS = 10 * 60 * 1000;
 /** Deletions run by one tick, one after the other; the rest wait for the next. */
 const PER_TICK = 20;
 
-export type DeletionDeps = Pick<AppDeps, 'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth' | 'rooms'>;
+export type DeletionDeps = Pick<
+  AppDeps,
+  'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth' | 'rooms' | 'mailAccounts' | 'sieve'
+>;
 
 /**
  * Whether an administrator other than `userId` stays: one whose own deletion is not pending. Without one, the
@@ -91,6 +97,15 @@ export async function deleteUserAccount(
     log.warn({ err, userId }, 'OAuth grants not read before the user delete');
     return null;
   });
+  const stopFilters = opts.by
+    ? await prepareStopFilters(deps, userId).catch((err) => {
+        log.warn(
+          { err, userId },
+          'mail accounts not read before the user delete: server filters left as they are',
+        );
+        return null;
+      })
+    : null;
   await deps.auth.mail.disconnectUser(userId);
   const done = await deleteUserRow(db, userId, opts).catch((err: unknown) => {
     // The account stays: its mail accounts must not stay stopped behind a failed delete.
@@ -109,7 +124,21 @@ export async function deleteUserAccount(
     ?.recheck()
     .catch((err) => log.warn({ err }, 'voice rooms not checked after an account deletion'));
   if (revoke) void revoke();
+  if (stopFilters) void stopFilters();
   return { outcome: 'deleted', username };
+}
+
+/**
+ * Reads the user's mail accounts, and returns what stops their filters and replies once the rows are gone: in the
+ * background, one server after the other, each outcome in the log.
+ */
+async function prepareStopFilters(deps: DeletionDeps, userId: string): Promise<() => Promise<void>> {
+  const accounts = (await deps.mailAccounts.store.list(userId)).filter(mayHaveServerFilters);
+  const known = await Promise.all(accounts.map((a) => repliesOnServer(deps.db, a.id)));
+  return async () => {
+    const d = { sieve: appSieve(deps), log: deps.log };
+    for (const [i, account] of accounts.entries()) await stopServerFilters(d, account, known[i] === true);
+  };
 }
 
 /** The user row, under the checks of `due` (see deleteUserAccount), in one transaction. */

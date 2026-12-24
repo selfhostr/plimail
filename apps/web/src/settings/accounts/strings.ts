@@ -114,6 +114,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
     reconnectBusy: (name: string) => `${name} : connexion en cours, le serveur n'a pas encore répondu.`,
     reconnectFailed: (name: string, why: string) => `${name} : échec de la connexion. ${why}`,
     actionError: "L'action a échoué. Réessayez dans un instant.",
+    stopFilters: 'Arrêter aussi les filtres et la réponse d’absence que Plimail a mis sur le serveur de mail',
+    filtersLeft: (name: string) =>
+      `Le compte ${name} est supprimé, mais les filtres et la réponse d’absence n’ont pas pu être arrêtés sur le serveur de mail : ils y tournent peut-être encore. Arrêtez-les chez votre fournisseur de mail.`,
     removeTitle: (name: string) => `Supprimer le compte ${name} ?`,
     removeBody: (name: string, email: string) =>
       `${name} (${email}) disparaît de Plimail, avec ses dossiers synchronisés. Votre courrier reste sur le serveur : vous pourrez réajouter le compte plus tard.`,

@@ -39,7 +39,11 @@ export const oauthOffered = { google: false, microsoft: false, code: true };
 /** What the mock saw, newest last: tests read the bodies the screen sent. */
 export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
 
+/** The mail server does not stop its filters when an account is deleted. */
+export const filtersStuck = { on: false };
+
 function seed() {
+  filtersStuck.on = false;
   next = 1;
   created.clear();
   accountCalls.length = 0;
@@ -171,11 +175,13 @@ export const accountsHandlers: RequestHandler[] = [
     const { aliases: _a, ...plain } = acc;
     return plain;
   }),
-  mockRoute(route('accounts.delete'), ({ params }) => {
-    accountCalls.push({ route: 'accounts.delete', id: String(params.id) });
+  mockRoute(route('accounts.delete'), ({ params, request }) => {
+    const serverFilters = new URL(request.url).searchParams.get('serverFilters');
+    accountCalls.push({ route: 'accounts.delete', id: String(params.id), body: { serverFilters } });
     if (!find(params.id)) return fail(404, 'Account not found');
     mail = mail.filter((m) => m.id !== params.id);
-    return { ok: true };
+    if (!serverFilters) return { ok: true };
+    return { ok: true, serverFilters: filtersStuck.on ? 'failed' : 'off' };
   }),
   // The password "wrong" fails; a host that starts with "slow" never answers in time; any other connects.
   mockRoute(route('accounts.reconnect'), ({ params, request }) => {

@@ -7,6 +7,7 @@
 // - answers cut down to the configuration and the state (no password, no calendar or folder name);
 // - every action in the security log; every live event to the person, never to the administrator.
 import {
+  type AccountRemoved,
   accountsRoutes,
   addressBooksRoutes,
   adminAccountsRoutes,
@@ -397,17 +398,18 @@ export function registerAdminAccountRoutes(api: Api): void {
 
   api.route(
     R['adminAccounts.removeMail'],
-    async (c, { params }) => {
+    async (c, { params, query }) => {
       const who = await open(c, params.id, { write: true });
       if (who instanceof Response) return who;
       const row = await owned(c, who, params.accountId);
       if (row instanceof Response) return row;
-      const a = await run(c, who, mail['accounts.delete'], { params: { id: row.id } });
+      const a = await run(c, who, mail['accounts.delete'], { params: { id: row.id }, query });
       if (a instanceof Response) return a;
       await audit(c, 'admin_mail_delete', who, row.email_address, a.ok);
       if (!a.ok) return refusal(c, a);
       tell(who, 'mail');
-      return c.json({ ok: true as const }, 200);
+      const { serverFilters } = a.body as Pick<AccountRemoved, 'serverFilters'>;
+      return c.json({ ok: true as const, ...(serverFilters ? { serverFilters } : {}) }, 200);
     },
     ADMIN,
   );

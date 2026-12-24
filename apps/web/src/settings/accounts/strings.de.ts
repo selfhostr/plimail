@@ -118,6 +118,10 @@ export const a: Shape<typeof fr> = {
       `${name}: Verbindung wird aufgebaut, der Server hat noch nicht geantwortet.`,
     reconnectFailed: (name: string, why: string) => `${name}: Verbindung fehlgeschlagen. ${why}`,
     actionError: 'Die Aktion ist fehlgeschlagen. Versuchen Sie es gleich noch einmal.',
+    stopFilters:
+      'Auch die Filter und die Abwesenheitsantwort stoppen, die Plimail auf dem Mailserver eingerichtet hat',
+    filtersLeft: (name: string) =>
+      `Das Konto ${name} ist gelöscht, aber die Filter und die Abwesenheitsantwort konnten auf dem Mailserver nicht gestoppt werden: Sie laufen dort möglicherweise weiter. Stoppe sie bei deinem Mailanbieter.`,
     removeTitle: (name: string) => `Konto ${name} löschen?`,
     removeBody: (name: string, email: string) =>
       `${name} (${email}) verschwindet samt synchronisierten Ordnern aus Plimail. Ihre E-Mails bleiben auf dem Server: Sie können das Konto später wieder hinzufügen.`,

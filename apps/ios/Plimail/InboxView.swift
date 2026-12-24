@@ -196,9 +196,9 @@ struct InboxView: View {
                 }
             }
             .coversShellBar(!path.isEmpty || searching || selection != nil || showingAI || showingContacts)
+            // No button sets it for now. Before one does: pushed here, AIView sometimes makes the stack lay itself out without end
+            // (seen on the simulator, about one time in five); in a sheet it never did.
             .navigationDestination(isPresented: $showingAI) { AIView() }
-            // UI tests: `-openAssistant` opens the conversation, which no button leads to for now.
-            .task { if ProcessInfo.processInfo.arguments.contains("-openAssistant") { showingAI = true } }
             .navigationDestination(isPresented: $showingContacts) { ContactsView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)

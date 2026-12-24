@@ -120,6 +120,10 @@ struct MainView: View {
         .onChange(of: model.lockSettings) { Task { await ShareInbox.shared.feed() } }
         .sheet(item: $shares.choosing) { job in ShareChoiceSheet(job: job).environment(store) }
         #if DEBUG
+        // `-openAssistant`: the conversation with the assistant, which no button leads to for now.
+        .sheet(isPresented: .constant(ProcessInfo.processInfo.arguments.contains("-openAssistant"))) {
+            NavigationStack { AIView() }.environment(store)
+        }
         .task { UITestLinks.start() }
         #endif
         .task {

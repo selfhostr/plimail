@@ -30,7 +30,11 @@ final class AssistantUITests: XCTestCase {
         app.buttons["scanQRButton"].tap()
         let toggle = app.switches["Chercher dans mes mails"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 45))
-        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        // The knob, not the words, once the screen has come in.
+        for _ in 0..<3 where toggle.value as? String != "0" {
+            sleep(1)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        }
         XCTAssertEqual(toggle.value as? String, "0")
 
         ask("Compare avec les autres devis", in: app)

@@ -17,6 +17,7 @@ import { SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { newMeans } from '../auth/newMeans.ts';
 import { verifyPassword } from '../auth/password.ts';
+import { sessionEpochOf } from '../auth/sessionEpoch.ts';
 import { decryptTotpSecret, normalizeCode, useTotpCode } from '../auth/totp.ts';
 import type { Api } from '../route.ts';
 import { byId, type Ctx, UUID_RE } from './helpers.ts';
@@ -205,6 +206,7 @@ export function registerApiTokenRoutes(api: Api): void {
     const result = await createApiToken(deps.db, {
       userId: user.id,
       confirmed: user,
+      epoch: sessionEpochOf(c.get('session').data),
       confirmedWith: confirmed.confirmedWith,
       name: body.name,
       scopes: API_TOKEN_SCOPES.filter((s) => body.scopes.includes(s)),

@@ -90,8 +90,12 @@ export function registerAdminUserRoutes(api: Api): void {
   const R = byId(adminRoutes);
   const { deps } = api;
 
-  const logAdminChange = (c: Ctx, type: string, target: { id: string | null; username: string }) =>
-    logChange(deps, c, type, target);
+  const logAdminChange = (
+    c: Ctx,
+    type: string,
+    target: { id: string | null; username: string },
+    detail?: string,
+  ) => logChange(deps, c, type, target, { detail });
 
   /** After the commit that moved the epoch: the session rows, the sockets, and a place in a voice room. */
   const endSessions = async (id: string) => {
@@ -204,7 +208,22 @@ export function registerAdminUserRoutes(api: Api): void {
       if (change) notifyRecoveryEmailChange(c, change);
       const finalName = set.username ?? before.username;
       if (id === c.get('userId')) c.get('session').data.username = finalName;
-      await logAdminChange(c, 'admin_user_update', { id, username: finalName });
+      const changes = [
+        set.is_admin !== undefined &&
+          set.is_admin !== before.is_admin &&
+          `administrator: ${set.is_admin ? 'yes' : 'no'}`,
+        finalName !== before.username && `username: ${before.username} → ${finalName}`,
+        change &&
+          change.previous !== change.email &&
+          `recovery address ${change.email ? 'changed' : 'removed'}`,
+        set.ai_enabled !== undefined && `assistant: ${set.ai_enabled ? 'on' : 'off'}`,
+      ];
+      await logAdminChange(
+        c,
+        'admin_user_update',
+        { id, username: finalName },
+        changes.filter(Boolean).join(', '),
+      );
       return c.json({ ok: true as const });
     },
     ADMIN,
@@ -354,7 +373,12 @@ export function registerAdminUserRoutes(api: Api): void {
             'ai_enabled',
           ])
           .executeTakeFirstOrThrow();
-        await logAdminChange(c, 'admin_user_create', { id: created.id, username: created.username });
+        await logAdminChange(
+          c,
+          'admin_user_create',
+          { id: created.id, username: created.username },
+          created.is_admin ? 'administrator: yes' : undefined,
+        );
         return c.json({
           ok: true as const,
           user: {

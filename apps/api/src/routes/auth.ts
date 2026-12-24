@@ -827,6 +827,14 @@ export function registerAuthRoutes(api: Api): void {
     );
   }
 
+  const logPin = (c: Ctx, type: 'lock_pin_set' | 'lock_pin_removed') =>
+    void logAuthEvent(deps.db, deps.log, type, {
+      userId: c.get('userId'),
+      username: c.get('session').data.username,
+      ip: clientIp(c),
+      success: true,
+    });
+
   api.route(loose(R['auth.setLockPin']), async (c, { body }) => {
     const userId = c.get('userId');
     const pin = str(body.pin);
@@ -842,6 +850,7 @@ export function registerAuthRoutes(api: Api): void {
       })
       .where('id', '=', userId)
       .execute();
+    logPin(c, 'lock_pin_set');
     return c.json({ ok: true as const });
   });
 
@@ -858,6 +867,7 @@ export function registerAuthRoutes(api: Api): void {
       })
       .where('id', '=', userId)
       .execute();
+    logPin(c, 'lock_pin_removed');
     return c.json({ ok: true as const });
   });
 
@@ -1031,6 +1041,7 @@ export function registerAuthRoutes(api: Api): void {
       const applied = await deps.db.transaction().execute((trx) => applyRecoveryEmail(trx, userId, email));
       if (applied === 'taken') return c.json({ error: RECOVERY_EMAIL_TAKEN }, 409);
       notifyRecoveryEmailChange(c, applied);
+      logRecoveryEmailChange(c, applied);
       return c.json({ ok: true as const });
     }
     // A new address only becomes active from the link mailed to it. Whether another account holds it
@@ -1128,6 +1139,7 @@ export function registerAuthRoutes(api: Api): void {
         );
       }
       notifyRecoveryEmailChange(c, outcome);
+      logRecoveryEmailChange(c, outcome);
       return c.html(
         recoveryPage(
           'Recovery email confirmed',
@@ -1275,6 +1287,12 @@ export function registerAuthRoutes(api: Api): void {
       if (!reset) return c.json({ error: 'Invalid or expired reset link' }, 400);
       await deps.sessions.destroyUser(reset.id);
       deps.hub.closeUser(reset.id);
+      void logAuthEvent(deps.db, deps.log, 'password_reset', {
+        userId: reset.id,
+        username: reset.username,
+        ip,
+        success: true,
+      });
       for (let i = 0; i < reset.unlinked; i++) {
         void logAuthEvent(deps.db, deps.log, 'identity_unlinked', {
           userId: reset.id,
@@ -1400,7 +1418,12 @@ async function sendResetLink(c: Ctx, address: string): Promise<void> {
   }
 }
 
-export type RecoveryEmailChange = { username: string; previous: string | null; email: string | null };
+export type RecoveryEmailChange = {
+  userId: string;
+  username: string;
+  previous: string | null;
+  email: string | null;
+};
 
 /**
  * Sets the recovery address inside the caller's transaction; when it changes, reset links and sign-in
@@ -1437,7 +1460,19 @@ export async function applyRecoveryEmail(
     await trx.deleteFrom('password_reset_tokens').where('user_id', '=', userId).execute();
     await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
   }
-  return { username: current?.username ?? '', previous, email };
+  return { userId, username: current?.username ?? '', previous, email };
+}
+
+/** In the person's own security log, when they changed it themselves (an administrator's change has its own event). */
+function logRecoveryEmailChange(c: Ctx, change: RecoveryEmailChange): void {
+  if (change.previous === change.email) return;
+  const { db, log } = c.get('deps');
+  void logAuthEvent(db, log, change.email ? 'recovery_email_changed' : 'recovery_email_removed', {
+    userId: change.userId,
+    username: change.username,
+    ip: clientIp(c),
+    success: true,
+  });
 }
 
 /**

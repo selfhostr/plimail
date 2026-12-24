@@ -2,9 +2,10 @@
 // admin.disableUserTotp, admin.setUserPassword, admin.listUserIdentities, admin.unlinkUserIdentity,
 // admin.updateOidcProvider and admin.deleteOidcProvider. Each one: a non-admin gets 403 and changes nothing,
 // and the admin's call has the effects the spec gives (and no more).
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { encrypt } from '@plimail/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { deleteUserAccount } from '../auth/accountDeletion.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { addUser } from '../calendar/testDb.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -254,9 +255,97 @@ describe('admin.updateUser', () => {
   });
 });
 
+describe('throwing someone out', () => {
+  it('a new password and "revoke sessions" both void the recovery address waiting for its link', async () => {
+    const { as, admin, bobId, carolId, app } = await build();
+    const pending = (id: string, token: string) =>
+      q(
+        `INSERT INTO recovery_email_changes (user_id, email, previous_email, token_hash, expires_at)
+         VALUES ($1, $2, NULL, $3, now() + interval '1 day')`,
+        [id, `${token.slice(0, 1)}@example.com`, createHash('sha256').update(token).digest('hex')],
+      );
+    const [b, c] = ['b'.repeat(64), 'c'.repeat(64)];
+    await pending(bobId, b);
+    await pending(carolId, c);
+    await seedSecrets(carolId, 'c');
+    await as(admin, 'POST', `/api/admin/users/${bobId}/password`, { password: NEW_PASSWORD });
+    await as(admin, 'POST', `/api/admin/users/${carolId}/sessions/revoke`);
+    for (const token of [b, c])
+      expect((await app.request(`/recovery-email/confirm?token=${token}`, { method: 'POST' })).status).toBe(
+        400,
+      );
+    expect((await q('SELECT 1 FROM users WHERE recovery_email IS NOT NULL')).rows).toEqual([]);
+    expect(await counts(carolId)).toMatchObject({ password_reset_tokens: 0, email_otp_tokens: 0 });
+  });
+});
+
+describe('two administrators against each other', () => {
+  const admins = async () => (await q('SELECT username FROM users WHERE is_admin')).rows.length;
+
+  it('one always remains, whichever way each removes the other', async () => {
+    for (const how of ['demote', 'delete'] as const) {
+      const { as, admin, adminId, deps, carolId } = await build();
+      await q('UPDATE users SET is_admin = (id = $1 OR id = $2)', [adminId, carolId]);
+      const carol = await loginCookie(deps, {
+        userId: carolId,
+        username: 'carol',
+        isAdmin: true,
+        sessionEpoch: 0,
+        backupConfirmation: { userId: carolId, until: Date.now() + 60_000 },
+      });
+      const done = await Promise.all([
+        as(admin, 'PATCH', `/api/admin/users/${carolId}`, { isAdmin: false }),
+        how === 'demote'
+          ? as(carol, 'PATCH', `/api/admin/users/${adminId}`, { isAdmin: false })
+          : as(carol, 'DELETE', `/api/admin/users/${adminId}`),
+      ]);
+      expect(
+        done.map((r) => r.status).filter((s) => s === 200),
+        how,
+      ).toHaveLength(1);
+      expect(await admins(), how).toBe(1);
+      await q('DELETE FROM users');
+    }
+  });
+
+  it('an administrator who no longer is one when the rows are locked deletes nobody', async () => {
+    const { deps, bobId, carolId } = await build();
+    expect(await deleteUserAccount(deps, carolId, { by: bobId })).toEqual({ outcome: 'not_admin' });
+    expect(await userRow(carolId)).toBeTruthy();
+  });
+});
+
+describe('the security log', () => {
+  it('says what an administrator changed', async () => {
+    const { as, admin, bobId } = await build();
+    await as(admin, 'PATCH', `/api/admin/users/${bobId}`, { isAdmin: true, recoveryEmail: 'b@example.com' });
+    await as(admin, 'PATCH', `/api/admin/users/${bobId}`, { username: 'robert' });
+    await as(admin, 'POST', '/api/admin/users', { username: 'dave', password: NEW_PASSWORD, isAdmin: true });
+    const system = { host: '93.184.216.34', user: 'sys', pass: 'smtp-secret' };
+    await as(admin, 'POST', '/api/admin/system-email', system);
+    await as(admin, 'POST', '/api/admin/system-email', { ...system, port: 465 });
+    await as(admin, 'DELETE', '/api/admin/system-email');
+    // The refused key is last: the one before it is saved, and logged.
+    await as(admin, 'PATCH', '/api/admin/settings', { api_tokens_enabled: true, mfa_enforcement: 'x' });
+    await as(admin, 'PATCH', '/api/admin/settings', { api_tokens_enabled: true });
+    const { events } = await jsonOf(await as(admin, 'GET', '/api/admin/auth-events?kind=admin'));
+    const said = events.map((e: { event_type: string; detail: string | null }) => [e.event_type, e.detail]);
+    expect(said.reverse()).toEqual([
+      ['admin_user_update', 'administrator: yes, recovery address changed'],
+      ['admin_user_update', 'username: bob → robert'],
+      ['admin_user_create', 'administrator: yes'],
+      ['admin_system_email_update', '93.184.216.34:587, sys'],
+      ['admin_system_email_update', '93.184.216.34:587 → 93.184.216.34:465, sys'],
+      ['admin_system_email_delete', null],
+      ['admin_settings_update', expect.stringMatching(/^api_tokens_enabled: .+ → true$/)],
+    ]);
+    expect(JSON.stringify(events)).not.toContain('smtp-secret');
+  });
+});
+
 describe('admin.disableUserTotp', () => {
   it("turns the user's two-factor off and drops their API tokens and recovery codes, nobody else's", async () => {
-    const { as, admin, bobId, carolId } = await build();
+    const { as, admin, bob, bobId, carolId } = await build();
     for (const id of [bobId, carolId]) {
       await q(`UPDATE users SET totp_secret = 'enc', totp_enabled = true WHERE id = $1`, [id]);
       await seedSecrets(id, id);
@@ -269,6 +358,9 @@ describe('admin.disableUserTotp', () => {
     expect(await count('totp_recovery_codes', bobId)).toBe(0);
     expect(await userRow(carolId)).toMatchObject({ totp_enabled: true });
     expect(Object.values(await counts(carolId))).toEqual([1, 1, 1, 1, 1, 1]);
+    // Whoever turned it on may still be signed in: every sign-in of that user ends.
+    expect(await count('trusted_devices', bobId)).toBe(0);
+    expect((await as(bob, 'GET', '/api/auth/me')).status).toBe(401);
     expect(await adminEvents('admin_totp_disable')).toEqual([{ actor_username: 'root', username: 'bob' }]);
   });
 

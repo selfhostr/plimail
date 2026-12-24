@@ -40,7 +40,7 @@ public final class PlimailClient: Sendable {
             transport: transport,
             // The signals and the colours first: they read the answer the credential's retry, if any, ended with.
             middlewares: [
-                FileTypeMiddleware(), SignalsMiddleware(), EventColorMiddleware(), AuthMiddleware(store: store), ApiShapeMiddleware(),
+                BusyMiddleware(), FileTypeMiddleware(), SignalsMiddleware(), EventColorMiddleware(), AuthMiddleware(store: store), ApiShapeMiddleware(),
             ]
         )
     }

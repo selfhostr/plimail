@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -174,6 +175,11 @@ class SearchViewModel @Inject constructor(
             withinOptions = searchOptions(current, accounts.orEmpty().map { it.id }),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchUiState(recents = recents.value))
+
+    init {
+        // A result opened then archived, starred or found to be gone: its row follows, the search is not made again.
+        viewModelScope.launch { mail.rowChanges.collect { change -> results.update { it?.let(change) } } }
+    }
 
     /** The text changed: the loaded list answers at once, the server once typing pauses. */
     fun onQuery(text: String) {

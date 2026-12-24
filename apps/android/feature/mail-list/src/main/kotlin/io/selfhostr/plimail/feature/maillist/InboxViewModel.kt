@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
@@ -217,6 +218,12 @@ interface InboxActions {
 
     /** The top of the list is on screen: what came in above it is seen. */
     fun topSeen() {}
+
+    /** The ids of the first and the last row on screen. */
+    fun shown(first: String, last: String) {}
+
+    /** A finger is on the list, or left it. */
+    fun touched(down: Boolean) {}
     fun compose() {}
     fun search() {}
 }
@@ -259,6 +266,9 @@ class InboxViewModel @Inject constructor(
 
     /** At least that long between two reads the server's news ask for. */
     internal var liveGapMs = 5_000L
+
+    /** The same for the news that mail left or changed. */
+    internal var changeGapMs = 15_000L
 
     /** When the list was last asked. */
     @Volatile
@@ -428,12 +438,39 @@ class InboxViewModel @Inject constructor(
     suspend fun follow() = coroutineScope {
         val told = ArrayList<MailNews>()
         val wake = Channel<Unit>(Channel.CONFLATED)
+        val changed = ArrayList<Pair<String?, Long>>()
+        val changes = Channel<Unit>(Channel.CONFLATED)
         launch {
             merge(live?.news() ?: emptyFlow(), pushed?.news ?: emptyFlow()).collect {
-                told += it
-                wake.trySend(Unit)
+                when (it) {
+                    is MailNews.Flagged -> repo.flagged(it.changes)
+                    is MailNews.Changed -> {
+                        changed += it.accountId to System.nanoTime()
+                        changes.trySend(Unit)
+                    }
+                    else -> {
+                        told += it
+                        wake.trySend(Unit)
+                    }
+                }
             }
         }
+        // Mail that left or changed: often said, and of less haste than new mail.
+        launch {
+            for (ask in changes) {
+                delay(CHANGE_SETTLES_MS)
+                local.first { !it.refreshing && !it.loading }
+                resuming?.join()
+                val mailbox = repo.current.value
+                // Not what was read since, nor what was done from here and comes back.
+                val news = changed.any { (account, at) -> at > readAt && at - repo.movedHereAt > FRESH_NS && account.concerns(mailbox) }
+                changed.clear()
+                if (!news || !repo.online.value) continue
+                load { repo.loadFirst(mailbox, keepOlder = true) }
+                delay(changeGapMs)
+            }
+        }
+        launch { combine(repo.current, repo.pages, shown, repo.online) { _, _, _, _ -> }.conflate().collect { checkShown() } }
         for (ask in wake) {
             // A read on its way (a pull, the return to the list) may bring it already.
             local.first { !it.refreshing && !it.loading }
@@ -447,7 +484,52 @@ class InboxViewModel @Inject constructor(
         }
     }
 
+    private fun String?.concerns(mailbox: Mailbox): Boolean = this == null || when (mailbox) {
+        Mailbox.Unified -> repo.accounts.value?.firstOrNull { it.id == this }?.includeInUnifiedInbox != false
+        is Mailbox.Folder -> mailbox.accountId == this
+        is Mailbox.Label -> true
+    }
+
+    /** The first and the last row on screen; null until it says so. */
+    private val shown = MutableStateFlow<Pair<String, String>?>(null)
+
+    /** A finger is on the list: no row leaves under it. */
+    private val touched = MutableStateFlow(false)
+
+    fun shown(first: String, last: String) {
+        shown.value = first to last
+    }
+
+    fun touched(down: Boolean) {
+        touched.value = down
+    }
+
+    /**
+     * The first page was read again: those further down may hold mail that left the folder since. The ones on screen are read
+     * again too, one at a time, then the others only while the server counts fewer mails than the list holds. Each once,
+     * and a page nobody looks at waits until it is scrolled to.
+     */
+    private suspend fun checkShown() {
+        while (repo.online.value) {
+            val mailbox = repo.current.value
+            val (first, last) = shown.value ?: return
+            if (!repo.toCheck(mailbox, first, last)) return
+            local.first { !it.refreshing && !it.loading }
+            resuming?.join()
+            val done = try {
+                repo.checkNear(mailbox, first, last) { touched.first { !it } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Asked again at the next scroll or return.
+                return delay(CHECK_RETRY_MS)
+            }
+            if (!done) delay(CHANGE_SETTLES_MS)
+        }
+    }
+
     private fun MailNews.changes(mailbox: Mailbox): Boolean = when (this) {
+        is MailNews.Changed, is MailNews.Flagged -> false
         // Just read: the socket opens a moment after the list.
         MailNews.Connected -> System.nanoTime() - readAt > FRESH_NS
         is MailNews.Arrived -> when (mailbox) {
@@ -733,6 +815,8 @@ class InboxViewModel @Inject constructor(
     private companion object {
         const val NOTICE_MS = 4_000L
         const val FRESH_NS = 5_000_000_000L
+        const val CHANGE_SETTLES_MS = 1_000L
+        const val CHECK_RETRY_MS = 15_000L
     }
 }
 

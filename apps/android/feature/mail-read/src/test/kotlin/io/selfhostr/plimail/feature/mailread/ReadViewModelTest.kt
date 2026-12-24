@@ -260,10 +260,11 @@ class ReadViewModelTest {
     }
 
     @Test
-    fun `a missing message is an error, without retry`() = runTest {
+    fun `a message that is gone closes the reader and says so, it is no error`() = runTest {
         val vm = vm()
-        until { !(vm.state.value.loading) }
-        assertEquals(ReadError.NotFound, vm.state.value.error)
+        vm.events.test { assertEquals(ReadEvent.Close, awaitItem()) }
+        assertEquals(ToastText(R.string.read_gone), undo.toast.value!!.text)
+        assertNull(vm.state.value.error)
     }
 
     @Test
@@ -716,8 +717,8 @@ class ReadViewModelTest {
         vm().ready()
         routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Not found"}""")
         val gone = vm()
-        until { gone.state.value.error != null }
-        assertEquals(ReadError.NotFound, gone.state.value.error)
+        gone.events.test { assertEquals(ReadEvent.Close, awaitItem()) }
+        assertNull(gone.state.value.error)
 
         unreachable()
         val vm = vm()
@@ -849,8 +850,8 @@ class ReadViewModelTest {
 
         routes["GET /api/mail/messages/$MESSAGE"] = json(404, """{"error":"Message not found"}""")
         val gone = vm()
-        until { gone.state.value.error != null }
-        assertEquals(ReadError.NotFound, gone.state.value.error)
+        gone.events.test { assertEquals(ReadEvent.Close, awaitItem()) }
+        assertNull(gone.state.value.error)
         assertNull(cache.message(MESSAGE))
     }
 

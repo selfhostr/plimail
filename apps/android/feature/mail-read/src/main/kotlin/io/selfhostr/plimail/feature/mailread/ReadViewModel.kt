@@ -163,10 +163,16 @@ class ReadViewModel @Inject constructor(
             } catch (e: Exception) {
                 conversation?.cancel()
                 val error = e.toReadError()
+                // The server's word that it is gone counts, its silence does not when the message is here. Deleted or moved on
+                // another device: nothing went wrong, back to the list, which its row has left (fetchMessage).
+                if (error == ReadError.NotFound) {
+                    _state.update { it.copy(threadLoading = false, busy = true) }
+                    undo.inform(ToastText(R.string.read_gone))
+                    _events.trySend(ReadEvent.Close)
+                    return@launch
+                }
                 _state.update { s ->
                     when {
-                        // The server's word that it is gone counts, its silence does not when the message is here.
-                        error == ReadError.NotFound -> s.copy(loading = false, threadLoading = false, error = error, thread = emptyList(), bodies = emptyMap())
                         kept == null -> s.copy(loading = false, threadLoading = false, error = error)
                         else -> s.copy(loading = false, threadLoading = false)
                     }

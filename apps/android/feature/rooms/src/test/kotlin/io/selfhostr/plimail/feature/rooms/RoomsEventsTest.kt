@@ -144,6 +144,21 @@ class RoomsEventsTest {
     }
 
     @Test
+    fun `mail that left or changed is told by its account, a flag by its message`() {
+        for (type in listOf("sync_complete", "flags_synced", "folder_updated", "folder_emptied")) {
+            assertEquals(MailNews.Changed("a1"), mailChangeFrame("""{"type":"$type","accountId":"a1","folder":"Archive"}""")?.news, type)
+        }
+        assertEquals(MailNews.Changed(null), mailChangeFrame("""{"type":"sync_complete","accountId":null}""")?.news)
+        assertEquals(
+            MailNews.Flagged(listOf(MailNews.Flags("m1", true, null, null), MailNews.Flags("m2", null, false, listOf("l1")))),
+            mailChangeFrame("""{"type":"message_flags","changes":[{"id":"m1","is_read":true},{"id":"m2","is_starred":false,"labels":["l1"]},{"is_read":true}]}""")?.news,
+        )
+        for (other in listOf("", "[]", """{"type":"folder_counts","accountId":"a1"}""", """{"type":"message_flags","changes":[]}""", """{"type":"new_messages","accountId":"a1","folder":"INBOX","count":1}""")) {
+            assertNull(mailChangeFrame(other), other)
+        }
+    }
+
+    @Test
     fun `an edit or a delete frame with a quote gives it, one without gives nothing`() {
         val edit = quoteFrame("""{"type":"chat","kind":"edit","conversationId":"c1","message":{"id":"m"},"quote":{"id":"m","seq":"4","excerpt":"Salut","deleted":false}}""")
         assertEquals("c1", edit?.conversationId)

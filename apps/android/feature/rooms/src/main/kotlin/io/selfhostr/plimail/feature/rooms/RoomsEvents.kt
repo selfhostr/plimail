@@ -130,6 +130,30 @@ internal fun newMailFrame(text: String): ChatFrame.Mail? {
     return ChatFrame.Mail(MailNews.Arrived(account, folder, ids, all = ids.isNotEmpty() && count == ids.size))
 }
 
+/**
+ * The other mail events: a list read before may hold mail that left. `folder_updated` names the folder the mail went to as
+ * often as the one it came from, so only the account counts.
+ */
+internal fun mailChangeFrame(text: String): ChatFrame.Mail? {
+    val obj = frame(text) ?: return null
+    return when (obj.str("type")) {
+        "sync_complete", "flags_synced", "folder_updated", "folder_emptied" -> ChatFrame.Mail(MailNews.Changed(obj.str("accountId")))
+        "message_flags" -> {
+            val changes = (obj["changes"] as? JsonArray).orEmpty().mapNotNull { change ->
+                val c = change as? JsonObject ?: return@mapNotNull null
+                MailNews.Flags(
+                    id = c.str("id") ?: return@mapNotNull null,
+                    read = c.str("is_read")?.toBooleanStrictOrNull(),
+                    starred = c.str("is_starred")?.toBooleanStrictOrNull(),
+                    labels = (c["labels"] as? JsonArray)?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() },
+                )
+            }
+            if (changes.isEmpty()) null else ChatFrame.Mail(MailNews.Flagged(changes))
+        }
+        else -> null
+    }
+}
+
 /** What the phone says on the socket: `{"type":"typing","conversationId","parentId"?}` (specs/ws.md#typing). */
 internal fun typingPayload(conversationId: String, parentId: String?): String = buildJsonObject {
     put("type", "typing")
@@ -164,7 +188,7 @@ internal sealed interface ChatFrame {
     /** The conversations changed; [people]: maybe their members, names or photos too, not only what was read. */
     data class Changed(val people: Boolean) : ChatFrame
     data class Quote(val conversationId: String, val quote: String) : ChatFrame
-    data class Mail(val news: MailNews.Arrived) : ChatFrame
+    data class Mail(val news: MailNews) : ChatFrame
 }
 
 /** What a chat screen follows on the socket (see [ChatLive]). */
@@ -359,6 +383,7 @@ internal class RoomsEvents(
                                             typingFrame(text)?.let { trySend(it) }
                                             postedFrame(text)?.let { trySend(it) }
                                             newMailFrame(text)?.let { trySend(it) }
+                                            mailChangeFrame(text)?.let { trySend(it) }
                                             changeFrame(text)?.let { trySend(it) }
                                         }
                                     }

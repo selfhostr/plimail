@@ -861,12 +861,17 @@ meetings and meetings with the user not invited are dropped.
 From is the ORGANIZER's address and the server that received it does not report a failure for it (`senderState` of
 [mail-sender-verified.md](mail-sender-verified.md#three-states) is not `failed`; `unknown`: the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
 
-- Only a verified mail revises or cancels a meeting already known, and only one of the same ORGANIZER: the calendar
-  copy's, else that of the invitation that arrived first. Any other mail changes nothing in the list; its own card
-  ([calendar.getMessageInvitation](#calendargetmessageinvitation)) shows it with `verified: false`, and the person
-  decides (`messageId` of [calendar.replyInvitation](#calendarreplyinvitation)).
-- A meeting known only from unverified mail is listed with `verified: false`, from the mail that arrived first and
-  its copies: a later unverified mail replaces it no more than a verified one. An unverified CANCEL withdraws nothing.
+- Only a mail of the same ORGANIZER (the calendar copy's, else that of the invitation that arrived first) revises or
+  cancels a meeting already known: a verified one, or, when no verified mail speaks of the meeting, one with the same From
+  (case ignored) as the invitation that arrived first and no failure reported. That is an assistant writing from their own
+  address, a shared calendar or a service; the entry stays `verified: false`. For a calendar copy, that invitation counts
+  only when it arrived before the answer the user gave by mail: nothing else says who brought the copy.
+- Any other mail changes nothing in the list, whatever its server says of it: its own card
+  ([calendar.getMessageInvitation](#calendargetmessageinvitation)) shows it, and the person decides (`messageId` of
+  [calendar.replyInvitation](#calendarreplyinvitation)). Mail in Junk never counts.
+- A UID passes to another ORGANIZER in the list only once the first one withdrew the meeting, by a verified mail of the
+  new one, and with no copy in the calendar. Until then the new one is answered from the card of their mail: anyone who
+  knows the UID can write themselves as its organizer.
 - A calendar copy is `verified` unless the mails of that same revision are all unverified (it was put there from one).
 - Clients say `verified: false` in words.
 

@@ -71,7 +71,7 @@ export type Invitation = {
   readOnly: boolean;
   /**
    * False when nothing but the mail's own words says that it comes from its ORGANIZER (`fromOrganizer`).
-   * Such a mail is shown but never updates, cancels or takes over a meeting already known.
+   * Such a mail is shown; it updates or cancels only what the same sender brought (`fromSameSender`).
    */
   verified: boolean;
   /** What the answer is written over: the mailed object, or the calendar's copy. Never sent to the browser. */
@@ -96,15 +96,18 @@ export const inviteKey = (uid: string, recurrenceId: string | null | undefined):
 /** Who mailed a message: its From, and what the receiving server says of it (`senderState`). */
 export type MailSender = Pick<MailInviteRow, 'from_email' | 'sender_verified' | 'sender_failed'>;
 
+const fromOf = (row: MailSender): string =>
+  String(row.from_email || '')
+    .trim()
+    .toLowerCase();
+
 /**
  * Whether the mail is from `address`: its From is that address, and the server that received it reports no failure (one
  * that says nothing leaves the From alone to count, as between two people of one Microsoft 365 organisation). A Sender header or a SENT-BY is written by
  * whoever sends the mail and says nothing of the address it speaks for.
  */
 export function mailedBy(row: MailSender, address: string | null | undefined): boolean {
-  const from = String(row.from_email || '')
-    .trim()
-    .toLowerCase();
+  const from = fromOf(row);
   return (
     from !== '' &&
     from === address?.toLowerCase() &&
@@ -189,11 +192,56 @@ export type InvitationSources = {
 
 const byArrival = (a: MailEntry, b: MailEntry): number => timeOf(a.row.date) - timeOf(b.row.date);
 
-/** Of mails nothing vouches for, the invitation that arrived first and its copies: a later one replaces nothing. */
-function firstUnverified(mails: MailEntry[]): MailEntry[] {
-  const open = mails.filter((m) => m.method === 'REQUEST' && !hiddenFolder(m.row)).sort(byArrival);
-  return open.filter((m) => m.row.ical === open[0]?.row.ical);
+/** Whether a mail has the From of the invitation `first`, and the server that received it reports no failure. */
+const fromSameSender = (m: MailEntry, first: MailEntry): boolean => mailedBy(m.row, fromOf(first.row));
+
+/**
+ * Of mails that are not from the ORGANIZER (an assistant writing from their own address, a shared calendar, a service),
+ * those that count: the invitation that arrived first, its copies, and what the same sender mails about it. Someone
+ * else who knows the UID has another From, and replaces nothing.
+ */
+function fromFirstSender(mails: MailEntry[]): MailEntry[] {
+  const first = mails.filter((m) => m.method === 'REQUEST' && !hiddenFolder(m.row)).sort(byArrival)[0];
+  if (!first) return [];
+  return mails.filter(
+    (m) =>
+      fromSameSender(m, first) ||
+      (m.method === 'REQUEST' && !hiddenFolder(m.row) && m.row.ical === first.row.ical),
+  );
 }
+
+/**
+ * The same for a meeting already in the calendar. Its copy does not say who mailed it: only an answer given to a mailed
+ * invitation does, so the sender is that of the first invitation received before that answer. Without one, nobody.
+ */
+function fromAnsweredSender(mails: MailEntry[], answer: InviteReplyRow | undefined): MailEntry[] {
+  const first = mails.filter((m) => m.method === 'REQUEST').sort(byArrival)[0];
+  if (!first || !answer || timeOf(first.row.date) > timeOf(answer.answered_at)) return [];
+  return mails.filter((m) => fromSameSender(m, first));
+}
+
+/**
+ * The mails about a meeting that count, newest first. `known` says who organizes it: only a mail with the same ORGANIZER
+ * is about it. Those from the organizer when there are any, else those of the sender who brought the invitation.
+ */
+function countedMails(
+  received: MailEntry[],
+  known: MailEntry | CopyEntry | undefined,
+  answer: InviteReplyRow | undefined,
+  chosen: string | null,
+): { same: MailEntry[]; mails: MailEntry[] } {
+  const same = received.filter((m) => !known || sameOrganizer(m.ev, known.ev));
+  const own = same.filter((m) => fromOrganizer(m.row, m.ev));
+  const inCalendar = known !== undefined && 'calendar_id' in known.row;
+  const counted = own.length ? own : inCalendar ? fromAnsweredSender(same, answer) : fromFirstSender(same);
+  // The mail the person answers from counts too: beside the organizer's own, else for itself alone.
+  const named = same.filter((m) => m.row.message_id === chosen && !counted.includes(m));
+  const mails = named.length && !own.length ? named : [...counted, ...named];
+  return { same, mails: mails.sort(newerMail) };
+}
+
+const withdraws = (m: MailEntry | undefined): boolean =>
+  Boolean(m && (m.method === 'CANCEL' || m.ev.cancelled));
 
 /**
  * Every invitation still to come, soonest first, with `status` the user's answer so far
@@ -233,24 +281,30 @@ export function invitations({
   for (const [key, { mail: received, calendar: copies }] of groups) {
     copies.sort(newerCopy);
     const copy = copies[0] ?? null;
-    // Only the organizer revises or cancels a meeting (RFC 5546 3.2, RFC 6047 3), and a UID belongs to the
-    // organizer of the event in the calendar, else of the invitation that arrived first (the date is the
-    // server's): a mail failing either is no revision of it.
+    const answer = answers.get(key);
+    // Only the organizer revises or cancels a meeting (RFC 5546 3.2, RFC 6047 3), or whoever mailed the invitation for
+    // them. A UID belongs to the organizer of the event in the calendar, else of the invitation that arrived first (the
+    // date is the server's): a mail failing either is no revision of it.
     // Without a copy in the calendar, the mail whose card is open comes before the first one: a meeting handed to another
     // organizer keeps its UID, and the new one's card must be answered to them. Only when nothing denies its sender.
-    const requests = received.filter((m) => m.method === 'REQUEST');
+    const requests = received.filter((m) => m.method === 'REQUEST').sort(byArrival);
     const opened = requests.find(
       (m) => m.row.message_id === chosen && !inJunk(m.row) && fromOrganizer(m.row, m.ev),
     );
-    const known = copy ?? opened ?? requests.sort(byArrival)[0];
-    const same = received.filter((m) => !known || sameOrganizer(m.ev, known.ev));
-    const trusted = same.filter((m) => fromOrganizer(m.row, m.ev) || m.row.message_id === chosen);
-    // Unverified mail alone is still shown, flagged, when nothing else knows the meeting: a new invitation
-    // forwarded or sent through a service. An unverified CANCEL withdraws nothing.
-    const mails = copy || trusted.length ? trusted : firstUnverified(same);
-    mails.sort(newerMail);
+    let known = copy ?? opened ?? requests[0];
+    let { same, mails } = countedMails(received, known, answer, chosen);
+    // Withdrawn by its own organizer, the meeting may go on with the next one, who mails it themselves. While it stands,
+    // it stays theirs: anyone who knows the UID can name themselves its organizer, from an address of their own.
+    const gone: MailEntry[] = [];
+    while (!copy && known && withdraws(mails[0])) {
+      gone.push(...same);
+      const next = requests.find((m) => !gone.includes(m) && !inJunk(m.row) && fromOrganizer(m.row, m.ev));
+      if (!next) break;
+      known = next;
+      ({ same, mails } = countedMails(received, known, answer, chosen));
+    }
     const latest = mails[0] ?? null;
-    const cancelled = Boolean(latest && (latest.method === 'CANCEL' || latest.ev.cancelled));
+    const cancelled = withdraws(mails[0]);
     if (latest && cancelled && (!copy || latest.ev.sequence >= copy.ev.sequence)) continue;
     // The newest request the user can see. A newer revision in the bin is not shown at all.
     const shownOne = latest && (!hiddenFolder(latest.row) || latest.row.message_id === chosen);
@@ -271,7 +325,6 @@ export function invitations({
     let status = ev.me.status;
     let answeredAt: Date | string | null = null;
     if (fromMail) {
-      const answer = answers.get(key);
       const current = Boolean(answer && answer.sequence >= ev.sequence);
       status = current && answer ? answer.partstat : 'NEEDS-ACTION';
       answeredAt = current && answer ? answer.answered_at : null;

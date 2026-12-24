@@ -62,12 +62,17 @@ Source: `backend/src/routes/admin.js:30-66`, `frontend/src/components/AdminPanel
   and nothing in the request is written (the frontend shows `Save failed: <message>`); see
   [auth.updateRecoveryEmail](auth.md#authupdaterecoveryemail).
 - Nothing given: `400 "Nothing to change"`. User missing: `404 "User not found"`.
+- `isAdmin` or `recoveryEmail` given: the request needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`
+  (nothing written). The username and `aiEnabled` do not.
 - Duplicate username: `409 "Username already taken"`.
 
 In one transaction: update the columns; when the recovery email changed, delete the user's reset
 tokens and email codes. After commit, a changed recovery email sends the same background notice to the
 old address as [auth.updateRecoveryEmail](auth.md#authupdaterecoveryemail). An admin renaming themselves also updates `session.username`. Event
-`admin_user_update`. The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
+`admin_user_update`, whose `detail` says what changed (`administrator: yes`, `username: a → b`, `recovery address
+changed`, `assistant: off`; never the address). Taking the role away locks the administrators' rows first: an
+administrator who no longer is one by then gets `403 "Admin access required"`, so two of them cannot remove each
+other and leave none ([admin.deleteUser](#admindeleteuser) alike). The target's session keeps its old `isAdmin` until its next `/auth/me`, but admin
 routes re-check the database anyway.
 
 `200 { "ok": true }`.
@@ -97,9 +102,12 @@ Source: `backend/src/routes/admin.js:267-284`
 `POST /api/admin/users/:id/totp/disable`. No body.
 
 - Self: `400 "Use your account settings to manage your own 2FA."`. Missing: `404 "User not found"`.
+- It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`.
 - In one transaction: clear `totp_secret`, `totp_enabled = false`, delete **all** the user's API
   tokens (V1.1 table) and, new, all the user's TOTP recovery codes
-  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)). Event `admin_totp_disable`.
+  ([auth.md#totprecoverycodes](auth.md#totprecoverycodes)), and the user's trusted devices. Every session and device
+  token of the user ends, as with [admin.revokeUserSessions](#adminrevokeusersessions): whoever turned it on may still
+  be signed in. Event `admin_totp_disable`.
 
 `200 { "ok": true }`.
 
@@ -111,9 +119,13 @@ Source: `backend/src/routes/admin.js:81-98`
 
 - `pgpKeys` for another user: `400 "Only your own keys can be re-encrypted"`.
 - Password policy ([auth.md](auth.md#password-policy)): `400`. Missing user: `404 "User not found"`.
+- It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`,
+  for anyone's password, one's own included. Only an administrator who has none yet (a restore without secrets) sets
+  their own first one without it: nothing could confirm them.
 - In one transaction: lock the user row, store `pgpKeys` when given (V1.1, see auth.md open
   question 4), set the hash, delete the user's trusted devices, reset tokens, email codes, linked
-  identities (V1.1) and API tokens.
+  identities (V1.1), API tokens, the recovery address still waiting for its link and, for another user, passkeys. A
+  mail then tells their recovery address.
 - After commit: end every session of the user and their sockets, except the admin's current session
   when the admin targets themselves. Events `admin_password_set` (and `identity_unlinked` per removed
   identity).
@@ -175,6 +187,9 @@ refreshed.
 
 In V1 no OIDC provider exists, so `internal_auth_disabled: true` is always refused with the first
 message: password sign-in cannot be turned off.
+
+Event `admin_settings_update` when something changed, also when a later key was refused: `detail` names each key with
+its old and new value (`mfa_enforcement: required → off`), `custom_css` by its name alone.
 
 `200 { "ok": true }`.
 
@@ -239,6 +254,7 @@ value).
 - Link: `<APP_URL>/register?invite=<token>`.
 - Sends `You've been invited to Plimail` through the system email, else the admin's first enabled
   account with SMTP. A send failure does not fail the request.
+- Event `admin_invite_create`, with the address as its user; `admin_invite_delete` when it is revoked.
 
 `200 { "ok": true, "inviteUrl": string, "emailSent": boolean, "emailError": string | null }`.
 `emailError` is `"Mail server error. Check your SMTP account settings."` for connection and
@@ -271,8 +287,12 @@ Source: `backend/src/routes/admin.js:609-621`
 - `host` or `user` missing: `400 "SMTP host and username are required"`.
 - Host refused by the host check (private hosts allowed only when `allow_private_hosts`): `400` with
   the host check message.
+- It needs the administrator's [confirmation](#adminbackupconfirm): else `403 reauth_required`
+  (this server carries the reset links and sign-in codes of everyone).
 - `pass` empty or equal to the placeholder `"••••••••"` keeps the stored password; otherwise it is
-  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`).
+  stored encrypted (AES-256-GCM, `ENCRYPTION_KEY`). The stored one is only kept while `host`, `port`, `tls` and
+  `user` stay the same: else `400 { error, code: "password_required" }`, nothing written.
+- Event `admin_system_email_update`, `detail` the server and user (`old:587 → new:587, user`).
 - Stored JSON: `port` parsed, default 587; `tls` default `STARTTLS`; `fromName` default `Plimail`;
   `fromEmail` default `user`.
 
@@ -290,13 +310,15 @@ Source: `backend/src/routes/admin.js:623-665`
 - Sending switched off (`SMTP_DISABLED`, see [mail-send](mail-send.md#sending-switched-off-smtp_disabled)):
   `503 { error, code: "smtp_disabled" }` before any other check; no connection is opened.
 
-TLS: implicit on port 465, else STARTTLS when offered; certificates verified. `200 { "ok": true }`.
+TLS, here and for every system mail: implicit on port 465, else STARTTLS, required; certificates verified. A server
+that does not offer STARTTLS gets neither the password nor a mail, unless `allow_insecure_tls` is on and the server is on
+the instance's own network (then STARTTLS when offered). `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:667-698`
 
 ## admin.deleteSystemEmail
 
-`DELETE /api/admin/system-email`. Deletes the setting. `200 { "ok": true }`.
+`DELETE /api/admin/system-email`. Deletes the setting. Event `admin_system_email_delete`. `200 { "ok": true }`.
 
 Source: `backend/src/routes/admin.js:700-703`
 
@@ -329,9 +351,26 @@ Source: `backend/src/routes/admin.js:912-919`
 `GET /api/admin/backup/reauth`, admin. A backup holds every account's credentials and a restore replaces the
 whole instance, so an unlocked admin browser is not enough for either: the admin confirms who they are
 first, and the confirmation lasts **5 minutes, in this session only** (`session.data.backupConfirmation =
-{ userId, until }`).
+{ userId, until }`). Locking the screen ends it.
 
-`200 { "reauth": "password" | "totp" | "totpSetup" | "oidc", "confirmedUntil": string | null }`:
+The same confirmation is asked, with `403 { "error": "Confirm your identity first", "code": "reauth_required" }`, by
+every administrator route that would otherwise lead around it: [admin.setUserPassword](#adminsetuserpassword),
+[admin.disableUserTotp](#admindisableusertotp), [admin.createUser](#admincreateuser) for an administrator,
+[admin.updateUser](#adminupdateuser) for `isAdmin` and `recoveryEmail`, [admin.saveSystemEmail](#adminsavesystememail)
+and the writes of [the accounts of a person](#admin-user-accounts). With a device token, whose session is never
+stored: `403 { "error": "Only in a browser", "code": "browser_only" }`.
+
+It is given by [admin.backupConfirm](#adminbackupconfirm), or by a passkey
+([passkeys.confirmVerify](auth.md#passkeysconfirmverify)), which also serves who lost their authenticator.
+
+A means set less than **one hour** ago confirms nothing (it may be the work of whoever is there now): a password
+changed, reset or set by an administrator, an authenticator turned on, a passkey added. An older one still does: the
+password while the authenticator is new, or an older passkey. `reauth` already names the one that counts; when none
+does, `newUntil` (ISO time) says until when, and confirm answers `400 { error, reauth, code: "means_too_new" }`. The
+age is read from the session epoch (which every new password moves, and an administrator ending the sessions too), from
+the event `totp_enabled` and from the passkey. A first sign-up is not a change.
+
+`200 { "reauth": "password" | "totp" | "totpSetup" | "oidc", "confirmedUntil": string | null, "newUntil"?: string }`:
 
 - `oidc`: the admin has no password, or password sign-in is turned off. V1 has no single sign-on, so such an
   admin cannot back up or restore (confirm answers 400).
@@ -422,7 +461,8 @@ Two calls, the same file each time:
    Warning codes: `no_secrets`, `passkeys_excluded`, `signed_out` (no admin of the same username in the
    backup: the restoring admin is signed out after), `sensitive_settings` (the restore changes a sign-in or
    connection setting, the custom CSS or the system email, or brings single sign-on providers or instance
-   keys; the message names them), `other_version`.
+   keys; the message names them), `chat_deleted` (this server has a team chat: the restore deletes it),
+   `other_version`.
 2. **Execution** (`planHash` of the dry run): `200` `application/x-ndjson`, one progress line per record kind
    `{ "kind", "rows" }` (rows so far), then the result line `{ "ok": true, "mode": "replace", "backupId",
    "rows", "counts", "alreadyRestored", "signedOut" }`. The whole restore is done when the answer is sent.
@@ -443,7 +483,8 @@ Execution, `replace`:
 - One transaction holding the backup advisory lock (`pg_try_advisory_xact_lock`, also taken by an export) and
   `lock_timeout` 30 s. The plan hash is checked again inside it.
 - The mail cache tables are truncated, then every user is deleted (cascading to everything that hangs from
-  a user: accounts, calendars, contacts, sessions...), then the OIDC providers, the system settings, and the
+  a user: accounts, calendars, contacts, sessions...), then the organisations of the team chat with everything in
+  them (they do not hang from a user, and no backup holds them), the OIDC providers, the system settings, and the
   instance keys when the backup has secrets. `auth_events` stays (its `user_id` becomes null).
 - Records are inserted with their **original ids** (the instance was emptied, and ids are referenced from
   preferences, signature HTML and the sealed scheduled messages). Secrets are re-encrypted with this
@@ -586,7 +627,8 @@ back when they turn it off. 409 `mfa_active` when it is already on. In the log: 
 The username follows the rules of `auth.register` (lower case, trimmed, 1 to 120 characters, no control
 character) and the password its policy; it works whatever the registration mode. **200** `{ ok: true, user }`
 with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the password or `isAdmin`;
-**409** `Username already taken`. Logged as `admin_user_create`.
+**409** `Username already taken`. Logged as `admin_user_create` (`detail`: `administrator: yes` for one). With `isAdmin: true` it needs the administrator's
+[confirmation](#adminbackupconfirm): else **403** `reauth_required`.
 
 ## admin.revokeUserSessions
 
@@ -594,7 +636,8 @@ with the same fields as `admin.listUsers`. **400** `{ error }` for the name, the
 user out everywhere: the session epoch moves on (a session loading at that moment fails its next check), every
 session row is deleted, the user's trusted devices (the "skip the second factor on this browser" rows) are
 deleted in the same transaction as the epoch move, and so are the user's API tokens (they do not follow the
-epoch), and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
+epoch), their passkeys, reset links, emailed codes and the recovery address still waiting for its link. A mail tells
+the recovery address, and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
 your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
 

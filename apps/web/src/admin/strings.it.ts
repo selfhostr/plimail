@@ -71,12 +71,12 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `Reimpostare la 2FA di ${name}?`,
-      body: "L'autenticazione a due fattori e i token API vengono eliminati. Potrà accedere con la sola password, poi riattivare la 2FA.",
+      body: "L'autenticazione a due fattori e i token API vengono eliminati e tutti i dispositivi vengono disconnessi. Potrà accedere con la sola password, poi riattivare la 2FA.",
       action: 'Reimposta',
     }),
     logout: (name: string) => ({
       title: `Disconnettere ${name}?`,
-      body: 'Tutte le sue sessioni, su tutti i dispositivi, vengono chiuse. Dovrà accedere di nuovo.',
+      body: 'Tutte le sue sessioni, su tutti i dispositivi, vengono chiuse. Le sue passkey e i suoi token API vengono rimossi. Dovrà accedere di nuovo con la password.',
       action: 'Disconnetti',
     }),
     remove: (name: string) => ({
@@ -154,6 +154,7 @@ export const ad: Shape<typeof fr> = {
     user: 'Nome utente',
     pass: 'Password',
     passStored: 'Salvata',
+    passAgain: 'Inserisca di nuovo la password: il server, la porta o l’utente è cambiato.',
     fromName: 'Nome del mittente',
     fromEmail: 'Indirizzo del mittente',
     fromEmailHint: 'Per impostazione predefinita, il nome utente.',
@@ -258,10 +259,14 @@ export const ad: Shape<typeof fr> = {
         'Alcuni valori non si decifrano con la chiave di questa istanza: sono stati lasciati da parte.',
       passkeys_excluded: 'Le passkey non vengono mai salvate nel backup: ognuno dovrà registrarne di nuove.',
       signed_out: 'Dopo il ripristino verrai disconnesso.',
+      chat_deleted:
+        'I backup non contengono la chat: quella di questa istanza, con tutti i messaggi, sarà eliminata.',
       other_version: 'Questo backup proviene da un’altra versione di Plimail.',
     },
     errors: {
       reauth_required: 'Conferma prima la tua identità.',
+      means_too_new:
+        'È stato cambiato meno di un’ora fa: non può ancora confermare la sua identità. Usi una passkey più vecchia o riprovi più tardi.',
       job_running: 'Un backup o un ripristino è già in corso. Riprova quando è terminato.',
       weak_passphrase: 'La frase segreta è troppo corta: almeno 12 caratteri.',
       backup_failed: 'Il backup non è riuscito. Non è stato modificato nulla.',
@@ -365,6 +370,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Password impostata',
       admin_settings_update: "Impostazioni dell'istanza aggiornate",
       admin_ai_update: "Assistente IA dell'istanza modificato",
+      admin_system_email_update: 'E-mail di sistema modificata',
+      admin_system_email_delete: 'E-mail di sistema rimossa',
+      admin_microsoft_update: 'App Microsoft modificata',
+      admin_microsoft_delete: 'App Microsoft rimossa',
       admin_invite_create: 'Invito creato',
       admin_invite_delete: 'Invito revocato',
       admin_audit_export: 'Registro attività scaricato',

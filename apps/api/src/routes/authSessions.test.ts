@@ -1,5 +1,6 @@
 // auth.sessions, auth.revokeSession, auth.revokeOtherSessions and auth.events on the real schema (PGlite,
 // or the lab Postgres with PLIMAIL_TEST_DATABASE_URL), the sessions in PgSessionStore.
+import { createHash } from 'node:crypto';
 import { createLogger } from '@plimail/core';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -139,6 +140,29 @@ describe('auth.revokeSession', () => {
 });
 
 describe('auth.revokeOtherSessions', () => {
+  it('forgets the other trusted browsers, not this one nor another user’s, and leaves the API tokens', async () => {
+    const { app, deps } = build();
+    const [ann, bob] = [await user('ann'), await user('bob')];
+    const hash = (v: string) => createHash('sha256').update(v).digest('hex');
+    for (const [u, v] of [
+      [ann, 'here'],
+      [ann, 'elsewhere'],
+      [bob, 'bobs'],
+    ] as const)
+      await t.pool.query('INSERT INTO trusted_devices (user_id, token_hash) VALUES ($1, $2)', [u, hash(v)]);
+    await t.pool.query(
+      `INSERT INTO api_tokens (user_id, name, token_hash, expires_at, confirmed_with)
+       VALUES ($1, 't', 'h', now() + interval '1 day', 'password')`,
+      [ann],
+    );
+    const cookie = await session(deps, 'ann-current', ann);
+    const res = await req(app, `${cookie}; mf_td=here`, 'POST', '/api/auth/sessions/revoke-others');
+    expect(res.status).toBe(200);
+    const left = await t.pool.query('SELECT token_hash FROM trusted_devices');
+    expect(left.rows.map((r) => r.token_hash).sort()).toEqual([hash('here'), hash('bobs')].sort());
+    expect((await t.pool.query('SELECT 1 FROM api_tokens WHERE user_id = $1', [ann])).rows).toHaveLength(1);
+  });
+
   it('ends every other session of the user only', async () => {
     const { app, deps, closed } = build();
     const ann = await user('ann');

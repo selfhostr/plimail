@@ -127,7 +127,7 @@ export function createEngineStore(db: Database, encryptionKey: string, log: Logg
         .executeTakeFirst();
       if (!row) return null;
       const creds = credentialsFromRow(row, encryptionKey, log);
-      return creds ? { userId: row.user_id, creds } : null;
+      return creds ? { userId: row.user_id, creds: { ...creds, ownerId: row.user_id } } : null;
     },
 
     async setAccountError(accountId, error, code) {

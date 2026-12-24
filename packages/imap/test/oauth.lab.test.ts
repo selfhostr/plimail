@@ -3,6 +3,7 @@
 // anything else is refused with the same AUTHENTICATIONFAILED an expired Gmail or Microsoft token gets.
 // The token provider below plays the token endpoint; no real provider and no real secret is involved.
 import { lab, labUser } from '@plimail/lab';
+import { ImapFlow } from 'imapflow';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { type ConnEvent, ConnectionManager, type ImapCredentials, type TokenProvider } from '../src/index.ts';
 
@@ -50,6 +51,8 @@ function manager(provider: 'google' | 'microsoft', tokens: TokenProvider) {
   m = new ConnectionManager({
     credentials: async () => creds(provider),
     policy: { allowInsecureTls: true, allowPrivateHosts: true },
+    // the lab speaks plain text, which the connector never allows a token to go over
+    createClient: (o) => new ImapFlow({ ...o, doSTARTTLS: false }),
     tokens,
     tick: async () => undefined,
     timings: { accountErrorMinStreak: 1 },

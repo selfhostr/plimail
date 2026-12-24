@@ -46,7 +46,8 @@ export function normalizeAddress(address: string): string | null {
   const local = a.slice(0, at);
   const domainRaw = a.slice(at + 1);
   if (!LOCAL.test(local) || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null;
-  if (/[\s@,;<>"\\]/.test(domainRaw)) return null;
+  // domainToASCII reads a URL host: it would stop at one of these, or decode it, and give another domain.
+  if (/[\s@,;<>"\\/:?#%[\]()]/.test(domainRaw)) return null;
   const domain = domainToASCII(domainRaw.toLowerCase()).replace(/\.$/, '');
   if (!domain || !/^[a-z0-9.-]+$/.test(domain) || !domain.includes('.') || domain.includes('..')) return null;
   return `${local.toLowerCase()}@${domain}`;

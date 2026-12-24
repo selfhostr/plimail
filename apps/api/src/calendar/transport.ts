@@ -7,7 +7,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { assertCaldavMethodAllowed, type CaldavTransport, ResponseTooLargeError } from '@plimail/calendar';
-import { isBlockedAddress, netMeter } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, netMeter } from '@plimail/core';
 import type { AccountsDeps } from '../accounts/deps.ts';
 import { type HostResolver, validateHost, validateHostLiteral } from '../accounts/hosts.ts';
 
@@ -54,6 +54,7 @@ export function checkAddresses(
   plain: boolean,
   port = '',
 ): string | null {
+  if (addresses.some(isMetadataAddress)) return PRIVATE_REFUSED;
   if (!policy.allowPrivate && addresses.some(isBlockedAddress)) return PRIVATE_REFUSED;
   if (!policy.privateAnyPort && !standardPort(port) && addresses.some(isBlockedAddress)) {
     return PRIVATE_PORT_REFUSED;
@@ -140,7 +141,7 @@ export function guardedPinnedFetch(
 function pinnedRequest(url: string, init: RequestInit, policy: Policy): Promise<Response> {
   const target = new URL(url);
   const host = target.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(host) && !policy.allowPrivate && validateHostLiteral(host)) {
+  if (isIP(host) && (isMetadataAddress(host) || (!policy.allowPrivate && validateHostLiteral(host)))) {
     return Promise.reject(new Error('Host is a private or reserved IP address'));
   }
   if (isIP(host) && isBlockedAddress(host) && !policy.privateAnyPort && !standardPort(target.port)) {

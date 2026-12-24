@@ -4,6 +4,8 @@ import type { Database } from '@plimail/core';
 import { compactHtml, PGP_ENCRYPTED_SNIPPET, parseMessage, savingImages } from '@plimail/mime';
 import { type SentRowMeta, UUID_RE } from '@plimail/smtp';
 import { type Expression, type SqlBool, sql } from 'kysely';
+import { isVerifiedAddressOf } from '../accounts/addressVerification.ts';
+import type { Seal } from './seal.ts';
 import {
   type MessageRow,
   type ReplyDraftMatch,
@@ -282,10 +284,8 @@ export class PgSendStore implements SendTables {
       .execute();
   }
 
-  async recordSeal(
-    userId: string,
-    seal: { messageId: string; digest: string; recipients: string[] },
-  ): Promise<void> {
+  async recordSeal(userId: string, seal: Seal): Promise<void> {
+    if (!(await isVerifiedAddressOf(this.db, userId, seal.from))) return;
     await this.db
       .insertInto('sent_seals')
       .values({

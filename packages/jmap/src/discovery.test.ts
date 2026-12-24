@@ -53,6 +53,37 @@ describe('discoverSession', () => {
     });
   });
 
+  it('says when only DNS names a server outside the domain', async () => {
+    const { transport } = routes({
+      'https://jmap.other.test/.well-known/jmap': () => reply({ status: 401 }),
+    });
+    const resolveSrv = async () => [{ name: 'jmap.other.test', port: 443, priority: 1, weight: 1 }];
+    expect(await discoverSession({ email: 'me@example.test' }, { transport, resolveSrv })).toEqual({
+      sessionUrl: 'https://jmap.other.test/.well-known/jmap',
+      source: 'srv',
+      unconfirmed: true,
+    });
+    // the domain's own server says so over TLS: that is proof
+    const redirected = routes({
+      'https://example.test/.well-known/jmap': () =>
+        reply({ status: 302, headers: { location: 'https://jmap.other.test/session' } }),
+      'https://jmap.other.test/session': () => reply({ status: 401 }),
+    });
+    expect(await discoverSession({ email: 'me@example.test' }, { transport: redirected.transport })).toEqual({
+      sessionUrl: 'https://jmap.other.test/session',
+      source: 'well-known',
+    });
+  });
+
+  it('never follows a redirect from https to http', async () => {
+    const { transport } = routes({
+      'https://mail.test/.well-known/jmap': () =>
+        reply({ status: 302, headers: { location: 'http://mail.test/session' } }),
+      'http://mail.test/session': () => reply({ status: 401 }),
+    });
+    await expect(discoverSession({ url: 'mail.test' }, { transport })).rejects.toThrow(/without encryption/);
+  });
+
   it('a typed URL wins; a bare origin gets the well-known path', async () => {
     const { transport } = routes({ 'https://mail.test/.well-known/jmap': () => reply({ status: 200 }) });
     expect(await discoverSession({ email: 'me@x.test', url: 'mail.test' }, { transport })).toEqual({

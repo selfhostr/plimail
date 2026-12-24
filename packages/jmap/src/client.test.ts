@@ -244,3 +244,57 @@ describe('blobs', () => {
     expect(url.toString()).toBe('https://h/d/a%20b/x%2Fy/it%27s?accept=text%2Fplain');
   });
 });
+
+describe('a client that lives as long as its account', () => {
+  it('keeps nothing of an exchange that is over, however it ended', async () => {
+    const c = client({ rateLimit: { retries: 1, maxWaitMs: 5_000 } });
+    for (let i = 0; i < 50; i++) await c.call('Mailbox/get', {});
+    server.blobs.set('B', new Uint8Array(10));
+    await c.download('A1', 'B');
+    await c.download('A1', 'gone').catch(() => {});
+    await c.download('A1', 'B', { maxBytes: 1 }).catch(() => {});
+    server
+      .script(/api/, { status: 429 })
+      .script(/api/, { status: 500 })
+      .script(/api/, { status: 200, body: '{' });
+    await c.call('Mailbox/get', {}).catch(() => {});
+    await c.call('Mailbox/get', {}).catch(() => {});
+    expect(slept).toHaveLength(1);
+    expect(c.pending).toBe(0);
+  });
+
+  it('close() ends the wait after a 429 at once, and nothing is asked again', async () => {
+    const c = client({ sleep: undefined });
+    await c.session();
+    server.script(/api/, { status: 429, headers: { 'retry-after': '25' } });
+    const asked = server.requests.length;
+    const call = c.call('Mailbox/get', {}).catch((e) => e);
+    await expect.poll(() => server.requests.length).toBe(asked + 1);
+    const from = performance.now();
+    c.close();
+    expect(await call).toBeInstanceOf(JmapTransportError);
+    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(server.requests).toHaveLength(asked + 1);
+    expect(c.pending).toBe(0);
+  });
+
+  it('gives up on headers that do not come, and on a body that does not end', async () => {
+    const never = (signal: AbortSignal) =>
+      new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new Error('aborted'))));
+    const headers = client({ headersTimeoutMs: 20, transport: (req) => never(req.signal) });
+    await expect(headers.session()).rejects.toMatchObject({ reason: 'timeout' });
+    const body = client({
+      timeoutMs: 40,
+      transport: async (req) => ({
+        status: 200,
+        headers: new Headers(),
+        body: {
+          [Symbol.asyncIterator]: () => ({ next: () => never(req.signal) }),
+        },
+        cancel: () => {},
+      }),
+    });
+    await expect(body.session()).rejects.toMatchObject({ reason: 'timeout' });
+    expect(headers.pending + body.pending).toBe(0);
+  });
+});

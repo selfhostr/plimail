@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { unfinishedLock } from '../../app/unfinished.ts';
 import { resetMockSession } from '../../mocks/authHandlers.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { mock } from '../../mocks/handlers.ts';
@@ -296,6 +297,70 @@ describe('a session that expires or locks while the app is open', () => {
     vi.unstubAllGlobals();
   });
 
+  it('a sign-out the server did not hear says so, shows nothing else, even after a reload, and is finished later', async () => {
+    resetMockSession('locked');
+    let reached = 0;
+    let network = false;
+    server.use(
+      http.post('*/api/auth/logout', () => {
+        if (!network) return HttpResponse.error();
+        reached += 1;
+        resetMockSession('signedOut');
+        return HttpResponse.json({ ok: true, endSessionUrl: null });
+      }),
+    );
+    const first = await renderApp('/mail');
+    await user().click(await screen.findByRole('button', { name: 'Se déconnecter' }));
+    await heading('Déconnexion en attente');
+    expect(screen.queryByText('Vous êtes déconnecté.')).toBeNull();
+    first.unmount();
+    // The server would still open the app: the session is alive.
+    resetMockSession('signedIn');
+    for (const path of ['/mail', '/login']) {
+      const again = await renderApp(path);
+      await heading('Déconnexion en attente');
+      expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
+      expect(screen.queryByLabelText('Mot de passe')).toBeNull();
+      again.unmount();
+    }
+    const { router } = await renderApp('/mail');
+    await heading('Déconnexion en attente');
+    network = true;
+    window.dispatchEvent(new Event('online'));
+    await heading('Connexion');
+    expect(reached).toBe(1);
+    expect(router.state.location.search).toEqual({ notice: 'signedOut' });
+  });
+
+  it('a lock the server did not hear holds at once and after a reload, and is sent when the network is back', async () => {
+    let locked = 0;
+    let network = false;
+    server.use(
+      http.post('*/api/auth/lock', () => {
+        if (!network) return HttpResponse.error();
+        locked += 1;
+        resetMockSession('locked');
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const first = await renderApp('/mail');
+    const nav = await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
+    act(() => unfinishedLock.set('1'));
+    await heading('Session verrouillée');
+    expect(nav.closest('[hidden]')).not.toBeNull();
+    first.unmount();
+    await renderApp('/mail');
+    await heading('Session verrouillée');
+    expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
+    network = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(locked).toBe(1));
+    await waitFor(() => expect(unfinishedLock.get()).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Session verrouillée' })).toBeTruthy();
+    await user().type(screen.getByLabelText('Code PIN'), '1234{Enter}');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Session verrouillée' })).toBeNull());
+  });
+
   it('the fifth wrong PIN signs out and says why', async () => {
     resetMockSession('locked');
     server.use(mock('auth.unlock', () => ({ error: 'Too many attempts', signedOut: true }), 401));
@@ -467,9 +532,7 @@ describe('account recovery', () => {
     await u.click(screen.getByRole('button', { name: 'Changer le mot de passe' }));
     await heading('Connexion');
     expect(sent).toEqual({ token: 's3cr3t-token', password: 'long enough' });
-    expect(screen.getByRole('status').textContent).toBe(
-      'Mot de passe changé. Connectez-vous avec le nouveau.',
-    );
+    expect(screen.getByRole('status').textContent).toMatch(/^Mot de passe changé\..*clés d'accès/s);
   });
 
   it('says when the reset link is dead', async () => {

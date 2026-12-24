@@ -157,6 +157,10 @@ const RULE_DETAIL: Record<string, (detail: string | null) => string> = {
   too_many_regex: () => 'Too many patterns across your rules: this rule is skipped.',
   move_failed: (d) => `The message could not be moved${d ? ` to "${d}"` : ''}: it stayed in the inbox.`,
   forward_unavailable: () => 'Forwarding is not available on this server: the message stayed in the inbox.',
+  forward_automated: () =>
+    'An automatic message (newsletter, notification) is not forwarded: it stayed in the inbox.',
+  forward_capped: () =>
+    'This rule reached its limit of forwards for an hour: the messages not forwarded stayed in the inbox.',
 };
 
 /**

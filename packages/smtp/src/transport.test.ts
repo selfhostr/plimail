@@ -254,6 +254,29 @@ describe('accountTransportOptions', () => {
     const o = accountTransportOptions({ ...account, smtp_tls: 'none' }, { allowInsecureTls: true }, dec);
     expect(o).toMatchObject({ ignoreTLS: true, requireTLS: false, tls: { rejectUnauthorized: false } });
   });
+  it('keeps STARTTLS required for an account set to it when the admin allows insecure TLS', () => {
+    const lax = { allowInsecureTls: true };
+    const mine = { ...account, imap_skip_tls_verify: false };
+    const at = (a: SmtpAccount, addresses?: string[]) =>
+      accountTransportOptions(a, { ...lax, ...(addresses ? { addresses } : {}) }, dec).requireTLS;
+    expect(at(mine)).toBe(true);
+    expect(at(mine, ['93.184.216.34'])).toBe(true);
+    expect(at(mine, ['192.168.1.5', '93.184.216.34'])).toBe(true);
+    // a server of the instance's network, or the account's own choice
+    expect(at(mine, ['192.168.1.5'])).toBe(false);
+    expect(at(account, ['93.184.216.34'])).toBe(false);
+  });
+  it('sends the token of a provider sign-in only over checked TLS', () => {
+    for (const smtp_tls of ['STARTTLS', 'none']) {
+      const o = accountTransportOptions(
+        { ...account, smtp_tls, oauth_provider: 'google', oauth_access_token: 'enc-tok' },
+        { allowInsecureTls: true, addresses: ['192.168.1.5'] },
+        dec,
+      );
+      expect(o).toMatchObject({ requireTLS: true, tls: { rejectUnauthorized: true } });
+      expect(o.ignoreTLS).toBeUndefined();
+    }
+  });
   it('answers 502 for a credential that does not decrypt', () => {
     try {
       accountTransportOptions({ ...account, smtp_auth_pass: 'garbage', auth_pass: null }, strict, dec);

@@ -13,6 +13,12 @@ export const sec = defineStrings('settings.security.strings.sec', {
     mismatch: 'Les deux mots de passe ne sont pas identiques.',
     submit: 'Changer le mot de passe',
     done: 'Mot de passe changé.',
+    passkeysTitle: "Retirer aussi vos clés d'accès ?",
+    passkeysBody:
+      "Mot de passe changé. Ces clés d'accès ouvrent toujours votre compte, sans le mot de passe. Gardez-les si vous les reconnaissez toutes ; sinon, retirez-les.",
+    passkeysRemove: 'Retirer toutes les clés',
+    passkeysError:
+      "Impossible de retirer toutes les clés d'accès. Réessayez, ou retirez-les une par une dans la liste.",
     errors: {
       wrong_password: 'Le mot de passe actuel est faux.',
       password_changed: 'Le mot de passe a changé entre-temps. Recommencez avec le mot de passe à jour.',
@@ -72,6 +78,10 @@ export const sec = defineStrings('settings.security.strings.sec', {
   },
   passkeys: {
     title: "Clés d'accès",
+    confirm: 'Utiliser une clé d’accès',
+    confirmFailed: 'Cette clé d’accès n’a pas été acceptée.',
+    tooNew:
+      'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
     add: 'Ajouter',
     listLabel: "Clés d'accès",
     menu: (name: string) => name,
@@ -118,7 +128,7 @@ export const sec = defineStrings('settings.security.strings.sec', {
     listLabel: 'Navigateurs connectés',
     current: 'Cet appareil',
     empty: 'Aucune session.',
-    revokeOthers: 'Déconnecter les autres navigateurs',
+    revokeOthers: 'Déconnecter les autres appareils',
     showAll: (n: number) => `Afficher tout (${n})`,
     revoke: 'Déconnecter',
     unknownDevice: 'Appareil inconnu',
@@ -126,8 +136,10 @@ export const sec = defineStrings('settings.security.strings.sec', {
     menu: (name: string) => name,
     revokeTitle: (name: string) => `Déconnecter « ${name} » ?`,
     revokeBody: 'Cet appareil devra se reconnecter.',
-    revokeOthersTitle: 'Déconnecter toutes les autres sessions ?',
-    revokeOthersBody: 'Seule cette session restera ouverte. Les autres appareils devront se reconnecter.',
+    revokeOthersTitle: 'Déconnecter tous les autres appareils ?',
+    revokeOthersBody:
+      'Seul ce navigateur restera connecté. Les autres navigateurs et les applications mobiles devront se reconnecter, avec le code de double authentification si elle est activée.',
+    revokeOthersTokens: "Vos jetons d'API restent valables : révoquez-les séparément.",
     gone: "Cette session n'existe plus.",
     isCurrent: 'Vous ne pouvez pas déconnecter la session en cours ici.',
     error: 'Impossible de déconnecter. Réessayez dans un instant.',
@@ -161,6 +173,13 @@ export const sec = defineStrings('settings.security.strings.sec', {
       totp_fail: 'Code à 6 chiffres refusé',
       password_changed: 'Mot de passe changé',
       password_change_fail: 'Changement de mot de passe refusé',
+      totp_enabled: 'Double authentification activée',
+      totp_disabled: 'Double authentification désactivée',
+      password_reset: 'Mot de passe réinitialisé par un lien',
+      recovery_email_changed: 'Adresse de secours changée',
+      recovery_email_removed: 'Adresse de secours retirée',
+      lock_pin_set: 'Code PIN défini',
+      lock_pin_removed: 'Code PIN retiré',
       passkey_added: 'Clé d’accès ajoutée',
       passkey_removed: 'Clé d’accès retirée',
       session_revoked: 'Session déconnectée',
@@ -245,6 +264,8 @@ export const sec = defineStrings('settings.security.strings.sec', {
       wrong_code: "Ce code n'est pas bon.",
       limit: 'Vous avez atteint le nombre maximum de jetons. Révoquez-en un.',
       tokens_off: 'Les jetons ont été désactivés sur ce serveur.',
+      means_too_new:
+        'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
       sign_in_changed: 'Vos réglages de connexion ont changé entre-temps. Réessayez.',
       rate_limited: 'Trop de tentatives. Réessayez plus tard.',
       other: 'Impossible de créer le jeton. Réessayez dans un instant.',

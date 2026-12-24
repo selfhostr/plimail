@@ -113,19 +113,21 @@ export type WkdAnswer = { keys: ParsedKey[]; error?: boolean };
 
 export function createWkd(fetchPublic: PublicFetch, now: () => number = Date.now) {
   const cache = new Map<string, { until: number; armored: string[] }>();
-  const remember = (email: string, armored: string[], ttl: number) => {
+  const remember = (key: string, armored: string[], ttl: number) => {
     if (cache.size >= MAX_CACHE) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
     }
-    cache.set(email, { until: now() + ttl, armored });
+    cache.set(key, { until: now() + ttl, armored });
   };
 
-  return async function lookup(email: string): Promise<WkdAnswer | null> {
+  // Cached per user: an answer at once must not tell a user that someone else here looked the address up.
+  return async function lookup(userId: string, email: string): Promise<WkdAnswer | null> {
     const urls = wkdUrls(email);
     if (!urls) return null;
     const wanted = email.toLowerCase();
-    const hit = cache.get(wanted);
+    const key = `${userId} ${wanted}`;
+    const hit = cache.get(key);
     const only = (keys: ParsedKey[]) => keys.filter((k) => k.emails.includes(wanted));
     if (hit && hit.until > now()) {
       const keys = (await Promise.all(hit.armored.map((a) => parsePublicKeys(a)))).flat();
@@ -146,7 +148,7 @@ export function createWkd(fetchPublic: PublicFetch, now: () => number = Date.now
     if (!bytes) {
       // A failure on both is "could not ask", which is not remembered as a miss.
       if (!answered && failure) throw failure;
-      remember(wanted, [], MISSING_TTL_MS);
+      remember(key, [], MISSING_TTL_MS);
       return { keys: [] };
     }
     // A directory answers with binary packets; armored for the keyring.
@@ -156,12 +158,12 @@ export function createWkd(fetchPublic: PublicFetch, now: () => number = Date.now
       const keys = await readKeys({ binaryKeys: bytes });
       found = (await Promise.all(keys.map((k) => parsePublicKeys(k.armor())))).flat();
     } catch {
-      remember(wanted, [], MISSING_TTL_MS);
+      remember(key, [], MISSING_TTL_MS);
       return { keys: [], error: true };
     }
     const matching = only(found);
     remember(
-      wanted,
+      key,
       matching.map((k) => k.armored),
       matching.length ? FOUND_TTL_MS : MISSING_TTL_MS,
     );

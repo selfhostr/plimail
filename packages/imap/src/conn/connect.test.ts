@@ -97,7 +97,7 @@ describe('Connector.open', () => {
     const f = asFake(created[0] as never);
     expect(f.closeCalls).toBe(1);
     expect(f.logoutCalls).toBe(0);
-    expect(c.admission.inUse('imap.example.org')).toBe(0);
+    expect(c.admission.inUse('imap.example.org:993')).toBe(0);
     const err = await p.catch((e: unknown) => e);
     expect(failureClass(extractImapError(err))).toBe('other');
   });
@@ -110,15 +110,80 @@ describe('Connector.open', () => {
 
   it('admits at most 3 handshakes per host at once', async () => {
     const { c, created } = connector(['hang', 'hang', 'hang', 'hang']);
-    const opens = [1, 2, 3, 4].map(() => c.open(creds, 'pool', profiles.generic).catch(() => null));
+    const opens = ['a', 'a', 'b', 'b'].map((ownerId) =>
+      c.open({ ...creds, ownerId }, 'pool', profiles.generic).catch(() => null),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(created).toHaveLength(3);
-    expect(c.admission.waiting('imap.example.org')).toBe(1);
+    expect(c.admission.waiting('imap.example.org:993', 'b')).toBe(1);
     // the first three time out together, then the fourth gets its slot
     await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
     expect(created).toHaveLength(4);
     await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
     await Promise.all(opens);
+  });
+
+  it('a port that never answers, or one user with many accounts, does not keep the others from logging in', async () => {
+    const { c, created } = connector([...Array(7).fill('hang')]);
+    const open = (ownerId: string, port: number) =>
+      c.open({ ...creds, ownerId, port }, 'pool', profiles.generic).catch(() => null);
+    const dead = Array.from({ length: 5 }, () => open('greedy', 143));
+    const busy = Array.from({ length: 5 }, () => open('greedy', 993));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created.map((f) => f.options.port)).toEqual([143, 143, 993, 993]);
+    // the third place of the server is still there, and the line behind it is not in the way
+    void open('ann', 993);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(4 * defaultTimings.connectTimeoutMs);
+    await Promise.all([...dead, ...busy]);
+    expect(c.admission.inUse('imap.example.org:143')).toBe(0);
+  });
+
+  it('after a restart, one user with six accounts at two providers has them all within seconds', async () => {
+    const f = fakeFactory();
+    const c = new Connector({
+      timings: defaultTimings,
+      lookup: publicLookup,
+      factory: (o) => {
+        const client = f.factory(o);
+        // a login takes a second
+        const connect = client.connect.bind(client);
+        client.connect = () => new Promise<void>((r) => setTimeout(r, 1_000)).then(connect);
+        return client;
+      },
+    });
+    const from = Date.now();
+    const open = (host: string, n: number, kind: 'persistent' | 'pool') =>
+      c
+        .open({ ...creds, host, user: `${n}`, ownerId: 'ann' }, kind, profiles.generic)
+        .then(() => Date.now() - from);
+    const providers = ['imap.one.example', 'imap.two.example'];
+    // the sessions that bring the mail, then one more each to read it
+    const mail = providers.flatMap((h) => [1, 2, 3].map((n) => open(h, n, 'persistent')));
+    const more = providers.flatMap((h) => [1, 2, 3].map((n) => open(h, n, 'pool')));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(Math.max(...(await Promise.all(mail)))).toBeLessThanOrEqual(2_000);
+    expect(Math.max(...(await Promise.all(more)))).toBeLessThanOrEqual(3_000);
+  });
+
+  it('a login that fails gives its place back at once', async () => {
+    const { c, created } = connector(['hang', 'hang', new Error('Invalid credentials'), 'ok']);
+    const open = (ownerId: string) =>
+      c.open({ ...creds, ownerId }, 'pool', profiles.generic).then(
+        () => 'ok',
+        () => 'failed',
+      );
+    void open('a');
+    void open('a');
+    const refused = open('b');
+    const next = open('b');
+    // no time passes: the third place is free as soon as the server refused
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(4);
+    expect(await Promise.all([refused, next])).toEqual(['failed', 'ok']);
+    expect(c.admission.inUse('imap.example.org:993')).toBe(2);
+    await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
   });
 
   it('requires STARTTLS and verifies the certificate unless the policy allows insecure TLS', async () => {
@@ -133,7 +198,7 @@ describe('Connector.open', () => {
       lookup: publicLookup,
       policy: { allowInsecureTls: true },
     });
-    await lax.open({ ...creds, port: 143, secure: false }, 'pool', profiles.generic);
+    await lax.open({ ...creds, port: 143, secure: false, skipTlsVerify: true }, 'pool', profiles.generic);
     expect(f.created[0]?.options.doSTARTTLS).toBeUndefined();
   });
 
@@ -196,6 +261,18 @@ describe('Connector.open', () => {
       profiles.generic,
     );
     expect(f.created[0]?.options.tls?.rejectUnauthorized).toBe(false);
+  });
+
+  it('never connects to a cloud metadata address, private hosts allowed or not', async () => {
+    const f = fakeFactory();
+    const c = new Connector({
+      factory: f.factory,
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true },
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await expect(c.open(creds, 'pool', profiles.generic)).rejects.toThrow(/not a mail server address/);
+    expect(f.created).toHaveLength(0);
   });
 
   it('retries once over IPv4 when IPv6 times out', async () => {
@@ -278,7 +355,45 @@ describe('Connector.open against a server whose STARTTLS was stripped', () => {
     }
   });
 
-  it('logs in over the same cleartext server only when the admin allows insecure TLS', async () => {
+  // The same server under a public address: the client is only told where to dial.
+  const openPublic = (port: number, more: Partial<ImapCredentials>) =>
+    new Connector({
+      factory: (o) => new ImapFlow({ ...o, host: '127.0.0.1' }),
+      timings: defaultTimings,
+      policy: { allowPrivateHosts: true, allowInsecureTls: true },
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    }).open(
+      { host: 'imap.provider.test', port, secure: false, user: 'u', pass: 'secret-password', ...more },
+      'pool',
+      profiles.generic,
+      { timeoutMs: 5000 },
+    );
+
+  it("does not send a public provider's password in clear because the admin allows insecure TLS", async () => {
+    const { server, port, commands } = await strippedServer();
+    try {
+      await expect(openPublic(port, {})).rejects.toThrow(/offers no encryption \(STARTTLS\)/);
+      expect(sentCredentials(commands)).toBe(false);
+      // the account's own choice, on top of the admin's
+      (await openPublic(port, { skipTlsVerify: true })).close();
+      expect(sentCredentials(commands)).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('never sends the token of a provider sign-in in clear', async () => {
+    const { server, port, commands } = await strippedServer();
+    try {
+      const oauth = { oauthProvider: 'google' as const, accessToken: 'secret-password', skipTlsVerify: true };
+      await expect(openPublic(port, oauth)).rejects.toThrow(/STARTTLS/);
+      expect(sentCredentials(commands)).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('logs in over a cleartext server of the local network only when the admin allows insecure TLS', async () => {
     const { server, port, commands } = await strippedServer();
     try {
       const client = await open(port, true);

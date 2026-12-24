@@ -258,6 +258,8 @@ const examples: Record<string, [number, unknown]> = {
     400,
     { error: 'This request has expired or was already used. Try again.', code: 'challenge' },
   ],
+  'passkeys.confirmOptions': [409, { error: 'You have no passkey yet.', code: 'noPasskey' }],
+  'passkeys.confirmVerify': [200, { confirmedUntil: '2026-12-04T10:05:00.000Z' }],
   'passkeys.list': [200, { passkeys: [PASSKEY] }],
   'passkeys.registrationOptions': [400, { error: 'Incorrect password', reauth: 'password' }],
   'passkeys.registrationVerify': [201, { passkey: PASSKEY }],

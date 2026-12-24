@@ -5,8 +5,10 @@ import type { Database } from '@plimail/core';
 import { PushStore } from '@plimail/push';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppDeps } from '../env.ts';
+import { PgSessionStore } from '../pgSessionStore.ts';
 import { tellChanged } from '../routes/chat.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { subscribeBrowser } from '../testing/push.ts';
 import { ChatPresenceTracker } from './presence.ts';
 import { type ChatPushDeps, createChatPusher } from './push.ts';
 import { chatPushReads } from './pushReads.ts';
@@ -14,6 +16,7 @@ import { reactionsForEach, reactionsOf } from './reactions.ts';
 import { settingsOf } from './settings.ts';
 import {
   createTeam,
+  deleteMessage,
   insertMessage,
   messageOf,
   unreadTotal,
@@ -111,6 +114,35 @@ describe('a changed message', () => {
       expect(each.get(id)).toEqual((await reactionsOf(t.db, w.org, [w.message.id], id)).get(w.message.id));
   });
 
+  it('does not bring the old text back when a delete is told while an edit is', async () => {
+    const w = await world(4);
+    await w.react(w.ids[1] as string, '👍');
+    const sent: Array<[string, WsServerEvent]> = [];
+    const hub = { send: (id: string, e: WsServerEvent) => sent.push([id, e]) };
+    const tellVia = (db: Database, kind: 'edit' | 'delete') =>
+      tellChanged({ db, log, hub } as unknown as AppDeps, w.org, w.team, w.message.id, kind);
+    // The delete is made and told, whole, just as the edit gets its list of members.
+    let deleted = false;
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (!deleted && Object.keys(a.result.rows[0] ?? {}).join() === 'user_id') {
+          deleted = true;
+          await deleteMessage(t.db, w.org, w.team, w.message.id, w.ids[0] as string);
+          await tellVia(t.db, 'delete');
+        }
+        return a.result;
+      },
+    }) as Database;
+    await tellVia(db, 'edit');
+    expect(deleted).toBe(true);
+    expect(sent).toHaveLength(8);
+    for (const [, e] of sent) {
+      expect(e).toMatchObject({ message: { text: '', reactions: [], deletedAt: expect.any(String) } });
+      expect(JSON.stringify(e)).not.toContain('example.test');
+    }
+  });
+
   it('costs the same for five members and for twenty', async () => {
     const cost = async (members: number) => {
       const w = await world(members);
@@ -180,11 +212,23 @@ describe('the push of a message', () => {
     excerpt: 'x',
     mentions: w.message.mentions,
   });
-  const browser = (id: string) =>
-    q("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a')", [
-      id,
-      `https://b.example/${id}`,
-    ]);
+  const browser = (id: string) => subscribeBrowser(t.db, id, `https://b.example/${id}`);
+  const inMeeting = async (id: string) => {
+    const [acc] = await q(
+      "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+      [id],
+    );
+    const [cal] = await q(
+      "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+      [acc.id, id],
+    );
+    const ical =
+      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261217T113000Z\r\nDTEND:20261217T123000Z\r\nSUMMARY:m\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    await q(
+      "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, 'm.ics', $3, $4, $5)",
+      [cal.id, id, ical, new Date(NOW - 1_800_000), new Date(NOW + 1_800_000)],
+    );
+  };
   const quiet = JSON.stringify({
     quietHours: { enabled: true, start: '00:00', end: '23:59', days: [0, 1, 2, 3, 4, 5, 6], timezone: 'UTC' },
   });
@@ -200,20 +244,7 @@ describe('the push of a message', () => {
       "INSERT INTO chat_conversation_settings (conversation_id, user_id, notifications) VALUES ($1, $2, 'none')",
       [w.team, muted],
     );
-    const [acc] = await q(
-      "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
-      [meeting],
-    );
-    const [cal] = await q(
-      "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
-      [acc.id, meeting],
-    );
-    const ical =
-      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m\r\nDTSTART:20261217T113000Z\r\nDTEND:20261217T123000Z\r\nSUMMARY:m\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
-    await q(
-      "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, 'm.ics', $3, $4, $5)",
-      [cal.id, meeting, ical, new Date(NOW - 1_800_000), new Date(NOW + 1_800_000)],
-    );
+    await inMeeting(meeting as string);
     const [box] = await q(
       "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', $2) RETURNING id",
       [unread, `b${n}@x.test`],
@@ -238,6 +269,63 @@ describe('the push of a message', () => {
     const totals = await unreadTotalsOfUsers(t.db, w.ids);
     for (const id of w.ids) expect(totals.get(id) ?? 0).toBe(await unreadTotal(t.db, w.org, id));
   });
+
+  it('keeps a calendar that cannot be read to its owner: the others in a meeting stay quiet', async () => {
+    const w = await world(6);
+    const [, broken, meeting, free] = w.ids as [string, string, string, string];
+    for (const id of w.ids) await browser(id);
+    for (const id of [broken, meeting]) await inMeeting(id);
+    const db = t.db.withPlugin({
+      transformQuery: (a) => a.node,
+      transformResult: async (a) => {
+        if (a.result.rows.some((r) => 'ical' in r && r.user_id === broken)) throw new Error('unreadable');
+        return a.result;
+      },
+    }) as Database;
+    const got = await pusher(db, 'together').push.notify(message(w), w.ids);
+    expect(got.get(meeting)).toBe('dnd');
+    expect(got.get(free)).toBe('sent');
+    // As when each was read alone: a state that cannot be read is not do-not-disturb.
+    expect(got.get(broken)).toBe('sent');
+    const alone = await pusher(db, 'alone').push.notify(message(w), w.ids);
+    for (const id of w.ids) expect([id, got.get(id)]).toEqual([id, alone.get(id)]);
+  });
+
+  it.each(['together', 'alone'] as const)(
+    'reaches only the browsers whose sign-in still holds, read %s',
+    async (way) => {
+      const w = await world(9);
+      const [, own, out, lost, expired, revoked, legacy, legacyOver, legacyOut] = w.ids as string[];
+      const session = new Map<string, string>();
+      for (const id of w.ids.slice(1)) session.set(id, await browser(id));
+      const sid = (id: string | undefined) => session.get(id as string) as string;
+      await new PgSessionStore(t.db).destroy(sid(out));
+      // Ended with no cleaning after it: the reading alone keeps the push back.
+      await q('DELETE FROM sessions WHERE id = $1', [sid(lost)]);
+      await q("UPDATE sessions SET expires_at = NOW() - interval '1 second' WHERE id = $1", [sid(expired)]);
+      await q('INSERT INTO user_session_epochs (user_id, epoch) VALUES ($1, 1001)', [revoked]);
+      for (const [id, until] of [
+        [legacy, '1 day'],
+        [legacyOver, '-1 second'],
+        [legacyOut, '1 day'],
+      ])
+        await q(
+          `UPDATE push_subscription_sign_ins SET session_hash = NULL, legacy_until = NOW() + $2::interval
+           WHERE subscription_id IN (SELECT id FROM push_subscriptions WHERE user_id = $1)`,
+          [id, until],
+        );
+      await q('DELETE FROM sessions WHERE id = $1', [sid(legacyOut)]);
+
+      const p = pusher(t.db, way);
+      await p.push.notify(message(w), w.ids);
+      expect(p.sent.map((s) => s.endpoint).sort()).toEqual(
+        [own, legacy].map((id) => `https://b.example/${id}`).sort(),
+      );
+      // The ended ones are gone; the one behind the epoch waits for its own password change to move its session.
+      const left = await q('SELECT user_id FROM push_subscriptions WHERE user_id = ANY($1::uuid[])', [w.ids]);
+      expect(left.map((r) => r.user_id).sort()).toEqual([own, revoked, legacy].sort());
+    },
+  );
 
   it.each([false, true])(
     'costs the same for five members and for twenty (browsers: %s)',

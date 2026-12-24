@@ -6,6 +6,7 @@ import { ConfirmDialog, Field, FormDialog, Row, Status, TextButton } from '../ki
 import { k } from '../kit/strings.ts';
 import { isMissing, statusOf } from './errors.ts';
 import { InfoDialog } from './InfoDialog.tsx';
+import { PasskeyConfirm } from './PasskeyConfirm.tsx';
 import { CopyButton, RecoveryCodesView } from './RecoveryCodes.tsx';
 import s from './Security.module.css';
 import { sec } from './strings.ts';
@@ -15,6 +16,8 @@ const r = sec.recovery;
 
 function enableError(err: unknown): string {
   if (statusOf(err) === 429) return t.tooMany;
+  // Wrong, or needed again: a passkey confirms for a few minutes only.
+  if (statusOf(err) === 403) return t.wrongPassword;
   if (statusOf(err) === 400 && err instanceof Error && /expired|No pending/i.test(err.message)) {
     return t.expired;
   }
@@ -24,6 +27,9 @@ function enableError(err: unknown): string {
 
 function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes: string[]) => void }) {
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  /** A passkey stood in for the password. */
+  const [confirmed, setConfirmed] = useState(false);
   const finished = useRef(false);
   // The secret is shown once and must not come back from a cache or a refetch.
   const setup = useQuery({
@@ -35,7 +41,11 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
     refetchOnReconnect: false,
   });
   const enable = useMutation({
-    mutationFn: () => api.call(route('totp.enable'), { body: { code: code.trim() } }),
+    mutationFn: () =>
+      api.call(route('totp.enable'), { body: { code: code.trim(), ...(password && { password }) } }),
+    onError: (err) => {
+      if (statusOf(err) === 403) setConfirmed(false);
+    },
     onSuccess: (data) => {
       finished.current = true;
       onDone(data.recoveryCodes);
@@ -53,10 +63,11 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
       intro={t.setupIntro}
       submitLabel={t.setupSubmit}
       pending={enable.isPending}
-      canSubmit={!!setup.data && code.trim() !== ''}
+      canSubmit={!!setup.data && code.trim() !== '' && (confirmed || password !== '')}
       error={setup.isError ? t.setupError : enable.isError ? enableError(enable.error) : null}
       onSubmit={() => enable.mutate()}
       onClose={close}
+      extraAction={setup.data && !confirmed && <PasskeyConfirm onDone={() => setConfirmed(true)} />}
     >
       {setup.data && (
         <>
@@ -76,6 +87,15 @@ function SetupDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes:
             autoComplete="one-time-code"
             autoFocus
           />
+          {!confirmed && (
+            <Field
+              label={t.passwordLabel}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={setPassword}
+            />
+          )}
         </>
       )}
     </FormDialog>

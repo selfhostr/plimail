@@ -1,14 +1,21 @@
 // The one way to open an IMAP connection (SPEC.md rules 3-11).
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { isBlockedAddress, type Logger, netMeter } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress, type Logger, netMeter, plainTextAllowed } from '@plimail/core';
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { Timings } from './constants.ts';
-import { extractImapError, imapErrorForLog, isConnectionRefusal, TimeoutError } from './errors.ts';
+import {
+  extractImapError,
+  imapErrorForLog,
+  isConnectionRefusal,
+  startTlsMissing,
+  TimeoutError,
+} from './errors.ts';
+import { limitMemory } from './memory.ts';
 import { isOAuthAccount, oauthLogin, type TokenProvider } from './oauth.ts';
 import { withTimeout } from './pool.ts';
 import type { ProviderProfile } from './profiles.ts';
-import { KeyedSemaphore } from './semaphore.ts';
+import { KeyedFairSlots } from './semaphore.ts';
 import { TokenGate } from './tokenGate.ts';
 import type { ClientFactory, ConnKind, HostPolicy, HostPolicySource, ImapCredentials } from './types.ts';
 
@@ -42,13 +49,18 @@ const MiB = 1024 * 1024;
  * Caps on what one server response may make the client buffer. imapflow's defaults are 1 GiB per
  * literal and 2 GiB per response, so a hostile or broken server could exhaust the shared process with
  * a few connections. A literal is at most one whole message (fetchRaw); the largest providers accept
- * 150 MB. A line without its literals holds at most a SEARCH answer for a huge folder.
+ * 150 MB. A line without its literals holds at most a SEARCH answer for a huge folder. What a whole command,
+ * and all the connections of a user, may hold is limited in memory.ts.
  */
 export const IMAP_RESPONSE_LIMITS = {
   maxLiteralSize: 256 * MiB,
   maxLineLength: 64 * MiB,
   maxResponseSize: 320 * MiB,
 } as const;
+
+/** One server to wait for: a port a firewall drops must not take the places of the one that answers. */
+export const serverKey = (creds: Pick<ImapCredentials, 'host' | 'port'>): string =>
+  `${creds.host.toLowerCase()}:${creds.port}`;
 
 export type OpenOptions = {
   timeoutMs?: number;
@@ -57,7 +69,8 @@ export type OpenOptions = {
 };
 
 export class Connector {
-  readonly admission: KeyedSemaphore;
+  /** Handshakes under way per server (see serverKey), a user never having them all. */
+  readonly admission: KeyedFairSlots;
   private readonly factory: ClientFactory;
   private readonly t: Timings;
   private readonly policy: HostPolicySource;
@@ -79,7 +92,8 @@ export class Connector {
     this.lookup = deps.lookup ?? defaultLookup;
     this.log = deps.logger;
     this.tokens = deps.tokens ? new TokenGate(deps.tokens) : undefined;
-    this.admission = new KeyedSemaphore(deps.timings.connectConcurrencyPerHost);
+    const total = deps.timings.connectConcurrencyPerHost;
+    this.admission = new KeyedFairSlots({ total, perOwner: Math.max(1, total - 1) });
   }
 
   /** The account's OAuth token was refreshed within the last `ms` (rule 77's "fresh token"). */
@@ -141,6 +155,9 @@ export class Connector {
     if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
       throw new Error(`IMAP host ${host} resolves to a private address`);
     }
+    if (addresses.some((a) => isMetadataAddress(a.address))) {
+      throw new Error(`IMAP host ${host} is not a mail server address`);
+    }
     return addresses;
   }
 
@@ -156,14 +173,17 @@ export class Connector {
     // an OAuth account never falls back to a password login
     if (oauth && !creds.accessToken) throw new Error('OAuth login without an access token');
     const hostKey = creds.host.toLowerCase();
-    const release = await this.admission.acquire(hostKey);
+    const owner = creds.ownerId ?? opts.accountId ?? creds.user;
+    const release = await this.admission.acquire(serverKey(creds), owner);
     const servername = isIP(creds.host) ? undefined : creds.host;
     const options: ImapFlowOptions = {
       host: address,
       port: creds.port,
       secure: creds.secure,
-      // Without the insecure-TLS policy a non-TLS port must upgrade; imapflow's default is opportunistic.
-      ...(!creds.secure && !policy.allowInsecureTls ? { doSTARTTLS: true } : {}),
+      // A non-TLS port must upgrade (imapflow's default is opportunistic); a provider's token never goes in clear.
+      ...(!creds.secure && (oauth || !plainTextAllowed(policy, creds, [address]))
+        ? { doSTARTTLS: true }
+        : {}),
       ...(servername ? { servername } : {}),
       auth: oauth
         ? { user: creds.user, accessToken: creds.accessToken as string }
@@ -173,12 +193,13 @@ export class Connector {
       socketTimeout: this.t.socketTimeoutMs,
       tls: {
         ...(servername ? { servername } : {}),
-        rejectUnauthorized: !(policy.allowInsecureTls && creds.skipTlsVerify),
+        rejectUnauthorized: oauth || !(policy.allowInsecureTls && creds.skipTlsVerify),
       },
       ...(profile.disableIMAP4rev2 ? { disableIMAP4rev2: true } : {}),
       ...(kind === 'persistent' ? idleOptions(profile, this.t) : { disableAutoIdle: true }),
     };
     const client = this.factory(options);
+    limitMemory(client, owner);
     meterCommands(client, `${hostKey}/${opts.accountId?.slice(0, 8) ?? '-'}`, kind);
     // Registered before connect() and kept for the client's life: an unhandled 'error' event
     // takes the whole process down.
@@ -201,7 +222,7 @@ export class Connector {
     } catch (err) {
       // also aborts a connect still in flight; never LOGOUT, it queues behind a wedged transport
       forceClose(client);
-      throw err;
+      throw startTlsMissing(err, creds.host);
     } finally {
       clearTimeout(timer);
       release();

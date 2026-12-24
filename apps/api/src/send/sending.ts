@@ -4,7 +4,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
-import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
+import { type Database, decrypt, isBlockedAddress, isMetadataAddress, type Logger } from '@plimail/core';
 import { PGP_ENCRYPTED_SNIPPET, sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
@@ -434,8 +434,17 @@ export function smtpConnector(
     const tokens = isOAuthProvider(account.oauth_provider) ? opts.tokens : undefined;
     // Before the message is built: a sign-in that must be renewed pauses a scheduled send (prepare phase).
     const accessToken = tokens ? await sendAccessToken(tokens, account.id) : undefined;
-    const options = accountTransportOptions(account, policy, (v) => decrypt(v, key), env, host, accessToken);
-    const port = Number(options.port);
+    const build = (to: string[]) =>
+      accountTransportOptions(
+        account,
+        { ...policy, addresses: to },
+        (v) => decrypt(v, key),
+        env,
+        host,
+        accessToken,
+      );
+    // Refuses what needs no address before any lookup.
+    const port = Number(build([]).port);
     const refused = (message: string) => Object.assign(new SendError(403, message), { hostRefused: true });
     if (!policy.allowNonstandardPorts && !STANDARD_SMTP_PORTS.has(port)) {
       throw refused('This SMTP port is not allowed: admin must enable "Allow non-standard ports"');
@@ -466,6 +475,8 @@ export function smtpConnector(
     if (!policy.allowPrivateHosts && addresses.some(isBlockedAddress)) {
       throw refused('This SMTP server is on a private network: admin must enable "Allow private hosts"');
     }
+    if (addresses.some(isMetadataAddress)) throw refused('This SMTP server address is not allowed');
+    const options = build(addresses);
     const failover: FailoverOptions = {
       addresses,
       host,

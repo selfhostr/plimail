@@ -40,6 +40,8 @@ export type Draft = {
   /** The reminders the server holds were read, so that a save knows whether it has to rewrite them. */
   remindersLoaded: boolean;
   attendees: Guest[];
+  /** Some guests came with an imported file (`Occurrence.guestsImported`). */
+  guestsImported?: boolean;
   organizerIsMe: boolean;
   /** The event's own colour (`#rrggbb` of `Calendar.eventColors`); null: its calendar's. */
   color: string | null;
@@ -137,6 +139,7 @@ export function draftFromOccurrence(o: Occurrence, zone: string): Draft {
     reminders: o.reminderMinutes === null ? [] : [relative(o.reminderMinutes)],
     // The other reminders come from `calendar.getEventReminders` once the form is open.
     remindersLoaded: false,
+    guestsImported: o.guestsImported,
     attendees: o.attendees.flatMap((a) => (a.email ? [{ email: a.email, name: a.name }] : [])),
     organizerIsMe: o.organizerIsMe || o.organizer === null,
     color: o.color ?? null,

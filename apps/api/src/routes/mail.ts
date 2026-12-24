@@ -3,7 +3,7 @@
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { MailCategory, mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
 import { isConnectionRefusal } from '@plimail/imap';
-import { loadInlineImages, sniffImageType } from '@plimail/mime';
+import { boundHeaderBlock, loadInlineImages, sniffImageType } from '@plimail/mime';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -316,6 +316,8 @@ export function mailRoutes(
   };
 }
 
+/** Headers shown to the reader (« Voir les en-têtes »): far above any real block. */
+const MAX_SHOWN_HEADERS = 1024 * 1024;
 const RAW_TOO_LARGE = 'Message source exceeds the 150 MB download limit.';
 
 function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scanner: AttachmentScanner) {
@@ -581,8 +583,12 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       const row = await bodyRow(db, c.get('userId'), params.id);
       if (!row) return fail(c, 404, 'Message not found');
       let headers = '';
+      let readable = '';
       try {
-        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
+        // Shown as the server has them, up to a size; what is read out of them is bounded field by field.
+        const block = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(block.subarray(0, MAX_SHOWN_HEADERS));
+        readable = headerText(boundHeaderBlock(block));
       } catch {
         headers = '';
       }
@@ -590,7 +596,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       let subject = row.subject;
       try {
         if ((!subject || subject === '(no subject)') && headers.trim()) {
-          const fromServer = subjectFromHeaders(headers);
+          const fromServer = subjectFromHeaders(readable);
           if (fromServer && fromServer !== '(no subject)') {
             await db.updateTable('messages').set({ subject: fromServer }).where('id', '=', row.id).execute();
             subject = fromServer;
@@ -617,7 +623,8 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       }
       let headers = '';
       try {
-        headers = headerText(await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS));
+        const block = await withTimeout(ctx.ops.fetchHeaders(refOf(row)), BODY_FETCH_TIMEOUT_MS);
+        headers = headerText(boundHeaderBlock(block));
       } catch {
         headers = '';
       }

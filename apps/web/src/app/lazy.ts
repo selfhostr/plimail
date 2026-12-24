@@ -13,6 +13,10 @@ export const RegisterPage = lazyRouteComponent(
 );
 export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
 export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
+export const SignOutWaiting = lazyRouteComponent(
+  () => import('../screens/auth/SignOutWaiting.tsx'),
+  'SignOutWaiting',
+);
 export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
@@ -144,6 +148,7 @@ const all: Lazy[] = [
   ReadingPane,
   { preload: () => reminderNotify().then(() => undefined) },
   LockScreen,
+  SignOutWaiting,
   ComposeWindow,
   SourceDialog,
   ReminderToasts,

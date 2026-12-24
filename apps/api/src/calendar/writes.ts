@@ -1,6 +1,6 @@
 // Writes to a CalDAV server and the local copy: the server first, guarded by the stored etag, and the row
 // only once the server accepted it (specs/api/calendar.md). Mail goes out afterwards, never failing the write.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   type CaldavCredentials,
   CaldavError,
@@ -10,6 +10,7 @@ import {
   type ItipMethod,
   inviteInfo,
   isCaldavReadOnlyError,
+  itipObjects,
   type MailKind,
   type MailLabels,
   mailLabels,
@@ -20,9 +21,13 @@ import {
 } from '@plimail/calendar';
 import { redactHref } from '@plimail/core';
 import type { AppDeps } from '../env.ts';
+import { importedGuests } from './received.ts';
 import { type CalendarRuntime, calendarRuntime } from './runtime.ts';
 import { type CalendarForWrite, type EventForWrite, loadEvent, upsertEvent } from './store.ts';
 import { zoneName } from './validation.ts';
+
+/** A UID that is a plain file name, as the .ics import takes it (packages/calendar/src/icsImport.ts). */
+const SAFE_NAME = /^[A-Za-z0-9@._-]{1,150}$/;
 
 /** An HTTP answer a write decided on. */
 export type Failure = { status: 400 | 403 | 404 | 409 | 502 | 503; body: { error: string; code?: string } };
@@ -264,9 +269,16 @@ export class EventWrites {
     let sent = 0;
     let failure: (Error & { code?: string }) | null = null;
     for (const m of messages) {
-      if (!m.to.length) continue;
+      // Guests that came with an imported file were invited by someone else, or long ago: nobody here mails them.
+      const untold = m.method === 'REPLY' ? null : importedGuests(m.ics);
+      const to = m.to.filter((e) => !untold?.has(e));
+      if (!to.length) continue;
       try {
-        const { from, ...rest } = m;
+        // An exception run by someone else beside a series of the user is no object the user wrote.
+        if (untold && new Set(itipObjects(m.ics).events.flatMap((e) => e.organizer?.email ?? [])).size > 1) {
+          throw new Error('This event names several organizers: its guests were not told');
+        }
+        const { from, ...rest } = { ...m, to };
         sent += (
           await this.#rt.invites.mailItip({ userId, from: from || plan.organizer.email, ...rest, ...opts })
         ).sent;
@@ -282,9 +294,10 @@ export class EventWrites {
     };
   }
 
-  /** The new object's href on a calendar. */
+  /** The new object's href on a calendar: the UID, or its hash when it is no plain file name (anyone writes a UID). */
   hrefFor(calendarUrl: string, uid: string): string {
-    return hrefIn(calendarUrl, `${encodeURIComponent(uid)}.ics`);
+    const name = SAFE_NAME.test(uid) ? uid : createHash('sha256').update(uid).digest('hex').slice(0, 40);
+    return hrefIn(calendarUrl, `${encodeURIComponent(name)}.ics`);
   }
 
   /** The user's answer to an invitation on the calendar's copy: the series, or one occurrence. */

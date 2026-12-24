@@ -6,6 +6,7 @@
 // enrollment routes below read: it enrolls the authenticator and signs the device in, nothing else.
 import { createHash, randomBytes } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
+import { PushStore } from '@plimail/push';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
 import {
   bearerToken,
@@ -25,14 +26,16 @@ import { logAuthEvent } from '../auth/events.ts';
 import {
   authUser,
   clientIp,
+  signInAttempt,
   signInBudgetHit,
   TOO_MANY,
   tooMany,
   USER_COLUMNS,
   type UserRow,
 } from '../auth/http.ts';
-import { consumeLoginAttempt, EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
+import { EMAIL_CODE_SEND_LIMIT, TOTP_SETUP_LIMIT } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
+import { logTotpEnabled } from '../auth/newMeans.ts';
 import { equalizeTiming, verifyPassword } from '../auth/password.ts';
 import {
   normalizeRecoveryCode,
@@ -305,7 +308,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
       }
       const login = username.toLowerCase().trim();
       // The same per-account budget as auth.login: a guess here counts against the web sign-in too.
-      const attempt = consumeLoginAttempt(deps.auth.limiter, login, ip);
+      const attempt = await signInAttempt(c, login, ip);
       if (attempt.limited) return tooMany(c, attempt.resetMs, { error: TOO_MANY });
       const user = await deps.db
         .selectFrom('users')
@@ -489,6 +492,7 @@ export function registerAuthDeviceRoutes(api: Api): void {
           .execute();
         // The code just typed cannot sign in again.
         await setTotpLastStep(trx, row.id, step);
+        await logTotpEnabled(trx, { id: row.id, username: row.username, ip });
         const recoveryCodes = await replaceRecoveryCodes(trx, hmacKey, row.id, secret);
         const user = { ...row, totp_enabled: true };
         // In the transaction: without a device, the authenticator is not turned on and its codes not lost.
@@ -561,6 +565,8 @@ export function registerAuthDeviceRoutes(api: Api): void {
     if (!UUID_RE.test(id) || !(await revokeDevice(deps.db, c.get('userId'), id))) {
       return c.json({ error: 'Device not found' }, 404);
     }
+    // A browser subscription with no sign-in on record may be this device's.
+    await new PushStore(deps.db).removeLegacy(c.get('userId'));
     deps.hub.closeSession(deviceSessionId(id), 'Unauthorized');
     void logAuthEvent(deps.db, deps.log, 'device_revoked', {
       userId: c.get('userId'),

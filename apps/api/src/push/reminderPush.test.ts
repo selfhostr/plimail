@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { subscribeBrowser } from '../testing/push.ts';
 import {
   type DueForPush,
   MAX_USER_DELIVERIES,
@@ -68,11 +69,7 @@ describe('the reminder push', () => {
         [acc, user],
       )
     ).rows[0]?.id;
-    if (withSubscription)
-      await q(
-        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://p.test/1', 'k', 'a')",
-        [user],
-      );
+    if (withSubscription) await subscribeBrowser(t.db, user, 'https://p.test/1');
     let n = 0;
     const addCalendar = async (name: string) =>
       (
@@ -468,10 +465,7 @@ describe('the default reminder', () => {
         [acc, user],
       )
     ).rows[0]?.id;
-    await q(
-      "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://p.test/1', 'k', 'a')",
-      [user],
-    );
+    await subscribeBrowser(t.db, user, 'https://p.test/1');
     let n = 0;
     const add = async (ical: string, rangeStart: number, rangeEnd: number | null) =>
       (

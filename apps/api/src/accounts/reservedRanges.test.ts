@@ -2,7 +2,7 @@
 // (account hosts), the resolved-address check (accounts, CalDAV, SMTP), and the outbound guard that serves the
 // image proxy and the unsubscribe call, and the public-host check of the system SMTP and push endpoints.
 // The ranges are core's `isBlockedAddress`.
-import { isBlockedAddress } from '@plimail/core';
+import { isBlockedAddress, isMetadataAddress } from '@plimail/core';
 import { describe, expect, it } from 'vitest';
 import { isPublicHost } from '../auth/hosts.ts';
 import { checkAddresses } from '../calendar/transport.ts';
@@ -123,7 +123,10 @@ describe('reserved ranges', () => {
 
   it.each(REFUSED)('CalDAV address check refuses %s', (ip) => {
     expect(checkAddresses([ip], { allowPrivate: false, plaintextPrivateOnly: false }, false)).not.toBeNull();
-    expect(checkAddresses([ip], { allowPrivate: true, plaintextPrivateOnly: false }, false)).toBeNull();
+    const open = checkAddresses([ip], { allowPrivate: true, plaintextPrivateOnly: false }, false);
+    // private hosts allowed: everything but the cloud metadata addresses
+    if (isMetadataAddress(ip)) expect(open).not.toBeNull();
+    else expect(open).toBeNull();
   });
 
   it.each(ALLOWED)('CalDAV address check accepts %s', (ip) => {

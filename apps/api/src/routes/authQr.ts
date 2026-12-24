@@ -11,6 +11,7 @@ import {
   DEVICE_NAME_MAX,
   DEVICE_PLATFORMS,
   type DevicePlatform,
+  deviceSessionId,
   listActiveDevices,
 } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -19,12 +20,13 @@ import {
   clientIp,
   completeSignIn,
   SIGN_IN_UA_MAX,
+  sessionKey,
   signInBudgetHit,
   TOO_MANY,
   tooMany,
   USER_COLUMNS,
 } from '../auth/http.ts';
-import { rateLimitAddress } from '../auth/limits.ts';
+import { consumePinAttempt, rateLimitAddress } from '../auth/limits.ts';
 import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
@@ -56,9 +58,6 @@ import { byId, type Ctx, loose } from './helpers.ts';
 const PAIR_CREATE_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 };
 const LOGIN_CREATE_LIMIT = { max: 30, windowMs: 15 * 60 * 1000 };
 const SCAN_LIMIT = { max: 20, windowMs: 15 * 60 * 1000 };
-/** Shared with auth.unlock: 5 wrong PINs in 15 minutes. */
-const PIN_FAILS = 5;
-const PIN_WINDOW_MS = 15 * 60 * 1000;
 
 const PAIR_NOT_FOUND = 'Pairing not found';
 const LOGIN_NOT_FOUND = 'Sign-in request not found';
@@ -161,6 +160,17 @@ export function registerAuthQrRoutes(api: Api): void {
 
   function ownerOf(c: Ctx): string {
     return ownerKey(c.get('session').id ?? '');
+  }
+
+  /**
+   * Whether the sign-in that approved a request still holds. Ending one session or the others does not move the epoch,
+   * so an approval waiting to be collected would otherwise open a new sign-in after it.
+   */
+  async function approverSignedIn(userId: string, owner: string | null): Promise<boolean> {
+    const sessions = await deps.sessions.listUser(userId);
+    if (sessions.some((s) => ownerKey(s.id) === owner)) return true;
+    const devices = await listActiveDevices(deps.db, userId, deps.auth.now(), deps.config.deviceLifetimes);
+    return devices.some((d) => ownerKey(deviceSessionId(d.id)) === owner);
   }
 
   /** The `mfa_enforcement = required` check: the account must hold some second factor. */
@@ -465,8 +475,8 @@ export function registerAuthQrRoutes(api: Api): void {
       .select([...USER_COLUMNS, sessionEpochSql.as('session_epoch')])
       .where('id', '=', pairing.userId)
       .executeTakeFirst();
-    if (!user || Number(user.session_epoch) !== epoch) {
-      // A password changed (or the account went) since the approval: nothing is issued.
+    if (!user || Number(user.session_epoch) !== epoch || !(await approverSignedIn(user.id, pairing.owner))) {
+      // A password changed, the browser was signed out or the account went since the approval: nothing is issued.
       store.end(pairing, 'expired');
       announce(pairing);
       return gone();
@@ -600,6 +610,7 @@ export function registerAuthQrRoutes(api: Api): void {
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user || Number(user.session_epoch) !== epoch) return gone();
+    if (!(await approverSignedIn(user.id, request.owner))) return gone();
     // Nobody typed a credential in this browser: not a fresh re-authentication (no `reauthAt`).
     const answer = await completeSignIn(c, user, null, epoch, { reauthenticated: false });
     const ip = clientIp(c);
@@ -676,16 +687,15 @@ export function registerAuthQrRoutes(api: Api): void {
     if (row?.lock_pin_hash) {
       const pin = typeof body.pin === 'string' ? body.pin : '';
       if (!pin) return c.json({ error: 'Enter your lock PIN to approve', code: 'pin_required' }, 403);
-      const failKey = `unlock:${userId}`;
-      if (!(await verifyPassword(pin, row.lock_pin_hash))) {
-        const hit = deps.auth.limiter.consume(failKey, PIN_FAILS - 1, PIN_WINDOW_MS);
-        if (hit.limited) {
+      const attempt = consumePinAttempt(deps.auth.limiter, 'confirm', sessionKey(c));
+      if (attempt.limited || !(await verifyPassword(pin, row.lock_pin_hash))) {
+        if (attempt.limited || attempt.left === 0) {
           if (isActive(req)) store.end(req, 'denied');
-          return tooMany(c, hit.resetMs, { error: TOO_MANY });
+          return tooMany(c, attempt.resetMs, { error: TOO_MANY });
         }
         return c.json({ error: 'Incorrect PIN', code: 'wrong_pin' }, 403);
       }
-      deps.auth.limiter.reset(failKey);
+      attempt.succeeded();
     }
     // Re-read after the awaits: the request may have expired or been decided meanwhile.
     if (req.status !== 'scanned' || deps.auth.now() >= req.expiresAt) {

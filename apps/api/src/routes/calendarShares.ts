@@ -45,7 +45,7 @@ const MAX_TARGETS = 8;
 const FEED_PER_TOKEN_PER_MINUTE = 30;
 const FEED_PER_ADDRESS_PER_MINUTE = 60;
 /** Part of the feed's ETag: bump it when mergeIcs changes what it writes for the same rows. */
-const FEED_FORMAT = 'ics-feed-1';
+const FEED_FORMAT = 'ics-feed-2';
 /** `calendar.shareTargets` lookups and new shares per minute and user: both name the instance's accounts. */
 const TARGETS_PER_MINUTE = 30;
 type LinkRow = { token: string | null; token_enc: string | null; created_at: Date };
@@ -237,6 +237,17 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
 
   // ── Calendars shared with the user ──
 
+  /** A share whose recipient changed since it was read is not this user's to answer any more. */
+  const boundTo = (userId: string) => sql<boolean>`EXISTS (SELECT 1 FROM calendar_share_recipients r
+    WHERE r.share_id = calendar_shares.id AND r.user_id = ${userId}::uuid)`;
+  const dropShare = (userId: string, id: string) =>
+    sharing(db)
+      .deleteFrom('calendar_shares')
+      .where('id', '=', id)
+      .where(boundTo(userId))
+      .returning('id')
+      .executeTakeFirst();
+
   api.route(R['calendar.listSharedWithMe'], async (c) => {
     // Shares that wait for a proof this user now holds are bound first; a failure there never fails the list.
     await syncSharesFor(db, c.get('userId')).catch((err: unknown) => {
@@ -250,21 +261,23 @@ export const registerCalendarShareRoutes: RouteModule = (api: Api) => {
     const share = UUID_RE.test(params.id) ? await shareForUser(db, c.get('userId'), params.id) : null;
     if (!share) return notFound(c);
     if (body.accept) {
-      await sharing(db)
+      const taken = await sharing(db)
         .updateTable('calendar_shares')
         .set({ status: 'active' })
         .where('id', '=', share.id)
-        .execute();
-    } else {
-      await sharing(db).deleteFrom('calendar_shares').where('id', '=', share.id).execute();
+        .where(boundTo(c.get('userId')))
+        .returning('id')
+        .executeTakeFirst();
+      if (!taken) return notFound(c);
+    } else if (!(await dropShare(c.get('userId'), share.id))) {
+      return notFound(c);
     }
     return c.json({ ok: true as const }, 200);
   });
 
   api.route(R['calendar.leaveShare'], async (c, { params }) => {
     const share = UUID_RE.test(params.id) ? await shareForUser(db, c.get('userId'), params.id) : null;
-    if (!share) return notFound(c);
-    await sharing(db).deleteFrom('calendar_shares').where('id', '=', share.id).execute();
+    if (!share || !(await dropShare(c.get('userId'), share.id))) return notFound(c);
     return c.json({ ok: true as const }, 200);
   });
 

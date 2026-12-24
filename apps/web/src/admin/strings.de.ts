@@ -72,12 +72,12 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `2FA von ${name} zurücksetzen?`,
-      body: 'Die Zwei-Faktor-Authentifizierung und die API-Token werden gelöscht. Die Anmeldung ist dann nur mit dem Passwort möglich, danach lässt sich 2FA wieder aktivieren.',
+      body: 'Die Zwei-Faktor-Authentifizierung und die API-Token werden gelöscht, alle Geräte werden abgemeldet. Die Anmeldung ist dann nur mit dem Passwort möglich, danach lässt sich 2FA wieder aktivieren.',
       action: 'Zurücksetzen',
     }),
     logout: (name: string) => ({
       title: `${name} abmelden?`,
-      body: 'Alle Sitzungen auf allen Geräten werden beendet. Eine erneute Anmeldung ist nötig.',
+      body: 'Alle Sitzungen auf allen Geräten werden beendet. Passkeys und API-Token werden entfernt. Eine erneute Anmeldung mit dem Passwort ist nötig.',
       action: 'Abmelden',
     }),
     remove: (name: string) => ({
@@ -156,6 +156,7 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
     fromEmailHint: 'Standardmässig der Benutzername.',
@@ -260,10 +261,14 @@ export const ad: Shape<typeof fr> = {
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',
       signed_out: 'Sie werden nach der Wiederherstellung abgemeldet.',
+      chat_deleted:
+        'Backups enthalten den Chat nicht: Der Chat dieser Instanz wird mit allen Nachrichten gelöscht.',
       other_version: 'Dieses Backup stammt aus einer anderen Version von Plimail.',
     },
     errors: {
       reauth_required: 'Bestätigen Sie zuerst Ihre Identität.',
+      means_too_new:
+        'Dies wurde vor weniger als einer Stunde geändert und kann Ihre Identität noch nicht bestätigen. Verwenden Sie einen älteren Passkey oder versuchen Sie es später.',
       job_running:
         'Ein Backup oder eine Wiederherstellung läuft bereits. Versuchen Sie es nach Abschluss erneut.',
       weak_passphrase: 'Die Passphrase ist zu kurz: mindestens 12 Zeichen.',
@@ -368,6 +373,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Passwort festgelegt',
       admin_settings_update: 'Instanzeinstellungen aktualisiert',
       admin_ai_update: 'KI-Assistent der Instanz geändert',
+      admin_system_email_update: 'System-Mail geändert',
+      admin_system_email_delete: 'System-Mail entfernt',
+      admin_microsoft_update: 'Microsoft-App geändert',
+      admin_microsoft_delete: 'Microsoft-App entfernt',
       admin_invite_create: 'Einladung erstellt',
       admin_invite_delete: 'Einladung widerrufen',
       admin_audit_export: 'Protokoll heruntergeladen',

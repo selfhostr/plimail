@@ -31,10 +31,7 @@ import {
   conversationMemberIds,
   findMentions,
   insertMessage,
-  messageOf,
-  NO_VIEWER,
   orgMemberUserIds,
-  quoteOf,
   SenderGoneError,
 } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
@@ -257,17 +254,15 @@ export function registerBotApiRoutes(api: Api): void {
       tellChanged(deps, bot.orgId, channelId, params.id, 'edit'),
     );
     // Everyone in the channel sees the change, nobody is notified: an ordinary `edit` event, no push.
-    const message = await messageOf(db, bot.orgId, channelId, params.id, NO_VIEWER);
-    if (!message) return notFound(c);
     const members = (await botChannelMemberIds(db, bot.orgId, channelId)).map((p) => p.id);
-    const quote = (await quoteOf(db, bot.orgId, channelId, params.id)) ?? undefined;
-    await tellEach(deps, bot.orgId, message, members, (shown) => ({
+    const message = await tellEach(deps, bot.orgId, channelId, params.id, members, (shown, quote) => ({
       type: 'chat',
       kind: 'edit',
       conversationId: channelId,
       message: shown,
       quote,
     }));
+    if (!message) return notFound(c);
     readNew();
     return c.json({ message }, 200);
   });

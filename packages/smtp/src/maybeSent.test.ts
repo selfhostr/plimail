@@ -1,3 +1,4 @@
+import { createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildMessage, type HtmlTools } from './compose.ts';
 import { type Delivery, sentRowMeta } from './deliver.ts';
@@ -6,9 +7,9 @@ import { IdempotencyCache } from './held.ts';
 import type { SendInput } from './input.ts';
 import { Outbox } from './outbox.ts';
 import type { OutgoingMailbox, SendBookkeeping } from './ports.ts';
-import { classify } from './scheduled/rules.ts';
+import { CLAIM_CAP_MS, classify } from './scheduled/rules.ts';
 import { type AfterData, type SmtpMock, startSmtpMock } from './testing/smtpMock.ts';
-import { sendWithRetry } from './transport.ts';
+import { SESSION_MAX_MS, sendWithRetry, sessionMs } from './transport.ts';
 
 // A send whose connection ends after DATA without a reply may have been delivered: its idempotency key is
 // kept and nothing sends it again on its own (specs/api/mail-send.md, "Idempotency of a send"). Real
@@ -186,5 +187,83 @@ describe('the scheduled sender reads the same SMTP failures', () => {
     const refused = await failure([{ reply: 554 }]);
     expect(mayHaveBeenDelivered(refused)).toBe(false);
     expect(classify(refused, 'send')).toEqual({ outcome: 'failed', code: 'smtp_rejected' });
+  });
+});
+
+describe('a server that never stops talking', () => {
+  /** Answers `verb` with a line that announces another one, for ever; the rest as a server does. */
+  const talker = async (verb: string) => {
+    let closed = 0;
+    const server = createServer((socket) => {
+      let timer: NodeJS.Timeout | undefined;
+      socket.on('error', () => {});
+      socket.on('close', () => {
+        closed++;
+        clearInterval(timer);
+      });
+      socket.write('220 ready\r\n');
+      let body = false;
+      const drip = () => {
+        timer = setInterval(() => socket.write('250-and more\r\n'), 20);
+      };
+      socket.on('data', (chunk) => {
+        for (const line of chunk.toString().split('\r\n')) {
+          if (body) {
+            if (line !== '.') continue;
+            body = false;
+            if (verb === 'BODY') drip();
+            else socket.write('250 taken\r\n');
+          } else if (line.startsWith(verb)) drip();
+          else if (line === 'DATA') {
+            body = true;
+            socket.write('354 go\r\n');
+          } else if (line) socket.write('250 ok\r\n');
+        }
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as { port: number };
+    const send = () =>
+      sendWithRetry(
+        { from: 'a@example.test', to: 'b@example.test', text: 'hi' },
+        {
+          addresses: ['127.0.0.1'],
+          host: '127.0.0.1',
+          options: { port, secure: false, ignoreTLS: true },
+          socketTimeoutMs: 5_000,
+          sessionTimeoutMs: 300,
+        },
+      ).then(
+        () => null,
+        (e) => e,
+      );
+    return { send, closed: () => closed, end: () => server.close() };
+  };
+
+  it('is left at the deadline of the session, its connection closed: nothing was sent', async () => {
+    const t = await talker('EHLO');
+    const from = Date.now();
+    const err = await t.send();
+    expect(Date.now() - from).toBeLessThan(2_000);
+    expect(err).toMatchObject({ code: 'ETIMEDOUT', smtpStage: { mailFromSent: false, bodyStarted: false } });
+    expect(mayHaveBeenDelivered(err)).toBe(false);
+    await expect.poll(t.closed).toBe(1);
+    t.end();
+  });
+
+  it('after the body, the message may have been sent', async () => {
+    const t = await talker('BODY');
+    expect(mayHaveBeenDelivered(await t.send())).toBe(true);
+    await expect.poll(t.closed).toBe(1);
+    t.end();
+  });
+
+  it('leaves a slow line the time for 25 MB of files, and a claim is never outlived', () => {
+    const files = (mb: number) => ({ attachments: [{ content: Buffer.alloc(mb * 1024 * 1024) }] });
+    expect(sessionMs({ text: 'hi' })).toBeGreaterThanOrEqual(3 * 60_000);
+    // 25 MB is 34 MB on the wire: 60 KB/s is enough
+    expect(sessionMs(files(25))).toBeGreaterThanOrEqual((25 * 1024 * 1.37 * 1000) / 60);
+    expect(sessionMs(files(200))).toBe(SESSION_MAX_MS);
+    expect(SESSION_MAX_MS).toBeLessThan(CLAIM_CAP_MS);
   });
 });

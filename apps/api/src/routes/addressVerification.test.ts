@@ -63,7 +63,8 @@ describe('address verification', () => {
     expect(sent.status).toBe(200);
     expect(sent.json).toMatchObject({ sent: true });
     expect(mailer.sent).toHaveLength(1);
-    expect(mailer.sent[0]).toMatchObject({ to: 'Bob@Example.org' });
+    // To the address that will be proven, in the form addresses are compared in.
+    expect(mailer.sent[0]).toMatchObject({ to: 'bob@example.org' });
     // Never the fallback through the user's own account (its SMTP server would see the code).
     expect(mailer.sent[0]?.opts).toBeUndefined();
     const code = lastCode();

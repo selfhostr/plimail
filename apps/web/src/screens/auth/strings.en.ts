@@ -29,9 +29,15 @@ export const a: Shape<typeof fr> = {
     expired: 'Your session has expired. Sign in again to pick up where you left off.',
     lockedOut: 'Too many wrong PIN codes: the session was closed. Sign in again.',
     pinForgotten: 'Sign in again, then choose a new PIN code.',
-    reset: 'Password changed. Sign in with the new one.',
+    reset:
+      'Password changed. Sign in with the new one. Your passkeys, trusted browsers, apps and API tokens were signed out: add your passkeys again in Settings > Security.',
     signedOut: 'You are signed out.',
     sso: 'Single sign-on is not available on this server.',
+  },
+
+  signOutWaiting: {
+    title: 'Sign-out not finished',
+    body: 'The server did not answer: your session is still open there. It will be closed as soon as the network is back. Keep this page open until then, above all if this is not your computer.',
   },
 
   second: {

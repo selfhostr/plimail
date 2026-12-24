@@ -6,7 +6,7 @@ import { authRoutes } from '@plimail/contract';
 import { sql } from 'kysely';
 import { revokeOtherDevices } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
-import { clientIp } from '../auth/http.ts';
+import { clientIp, forgetOtherDevices } from '../auth/http.ts';
 import type { Api } from '../route.ts';
 import { SESSION_IDLE_MS, type UserSession } from '../session.ts';
 import { byId, type Ctx } from './helpers.ts';
@@ -62,6 +62,8 @@ export function registerAuthSessionRoutes(api: Api): void {
   api.route(R['auth.revokeOtherSessions'], async (c) => {
     const userId = c.get('userId');
     const keep = c.get('session').id ?? undefined;
+    // First: a browser signed out below must not come back with the password alone.
+    await forgetOtherDevices(c, userId);
     const removed = await deps.sessions.destroyUser(userId, keep);
     // The native apps' device tokens too, but the one of this request (specs/api/auth.md#device-tokens).
     const devices = await revokeOtherDevices(deps.db, userId, c.get('session').deviceId ?? undefined);

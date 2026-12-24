@@ -52,7 +52,6 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the section of the chat list asks of its owner. */
@@ -98,7 +97,7 @@ class RoomRef(val id: String, val name: String)
 /**
  * The state of the section while the list is on screen, or null when [enabled] is false (`chat.me` says no
  * `features.rooms`: nothing is read, nothing is shown). The rooms are read again at each return to the screen, each time
- * the server says they changed, and every [RoomsViewModel.POLL_MS].
+ * the server says they changed, and every [RoomsViewModel.POLL_MS] while its socket does not hold.
  */
 @Composable
 fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: () -> Unit, onEdit: (String) -> Unit, canCreate: Boolean = true): RoomsSection? {
@@ -111,12 +110,7 @@ fun rememberRoomsSection(enabled: Boolean, onOpen: (RoomRef) -> Unit, onCreate: 
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.refresh()
             launch { viewModel.events.ticks().collect { viewModel.refresh() } }
-            launch {
-                while (true) {
-                    delay(RoomsViewModel.POLL_MS)
-                    viewModel.refresh()
-                }
-            }
+            launch { pollWhileDown(RoomsViewModel.POLL_MS, viewModel.events.connected, viewModel::refresh) }
         }
     }
     val open = rememberUpdatedState(onOpen)

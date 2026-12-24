@@ -3,14 +3,19 @@ package io.selfhostr.plimail.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.feature.rooms.ChatLive
+import io.selfhostr.plimail.feature.rooms.LiveEvent
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** A conversation of the list with its last message, when the server sent one. */
 data class ConversationRow(val conversation: ChatConversation, val preview: String? = null)
@@ -65,10 +70,63 @@ internal class ChatListViewModel @Inject constructor(
     private val repository: ChatRepository,
     private val strings: ChatStrings,
     val media: ChatMedia,
+    private val live: ChatLive = NoChatLive,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatListUiState())
     val state: StateFlow<ChatListUiState> = _state.asStateFlow()
     private var load: Job? = null
+
+    /** The socket holds: [follow] keeps the list current, the poll rests. */
+    val connected: StateFlow<Boolean> get() = live.connected
+
+    /**
+     * Follows the socket while the list is in front (the screen calls it then, and cancels it): each change reads the list
+     * again, a message only what it moves (the conversations and the count). However much is said, that is fewer requests
+     * than the poll made: one such read in [LIGHT_GAP_MS], one of everything (the members, the preferences) in [FULL_GAP_MS].
+     */
+    suspend fun follow() = coroutineScope {
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        var everything = false
+        launch {
+            live.events().collect { event ->
+                when (event) {
+                    is LiveEvent.Presence -> return@collect note(event)
+                    LiveEvent.Reconnected -> everything = true
+                    is LiveEvent.Changed -> everything = everything || event.people
+                    is LiveEvent.Posted, is LiveEvent.Edited -> Unit
+                    is LiveEvent.Typing, is LiveEvent.Quote, is LiveEvent.Reaction -> return@collect
+                }
+                wake.trySend(Unit)
+            }
+        }
+        var rest: Job? = null
+        for (ask in wake) {
+            load?.join()
+            val all = everything && rest?.isActive != true
+            if (all) {
+                everything = false
+                rest = launch {
+                    delay(FULL_GAP_MS)
+                    if (everything) wake.trySend(Unit)
+                }
+            }
+            reload(refreshing = false, light = !all)
+            load?.join()
+            delay(LIGHT_GAP_MS)
+        }
+    }
+
+    private fun note(event: LiveEvent.Presence) {
+        val status = ChatStatus.of(event.status) ?: return
+        _state.update { s ->
+            // What a row draws comes from the member or from this map: both follow.
+            s.copy(
+                presence = s.presence + (event.userId to status),
+                members = s.members.map { if (it.id == event.userId) it.copy(status = event.status) else it },
+                rows = s.rows.map { r -> r.conversation.peer?.takeIf { it.id == event.userId }?.let { r.copy(conversation = r.conversation.copy(peer = it.copy(status = event.status))) } ?: r },
+            )
+        }
+    }
 
     /** The first load, a return to the screen, a tick of the poll: no spinner, the rows stay while it runs. */
     fun sync() = reload(refreshing = false)
@@ -78,7 +136,8 @@ internal class ChatListViewModel @Inject constructor(
 
     fun retry() = reload(refreshing = false)
 
-    private fun reload(refreshing: Boolean) {
+    /** [light]: only the conversations and the count, the rest stays as it was read. */
+    private fun reload(refreshing: Boolean, light: Boolean = false) {
         load?.cancel()
         load = viewModelScope.launch {
             if (refreshing) _state.update { it.copy(refreshing = true) }
@@ -90,9 +149,8 @@ internal class ChatListViewModel @Inject constructor(
                 }
                 // The direct messages carry their peer's photo and status: one read fills the list.
                 val conversations = repository.conversations()
-                val order = repository.chatOrder()
-                val usual = repository.usualNotifications()
-                val members = repository.membersOrNull()
+                val preferences = if (light) null else repository.listPreferences()
+                val members = if (light) null else repository.membersOrNull()
                 // A list read before a tap was written is older than the screen: it waits for the tap's own read.
                 if (repository.settingsPending.get() > 0) {
                     _state.update { it.copy(loading = false, refreshing = false) }
@@ -107,8 +165,8 @@ internal class ChatListViewModel @Inject constructor(
                         noOrg = false,
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
-                        order = order ?: it.order,
-                        usual = usual ?: it.usual,
+                        order = preferences?.order ?: it.order,
+                        usual = preferences?.usual ?: it.usual,
                         members = members ?: it.members,
                         myId = seat.userId,
                         roomsEnabled = seat.features.rooms,
@@ -189,5 +247,7 @@ internal class ChatListViewModel @Inject constructor(
 
     internal companion object {
         const val POLL_MS = 15_000L
+        const val LIGHT_GAP_MS = 7_500L
+        const val FULL_GAP_MS = 60_000L
     }
 }

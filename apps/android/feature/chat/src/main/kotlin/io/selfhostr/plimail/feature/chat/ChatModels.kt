@@ -211,6 +211,10 @@ internal data class VoiceSummaryResponse(val summary: String, val transcript: Ch
 @Serializable
 data class ChatReaction(val emoji: String, val count: Int, val me: Boolean = false, val users: List<ChatReactor> = emptyList())
 
+/** The reactions of a frame of the socket (raw JSON), null when they do not read. */
+internal fun parseReactions(json: String): List<ChatReaction>? =
+    runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ChatReaction.serializer()), json) }.getOrNull()
+
 /** A member who put an emoji: the first ten of [ChatReaction.count] come with the message (v2.1). */
 @Serializable
 data class ChatReactor(val userId: String, val name: String)

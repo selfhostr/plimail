@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ProfileButton
@@ -94,7 +95,11 @@ internal fun ChatListRoute(
     viewModel: ChatListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    PollWhileStarted(ChatListViewModel.POLL_MS, viewModel::sync)
+    PollWhileStarted(ChatListViewModel.POLL_MS, viewModel.connected, viewModel::sync)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { viewModel.follow() }
+    }
     // The Messagerie tab's badge follows what the server counts, while this list is on screen.
     val chrome = LocalShellChrome.current
     LaunchedEffect(state.unreadTotal) { chrome.chat = state.unreadTotal }

@@ -125,7 +125,7 @@ class RoomsEventsTest {
     @Test
     fun `a message frame says who posted where`() {
         val f = postedFrame("""{"type":"chat","kind":"message","conversationId":"c1","message":{"id":"m","authorId":"u1","parentId":null,"conversationId":"c1"}}""")
-        assertEquals(ChatFrame.Posted("c1", "u1", null), f)
+        assertEquals(ChatFrame.Posted("c1", "u1", null, "m"), f)
         assertEquals("p9", postedFrame("""{"type":"chat","kind":"message","conversationId":"c1","message":{"authorId":"u1","parentId":"p9"}}""")?.parentId)
         assertNull(postedFrame("""{"type":"chat","kind":"edit","conversationId":"c1","message":{"authorId":"u1"}}"""))
     }
@@ -164,7 +164,7 @@ class RoomsEventsTest {
         val bus = MutableSharedFlow<ChatFrame>(extraBufferCapacity = 16)
         val sent = mutableListOf<String>()
         val scope = CoroutineScope(Job() + Dispatchers.Default)
-        val events = RoomsEvents(flow { bus.collect { emit(it) } }, scope) { sent += it; true }
+        val events = RoomsEvents(flow { bus.collect { emit(it) } }, scope, sender = { sent += it; true })
         val got = mutableListOf<LiveEvent>()
         val job = scope.launch { events.events().collect { got += it } }
         delay(200)

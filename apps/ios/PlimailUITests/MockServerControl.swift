@@ -144,6 +144,9 @@ enum MockServerControl {
     /// The live updates are closed with 1008 « Unauthorized »; `meAnswers`: `auth.me` still answers the user.
     static func endSession(meAnswers: Bool = false) -> Bool { call(meAnswers ? "end-session?me=ok" : "end-session") }
 
+    /// Where the held send is: `sending`, `failed` or `sent`; `awaiting`: the mail server has not answered yet.
+    static func setHeldSend(_ status: String, awaiting: Bool = false) -> Bool { call("send?status=\(status)\(awaiting ? "&awaiting=1" : "")") }
+
     /// The assistant is on, on the instance's account.
     static func enableAssistant() -> Bool { call("ai?on=1") }
 

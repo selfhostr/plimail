@@ -13,6 +13,8 @@ final class MailStore {
         let id = UUID()
         var draft: Draft
         var files: [OutgoingMessage.File] = []
+        /// Why it is open again: said at the top of the composer.
+        var failure: String?
     }
 
     struct Toast: Identifiable {
@@ -386,6 +388,44 @@ final class MailStore {
         guard let current = toast else { return }
         toast = nil
         if let pending = current.commit { Task { await pending() } }
+    }
+
+    /// Follows a held send once its time of « Annuler » is over, while the app runs: says when the mail server takes its time,
+    /// and brings the message back if it did not leave.
+    func watchSend(_ pendingId: String, until: Date, reopen: ComposeRequest) async {
+        var said = 0
+        try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow) + 1))
+        while client.hasCredential {
+            let elapsed = Date.now.timeIntervalSince(until)
+            // A question that failed is asked again until the end.
+            if let status = try? await client.heldSendStatus(pendingId: pendingId) {
+                switch status.outcome {
+                case .done?:
+                    // « Le serveur vérifie » must not stay the last word.
+                    if said > 0 { show(HeldSend.sent.text) }
+                    return
+                case .failed(let reason)?:
+                    var again = reopen
+                    again.failure = [HeldSend.failed.text, reason].compactMap { $0 }.joined(separator: " ")
+                    // Never in place of a message being written.
+                    if compose != nil { show(again.failure ?? "", isError: true) }
+                    while compose != nil { try? await Task.sleep(for: .seconds(1)) }
+                    guard client.hasCredential else { return }
+                    compose = again
+                    return
+                case .unknown?:
+                    return show(HeldSend.unknown.text, isError: true)
+                case nil:
+                    if status.awaitingServer, let notice = HeldSend.notice(after: elapsed, said: said) {
+                        said = notice.said
+                        show(notice.text.text)
+                    }
+                }
+            }
+            // After the question, not before: an app that comes back after an hour still learns the outcome.
+            guard elapsed < HeldSend.watch else { return show(HeldSend.unknown.text, isError: true) }
+            try? await Task.sleep(for: .seconds(HeldSend.pause(after: elapsed)))
+        }
     }
 
     func undoToast() {

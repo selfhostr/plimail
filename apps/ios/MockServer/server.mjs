@@ -871,6 +871,7 @@ var captive = '';
 var sessionEnded = false;
 const freshRecovery = () => ({ server: 'new', email: null, pending: null, calls: [] });
 var recovery = freshRecovery();
+var heldSend = { status: 'sent' };
 var aiMode = false;
 var aiContexts = [];
 const portalLog = { hits: 0, withCredentials: 0, hosts: [] };
@@ -983,6 +984,10 @@ const mockServer = createServer(async (req, res) => {
     for (const socket of liveSockets) socket.end(Buffer.concat([Buffer.from([0x88, reason.length + 2, 0x03, 0xf0]), reason]));
     return send(res, 200, { sessionEnded });
   }
+  if (route === 'GET /__mock/send') {
+    heldSend = { status: url.searchParams.get('status') ?? 'sent', awaiting: url.searchParams.get('awaiting') === '1' };
+    return send(res, 200, heldSend);
+  }
   if (route === 'GET /__mock/ai') {
     if (url.searchParams.get('on') === '1') aiMode = true;
     return send(res, 200, { contexts: aiContexts });
@@ -1029,6 +1034,7 @@ const mockServer = createServer(async (req, res) => {
     captive = '';
     sessionEnded = false;
     recovery = freshRecovery();
+    heldSend = { status: 'sent' };
     aiMode = false;
     aiContexts = [];
     portalLog.hits = 0;
@@ -1502,6 +1508,10 @@ const mockServer = createServer(async (req, res) => {
       messageId: '<sent@example.org>',
     });
   }
+  // Where the held send is: `GET /__mock/send?status=sending|failed|sent`, `awaiting=1`: the mail server has not answered yet.
+  if (route === 'GET /api/mail/send/held-1')
+    return send(res, 200, { status: heldSend.status, ...(heldSend.awaiting ? { awaitingServer: true } : {}),
+      ...(heldSend.status === 'failed' ? { error: 'Boîte pleine' } : {}) });
   if (route === 'POST /api/mail/send/held-1/cancel') return send(res, 200, { cancelled: true });
   if (route === 'GET /api/calendar/accounts') return send(res, 200, calendar.accounts);
   if (/^POST \/api\/calendar\/accounts\/[^/]+\/sync$/.test(route)) {

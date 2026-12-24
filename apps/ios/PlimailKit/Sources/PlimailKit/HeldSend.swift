@@ -1,0 +1,77 @@
+public import Foundation
+
+// A send is held by the server for the time of « Annuler », then it leaves: its outcome is asked for (`mailSend.sendStatus`),
+// because a refusal that comes after the toast must not go unnoticed. Some mail servers take minutes to accept a message.
+// The rule and the words are the web's (apps/web/src/screens/compose/held.ts).
+
+public struct HeldSendStatus: Sendable, Equatable {
+    public enum Outcome: Sendable, Equatable {
+        case done
+        /// It did not leave: the message comes back in the composer. The server's reason, when it gives one.
+        case failed(String?)
+        /// Nobody knows: the user looks in the sent mail.
+        case unknown
+    }
+
+    /// Nil while it is not over.
+    public var outcome: Outcome?
+    /// The mail server has the whole message and has not answered yet; a server before it never says so.
+    public var awaitingServer: Bool
+
+    public init(outcome: Outcome?, awaitingServer: Bool = false) {
+        self.outcome = outcome
+        self.awaitingServer = awaitingServer
+    }
+
+    init(json: [String: Any]) {
+        switch json["status"] as? String {
+        case "sent", "cancelled": outcome = .done
+        case "failed", "lost": outcome = .failed((json["error"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        case "unknown": outcome = .unknown
+        default: outcome = nil
+        }
+        awaitingServer = json["awaitingServer"] as? Bool == true
+    }
+}
+
+public enum HeldSend {
+    /// How long the outcome is asked for past the time of « Annuler »: the longest a send can last on the server, and a margin.
+    public static let watch: TimeInterval = 30 * 60
+
+    /// Fast while the answer usually comes, then slower.
+    public static func pause(after elapsed: TimeInterval) -> TimeInterval { elapsed < 60 ? 2 : elapsed < 300 ? 5 : 15 }
+
+    /// What to say of a send still going on, nil when there is nothing new; `said`: how many were said.
+    public static func notice(after elapsed: TimeInterval, said: Int) -> (text: Translated, said: Int)? {
+        if elapsed >= 60, said < 2 { return (waitingLong, 2) }
+        if elapsed >= 20, said < 1 { return (waiting, 1) }
+        return nil
+    }
+
+    static let waiting = Translated(
+        fr: "Le serveur de mail vérifie le message.", en: "The mail server is checking the message.",
+        de: "Der Mailserver prüft die Nachricht.", it: "Il server di posta sta verificando il messaggio.")
+    static let waitingLong = Translated(
+        fr: "Le serveur de mail vérifie encore le message, cela peut prendre quelques minutes. Vous pouvez fermer cette fenêtre : l'envoi continue.",
+        en: "The mail server is still checking the message, which can take a few minutes. You can close this window: sending goes on.",
+        de: "Der Mailserver prüft die Nachricht noch, das kann einige Minuten dauern. Dieses Fenster kann geschlossen werden: Das Senden läuft weiter.",
+        it: "Il server di posta sta ancora verificando il messaggio, può richiedere qualche minuto. Puoi chiudere questa finestra: l'invio continua.")
+    public static let sent = Translated(fr: "Message envoyé", en: "Message sent", de: "Nachricht gesendet", it: "Messaggio inviato")
+    public static let failed = Translated(
+        fr: "L'envoi a échoué.", en: "Sending failed.", de: "Senden fehlgeschlagen.", it: "Invio non riuscito.")
+    public static let unknown = Translated(
+        fr: "Le message est peut-être parti : vérifiez Envoyés.", en: "The message may have been sent: check Sent.",
+        de: "Die Nachricht wurde möglicherweise gesendet: Ordner Gesendet prüfen.",
+        it: "Il messaggio potrebbe essere stato inviato: controlla Posta inviata.")
+}
+
+extension PlimailClient {
+    /// Where a held send is.
+    public func heldSendStatus(pendingId: String) async throws -> HeldSendStatus {
+        let (status, data) = try await rawJSON(.get, "/api/mail/send/\(Self.queryEscape(pendingId))", operation: "mailSend_sendStatus")
+        guard status == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PlimailError.rejected("status\(status)", message: nil)
+        }
+        return HeldSendStatus(json: json)
+    }
+}

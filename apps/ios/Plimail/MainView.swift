@@ -141,7 +141,7 @@ struct MainView: View {
             CallScreen().environment(store)
         }
         .sheet(item: $store.compose) { request in
-            ComposeView(draft: request.draft, files: request.files)
+            ComposeView(draft: request.draft, files: request.files, failure: request.failure)
                 .environment(store)
                 .environment(\.timeFormat, store.preferences.timeFormat)
         }

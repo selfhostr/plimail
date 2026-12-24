@@ -61,8 +61,9 @@ struct ComposeView: View {
     @State private var saving = false
     @FocusState private var focus: Field?
 
-    init(draft: Draft, files: [OutgoingMessage.File] = []) {
+    init(draft: Draft, files: [OutgoingMessage.File] = [], failure: String? = nil) {
         self.draft = draft
+        _failure = State(initialValue: failure)
         _to = State(initialValue: draft.to)
         _cc = State(initialValue: draft.cc)
         _bcc = State(initialValue: draft.bcc)
@@ -784,7 +785,7 @@ struct ComposeView: View {
             case .sent(let rejected):
                 store.show(
                     String(localized: "Envoyé, mais refusé pour : \(rejected.joined(separator: ", "))"), isError: true)
-            case .held(let pendingId, _):
+            case .held(let pendingId, let sendAt):
                 // The closure outlives this view: it holds the store, not the environment.
                 let reopen = MailStore.ComposeRequest(draft: currentDraft, files: files)
                 store.show(
@@ -792,6 +793,8 @@ struct ComposeView: View {
                     undo: {
                         Task { await Self.cancel(pendingId, store: store, reopen: reopen) }
                     })
+                let until = sendAt ?? Date.now.addingTimeInterval(Double(message.undoSeconds ?? 0))
+                Task { await store.watchSend(pendingId, until: until, reopen: reopen) }
             }
         } catch PlimailError.rejected(_, let reason?) {
             failure = String(localized: "L'envoi a échoué : \(reason)")

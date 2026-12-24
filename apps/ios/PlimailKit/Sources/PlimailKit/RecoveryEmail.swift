@@ -267,7 +267,7 @@ extension PlimailClient {
 
     /// The recovery address; nil when the server has none to give (one before it).
     public func recoveryEmail() async throws -> RecoveryEmail? {
-        let (status, data) = try await recovery(.get, body: nil, operation: "auth_getRecoveryEmail")
+        let (status, data) = try await rawJSON(.get, Self.recoveryPath, operation: "auth_getRecoveryEmail")
         if status == 404 { return nil }
         guard status == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw PlimailError.rejected("status\(status)", message: nil)
@@ -282,16 +282,17 @@ extension PlimailClient {
         // Written by hand: the server tells an `email` that is null (removed) from one that is missing (refused).
         var body: [String: Any] = ["email": email ?? NSNull()]
         if let password, !password.isEmpty { body["currentPassword"] = password }
-        let (status, data) = try await recovery(
-            .patch, body: JSONSerialization.data(withJSONObject: body), operation: "auth_updateRecoveryEmail")
+        let (status, data) = try await rawJSON(
+            .patch, Self.recoveryPath, body: JSONSerialization.data(withJSONObject: body), operation: "auth_updateRecoveryEmail")
         guard status != 200 else { return }
         let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["code"] as? String
         throw RecoveryEmailError.from(status: status, code: code)
     }
 
-    private func recovery(_ method: HTTPRequest.Method, body: Data?, operation: String) async throws -> (Int, Data) {
+    /// A call made by hand, for what the generated client cannot say or read: the status and the JSON. A refused session throws.
+    func rawJSON(_ method: HTTPRequest.Method, _ path: String, body: Data? = nil, operation: String) async throws -> (Int, Data) {
         try await signedIn {
-            var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: Self.recoveryPath)
+            var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
             if body != nil { request.headerFields[.contentType] = "application/json" }
             let (response, answer) = try await AuthMiddleware(store: store).intercept(
                 request, body: body.map { HTTPBody($0) }, baseURL: serverURL, operationID: operation

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { watchPush } from '../../app/desktopPush.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
@@ -159,6 +160,35 @@ describe('settings notifications, this browser', () => {
     expect(await screen.findByText('Désactivées')).toBeTruthy();
     expect(screen.queryByText(/ne répond pas/)).toBeNull();
     expect(pushChoice(fx.me.id)).toBe('off');
+  });
+
+  it('takes over a subscription from before the choices were kept, when the server knows it as this user’s', async () => {
+    fakeEnv({ permission: 'granted', sub });
+    notificationsMock.known.push(sub.endpoint);
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText('Activées')).toBeTruthy();
+    // Then registered as any other one: waited for, or it would end in the next test.
+    await waitFor(() => expect(notificationsMock.subscribes).toContainEqual(sub));
+    expect(notificationsMock.subscribes[0]).toEqual({ ...sub, renew: true });
+    expect(pushChoice(fx.me.id)).toBe('on');
+  });
+
+  it('leaves someone else’s subscription of this browser alone', async () => {
+    fakeEnv({ permission: 'granted', sub });
+    await renderApp('/settings/notifications');
+    expect(await screen.findByText('Désactivées')).toBeTruthy();
+    expect(notificationsMock.subscribes).toEqual([]);
+    expect(pushChoice(fx.me.id)).toBeUndefined();
+  });
+
+  it('registers again after another sign-in on the same page', async () => {
+    fakeEnv({ permission: 'granted', sub });
+    setPushChoice(fx.me.id, 'on');
+    const stop = watchPush(fx.me.id, () => {});
+    await waitFor(() => expect(notificationsMock.subscribes).toHaveLength(1));
+    stop(); // the session expired: the page went to the sign-in
+    watchPush(fx.me.id, () => {})();
+    await waitFor(() => expect(notificationsMock.subscribes).toHaveLength(2));
   });
 
   it('unsubscribes the browser and the server', async () => {

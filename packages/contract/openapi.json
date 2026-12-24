@@ -14676,6 +14676,9 @@
                       "p256dh",
                       "auth"
                     ]
+                  },
+                  "renew": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -14692,7 +14695,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkBody"
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "renewed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }

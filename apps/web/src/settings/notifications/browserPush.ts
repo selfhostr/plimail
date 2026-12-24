@@ -81,6 +81,21 @@ export async function registerBrowserPush(): Promise<void> {
   await api.call(route('auth.pushSubscribe'), { body: { endpoint: sub.endpoint, keys: sub.keys } });
 }
 
+/**
+ * A browser that subscribed before the choice was kept per user holds a subscription and no choice: the server says
+ * whether it is this user's, and then it is theirs from now on. Someone else's stays unknown to them.
+ */
+export async function claimBrowserPush(userId: string): Promise<void> {
+  const env = pushEnv();
+  if (pushChoice(userId) || !env.supported() || env.permission() !== 'granted') return;
+  const sub = await env.current();
+  if (!sub) return;
+  const { renewed } = await api.call(route('auth.pushSubscribe'), {
+    body: { endpoint: sub.endpoint, keys: sub.keys, renew: true },
+  });
+  if (renewed) setPushChoice(userId, 'on');
+}
+
 /** Turns it off for this user: remembered first, so nothing registers it again, then the browser, then the server. */
 export async function disableBrowserPush(userId: string): Promise<void> {
   setPushChoice(userId, 'off');

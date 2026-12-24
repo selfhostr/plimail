@@ -813,6 +813,7 @@ describe('applying to a database in each state', () => {
       'pending_flag_pushes',
       'push_device_features',
       'push_devices',
+      'push_subscription_sign_ins',
       'recovery_email_changes',
       'send_idempotency',
       'sender_account_state',

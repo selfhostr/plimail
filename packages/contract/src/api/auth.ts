@@ -911,8 +911,17 @@ export const authRoutes = defineRoutes([
     method: 'POST',
     path: '/api/auth/push/subscribe',
     auth: 'session',
-    body: z.object({ endpoint: z.string(), keys: z.object({ p256dh: z.string(), auth: z.string() }) }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 500: ErrorBody },
+    body: z.object({
+      endpoint: z.string(),
+      keys: z.object({ p256dh: z.string(), auth: z.string() }),
+      renew: z.boolean().optional(),
+    }),
+    responses: {
+      200: OkBody.extend({ renewed: z.boolean().optional() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      500: ErrorBody,
+    },
     spec: `${SPEC}#authpushsubscribe`,
   },
   {

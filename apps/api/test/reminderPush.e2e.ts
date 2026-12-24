@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, globalAgent } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { createLogger } from '@plimail/core';
-import { PushDeviceStore } from '@plimail/push';
+import { PushDeviceStore, PushStore } from '@plimail/push';
 import { startReminderPusher } from '../src/push/reminderPush.ts';
 import { reminderPusherDeps } from '../src/push/reminderWiring.ts';
 import { createTestDb } from '../src/testing/db.ts';
@@ -150,12 +150,13 @@ try {
   }
   const browserPath = `/browser/${randomBytes(8).toString('hex')}`;
   byPath.set(browserPath, browser);
-  await q('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4)', [
+  await new PushStore(t.db).upsert(
     user,
     `${origin}${browserPath}`,
     browser.ecdh.getPublicKey().toString('base64url'),
     browser.auth.toString('base64url'),
-  ]);
+    { sessionId },
+  );
 
   // Starts at the next whole minute plus 61 minutes: the default reminder (60) is due a minute or two from now.
   const nextMinute = Math.ceil((Date.now() + 1000) / 60_000) * 60_000;

@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createChatPusher } from '../chat/push.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
+import { subscribeBrowser } from '../testing/push.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
 import { pushDevicesOf, REGISTERS_PER_MINUTE } from './push.ts';
 
@@ -555,10 +556,7 @@ describe('push.registerDevice features', () => {
   it('a chat message reaches the browsers of the members only, and drops an expired one', async () => {
     const w = await world();
     const sub = (userId: string, name: string) =>
-      q(
-        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a') RETURNING id",
-        [userId, `https://push.example/${name}`],
-      );
+      subscribeBrowser(t.db, userId, `https://push.example/${name}`);
     await sub(w.ann, 'ann-live');
     await sub(w.ann, 'ann-gone');
     // bob is in another organisation: not a member of the conversation, never pushed

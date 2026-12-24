@@ -290,4 +290,51 @@ export const sec: Shape<typeof fr> = {
     copy: 'Copia il token',
     done: 'Ho copiato il token',
   },
+  address: {
+    title: 'Indirizzo di recupero',
+    intro:
+      'Per ritrovare il tuo account se perdi la password e per avvisarti di un cambiamento importante. Scegli un indirizzo che puoi aprire senza Plimail.',
+    current: 'Indirizzo attuale',
+    none: 'Nessun indirizzo di recupero.',
+    add: 'Aggiungi un indirizzo',
+    change: 'Cambia indirizzo',
+    remove: 'Rimuovi l’indirizzo',
+    pendingLabel: 'Nuovo indirizzo',
+    pending: (email: string) => `In attesa: apri il link inviato a ${email}.`,
+    resend: 'Invia di nuovo il link',
+    cancelPending: 'Annulla la modifica',
+    sent: (email: string) =>
+      `Link inviato a ${email}. Aprilo entro 24 ore per attivare questo indirizzo. Fino ad allora non cambia nulla.`,
+    cancelled: 'Modifica annullata.',
+    removed: 'Indirizzo di recupero rimosso.',
+    addTitle: 'Aggiungi un indirizzo di recupero',
+    changeTitle: 'Cambia l’indirizzo di recupero',
+    resendTitle: 'Invia di nuovo il link',
+    dialogIntro: 'Inviamo un link di conferma a questo indirizzo. Finché non lo apri, non cambia nulla.',
+    email: 'Indirizzo e-mail',
+    password: 'Password',
+    submit: 'Invia il link',
+    sameAsCurrent: 'È già il tuo indirizzo di recupero.',
+    ownMailbox:
+      'Questo indirizzo è una casella collegata a questo Plimail. Se perdessi l’accesso a Plimail, non potresti aprirla. Un indirizzo altrove è più sicuro.',
+    removeTitle: 'Rimuovere l’indirizzo di recupero?',
+    removeBody:
+      'Senza, non potrai ritrovare il tuo account via e-mail se perdi la password e non riceverai più avvisi su cambiamenti importanti.',
+    removeConfirm: 'Rimuovi',
+    loadError: 'Impossibile caricare l’indirizzo di recupero. Riprova tra un attimo.',
+    errors: {
+      wrong_password: 'La password è sbagliata.',
+      reauth_required: 'Inserisci la password per continuare.',
+      no_password: 'Questo account accede senza password. Conferma chi sei con una passkey, poi riprova.',
+      rate_limited: 'Troppi tentativi con la password. Riprova più tardi.',
+      too_many_links: 'Hai chiesto molti link. Riprova tra un’ora.',
+      invalid: 'Questo indirizzo non sembra valido. Controllalo.',
+      taken: 'Un altro account usa già questo indirizzo.',
+      smtp_disabled:
+        'Questo server al momento non può inviare e-mail, quindi il link non può partire. Chiedi al tuo amministratore di configurare l’invio.',
+      send_failed:
+        'Non è stato possibile inviare il link. Controlla l’indirizzo e riprova più tardi. Se continua, avvisa il tuo amministratore.',
+      other: 'Impossibile salvare l’indirizzo. Riprova tra un attimo.',
+    },
+  },
 };

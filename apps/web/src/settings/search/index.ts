@@ -164,6 +164,7 @@ export function allSettings(): Setting[] {
         [sec.totp.label, 'totp'],
         [sec.recovery.label, 'totp'],
         [sec.passkeys.title, 'passkey'],
+        [sec.address.current, 'recoveryAddress'],
         [sec.events.title, 'journal'],
       ],
       [sec.sessions.title, 'sessions'],

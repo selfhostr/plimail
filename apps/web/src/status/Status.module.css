@@ -134,3 +134,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The recovery address reminder: quieter than a failure, same width, wraps on a phone. */
+.reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  font-size: var(--fs-md);
+}
+
+.reminderText {
+  color: var(--c-ink-2);
+  line-height: 1.45;
+}
+
+.reminder .failureText {
+  flex: 1 1 16rem;
+}

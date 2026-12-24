@@ -289,4 +289,53 @@ export const sec = defineStrings('settings.security.strings.sec', {
     copy: 'Copier le jeton',
     done: "J'ai copié le jeton",
   },
+  address: {
+    title: 'Adresse de secours',
+    intro:
+      'Pour retrouver votre compte si vous perdez votre mot de passe, et vous prévenir d’un changement important. Choisissez une adresse que vous pouvez ouvrir sans Plimail.',
+    current: 'Adresse actuelle',
+    none: 'Aucune adresse de secours.',
+    add: 'Ajouter une adresse',
+    change: 'Changer l’adresse',
+    remove: 'Retirer l’adresse',
+    pendingLabel: 'Nouvelle adresse',
+    pending: (email: string) => `En attente : ouvrez le lien envoyé à ${email}.`,
+    resend: 'Renvoyer le lien',
+    cancelPending: 'Annuler l’ajout',
+    sent: (email: string) =>
+      `Lien envoyé à ${email}. Ouvrez-le dans les 24 heures pour activer cette adresse. D’ici là, rien ne change.`,
+    cancelled: 'Ajout annulé.',
+    removed: 'Adresse de secours retirée.',
+    addTitle: 'Ajouter une adresse de secours',
+    changeTitle: 'Changer l’adresse de secours',
+    resendTitle: 'Renvoyer le lien',
+    dialogIntro:
+      'Nous envoyons un lien de confirmation à cette adresse. Tant que vous ne l’avez pas ouvert, rien ne change.',
+    email: 'Adresse e-mail',
+    password: 'Mot de passe',
+    submit: 'Envoyer le lien',
+    sameAsCurrent: 'C’est déjà votre adresse de secours.',
+    ownMailbox:
+      'Cette adresse est une boîte connectée à ce Plimail. Si vous perdiez l’accès à Plimail, vous ne pourriez pas l’ouvrir. Une adresse ailleurs est plus sûre.',
+    removeTitle: 'Retirer l’adresse de secours ?',
+    removeBody:
+      'Sans elle, vous ne pourrez plus retrouver votre compte par e-mail si vous perdez votre mot de passe, et vous ne recevrez plus d’avis de changement important.',
+    removeConfirm: 'Retirer',
+    loadError: 'Impossible de charger l’adresse de secours. Réessayez dans un instant.',
+    errors: {
+      wrong_password: 'Le mot de passe est faux.',
+      reauth_required: 'Saisissez votre mot de passe pour continuer.',
+      no_password:
+        'Ce compte se connecte sans mot de passe. Confirmez qui vous êtes avec une clé d’accès, puis recommencez.',
+      rate_limited: 'Trop de tentatives de mot de passe. Réessayez plus tard.',
+      too_many_links: 'Vous avez demandé beaucoup de liens. Réessayez dans une heure.',
+      invalid: 'Cette adresse ne semble pas valide. Vérifiez-la.',
+      taken: 'Cette adresse est déjà utilisée par un autre compte.',
+      smtp_disabled:
+        'Ce serveur ne peut pas envoyer d’e-mails pour le moment : le lien ne peut pas partir. Demandez à votre administrateur de régler l’envoi.',
+      send_failed:
+        'Le lien n’a pas pu être envoyé. Vérifiez l’adresse et réessayez plus tard. Si cela dure, prévenez votre administrateur.',
+      other: 'Impossible d’enregistrer l’adresse. Réessayez dans un instant.',
+    },
+  },
 });

@@ -36,6 +36,7 @@ import { useCalendarView } from '../settings/calendar/calendarPrefs.ts';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
+import { RecoveryReminder } from '../status/RecoveryReminder.tsx';
 import { t } from '../strings.ts';
 import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
@@ -315,6 +316,7 @@ export function Shell() {
           </Suspense>
         )}
         <AccountIssues />
+        <RecoveryReminder />
         {settingsOpen && <Backdrop href={behind} />}
         <Outlet />
         <ToastRegion />

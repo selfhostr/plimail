@@ -110,6 +110,8 @@ export function authHandlers() {
         },
       });
     }),
+    // The mock person has an address, so no reminder shows over the other screens.
+    on('auth.getRecoveryEmail', () => json({ email: 'noe@example.org', pendingEmail: null })),
     on('auth.updateProfile', async (request) => {
       const b = await body(request);
       displayName =

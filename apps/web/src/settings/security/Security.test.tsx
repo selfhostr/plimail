@@ -1,7 +1,9 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminMock } from '../../mocks/admin.ts';
+import { accounts } from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import {
   API_TOKEN,
@@ -43,13 +45,13 @@ const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
 describe('security: overview', () => {
-  it('has three groups, and what few look for behind « Avancé »', async () => {
+  it('has four groups, and what few look for behind « Avancé »', async () => {
     security.isAdmin = false;
     const user = await open();
     const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(titles()).toEqual(['Connexion', 'Appareils connectés', 'Verrouillage']);
+    expect(titles()).toEqual(['Connexion', 'Adresse de secours', 'Appareils connectés', 'Verrouillage']);
     await user.click(screen.getByRole('button', { name: 'Avancé' }));
-    expect(titles().slice(3)).toEqual([
+    expect(titles().slice(4)).toEqual([
       "Jetons d'API",
       'Mes clés de chiffrement (PGP)',
       'Clés de mes correspondants (PGP)',
@@ -648,5 +650,197 @@ describe('security: mobile apps', () => {
     security.devices = [];
     await user.click(within(d).getByRole('button', { name: 'Déconnecter' }));
     expect((await within(d).findByRole('alert')).textContent).toBe("Cet appareil n'est plus connecté.");
+  });
+});
+
+describe('security: recovery address', () => {
+  const group = async () =>
+    (await screen.findByRole('heading', { name: 'Adresse de secours' })).closest('section') as HTMLElement;
+
+  it('says what it is for and offers to add one when there is none', async () => {
+    await open();
+    const g = await group();
+    expect(
+      within(g).getByText(
+        'Pour retrouver votre compte si vous perdez votre mot de passe, et vous prévenir d’un changement important. Choisissez une adresse que vous pouvez ouvrir sans Plimail.',
+      ),
+    ).toBeTruthy();
+    expect(await within(g).findByText('Aucune adresse de secours.')).toBeTruthy();
+    expect(within(g).queryByRole('button', { name: 'Retirer l’adresse' })).toBeNull();
+  });
+
+  it('adds an address behind the password: a link goes out and the address waits for it', async () => {
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Ajouter une adresse' }));
+    const d = await dialog('Ajouter une adresse de secours');
+    const send = within(d).getByRole('button', { name: 'Envoyer le lien' });
+    expect(send).toHaveProperty('disabled', true);
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'Moi@Exemple.org');
+    await user.type(within(d).getByLabelText('Mot de passe'), 'faux');
+    await user.click(send);
+    expect((await within(d).findByRole('alert')).textContent).toBe('Le mot de passe est faux.');
+    expect(security.links).toEqual([]);
+
+    await user.clear(within(d).getByLabelText('Mot de passe'));
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(send);
+    await waitFor(() => expect(nestedDialog()).toBeNull());
+    expect(security.links).toEqual(['moi@exemple.org']);
+    // Nothing is active yet: the address in force is still none.
+    expect(await within(g).findByText('En attente : ouvrez le lien envoyé à moi@exemple.org.')).toBeTruthy();
+    expect(within(g).getByText('Aucune adresse de secours.')).toBeTruthy();
+    expect(screen.getByText(/Lien envoyé à moi@exemple.org/)).toBeTruthy();
+  });
+
+  it('shows the active address, then changes it behind the password', async () => {
+    security.recoveryEmail = 'ancienne@exemple.org';
+    const user = await open();
+    const g = await group();
+    expect(await within(g).findByText('ancienne@exemple.org')).toBeTruthy();
+    await user.click(within(g).getByRole('button', { name: 'Changer l’adresse' }));
+    const d = await dialog('Changer l’adresse de secours');
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'ancienne@exemple.org');
+    expect(within(d).getByText('C’est déjà votre adresse de secours.')).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Envoyer le lien' })).toHaveProperty('disabled', true);
+    await user.clear(within(d).getByLabelText('Adresse e-mail'));
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'nouvelle@exemple.org');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Envoyer le lien' }));
+    await waitFor(() => expect(security.pendingEmail).toBe('nouvelle@exemple.org'));
+    // The old one stays in force until the link is opened.
+    expect(
+      await within(g).findByText('En attente : ouvrez le lien envoyé à nouvelle@exemple.org.'),
+    ).toBeTruthy();
+    expect(security.recoveryEmail).toBe('ancienne@exemple.org');
+  });
+
+  it('warns, without refusing, about an address that is a mailbox of this Plimail', async () => {
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Ajouter une adresse' }));
+    const d = await dialog('Ajouter une adresse de secours');
+    // The mock account list holds noe@example.com among others.
+    const own = accounts[0]?.email_address ?? '';
+    expect(own).not.toBe('');
+    await user.type(within(d).getByLabelText('Adresse e-mail'), own);
+    expect(await within(d).findByText(/boîte connectée à ce Plimail/)).toBeTruthy();
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    expect(within(d).getByRole('button', { name: 'Envoyer le lien' })).toHaveProperty('disabled', false);
+  });
+
+  it('sends the link again behind the password, and cancels the change without asking for it', async () => {
+    security.recoveryEmail = 'ancienne@exemple.org';
+    security.pendingEmail = 'nouvelle@exemple.org';
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Renvoyer le lien' }));
+    const d = await dialog('Renvoyer le lien');
+    expect((within(d).getByLabelText('Adresse e-mail') as HTMLInputElement).value).toBe(
+      'nouvelle@exemple.org',
+    );
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Envoyer le lien' }));
+    await waitFor(() => expect(security.links).toEqual(['nouvelle@exemple.org']));
+    await user.click(await within(g).findByRole('button', { name: 'Annuler l’ajout' }));
+    await waitFor(() => expect(security.pendingEmail).toBeNull());
+    expect(security.recoveryEmail).toBe('ancienne@exemple.org');
+    expect(await screen.findByText('Ajout annulé.')).toBeTruthy();
+    expect(within(g).queryByText(/En attente/)).toBeNull();
+  });
+
+  it('removes the address only after a confirmation with the password', async () => {
+    security.recoveryEmail = 'ancienne@exemple.org';
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Retirer l’adresse' }));
+    const d = await alertDialog('Retirer l’adresse de secours ?');
+    const confirm = within(d).getByRole('button', { name: 'Retirer' });
+    expect(confirm).toHaveProperty('disabled', true);
+    await user.type(within(d).getByLabelText('Mot de passe'), 'faux');
+    await user.click(confirm);
+    expect((await within(d).findByRole('alert')).textContent).toBe('Le mot de passe est faux.');
+    expect(security.recoveryEmail).toBe('ancienne@exemple.org');
+    await user.clear(within(d).getByLabelText('Mot de passe'));
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(confirm);
+    await waitFor(() => expect(security.recoveryEmail).toBeNull());
+    expect(await within(g).findByText('Aucune adresse de secours.')).toBeTruthy();
+    expect(await screen.findByText('Adresse de secours retirée.')).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'the server cannot send mail',
+      { mailOff: true },
+      'Ce serveur ne peut pas envoyer d’e-mails pour le moment',
+    ],
+    [
+      'five links an hour are used up',
+      { linksUsedUp: true },
+      'Vous avez demandé beaucoup de liens. Réessayez dans une heure.',
+    ],
+    ['the confirmation mail fails', { mailBroken: true }, 'Le lien n’a pas pu être envoyé.'],
+  ])('says calmly when %s, and keeps the dialog open', async (_why, state, text) => {
+    Object.assign(security, state);
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Ajouter une adresse' }));
+    const d = await dialog('Ajouter une adresse de secours');
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'moi@exemple.org');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Envoyer le lien' }));
+    expect((await within(d).findByRole('alert')).textContent).toContain(text);
+    expect(security.pendingEmail).toBeNull();
+  });
+
+  it('says so when the address is refused as not valid', async () => {
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Ajouter une adresse' }));
+    const d = await dialog('Ajouter une adresse de secours');
+    await user.type(within(d).getByLabelText('Adresse e-mail'), 'a@b.c');
+    await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
+    // Passes the light check of the form; the mock's rule is the server's.
+    server.use(
+      http.patch('*/api/auth/profile/recovery-email', () =>
+        HttpResponse.json({ error: 'Invalid email address' }, { status: 400 }),
+      ),
+    );
+    await user.click(within(d).getByRole('button', { name: 'Envoyer le lien' }));
+    expect((await within(d).findByRole('alert')).textContent).toBe(
+      'Cette adresse ne semble pas valide. Vérifiez-la.',
+    );
+  });
+
+  it('says it needs a passkey for an account without a password', async () => {
+    security.hasPassword = false;
+    const user = await open();
+    const g = await group();
+    await user.click(await within(g).findByRole('button', { name: 'Ajouter une adresse' }));
+    const d = await dialog('Ajouter une adresse de secours');
+    expect(within(d).queryByLabelText('Mot de passe')).toBeNull();
+    expect(within(d).getByText(/se connecte sans mot de passe/)).toBeTruthy();
+  });
+
+  it('shows the reminder to someone without an address, dismissable, and never over the security page', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const bar = await screen.findByRole('region', { name: 'Adresse de secours' });
+    expect(within(bar).getByText(/Ajoutez une adresse de secours/)).toBeTruthy();
+    expect(within(bar).getByRole('link', { name: 'Ajouter' }).getAttribute('href')).toBe(
+      '/settings/security',
+    );
+    await user.click(within(bar).getByRole('button', { name: 'Plus tard' }));
+    expect(screen.queryByRole('region', { name: 'Adresse de secours' })).toBeNull();
+    expect(Object.keys(localStorage).some((key) => key.startsWith('plimail.recoveryReminder.'))).toBe(true);
+  });
+
+  it('does not remind someone who has an address or waits for a link', async () => {
+    security.pendingEmail = 'nouvelle@exemple.org';
+    await renderApp('/mail');
+    await screen.findByRole('main');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole('region', { name: 'Adresse de secours' })).toBeNull();
   });
 });

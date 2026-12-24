@@ -48,6 +48,7 @@ export const sw = defineStrings('settings.search.copy.sw', {
     password: 'mot de passe changer mdp',
     totp: '2fa double authentification deux étapes code totp',
     passkey: 'clé d’accès empreinte visage yubikey webauthn passkey',
+    recoveryAddress: 'adresse de secours récupération mot de passe oublié e-mail de secours',
     lock: 'pin verrou verrouiller code inactivité écran',
     tokens: 'api jeton token clé développeur',
     pgp: 'pgp gpg chiffrement chiffrer clé openpgp',

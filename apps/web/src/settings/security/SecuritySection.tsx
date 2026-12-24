@@ -6,6 +6,7 @@ import { DeviceRows } from './DeviceRows.tsx';
 import { LockGroup } from './LockGroup.tsx';
 import { LoginGroup } from './LoginGroup.tsx';
 import { PgpGroup } from './PgpGroup.tsx';
+import { RecoveryGroup } from './RecoveryGroup.tsx';
 import { SessionRows } from './SessionRows.tsx';
 import { StillActingGroup } from './StillActingGroup.tsx';
 import { sec } from './strings.ts';
@@ -20,6 +21,7 @@ export function SecuritySection() {
   return (
     <Grid>
       <LoginGroup hasPassword={hasPassword} totpEnabled={totpEnabled} />
+      <RecoveryGroup hasPassword={hasPassword} />
       <Group title={sec.sessions.title} action={<ConnectPhone />}>
         <SessionRows>
           <DeviceRows />

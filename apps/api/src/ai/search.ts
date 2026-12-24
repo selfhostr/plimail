@@ -337,6 +337,7 @@ export class SearchSession {
     if (c.name === 'read_mail' && this.read) return this.readMail(c, onRead);
     if (c.name === 'read_attachment' && this.attachments) return this.readAttachment(c, onRead);
     const fromCalendar = await this.calendar?.call(c.name, c.args, onRead);
+    if (this.calendar?.readOthers) this.justRead = true;
     if (fromCalendar !== undefined) return fromCalendar;
     if (this.lookup && ['list_inbox', 'find_contact', 'plimail_help'].includes(c.name)) {
       if (this.lookups >= AI_LOOKUP_MAX_CALLS) {

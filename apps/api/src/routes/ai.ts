@@ -1243,7 +1243,9 @@ export function registerAiRoutes(api: Api): void {
           attachments: attachmentsFor(userId, message?.messageId),
           lookup: { addresses, now: services.now(), language: r.state.language ?? null },
           ...(calendarSession ? { calendar: calendarSession } : {}),
-          ...(otherMails ? {} : { guard: { open: mail !== undefined || open !== undefined } }),
+          ...(otherMails
+            ? {}
+            : { guard: { open: mail !== undefined || open !== undefined || opened.length > 0 } }),
         }),
         rounds: AI_ASSISTANT_MAX_ROUNDS + (calendar ? AI_CALENDAR_MAX_CALLS : 0),
         action: 'chat',

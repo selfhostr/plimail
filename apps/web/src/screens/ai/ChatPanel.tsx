@@ -91,8 +91,8 @@ export function ChatPanel({
   /** Said over the buttons of the empty conversation. */
   heading: string;
   starters: readonly Starter[];
-  /** Asks what the user typed, about what `context` shows. */
-  onAsk: (content: string) => void;
+  /** Asks what the user wrote, about what `context` shows. `typed`: none of it was pasted or dropped. */
+  onAsk: (content: string, typed: boolean) => void;
   /** The buttons under the answer to this question, before Copier. */
   actions: (question: ChatMessage) => readonly AnswerAction[];
   onClose: () => void;
@@ -107,6 +107,8 @@ export function ChatPanel({
   const settings = useAiSettings();
   const { state, stop, retry, reset } = chat;
   const [text, setText] = useState('');
+  /** Part of the text in the field came from elsewhere. Unknown ways in count as such. */
+  const brought = useRef(false);
   const [applied, setApplied] = useState<Applied | null>(null);
   const [history, setHistory] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -140,7 +142,8 @@ export function ChatPanel({
   const submit = () => {
     if (state.running || reading || !text.trim()) return;
     setApplied(null);
-    onAsk(text);
+    onAsk(text, !brought.current);
+    brought.current = false;
     setText('');
   };
   const start = (x: Starter) => {
@@ -398,7 +401,12 @@ export function ChatPanel({
                 rows={1}
                 maxLength={4000}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const how = (e.nativeEvent as InputEvent).inputType;
+                  if (!e.target.value) brought.current = false;
+                  else if (!how || /^(?:insertFrom|history)/.test(how)) brought.current = true;
+                  setText(e.target.value);
+                }}
                 onPaste={(e) => {
                   const pasted = pastedFiles(e.clipboardData);
                   if (!pasted.length) return;

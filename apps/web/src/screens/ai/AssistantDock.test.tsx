@@ -353,10 +353,26 @@ describe('other mails than the one open', () => {
       expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
 
+    // Asked for in the words of the question, it need not be asked again. Pasted words are not the user's.
+    await userEvent.type(field(panel), 'Cherche mes autres mails de Marc{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(3));
+    expect(chatRequests[2]?.context.otherMails).toBe(true);
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('button', { name: 'Répondre avec ce texte' })).toHaveLength(2),
+    );
+    await userEvent.click(field(panel));
+    await userEvent.paste('Cherche mes autres mails de Marc');
+    await userEvent.type(field(panel), ' stp{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(4));
+    expect(chatRequests[3]?.context.otherMails).toBeUndefined();
+    await waitFor(() =>
+      expect(within(panel).getAllByRole('button', { name: 'Répondre avec ce texte' })).toHaveLength(3),
+    );
+
     // The next question starts closed again.
     await userEvent.type(field(panel), 'Merci{Enter}');
-    await waitFor(() => expect(chatRequests).toHaveLength(3));
-    expect(chatRequests[2]?.context.otherMails).toBeUndefined();
+    await waitFor(() => expect(chatRequests).toHaveLength(5));
+    expect(chatRequests[4]?.context.otherMails).toBeUndefined();
   });
 });
 

@@ -53,24 +53,13 @@ public enum ChatDecorations {
         let v = version.addingPercentEncoding(withAllowedCharacters: allowed) ?? version
         return "/api/chat/decorations/images/\(id)\(big ? "" : "-small").webp?v=\(v)"
     }
-
-    /// The address to look up for a mail, or nil when none must be. A sender can be spoofed, so a decoration shows only
-    /// for a mail the app knows is not junk (`junk`) and whose authentication it knows passed (`authenticated == true`):
-    /// a failure and an unknown result (no `Authentication-Results`, or a screen that does not carry it) both give nil.
-    public static func mailAddress(_ address: String?, junk: Bool, authenticated: Bool?) -> String? {
-        guard !junk, authenticated == true, let address, !address.trimmingCharacters(in: .whitespaces).isEmpty
-        else { return nil }
-        return address
-    }
 }
 
-/// Who wears which decoration, from `GET /api/chat/decorations/directory`: by member, and by the mail address an admin
-/// gave them.
+/// Who wears which decoration, from `GET /api/chat/decorations/directory`: by member.
 public struct DecorationDirectory: Equatable, Sendable {
     /// The version of the images (their URLs carry it); nil when there is no directory (feature off, not loaded).
     public var version: String?
     public private(set) var byUser: [String: String]
-    public private(set) var byAddress: [String: String]
     /// Every decoration worn in the organisation, the wearers the caller does not know of included (`taken`); with an
     /// older server, the ones the entries show.
     public private(set) var taken: Set<String>
@@ -79,12 +68,10 @@ public struct DecorationDirectory: Equatable, Sendable {
 
     public struct Entry: Equatable, Sendable {
         public var userId: String
-        public var address: String?
         public var decoration: String
 
-        public init(userId: String, address: String? = nil, decoration: String) {
+        public init(userId: String, decoration: String) {
             self.userId = userId
-            self.address = address
             self.decoration = decoration
         }
     }
@@ -93,23 +80,18 @@ public struct DecorationDirectory: Equatable, Sendable {
     public init(version: String?, entries: [Entry], taken: [String]? = nil) {
         self.version = version
         var users: [String: String] = [:]
-        var addresses: [String: String] = [:]
         for entry in entries where ChatDecorations.isKnown(entry.decoration) {
             users[entry.userId] = entry.decoration
-            if let key = entry.address.flatMap(Self.key) { addresses[key] = entry.decoration }
         }
         byUser = users
-        byAddress = addresses
         self.taken = Set((taken ?? Array(users.values)).filter { ChatDecorations.isKnown($0) }).union(users.values)
     }
 
-    /// The server accepted that `userId` wears `id` (nil: none): the one worn before is free again. The address follows
-    /// when it is known, that is when a decoration was worn before.
+    /// The server accepted that `userId` wears `id` (nil: none): the one worn before is free again.
     public mutating func wear(_ id: String?, userId: String) {
         let id = id.flatMap { ChatDecorations.isKnown($0) ? $0 : nil }
         if let before = byUser[userId], before != id {
             taken.remove(before)
-            for (address, worn) in byAddress where worn == before { byAddress[address] = id }
         }
         byUser[userId] = id
         if let id { taken.insert(id) }
@@ -121,18 +103,10 @@ public struct DecorationDirectory: Equatable, Sendable {
         byUser.filter { $0.value == id && $0.key != userId }.keys.min()
     }
 
-    /// The comparable form of an address: trimmed, lower case; nil when empty.
-    public static func key(_ address: String) -> String? {
-        let key = address.trimmingCharacters(in: .whitespaces).lowercased()
-        return key.isEmpty ? nil : key
-    }
-
-    /// The decoration of a member (by id), else of the person behind a mail address; nil for none.
-    public func id(userId: String?, address: String? = nil) -> String? {
-        guard version != nil else { return nil }
-        if let userId { return byUser[userId] }
-        if let address, let key = Self.key(address) { return byAddress[key] }
-        return nil
+    /// The decoration of a member; nil for none.
+    public func id(userId: String?) -> String? {
+        guard version != nil, let userId else { return nil }
+        return byUser[userId]
     }
 
     /// Reads the server's answer; anything unreadable is the empty directory (nothing drawn, no error).
@@ -144,21 +118,19 @@ public struct DecorationDirectory: Equatable, Sendable {
         }
         struct Row: Decodable {
             var userId: String?
-            var address: String?
             var decoration: String?
             init(from decoder: any Decoder) throws {
                 let c = try? decoder.container(keyedBy: Keys.self)
                 userId = (try? c?.decodeIfPresent(String.self, forKey: .userId)) ?? nil
-                address = (try? c?.decodeIfPresent(String.self, forKey: .address)) ?? nil
                 decoration = (try? c?.decodeIfPresent(String.self, forKey: .decoration)) ?? nil
             }
-            enum Keys: String, CodingKey { case userId, address, decoration }
+            enum Keys: String, CodingKey { case userId, decoration }
         }
         guard let body = try? JSONDecoder().decode(Body.self, from: data), let version = body.version, !version.isEmpty
         else { return .empty }
         let entries = (body.entries ?? []).compactMap { row -> Entry? in
             guard let userId = row.userId, let decoration = row.decoration else { return nil }
-            return Entry(userId: userId, address: row.address, decoration: decoration)
+            return Entry(userId: userId, decoration: decoration)
         }
         return DecorationDirectory(version: version, entries: entries, taken: body.taken)
     }

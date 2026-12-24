@@ -226,10 +226,7 @@ struct ReadView: View {
                 .accessibilityIdentifier("openMail")
             } else {
                 ReaderMailRow(
-                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses,
-                    decorationAddress: mail.summary.decorationAddress(
-                        inJunk: mayBeJunk(mail.summary, folder: mail.folder),
-                        namesRecipients: isOwnSent(mail) || mail.summary.listRecipients(ownAddresses: store.ownAddresses) != nil)
+                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses
                 ) { current = mail.summary }
                 .id(mail.id)
             }
@@ -271,28 +268,8 @@ struct ReadView: View {
             } ?? false
     }
 
-    /// Whose decoration the header's avatar wears: the sender's, only when the server vouches for them (the message's
-    /// own answer first, once it is the open one's), never in Junk nor for the user's own sent reply.
-    private var senderDecorationAddress: String? {
-        if case .mailbox(let mailbox) = scope, mailbox.role == .sent || mailbox.role == .drafts { return nil }
-        guard !currentIsOwnSent else { return nil }
-        var shown = current
-        if let verified = openDetail?.senderVerified { shown.senderVerified = verified }
-        let folder = openDetail?.folder ?? mails.first { $0.id == current.id }?.folder
-        return shown.decorationAddress(inJunk: mayBeJunk(shown, folder: folder), namesRecipients: false)
-    }
-
     /// `detail` when it is the open mail's: when another mail takes its place, the last one's stays for a moment.
     private var openDetail: MessageDetail? { detail?.id == current.id ? detail : nil }
-
-    /// For the senders' decorations: a mail in Junk, whatever list or conversation it is read from, or in a folder that
-    /// may be Junk as far as this phone knows. A row that does not say its folder is in the one its list shows.
-    private func mayBeJunk(_ mail: MessageSummary, folder: String?) -> Bool {
-        if case .mailbox(let mailbox) = scope, mailbox.role == .junk { return true }
-        guard let folder = folder ?? mail.folder else { return false }
-        if case .mailbox(let mailbox) = scope, mailbox.accountId == mail.accountId, mailbox.path == folder { return false }
-        return FolderRules.isJunk(folder, in: store.folders[mail.accountId]) != false
-    }
 
     /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
     private var unlocking: Binding<Bool> {
@@ -325,8 +302,7 @@ struct ReadView: View {
             HStack(spacing: 10) {
                 SenderAvatar(
                     initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
-                    client: store.sample == nil ? store.client : nil, chosen: false,
-                    address: senderDecorationAddress)
+                    client: store.sample == nil ? store.client : nil, chosen: false)
                     // Another mail: another avatar, with nothing left of the last sender's icon.
                     .id(current.id)
                 VStack(alignment: .leading, spacing: 0) {
@@ -616,8 +592,6 @@ struct ReadView: View {
         let known = Dictionary(mails.map { ($0.id, $0.summary) }, uniquingKeysWith: { first, _ in first })
         mails = mine.map { mail in
             var row = known[mail.message.id] ?? mail.message
-            // The list may be older than this answer (a kept one, or read before the server looked at the mail).
-            row.senderVerified = mail.message.senderVerified
             return ReaderMail(summary: row, folder: mail.folder)
         }
         // The summaries the list gave carry their conversation and role; the others are the user's own sent mail by

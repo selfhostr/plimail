@@ -3,7 +3,7 @@ import Testing
 
 @testable import PlimailKit
 
-// Whose decoration a mail's sender wears (specs/api/mail-sender-verified.md): only when the server vouches for the sender.
+// The server's verdict on a mail's sender is kept and decoded; no avatar of a mail wears a badge any more.
 
 private func row(
     _ verified: Bool?, from: String? = "camille@example.net", conversation: ConversationInfo? = nil
@@ -14,29 +14,6 @@ private func row(
 }
 
 @Suite struct SenderVerifiedDecoration {
-    @Test func onlyAnExactTrueDecorates() {
-        #expect(row(true).decorationAddress(inJunk: false, namesRecipients: false) == "camille@example.net")
-        #expect(row(false).decorationAddress(inJunk: false, namesRecipients: false) == nil)
-        #expect(row(nil).decorationAddress(inJunk: false, namesRecipients: false) == nil)
-    }
-
-    @Test func neverInJunkNorForARecipientNorForAnEmptyAddress() {
-        #expect(row(true).decorationAddress(inJunk: true, namesRecipients: false) == nil)
-        // A Sent or Drafts row, or a row naming who the user's own mail went to.
-        #expect(row(true).decorationAddress(inJunk: false, namesRecipients: true) == nil)
-        #expect(row(true, from: nil).decorationAddress(inJunk: false, namesRecipients: false) == nil)
-        #expect(row(true, from: "  ").decorationAddress(inJunk: false, namesRecipients: false) == nil)
-    }
-
-    @Test func theUsersOwnReplyShownAsContextWearsNone() {
-        let context = ConversationInfo(threadId: "t", count: 2, subject: nil, role: .sent)
-        #expect(row(true, conversation: context).decorationAddress(inJunk: false, namesRecipients: false) == nil)
-        let member = ConversationInfo(threadId: "t", count: 2, subject: nil, role: .folder)
-        #expect(row(true, conversation: member).decorationAddress(inJunk: false, namesRecipients: false) != nil)
-        // Each mail of a conversation answers for its own sender: a verified opener does not carry the others.
-        #expect(row(false, conversation: member).decorationAddress(inJunk: false, namesRecipients: false) == nil)
-    }
-
     @Test func aFlagChangeLeavesTheVerdictAlone() {
         var mail = row(true)
         mail.apply(.init(id: "m1", isRead: false, isStarred: true))
@@ -57,7 +34,6 @@ private func row(
     @Test func aRowKeptByThePreviousVersionStillDecodesAsUnknown() throws {
         let old = try decoded { $0.removeValue(forKey: "senderVerified") }
         #expect(old.senderVerified == nil)
-        #expect(old.decorationAddress(inJunk: false, namesRecipients: false) == nil)
         #expect(try decoded { $0["senderVerified"] = NSNull() }.senderVerified == nil)
     }
 

@@ -13,6 +13,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.serializer
+import kotlinx.serialization.serializerOrNull
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.descriptors.capturedKClass
+import kotlinx.serialization.modules.SerializersModule
 
 /*
  * A later server may send a value an enumeration of the contract does not have yet (a new status, a new kind). The
@@ -31,21 +35,28 @@ import kotlinx.serialization.serializer
  */
 
 /** [element] with the objects the app cannot read left out of its lists, or null when [element] itself is one. */
-internal fun scrub(element: JsonElement, descriptor: SerialDescriptor): JsonElement? = when (descriptor.kind) {
+@OptIn(ExperimentalSerializationApi::class)
+internal fun scrub(element: JsonElement, descriptor: SerialDescriptor, module: SerializersModule): JsonElement? = when (descriptor.kind) {
+    // The generator marks some enumerations @Contextual: read the descriptor of what the runtime really uses.
+    SerialKind.CONTEXTUAL -> {
+        val type = descriptor.capturedKClass
+        val real = type?.let { module.getContextual(it)?.descriptor ?: it.serializerOrNull()?.descriptor }
+        if (real == null || real.kind == SerialKind.CONTEXTUAL) element else scrub(element, real, module)
+    }
     SerialKind.ENUM -> {
         val word = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (word != null && (0 until descriptor.elementsCount).none { descriptor.getElementName(it) == word }) null else element
     }
-    StructureKind.CLASS -> if (element is JsonObject) scrubObject(element, descriptor) else element
+    StructureKind.CLASS -> if (element is JsonObject) scrubObject(element, descriptor, module) else element
     StructureKind.LIST -> if (element is JsonArray) {
         val inner = descriptor.getElementDescriptor(0)
-        JsonArray(element.mapNotNull { scrub(it, inner) })
+        JsonArray(element.mapNotNull { scrub(it, inner, module) })
     } else {
         element
     }
     StructureKind.MAP -> if (element is JsonObject) {
         val inner = descriptor.getElementDescriptor(1)
-        JsonObject(element.mapNotNull { (key, value) -> scrub(value, inner)?.let { key to it } }.toMap())
+        JsonObject(element.mapNotNull { (key, value) -> scrub(value, inner, module)?.let { key to it } }.toMap())
     } else {
         element
     }
@@ -53,14 +64,14 @@ internal fun scrub(element: JsonElement, descriptor: SerialDescriptor): JsonElem
     else -> element
 }
 
-private fun scrubObject(obj: JsonObject, descriptor: SerialDescriptor): JsonElement? {
+private fun scrubObject(obj: JsonObject, descriptor: SerialDescriptor, module: SerializersModule): JsonElement? {
     var changed: MutableMap<String, JsonElement>? = null
     fun edit() = changed ?: obj.toMutableMap().also { changed = it }
     for (i in 0 until descriptor.elementsCount) {
         val name = descriptor.getElementName(i)
         val value = obj[name] ?: continue
         val inner = descriptor.getElementDescriptor(i)
-        val kept = scrub(value, inner)
+        val kept = scrub(value, inner, module)
         when {
             // A property that may be null or absent is: nothing is better than a word the app cannot read.
             kept == null && inner.isNullable -> edit()[name] = JsonNull
@@ -77,7 +88,7 @@ private fun scrubObject(obj: JsonObject, descriptor: SerialDescriptor): JsonElem
 fun <T> Json.decodeLenient(serializer: KSerializer<T>, text: String): T = try {
     decodeFromString(serializer, text)
 } catch (e: SerializationException) {
-    val fixed = scrub(parseToJsonElement(text), serializer.descriptor) ?: throw e
+    val fixed = scrub(parseToJsonElement(text), serializer.descriptor, serializersModule) ?: throw e
     decodeFromJsonElement(serializer, fixed)
 }
 
@@ -85,7 +96,7 @@ fun <T> Json.decodeLenient(serializer: KSerializer<T>, text: String): T = try {
 fun <T> Json.decodeLenient(serializer: KSerializer<T>, element: JsonElement): T = try {
     decodeFromJsonElement(serializer, element)
 } catch (e: SerializationException) {
-    val fixed = scrub(element, serializer.descriptor) ?: throw e
+    val fixed = scrub(element, serializer.descriptor, serializersModule) ?: throw e
     if (fixed == element) throw e
     decodeFromJsonElement(serializer, fixed)
 }

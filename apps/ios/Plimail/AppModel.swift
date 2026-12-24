@@ -605,6 +605,7 @@ final class AppModel {
         if departure() == left { defaults.removeObject(forKey: Self.leftKey) }
         await refreshIfDue()
         refreshWidgets()
+        if case .mail = screen, !unconfirmed, let client { Task { await PushCenter.shared.renewIfDue(client: client) } }
     }
 
     // MARK: Widgets

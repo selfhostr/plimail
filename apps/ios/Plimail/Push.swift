@@ -92,6 +92,8 @@ final class PushCenter {
 
     private static let installKey = "pushInstallId"
     private static let relayKey = "pushRelay"
+    private static let registeredKey = "pushRegisteredAt"
+    private static let triedKey = "pushTriedAt"
     @ObservationIgnored private var waiting: CheckedContinuation<Data?, Never>?
     private let defaults = UserDefaults.standard
     /// The signed-in client, for "Marquer comme lu" while the app runs.
@@ -149,8 +151,20 @@ final class PushCenter {
         Locale.current.identifier(.bcp47).components(separatedBy: "-u-").first ?? "en"
     }
 
+    /// The app is back on screen: a registration that is a week old, or missing, is made again. Never a question to the user:
+    /// one who was not asked yet is asked at a launch.
+    func renewIfDue(client: PlimailClient) async {
+        guard
+            PushRenewal.isDue(
+                registered: defaults.object(forKey: Self.registeredKey) as? Date, tried: defaults.object(forKey: Self.triedKey) as? Date),
+            await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .notDetermined
+        else { return }
+        await enable(client: client)
+    }
+
     func enable(client: PlimailClient) async {
         self.client = client
+        defaults.set(Date.now, forKey: Self.triedKey)
         // The server first: no permission asked where push cannot work.
         guard let config = try? await client.pushConfig(), config.isAvailable, let relayURL = config.relayURL,
             let vapidKey = config.vapidPublicKey
@@ -182,7 +196,10 @@ final class PushCenter {
             let id = try await client.registerPushDevice(
                 endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, xwing: xwing,
                 appVersion: version, locale: Self.pushLocale, previews: preview.asksServerForPreviews)
+            // The relay or the instance's key changed: the install it knew this phone by is of no use any more.
+            if let old = defaults.string(forKey: Self.installKey), old != id { try? await client.unregisterPushDevice(id: old) }
             defaults.set(id, forKey: Self.installKey)
+            defaults.set(Date.now, forKey: Self.registeredKey)
             defaults.set(
                 try JSONEncoder().encode(Saved(origin: relayURL, registration: registration, apnsToken: hex)),
                 forKey: Self.relayKey)
@@ -211,6 +228,8 @@ final class PushCenter {
         }
         defaults.removeObject(forKey: Self.installKey)
         defaults.removeObject(forKey: Self.relayKey)
+        defaults.removeObject(forKey: Self.registeredKey)
+        defaults.removeObject(forKey: Self.triedKey)
         PushKeyStore.main.delete()
         self.client = nil
         opening = nil

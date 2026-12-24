@@ -76,6 +76,16 @@ const TESTS_PER_MINUTE = 10;
 /** Each create starts an IMAP connection, each reconnect another login: per-user minute budgets. */
 export const CREATES_PER_MINUTE = 10;
 export const RECONNECTS_PER_MINUTE = 20;
+/** Edits of a connection a user may make per minute: each one logs in to the mail server. */
+export const CONNECTION_EDITS_PER_MINUTE = 20;
+/**
+ * Logins a user may ask for with a typed password, on one mailbox of one server, in ten minutes: adding,
+ * testing and editing count together, over all of the user's accounts. The engine's own wait after a refused
+ * password (5 min and more) starts over at each of them, so without this Plimail could be used to guess a
+ * password, and the mail server would ban the instance's address for everybody.
+ */
+export const LOGINS_PER_MAILBOX = 15;
+const LOGINS_WINDOW_MS = 10 * 60_000;
 /** Most mail accounts one user may have: each one holds IMAP connections and a sync loop. */
 export const MAX_ACCOUNTS_PER_USER = 50;
 const SIGNATURE_MOVED = {
@@ -231,6 +241,24 @@ export const registerAccountRoutes: RouteModule = (api) => {
   const INSECURE_TLS_REFUSED =
     'Skipping TLS verification is not allowed: admin must enable "Allow insecure TLS"';
 
+  /** Counts one login asked for with a typed password; the 429 answer once the mailbox had too many. */
+  function tooManyLogins(
+    c: Context<AppEnv>,
+    host: string | null | undefined,
+    login: string | null | undefined,
+  ) {
+    const mailbox = [host, login].map((v) => (v ?? '').trim().toLowerCase()).join('\n');
+    const key = `account-login:${ownerId(c)}:${mailbox}`;
+    const rate = acc.rateLimiter.consume(key, LOGINS_PER_MAILBOX, LOGINS_WINDOW_MS);
+    if (!rate.limited) return null;
+    c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+    return c.json({ error: 'Too many sign-in attempts for this mailbox, try again in a few minutes' }, 429);
+  }
+
+  /** What `tooManyLogins` counts a JMAP account under: its server, or its domain before one is known. */
+  const jmapServer = (url: string | null | undefined, email: string) =>
+    hostOf(url ?? null) ?? email.split('@').pop();
+
   /** Validates a host and port pair as `IMAP` or `SMTP`; the error text, or null. */
   async function checkServer(
     label: 'IMAP' | 'SMTP',
@@ -370,6 +398,12 @@ export const registerAccountRoutes: RouteModule = (api) => {
       // stored with the row); the IMAP and SMTP fields do not apply.
       let jmap: { settings: JmapSettings; user: string | null; secret: string } | null = null;
       if (protocol === 'jmap') {
+        const busy = tooManyLogins(
+          c,
+          jmapServer(body.jmap_session_url?.trim(), body.email_address),
+          body.auth_user || body.email_address,
+        );
+        if (busy) return busy;
         const found = await probeJmap(
           { ...body, email_address: body.email_address.trim() },
           { url: body.jmap_session_url?.trim() || null },
@@ -401,6 +435,10 @@ export const registerAccountRoutes: RouteModule = (api) => {
         if (body.imap_skip_tls_verify === true && !settings.allowInsecureTls) {
           return c.json({ error: INSECURE_TLS_REFUSED }, 400);
         }
+        const busy = body.auth_pass
+          ? tooManyLogins(c, body.imap_host, body.auth_user || body.email_address)
+          : null;
+        if (busy) return busy;
       }
 
       const imapPort = body.imap_port ?? 993;
@@ -676,6 +714,24 @@ export const registerAccountRoutes: RouteModule = (api) => {
       }
       if (Object.keys(patch).length === 0) return c.json({ error: 'No valid fields to update' }, 400);
 
+      if (RECONNECT_ON.some((k) => k in patch)) {
+        const rate = acc.rateLimiter.consume(`account-edit:${userId}`, CONNECTION_EDITS_PER_MINUTE, 60_000);
+        if (rate.limited) {
+          c.header('Retry-After', String(Math.max(1, Math.ceil(rate.resetMs / 1000))));
+          return c.json({ error: 'Too many changes of connection settings, try again in a minute' }, 429);
+        }
+      }
+      if (patch.auth_pass) {
+        const server =
+          owned.protocol === 'jmap'
+            ? jmapServer((await store.jmapSettings(owned.id))?.sessionUrl, owned.email_address)
+            : ((patch.imap_host as string | null | undefined) ?? owned.imap_host);
+        const login =
+          (patch.auth_user as string | null | undefined) || owned.auth_user || owned.email_address;
+        const busy = tooManyLogins(c, server, login);
+        if (busy) return busy;
+      }
+
       const updated = await store.update(userId, params.id, patch as AccountPatch);
       if (!updated) return notFound(c);
       // The engine caches the categorization switch per account: the next sync must see the new one.
@@ -751,6 +807,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
       const account = await store.find(ownerId(c), params.id);
       if (!account) return notFound(c);
       const id = account.id;
+      if (syncStatusOf(engine.health(id), null).last_error_reason === 'auth_refused') {
+        // The refused password again: the same count as typing it.
+        const busy = tooManyLogins(c, account.imap_host, account.auth_user || account.email_address);
+        if (busy) return busy;
+      }
       const { waitMs, pollMs } = acc.reconnect;
       // An explicit reconnect means try now. With `wait`, the old error is forgotten when the attempt begins:
       // "a connect is already running" must read as still connecting, not as the previous failure.
@@ -977,8 +1038,11 @@ export const registerAccountRoutes: RouteModule = (api) => {
           const secret = stored.auth_pass ? decrypt(stored.auth_pass, acc.encryptionKey) : null;
           if (secret) kept = { user: stored.auth_user, secret, host: hostOf(saved?.sessionUrl ?? null) };
         }
+        const address = body.email_address ?? stored?.email_address ?? '';
+        const busy = kept ? null : tooManyLogins(c, jmapServer(url, address), body.auth_user || address);
+        if (busy) return busy;
         const found = await probeJmap(
-          { ...body, email_address: body.email_address ?? stored?.email_address ?? '' },
+          { ...body, email_address: address },
           { url, ...(kept ? { stored: kept } : {}) },
         );
         if ('error' in found) return c.json({ error: found.error }, 400);
@@ -1025,6 +1089,10 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (body.imap_skip_tls_verify === true && !stored?.imap_skip_tls_verify && !settings.allowInsecureTls) {
         return c.json({ error: INSECURE_TLS_REFUSED }, 400);
       }
+      const busy =
+        (body.auth_pass ? tooManyLogins(c, imapHost, imapUser) : null) ??
+        (body.smtp_auth_pass && smtpHost ? tooManyLogins(c, smtpHost, smtpUser) : null);
+      if (busy) return busy;
 
       const budget = acc.testTimeoutMs;
       const guarded = async (

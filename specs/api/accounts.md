@@ -348,6 +348,11 @@ Responses:
   credentials`, ...); nothing is saved then.
 - `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
   a minute per user, checked first (before the body checks). New.
+- `429` `Too many sign-in attempts for this mailbox, try again in a few minutes` with `Retry-After`: more than
+  15 logins with a typed password on one server and user name in 10 minutes, for one user over all their
+  accounts. `accounts.create`, `accounts.test` and `accounts.update` count together, and so does
+  `accounts.reconnect` while the account's error is a refused password. Each of these starts the engine's wait
+  after a refused password over, so without the count Plimail could be used to guess a password.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
 
 Side effects: when `protocol` is `imap` an immediate connection attempt starts in the background (its
@@ -505,7 +510,9 @@ an administrator's change of someone's account ([admin-user-accounts](admin.md#a
 
 Responses: `200` the account object; `400` the validation errors above, `No valid fields to update` when no
 writable key is present, `Name cannot contain control characters`, `Sender name cannot contain control
-characters`, `IMAP: ...` and `SMTP: ...` for host or port; `404 Account not found`; `409` as above.
+characters`, `IMAP: ...` and `SMTP: ...` for host or port; `404 Account not found`; `409` as above; `429` with
+`Retry-After` after 20 edits of the connection (or of `enabled`) in a minute, or 15 logins with a typed password in
+10 minutes (as `accounts.create`).
 Note the old code checks `imap_port` and `smtp_port` for whitelist compliance but a host may be changed
 without a port.
 

@@ -858,6 +858,46 @@ describe('accounts', () => {
     expect(deps.mailAccounts.store.accounts.size).toBe(50);
   });
 
+  describe('logins asked for with a typed password', () => {
+    const TOO_MANY = { error: 'Too many sign-in attempts for this mailbox, try again in a few minutes' };
+
+    it('counts them for a mailbox over all the accounts of a user, whatever else the user does', async () => {
+      const { deps, call, add, tick } = await setup();
+      const a = await add();
+      const b = await add();
+      for (let i = 0; i < 13; i++) {
+        const id = i % 2 ? a.id : b.id;
+        const r = await call('PUT', `/api/accounts/${id}`, { auth_pass: `guess-${i}` });
+        expect(r.status, `${i}`).toBe(200);
+      }
+      await tick();
+      const before = deps.engine.calls.length;
+      const over = await call('PUT', `/api/accounts/${a.id}`, { auth_pass: 'guess-13' });
+      expect([over.status, over.json]).toEqual([429, TOO_MANY]);
+      expect(Number(over.res.headers.get('retry-after'))).toBeGreaterThan(60);
+      await tick();
+      expect(deps.engine.calls).toHaveLength(before);
+      // another mailbox, and what does not log in, go on
+      const c = await add({ auth_user: 'someone-else' });
+      expect((await call('PUT', `/api/accounts/${c.id}`, { auth_pass: 'x' })).status).toBe(200);
+      expect((await call('PUT', `/api/accounts/${a.id}`, { name: 'Renamed' })).status).toBe(200);
+      // the refused password again is one more attempt, a working account is not
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect`)).status).toBe(200);
+      const health = deps.engine.health(a.id);
+      deps.engine.health = () => ({ ...health, lastError: 'Authentication failed' });
+      expect((await call('POST', `/api/accounts/${a.id}/reconnect`)).json).toEqual(TOO_MANY);
+    });
+
+    it('limits edits of the connection to 20 a minute, and no other edit', async () => {
+      const { call, add } = await setup();
+      const a = await add();
+      const put = (body: unknown) => call('PUT', `/api/accounts/${a.id}`, body);
+      for (let i = 0; i < 20; i++) expect((await put({ enabled: i % 2 === 0 })).status).toBe(200);
+      expect((await put({ enabled: true })).status).toBe(429);
+      expect((await put({ name: 'Renamed' })).status).toBe(200);
+    });
+  });
+
   describe('reconnect', () => {
     it('is limited to 20 a minute per user', async () => {
       const { call, add } = await setup();

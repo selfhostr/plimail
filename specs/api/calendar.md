@@ -854,9 +854,8 @@ dropped when it is at least as new as the calendar's copy; own organized meeting
 meetings and meetings with the user not invited are dropped.
 
 <a id="sender-checks"></a>Sender checks (RFC 5546 3.2, RFC 6047 3): a mail speaks for the ORGANIZER of a meeting (`verified`) only when its
-From is the ORGANIZER's address and the server that received it does not refuse to vouch for that From
-(`sender_verified` of [mail-sender-verified.md](mail-sender-verified.md) is not `false`; `null`, nothing could be said:
-the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
+From is the ORGANIZER's address and the server that received it does not report a failure for it (`senderState` of
+[mail-sender-verified.md](mail-sender-verified.md#three-states) is not `failed`; `unknown`: the From alone counts). A Sender header and a `SENT-BY` are written by whoever sends the mail: they never count.
 
 - Only a verified mail revises or cancels a meeting already known, and only one of the same ORGANIZER: the calendar
   copy's, else that of the invitation that arrived first. Any other mail changes nothing in the list; its own card
@@ -870,8 +869,8 @@ the From alone counts). A Sender header and a `SENT-BY` are written by whoever s
 In practice: an invitation, update or cancellation from Outlook, Google or Apple whose From is the organizer is
 verified, also when an assistant sent it on their behalf (From the organizer, Sender the assistant). Unverified: an
 invitation forwarded as it is, one an assistant sends from their own address (`SENT-BY`), one sent by a service or
-for a shared calendar, and any mail for which the receiving server gives no verdict that holds (Microsoft 365 for mail between two
-people of one organisation, a server that writes no `Authentication-Results`).
+for a shared calendar, and any mail that failed the check of the receiving server (a forged From, or a mailing list that
+changed the mail).
 
 Response 200:
 

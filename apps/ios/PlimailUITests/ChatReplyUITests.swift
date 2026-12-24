@@ -67,6 +67,13 @@ final class ChatReplyUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["chatReplyBanner"].waitForExistence(timeout: 10))
         tapWhenReady(app.buttons["chatReplyCancel"])
         XCTAssertTrue(app.descendants(matching: .any)["chatReplyBanner"].waitForNonExistence(timeout: 10))
+        // The keyboard is up since « Répondre »: on the tall screens it lifts the question under the title bar, where a press
+        // reaches the bar and not the message. Back in sight first, as a user would.
+        let title = app.staticTexts["chatThreadTitle"]
+        for _ in 0..<4 where question.frame.minY < title.frame.maxY + 40 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+        }
         question.press(forDuration: 0.9)
         tapWhenReady(app.buttons["chatReplyMessage"])
         let field = app.textFields["chatField"].exists ? app.textFields["chatField"] : app.textViews["chatField"]

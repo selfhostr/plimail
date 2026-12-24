@@ -135,7 +135,7 @@ class RoomsEventsTest {
         fun frame(count: Int, vararg ids: String) =
             """{"type":"new_messages","accountId":"a1","folder":"INBOX","messages":[${ids.joinToString(",") { """{"id":"$it","subject":null}""" }}],"count":$count,"alertMessages":[],"alertCount":0}"""
         assertEquals(MailNews.Arrived("a1", "INBOX", listOf("m1", "m2"), all = true), newMailFrame(frame(2, "m1", "m2"))?.news)
-        assertEquals(false, newMailFrame(frame(9, "m1", "m2", "m3", "m4", "m5"))?.news?.all)
+        assertEquals(false, (newMailFrame(frame(9, "m1", "m2", "m3", "m4", "m5"))?.news as MailNews.Arrived).all)
         // Filed elsewhere by a rule: nothing came in this folder.
         assertNull(newMailFrame(frame(0)))
         for (other in listOf("", "[]", """{"type":"sync_complete","accountId":"a1"}""", """{"type":"new_messages","folder":"INBOX"}""", """{"type":"chat","kind":"message"}""")) {

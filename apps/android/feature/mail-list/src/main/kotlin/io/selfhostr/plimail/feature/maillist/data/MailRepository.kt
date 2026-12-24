@@ -452,11 +452,11 @@ class MailRepository @Inject constructor(
     /** What the server says some messages are now ([MailNews.Flagged]), without a request. */
     fun flagged(changes: List<MailNews.Flags>) {
         val byId = changes.associateBy { it.id }
-        val different = _pages.value.values.any { page -> page.rows.any { row -> byId[row.id]?.let { row.with(it) != row } == true } }
-        if (different) editRows(byId.keys) { row -> byId[row.id]?.let(row::with) ?: row }
+        val different = _pages.value.values.any { page -> page.rows.any { row -> byId[row.id]?.let { row.flagged(it) != row } == true } }
+        if (different) editRows(byId.keys) { row -> byId[row.id]?.let { row.flagged(it) } ?: row }
     }
 
-    private fun MailRow.with(f: MailNews.Flags) =
+    private fun MailRow.flagged(f: MailNews.Flags) =
         (f.read?.let { withRead(it) } ?: this).let { it.copy(isStarred = f.starred ?: it.isStarred, labels = f.labels ?: it.labels) }
 
     /**

@@ -22,10 +22,12 @@ import io.selfhostr.plimail.api.models.ReminderRelative
 import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
+import io.selfhostr.plimail.core.network.AnswerTooLargeException
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.Patch
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,9 +38,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -272,10 +276,15 @@ class AgendaViewModel @Inject constructor(
 
     private suspend fun fetchEvents() {
         val s = _state.value
-        val range = fetchRange(s.view, s.selected, s.visibleMonth)
-        val from = range.start.atStartOfDay(s.zone).toInstant().toString()
-        val to = range.end.plusDays(1).atStartOfDay(s.zone).toInstant().toString()
-        val loaded = api.calendarListEvents(from, to, s.zone.id).bodyOrThrow().events
+        val wide = fetchRange(s.view, s.selected, s.visibleMonth)
+        val (range, all) = try {
+            wide to eventsOf(wide, s.zone)
+        } catch (e: AnswerTooLargeException) {
+            // Too much for a month: the days on screen alone, if they are fewer.
+            val narrow = neededRange(s.view, s.selected, s.visibleMonth)?.takeIf { it != wide } ?: throw e
+            narrow to eventsOf(narrow, s.zone)
+        }
+        val loaded = if (all.size <= MaxDayEvents) all else withContext(Dispatchers.Default) { all.drawable(range, s.zone) }
         _state.update { st ->
             // What is waiting to be deleted stays hidden, and what is waiting to be answered keeps its answer.
             val events = loaded.applying(st.pending)
@@ -283,10 +292,17 @@ class AgendaViewModel @Inject constructor(
                 events = events,
                 loaded = range,
                 loading = false,
+                error = if (loaded.size < all.size) AgendaError.TooMany else st.error,
                 detail = st.detail?.let { d -> events.firstOrNull { it.id == d.id } ?: d },
             )
         }
     }
+
+    private suspend fun eventsOf(range: DayRange, zone: ZoneId): List<Occurrence> = api.calendarListEvents(
+        range.start.atStartOfDay(zone).toInstant().toString(),
+        range.end.plusDays(1).atStartOfDay(zone).toInstant().toString(),
+        zone.id,
+    ).bodyOrThrow().events
 
     /** "Synchroniser": every calendar account against its CalDAV server, then a reload. */
     fun sync() {
@@ -849,7 +865,11 @@ class AgendaViewModel @Inject constructor(
 
     // ---- Errors -----------------------------------------------------------------------------------------
 
-    private fun loadError(e: Exception): AgendaError = if (e is IOException) AgendaError.Network else AgendaError.Load
+    private fun loadError(e: Exception): AgendaError = when (e) {
+        is AnswerTooLargeException -> AgendaError.TooMany
+        is IOException -> AgendaError.Network
+        else -> AgendaError.Load
+    }
 
     private fun writeError(e: Exception): AgendaError = when {
         e is IOException -> AgendaError.Network

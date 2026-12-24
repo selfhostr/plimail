@@ -22,7 +22,6 @@ import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.chat.RecentChats
 import io.selfhostr.plimail.feature.chat.ShareWork
-import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.offline.OfflineWork
 import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +54,7 @@ class PlimailApplication : Application() {
     lateinit var recentChats: RecentChats
 
     @Inject
-    lateinit var recipients: RecipientCache
+    lateinit var forgetPerson: ForgetPerson
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -67,24 +66,17 @@ class PlimailApplication : Application() {
         sessions.restore()
         // Before anything reads the session: a sign-out, or a fifth wrong PIN, that a kill cut short.
         appLock.finishInterrupted()
-        // Signed out in any way, with a screen or without (a dead token seen by a worker): the PIN's verifier goes at once.
+        // Signed out in any way, with a screen or without (a dead token seen by a worker): all that is theirs goes at once.
+        forgetPerson.follow(sessions.state, scope)
         // Signed in here: the account may have a PIN already, known before the first time the user leaves.
         scope.launch {
             var signedOut = false
             sessions.state.collect {
-                if (it is AuthState.SignedOut) {
-                    appLock.reset()
-                    // Refused in the background, no screen does it (AppViewModel): the addresses kept, and the pushes.
-                    launch(Dispatchers.IO) {
-                        recipients.clear()
-                        push.forget()
-                    }
-                }
                 if (it is AuthState.SignedIn && signedOut) launch { appLock.sync() }
                 signedOut = it is AuthState.SignedOut
             }
         }
-        // The agenda widgets: emptied at sign-out, read again at sign-in.
+        // The agenda widgets: read again at sign-in.
         AgendaWidgets.follow(this, sessions.state, scope)
         // The recent mail kept on the phone: in the background too, and erased with the session.
         OfflineWork.follow(this, sessions.state, scope)

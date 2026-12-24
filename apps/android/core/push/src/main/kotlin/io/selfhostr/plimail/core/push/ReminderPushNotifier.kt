@@ -21,7 +21,8 @@ import java.time.ZoneId
  * reminders the phone sets itself). A tap opens the Agenda on the event.
  */
 class ReminderPushNotifier(private val context: Context) {
-    fun show(payload: CalendarReminderPayload) {
+    /** [hidden]: « Aperçu des notifications : Aucun », even for a push sent before the instance learnt it. */
+    fun show(payload: CalendarReminderPayload, hidden: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -29,7 +30,7 @@ class ReminderPushNotifier(private val context: Context) {
         }
         val res = context.resources
         val notice = ReminderNotice.of(
-            payload,
+            if (hidden) payload.copy(summary = null, location = null) else payload,
             zone = ZoneId.systemDefault(),
             untitled = res.getString(R.string.push_reminder_untitled),
             allDayLabel = res.getString(R.string.push_reminder_all_day),

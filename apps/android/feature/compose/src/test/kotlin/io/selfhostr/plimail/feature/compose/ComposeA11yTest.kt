@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.compose
 
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -50,4 +52,10 @@ class ComposeA11yTest {
             ),
         ),
     )
+
+    @Test
+    fun replyElsewhere() {
+        check(reply.copy(to = listOf(Recipient("autre@ailleurs.example", "Camille Rochat")), replyElsewhere = listOf("autre@ailleurs.example")))
+        compose.onNodeWithText("Répondre à : autre@ailleurs.example").assertIsDisplayed()
+    }
 }

@@ -110,4 +110,19 @@ class AgendaWordsAndReaderTest {
     private fun occurrence(id: String, calendar: String, start: String, end: String, extra: String = "") =
         """{"id":"$id","eventId":"$id","calendarId":"$calendar","readOnly":false,"summary":"$id","allDay":${start.length == 10},
         "start":"$start","end":"$end","attendees":[],"isRecurring":false,"recurrenceCustom":false,"organizerIsMe":true,"myStatus":null$extra}"""
+
+    @Test
+    fun anEventEveryMinuteLeavesTheOthersTheirPlace() {
+        val first = java.time.Instant.parse("2026-12-16T12:00:00Z")
+        val minutes = (0L until 10_000L).joinToString(",") { i ->
+            val at = first.plusSeconds(60 * i).toString()
+            occurrence("minute", "c-work", at, at)
+        }
+        val events = json.decodeFromString<CalendarListEvents200Response>(
+            """{"events":[$minutes,${occurrence("dentiste", "c-home", "2026-12-20T12:00:00.000Z", "2026-12-20T13:00:00.000Z")}]}""",
+        ).events
+        val result = AgendaSnapshotReader.snapshotEvents(events, emptyList(), now, zone)
+        assertEquals(AgendaSnapshot.EVENT_LIMIT, result.size)
+        assertEquals("dentiste", result.last().id)
+    }
 }

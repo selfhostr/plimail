@@ -5,6 +5,7 @@ import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.ui.keepFairly
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.LocalDate
@@ -77,8 +78,14 @@ class AgendaSnapshotReader(private val api: CalendarApi) {
          */
         fun snapshotEvents(occurrences: List<Occurrence>, calendars: List<WidgetCalendar>, now: Long, zone: ZoneId): List<WidgetEvent> {
             val colors = calendars.associate { it.id to it.color }
-            return occurrences.filter { it.status != "CANCELLED" }.mapNotNull { o ->
-                val (start, end) = o.span(zone) ?: return@mapNotNull null
+            // Of thousands of events, the first of each one: an event every minute does not hide the others.
+            val coming = occurrences.filter { it.status != "CANCELLED" }
+                .mapNotNull { o -> o.span(zone)?.let { o to it } }
+                .filter { (_, span) -> span.second > now || (span.second <= span.first && span.first >= now) }
+                .sortedBy { (_, span) -> span.first }
+                .keepFairly(AgendaSnapshot.EVENT_LIMIT, series = { (o, _) -> o.eventId })
+            return coming.map { (o, span) ->
+                val (start, end) = span
                 WidgetEvent(
                     id = o.id,
                     title = o.summary,

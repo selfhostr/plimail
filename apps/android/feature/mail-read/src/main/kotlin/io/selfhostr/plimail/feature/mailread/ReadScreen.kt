@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -333,9 +334,18 @@ private fun readDate(instant: java.time.Instant): String {
 private fun Participants(message: ReaderMessage) {
     val email = message.fromEmail.orEmpty()
     val hasAddress = email.isNotEmpty() && !email.equals(message.senderLabel, ignoreCase = true)
-    if (!hasAddress && message.to.isEmpty() && message.cc.isEmpty()) return
+    val elsewhere = message.replyElsewhere
+    if (!hasAddress && elsewhere.isEmpty() && message.to.isEmpty() && message.cc.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (hasAddress) ParticipantLine(stringResource(R.string.read_header_from), listOf(Address(message.fromName.orEmpty(), email)))
+        if (elsewhere.isNotEmpty()) {
+            Text(
+                stringResource(R.string.read_reply_to, elsewhere.joinToString(", ")),
+                modifier = Modifier.fillMaxWidth().testTag("replyTo"),
+                style = TextStyle(fontSize = FontSize.md, lineHeight = 18.sp),
+                color = PlimailTheme.colors.ink2,
+            )
+        }
         if (message.to.isNotEmpty()) ParticipantLine(stringResource(R.string.read_header_to), message.to)
         if (message.cc.isNotEmpty()) ParticipantLine(stringResource(R.string.read_header_cc), message.cc)
     }

@@ -275,4 +275,37 @@ class PushRegistrarTest {
         assertEquals("de", PushAppInfo.localeTag(java.util.Locale.GERMAN))
         assertEquals("fr", PushAppInfo.localeTag(java.util.Locale.ROOT))
     }
+
+    @Test
+    fun `the keys are gone before the relay is asked, and go even when they cannot be read`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        val kept = store.state
+        val order = mutableListOf<String>()
+        val watched = object : PushStore {
+            override fun read() = kept
+            override fun write(state: PushState) = Unit
+            override fun clear() {
+                order += "clear after ${routes.asked.count { it.startsWith("DELETE") }} DELETE"
+            }
+        }
+        fun registrar(store: PushStore) =
+            PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo("0.1.0", "fr-CH"))
+        registrar(watched).forget()
+        assertEquals("clear after 0 DELETE", order.first())
+        order.clear()
+        registrar(object : PushStore by watched {
+            override fun read(): PushState? = throw PushStoreUnavailableException(IllegalStateException())
+        }).forget()
+        assertTrue(order.isNotEmpty())
+    }
+
+    @Test
+    fun `the phone's own reminders are hidden by a choice, not by the lack of one`() {
+        assertFalse(registrar.hidesContent())
+        store.state = PushState.fresh().copy(previews = false)
+        assertTrue(registrar.hidesContent())
+        store.state = PushState.fresh().copy(previews = true, senderOnly = true)
+        assertFalse(registrar.hidesContent())
+    }
 }

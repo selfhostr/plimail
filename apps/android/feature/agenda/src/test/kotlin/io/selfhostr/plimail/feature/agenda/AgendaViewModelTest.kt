@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.agenda
 
+import kotlinx.serialization.encodeToString
+import io.selfhostr.plimail.core.network.AnswerLimitInterceptor
+import io.selfhostr.plimail.api.models.CalendarListEvents200Response
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
@@ -632,5 +635,32 @@ class AgendaViewModelTest {
         routes["POST /api/calendar/subscriptions"] = 400 to """{"error":"bad url"}"""
         vm.subscribe("https://nowhere")
         assertEquals(AgendaError.Save, until { it.error != null }.error)
+    }
+
+    @Test
+    fun `an event every minute is cut and said, and an answer too large asks for the days on screen alone`() = runTest {
+        val first = Fixtures.now.toLocalDate().atStartOfDay(Fixtures.zone).toInstant()
+        val sport = Fixtures.events.first { it.id == "e-sport" }
+        val many = (0L until 3000L).map { i ->
+            val at = first.plusSeconds(60 * i).toString()
+            sport.copy(id = "minute:$i", eventId = "minute", start = at, end = at)
+        } + sport
+        routes["GET /api/calendar/events"] = 200 to PlimailHttp.json.encodeToString(CalendarListEvents200Response(many))
+        val s = loaded()
+        assertEquals(AgendaError.TooMany, s.error)
+        assertTrue(s.events.size < 700)
+        assertTrue(s.events.any { it.id == "e-sport" })
+
+        val limited = PlimailHttp.retrofit(PlimailHttp.client(mock.current).newBuilder().addInterceptor(AnswerLimitInterceptor(20_000)).build()).create(CalendarApi::class.java)
+        val asked = requests.size
+        val vm = AgendaViewModel(limited, Fixtures.clock, store, scheduler, hours)
+        vm.state.test {
+            var st = awaitItem()
+            while (st.error == null) st = awaitItem()
+            assertEquals(AgendaError.TooMany, st.error)
+            cancelAndIgnoreRemainingEvents()
+        }
+        val windows = requests.drop(asked).map { it.first.requestUrl!! }.filter { it.encodedPath == "/api/calendar/events" }.map { it.queryParameter("from") }
+        assertEquals(listOf("2026-11-29T23:00:00Z", "2026-12-01T23:00:00Z"), windows)
     }
 }

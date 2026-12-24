@@ -162,14 +162,19 @@ object AgendaWidgets {
         WorkManager.getInstance(context).cancelUniqueWork(NOW)
     }
 
+    /** Signed out, or another account: nothing of the last one stays on the home screen. */
+    suspend fun forget(context: Context) {
+        AgendaWidgetStore(context).clear()
+        if (hasWidgets(context)) drawAll(context)
+    }
+
     suspend fun drawAll(context: Context) {
         TodayWidget().updateAll(context)
         WeekWidget().updateAll(context)
     }
 
     /**
-     * Follows the session for the whole app: signed out, nothing of the account stays on the home screen; signed
-     * in, the widgets read the server. And « Masquer le contenu des widgets »: hidden at once from the snapshot
+     * Follows the session for the whole app: signed in, the widgets read the server. And « Masquer le contenu des widgets »: hidden at once from the snapshot
      * already there, shown again after a fresh read (as iOS's `hidesContentChanged`). Called once by the application.
      */
     fun follow(context: Context, auth: StateFlow<AuthState>, scope: CoroutineScope) {
@@ -185,11 +190,8 @@ object AgendaWidgets {
         scope.launch {
             auth.distinctUntilChangedBy { it::class }.collect { state ->
                 when (state) {
-                    is AuthState.SignedOut -> {
-                        AgendaWidgetStore(app).clear()
-                        if (hasWidgets(app)) drawAll(app)
-                    }
                     is AuthState.SignedIn -> refresh(app)
+                    // [forget] is called with all that goes with the person.
                     else -> Unit
                 }
             }

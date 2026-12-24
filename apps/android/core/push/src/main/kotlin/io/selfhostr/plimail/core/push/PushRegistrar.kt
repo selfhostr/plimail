@@ -132,6 +132,16 @@ class PushRegistrar @Inject constructor(
     /** The choice the notifications follow, read at each push. */
     fun preview(): NotificationPreview = readOrNull()?.let { NotificationPreview.of(it.previews, it.senderOnly) } ?: NotificationPreview.Hidden
 
+    /**
+     * « Aucun » was chosen (or the choice cannot be read now): the reminders the phone sets itself name nothing either.
+     * False on a phone where notifications were never set up: there was no choice.
+     */
+    fun hidesContent(): Boolean = try {
+        store.read()?.let { NotificationPreview.of(it.previews, it.senderOnly) == NotificationPreview.Hidden } ?: false
+    } catch (_: PushStoreUnavailableException) {
+        true
+    }
+
     /** FCM rotated the token: the relay and the instance learn the new one. */
     suspend fun onNewToken(token: String): Unit = locked {
         val state = store.read() ?: return@locked
@@ -166,7 +176,10 @@ class PushRegistrar @Inject constructor(
      * with the token. The relay and the keys go here. Never throws.
      */
     suspend fun forget(): Unit = locked {
-        val state = readOrNull() ?: return@locked
+        val state = readOrNull()
+        // The keys first, unreadable or not: a push that comes while the relay answers shows nothing any more.
+        bestEffort { store.clear() }
+        if (state == null) return@locked
         state.registration?.let { r -> bestEffort { relay.unregister(r.relayUrl, r.relayToken, r.fcmToken) } }
         forgetLocally()
     }

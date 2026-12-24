@@ -24,6 +24,7 @@
     <string name="agenda_error_writes_off">Les modifications d\'agenda sont désactivées sur ce serveur pour le moment.</string>
     <string name="agenda_error_dates">La fin doit être après le début.</string>
     <string name="agenda_error_color_unavailable">Cette couleur est déjà celle d\'un autre agenda : choisissez-en une autre.</string>
+    <string name="agenda_error_too_many">Il y a trop d\'événements sur cette période : ils ne sont pas tous affichés.</string>
     <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
     <string name="agenda_retry">Réessayer</string>
     <string name="calendars_done">OK</string>

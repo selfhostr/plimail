@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -350,6 +351,14 @@ private fun Header(state: ComposeUiState, actions: ComposeActions) {
     Column {
         FromRow(state, actions)
         RecipientRow(RecipientField.To, stringResource(R.string.compose_to), state, actions)
+        if (state.replyTo.isNotEmpty()) {
+            Text(
+                stringResource(R.string.compose_reply_to, state.replyTo.joinToString(", ")),
+                modifier = Modifier.fillMaxWidth().padding(vertical = Space.s3).testTag("replyTo"),
+                color = PlimailTheme.colors.ink,
+                style = TextStyle(fontSize = FontSize.md),
+            )
+        }
         if (state.showCcBcc) {
             RecipientRow(RecipientField.Cc, stringResource(R.string.compose_cc), state, actions)
             RecipientRow(RecipientField.Bcc, stringResource(R.string.compose_bcc), state, actions)

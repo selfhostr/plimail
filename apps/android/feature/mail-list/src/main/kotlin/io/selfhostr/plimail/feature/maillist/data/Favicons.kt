@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.maillist.data
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
 
 /** The answer to one favicon request (iOS `SenderFaviconResult`). */
 sealed interface FaviconResult {
@@ -116,6 +118,25 @@ interface FaviconSource {
     suspend fun waitMs(domain: String): Long?
 }
 
+/** Twice what an avatar shows on the densest screens. */
+private const val MAX_ICON_PX = 256
+
+/**
+ * The icon, close to [MAX_ICON_PX] at most: the sender chooses it, and a file of a few KB may hold thousands of pixels a
+ * side, which no canvas draws. Null when it cannot be read.
+ */
+internal fun decodeIcon(bytes: ByteArray): Bitmap? = try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / sample > 2 * MAX_ICON_PX) sample *= 2
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+} catch (_: RuntimeException) {
+    null
+} catch (_: OutOfMemoryError) {
+    null
+}
+
 /**
  * The icons of the session (iOS `FaviconCache`): images kept in memory, misses remembered by [FaviconMisses]. One
  * request per domain at a time, and at most four at once: the server fetches four misses per user at a time. A fetch
@@ -150,11 +171,7 @@ class FaviconCache @Inject constructor(private val api: SenderFaviconsApi) : Fav
         var result = slots.withPermit { request(domain) }
         var decoded: ImageBitmap? = null
         if (result is FaviconResult.Image) {
-            decoded = try {
-                BitmapFactory.decodeByteArray(result.bytes, 0, result.bytes.size)?.asImageBitmap()
-            } catch (_: RuntimeException) {
-                null
-            }
+            decoded = decodeIcon(result.bytes)?.asImageBitmap()
             if (decoded == null) result = FaviconResult.Missing
         }
         lock.withLock {
@@ -175,6 +192,9 @@ class FaviconCache @Inject constructor(private val api: SenderFaviconsApi) : Fav
     } catch (_: Exception) {
         FaviconResult.Unavailable
     }
+
+    /** Another account: which senders it heard from is not kept. */
+    fun clear() = images.evictAll()
 
     private fun now() = System.currentTimeMillis()
 

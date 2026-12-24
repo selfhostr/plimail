@@ -639,6 +639,7 @@ internal fun errorText(error: AgendaError): String = stringResource(
         AgendaError.Dates -> R.string.agenda_error_dates
         AgendaError.ColorUnavailable -> R.string.agenda_error_color_unavailable
         AgendaError.WorkingHours -> R.string.agenda_error_working_hours
+        AgendaError.TooMany -> R.string.agenda_error_too_many
     },
 )
 

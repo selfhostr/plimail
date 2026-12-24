@@ -72,6 +72,12 @@ internal interface PdfPages {
     suspend fun render(index: Int, widthPx: Int): ImageBitmap?
 }
 
+private const val A4_RATIO = 210f / 297f
+
+/** Width over height; a page with no width or no height is shown as an A4, and an extreme one no longer than the layout can hold. */
+internal fun pageRatio(width: Int, height: Int): Float =
+    if (width <= 0 || height <= 0) A4_RATIO else (width.toFloat() / height).coerceIn(1f / 50, 50f)
+
 /**
  * [PdfPages] of a file through the platform's `PdfRenderer`: one page open at a time (the renderer allows no
  * more), on the IO threads, on a white sheet (a PDF page has no background of its own).
@@ -79,7 +85,7 @@ internal interface PdfPages {
 internal class RendererPdfPages private constructor(private val fd: ParcelFileDescriptor, private val renderer: PdfRenderer) : PdfPages, AutoCloseable {
     private val lock = Mutex()
     private val ratios = FloatArray(renderer.pageCount) { i ->
-        renderer.openPage(i).use { p -> if (p.height > 0) p.width.toFloat() / p.height else A4_RATIO }
+        renderer.openPage(i).use { p -> pageRatio(p.width, p.height) }
     }
 
     override val count: Int get() = ratios.size
@@ -107,7 +113,6 @@ internal class RendererPdfPages private constructor(private val fd: ParcelFileDe
     }
 
     companion object {
-        private const val A4_RATIO = 210f / 297f
         private const val MAX_WIDTH_PX = 1600
 
         /** Null when the file is not a PDF the platform can read (damaged, or protected by a password). */

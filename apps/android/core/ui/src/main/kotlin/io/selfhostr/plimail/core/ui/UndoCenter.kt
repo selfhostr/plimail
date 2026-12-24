@@ -160,6 +160,18 @@ class UndoCenter(private val scope: CoroutineScope, val windowMs: Long) {
         release(held)
     }
 
+    /** The person left: their last action can neither be sent nor taken back any more. */
+    fun forget() {
+        val held = synchronized(lock) {
+            val s = slot
+            slot = null
+            _toast.value = null
+            s?.held
+        }
+        held?.timer?.cancel()
+        _hidden.value = emptySet()
+    }
+
     private fun replace(text: ToastText, undo: (() -> Unit)?, held: Held?, durationMs: Long = timeout(windowMs, true)) = synchronized(lock) {
         install(Slot(ActionToast(nextId++, text, undoable = undo != null || held != null, durationMs = durationMs), undo, held))
     }

@@ -36,4 +36,10 @@ describe('boundHeaderBlock', () => {
     );
     expect(cut(`X-A: ${'b'.repeat(9_000)}\rSubject: hi\r\r`)).toContain('\rSubject: hi\r\r');
   });
+
+  it('reads no more than so many lines', () => {
+    const out = boundHeaderBlock(Buffer.from(`Subject: x\r\n${'X: y\r\n'.repeat(1_000_000)}\r\n`));
+    expect(Buffer.from(out).toString('latin1').startsWith('Subject: x\r\nX: y')).toBe(true);
+    expect(out.length).toBeLessThan(400_000);
+  });
 });

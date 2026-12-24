@@ -416,7 +416,7 @@ export function emptyFolder(ctx: MailContext, userId: string, accountId: string,
 export function parseListUnsubscribe(header: string): { url: string | null; mailto: string | null } {
   let url: string | null = null;
   let mailto: string | null = null;
-  for (const m of header.matchAll(/<([^>]+)>/g)) {
+  for (const m of header.matchAll(/<([^<>]+)>/g)) {
     const value = (m[1] ?? '').trim();
     if (!url && /^https:\/\//i.test(value)) url = value;
     if (!mailto && /^mailto:/i.test(value)) mailto = value;

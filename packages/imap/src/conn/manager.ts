@@ -6,13 +6,14 @@ import { type ExistsEvent, type FlagsEvent, ImapFlow } from 'imapflow';
 import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
-import { Connector, forceClose, type Lookup } from './connect.ts';
+import { Connector, forceClose, type Lookup, serverKey } from './connect.ts';
 import { defaultTimings, type Timings } from './constants.ts';
 import {
   extractImapError,
   failureClass,
   imapErrorForLog,
   isThrottled,
+  loginVerdict,
   ProviderRefusingError,
   sessionFailure,
 } from './errors.ts';
@@ -82,6 +83,8 @@ type Account = {
   connecting: boolean;
   /** The persistent connect under way, from login to the end of its first tick. */
   connectRun: Promise<boolean> | null;
+  /** A second login that confirms a refused password is under way. */
+  confirmingRefusal: boolean;
   syncing: boolean;
   /** When the running persistent tick started; null when none runs. */
   syncStartedAt: number | null;
@@ -308,7 +311,7 @@ export class ConnectionManager {
     };
     if (!opts.background) return run();
     return this.background.run(
-      a.host,
+      serverKey(a.creds),
       run,
       this.t.backgroundAdmissionTimeoutMs,
       'Background connection admission timed out',
@@ -351,7 +354,7 @@ export class ConnectionManager {
     if (until > 0) throw new ProviderRefusingError(until);
     const profile = providerProfile(creds.host, creds.oauthProvider);
     await this.background.run(
-      creds.host.toLowerCase(),
+      serverKey(creds),
       async () => {
         let client: ImapFlow;
         try {
@@ -388,6 +391,8 @@ export class ConnectionManager {
     const a = this.accounts.get(accountId);
     if (!a) return;
     this.disconnect(a, 'credentials refused by the server', true);
+    // refused in words the ladder does not know: the same wait, or the reconnects would go on trying it
+    if (failureClass(extractImapError(err)) !== 'auth') this.cooldowns.auth(a.id);
     this.connectFailed(a, err);
   }
 
@@ -648,6 +653,7 @@ export class ConnectionManager {
       client: null,
       connecting: false,
       connectRun: null,
+      confirmingRefusal: false,
       syncing: false,
       syncStartedAt: null,
       pendingNewMail: false,
@@ -1019,7 +1025,7 @@ export class ConnectionManager {
       }
       this.setCreds(a, creds);
       await this.background.run(
-        a.host,
+        serverKey(a.creds),
         async () => {
           a.lastPollAt = Date.now();
           const client = await this.connector.open(a.creds, 'fresh', a.profile, { accountId: a.id });
@@ -1093,10 +1099,8 @@ export class ConnectionManager {
   }
 
   private async openSecondary(a: Account, background: boolean, timeoutMs?: number): Promise<ImapFlow> {
-    if (background) {
-      const until = this.cooldowns.blockedUntil(a.id);
-      if (until) throw new ProviderRefusingError(until);
-    }
+    const until = background ? this.cooldowns.blockedUntil(a.id) : this.cooldowns.authUntil(a.id);
+    if (until) throw new ProviderRefusingError(until);
     try {
       const client = await this.connector.open(a.creds, 'fresh', a.profile, {
         accountId: a.id,
@@ -1106,12 +1110,46 @@ export class ConnectionManager {
       return client;
     } catch (err) {
       if (background) this.secondaryFailed(a, err);
+      else void this.checkRefusal(a, err);
       throw err;
     }
   }
 
   private secondaryFailed(a: Account, err: unknown): void {
     if (failureClass(extractImapError(err)) !== 'other') this.cooldowns.secondaryFailure(a.id);
+    void this.checkRefusal(a, err);
+  }
+
+  /**
+   * The server refused the password on a second login (a pool session, a one-off login, the staleness probe)
+   * while the persistent session, logged in before, still runs: most servers leave open sessions alone when a
+   * password changes. One more login confirms it, then the session is closed and the account shows why. Without
+   * this the session would go on, and each of those logins would fail again, which gets the instance's address
+   * banned by servers that count failures. Not for a provider sign-in: its token has its own renewal.
+   */
+  private async checkRefusal(a: Account, err: unknown): Promise<void> {
+    if (a.creds.oauthProvider || a.creds.accessToken || a.confirmingRefusal || loginVerdict(err) === null)
+      return;
+    if (a.mode !== 'persistent' || !a.client) return;
+    const client = a.client;
+    const tried = a.creds;
+    const still = () => this.accounts.get(a.id) === a && a.client === client;
+    a.confirmingRefusal = true;
+    try {
+      const creds = await this.credentials(a.id);
+      // changed in Plimail meanwhile: the refusal was about the old password
+      if (!creds || !still() || creds.pass !== tried.pass || creds.user !== tried.user) return;
+      forceClose(await this.connector.open(creds, 'fresh', a.profile, { accountId: a.id }));
+    } catch (again) {
+      if (!still() || loginVerdict(again) === null) return;
+      this.log?.warn(
+        { accountId: a.id, err: imapErrorForLog(again) },
+        'the server refuses the password of a running session: the session is closed',
+      );
+      this.credentialsRefused(a.id, again);
+    } finally {
+      a.confirmingRefusal = false;
+    }
   }
 
   private connectFailed(a: Account, err: unknown): void {

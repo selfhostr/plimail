@@ -3,6 +3,7 @@
 // tests use memoryStore.ts.
 import type { DraftBookkeeping, SentRowMeta, SmtpAccount } from '@plimail/smtp';
 import type { AccountStore } from '../accounts/store.ts';
+import type { Seal } from './seal.ts';
 
 /** The `email_accounts` columns the send side reads. */
 export type AccountRow = SmtpAccount & {
@@ -117,11 +118,12 @@ export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAcco
     reaction?: { emoji: string },
   ): Promise<void>;
   learnRecipients(userId: string, addresses: string[], at: Date): Promise<void>;
-  /** The fingerprint of a mail about to be sent and the hashed addresses of its envelope (specs/api/mail-sender-verified.md). */
-  recordSeal(
-    userId: string,
-    seal: { messageId: string; digest: string; recipients: string[] },
-  ): Promise<void>;
+  /**
+   * The fingerprint of a mail about to be sent and the hashed addresses of its envelope
+   * (specs/api/mail-sender-verified.md). Nothing is kept for a From the user has not verified: accounts and aliases
+   * take any address, and a seal vouches for it.
+   */
+  recordSeal(userId: string, seal: Seal): Promise<void>;
   /** Reactions already sent from `own` addresses in reply to `inReplyTo`: distinct emojis, and whether `emoji` is one. */
   reactionsSent(
     accountId: string,

@@ -21,6 +21,7 @@ import {
 import { ago, k } from '../settings/kit/strings.ts';
 import s from './Admin.module.css';
 import { InviteDialog } from './InviteDialog.tsx';
+import { type Guard, useIdentity } from './person/identity.tsx';
 import type { AdminUserX } from './proposedRoutes.ts';
 import {
   errorText,
@@ -60,6 +61,15 @@ export function UserMenu({
 }) {
   const u = ad.users;
   const disabled = !!user.disabledAt;
+  // A server that cannot suspend an account does not send the field: the action is not offered.
+  const suspend: MenuAction[] =
+    user.disabledAt === undefined
+      ? []
+      : [
+          disabled
+            ? { id: 'enable', label: u.enable, onAction: () => onAction('enable') }
+            : { id: 'disable', label: u.disable, disabled: self, onAction: () => onAction('disable') },
+        ];
   const actions: MenuAction[] = [
     user.isAdmin
       ? {
@@ -82,14 +92,7 @@ export function UserMenu({
       disabled: self,
       onAction: () => onAction('logout'),
     },
-    disabled
-      ? { id: 'enable', label: u.enable, onAction: () => onAction('enable') }
-      : {
-          id: 'disable',
-          label: u.disable,
-          disabled: self,
-          onAction: () => onAction('disable'),
-        },
+    ...suspend,
     {
       id: 'remove',
       label: u.remove,
@@ -184,7 +187,8 @@ function CreateUserDialog({
   onDone: (m: string) => void;
 }) {
   const c = ad.createDialog;
-  const create = useCreateUser();
+  const { guard, dialog } = useIdentity();
+  const create = useCreateUser(guard);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
@@ -235,21 +239,24 @@ function CreateUserDialog({
         isRequired
       />
       <Check label={c.admin} checked={isAdmin} onChange={setIsAdmin} />
+      {dialog}
     </FormDialog>
   );
 }
 
 function PasswordDialog({
+  guard,
   user,
   onClose,
   onDone,
 }: {
+  guard: Guard;
   user: AdminUserX | null;
   onClose: () => void;
   onDone: (m: string) => void;
 }) {
   const p = ad.passwordDialog;
-  const action = useUserAction();
+  const action = useUserAction(guard);
   const [password, setPassword] = useState('');
   const close = () => {
     setPassword('');
@@ -296,15 +303,17 @@ function PasswordDialog({
 
 /** Deleting a user asks for their name, typed: one slip on a menu must never cost an account. */
 function RemoveDialog({
+  guard,
   user,
   onClose,
   onDone,
 }: {
+  guard: Guard;
   user: AdminUserX | null;
   onClose: () => void;
   onDone: (m: string) => void;
 }) {
-  const action = useUserAction();
+  const action = useUserAction(guard);
   const [typed, setTyped] = useState('');
   const name = user?.username ?? '';
   const c = ad.confirm.remove(name);
@@ -342,15 +351,17 @@ function RemoveDialog({
 }
 
 function ConfirmAction({
+  guard,
   pending,
   onClose,
   onDone,
 }: {
+  guard: Guard;
   pending: { kind: Confirmable; user: AdminUserX } | null;
   onClose: () => void;
   onDone: (m: string) => void;
 }) {
-  const action = useUserAction();
+  const action = useUserAction(guard);
   const name = pending?.user.username ?? '';
   const c = pending ? ad.confirm[pending.kind](name) : { title: '', body: '', action: '' };
   const close = () => {
@@ -387,7 +398,8 @@ function ConfirmAction({
 
 /** The actions of `UserMenu` and their dialogs. `onRemoved`: the person is gone. */
 export function useUserActions(onRemoved?: () => void) {
-  const enable = useUserAction();
+  const { guard, dialog } = useIdentity();
+  const enable = useUserAction(guard);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ kind: Confirmable; user: AdminUserX } | null>(null);
   const [removing, setRemoving] = useState<AdminUserX | null>(null);
@@ -413,8 +425,14 @@ export function useUserActions(onRemoved?: () => void) {
     ),
     dialogs: (
       <>
-        <PasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} onDone={setNotice} />
+        <PasswordDialog
+          guard={guard}
+          user={passwordFor}
+          onClose={() => setPasswordFor(null)}
+          onDone={setNotice}
+        />
         <RemoveDialog
+          guard={guard}
           user={removing}
           onClose={() => setRemoving(null)}
           onDone={(m) => {
@@ -422,7 +440,8 @@ export function useUserActions(onRemoved?: () => void) {
             onRemoved?.();
           }}
         />
-        <ConfirmAction pending={confirm} onClose={() => setConfirm(null)} onDone={setNotice} />
+        <ConfirmAction guard={guard} pending={confirm} onClose={() => setConfirm(null)} onDone={setNotice} />
+        {dialog}
       </>
     ),
   };

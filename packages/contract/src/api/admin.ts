@@ -12,6 +12,9 @@ import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/admin.md';
 
+/** `code`: `reauth_required` (confirm it is you, `admin.backupConfirm`), or `browser_only` (an app or a token). */
+const Forbidden = ErrorBody.extend({ code: z.string().optional() });
+
 const Uuid = z.uuid();
 const IdParams = z.object({ id: z.string() });
 /** A repeated key (`?limit=1&limit=2`) arrives as an array: the old backend read `parseInt` of its text, so it passes. */
@@ -113,6 +116,8 @@ export const BackupReauthKind = z.enum(['password', 'totp', 'totpSetup', 'oidc']
 
 export const BackupReauthState = z.object({
   reauth: BackupReauthKind,
+  /** `reauth` was set less than an hour ago and confirms nothing until then; absent otherwise. */
+  newUntil: z.string().optional(),
   /** Until when the last confirmation of this session counts (5 minutes), or null. */
   confirmedUntil: z.string().nullable(),
 });
@@ -122,7 +127,11 @@ export const BackupConfirmBody = z.object({
   totpCode: z.union([z.string().max(32), z.number()]).optional(),
 });
 
-export const BackupReauthRefusal = ErrorBody.extend({ reauth: BackupReauthKind.optional() });
+export const BackupReauthRefusal = ErrorBody.extend({
+  reauth: BackupReauthKind.optional(),
+  /** `means_too_new`: the password or the authenticator was set less than an hour ago. */
+  code: z.string().optional(),
+});
 
 export const BackupPrepareBody = z.object({
   /** Default true. False: no password, key or token leaves the server (see the spec for what is lost). */
@@ -295,7 +304,7 @@ export const adminRoutes = defineRoutes([
       200: OkBody,
       400: ErrorBody,
       401: ErrorBody,
-      403: ErrorBody,
+      403: Forbidden,
       404: ErrorBody,
       409: ErrorBody,
     },
@@ -316,7 +325,7 @@ export const adminRoutes = defineRoutes([
     path: '/api/admin/users/:id/totp/disable',
     auth: 'session',
     params: IdParams,
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: Forbidden, 404: ErrorBody },
     spec: `${SPEC}#admindisableusertotp`,
   },
   {
@@ -326,7 +335,7 @@ export const adminRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     body: z.object({ password: z.string(), pgpKeys: z.array(z.unknown()).optional() }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: Forbidden, 404: ErrorBody },
     spec: `${SPEC}#adminsetuserpassword`,
   },
   {
@@ -340,7 +349,7 @@ export const adminRoutes = defineRoutes([
       200: z.object({ ok: z.literal(true), user: AdminUser }),
       400: ErrorBody,
       401: ErrorBody,
-      403: ErrorBody,
+      403: Forbidden,
       409: ErrorBody,
     },
     spec: `${SPEC}#admincreateuser`,
@@ -508,7 +517,12 @@ export const adminRoutes = defineRoutes([
       fromName: z.string().optional(),
       fromEmail: z.string().optional(),
     }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    responses: {
+      200: OkBody,
+      400: ErrorBody.extend({ code: z.string().optional() }),
+      401: ErrorBody,
+      403: Forbidden,
+    },
     spec: `${SPEC}#adminsavesystememail`,
   },
   {

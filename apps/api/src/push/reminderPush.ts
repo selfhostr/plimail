@@ -32,6 +32,10 @@ export const REMINDER_CATCH_UP_MS = 10 * 60_000;
 /** Claims older than this are deleted: far beyond the catch-up window, so a deleted claim never re-sends. */
 const KEEP_CLAIMS_MS = 2 * 86_400_000;
 const FIELD_BYTES = 200;
+/** Reminders of one user going out at once: past it theirs wait, unclaimed, for the next look. */
+export const MAX_USER_DELIVERIES = 20;
+/** How long stop() waits for the reminders still going out. */
+const DELIVERY_STOP_MS = 5_000;
 /** The widest default (1440 min) plus the day of an all-day event: how far ahead an event without VALARM is read. */
 const DEFAULT_REACH_MS = defaultReach(1440);
 /** The feature a native app install declares to get reminders (`push.registerDevice` `features`). */
@@ -234,6 +238,8 @@ export class ReminderPusher {
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<ReminderTick> | undefined;
   private stopping = false;
+  /** user -> their reminders going out. */
+  private readonly delivering = new Map<string, Set<Promise<void>>>();
 
   constructor(deps: ReminderPusherDeps) {
     this.deps = deps;
@@ -267,7 +273,7 @@ export class ReminderPusher {
     run();
   }
 
-  /** Claims nothing more and waits for the look in progress. */
+  /** Claims nothing more, waits for the look in progress and, DELIVERY_STOP_MS at most, for what is going out. */
   async stop(): Promise<void> {
     this.stopping = true;
     if (this.timer) {
@@ -276,6 +282,14 @@ export class ReminderPusher {
     }
     this.timer = undefined;
     await this.running?.catch(() => {});
+    let late: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.all([...this.delivering.values()].flatMap((set) => [...set])),
+      new Promise<void>((r) => {
+        late = setTimeout(r, DELIVERY_STOP_MS);
+      }),
+    ]);
+    clearTimeout(late);
   }
 
   /** One look. A look already running is not doubled: the caller gets that one. */
@@ -344,6 +358,7 @@ export class ReminderPusher {
           if (this.stopping) break;
           // Over by the time it came due (a short event and a long catch-up): nothing to remind of.
           if (!d.allDay && Date.parse(d.end) < nowMs) continue;
+          if ((this.delivering.get(row.user_id)?.size ?? 0) >= MAX_USER_DELIVERIES) break;
           const due: DueForPush = {
             key: `${row.id}|${d.recurrenceId ?? ''}|${Math.floor(Date.parse(d.at) / 60_000)}`,
             eventId: row.id,
@@ -357,7 +372,7 @@ export class ReminderPusher {
           // The same appointment of another calendar may already have rung (or be ringing in another process).
           if (!(await this.claimAppointment(row, due))) continue;
           report.sent++;
-          await this.deliver(row, due, nowMs, settings.zone);
+          this.launch(row, due, nowMs, settings.zone);
         }
       } catch (err) {
         log.warn({ err, eventId: row.id }, 'reminder push: one event not handled');
@@ -378,6 +393,21 @@ export class ReminderPusher {
       SELECT ${row.user_id}::uuid, k, ${new Date(due.at)}::timestamptz FROM unnest(${keys}::text[]) AS k
       ON CONFLICT DO NOTHING RETURNING key`.execute(this.deps.db);
     return claimed.rows.length === keys.length;
+  }
+
+  /** Sends without holding the look: the user chooses the push service, and a slow one must delay nobody else. */
+  private launch(row: Row, due: DueForPush, nowMs: number, zone: string | null): void {
+    const mine = this.delivering.get(row.user_id) ?? new Set();
+    this.delivering.set(row.user_id, mine);
+    const sending: Promise<void> = this.deliver(row, due, nowMs, zone)
+      .catch((err: unknown) =>
+        this.deps.log.warn({ err, eventId: row.id }, 'reminder push: one event not handled'),
+      )
+      .finally(() => {
+        mine.delete(sending);
+        if (mine.size === 0 && this.delivering.get(row.user_id) === mine) this.delivering.delete(row.user_id);
+      });
+    mine.add(sending);
   }
 
   /** One claimed reminder to every way the user can get it; one log line per reminder, never its title or place. */

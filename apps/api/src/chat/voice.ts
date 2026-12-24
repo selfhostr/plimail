@@ -3,7 +3,6 @@
 // route read for the caller; the routes check the caller is a member of the conversation first.
 import {
   CHAT_VOICE_MAX_MS,
-  CHAT_VOICE_SUMMARY_MIN_WORDS,
   CHAT_VOICE_WAVEFORM_MAX,
   type ChatVoice,
   type ChatVoiceTranscript,
@@ -198,6 +197,7 @@ export async function voiceForSummary(
   return rows[0] ? { transcript: transcriptOf(rows[0]) } : null;
 }
 
+/** The first summary of a note stays: a slower one does not take its place. */
 export async function saveSummary(
   db: Database,
   orgId: string,
@@ -205,7 +205,8 @@ export async function saveSummary(
   summary: string,
 ): Promise<void> {
   await sql`UPDATE chat_voice_notes SET summary = ${summary}
-    WHERE attachment_id = ${attachmentId}::uuid AND org_id = ${orgId}::uuid AND status = 'done'`.execute(db);
+    WHERE attachment_id = ${attachmentId}::uuid AND org_id = ${orgId}::uuid AND status = 'done'
+      AND summary IS NULL`.execute(db);
 }
 
 /** The audio of a note for the transcription job (no membership check: the job was queued by a member's send). */
@@ -220,9 +221,6 @@ export async function audioOf(
   const r = rows[0];
   return r ? { data: Buffer.from(r.data), contentType: r.content_type, filename: r.filename } : null;
 }
-
-/** Whether a transcription is long enough for a summary. */
-export const longEnough = (t: ChatVoiceTranscript): boolean => t.words >= CHAT_VOICE_SUMMARY_MIN_WORDS;
 
 /** The message a voice note was sent with. */
 export async function messageIdOfVoice(

@@ -5,7 +5,9 @@ import {
   expandResourceAsync,
   fromOrganizer,
   type Invitation,
+  type InvitationSources,
   type InviteReplyRow,
+  invitationOf,
   invitations,
   inviteKey,
   itipObjects,
@@ -21,10 +23,12 @@ import {
 } from '@plimail/calendar';
 import { sql } from 'kysely';
 import type { AppDeps } from '../env.ts';
+import { withoutAlarms } from './received.ts';
 import { calendarRuntime } from './runtime.ts';
 import { type CalendarForWrite, loadCalendar } from './store.ts';
 import type { EventWrites, MailOpts, MailResult } from './writes.ts';
 
+const JUNK = /^\\?(?:junk|spam)$/i;
 const RECENT_ANSWERS_MS = 7 * 86400000;
 const MAX_CONFLICT_CHECKS = 30;
 
@@ -41,9 +45,22 @@ export class InvitationService {
 
   /** Every invitation to the user still to come, from mail and from the calendars, one per meeting. */
   async load(userId: string): Promise<Invitation[]> {
+    return invitations(await this.#sources(userId));
+  }
+
+  /** The invitation the user answers: `messageId` is the mail whose card they answer from, when it is one. */
+  async find(
+    userId: string,
+    body: { uid: string; recurrenceId?: string | null; messageId?: string },
+  ): Promise<Invitation | undefined> {
+    return invitationOf(await this.#sources(userId), body.uid, body.recurrenceId ?? null, body.messageId);
+  }
+
+  async #sources(userId: string): Promise<InvitationSources> {
     const { db } = this.#deps;
     const rt = calendarRuntime(this.#deps);
-    const mail = await rt.mailInvites.invitationMail(userId);
+    // What the server filed as junk says nothing of a meeting: it neither withdraws, changes nor lists one.
+    const mail = (await rt.mailInvites.invitationMail(userId)).filter((m) => !JUNK.test(m.special_use ?? ''));
     // The rows carry the `uid` column the query selected, which the package's row type leaves out.
     const mailUids = [
       ...new Set(mail.map((r) => (r as { uid?: string | null }).uid).filter((u): u is string => !!u)),
@@ -71,12 +88,7 @@ export class InvitationService {
           .where('uid', 'in', uids)
           .execute()
       : [];
-    return invitations({
-      mail,
-      calendar,
-      replies,
-      myEmails: await rt.invites.knownAddresses(userId),
-    });
+    return { mail, calendar, replies, myEmails: await rt.invites.knownAddresses(userId) };
   }
 
   /** Events of the user's own that overlap a timed invitation, a few by title. */
@@ -150,7 +162,15 @@ export class InvitationService {
     const message = await db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select(['m.id', 'm.account_id', 'm.from_email', 'm.sender_email', 'a.email_address', 'a.name'])
+      .select([
+        'm.id',
+        'm.account_id',
+        'm.from_email',
+        'm.sender_verified',
+        'm.sender_failed',
+        'a.email_address',
+        'a.name',
+      ])
       .where('m.id', '=', messageId)
       .where('a.user_id', '=', userId)
       .where('m.is_deleted', '=', false)
@@ -177,7 +197,7 @@ export class InvitationService {
     const uid = ev.uid;
     const mine = new Set(myEmails.map((e) => e.toLowerCase()));
     // Who may send this (RFC 5546 3.2, RFC 6047 3): the ORGANIZER for a REQUEST or CANCEL, the
-    // answering ATTENDEE for a REPLY. A mismatch is shown as unverified and linked to nothing.
+    // answering ATTENDEE for a REPLY. Anyone else's is shown as unverified, read from this mail alone.
     const replier = method === 'REPLY' ? replyingAttendee(message, ev) : null;
     const senderOk = method === 'REPLY' ? Boolean(replier) : fromOrganizer(message, ev);
 
@@ -281,7 +301,11 @@ export class InvitationService {
         .selectFrom('mail_invites as i')
         .innerJoin('messages as m', 'm.id', 'i.message_id')
         .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
+        .leftJoin('folders as f', (join) =>
+          join.onRef('f.account_id', '=', 'm.account_id').onRef('f.path', '=', 'm.folder'),
+        )
         .select(['i.ical'])
+        .where(sql<boolean>`lower(coalesce(f.special_use, '')) NOT IN ('\\junk', 'junk', '\\spam', 'spam')`)
         .where('a.user_id', '=', userId)
         .where('i.uid', '=', uid)
         .where('i.sequence', '<', ev.sequence)
@@ -333,7 +357,7 @@ export class InvitationService {
     if (!calendar) return { noCalendar: true };
     const { client } = calendarRuntime(this.#deps);
     try {
-      const ical = mergeInvite(null, inv.ical, inv.recurrenceId);
+      const ical = mergeInvite(null, withoutAlarms(inv.ical), inv.recurrenceId);
       const creds = await this.#writes.credentialsFor(calendar);
       const href = this.#writes.hrefFor(calendar.url, inv.uid);
       const put = await client.putEvent(href, ical, creds, { create: true, scheduleReply: false });
@@ -393,7 +417,7 @@ export class InvitationService {
     const existing = inv.eventId ? await this.#writes.event(userId, inv.eventId) : null;
     if (existing && !existing.read_only) {
       const { ical } = setInviteReply(
-        mergeInvite(existing.ical, inv.ical, inv.recurrenceId),
+        mergeInvite(existing.ical, withoutAlarms(inv.ical), inv.recurrenceId),
         myEmails,
         partstat,
         inv.recurrenceId,
@@ -411,7 +435,7 @@ export class InvitationService {
     const calendar = await this.targetCalendar(userId, inv.invitedAs, calendarId);
     if (!calendar) return { noCalendar: true };
     const { ical } = setInviteReply(
-      mergeInvite(null, inv.ical, inv.recurrenceId),
+      mergeInvite(null, withoutAlarms(inv.ical), inv.recurrenceId),
       myEmails,
       partstat,
       inv.recurrenceId,
@@ -430,6 +454,36 @@ export class InvitationService {
       ),
       calendarId: calendar.id,
     };
+  }
+
+  /**
+   * Which of the user's addresses the invitation answers for, when its sender listed several: the one the mail was
+   * delivered to, else one of its To or Cc, else the receiving account's. The order of the list is the sender's, and
+   * would have the user confirm an address the mail did not come to. An alias goes before the account's own address,
+   * which a server may add to the delivery headers itself.
+   */
+  async #invitedAs(userId: string, inv: Invitation): Promise<string> {
+    const mine = new Set((await calendarRuntime(this.#deps).invites.knownAddresses(userId)).map(lower));
+    const listed = new Set(
+      itipObjects(inv.ical)
+        .events.filter((e) => (e.recurrenceId || null) === (inv.recurrenceId || null))
+        .flatMap((e) => e.attendees.map((a) => a.email))
+        .filter((a) => mine.has(a)),
+    );
+    if (listed.size < 2 || !inv.messageId) return inv.invitedAs;
+    const mail = await this.#deps.db
+      .selectFrom('messages')
+      .select(['delivery_addresses', 'to_addresses', 'cc_addresses'])
+      .where('id', '=', inv.messageId)
+      .executeTakeFirst();
+    const account = lower(inv.accountEmail);
+    const heads = [...addressList(mail?.to_addresses), ...addressList(mail?.cc_addresses)];
+    for (const from of [addressList(mail?.delivery_addresses), heads, [account]]) {
+      const found = from.filter((a) => listed.has(a));
+      const best = found.find((a) => a !== account) ?? found[0];
+      if (best) return best;
+    }
+    return inv.invitedAs;
   }
 
   /** The address the answer is mailed from: the invited one when it is the user's, else the receiving account's. */
@@ -454,6 +508,7 @@ export class InvitationService {
     MailResult & { eventId?: string; calendarId?: string; noCalendar?: true; calendarError?: string }
   > {
     const rt = calendarRuntime(this.#deps);
+    inv = { ...inv, invitedAs: await this.#invitedAs(userId, inv) };
     const from = await this.#replySender(userId, inv);
     if (!from) throw new NoSenderError('No mail account sends from the invited address');
     const { ical, email } = setInviteReply(inv.ical, [inv.invitedAs], partstat, inv.recurrenceId);
@@ -518,6 +573,14 @@ export class InvitationService {
     return () => this.#answering.delete(key);
   }
 }
+
+const lower = (a: unknown): string => String(a ?? '').toLowerCase();
+
+/** The addresses of a stored JSON list, of strings or of `{ email }`. */
+const addressList = (list: unknown): string[] =>
+  Array.isArray(list)
+    ? list.map((a) => lower(typeof a === 'string' ? a : (a as { email?: unknown } | null)?.email))
+    : [];
 
 /** No mail account of the user sends from the address an invitation names. */
 export class NoSenderError extends Error {

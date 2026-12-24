@@ -134,6 +134,14 @@ export const pgp: Shape<typeof fr> = {
     signInfo:
       'Beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Ihr Schlüssel wird bei der ersten Verwendung erstellt.',
     encryptNeedsRecipients: 'Fügen Sie zuerst einen Empfänger hinzu.',
+    close: 'Schließen',
+    notKept: 'Dieser Entwurf wird nicht gespeichert.',
+    copiesDeleted: 'Was unverschlüsselt gespeichert war, wurde gelöscht.',
+    copyLeft: 'Eine unverschlüsselte Kopie ist noch in Ihren Entwürfen: Löschen Sie sie selbst.',
+    closeLoses:
+      'Eine zu verschlüsselnde Nachricht wird nirgends gespeichert: Beim Schließen geht sie verloren.',
+    copyNotDeleted:
+      'Die bereits in den Entwürfen gespeicherte Kopie konnte nicht gelöscht werden. Sie wird beim Senden gelöscht.',
     notScheduled:
       'Eine signierte oder verschlüsselte Nachricht kann nicht geplant werden: Senden Sie sie jetzt.',
     noOwnKey: 'Kein PGP-Schlüssel für diese Adresse. Fügen Sie unter Einstellungen, Sicherheit, einen hinzu.',

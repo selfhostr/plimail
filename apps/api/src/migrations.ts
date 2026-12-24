@@ -1704,6 +1704,35 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/auth.md#authpushsubscribe: the sign-in each browser push subscription belongs to (as push_devices has,
+    // 0054): the device token or the SHA-256 of the cookie session id. A new table of this backend: an older image goes
+    // on with push_subscriptions as before. The INSERT gives the subscriptions that have none 7 days, the idle life of a
+    // session: a browser still signed in opens Plimail within them and registers again. It runs at each start and only
+    // finds rows after the first when an older image wrote them; a date already given is never moved.
+    name: '0104_push_subscription_sign_ins',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS push_subscription_sign_ins (
+        subscription_id  INTEGER PRIMARY KEY REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+        device_token_id  TEXT,
+        session_hash     TEXT,
+        legacy_until     TIMESTAMPTZ
+      )`,
+      `CREATE INDEX IF NOT EXISTS push_subscription_sign_ins_session_idx ON push_subscription_sign_ins (session_hash)
+        WHERE session_hash IS NOT NULL`,
+      `INSERT INTO push_subscription_sign_ins (subscription_id, legacy_until)
+        SELECT p.id, NOW() + interval '7 days' FROM push_subscriptions p
+        WHERE NOT EXISTS (SELECT 1 FROM push_subscription_sign_ins b WHERE b.subscription_id = p.id)
+        ON CONFLICT DO NOTHING`,
+    ],
+  },
+  {
+    // specs/api/mail-sender-verified.md#three-states: `sender_verified` false says « not vouched for », which is also
+    // what a server that says nothing gives. This keeps apart the failure the server itself reported. NULL for the
+    // mail judged before (unknown); no backfill. Always written with `sender_verified`, whose trigger tells the clients.
+    name: '0105_sender_failed',
+    statements: ['ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_failed BOOLEAN'],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

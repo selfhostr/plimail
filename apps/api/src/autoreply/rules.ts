@@ -237,8 +237,3 @@ export function threadingHeaders(headers: HeaderFields): Record<string, string> 
   const chain = [...refs.filter((r) => r !== id).slice(-19), id];
   return { 'In-Reply-To': id, References: chain.join(' ') };
 }
-
-/** The raw subject header of the message, as the server holds it (not decoded: it is only reused). */
-export function rawSubject(headers: HeaderFields): string | undefined {
-  return first(headers, 'subject');
-}

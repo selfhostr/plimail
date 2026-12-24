@@ -1,7 +1,9 @@
 // Finds the session URL of an address (RFC 8620 §2.2): a URL typed by the user first, then the SRV record
 // `_jmap._tcp.<domain>`, then `https://<domain>/.well-known/jmap`. Every probe goes out without credentials:
 // redirects are followed here (at most MAX_HOPS, each through the guarded transport), and the URL where they
-// end is the session URL the credentials will be sent to. The caller shows its host to the user.
+// end is the session URL the credentials will be sent to. DNS alone is not proof: a server outside the address's
+// domain that only an SRV record names is reported as `unconfirmed`, and the caller sends it nothing until the
+// user gives that address (RFC 6764 §8 asks the same of CalDAV).
 import { JmapDiscoveryError, JmapTransportError } from './errors.ts';
 import type { JmapTransport } from './transport.ts';
 
@@ -18,7 +20,14 @@ export type DiscoveryOptions = {
   timeoutMs?: number;
 };
 
-export type DiscoveredSession = { sessionUrl: string; source: 'url' | 'srv' | 'well-known' };
+export type DiscoveredSession = {
+  sessionUrl: string;
+  source: 'url' | 'srv' | 'well-known';
+  /** Only DNS names this server for the domain: no credentials before the user confirms it. */
+  unconfirmed?: true;
+};
+
+const inDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 /** A typed URL: kept when it has a path, `/.well-known/jmap` added to a bare origin. */
 function fromTyped(url: string): URL {
@@ -46,11 +55,16 @@ export async function resolveSessionUrl(
     if (!REDIRECTS.has(res.status) || !location) {
       throw new JmapDiscoveryError(`JMAP discovery: HTTP ${res.status} at ${url.host}`);
     }
+    let next: URL;
     try {
-      url = new URL(location, url);
+      next = new URL(location, url);
     } catch {
       throw new JmapDiscoveryError('JMAP discovery: invalid redirect');
     }
+    if (url.protocol === 'https:' && next.protocol !== 'https:') {
+      throw new JmapDiscoveryError(`JMAP discovery: ${url.host} leads to an address without encryption`);
+    }
+    url = next;
   }
   throw new JmapDiscoveryError('JMAP discovery: too many redirects');
 }
@@ -88,7 +102,13 @@ export async function discoverSession(
   let last: unknown = null;
   for (const c of candidates) {
     try {
-      return { sessionUrl: await resolveSessionUrl(c.url, opts.transport, timeoutMs), source: c.source };
+      const sessionUrl = await resolveSessionUrl(c.url, opts.transport, timeoutMs);
+      // A redirect of a server of the domain is that server's word, over TLS; an SRV target's is not.
+      const unconfirmed =
+        c.source === 'srv' &&
+        !inDomain(c.url.hostname, domain) &&
+        !inDomain(new URL(sessionUrl).hostname, domain);
+      return { sessionUrl, source: c.source, ...(unconfirmed ? { unconfirmed } : {}) };
     } catch (err) {
       if (!(err instanceof JmapDiscoveryError || err instanceof JmapTransportError)) throw err;
       last = err;

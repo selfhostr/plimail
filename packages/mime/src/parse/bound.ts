@@ -9,6 +9,8 @@ export const MAX_LIST_FIELD_BYTES = 256 * 1024;
 /** All the fields that are not such lists together, and all the lists together. */
 export const MAX_FIELDS_TOTAL = 256 * 1024;
 export const MAX_LISTS_TOTAL = 1024 * 1024;
+/** Lines of a block, folded ones included: 256 KB of recipients one a line is some 6 000. What follows is left out. */
+export const MAX_LINES = 50_000;
 
 const LIST_FIELDS = new Set(['to', 'cc', 'bcc', 'from', 'reply-to', 'references']);
 const LF = 0x0a;
@@ -28,6 +30,7 @@ export function boundHeaderBlock(raw: Uint8Array): Uint8Array {
   let fields = MAX_FIELDS_TOTAL;
   let lists = MAX_LISTS_TOTAL;
   let cut = false;
+  let lines = 0;
   for (let at = 0; at < raw.length; ) {
     const found = raw.indexOf(eol, at);
     const next = found === -1 ? raw.length : found + 1;
@@ -35,6 +38,10 @@ export function boundHeaderBlock(raw: Uint8Array): Uint8Array {
     // An empty line ends the header block.
     if (first === eol || (first === CR && raw[at + 1] === LF)) {
       kept.push(raw.subarray(at));
+      break;
+    }
+    if (++lines > MAX_LINES) {
+      cut = true;
       break;
     }
     if (first !== 0x20 && first !== 0x09) {

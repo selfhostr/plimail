@@ -465,6 +465,24 @@ describe('agenda, deleting an event', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('says that the guests of an imported event are not told', async () => {
+    const user = userEvent.setup();
+    eventsAre((e) =>
+      e.summary === 'Dentiste'
+        ? { guestsImported: true, attendees: [{ name: null, email: 'x@example.org', status: null }] }
+        : {},
+    );
+    await renderApp(week);
+    const popover = await openDentist(user);
+    await user.click(within(popover).getByRole('button', { name: 'Modifier' }));
+    const form = await screen.findByRole('dialog', { name: "Modifier l'événement" });
+    await user.click(within(form).getByRole('button', { name: 'Supprimer' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Supprimer cet événement ?' });
+    expect(
+      within(ask).getByText("Les participants venus d'un fichier importé ne seront pas prévenus."),
+    ).toBeTruthy();
+  });
+
   it('shows a conflict on delete in the banner', async () => {
     const user = userEvent.setup();
     record('delete', 'calendar.deleteEvent', () =>

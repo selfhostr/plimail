@@ -246,6 +246,38 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     expect(moves()).toHaveLength(0);
   });
 
+  it.each([
+    ['capped', 'forward_capped'],
+    ['automated', 'forward_automated'],
+  ] as const)(
+    'forward and delete: a message not forwarded (%s) stays, and the user is told once',
+    async (answer, kind) => {
+      const ruleId = await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
+      const ids = [await message(), await message()];
+      const onRuleProblem = vi.fn();
+      const run = (result: 'sent' | typeof answer) =>
+        applyRulesToNewMessages(
+          deps({ forward: async () => result, onRuleProblem }),
+          accountId,
+          'INBOX',
+          ids.map((id) => ({ id })),
+        );
+      expect((await run(answer)).remaining).toEqual(ids);
+      expect(moves()).toHaveLength(0);
+      expect(onRuleProblem.mock.calls).toEqual([[{ accountId, ruleId, kind, detail: null }]]);
+      // nothing is reserved: a later run forwards them, then files them
+      expect((await run('sent')).remaining).toEqual([]);
+      expect(moves()).toHaveLength(2);
+    },
+  );
+
+  it("a forward of this mailbox's own coming back is done with: the message is filed", async () => {
+    await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
+    const id = await message();
+    await applyRulesToNewMessages(deps({ forward: async () => 'loop' }), accountId, 'INBOX', [{ id }]);
+    expect(moves()).toHaveLength(1);
+  });
+
   it('without a forward sender, a forward rule does not move the message', async () => {
     await addRule([
       { type: 'forward', value: 'x@elsewhere.example' },

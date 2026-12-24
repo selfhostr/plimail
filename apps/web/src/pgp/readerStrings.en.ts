@@ -33,7 +33,7 @@ export const readerStrings: Shape<typeof fr> = {
       `The signature from ${who} matches the content, and you have verified its key.`,
     badText: 'The signature doesn’t match the content: the message may have been altered.',
     unknownText: 'The key that signed this message isn’t in your keyring. Import it to verify.',
-    partialText: 'Only part of the message is signed.',
+    partialText: 'Only part of the message is signed: the rest may have been added by someone else.',
     attachments: 'Attachments of the decrypted message',
   },
 };

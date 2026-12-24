@@ -1,7 +1,7 @@
 // The JMAP engine (packages/jmap) on a real schema (PGlite, or PLIMAIL_TEST_DATABASE_URL) against the fake
 // JMAP server of @plimail/jmap/testing: the read model it writes, the state it keeps, what it refuses.
 import type { MessageRef } from '@plimail/contract';
-import { createLogger, encrypt } from '@plimail/core';
+import { createLogger, encrypt, SharedBudget } from '@plimail/core';
 import { JmapMailEngine, JmapReadOnlyError } from '@plimail/jmap';
 import { FakeJmapServer, FakeMailStore } from '@plimail/jmap/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -404,4 +404,149 @@ describe('JMAP writes', () => {
       .rows[0];
     expect(a.sync_error_code).toBe('auth_failed');
   });
+});
+
+// The server decides what it answers, not how long a cycle lasts nor what it keeps in memory.
+describe('JMAP sync, a server that never ends', () => {
+  const newEngine = (memory: SharedBudget) =>
+    new JmapMailEngine({
+      db: t.db,
+      log,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      transport: server.transport,
+      pollMs: 1e9,
+      now: () => clock,
+      memory,
+    });
+  const MB = 1024 * 1024;
+
+  it('stops listing when the share of the user is full, says so, and gives the memory back', async () => {
+    const memory = new SharedBudget({ what: 'test', perOwner: MB, total: 2 * MB });
+    engine = newEngine(memory);
+    let seq = 0;
+    let peak = 0;
+    let queries = 0;
+    server.methods.set('Email/query', (a) => {
+      queries++;
+      peak = Math.max(peak, memory.heldBy());
+      if (queries > 500) throw new Error('the listing goes on');
+      const ids = Array.from({ length: 500 }, () => `x${seq++}`);
+      return { accountId: 'A1', ids, position: a.position, total: 1e9 };
+    });
+    server.methods.set('Email/get', (a) => ({ state: 'e1', list: [], notFound: a.ids ?? [] }));
+    await start();
+    expect(engine.health(accountId).problem).toMatch(/listed only part/);
+    expect(peak).toBeLessThanOrEqual(MB);
+    expect(memory.heldBy()).toBe(0);
+
+    // it would end the same way a minute later: not before 15 minutes, and the problem stays shown meanwhile
+    const listings = queries;
+    clock += 60_000;
+    await cycle();
+    expect(queries).toBe(listings);
+    expect(engine.health(accountId).problem).toMatch(/listed only part/);
+    clock += FULL_CHECK_MS;
+    queries = 0;
+    await cycle();
+    expect(queries).toBeGreaterThan(0);
+  });
+
+  it('ends a listing on a page that brings nothing new', async () => {
+    store.add(mail('a', 'One'));
+    let queries = 0;
+    server.methods.set('Email/query', (a) => {
+      if (++queries > 50) throw new Error('the listing goes on');
+      return { accountId: 'A1', ids: ['E1'], position: a.position };
+    });
+    await start();
+    // two pages for each of the four mailboxes, in the scheduled cycle and in the asked one
+    expect(queries).toBeLessThanOrEqual(16);
+    expect((await rows()).map((r) => r.subject)).toEqual(['One']);
+  });
+
+  it('takes a bounded number of change pages in one cycle and goes on in the next', async () => {
+    await start();
+    let n = 0;
+    let max = 250;
+    server.methods.set('Email/changes', () => {
+      n++;
+      return { newState: `s${n}`, hasMoreChanges: n < max, created: [], updated: [], destroyed: [] };
+    });
+    await cycle();
+    expect(n).toBe(200);
+    expect((await state()).email_state).toBe('s200');
+    await cycle();
+    expect(n).toBe(250);
+    max = 0;
+    expect(engine.health(accountId)).toMatchObject({ state: 'idle', problem: null });
+  });
+
+  it('takes an answer too large to read as too many changes: a full resync', async () => {
+    store.add(mail('a', 'One'));
+    await start();
+    store.add(mail('b', 'Two'));
+    server.methods.set('Email/changes', () => ({ newState: 'x', created: ['y'.repeat(9 * MB)] }));
+    await cycle();
+    expect((await rows()).map((r) => r.subject)).toEqual(['One', 'Two']);
+    expect(engine.health(accountId)).toMatchObject({ state: 'idle', problem: null });
+  });
+
+  it('stop() ends the cycle under way, even inside an exchange the server never finishes', async () => {
+    let asked = () => {};
+    const waiting = new Promise<void>((r) => {
+      asked = r;
+    });
+    engine = new JmapMailEngine({
+      db: t.db,
+      log,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      transport: (req) => {
+        if (!req.url.pathname.startsWith('/api')) return server.transport(req);
+        asked();
+        return new Promise((_, no) => req.signal.addEventListener('abort', () => no(new Error('aborted'))));
+      },
+      pollMs: 1e9,
+      now: () => clock,
+    });
+    await engine.start(accountId);
+    await waiting;
+    const from = performance.now();
+    await engine.stop(accountId);
+    expect(performance.now() - from).toBeLessThan(2_000);
+  });
+
+  it('refuses ids and answers no honest server sends', async () => {
+    store.add(mail('a', 'One'));
+    server.methods.set('Email/query', () => ({ ids: ['x'.repeat(300)], total: 1 }));
+    await start();
+    expect(engine.health(accountId).problem).toMatch(/an id that is not one/);
+  });
+
+  it('lists a mailbox of 200,000 mails within the default share', async () => {
+    await start();
+    await engine.stop(accountId);
+    const memory = new SharedBudget({ what: 'test', perOwner: 256 * MB, total: 768 * MB });
+    engine = newEngine(memory);
+    const all = Array.from({ length: 200_000 }, (_, i) => `Mf8a1b2c3d4e5f60718293a4b${i}`);
+    server.methods.set('Email/query', (a) => {
+      const position = a.position as number;
+      const inbox = (a.filter as { inMailbox: string }).inMailbox === 'inbox';
+      return {
+        ids: inbox ? all.slice(position, position + 500) : [],
+        total: inbox ? all.length : 0,
+        position,
+      };
+    });
+    // what is measured is the listing: the mails themselves are gone by the time they are fetched
+    let fetched = 0;
+    server.methods.set('Email/get', (a) => {
+      fetched += (a.ids as string[]).length;
+      return { state: 'e1', list: [], notFound: a.ids ?? [] };
+    });
+    await t.pool.query('UPDATE jmap_accounts SET email_state = NULL WHERE account_id = $1', [accountId]);
+    await start();
+    expect(fetched).toBe(200_000);
+    expect(engine.health(accountId)).toMatchObject({ state: 'idle', problem: null });
+    expect(memory.heldBy()).toBe(0);
+  }, 120_000);
 });

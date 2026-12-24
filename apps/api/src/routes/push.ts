@@ -2,7 +2,7 @@
 // query is scoped by the session user (INV-24). The app's FCM or APNs token never reaches this instance:
 // the app registers with the relay itself and gives us the relay endpoint and its Web Push keys.
 import { PUSH_DEVICE_FEATURES, pushRoutes } from '@plimail/contract';
-import { isXWingPublicKey, PushDeviceStore } from '@plimail/push';
+import { isXWingPublicKey, PushDeviceStore, type PushSignIn } from '@plimail/push';
 import type { Context } from 'hono';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
@@ -29,6 +29,15 @@ export function pushDevicesOf(deps: AppDeps): PushDeviceStore {
 
 function decodedLength(b64url: string): number {
   return Buffer.from(b64url, 'base64url').length;
+}
+
+/**
+ * The sign-in a push registration lives as long as: the device token of a bearer request (auth/bearer.ts sets
+ * `session.deviceId`), else the cookie session. Never an id from the body.
+ */
+export function pushSignIn(session: { id: string | null; deviceId: string | null }): PushSignIn | null {
+  if (session.deviceId) return { deviceTokenId: session.deviceId };
+  return session.id ? { sessionId: session.id } : null;
 }
 
 /** An uncompressed P-256 point (65 bytes, 0x04 first) and a 16-byte secret, as RFC 8291 wants them. */
@@ -108,14 +117,7 @@ export function registerPushRoutes(api: Api): void {
           'push: X-Wing key not kept, push_devices has no xwing_key column yet',
         );
       }
-      // The install lives as long as the sign-in that registered it: the device token of a bearer request
-      // (auth/bearer.ts sets `session.deviceId`), else the cookie session. Never an id from the body.
-      const session = c.get('session') as { id: string | null; deviceId?: string | null };
-      const signIn = session.deviceId
-        ? { deviceTokenId: session.deviceId }
-        : session.id
-          ? { sessionId: session.id }
-          : null;
+      const signIn = pushSignIn(c.get('session'));
       if (!signIn) {
         refused(c, 'no_sign_in');
         return c.json({ error: 'Not authenticated' }, 401);

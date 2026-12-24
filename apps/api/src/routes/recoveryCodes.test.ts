@@ -308,7 +308,7 @@ describe('turning TOTP on and off in Settings', () => {
     await db.updateTable('users').set({ totp_enabled: false, totp_secret: null }).execute();
     const pending = await b.get('/api/totp/setup');
     const code = await generate({ secret: pending.body.secret, epoch: Math.floor(clock / 1000) });
-    const r = await b.post('/api/totp/enable', { code });
+    const r = await b.post('/api/totp/enable', { code, password: PASSWORD });
     expect(r.status).toBe(200);
     expect(r.body.recoveryCodes).toHaveLength(10);
     for (const c of r.body.recoveryCodes) expect(c).toMatch(CODE_RE);

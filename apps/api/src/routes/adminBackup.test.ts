@@ -41,7 +41,7 @@ function instance(t: TestDb, key: string): Instance {
 }
 
 async function wipe(t: TestDb) {
-  await sql`TRUNCATE users, oidc_providers, system_settings, instance_keys, auth_events, sessions CASCADE`.execute(
+  await sql`TRUNCATE users, oidc_providers, system_settings, instance_keys, auth_events, sessions, chat_orgs CASCADE`.execute(
     t.db,
   );
 }
@@ -513,6 +513,81 @@ describe('admin backup round trip', () => {
     const again = await warningsOf();
     expect(again.plan.alreadyRestored).toBe(false);
     expect(again.of('passwords_back')?.items).toEqual(['alice']);
+  });
+
+  it('brings back no sign-in, no push subscription and no judged mail, and ends the ones of this server', async () => {
+    const ids = await seed(a, KEY_A);
+    const br = await confirmed(instance(a, KEY_A), ids.admin, 'rox');
+    const q = (text: string, values: unknown[] = []) => a.pool.query(text, values);
+    const alice = await loginCookie(
+      instance(a, KEY_A).deps,
+      { userId: ids.alice, username: 'alice', isAdmin: false, sessionEpoch: 0 },
+      randomUUID(),
+    );
+    expect(alice).toBeTruthy();
+    const [sub] = (
+      await q(
+        `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://push.example.net/e1', 'p256', 'push-auth') RETURNING id`,
+        [ids.alice],
+      )
+    ).rows;
+    await q(
+      `INSERT INTO push_subscription_sign_ins (subscription_id, session_hash) VALUES ($1, 'session-hash-1')`,
+      [sub.id],
+    );
+    await q(
+      `INSERT INTO messages (account_id, uid, folder, subject, sender_verified, sender_failed) VALUES ($1, 1, 'INBOX', 'judged-mail', false, true)`,
+      [ids.account],
+    );
+    const file = await backupOf(br);
+    const inner = await unpackArchive(await contentOf(file));
+    const manifest = JSON.parse((inner.get('manifest.json') as Buffer).toString('utf8'));
+    expect(manifest.excluded).toEqual(
+      expect.arrayContaining(['messages', 'push_subscription_sign_ins', 'push_subscriptions', 'sessions']),
+    );
+    inner.delete('manifest.json');
+    const held = JSON.stringify([...inner.values()].map((v) => v.toString('utf8')));
+    for (const word of ['session-hash-1', 'push.example.net', 'push-auth', 'judged-mail', 'sender_failed'])
+      expect(held.includes(word), word).toBe(false);
+
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    const run = await restore(br, file, `planHash=${plan.planHash}&confirm=wipe`);
+    expect(run.status).toBe(200);
+    await run.text();
+    for (const table of ['push_subscriptions', 'push_subscription_sign_ins', 'messages'])
+      expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
+    // Only the admin who restored is signed in.
+    expect((await q('SELECT user_id FROM sessions')).rows).toEqual([{ user_id: ids.admin }]);
+  });
+
+  it('deletes the team chat of the instance it replaces, and says so first', async () => {
+    const A = instance(a, KEY_A);
+    const file = await backupOf(await confirmed(A, await addUser(a, 'rox', true), 'rox'));
+    const B = instance(b, KEY_B);
+    const old = await addUser(b, 'rox', true);
+    const q = (text: string, values: unknown[] = []) => b.pool.query(text, values);
+    const [org, conv] = [randomUUID(), randomUUID()];
+    await q(`INSERT INTO chat_orgs (id, name) VALUES ($1, 'Previous')`, [org]);
+    await q(`INSERT INTO chat_org_members (org_id, user_id, role) VALUES ($1, $2, 'admin')`, [org, old]);
+    await q(`INSERT INTO chat_conversations (id, org_id, kind, name) VALUES ($1, $2, 'team', 'board')`, [
+      conv,
+      org,
+    ]);
+    await q(
+      `INSERT INTO chat_messages (org_id, conversation_id, author_id, author_name, body) VALUES ($1, $2, $3, 'rox', 'hi')`,
+      [org, conv, old],
+    );
+    await q(`INSERT INTO chat_bots (org_id, name, prefix, token_hash) VALUES ($1, 'bot', '!', 'h')`, [org]);
+
+    const br = await confirmed(B, old, 'rox');
+    const plan = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(plan.warnings.map((w: { code: string }) => w.code)).toContain('chat_deleted');
+    expect((await q('SELECT 1 FROM chat_messages')).rows).toHaveLength(1);
+    await (await restore(br, file, `planHash=${plan.planHash}`)).text();
+    for (const table of ['chat_orgs', 'chat_conversations', 'chat_messages', 'chat_bots'])
+      expect((await q(`SELECT 1 FROM ${table}`)).rows, table).toHaveLength(0);
+    const after = await jsonOf(await restore(br, file, 'dryRun=1'));
+    expect(after.warnings.map((w: { code: string }) => w.code)).not.toContain('chat_deleted');
   });
 
   it('without secrets: no password leaves, accounts ask for theirs again', async () => {

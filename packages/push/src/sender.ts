@@ -1,9 +1,9 @@
 import dns from 'node:dns';
-import { Agent } from 'node:https';
+import { Agent, request } from 'node:https';
 import { isIP } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
 // web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
-import { sendNotification } from 'web-push';
+import { generateRequestDetails, WebPushError } from 'web-push';
 import { type PushRelay, relayHeaders } from './relay.ts';
 import type { Vapid } from './vapid.ts';
 
@@ -31,8 +31,14 @@ export type PushSendOptions = {
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
 export const PUSH_TTL_SECONDS = 86400;
 
-/** Longest silence on the socket to a push service before the send fails (web-push waits forever by default). */
+/** Longest silence on the socket to a push service before the send fails. */
 export const PUSH_SOCKET_TIMEOUT_MS = 10_000;
+
+/** Longest a send may take in all, name lookup and answer included, however the push service answers. */
+export const PUSH_TOTAL_TIMEOUT_MS = 15_000;
+
+/** How much of a refusal's body is kept (for the log); the rest is never read. */
+const MAX_REFUSAL_BYTES = 4 * 1024;
 
 /** Resolves a push service's name to its addresses. Injected in tests so they never touch the network. */
 export type PushLookup = (hostname: string) => Promise<dns.LookupAddress[]>;
@@ -46,6 +52,8 @@ export type PushNetworkOptions = {
   allowLocal?: boolean;
   /** Tests only: a shorter PUSH_SOCKET_TIMEOUT_MS. */
   timeoutMs?: number;
+  /** Tests only: a shorter PUSH_TOTAL_TIMEOUT_MS. */
+  totalTimeoutMs?: number;
 };
 
 /** The endpoint was refused before any connection: private or reserved address, or a port other than 443. */
@@ -95,6 +103,79 @@ function checkEndpoint(endpoint: string): void {
   }
 }
 
+type Exchange = {
+  endpoint: string;
+  headers: Record<string, string | number>;
+  body: Buffer | null;
+  agent?: Agent;
+  timeoutMs: number;
+  totalTimeoutMs: number;
+};
+
+/**
+ * One POST to a push service, which any user can choose: its status line decides, no redirect is followed, a
+ * success's body is not read, a refusal's body is cut at MAX_REFUSAL_BYTES, and the connection is destroyed as soon
+ * as the outcome is known, at the latest after `totalTimeoutMs`. (web-push's own `sendNotification` reads the whole
+ * answer into memory, for as long as it lasts.)
+ */
+function post(x: Exchange): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    /** Rejects with the refusal once its status is known. */
+    let refuse: (() => void) | undefined;
+    const settle = (end: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      req.destroy();
+      end();
+    };
+    // The message is the one web-push used, which mobile.ts reads as a transient failure.
+    const giveUp = () => (refuse ? refuse() : settle(() => reject(new Error('Socket timeout'))));
+    const req = request(
+      x.endpoint,
+      {
+        method: 'POST',
+        headers: x.headers,
+        timeout: x.timeoutMs,
+        ...(x.agent ? { agent: x.agent } : {}),
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 200 && status <= 299) return settle(resolve);
+        const chunks: Buffer[] = [];
+        let size = 0;
+        refuse = () =>
+          settle(() =>
+            reject(
+              new WebPushError(
+                'Received unexpected response code',
+                status,
+                res.headers as Record<string, string>,
+                Buffer.concat(chunks).toString('utf8'),
+                x.endpoint,
+              ),
+            ),
+          );
+        res.on('data', (chunk: Buffer) => {
+          const part = chunk.subarray(0, MAX_REFUSAL_BYTES - size);
+          chunks.push(part);
+          size += part.length;
+          if (size >= MAX_REFUSAL_BYTES) refuse?.();
+        });
+        res.on('end', refuse);
+        res.on('error', refuse);
+        res.on('close', refuse);
+      },
+    );
+    const deadline = setTimeout(giveUp, x.totalTimeoutMs);
+    req.on('timeout', giveUp);
+    // Stays after the outcome: destroying the connection may report an error of its own.
+    req.on('error', (err) => (refuse ? refuse() : settle(() => reject(err))));
+    req.end(x.body ?? undefined);
+  });
+}
+
 /**
  * The only place that talks to a real push service. Tests use a fake PushSender. With a `relay`, an
  * endpoint on that relay also gets the instance token (a native app's subscription); other endpoints do not.
@@ -107,18 +188,24 @@ export function webPushSender(
   const agent = network.allowLocal ? undefined : guardedAgent(network.lookup ?? systemLookup);
   return async (target, body, options) => {
     if (!network.allowLocal) checkEndpoint(target.endpoint);
-    await sendNotification(
+    const details = generateRequestDetails(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       body,
       {
         TTL: options?.ttl ?? PUSH_TTL_SECONDS,
         ...(options?.urgency ? { urgency: options.urgency } : {}),
         ...(options?.topic ? { topic: options.topic } : {}),
-        timeout: network.timeoutMs ?? PUSH_SOCKET_TIMEOUT_MS,
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
         headers: relayHeaders(relay, target.endpoint),
-        ...(agent ? { agent } : {}),
       },
     );
+    await post({
+      endpoint: target.endpoint,
+      headers: details.headers as Record<string, string | number>,
+      body: details.body,
+      ...(agent ? { agent } : {}),
+      timeoutMs: network.timeoutMs ?? PUSH_SOCKET_TIMEOUT_MS,
+      totalTimeoutMs: network.totalTimeoutMs ?? PUSH_TOTAL_TIMEOUT_MS,
+    });
   };
 }

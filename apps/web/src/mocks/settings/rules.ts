@@ -276,6 +276,10 @@ export const rulesHandlers: RequestHandler[] = [
       },
     };
   }),
+  mockRoute(route('sieve.getScript'), ({ params }) => {
+    if (String(params.name) !== 'mon-script') return fail(404, 'No such script');
+    return { name: 'mon-script', content: 'redirect "ailleurs@exemple.test";\n' };
+  }),
   mockRoute(route('sieve.check'), async ({ request }) => {
     const { content } = await body<{ content: string }>(request);
     if (content.includes('erreur'))

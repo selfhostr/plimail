@@ -9,7 +9,10 @@
 //    is only removed on the server's word for that Email (Email/get answers notFound, or names other
 //    mailboxes), and only in a mailbox whose listing was complete: a short or partial list removes nothing
 //    (INV-05). An incomplete listing keeps the old state, so the next cycle tries again, and is a problem in
-//    the health report.
+//    the health report. When it does not fit in the memory of the user, the next resync waits `fullCheckMs`.
+// 4. The server decides neither how long a cycle lasts nor what it holds: a page that brings nothing new ends a
+//    listing, a cycle has a wall clock, `stop()` ends it at once, and what it keeps in memory (ids listed,
+//    Emails not written yet) counts in the memory its user may hold of the process (`mailServerMemory`).
 //
 // UIDs are synthetic (jmap_emails), the account's epoch is every folder's UIDVALIDITY: a lost map raises it.
 // A cycle that fails leaves the account `failed` in its health, with the reason, until one succeeds: never a
@@ -37,7 +40,16 @@ import type {
   RemoveResult,
   StoredBody,
 } from '@plimail/contract';
-import { type Database, decrypt, type EventBus, type Logger } from '@plimail/core';
+import {
+  BudgetExceededError,
+  type BudgetLease,
+  type Database,
+  decrypt,
+  type EventBus,
+  type Logger,
+  mailServerMemory,
+  type SharedBudget,
+} from '@plimail/core';
 import {
   CategorySettingsCache,
   collectAutoContacts,
@@ -63,7 +75,7 @@ import {
   withoutCidMarker,
 } from '@plimail/mime';
 import { type JmapAuth, JmapClient, type JmapClientOptions } from '../client.ts';
-import { JmapAuthError, JmapMethodError } from '../errors.ts';
+import { JmapAuthError, JmapMethodError, JmapProtocolError, JmapTransportError } from '../errors.ts';
 import { type JmapSession, MAIL, primaryAccountId } from '../session.ts';
 import type { JmapTransport } from '../transport.ts';
 import { bodyOfRaw, partsOfRaw } from './body.ts';
@@ -96,6 +108,16 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 const CHANGES_PAGE = 500;
 const QUERY_PAGE = 500;
 const APPLY_BATCH = 200;
+/** One cycle. A first sync that needs longer goes on in the next one: what is written is not fetched again. */
+export const CYCLE_MAX_MS = 6 * 60 * 60_000;
+/** Pages of Email/changes in one cycle; the state of the last one is stored, the next cycle goes on from it. */
+export const MAX_CHANGE_PAGES = 200;
+/** An answer that holds ids only: the page asked for, or a whole mailbox of 200,000 from a server that ignores `limit`. */
+const MAX_IDS_BYTES = 8 * 1024 * 1024;
+/** RFC 8620 §1.2: an Id is 1 to 255 characters. */
+const MAX_ID_CHARS = 255;
+/** What an id listed costs beside its characters: the string and its places in two sets. */
+const ID_OVERHEAD_BYTES = 120;
 
 export type JmapEngineDeps = {
   db: Database;
@@ -108,6 +130,8 @@ export type JmapEngineDeps = {
   fullCheckMs?: number;
   now?: () => number;
   createClient?: (opts: JmapClientOptions) => JmapClient;
+  /** The memory shared by every account of the process (default `mailServerMemory`). */
+  memory?: SharedBudget;
 };
 
 type Run = {
@@ -129,6 +153,8 @@ type Run = {
   everSynced: boolean;
   cooldownUntil: number | null;
   reindexing: boolean;
+  /** A resync listed more than the user's share holds: no other one before this time, it would end the same way. */
+  resyncAfter: number;
 };
 
 type Classify = ((row: MessageRow) => MessageRow['category']) | null;
@@ -175,7 +201,35 @@ export function jmapAuthOf(
     : { type: 'bearer', token: secret };
 }
 
-type Ctx = { accountId: string; run: Run; jmapAccountId: string; session: JmapSession; epoch: number };
+type Ctx = {
+  accountId: string;
+  run: Run;
+  jmapAccountId: string;
+  session: JmapSession;
+  epoch: number;
+  /** When the cycle has to end. */
+  deadline: number;
+};
+
+type Listing = {
+  ids: Set<string>;
+  /** As many ids as the server counted, none twice. */
+  complete: boolean;
+  total: number;
+  /** Cut short because it does not fit in the user's share of the memory. */
+  tooLarge?: boolean;
+};
+
+/** The ids of an answer, checked: what the server sends here is kept and sent back. */
+function idsOf(value: unknown, method: string): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new JmapProtocolError(`JMAP: ${method} did not answer a list of ids`);
+  for (const id of value) {
+    if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_CHARS)
+      throw new JmapProtocolError(`JMAP: ${method} answered an id that is not one`);
+  }
+  return value;
+}
 
 export class JmapMailEngine implements MailEngine {
   private readonly deps: JmapEngineDeps;
@@ -187,6 +241,7 @@ export class JmapMailEngine implements MailEngine {
   private readonly pollMs: number;
   private readonly fullCheckMs: number;
   private readonly now: () => number;
+  private readonly memory: SharedBudget;
   /** Decoded parts read lately, for the attachment stream's windows (each window would download the blob). */
   private readonly partCache = new Map<string, { at: number; data: Uint8Array; type: string }>();
 
@@ -197,6 +252,7 @@ export class JmapMailEngine implements MailEngine {
     this.pollMs = deps.pollMs ?? DEFAULT_POLL_MS;
     this.fullCheckMs = deps.fullCheckMs ?? FULL_CHECK_MS;
     this.now = deps.now ?? Date.now;
+    this.memory = deps.memory ?? mailServerMemory;
     this.categories = new CategorySettingsCache(deps.db);
     this.emitter = new EngineEmitter((err, event) =>
       this.log.error({ err, type: event.type }, 'JMAP engine event listener failed'),
@@ -229,7 +285,12 @@ export class JmapMailEngine implements MailEngine {
     }
     const make = this.deps.createClient ?? ((o: JmapClientOptions) => new JmapClient(o));
     this.runs.set(accountId, {
-      client: make({ sessionUrl: creds.sessionUrl, auth, transport: this.deps.transport }),
+      client: make({
+        sessionUrl: creds.sessionUrl,
+        auth,
+        transport: this.deps.transport,
+        memory: { budget: this.memory, owner: creds.ownerId },
+      }),
       ownerId: creds.ownerId,
       timer: null,
       tail: Promise.resolve(),
@@ -247,6 +308,7 @@ export class JmapMailEngine implements MailEngine {
       everSynced: false,
       cooldownUntil: null,
       reindexing: false,
+      resyncAfter: 0,
     });
     this.schedule(accountId, 0);
   }
@@ -272,6 +334,7 @@ export class JmapMailEngine implements MailEngine {
       everSynced: false,
       cooldownUntil: null,
       reindexing: false,
+      resyncAfter: 0,
     };
   }
 
@@ -281,6 +344,8 @@ export class JmapMailEngine implements MailEngine {
     run.stopped = true;
     if (run.timer) clearTimeout(run.timer);
     this.runs.delete(accountId);
+    // Ends the exchange under way: the cycle then stops at its next step, whatever the server does.
+    run.client?.close();
     await run.tail.catch(() => {});
   }
 
@@ -387,10 +452,13 @@ export class JmapMailEngine implements MailEngine {
       st = await store.loadState(this.db, accountId);
       if (!st) throw new Error('JMAP account settings are missing');
     }
-    const ctx: Ctx = { accountId, run, jmapAccountId, session, epoch: st.epoch };
+    const deadline = this.now() + CYCLE_MAX_MS;
+    const ctx: Ctx = { accountId, run, jmapAccountId, session, epoch: st.epoch, deadline };
     let changed = await this.syncMailboxes(ctx);
     let problem: string | null = null;
-    if (forceFull || st.emailState === null) {
+    if (!forceFull && this.now() < run.resyncAfter) {
+      problem = run.problem;
+    } else if (forceFull || st.emailState === null) {
       const r = await this.fullSync(ctx, true);
       changed = r.changed || changed;
       problem = r.problem;
@@ -399,7 +467,7 @@ export class JmapMailEngine implements MailEngine {
       changed = r.changed || changed;
       problem = r.problem;
       const due = !st.lastFullCheckAt || this.now() - st.lastFullCheckAt.getTime() >= this.fullCheckMs;
-      if (!problem && due) {
+      if (!problem && due && r.caughtUp) {
         const check = await this.fullSync(ctx, false);
         if (check.changed) {
           this.log.warn({ accountId, repaired: check.applied }, 'JMAP membership check repaired rows');
@@ -411,6 +479,27 @@ export class JmapMailEngine implements MailEngine {
     if (changed) await store.refreshCounts(this.db, accountId);
     run.problem = problem;
     return changed;
+  }
+
+  /** Called at every step whose number the server decides. */
+  private assertGoing(ctx: Ctx): void {
+    if (ctx.run.stopped) throw new Error('the account was stopped');
+    if (this.now() > ctx.deadline) throw new Error('the server is too slow: the sync goes on later');
+  }
+
+  /** Fetches and writes these Emails; what was fetched counts in the user's memory until it is written. */
+  private async batch<T>(
+    ctx: Ctx,
+    ids: readonly string[],
+    destroyed: readonly string[],
+    write: (p: Prepared) => Promise<T>,
+  ): Promise<T> {
+    const held = this.memory.lease(ctx.run.ownerId);
+    try {
+      return await write(await this.prepare(ctx, ids, destroyed, held));
+    } finally {
+      held.release();
+    }
   }
 
   private async syncMailboxes(ctx: Ctx): Promise<boolean> {
@@ -438,48 +527,61 @@ export class JmapMailEngine implements MailEngine {
     return result.removed.length > 0;
   }
 
-  private async syncChanges(ctx: Ctx, since: string): Promise<{ changed: boolean; problem: string | null }> {
+  /** `caughtUp` false: the server had more changes than one cycle takes, the next one goes on. */
+  private async syncChanges(
+    ctx: Ctx,
+    since: string,
+  ): Promise<{ changed: boolean; problem: string | null; caughtUp: boolean }> {
     let state = since;
-    let total = emptyApplied();
-    for (;;) {
+    let rowsChanged = false;
+    const resync = async (why: string) => {
+      this.log.warn({ accountId: ctx.accountId }, `JMAP ${why}: full resync`);
+      const r = await this.fullSync(ctx, true);
+      return { changed: r.changed || rowsChanged, problem: r.problem, caughtUp: true };
+    };
+    for (let n = 0; n < MAX_CHANGE_PAGES; n++) {
+      this.assertGoing(ctx);
       let page: {
         newState: string;
         hasMoreChanges: boolean;
-        created: string[];
-        updated: string[];
-        destroyed: string[];
+        created?: unknown;
+        updated?: unknown;
+        destroyed?: unknown;
       };
       try {
-        page = await ctx.run.client.call('Email/changes', {
-          accountId: ctx.jmapAccountId,
-          sinceState: state,
-          maxChanges: CHANGES_PAGE,
-        });
+        page = await ctx.run.client.call(
+          'Email/changes',
+          { accountId: ctx.jmapAccountId, sinceState: state, maxChanges: CHANGES_PAGE },
+          undefined,
+          { maxBytes: MAX_IDS_BYTES },
+        );
       } catch (err) {
-        if (err instanceof JmapMethodError && err.type === 'cannotCalculateChanges') {
-          this.log.warn({ accountId: ctx.accountId }, 'JMAP cannot calculate changes: full resync');
-          const r = await this.fullSync(ctx, true);
-          this.announce(ctx.accountId, total);
-          return {
-            changed: r.changed || total.inserted + total.deleted + total.flagsChanged > 0,
-            problem: r.problem,
-          };
-        }
+        if (err instanceof JmapMethodError && err.type === 'cannotCalculateChanges')
+          return resync('cannot calculate changes');
+        if (err instanceof JmapTransportError && err.reason === 'too_large')
+          return resync('answered too many changes');
         throw err;
       }
       if (page.hasMoreChanges && page.newState === state) throw new Error('Email/changes does not advance');
-      const prepared = await this.prepare(ctx, [...page.created, ...page.updated], page.destroyed);
-      const applied = await this.db.transaction().execute(async (tx) => {
-        const a = await this.apply(tx, ctx, prepared, true);
-        await store.setEmailState(tx, ctx.accountId, page.newState, null);
-        return a;
-      });
-      total = add(total, applied);
+      const touched = [...idsOf(page.created, 'Email/changes'), ...idsOf(page.updated, 'Email/changes')];
+      const destroyed = idsOf(page.destroyed, 'Email/changes');
+      // A page is written in one transaction with its state: one far over `maxChanges` is not taken, the resync
+      // writes the same mail in batches.
+      if (touched.length + destroyed.length > 4 * CHANGES_PAGE) return resync('answered too many changes');
+      const applied = await this.batch(ctx, touched, destroyed, (prepared) =>
+        this.db.transaction().execute(async (tx) => {
+          const a = await this.apply(tx, ctx, prepared, true);
+          await store.setEmailState(tx, ctx.accountId, page.newState, null);
+          return a;
+        }),
+      );
+      // Page by page: the rows announced are not kept until the last one.
+      this.announce(ctx.accountId, applied);
+      if (applied.inserted + applied.deleted > 0) rowsChanged = true;
       state = page.newState;
-      if (!page.hasMoreChanges) break;
+      if (!page.hasMoreChanges) return { changed: rowsChanged, problem: null, caughtUp: true };
     }
-    this.announce(ctx.accountId, total);
-    return { changed: total.inserted + total.deleted > 0, problem: null };
+    return { changed: rowsChanged, problem: null, caughtUp: false };
   }
 
   /** Email/get in chunks the session allows; notFound ids returned apart. */
@@ -487,18 +589,24 @@ export class JmapMailEngine implements MailEngine {
     ctx: Ctx,
     ids: readonly string[],
     properties: readonly string[],
+    held: BudgetLease,
   ): Promise<{ list: JmapEmail[]; notFound: string[] }> {
     const size = Math.max(1, Math.min(ctx.session.core.maxObjectsInGet, APPLY_BATCH));
     const list: JmapEmail[] = [];
     const notFound: string[] = [];
     for (const part of chunks(ids, size)) {
-      const got = await ctx.run.client.call<{ list: JmapEmail[]; notFound?: string[] | null }>('Email/get', {
-        accountId: ctx.jmapAccountId,
-        ids: part,
-        properties,
-      });
+      this.assertGoing(ctx);
+      const got = await ctx.run.client.call<{ list: JmapEmail[]; notFound?: unknown }>(
+        'Email/get',
+        { accountId: ctx.jmapAccountId, ids: part, properties },
+        undefined,
+        { onSize: (bytes) => held.add(bytes) },
+      );
+      const missing = idsOf(got.notFound, 'Email/get');
+      if (got.list.length + missing.length > part.length)
+        throw new JmapProtocolError('JMAP: Email/get answered more than it was asked');
       list.push(...got.list);
-      notFound.push(...(got.notFound ?? []));
+      notFound.push(...missing);
     }
     return { list, notFound };
   }
@@ -507,14 +615,19 @@ export class JmapMailEngine implements MailEngine {
    * What to write for these Email ids: the whole Email when it has no row yet in one of its folders, only
    * its mailboxes and keywords otherwise; `gone` the ids the server no longer has.
    */
-  private async prepare(ctx: Ctx, ids: readonly string[], destroyed: readonly string[]): Promise<Prepared> {
+  private async prepare(
+    ctx: Ctx,
+    ids: readonly string[],
+    destroyed: readonly string[],
+    held: BudgetLease,
+  ): Promise<Prepared> {
     const unique = [...new Set(ids)].filter((id) => !destroyed.includes(id));
     const uids = await store.knownUids(this.db, ctx.accountId, unique);
     const folders = await store.rowFolders(this.db, ctx.accountId, [...uids.values()]);
     let paths = await store.folderPaths(this.db, ctx.accountId);
     const lightIds = unique.filter((id) => folders.has(uids.get(id) as number));
     const fullIds = new Set(unique.filter((id) => !lightIds.includes(id)));
-    const light = await this.getEmails(ctx, lightIds, LIGHT_PROPERTIES);
+    const light = await this.getEmails(ctx, lightIds, LIGHT_PROPERTIES, held);
     const keptLight: LightEmail[] = [];
     let unknownMailbox = false;
     for (const e of light.list) {
@@ -524,7 +637,7 @@ export class JmapMailEngine implements MailEngine {
       if (want.some((m) => paths.has(m) && !have.has(paths.get(m) as string))) fullIds.add(e.id);
       else keptLight.push(e);
     }
-    const full = await this.getEmails(ctx, [...fullIds], EMAIL_PROPERTIES);
+    const full = await this.getEmails(ctx, [...fullIds], EMAIL_PROPERTIES, held);
     for (const e of full.list) {
       if (Object.keys(e.mailboxIds ?? {}).some((m) => !paths.has(m))) unknownMailbox = true;
     }
@@ -693,17 +806,36 @@ export class JmapMailEngine implements MailEngine {
           .state
       : null;
     const paths = await store.folderPaths(this.db, accountId);
-    const listed = new Map<string, { ids: Set<string>; complete: boolean; total: number }>();
+    const listed = new Map<string, Listing>();
+    const held = this.memory.lease(ctx.run.ownerId);
+    try {
+      return await this.fullSyncOf(ctx, before, paths, listed, held);
+    } finally {
+      held.release();
+    }
+  }
+
+  private async fullSyncOf(
+    ctx: Ctx,
+    before: string | null,
+    paths: Map<string, string>,
+    listed: Map<string, Listing>,
+    held: BudgetLease,
+  ): Promise<{ changed: boolean; problem: string | null; applied: number }> {
+    const { accountId } = ctx;
     for (const mailboxId of paths.keys()) {
-      listed.set(mailboxId, await this.listMailbox(ctx, mailboxId));
+      listed.set(mailboxId, await this.listMailbox(ctx, mailboxId, held));
     }
     const all = new Set<string>();
     for (const l of listed.values()) for (const id of l.ids) all.add(id);
     let total = emptyApplied();
-    for (const part of chunks([...all], APPLY_BATCH)) {
-      const prepared = await this.prepare(ctx, part, []);
-      total = add(total, await this.db.transaction().execute((tx) => this.apply(tx, ctx, prepared, false)));
-    }
+    const write = async (part: readonly string[]) => {
+      const applied = await this.batch(ctx, part, [], (prepared) =>
+        this.db.transaction().execute((tx) => this.apply(tx, ctx, prepared, false)),
+      );
+      total = add(total, applied);
+    };
+    for (const part of chunks([...all], APPLY_BATCH)) await write(part);
     // Rows the listings did not name, in mailboxes listed completely: removed only on the server's word.
     const byPath = new Map([...paths].map(([m, p]) => [p, m]));
     const orphans: Array<{ uid: number; folder: string }> = [];
@@ -715,12 +847,14 @@ export class JmapMailEngine implements MailEngine {
       if (r.emailId === null) orphans.push(r);
       else if (!l.ids.has(r.emailId)) suspects.add(r.emailId);
     }
-    const checked = await this.prepare(ctx, [...suspects], []);
+    for (const part of chunks([...suspects], APPLY_BATCH)) await write(part);
+    if (before !== null)
+      ctx.run.resyncAfter = [...listed.values()].some((l) => l.tooLarge) ? this.now() + this.fullCheckMs : 0;
     const incomplete = [...listed].filter(([, l]) => !l.complete).map(([m]) => paths.get(m));
     total = add(
       total,
       await this.db.transaction().execute(async (tx) => {
-        const a = await this.apply(tx, ctx, checked, false);
+        const a = emptyApplied();
         for (const o of orphans) a.deleted += await store.deleteRows(tx, accountId, o.uid, [o.folder]);
         const at = new Date(this.now());
         if (before !== null && incomplete.length === 0) await store.setEmailState(tx, accountId, before, at);
@@ -741,27 +875,48 @@ export class JmapMailEngine implements MailEngine {
     };
   }
 
-  /** Every Email id of a mailbox; `complete` when as many came as the server counted, none twice. */
-  private async listMailbox(
-    ctx: Ctx,
-    mailboxId: string,
-  ): Promise<{ ids: Set<string>; complete: boolean; total: number }> {
+  /**
+   * Every Email id of a mailbox; `complete` when as many came as the server counted, none twice. The listing ends,
+   * incomplete, on a page that brings nothing new and when the user's share of the memory is full.
+   */
+  private async listMailbox(ctx: Ctx, mailboxId: string, held: BudgetLease): Promise<Listing> {
     const ids = new Set<string>();
     let received = 0;
     let total = -1;
     for (;;) {
-      const page = await ctx.run.client.call<{ ids: string[]; total?: number }>('Email/query', {
-        accountId: ctx.jmapAccountId,
-        filter: { inMailbox: mailboxId },
-        sort: [{ property: 'receivedAt', isAscending: false }],
-        position: received,
-        limit: QUERY_PAGE,
-        calculateTotal: true,
-      });
+      this.assertGoing(ctx);
+      const page = await ctx.run.client.call<{ ids: unknown; total?: number }>(
+        'Email/query',
+        {
+          accountId: ctx.jmapAccountId,
+          filter: { inMailbox: mailboxId },
+          sort: [{ property: 'receivedAt', isAscending: false }],
+          position: received,
+          limit: QUERY_PAGE,
+          calculateTotal: true,
+        },
+        undefined,
+        { maxBytes: MAX_IDS_BYTES },
+      );
       if (typeof page.total === 'number') total = page.total;
-      for (const id of page.ids) ids.add(id);
-      received += page.ids.length;
-      if (page.ids.length === 0 || (total >= 0 && received >= total)) break;
+      const fresh = idsOf(page.ids, 'Email/query');
+      const known = ids.size;
+      try {
+        for (const id of fresh) {
+          if (ids.has(id)) continue;
+          // Half of the share (about 900,000 mails): the other half stays for the mails themselves.
+          if (held.held > this.memory.perOwner / 2)
+            throw new BudgetExceededError('ids of one account', 'owner');
+          held.add(ID_OVERHEAD_BYTES + id.length);
+          ids.add(id);
+        }
+      } catch (err) {
+        if (!(err instanceof BudgetExceededError)) throw err;
+        this.log.warn({ err, accountId: ctx.accountId, listed: ids.size }, 'JMAP listing cut short');
+        return { ids, complete: false, total, tooLarge: err.scope === 'owner' };
+      }
+      received += fresh.length;
+      if (ids.size === known || (total >= 0 && received >= total)) break;
     }
     return { ids, complete: total >= 0 && received === total && ids.size === total, total };
   }

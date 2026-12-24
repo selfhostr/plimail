@@ -33,7 +33,9 @@ Contract: `packages/contract/src/api/mail-read.ts` (`mailReadRoutes`).
   `null` for rows synced before it existed.
 - **Sender verified.** `sender_verified` says whether the server that received the mail vouches for its sender
   ([mail-sender-verified.md](mail-sender-verified.md)); in a conversation row it is the opener's, and
-  `reply_sender_verified` is the newest message's (`reply_from_email`). `mail.getBody` repeats it as `senderVerified`.
+  `reply_sender_verified` is the newest message's (`reply_from_email`). `mail.getBody` repeats it as `senderVerified`. `sender_failed`,
+  `reply_sender_failed` and `senderFailed` go with them: the server reported a failure
+  ([mail-sender-verified.md](mail-sender-verified.md#three-states)).
   Only `true` means yes: `false`, `null` and absent are all no, and nothing may be drawn that depends on it.
 - **Placeholder rows.** A row whose envelope has not been fetched yet (no `message_id`, subject null or
   `"(no subject)"`, empty snippet) is hidden from lists and counts computed over rows.
@@ -449,7 +451,11 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   with `remoteImages=1`. A known sender is one the user has a contact for (`primary_email` or one of
   `emails`, compared lowercase; a contact only collected from received mail, `is_auto` with no
   `send_count`, does not count), which includes everyone the user wrote to from Plimail, or one of the
-  user's own account or alias addresses. The From address is what is compared. Exception: when the user's `remoteImages` preference is `never`
+  user's own account or alias addresses. The From address is what is compared, unless the
+  server reports a failure of the sender (`failed` of [mail-sender-verified.md](mail-sender-verified.md#three-states)):
+  then nobody is known, and only the whitelist counts. In a Junk
+  folder neither a known sender nor the whitelist counts. A draft has no known sender: the
+  remote images it quotes are those of the mail it answers. Exception: when the user's `remoteImages` preference is `never`
   (with `blockRemoteImages` not `false`, see auth.md#authgetpreferences), remote images stay blocked
   whatever the whitelist or `remoteImages=1` say (new backend; the old one had no `never`). When blocked, remote image references are removed
   from the served HTML. When not blocked, every remote image reference is rewritten to the image proxy
@@ -881,8 +887,8 @@ antivirus: it reads names, magic bytes and container headers, runs nothing, and 
     the BLOCK tier. Not for `epub` (books carry scripts by design). Only the first level is read.
   - `pdfScript`: a PDF naming `/JavaScript`, `/JS`, `/OpenAction`, `/AA` or `/Launch`, as a whole name
     (`/JSON` is another name), `#xx` escapes decoded (`/J#61vaScript`). Looked for in the file's text and
-    in its Flate object streams (`/Type /ObjStm`), at most 256 of them, 8 MiB each and 32 MiB in all once
-    inflated.
+    in its Flate object streams (`/Type /ObjStm`), at most 256 of them tried, 8 MiB each and 32 MiB in all once
+    inflated, a stream that does not inflate counting too.
 
   A ZIP is read from its central directory (the End Of Central Directory record searched over the last
   64 KiB, ZIP64 read, an archive after other data found from the directory's end), else from its local
@@ -894,11 +900,12 @@ antivirus: it reads names, magic bytes and container headers, runs nothing, and 
 - **`scanned`.** `true` when the bytes were read and checked. `false` when only the name was: a stored
   size over 25 MiB decoded (the stored size counts encoded bytes, so up to a third more plus 64 KiB is
   still read; over it, no IMAP read), bytes over 25 MiB once read, the server not returning the part, a
-  failed or timed out fetch (40 s, as a body), or past the first 100 attachments of the message. A failed
+  failed or timed out fetch (40 s, as a body), a check not finished within 10 s, or past the first 100
+  attachments of the message. A failed
   part never fails the answer and never hides the others; it is logged as a warning (message id and part).
   The frontend must show `scanned: false` as "not analysed", never as safe.
 - **Reading.** Each part is fetched whole (`fetchParts`), at most 4 parts at once in the process, and
-  dropped once scanned.
+  dropped once scanned. A PDF, and any part over 256 KiB, is scanned in a worker thread.
 - **Cache.** In memory, per process: the verdicts of 5000 parts, least recently used out first, keyed as
   the download's ETag (row id, account, folder, UIDVALIDITY, UID, Message-ID, part). Never the bytes. A
   failed fetch is not kept, so the next request tries again. Two requests for the same part at once share
@@ -918,7 +925,7 @@ All attachments in one ZIP.
 
 - **200.** `Content-Type: application/zip`, `Content-Disposition` as above with the name
   `<subject, at most 100 chars, or "attachments">-attachments.zip` (a cut never splits an emoji).
-  Streamed, deflate level 6. The 150 MB total is checked first, over every known size, then
+  Streamed, the files stored without compression, `Content-Length` known. The 150 MB total is checked first, over every known size, then
   attachments over 50 MiB are skipped. Entry names are cleaned like download names (path separators
   become `_`, control and bidi characters removed). Duplicate names get ` (2)`, ` (3)`... before the
   extension (the new backend compares them case-insensitively).
@@ -929,7 +936,7 @@ All attachments in one ZIP.
   (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`, with or without extension: `nul.txt` becomes `nul_.txt`).
 - **400.** `{ "error": "Invalid message id" }`, `{ "error": "Too many attachments (max 100)" }`.
 - **429.** `{ "error": "A ZIP is already being prepared, try again shortly" }`: one ZIP at a time per user
-  (the ZIP is built in memory; the slot is per process and freed when the request ends).
+  (its files are read in memory before the first byte is sent; the slot is per process and freed once they are).
 - **404.** `{ "error": "Message not found" }`, `{ "error": "No attachments" }`,
   `{ "error": "Account not found" }`, `{ "error": "Could not fetch attachments" }`.
 - **413.** `{ "error": "Total attachment size exceeds the 150 MB ZIP limit." }`,

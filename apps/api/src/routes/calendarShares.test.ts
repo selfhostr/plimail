@@ -153,6 +153,7 @@ describe('calendars shared with me', () => {
         color: expect.any(String),
         ownerName: null,
         ownerEmail: 'ann@example.org',
+        ownerEmailVerified: true,
         permission: 'read',
         status: 'pending',
       },
@@ -386,6 +387,7 @@ describe('who receives a share', () => {
     await kit.pg.pool.query('DELETE FROM email_account_verifications WHERE user_id = $1', [kit.userId]);
     const [row] = (await json(await asBob('GET', '/api/calendar/shared-with-me'))).calendars;
     expect(row.ownerEmail).not.toBe('ann@example.org');
+    expect(row.ownerEmailVerified).toBe(false);
   });
 });
 
@@ -438,6 +440,21 @@ describe('public feed hardening', () => {
   }
   const from = (ip: string, path: string, headers: Record<string, string> = {}) =>
     kit.app.request(path, { headers: { 'x-forwarded-for': ip, ...headers } });
+
+  it('leaves out an event of a class it does not know, and keeps a public one', async () => {
+    const { cal, feedPath } = await feedLink();
+    const seed = (uid: string, line: string) =>
+      kit.seedEvent(cal, `${uid}.ics`, ics({ uid, summary: uid, extra: [line] }));
+    await seed('own-class', 'CLASS:X-PERSONAL');
+    await seed('empty-class', 'CLASS:');
+    await seed('folded-class', 'CLASS;X-A=b:PUB\r\n LICISH');
+    await seed('open-class', 'CLASS;X-A=b:public');
+    await seed('not-a-class', 'CLASSIFICATION:X');
+    const text = await (await kit.app.request(feedPath)).text();
+    expect(text).toContain('SUMMARY:open-class');
+    expect(text).toContain('SUMMARY:not-a-class');
+    expect(text).not.toMatch(/own-class|empty-class|folded-class/);
+  });
 
   it('leaves out every instance of a private series, its exceptions included', async () => {
     const { cal, feedPath } = await feedLink();
@@ -562,6 +579,18 @@ describe('share targets', () => {
     const over = await kit.call('GET', '/api/calendar/share-targets?q=bob');
     expect(over.status).toBe(429);
     expect(over.headers.get('retry-after')).toBeTruthy();
+  });
+
+  it('counts a share made by address in the same limit', async () => {
+    const { cal, share } = await setup();
+    for (let i = 0; i < 29; i++) expect((await share(`nobody${i}@example.org`)).status).toBe(200);
+    expect((await kit.call('GET', '/api/calendar/share-targets?q=bob%40example.org')).status).toBe(200);
+    const over = await share('bob@example.org');
+    expect(over.status).toBe(429);
+    expect(over.headers.get('retry-after')).toBeTruthy();
+    expect(JSON.stringify(await json(over))).not.toContain('Bob');
+    const list = await json(await kit.call('GET', `/api/calendar/calendars/${cal.calendarId}/shares`));
+    expect(list.shares).toHaveLength(29);
   });
 
   it('finds a verified address by its whole address only, never the asker', async () => {

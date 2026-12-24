@@ -3,6 +3,7 @@
 // The server never decrypts, signs or sees a passphrase: that is the browser's.
 import { pgpRoutes, v11EmptyRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
+import { sessionKey } from '../auth/http.ts';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
 import { isFingerprint, PgpKeyStore, PgpRequestError } from '../pgp/store.ts';
@@ -67,7 +68,7 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
   api.route(
     verify,
     async (c, { body }) => {
-      const check = await passwords.verify(c.get('userId'), body.password, clientAddress(c));
+      const check = await passwords.verify(c.get('userId'), body.password, clientAddress(c), sessionKey(c));
       if (check.status === 'limited') {
         c.header('Retry-After', String(check.retryAfterSeconds));
         return c.json({ error: 'Too many attempts. Try again later.', code: 'rate_limited' as const }, 429);
@@ -171,7 +172,7 @@ export function registerPgpRoutes(api: Api, opts: { now?: () => number } = {}): 
       const results = await store
         .lookup(userId, body.emails, {
           local: body.local === true,
-          directory: (email) => wkd(email),
+          directory: (email) => wkd(userId, email),
           chargeDirectory: (n) => {
             wait = charge(userId, n);
             if (wait) throw new PgpRequestError(400, 'rate limited', 'rate_limited');

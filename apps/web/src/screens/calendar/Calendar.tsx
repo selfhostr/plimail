@@ -89,6 +89,8 @@ type Target = {
   isRecurring: boolean;
   title: string;
   guests: boolean;
+  /** Some came with an imported file: they are not told. */
+  imported?: boolean;
 };
 type Pending = { kind: 'save' } | { kind: 'delete'; target: Target; fromForm: boolean };
 
@@ -120,6 +122,7 @@ function targetOf(o: Occurrence): Target {
     isRecurring: o.isRecurring,
     title: o.summary || t.agenda.untitled,
     guests: o.attendees.length > 0,
+    imported: o.guestsImported,
   };
 }
 
@@ -725,6 +728,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                       isRecurring: form.draft.isRecurring,
                       title: form.draft.summary || t.agenda.untitled,
                       guests: form.draft.attendees.length > 0,
+                      imported: form.draft.guestsImported,
                     },
                   })
               : undefined
@@ -763,7 +767,13 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 : t.agenda.scope.removeText
               : t.agenda.scope.confirmText(deleting.target.title)
           }
-          note={deleting.target.guests ? t.agenda.scope.confirmGuests : undefined}
+          note={
+            deleting.target.imported
+              ? tc.guestsUntold
+              : deleting.target.guests
+                ? t.agenda.scope.confirmGuests
+                : undefined
+          }
           choices={
             deleting.target.isRecurring
               ? [

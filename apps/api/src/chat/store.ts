@@ -23,7 +23,7 @@ import type {
 import { editedByOther, mayEditChatMessage, splitLegacyChatQuote } from '@plimail/contract';
 import { plainText } from '@plimail/contract/chat-markdown';
 import type { Database } from '@plimail/core';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
@@ -36,7 +36,6 @@ import {
   holdOrg,
   knownTo,
   orgAdminIds,
-  placeOf,
   type Viewer,
   withAdmins,
 } from './people.ts';
@@ -233,9 +232,9 @@ const notDeleted = (x: 'x' | 'p' | 'o') =>
  * `userId` only when it mentions them. Any other conversation counts as before. `c` and `x` are the aliases of
  * the conversation and the message.
  */
-const quietUnlessMentioned = (c: 'c', x: 'x', userId: string) =>
+const quietUnlessMentioned = (c: 'c', x: 'x', userId: RawBuilder<unknown>) =>
   sql`(NOT EXISTS (SELECT 1 FROM chat_bot_channels qb WHERE qb.conversation_id = ${sql.ref(c)}.id)
-    OR ${userId}::uuid = ANY (${sql.ref(x)}.mentions))`;
+    OR ${userId} = ANY (${sql.ref(x)}.mentions))`;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** At most `max` graphemes, `…` when cut. */
@@ -306,7 +305,7 @@ export async function listConversations(
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
-          AND ${quietUnlessMentioned('c', 'x', userId)}) AS unread,
+          AND ${quietUnlessMentioned('c', 'x', sql`${userId}::uuid`)}) AS unread,
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
@@ -529,16 +528,28 @@ async function setTeamMembers(
   return ids;
 }
 
+/** The creator who changes the team was taken out of it. */
+export class NotInTeamError extends Error {}
+
 export async function updateTeam(
   db: Database,
   orgId: string,
   teamId: string,
   change: { name?: string; memberIds?: readonly string[]; posts?: boolean },
   externals = false,
+  /** Must be in the team when the change is made (its creator); null for an organisation admin. */
+  by: string | null = null,
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       await holdOrg(trx, orgId);
+      // Asked again with the members held: a change that takes `by` out at this moment is waited for, and wins.
+      if (by !== null) {
+        const { rows } = await sql<{ user_id: string }>`SELECT user_id FROM chat_conversation_members
+          WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
+          ORDER BY user_id FOR UPDATE`.execute(trx);
+        if (!rows.some((r) => r.user_id === by)) throw new NotInTeamError();
+      }
       if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds, externals);
       if (change.name !== undefined) {
         await sql`UPDATE chat_conversations SET name = ${change.name}
@@ -991,23 +1002,40 @@ export async function insertMessage(
  * the org is not listed, so not counted), in one query. A muted or hidden one is not counted.
  */
 export async function unreadTotal(db: Database, orgId: string, userId: string): Promise<number> {
-  const { rows } = await sql<{ n: number }>`
-    SELECT count(*)::int AS n
-    FROM chat_conversation_members m
-    JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
-    JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
-      AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
-      AND ${quietUnlessMentioned('c', 'x', userId)}
-    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid AND ${notSilent}
-      AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
-        WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
+  const { rows } = await unreadPerMember(
+    sql`m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid`,
+  ).execute(db);
   return rows[0]?.n ?? 0;
+}
+
+/** The unread count of each membership `m` that `whose` selects, by user; a user with nothing unread has no row. */
+const unreadPerMember = (whose: RawBuilder<unknown>) => sql<{ user_id: string; n: number }>`
+  SELECT m.user_id, count(*)::int AS n
+  FROM chat_conversation_members m
+  JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+  JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
+    AND x.author_id IS DISTINCT FROM m.user_id AND ${notDeleted('x')}
+    AND ${quietUnlessMentioned('c', 'x', sql`m.user_id`)}
+  WHERE ${whose} AND ${notSilent}
+    AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
+      WHERE o.conversation_id = c.id AND o.user_id <> m.user_id))
+  GROUP BY m.user_id`;
+
+/** `unreadTotal` of each of these users in their own org; absent: 0, or in no org. */
+export async function unreadTotalsOfUsers(
+  db: Database,
+  userIds: readonly string[],
+): Promise<Map<string, number>> {
+  const { rows } = await unreadPerMember(sql`m.user_id = ANY(${[...userIds]}::uuid[])
+    AND EXISTS (SELECT 1 FROM chat_org_people pl WHERE pl.user_id = m.user_id AND pl.org_id = m.org_id)`).execute(
+    db,
+  );
+  return new Map(rows.map((r) => [r.user_id, r.n]));
 }
 
 /** `unreadTotal` for the user's own org, 0 without one: what the pushes add to the unread mail for the app icon. */
 export async function unreadTotalOfUser(db: Database, userId: string): Promise<number> {
-  const seat = await placeOf(db, userId);
-  return seat ? unreadTotal(db, seat.orgId, userId) : 0;
+  return (await unreadTotalsOfUsers(db, [userId])).get(userId) ?? 0;
 }
 
 /** A conversation of the org by id (no membership check: for the webhook ingress, which has none). */
@@ -1815,6 +1843,14 @@ async function disableBotsOf(trx: Database, orgId: string, userId: string): Prom
   return rows.map((b) => b.id);
 }
 
+/** What someone made in the org has no creator any more: a creator manages it, and stays in a room they made. */
+async function forgetMaker(trx: Database, orgId: string, userId: string): Promise<void> {
+  await sql`UPDATE chat_conversations SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
+  await sql`UPDATE chat_rooms SET created_by = NULL
+    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+}
+
 /**
  * Someone new is only written as external; an external person is left as they are, in what an admin put them in. A
  * member goes: the mark first, so that their row of `chat_org_members` leaves without the rest (its trigger, 0092).
@@ -1839,11 +1875,7 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
     trx,
   );
   const bots = await disableBotsOf(trx, orgId, userId);
-  // What they made has no creator any more: its creator manages it, and stays in a room they made.
-  await sql`UPDATE chat_conversations SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND kind = 'team' AND created_by = ${userId}::uuid`.execute(trx);
-  await sql`UPDATE chat_rooms SET created_by = NULL
-    WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(trx);
+  await forgetMaker(trx, orgId, userId);
   await sql`DELETE FROM chat_room_members WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid`.execute(
     trx,
   );
@@ -1853,7 +1885,8 @@ async function makeExternal(trx: Database, orgId: string, userId: string): Promi
 
 /**
  * Removes the user from the org, with the webhooks they made there (their URLs stop posting at once); the bots they
- * made are disabled. Null when they are not of the org.
+ * made are disabled, and their teams and rooms stay without a creator: added again, they are a newcomer. Null when
+ * they are not of the org.
  */
 export async function adminRemoveMember(
   db: Database,
@@ -1873,6 +1906,8 @@ export async function adminRemoveMember(
     );
     // Their choices for the conversations went with the memberships.
     await sql`DELETE FROM chat_room_hidden WHERE user_id = ${userId}::uuid`.execute(trx);
-    return { disabledBots: await disableBotsOf(trx, orgId, userId) };
+    const disabledBots = await disableBotsOf(trx, orgId, userId);
+    await forgetMaker(trx, orgId, userId);
+    return { disabledBots };
   });
 }

@@ -12,7 +12,7 @@ import { promises as dnsPromises } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { BudgetExceededError, isBlockedAddress, isMetadataAddress } from '@plimail/core';
 import { JmapTransportError } from './errors.ts';
 
 export type JmapHttpRequest = {
@@ -61,7 +61,7 @@ export async function checkedAddress(
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const family = isIP(host);
   if (family === 4 || family === 6) {
-    if (!policy.allowPrivateHosts && isBlockedAddress(host))
+    if (isMetadataAddress(host) || (!policy.allowPrivateHosts && isBlockedAddress(host)))
       throw new JmapTransportError('blocked', 'host not allowed');
     return { address: host, family };
   }
@@ -76,7 +76,10 @@ export async function checkedAddress(
   }
   const first = addresses[0];
   if (!first) throw new JmapTransportError('network', 'host not found');
-  if (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address))) {
+  if (
+    addresses.some((a) => isMetadataAddress(a.address)) ||
+    (!policy.allowPrivateHosts && addresses.some((a) => isBlockedAddress(a.address)))
+  ) {
     throw new JmapTransportError('blocked', 'host resolves to a private or reserved address');
   }
   return first;
@@ -141,11 +144,15 @@ export function guardedTransport(opts: GuardedTransportOptions): JmapTransport {
   };
 }
 
-/** The whole body, at most `maxBytes`; past it the connection is dropped and `too_large` thrown. */
+/**
+ * The whole body, at most `maxBytes`; past it the connection is dropped and `too_large` thrown. `onBytes` hears each
+ * piece before it is kept, and refuses it by throwing.
+ */
 export async function readBody(
   res: JmapHttpResponse,
   maxBytes: number,
   signal: AbortSignal,
+  onBytes?: (bytes: number) => void,
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -154,11 +161,12 @@ export async function readBody(
       if (signal.aborted) throw new JmapTransportError('timeout', 'timed out');
       size += chunk.byteLength;
       if (size > maxBytes) throw new JmapTransportError('too_large', 'response too large');
+      onBytes?.(chunk.byteLength);
       chunks.push(chunk);
     }
   } catch (err) {
     res.cancel();
-    if (err instanceof JmapTransportError) throw err;
+    if (err instanceof JmapTransportError || err instanceof BudgetExceededError) throw err;
     throw new JmapTransportError(signal.aborted ? 'timeout' : 'network', 'response body failed');
   }
   const out = new Uint8Array(size);

@@ -34,7 +34,8 @@ export const readerStrings: Shape<typeof fr> = {
     badText: 'La firma non corrisponde al contenuto: il messaggio potrebbe essere stato alterato.',
     unknownText:
       'La chiave che ha firmato questo messaggio non è nel tuo portachiavi. Importala per verificare.',
-    partialText: 'Solo una parte del messaggio è firmata.',
+    partialText:
+      'Solo una parte del messaggio è firmata: il resto può essere stato aggiunto da qualcun altro.',
     attachments: 'Allegati del messaggio decifrato',
   },
 };

@@ -10,7 +10,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { type Logger, scrubEmails } from '@plimail/core';
 import { defaultTimings } from './constants.ts';
-import { extractImapError, failureClass, fromImapServer, sessionFailure } from './errors.ts';
+import { extractImapError, loginVerdict, sessionFailure } from './errors.ts';
 import type { ConnectionManager, ConnectionManagerOptions } from './manager.ts';
 import { withTimeout } from './pool.ts';
 import type {
@@ -102,6 +102,8 @@ type Group = {
   fanning: number;
   /** Has had more than one account: its secret is checked again from time to time. */
   shared: boolean;
+  /** Logins in a row its check saw refused in unknown words: the second one counts as a refusal. */
+  unclearRefusals: number;
   verifying: Promise<void> | null;
 };
 
@@ -171,8 +173,16 @@ export class SharedConnections {
   private readonly proved = new Map<string, { key: string; at: number }>();
   /** The mailbox key whose secret the server refused to the account: it keeps a session of its own. */
   private readonly refused = new Map<string, string>();
-  /** The mailbox an account left last, so a "reconnect" (stop, forget, start) clears that mailbox's backoff. */
-  private readonly lastGroup = new Map<string, string>();
+  /**
+   * The mailbox an account left last (its id and the identity the account had there): a "reconnect" (stop,
+   * forget, start) clears that mailbox's backoff when the account comes back to it, and has the secret of the
+   * others' session checked when it comes back with other credentials.
+   */
+  private readonly left = new Map<string, { id: string; identity: string }>();
+  /** Accounts that left and whose user asked for a retry: takes effect once `attach` knows the mailbox. */
+  private readonly retry = new Set<string>();
+  /** Logins of an account in a row refused in unknown words: the second one counts as a refusal. */
+  private readonly unclear = new Map<string, number>();
   private readonly listeners = new Set<(e: ConnEvent) => void>();
   private reverifyTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -358,10 +368,10 @@ export class SharedConnections {
       this.inner.forgetAccountError(m.group.id);
       return;
     }
-    const last = this.lastGroup.get(accountId);
-    this.lastGroup.delete(accountId);
-    if (last) this.inner.forgetAccountError(last);
-    if (last !== accountId) this.inner.forgetAccountError(accountId);
+    // The mailbox it left is not touched yet: with other credentials it does not come back to that one, and the
+    // accounts still there must not be told they are connected.
+    this.retry.add(accountId);
+    this.inner.forgetAccountError(accountId);
     this.emit({ type: 'account_connected', accountId });
   }
 
@@ -425,6 +435,17 @@ export class SharedConnections {
       this.log?.info({ accountId, from: current.group.id }, 'account credentials changed: new mailbox');
       await this.detach(current, true, true);
     }
+    const left = this.left.get(accountId);
+    this.left.delete(accountId);
+    const retry = this.retry.delete(accountId);
+    if (left?.identity === ident.key) {
+      if (retry && left.id !== accountId) this.inner.forgetAccountError(left.id);
+    } else if (left) {
+      // Stopped, then back with other credentials (how the account settings change a password): a hint, as in
+      // `detach`, that the old secret was revoked.
+      const old = this.groups.get(left.id);
+      if (old?.shared && this.proven(old) > 0) void this.reverify(old);
+    }
     if (this.refused.has(accountId) && this.refused.get(accountId) !== ident.key)
       this.refused.delete(accountId);
     let target: { id: string; key: string } = ident;
@@ -452,13 +473,13 @@ export class SharedConnections {
         members: new Set(),
         fanning: 0,
         shared: false,
+        unclearRefusals: 0,
         verifying: null,
       };
       this.groups.set(target.id, group);
     }
     group.members.add(accountId);
     if (group.members.size > 1) group.shared = true;
-    this.lastGroup.delete(accountId);
     const m: Member = {
       accountId,
       group,
@@ -501,10 +522,15 @@ export class SharedConnections {
   ): Promise<{ outcome: 'ok' | 'refused' | 'inconclusive'; text?: string }> {
     try {
       await this.inner.checkLogin(accountId, creds, { recordAuth: true });
+      this.unclear.delete(accountId);
       return { outcome: 'ok' };
     } catch (err) {
       const text = extractImapError(err);
-      const refused = fromImapServer(err) && failureClass(text) === 'auth';
+      const verdict = loginVerdict(err);
+      const unclear = verdict === 'unclear' ? (this.unclear.get(accountId) ?? 0) + 1 : 0;
+      if (unclear === 0 || unclear > 1) this.unclear.delete(accountId);
+      else this.unclear.set(accountId, unclear);
+      const refused = verdict === 'refused' || unclear > 1;
       this.log?.warn(
         { accountId, err: scrubEmails(text) },
         refused
@@ -602,8 +628,8 @@ export class SharedConnections {
     g.members.delete(m.accountId);
     this.proved.delete(m.accountId);
     // an account that proved nothing never gets to clear the mailbox's backoff
-    if (m.pending) this.lastGroup.delete(m.accountId);
-    else this.lastGroup.set(m.accountId, g.id);
+    if (m.pending) this.left.delete(m.accountId);
+    else if (!rekeyed) this.left.set(m.accountId, { id: g.id, identity: m.identity });
     if (g.members.size > 0) {
       if (this.proven(g) === 0 && !m.pending) {
         if (stopInner) await this.inner.stop(g.id);
@@ -682,16 +708,19 @@ export class SharedConnections {
       if (!creds || this.groups.get(g.id) !== g || this.proven(g) === 0) return;
       try {
         await this.inner.checkLogin(g.id, creds);
+        g.unclearRefusals = 0;
         return;
       } catch (err) {
         const text = extractImapError(err);
-        if (!fromImapServer(err) || failureClass(text) !== 'auth') {
-          this.log?.debug(
-            { mailbox: g.id, err: scrubEmails(text) },
-            'shared mailbox login check inconclusive',
-          );
+        const verdict = loginVerdict(err);
+        if (verdict === 'unclear') g.unclearRefusals++;
+        if (verdict !== 'refused' && g.unclearRefusals < 2) {
+          const fields = { mailbox: g.id, err: scrubEmails(text) };
+          if (verdict === null) this.log?.debug(fields, 'shared mailbox login check inconclusive');
+          else this.log?.warn(fields, 'login of a shared mailbox refused in unknown words: checked again');
           return;
         }
+        g.unclearRefusals = 0;
         this.log?.warn(
           { mailbox: g.id, accounts: g.members.size, err: scrubEmails(text) },
           'the server refused the credentials of a shared mailbox: its session is closed',

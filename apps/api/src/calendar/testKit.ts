@@ -96,6 +96,7 @@ export type IcsOptions = {
   summary?: string;
   start?: string;
   end?: string;
+  sentBy?: string;
   organizer?: string;
   attendees?: { email: string; partstat?: string }[];
   extra?: string[];
@@ -117,7 +118,9 @@ export function ics(o: IcsOptions): string {
     `SUMMARY:${o.summary ?? 'Standup'}`,
     `DTSTART:${o.start ?? '20990301T090000Z'}`,
     `DTEND:${o.end ?? '20990301T100000Z'}`,
-    ...(o.organizer ? [`ORGANIZER;CN=Org:mailto:${o.organizer}`] : []),
+    ...(o.organizer
+      ? [`ORGANIZER;CN=Org${o.sentBy ? `;SENT-BY="mailto:${o.sentBy}"` : ''}:mailto:${o.organizer}`]
+      : []),
     ...(o.attendees ?? []).map(
       (a) => `ATTENDEE;PARTSTAT=${a.partstat ?? 'NEEDS-ACTION'};RSVP=TRUE:mailto:${a.email}`,
     ),

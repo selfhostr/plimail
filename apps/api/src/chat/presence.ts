@@ -66,6 +66,13 @@ export function effectivePresence(
 }
 
 /**
+ * What anyone but the person is told: a chosen offline looks like a closed app, or the source would say when they
+ * open and close it.
+ */
+export const shownToOthers = (p: ChatPresence): ChatPresence =>
+  p.status === 'offline' ? { ...p, source: 'auto' } : p;
+
+/**
  * The users among `userIds` with a timed event of a visible calendar in progress at `nowMs` (not all-day, not
  * cancelled; a recurring event on each occurrence). `zones`: the calendar zone of each user, for floating times.
  */
@@ -173,25 +180,37 @@ export class ChatPresenceTracker {
    */
   async isDoNotDisturb(userId: string): Promise<boolean> {
     try {
-      const { rows } = await sql<{
-        status: ChatPresenceStatus | null;
-        calendar_dnd: boolean | null;
-        tz: unknown;
-      }>`
-        SELECT s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
-        FROM users u LEFT JOIN chat_presence_settings s ON s.user_id = u.id
-        WHERE u.id = ${userId}::uuid`.execute(this.db);
-      const r = rows[0];
-      if (!r) return false;
-      if (r.status === 'dnd') return true;
-      if (r.status === 'offline' || r.calendar_dnd === false) return false;
-      const tz = typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null;
-      const busy = await usersInEvent(this.db, [userId], this.now(), new Map([[userId, tz]]), this.deps.log);
-      return busy.has(userId);
+      return (await this.doNotDisturbAmong([userId])).has(userId);
     } catch (err) {
       this.deps.log.warn({ err }, 'chat presence: do-not-disturb not read');
       return false;
     }
+  }
+
+  /**
+   * Those of `userIds` whose pushes should stay silent, in two queries. Throws when one fails: it says nothing of
+   * anybody then, and the caller asks for each alone (`isDoNotDisturb`).
+   */
+  async doNotDisturbAmong(userIds: readonly string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    const { rows } = await sql<{
+      id: string;
+      status: ChatPresenceStatus | null;
+      calendar_dnd: boolean | null;
+      tz: unknown;
+    }>`
+        SELECT u.id, s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
+        FROM users u LEFT JOIN chat_presence_settings s ON s.user_id = u.id
+        WHERE u.id = ANY(${[...userIds]}::uuid[])`.execute(this.db);
+    const zones = new Map<string, string | null>();
+    for (const r of rows) {
+      if (r.status === 'dnd') out.add(r.id);
+      else if (r.status !== 'offline' && r.calendar_dnd !== false)
+        zones.set(r.id, typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null);
+    }
+    for (const id of await usersInEvent(this.db, [...zones.keys()], this.now(), zones, this.deps.log))
+      out.add(id);
+    return out;
   }
 
   /** `ChatMember.online`: connected and not appearing offline. */
@@ -199,13 +218,16 @@ export class ChatPresenceTracker {
     return this.effective(userId).status !== 'offline';
   }
 
-  /** The presence of `userIds`, loading first the connected ones this process does not hold yet. */
-  async presenceOf(userIds: readonly string[]): Promise<ChatPresence[]> {
+  /**
+   * The presence of `userIds` as `viewer` is told it (shownToOthers), loading first the connected ones this process
+   * does not hold yet.
+   */
+  async presenceOf(userIds: readonly string[], viewer?: string): Promise<ChatPresence[]> {
     const missing = userIds.filter(
       (id) => this.deps.hub.isOnline(id) && !this.held.has(id) && !this.outside.has(id),
     );
     if (missing.length > 0) await this.load(missing);
-    return userIds.map((id) => this.effective(id));
+    return userIds.map((id) => (id === viewer ? this.effective(id) : shownToOthers(this.effective(id))));
   }
 
   /** The caller's settings (stored, or the defaults) and what they show. */
@@ -215,7 +237,7 @@ export class ChatPresenceTracker {
       this.db,
     );
     const r = rows[0];
-    const [effective] = await this.presenceOf([userId]);
+    const [effective] = await this.presenceOf([userId], userId);
     return {
       status: r?.status ?? null,
       calendarDnd: r?.calendar_dnd ?? true,
@@ -324,10 +346,12 @@ export class ChatPresenceTracker {
         continue;
       }
       const now = this.effective(id);
+      // Compared as the others see it: someone who appears offline comes and goes without a word.
+      const shown = key(shownToOthers(now));
       const before = this.told.get(id) ?? 'offline|auto';
-      if (key(now) === before) continue;
-      if (key(now) === 'offline|auto') this.told.delete(id);
-      else this.told.set(id, key(now));
+      if (shown === before) continue;
+      if (shown === 'offline|auto') this.told.delete(id);
+      else this.told.set(id, shown);
       byOrg.set(orgId, [...(byOrg.get(orgId) ?? []), now]);
     }
     for (const [orgId, changes] of byOrg) {
@@ -338,8 +362,13 @@ export class ChatPresenceTracker {
       );
       for (const presence of changes) {
         for (const userId of audiences.get(presence.userId.toLowerCase()) ?? []) {
+          const own = userId.toLowerCase() === presence.userId.toLowerCase();
           try {
-            this.deps.hub.send(userId, { type: 'chat', kind: 'presence', presence });
+            this.deps.hub.send(userId, {
+              type: 'chat',
+              kind: 'presence',
+              presence: own ? presence : shownToOthers(presence),
+            });
           } catch (err) {
             this.deps.log.warn({ err }, 'chat presence event not sent');
           }

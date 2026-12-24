@@ -166,7 +166,8 @@ export class AddressVerifier {
     const now = Date.now();
     const code = newCode();
     const messageId = newVerificationMessageId();
-    const to = account.email_address.trim();
+    // The address that will be proven, not the text it was read from.
+    const to = address;
     const subject = `Your Plimail verification code: ${code}`;
     this.acc.verificationMails.expect(account.id, subject);
     await this.deps.auth.mailer.send({

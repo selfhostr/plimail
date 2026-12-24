@@ -131,6 +131,19 @@ export const LOGIN_LIMITS = {
   perUserAndAddress: { max: 10, windowMs: 15 * 60 * 1000 },
   perUser: { max: 30, windowMs: 60 * 60 * 1000 },
 };
+/**
+ * Past the 30 an hour of an account, a place it does not know is slowed down, not refused for the hour: one try a
+ * minute for all of them together, and three per address, so that one address cannot take every turn.
+ */
+export const SLOW_LOGIN_LIMITS = {
+  perAddress: { max: 3, windowMs: 15 * 60 * 1000 },
+  perUser: { max: 1, windowMs: 60 * 1000 },
+};
+/** The lock PIN, per session: tries before it is refused (or the session ends), and in a day. */
+export const PIN_LIMITS = {
+  burst: { max: 5, windowMs: 15 * 60 * 1000 },
+  day: { max: 15, windowMs: 24 * 60 * 60 * 1000 },
+};
 
 export type LoginAttempt = Omit<LimitResult, 'count'> & {
   /** Only the account-wide limit is reached: the address itself still has attempts left. */
@@ -138,13 +151,15 @@ export type LoginAttempt = Omit<LimitResult, 'count'> & {
   succeeded(): void;
 };
 
+const loginKey = (username: string) => createHash('sha256').update(username).digest('hex').slice(0, 32);
+
 /**
- * One password (or passkey) attempt on an account: 10 per 15 minutes from one address and 30 an hour
+ * One password attempt of a sign-in: 10 per 15 minutes from one address and 30 an hour
  * from anywhere, counted for any username, existing or not. A success clears the address's count and
  * hands back its hit on the account-wide one.
  */
 export function consumeLoginAttempt(limiter: RateLimiter, username: string, ip: string): LoginAttempt {
-  const user = createHash('sha256').update(username).digest('hex').slice(0, 32);
+  const user = loginKey(username);
   const pairKey = `login:${user}:${rateLimitAddress(ip)}`;
   const userKey = `login:${user}`;
   const { perUserAndAddress, perUser } = LOGIN_LIMITS;
@@ -158,6 +173,69 @@ export function consumeLoginAttempt(limiter: RateLimiter, username: string, ip: 
     succeeded() {
       limiter.reset(pairKey);
       limiter.release(userKey);
+    },
+  };
+}
+
+/** The turn of a place the account does not know, once its account-wide limit is reached (SLOW_LOGIN_LIMITS). */
+export function consumeSlowLoginAttempt(limiter: RateLimiter, username: string, ip: string): LimitResult {
+  const { perAddress, perUser } = SLOW_LOGIN_LIMITS;
+  const user = loginKey(username);
+  // The address first: one that has used its tries up takes no turn from the others.
+  const own = limiter.consume(
+    `login-slow:${user}:${rateLimitAddress(ip)}`,
+    perAddress.max,
+    perAddress.windowMs,
+  );
+  if (own.limited) return own;
+  const turn = limiter.consume(`login-slow:${user}`, perUser.max, perUser.windowMs);
+  // No try was made: waiting for one's turn costs nothing.
+  if (turn.limited) limiter.release(`login-slow:${user}:${rateLimitAddress(ip)}`);
+  return turn;
+}
+
+/**
+ * The present password asked again of someone signed in (`session`: user and session). A budget of its own, with the
+ * numbers of a sign-in: what strangers try at the sign-in page does not count here, nor one session against another.
+ */
+export function consumeReauthAttempt(
+  limiter: RateLimiter,
+  session: string,
+): Pick<LoginAttempt, 'limited' | 'resetMs' | 'succeeded'> {
+  const keys = [`reauth:${session}`, `reauth-hour:${session}`] as const;
+  const { perUserAndAddress, perUser } = LOGIN_LIMITS;
+  const results = [
+    limiter.consume(keys[0], perUserAndAddress.max, perUserAndAddress.windowMs),
+    limiter.consume(keys[1], perUser.max, perUser.windowMs),
+  ].filter((r) => r.limited);
+  return {
+    limited: results.length > 0,
+    resetMs: Math.max(0, ...results.map((r) => r.resetMs)),
+    succeeded() {
+      for (const key of keys) limiter.reset(key);
+    },
+  };
+}
+
+/**
+ * One try of the lock PIN, counted before the PIN is compared so that tries sent together all count. Per session:
+ * whoever holds one device uses up the tries of that device only. `left` is 0 at the last try allowed.
+ */
+export function consumePinAttempt(
+  limiter: RateLimiter,
+  use: 'unlock' | 'confirm',
+  session: string,
+): { limited: boolean; resetMs: number; left: number; succeeded(): void } {
+  const keys = [`pin-${use}:${session}`, `pin-${use}-day:${session}`] as const;
+  const { burst, day } = PIN_LIMITS;
+  const a = limiter.consume(keys[0], burst.max, burst.windowMs);
+  const b = limiter.consume(keys[1], day.max, day.windowMs);
+  return {
+    limited: a.limited || b.limited,
+    resetMs: Math.max(a.count >= burst.max ? a.resetMs : 0, b.count >= day.max ? b.resetMs : 0),
+    left: Math.max(0, Math.min(burst.max - a.count, day.max - b.count)),
+    succeeded() {
+      for (const key of keys) limiter.reset(key);
     },
   };
 }

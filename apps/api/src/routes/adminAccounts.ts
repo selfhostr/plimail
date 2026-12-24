@@ -18,7 +18,7 @@ import {
 import type { AccountRow } from '../accounts/store.ts';
 import { passwordMissingForChange } from '../accounts/validation.ts';
 import { logAdminChange } from '../auth/adminAudit.ts';
-import { adminConfirmedUntil } from '../auth/adminConfirmation.ts';
+import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { mfaExempt, setMfaExempt } from '../auth/mfaPolicy.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteHandler, RouteInput, RouteOptions } from '../route.ts';
@@ -27,7 +27,6 @@ import { byId, type Ctx, UUID_RE } from './helpers.ts';
 
 const ADMIN: RouteOptions = { guard: 'admin' };
 const GONE = { error: 'User not found', code: 'user_gone' } as const;
-const REAUTH = { error: 'Confirm your identity first', code: 'reauth_required' } as const;
 
 type Kind = 'mail' | 'calendar' | 'contacts';
 type Target = { id: string; username: string };
@@ -165,7 +164,8 @@ export function registerAdminAccountRoutes(api: Api): void {
     // An app signed in with a device token has no confirmation of its own; an API token never gets here.
     if (c.get('session').deviceId) return c.json({ error: 'Only in a browser', code: 'browser_only' }, 403);
     if (!UUID_RE.test(id)) return c.json({ error: 'Invalid id' }, 400);
-    if (opts.write && adminConfirmedUntil(c, deps.auth.now()) === null) return c.json(REAUTH, 403);
+    const unconfirmed = opts.write ? unconfirmedAdmin(c) : null;
+    if (unconfirmed) return unconfirmed;
     return (await find(id)) ?? c.json(GONE, 404);
   }
 

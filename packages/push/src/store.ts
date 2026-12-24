@@ -1,5 +1,12 @@
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import {
+  type PushSignIn,
+  sessionExists,
+  sessionHash,
+  sessionSignInValid,
+  tokenSignInValid,
+} from './devices.ts';
 import { type NotifyRules, notifyRulesOf, type ThreadIds } from './rules.ts';
 
 export type Subscription = { id: number; endpoint: string; p256dh: string; auth: string };
@@ -32,7 +39,10 @@ const NOTIFICATION_PLACES = sql<
  */
 export const MAX_PUSH_SUBSCRIPTIONS = 20;
 
-/** The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). */
+/**
+ * The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). The sign-in
+ * each one belongs to is in `push_subscription_sign_ins` (migration 0104): a subscription pushes only while it lasts.
+ */
 export class PushStore {
   private readonly db: Database;
 
@@ -44,12 +54,29 @@ export class PushStore {
    * Refreshes the keys when the browser subscribes again with the same endpoint. A new endpoint past
    * MAX_PUSH_SUBSCRIPTIONS drops the user's oldest subscriptions, in the same transaction.
    */
-  async upsert(userId: string, endpoint: string, p256dh: string, auth: string): Promise<void> {
+  async upsert(
+    userId: string,
+    endpoint: string,
+    p256dh: string,
+    auth: string,
+    signIn: PushSignIn,
+  ): Promise<void> {
     await this.db.transaction().execute(async (trx) => {
-      await trx
+      const { id } = await trx
         .insertInto('push_subscriptions')
         .values({ user_id: userId, endpoint, p256dh, auth })
         .onConflict((oc) => oc.columns(['user_id', 'endpoint']).doUpdateSet({ p256dh, auth }))
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      const owner = {
+        device_token_id: 'deviceTokenId' in signIn ? signIn.deviceTokenId : null,
+        session_hash: 'sessionId' in signIn ? sessionHash(signIn.sessionId) : null,
+        legacy_until: null,
+      };
+      await trx
+        .insertInto('push_subscription_sign_ins')
+        .values({ subscription_id: id, ...owner })
+        .onConflict((oc) => oc.column('subscription_id').doUpdateSet(owner))
         .execute();
       await trx
         .deleteFrom('push_subscriptions')
@@ -81,12 +108,78 @@ export class PushStore {
     await this.db.deleteFrom('push_subscriptions').where('id', 'in', ids).execute();
   }
 
-  async list(userId: string): Promise<Subscription[]> {
-    return this.db
+  /** Whether the user has a subscription on this endpoint. */
+  async has(userId: string, endpoint: string): Promise<boolean> {
+    const row = await this.db
       .selectFrom('push_subscriptions')
-      .select(['id', 'endpoint', 'p256dh', 'auth'])
+      .select('id')
       .where('user_id', '=', userId)
-      .orderBy('id')
+      .where('endpoint', '=', endpoint)
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  /** The subscriptions to send to, `lists` for one user. */
+  async list(userId: string): Promise<Subscription[]> {
+    return (await this.lists([userId])).get(userId) ?? [];
+  }
+
+  /**
+   * The subscriptions to send to, of many users in one query: those whose sign-in still holds; a user without one is
+   * absent. The only reading a send may use. The others are deleted here, except one whose session is there under an
+   * older epoch: a password change writes the new epoch, then moves its own session to it. One from before the sign-ins
+   * were recorded holds until `legacy_until`, while its user has a session at all.
+   */
+  async lists(userIds: readonly string[]): Promise<Map<string, Subscription[]>> {
+    const out = new Map<string, Subscription[]>();
+    if (userIds.length === 0) return out;
+    const owner = sql`p.user_id`;
+    const { rows } = await sql<Subscription & { user_id: string; valid: boolean; ended: boolean }>`
+      SELECT p.user_id, p.id, p.endpoint, p.p256dh, p.auth,
+        CASE WHEN b.device_token_id IS NOT NULL THEN ${tokenSignInValid(owner, sql`b.device_token_id`)}
+             WHEN b.session_hash IS NOT NULL THEN ${sessionSignInValid(owner, sql`b.session_hash`)}
+             WHEN b.legacy_until > NOW() THEN
+               EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = p.user_id AND s.expires_at > NOW())
+             ELSE false END AS valid,
+        (b.session_hash IS NULL OR NOT ${sessionExists(owner, sql`b.session_hash`)}) AS ended
+      FROM push_subscriptions p LEFT JOIN push_subscription_sign_ins b ON b.subscription_id = p.id
+      WHERE p.user_id = ANY(${[...userIds]}::uuid[])
+      ORDER BY p.id`.execute(this.db);
+    await this.removeIds(rows.filter((r) => !r.valid && r.ended).map((r) => r.id));
+    for (const { user_id, valid, ended: _ended, ...sub } of rows) {
+      if (valid) out.set(user_id, [...(out.get(user_id) ?? []), sub]);
+    }
+    return out;
+  }
+
+  /** The subscriptions these cookie sessions made, once they ended. */
+  async removeForSessions(sessionIds: string[]): Promise<void> {
+    if (sessionIds.length === 0) return;
+    await this.db
+      .deleteFrom('push_subscriptions')
+      .where('id', 'in', (eb) =>
+        eb
+          .selectFrom('push_subscription_sign_ins')
+          .select('subscription_id')
+          .where('session_hash', 'in', sessionIds.map(sessionHash)),
+      )
+      .execute();
+  }
+
+  /**
+   * The user's subscriptions with no sign-in on record (from before migration 0104): when one of their sign-ins is
+   * ended on purpose, any of these may be its own. The browsers still signed in register again when Plimail opens.
+   */
+  async removeLegacy(userId: string): Promise<void> {
+    await this.db
+      .deleteFrom('push_subscriptions')
+      .where('user_id', '=', userId)
+      .where('id', 'in', (eb) =>
+        eb
+          .selectFrom('push_subscription_sign_ins')
+          .select('subscription_id')
+          .where('legacy_until', 'is not', null),
+      )
       .execute();
   }
 
@@ -110,12 +203,18 @@ export class PushStore {
 
   /** The user's notification rules from `users.preferences`, read fresh on every push like the mute. */
   async notifyRules(userId: string): Promise<NotifyRules> {
-    const row = await this.db
+    return (await this.notifyRulesOfUsers([userId])).get(userId) ?? notifyRulesOf(undefined);
+  }
+
+  /** `notifyRules` of many users in one query; an unknown user is absent. */
+  async notifyRulesOfUsers(userIds: readonly string[]): Promise<Map<string, NotifyRules>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('users')
-      .select('preferences')
-      .where('id', '=', userId)
-      .executeTakeFirst();
-    return notifyRulesOf(row?.preferences);
+      .select(['id', 'preferences'])
+      .where('id', 'in', [...userIds])
+      .execute();
+    return new Map(rows.map((r) => [r.id, notifyRulesOf(r.preferences)]));
   }
 
   /**
@@ -161,16 +260,23 @@ export class PushStore {
 
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
   async unreadCount(userId: string): Promise<number> {
-    const row = await this.db
+    return (await this.unreadCounts([userId])).get(userId) ?? 0;
+  }
+
+  /** `unreadCount` of many users in one query; absent: 0. */
+  async unreadCounts(userIds: readonly string[]): Promise<Map<string, number>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select((eb) => eb.fn.countAll<string>().as('total'))
-      .where('a.user_id', '=', userId)
+      .select((eb) => ['a.user_id', eb.fn.countAll<string>().as('total')])
+      .where('a.user_id', 'in', [...userIds])
       .where('a.enabled', '=', true)
       .where('m.folder', '=', 'INBOX')
       .where('m.is_read', '=', false)
       .where('m.is_deleted', '=', false)
-      .executeTakeFirstOrThrow();
-    return Number(row.total);
+      .groupBy('a.user_id')
+      .execute();
+    return new Map(rows.map((r) => [r.user_id, Number(r.total)]));
   }
 }

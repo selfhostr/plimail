@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chatAdminRoutes, chatRoutes, type RouteContract, type WsServerEvent } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { findMentions } from '../chat/store.ts';
+import { findMentions, NotInTeamError, updateTeam } from '../chat/store.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { WEBHOOK_FAILURE_LIMIT, WEBHOOK_RATE_LIMIT } from './chat.ts';
@@ -716,8 +716,22 @@ describe('chat: teams any member creates', () => {
       memberIds: [a.admin, m1, m3].sort(),
       createdBy: m1,
     });
-    // An admin does too, and stays able to after the creator is out of it.
+    // An admin does too. The creator taken out of it manages it no more, and cannot put themselves back.
     await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [a.admin, m3] });
+    for (const [method, body] of [
+      ['PATCH', { memberIds: [a.admin, m1, m3] }],
+      ['PATCH', { name: 'renamed' }],
+      ['DELETE', undefined],
+    ] as const) {
+      expect((await w.call(m1, method, `/api/chat/teams/${team.id}`, body)).status).toBe(403);
+    }
+    expect((await w.call(m1, 'GET', `/api/chat/conversations/${team.id}/messages`)).status).toBe(404);
+    // Taken out while their own change was on its way: it is refused too.
+    await expect(
+      updateTeam(t.db, a.id, team.id, { memberIds: [a.admin, m1, m3] }, false, m1),
+    ).rejects.toBeInstanceOf(NotInTeamError);
+    // Put back by someone else, they manage it again.
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [a.admin, m1, m3] });
     expect(await w.ok(m1, 'DELETE', `/api/chat/teams/${team.id}`)).toEqual({ ok: true });
     const { team: other } = await w.ok(m2, 'POST', '/api/chat/teams', { name: 'autre', memberIds: [] });
     expect(other.memberIds).toEqual([a.admin, m2].sort());

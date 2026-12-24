@@ -369,6 +369,7 @@ export const part2: Pick<
     },
     noVerdict: '—',
     passText: (domain: string) => `Questo messaggio proviene davvero da ${domain}.`,
+    unconfirmed: 'Il server non ha potuto confermare che questa e-mail provenga davvero da questo indirizzo.',
     failText: (domain: string) =>
       `Impossibile autenticare il mittente: questo messaggio potrebbe non provenire da ${domain}.`,
     relayedText: (domain: string) =>

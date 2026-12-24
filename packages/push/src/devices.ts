@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
-import type { Generated, Kysely } from 'kysely';
+import type { Generated, Kysely, RawBuilder } from 'kysely';
 import { sql } from 'kysely';
 
 export type MobilePlatform = 'android' | 'ios';
@@ -54,6 +54,32 @@ export const DEVICE_TOKEN_IDLE_DAYS = 90;
 export const sessionHash = (sessionId: string): string =>
   createHash('sha256').update(sessionId).digest('hex');
 
+/** The sign-in a push registration belongs to: the device token of the request, else its cookie session. */
+export type PushSignIn = { deviceTokenId: string } | { sessionId: string };
+
+const currentEpoch = (userId: RawBuilder<unknown>) =>
+  sql<number>`COALESCE((SELECT e.epoch FROM user_session_epochs e WHERE e.user_id = ${userId}), 0)`;
+
+/** SQL: the device token `tokenId` (text) still signs `userId` in. */
+export const tokenSignInValid = (userId: RawBuilder<unknown>, tokenId: RawBuilder<unknown>) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM device_tokens t WHERE t.id::text = ${tokenId}
+    AND t.user_id = ${userId} AND t.revoked_at IS NULL
+    AND COALESCE(t.last_used_at, t.created_at) > NOW() - make_interval(days => ${DEVICE_TOKEN_IDLE_DAYS})
+    AND t.epoch = ${currentEpoch(userId)})`;
+
+/** SQL: `userId` has an unexpired cookie session whose id hashes to `hash`, whatever its epoch. */
+export const sessionExists = (userId: RawBuilder<unknown>, hash: RawBuilder<unknown>) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = ${userId}
+    AND encode(sha256(convert_to(s.id, 'UTF8')), 'hex') = ${hash}
+    AND s.expires_at > NOW())`;
+
+/** SQL: that session exists and is on the user's current epoch: it still signs in. */
+export const sessionSignInValid = (userId: RawBuilder<unknown>, hash: RawBuilder<unknown>) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = ${userId}
+    AND encode(sha256(convert_to(s.id, 'UTF8')), 'hex') = ${hash}
+    AND s.expires_at > NOW()
+    AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${currentEpoch(userId)})`;
+
 /** What a send needs. */
 export type PushDeviceTarget = {
   id: string;
@@ -91,7 +117,7 @@ export type PushDeviceInput = {
   p256dh: string;
   auth: string;
   /** The authentication of the registering request: its device token, else its cookie session. */
-  signIn: { deviceTokenId: string } | { sessionId: string };
+  signIn: PushSignIn;
   appVersion: string;
   locale: string;
   previews: boolean;
@@ -275,17 +301,9 @@ export class PushDeviceStore {
    */
   async targets(userId: string): Promise<PushDeviceTarget[]> {
     const tokens = await this.hasDeviceTokens();
-    const epoch = sql<number>`COALESCE((SELECT e.epoch FROM user_session_epochs e WHERE e.user_id = d.user_id), 0)`;
-    const tokenValid = tokens
-      ? sql<boolean>`EXISTS (SELECT 1 FROM device_tokens t WHERE t.id::text = d.device_token_id
-          AND t.user_id = d.user_id AND t.revoked_at IS NULL
-          AND COALESCE(t.last_used_at, t.created_at) > NOW() - make_interval(days => ${DEVICE_TOKEN_IDLE_DAYS})
-          AND t.epoch = ${epoch})`
-      : sql<boolean>`false`;
-    const sessionValid = sql<boolean>`EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = d.user_id
-      AND encode(sha256(convert_to(s.id, 'UTF8')), 'hex') = d.session_hash
-      AND s.expires_at > NOW()
-      AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${epoch})`;
+    const owner = sql`d.user_id`;
+    const tokenValid = tokens ? tokenSignInValid(owner, sql`d.device_token_id`) : sql<boolean>`false`;
+    const sessionValid = sessionSignInValid(owner, sql`d.session_hash`);
     const xwing = (await this.supportsXWing()) ? sql`d.xwing_key` : sql`NULL`;
     const features = (await this.supportsFeatures())
       ? sql`COALESCE((SELECT array_agg(f.feature ORDER BY f.feature) FROM push_device_features f

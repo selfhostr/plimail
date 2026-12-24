@@ -109,7 +109,10 @@ async function register(app: App, username: string, password = 'password-123') {
 
 /** Saves a recovery address and uses the link mailed to it; the mails are then forgotten. */
 async function setRecoveryEmail(app: App, deps: TestDeps, b: Browser, email: string) {
-  expect((await b.req('PATCH', '/api/auth/profile/recovery-email', { email })).status).toBe(200);
+  expect(
+    (await b.req('PATCH', '/api/auth/profile/recovery-email', { email, currentPassword: 'password-123' }))
+      .status,
+  ).toBe(200);
   const path = /https:\/\/mail\.example\.com(\/recovery-email\/confirm\?token=[0-9a-f]{64})/.exec(
     deps.auth.mailer.sent.at(-1)?.text ?? '',
   )?.[1];
@@ -345,7 +348,7 @@ describe('second factor', () => {
     const { b } = await register(app, 'alice');
     const setup = await b.get('/api/totp/setup');
     const code = await generate({ secret: setup.body.secret, epoch: Math.floor(now / 1000) });
-    const enabled = await b.post('/api/totp/enable', { code });
+    const enabled = await b.post('/api/totp/enable', { code, password: 'password-123' });
     expect(enabled.body.ok).toBe(true);
     // The codes of the new authenticator come with the answer, once.
     expect(enabled.body.recoveryCodes).toHaveLength(10);
@@ -729,6 +732,7 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     const { b: bob, r } = await register(app, 'bob');
     expect(r.status).toBe(200);
     const bobId = r.body.user.id as string;
+    await admin.post('/api/admin/backup/confirm', { password: 'password-123' });
     expect(
       (await admin.post(`/api/admin/users/${bobId}/password`, { password: 'admin-set-pw' })).status,
     ).toBe(200);
@@ -740,12 +744,10 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
     expect(epoch.rows[0]?.e).toBe(1);
   });
 
-  it('changing or removing the recovery email needs the password or a recent sign-in', async () => {
+  it('changing or removing the recovery email needs the password, however recent the sign-in', async () => {
     const { app, deps } = build();
     const { b } = await register(app, 'alice');
     await setRecoveryEmail(app, deps, b, 'alice@example.com');
-    // Past the 10 minutes after sign-in.
-    now += 11 * 60 * 1000;
     const patch = (body: unknown) => b.req('PATCH', '/api/auth/profile/recovery-email', body);
     expect(await patch({ email: 'thief@example.com' })).toEqual({
       status: 403,
@@ -763,8 +765,9 @@ describe('session revocation (security audit, findings 1, 4 and 9)', () => {
       ok: true,
     });
     expect(deps.auth.mailer.sent.at(-1)?.to).toBe('new@example.com');
-    // The checked password counts as a fresh re-authentication for the next minutes.
-    expect((await patch({ email: null })).body).toEqual({ ok: true });
+    // The password just checked does not stand for the next change.
+    expect((await patch({ email: null })).body.code).toBe('reauth_required');
+    expect((await patch({ email: null, currentPassword: 'password-123' })).body).toEqual({ ok: true });
     const row = await db.selectFrom('users').select('recovery_email').executeTakeFirstOrThrow();
     expect(row.recovery_email).toBeNull();
   });
@@ -926,6 +929,7 @@ describe('admin users', () => {
       .execute();
     const bob = await register(app, 'bob');
     const bobId = bob.r.body.user.id;
+    expect((await b.post('/api/admin/backup/confirm', { password: 'password-123' })).status).toBe(200);
 
     const list = await b.get('/api/admin/users');
     expect(list.body.total).toBe(2);
@@ -1036,6 +1040,7 @@ describe('admin settings, invites and system email', () => {
     const { app, deps } = build();
     withPgPolicy(deps);
     const { b } = await register(app, 'alice');
+    expect((await b.post('/api/admin/backup/confirm', { password: 'password-123' })).status).toBe(200);
     await b.req('PATCH', '/api/admin/settings', { allow_private_hosts: true });
     expect(
       (
@@ -1081,7 +1086,9 @@ describe('admin settings, invites and system email', () => {
     (deps.auth as { mailer: unknown }).mailer = mailer;
     withPgPolicy(deps);
     const { b } = await register(app, 'alice');
-    await b.req('PATCH', '/api/admin/settings', { allow_private_hosts: true });
+    expect((await b.post('/api/admin/backup/confirm', { password: 'password-123' })).status).toBe(200);
+    // Mailpit offers no STARTTLS.
+    await b.req('PATCH', '/api/admin/settings', { allow_private_hosts: true, allow_insecure_tls: true });
     await b.post('/api/admin/system-email', {
       host: '127.0.0.1',
       port: 1025,
@@ -1104,7 +1111,7 @@ describe('admin settings, invites and system email', () => {
     });
 
     // A port nothing listens on: the SMTP error comes back as a 400.
-    await b.post('/api/admin/system-email', { host: '127.0.0.1', port: 1, user: 'sys', pass: '••••••••' });
+    await b.post('/api/admin/system-email', { host: '127.0.0.1', port: 1, user: 'sys', pass: 'any' });
     const down = await b.post('/api/admin/system-email/test');
     expect(down.status).toBe(400);
     expect(down.body.error).toMatch(/ECONNREFUSED|connect/i);

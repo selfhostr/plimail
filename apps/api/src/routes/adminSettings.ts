@@ -4,7 +4,10 @@ import { randomBytes } from 'node:crypto';
 import { adminRoutes } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
-import { validateHost } from '../accounts/hosts.ts';
+import { sameHost, validateHost } from '../accounts/hosts.ts';
+import { reopenAfterPolicyChange } from '../accounts/policyChange.ts';
+import { logAdminChange } from '../auth/adminAudit.ts';
+import { unconfirmedAdmin } from '../auth/adminConfirmation.ts';
 import { type StoredSystemEmail, SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { readSetting } from '../auth/settings.ts';
 import type { Api, RouteOptions } from '../route.ts';
@@ -71,6 +74,20 @@ export function registerAdminSettingsRoutes(api: Api): void {
       .execute();
   };
 
+  /** What an administrator did to the instance, in the security log: about no user, or about an invited address. */
+  const audit = (c: Ctx, type: string, detail?: string, username = '') =>
+    logAdminChange(deps, c, type, { id: null, username }, { detail });
+
+  /** Every setting of `updateSettings`; the system email has its own route and event. */
+  const settingsNow = async () => {
+    const rows = await deps.db
+      .selectFrom('system_settings')
+      .select(['key', 'value'])
+      .where('key', '!=', 'system_email_config')
+      .execute();
+    return new Map(rows.map((r) => [r.key, r.value]));
+  };
+
   const badId = (c: Ctx, id: string | undefined) =>
     UUID_RE.test(id ?? '') ? null : c.json({ error: 'Invalid id' }, 400);
 
@@ -106,6 +123,8 @@ export function registerAdminSettingsRoutes(api: Api): void {
         if (typeof b[key] !== 'string' || !allowed.includes(b[key])) throw new Refused(message);
         await upsert(key, b[key]);
       };
+      const before = await settingsNow();
+      const policyBefore = await deps.mailAccounts.policy.get();
       // Each key is saved on its own, in this order: a refused key keeps the earlier ones (spec).
       try {
         await flag('registration_open');
@@ -147,6 +166,19 @@ export function registerAdminSettingsRoutes(api: Api): void {
       } finally {
         // Sign-in limits are read from the table at each request; the connection policy is cached.
         deps.mailAccounts.policy.invalidate();
+        // Also after a refusal: the keys before the refused one are saved. The style sheet only by its name.
+        const after = await settingsNow();
+        const changes = [...new Set([...before.keys(), ...after.keys()])]
+          .filter((key) => Object.hasOwn(b, key) && before.get(key) !== after.get(key))
+          .map((key) =>
+            key === 'custom_css' ? key : `${key}: ${before.get(key) ?? '-'} → ${after.get(key) ?? '-'}`,
+          );
+        if (changes.length) await audit(c, 'admin_settings_update', changes.join(', '));
+        // In the background: it logs in to every mail server concerned.
+        void deps.mailAccounts.policy
+          .get()
+          .then((after) => reopenAfterPolicyChange(deps, policyBefore, after))
+          .catch((err) => deps.log.warn({ err }, 'connection settings not read again'));
       }
       deps.log.info({ admin: c.get('session').data.username, keys: Object.keys(b) }, 'admin settings saved');
       return c.json({ ok: true as const });
@@ -220,6 +252,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
           expires_at: new Date(deps.auth.now() + days * 24 * 60 * 60 * 1000),
         })
         .execute();
+      await audit(c, 'admin_invite_create', `${days} d`, raw.toLowerCase());
       const inviteUrl = `${appUrl.replace(/\/+$/, '')}/register?invite=${token}`;
       let emailSent = false;
       let emailError: string | null = null;
@@ -248,7 +281,12 @@ export function registerAdminSettingsRoutes(api: Api): void {
     async (c, { params }) => {
       const invalid = badId(c, params.id);
       if (invalid) return invalid;
-      await deps.db.deleteFrom('invites').where('id', '=', params.id).execute();
+      const gone = await deps.db
+        .deleteFrom('invites')
+        .where('id', '=', params.id)
+        .returning('email')
+        .executeTakeFirst();
+      if (gone) await audit(c, 'admin_invite_delete', undefined, gone.email);
       return c.json({ ok: true as const });
     },
     ADMIN,
@@ -295,6 +333,9 @@ export function registerAdminSettingsRoutes(api: Api): void {
       if (!body.host || !body.user || !host || !user) {
         return c.json({ error: 'SMTP host and username are required' }, 400);
       }
+      // This server reads the reset links and sign-in codes of everyone.
+      const unconfirmed = unconfirmedAdmin(c);
+      if (unconfirmed) return unconfirmed;
       const policy = await deps.mailAccounts.policy.get();
       const hostError = await validateHost(host, deps.mailAccounts.resolveHost, {
         allowPrivate: policy.allowPrivateHosts,
@@ -302,17 +343,38 @@ export function registerAdminSettingsRoutes(api: Api): void {
       if (hostError) return c.json({ error: hostError }, 400);
       const pass = typeof body.pass === 'string' ? body.pass : '';
       const keep = !pass || pass === PASSWORD_PLACEHOLDER;
-      const existing = keep ? ((await storedSystemEmail()).cfg?.pass ?? null) : null;
+      const port = Number.parseInt(str(body.port), 10) || 587;
+      const tls = str(body.tls) || 'STARTTLS';
+      const previous = (await storedSystemEmail()).cfg;
+      const stored = keep ? previous : null;
+      // The stored password only ever goes where it was typed for: another server, user or encryption asks for it.
+      if (
+        stored?.pass &&
+        !(
+          sameHost(host, stored.host) &&
+          port === (Number(stored.port) || 587) &&
+          user === str(stored.user).trim() &&
+          tls === (stored.tls || 'STARTTLS')
+        )
+      ) {
+        return c.json(
+          { error: 'Enter the SMTP password again to change the server.', code: 'password_required' },
+          400,
+        );
+      }
       const cfg: StoredSystemEmail = {
         host,
-        port: Number.parseInt(str(body.port), 10) || 587,
-        tls: str(body.tls) || 'STARTTLS',
+        port,
+        tls,
         user,
-        pass: keep ? existing : encrypt(pass, deps.config.encryptionKey),
+        pass: keep ? (stored?.pass ?? null) : encrypt(pass, deps.config.encryptionKey),
         fromName: str(body.fromName).trim() || 'Plimail',
         fromEmail: str(body.fromEmail).trim() || user,
       };
       await upsert('system_email_config', JSON.stringify(cfg));
+      const at = (s: StoredSystemEmail) => `${str(s.host)}:${Number(s.port) || 587}`;
+      const moved = previous && at(previous) !== at(cfg) ? `${at(previous)} → ` : '';
+      await audit(c, 'admin_system_email_update', `${moved}${at(cfg)}, ${user}`);
       return c.json({ ok: true as const });
     },
     ADMIN,
@@ -346,6 +408,7 @@ export function registerAdminSettingsRoutes(api: Api): void {
     R['admin.deleteSystemEmail'],
     async (c) => {
       await deps.db.deleteFrom('system_settings').where('key', '=', 'system_email_config').execute();
+      await audit(c, 'admin_system_email_delete');
       return c.json({ ok: true as const });
     },
     ADMIN,

@@ -138,9 +138,9 @@ describe('createRuleForwarder', () => {
     { Precedence: 'bulk' },
     { Precedence: 'list' },
     { Precedence: 'junk' },
-  ])('answers loop, without sending, for %j', async (headers) => {
+  ])('answers automated, without sending, for %j', async (headers) => {
     const t = setup(await rawMessage({ headers }));
-    await expect(t.forward(t.req)).resolves.toBe('loop');
+    await expect(t.forward(t.req)).resolves.toBe('automated');
     expect(t.smtp).not.toHaveBeenCalled();
   });
 
@@ -153,7 +153,7 @@ describe('createRuleForwarder', () => {
     const t = setup(await rawMessage(), createForwardLimiter(2));
     await expect(t.forward(t.req)).resolves.toBe('sent');
     await expect(t.forward(t.req)).resolves.toBe('sent');
-    await expect(t.forward(t.req)).resolves.toBe('loop');
+    await expect(t.forward(t.req)).resolves.toBe('capped');
     expect(t.sent).toHaveLength(2);
     await expect(t.forward({ ...t.req, ruleId: 'rule-2' })).resolves.toBe('sent');
   });

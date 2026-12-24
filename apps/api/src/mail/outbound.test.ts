@@ -239,6 +239,24 @@ describe('guardedFetch (SSRF guard)', () => {
   });
 });
 
+describe('ports', () => {
+  it('goes to 80 and 443 only, redirects included, unless the caller says the address was typed', async () => {
+    const net = fakeNet(
+      { 'a.test': ['93.184.216.34'] },
+      {
+        'https://a.test/': { status: 302, headers: { location: 'https://a.test:9200/x' } },
+        'https://a.test:9200/x': { status: 200 },
+      },
+    );
+    expect(await reason(guardedFetch(net.outbound, 'https://a.test/', GET))).toBe('blocked');
+    expect(await reason(guardedFetch(net.outbound, 'https://a.test:9200/x', GET))).toBe('blocked');
+    expect(net.seen.map((r) => r.url.port)).toEqual(['']);
+    expect(await reason(guardedFetch(net.outbound, 'https://a.test:9200/x', { ...GET, anyPort: true }))).toBe(
+      'ok',
+    );
+  });
+});
+
 describe('httpsTransport', () => {
   it('opens the socket to the checked address, whatever the host name would resolve to', async () => {
     let connected = false;

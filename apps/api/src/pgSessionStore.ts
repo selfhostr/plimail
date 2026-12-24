@@ -1,7 +1,9 @@
 // Sessions in Postgres (table `sessions`, migrations.ts), behind the SessionStore of session.ts.
 // `user_id` mirrors `data.userId` so that ending every session of a user is one DELETE, and deleting
-// the user deletes their sessions (ON DELETE CASCADE).
+// the user deletes their sessions (ON DELETE CASCADE). A session that ends takes the browser push subscriptions it
+// made with it (PushStore, which also checks the sign-in at each send).
 import type { Database } from '@plimail/core';
+import { PushStore } from '@plimail/push';
 import type { Generated, Kysely } from 'kysely';
 import { sql } from 'kysely';
 import type { SessionData, SessionStore, StoredSession, UpdateOptions, UserSession } from './session.ts';
@@ -60,8 +62,10 @@ function keepLock(json: ReturnType<typeof keepEpoch>, unlock: boolean) {
 
 export class PgSessionStore implements SessionStore {
   private readonly db: SessionDb;
+  private readonly database: Database;
 
   constructor(db: Database) {
+    this.database = db;
     this.db = db.withTables<{ sessions: SessionsTable }>() as unknown as SessionDb;
   }
 
@@ -103,15 +107,27 @@ export class PgSessionStore implements SessionStore {
   }
 
   async destroy(id: string): Promise<boolean> {
-    const r = await this.db.deleteFrom('sessions').where('id', '=', id).executeTakeFirst();
-    return Number(r.numDeletedRows) > 0;
+    const row = await this.db
+      .deleteFrom('sessions')
+      .where('id', '=', id)
+      .returning('user_id')
+      .executeTakeFirst();
+    if (row?.user_id) {
+      const push = new PushStore(this.database);
+      await push.removeForSessions([id]);
+      await push.removeLegacy(row.user_id);
+    }
+    return row !== undefined;
   }
 
   async destroyUser(userId: string, exceptId?: string): Promise<string[]> {
     let q = this.db.deleteFrom('sessions').where('user_id', '=', userId);
     if (exceptId) q = q.where('id', '<>', exceptId);
-    const rows = await q.returning('id').execute();
-    return rows.map((r) => r.id);
+    const ids = (await q.returning('id').execute()).map((r) => r.id);
+    const push = new PushStore(this.database);
+    await push.removeForSessions(ids);
+    await push.removeLegacy(userId);
+    return ids;
   }
 
   async listUser(userId: string): Promise<UserSession[]> {
@@ -146,10 +162,12 @@ export class PgSessionStore implements SessionStore {
 
   /** Deletes expired rows; main.ts runs it periodically. Returns how many. */
   async prune(): Promise<number> {
-    const r = await this.db
+    const rows = await this.db
       .deleteFrom('sessions')
       .where('expires_at', '<=', sql<Date>`NOW()`)
-      .executeTakeFirst();
-    return Number(r.numDeletedRows);
+      .returning('id')
+      .execute();
+    await new PushStore(this.database).removeForSessions(rows.map((r) => r.id));
+    return rows.length;
   }
 }

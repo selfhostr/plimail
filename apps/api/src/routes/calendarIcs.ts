@@ -15,6 +15,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { exportFilename } from '../addressBooks/vcf.ts';
+import { markImportedGuests, withSafeAlarms } from '../calendar/received.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import { mergeIcs } from '../calendar/shares.ts';
 import { type CalendarForWrite, loadCalendar, upsertEvent } from '../calendar/store.ts';
@@ -151,7 +152,8 @@ export const registerCalendarIcsRoutes: RouteModule = (api: Api) => {
     const failed: Failed[] = [];
     let next = 0;
     const one = async (e: ImportCandidate) => {
-      const ical = unschedule && e.scheduling ? withoutServerScheduling(e.ical) : e.ical;
+      const own = withSafeAlarms(e.scheduling ? markImportedGuests(e.ical) : e.ical);
+      const ical = unschedule && e.scheduling ? withoutServerScheduling(own) : own;
       const href = writes.hrefFor(calendar.url, e.name);
       try {
         const put = await rt.client.putEvent(href, ical, creds, { create: true, scheduleReply: false });

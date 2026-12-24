@@ -375,6 +375,8 @@ export type InstanceState = {
   marker: RestoreMarker | null;
   /** The system settings (the restore marker aside): the plan warns about the sensitive ones it changes. */
   settings: Record<string, string>;
+  /** Organisations of the team chat: no backup holds them, a restore deletes them. */
+  chatOrgs: number;
   fingerprint: string;
 };
 
@@ -423,7 +425,8 @@ export async function instanceState(db: Database): Promise<InstanceState> {
     .execute();
   const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
   const fingerprint = sha256Hex(JSON.stringify({ counts, users, settings }));
-  return { counts, users, forwards, marker, settings, fingerprint };
+  const { rows: orgs } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM chat_orgs`.execute(db);
+  return { counts, users, forwards, marker, settings, chatOrgs: Number(orgs[0]?.n ?? 0), fingerprint };
 }
 
 export type RestorePlan = {
@@ -579,6 +582,13 @@ export function planRestore(
     code: 'passkeys_excluded',
     message: 'Passkeys are not in backups: users sign in with their password and add their passkeys again.',
   });
+  if (state.chatOrgs > 0 && !alreadyRestored) {
+    warnings.push({
+      code: 'chat_deleted',
+      message:
+        'Backups do not hold the team chat: its organisations, conversations and messages on this server are deleted.',
+    });
+  }
   if (!staysSignedIn) {
     warnings.push({
       code: 'signed_out',
@@ -768,6 +778,9 @@ export async function executeRestore(
       // Cascades to every table that hangs from a user (accounts, calendars, contacts, sessions...).
       await sql`DELETE FROM users`.execute(trx);
       await sql`DELETE FROM oidc_providers`.execute(trx);
+      // The team chat hangs from its organisations, not from users: left there, whoever administers the restored
+      // instance could read the previous one's messages. A backup holds no chat (tables.ts), so it starts empty.
+      await sql`DELETE FROM chat_orgs`.execute(trx);
       await sql`DELETE FROM system_settings`.execute(trx);
       // Without secrets the backup has no instance key: this instance keeps its own.
       if (backup.includesSecrets) await sql`DELETE FROM instance_keys`.execute(trx);

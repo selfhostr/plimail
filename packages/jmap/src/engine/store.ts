@@ -2,6 +2,7 @@
 // read model (`messages`, `folders`) as the IMAP engine writes it. Every function that advances a JMAP state
 // takes the transaction that writes the rows the state covers (INV-08).
 import type { Database } from '@plimail/core';
+import { folderCounts } from '@plimail/imap';
 import { sql } from 'kysely';
 import type { MailboxFolder } from './mapping.ts';
 
@@ -346,9 +347,8 @@ export async function fillSnippets(
 
 /** Cached counts of every folder of the account, from its rows (never proof of a sync, as for IMAP). */
 export async function refreshCounts(db: Database, accountId: string): Promise<void> {
-  await sql`UPDATE folders f SET
-      total_count = (SELECT count(*) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND NOT m.is_deleted),
-      unread_count = (SELECT count(*) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.is_read = false)
+  const counts = folderCounts(sql`f.account_id`, sql`f.path`);
+  await sql`UPDATE folders f SET total_count = ${counts.total_count}, unread_count = ${counts.unread_count}
     WHERE f.account_id = ${accountId}::uuid`.execute(db);
 }
 

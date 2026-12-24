@@ -425,3 +425,29 @@ describe('mail.getAttachmentThumbnail', () => {
     expect(await small.cached('a')).toBeNull();
   });
 });
+
+describe('mail.getAttachmentsZip', () => {
+  it('sends every attachment in one archive of a known size, and gives the slot back', async () => {
+    const pdf = new Uint8Array(randomBytes(600_000));
+    const note = new TextEncoder().encode('a note');
+    const id = await message([
+      { data: pdf, type: 'application/pdf', filename: 'a.pdf' },
+      { data: note, type: 'text/plain', filename: 'a.pdf' },
+    ]);
+    const url = `/api/mail/messages/${id}/attachments.zip`;
+    const res = await get(url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/zip');
+    expect(res.headers.get('content-disposition')).toContain('files-attachments.zip');
+    expect(res.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'; base-uri 'none'");
+    const zip = Buffer.from(await bytes(res));
+    expect(res.headers.get('content-length')).toBe(String(zip.length));
+    for (const part of [pdf, note, 'a.pdf', 'a (2).pdf'])
+      expect(zip.includes(Buffer.from(part as string))).toBe(true);
+    // A download given up half way leaves nothing behind.
+    await (await get(url)).body?.cancel();
+    const last = await get(url);
+    expect(last.status).toBe(200);
+    await last.body?.cancel();
+  });
+});

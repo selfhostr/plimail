@@ -72,12 +72,12 @@ export const ad = defineStrings('admin.strings.ad', {
     }),
     totp: (name: string) => ({
       title: `Réinitialiser la 2FA de ${name} ?`,
-      body: "Sa double authentification et ses jetons d'API sont supprimés. Il pourra se connecter avec son seul mot de passe puis réactiver la 2FA.",
+      body: "Sa double authentification et ses jetons d'API sont supprimés, et tous ses appareils sont déconnectés. Il pourra se connecter avec son seul mot de passe puis réactiver la 2FA.",
       action: 'Réinitialiser',
     }),
     logout: (name: string) => ({
       title: `Déconnecter ${name} ?`,
-      body: 'Toutes ses sessions sont fermées, sur tous ses appareils. Il devra se reconnecter.',
+      body: "Toutes ses sessions sont fermées, sur tous ses appareils. Ses clés d'accès et ses jetons d'API sont retirés. Il devra se reconnecter avec son mot de passe.",
       action: 'Déconnecter',
     }),
     remove: (name: string) => ({
@@ -156,6 +156,7 @@ export const ad = defineStrings('admin.strings.ad', {
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
+    passAgain: 'Saisissez de nouveau le mot de passe : le serveur, le port ou l’utilisateur a changé.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
     fromEmailHint: "Par défaut, le nom d'utilisateur.",
@@ -280,10 +281,14 @@ export const ad = defineStrings('admin.strings.ad', {
         'Ce fichier vient d’une version plus ancienne : les contacts, les agendas et la liste des utilisateurs s’y lisent sans la phrase secrète. Faites une nouvelle sauvegarde après la restauration et supprimez ce fichier.',
       scheduled_paused:
         'Les envois programmés reviennent en pause : certains sont peut-être déjà partis. Chacun choisit ceux qui partent encore.',
+      chat_deleted:
+        'Les sauvegardes ne contiennent pas le chat : celui de cette instance, avec tous ses messages, sera supprimé.',
       other_version: "Cette sauvegarde vient d'une autre version de Plimail.",
     } as Record<string, string>,
     errors: {
       reauth_required: "Confirmez d'abord votre identité.",
+      means_too_new:
+        'Ce moyen a été changé il y a moins d’une heure : il ne peut pas encore confirmer votre identité. Utilisez une clé d’accès plus ancienne ou réessayez plus tard.',
       job_running: 'Une sauvegarde ou une restauration est déjà en cours. Réessayez quand elle est finie.',
       weak_passphrase: 'La phrase secrète est trop courte : 12 caractères au moins.',
       backup_failed: "La sauvegarde a échoué. Rien n'a été modifié.",
@@ -387,6 +392,10 @@ export const ad = defineStrings('admin.strings.ad', {
       admin_password_set: 'Mot de passe défini',
       admin_settings_update: 'Réglages de l’instance modifiés',
       admin_ai_update: 'Assistant IA de l’instance modifié',
+      admin_system_email_update: 'Mail système modifié',
+      admin_system_email_delete: 'Mail système supprimé',
+      admin_microsoft_update: 'Application Microsoft modifiée',
+      admin_microsoft_delete: 'Application Microsoft retirée',
       admin_invite_create: 'Invitation créée',
       admin_invite_delete: 'Invitation révoquée',
       admin_audit_export: 'Journal d’audit téléchargé',

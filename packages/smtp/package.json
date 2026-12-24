@@ -15,7 +15,7 @@
   "dependencies": {
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "nodemailer": "^10.6.2"
   },
   "devDependencies": {

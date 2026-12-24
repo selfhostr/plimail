@@ -41,6 +41,24 @@ export class TimeoutError extends Error {
   }
 }
 
+/**
+ * imapflow's refusal to go on without STARTTLS, in words that say what to do; any other error as it is. The
+ * account's error shows this text: an account that worked in clear must not just stop.
+ */
+export function startTlsMissing(err: unknown, host: string): unknown {
+  const e = err as { tlsFailed?: unknown; message?: unknown } | null;
+  if (
+    e?.tlsFailed !== true ||
+    !/^(Server does not support STARTTLS|STARTTLS is not possible)/.test(String(e.message))
+  )
+    return err;
+  return Object.assign(new Error(startTlsMissingText(host), { cause: err }), { tlsFailed: true });
+}
+
+export const startTlsMissingText = (host: string): string =>
+  `${host} offers no encryption (STARTTLS), so the password was not sent. Use its TLS port (993), or, if the ` +
+  'server is yours, turn on "Don\'t verify the server certificate" for this account.';
+
 type ErrLike = {
   message?: unknown;
   response?: unknown;
@@ -173,7 +191,7 @@ export function classifyAccountError(
 }
 
 const TLS_FAILURE =
-  /certificate|self[- ]signed|\bTLS\b|\bSSL\b|ERR_SSL|ERR_TLS|wrong version number|EPROTO|altnames|handshake|CERT_|UNABLE_TO_(GET|VERIFY)/i;
+  /certificate|self[- ]signed|\b(?:START)?TLS\b|\bSSL\b|ERR_SSL|ERR_TLS|wrong version number|EPROTO|altnames|handshake|CERT_|UNABLE_TO_(GET|VERIFY)/i;
 const TIMEOUT = /ETIMEDOUT|ESOCKETTIMEDOUT|timed out|timeout/i;
 const UNREACHABLE =
   /ENOTFOUND|EAI_AGAIN|EAI_NONAME|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|getaddrinfo/i;
@@ -217,6 +235,26 @@ export function fromImapServer(err: unknown): boolean {
     typeof e.serverResponseCode === 'string' ||
     typeof e.responseStatus === 'string'
   );
+}
+
+/** Not a verdict on the password: the server is busy, down, or has the mailbox locked. */
+const LOGIN_TRANSIENT =
+  /\[(INUSE|SERVERBUG|UNAVAILABLE)\]|unavailable|internal error|server error|timed? ?out/i;
+
+/**
+ * What a failed login says about the password. `refused`: the server said so in words `isAuthFailure` knows.
+ * `unclear`: it refused the login in other words (an expired password, a disabled mailbox): one alone may be
+ * anything, a second in a row counts as refused. Null: nothing about the password. Only for deciding whether an
+ * open session may stay; the lockout ladder keeps to the narrow `isAuthFailure`.
+ */
+export function loginVerdict(err: unknown): 'refused' | 'unclear' | null {
+  if (!fromImapServer(err)) return null;
+  const text = extractImapError(err);
+  if (isAuthFailure(text)) return 'refused';
+  if ((err as ErrLike).authenticationFailed !== true) return null;
+  return isConnectionRefusal(text) || SERVER_LIMIT.test(text) || LOGIN_TRANSIENT.test(text)
+    ? null
+    : 'unclear';
 }
 
 /**

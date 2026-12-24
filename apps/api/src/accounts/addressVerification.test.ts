@@ -189,6 +189,12 @@ describe('pure parts', () => {
       'a..b@example.org',
       '@example.org',
       'a@',
+      'ceo@example.org/x.other.example',
+      'ceo@example.org?x.other.example',
+      'ceo@example.org#x.other.example',
+      'ceo@example.org:25',
+      'ceo@example%2eorg',
+      'ceo@[example.org]',
       'not an address',
     ]) {
       expect(normalizeAddress(bad), bad).toBeNull();

@@ -76,6 +76,33 @@ function embeddedIPv4(g: number[]): string | null {
   return null;
 }
 
+const metadata = new BlockList();
+for (const ip of [
+  '169.254.169.254', // AWS, Google Cloud, Azure, DigitalOcean, OpenStack and others
+  '169.254.170.2', // AWS ECS task credentials
+  '169.254.170.23', // AWS EKS pod credentials
+  '100.100.100.200', // Alibaba Cloud
+  '192.0.0.192', // Oracle Cloud
+  '168.63.129.16', // Azure's platform endpoint
+]) {
+  metadata.addAddress(ip, 'ipv4');
+}
+for (const ip of ['fd00:ec2::254', 'fd00:ec2::23', 'fd20:ce::254']) metadata.addAddress(ip, 'ipv6');
+
+/**
+ * True for an address where a cloud provider hands the machine its own credentials, in any spelling: never a
+ * mail, calendar or contacts server, so refused also where the administrator allows private hosts.
+ */
+export function isMetadataAddress(ip: string): boolean {
+  const bare = ip.trim().split('%')[0] as string;
+  if (isIPv4(bare)) return metadata.check(bare, 'ipv4');
+  if (!isIPv6(bare)) return false;
+  const g = groups(bare);
+  const nat64 = g[0] === 0x64 && g[1] === 0xff9b ? dotted(g[6] as number, g[7] as number) : null;
+  const carried = embeddedIPv4(g) ?? nat64;
+  return carried === null ? metadata.check(bare, 'ipv6') : metadata.check(carried, 'ipv4');
+}
+
 /**
  * True when a host must not be reached at this address: anything but a public unicast IPv4 or IPv6
  * address. A string that is not an IP address at all is blocked too, so a caller can never mistake a

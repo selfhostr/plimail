@@ -43,10 +43,18 @@ export function InvitationCard({ messageId, zone = browserZone() }: { messageId:
   const query = useMessageInvitation(messageId);
   const invitation = query.data?.invitation;
   if (!invitation) return null;
-  return <Card invitation={invitation} zone={zone} />;
+  return <Card messageId={messageId} invitation={invitation} zone={zone} />;
 }
 
-function Card({ invitation: i, zone }: { invitation: MessageInvitationT; zone: string }) {
+function Card({
+  messageId,
+  invitation: i,
+  zone,
+}: {
+  messageId: string;
+  invitation: MessageInvitationT;
+  zone: string;
+}) {
   const calendars = useCalendars().data ?? [];
   const writable = calendars.filter((c) => !c.readOnly && !c.ignored);
   const [calendarId, setCalendarId] = useState<string>('');
@@ -67,7 +75,11 @@ function Card({ invitation: i, zone }: { invitation: MessageInvitationT; zone: s
   const busy = reply.isPending || add.isPending;
   const inCalendar = i.eventId !== null;
   const answered = i.status !== 'NEEDS-ACTION' ? tc.invite.answered[i.status] : null;
-  const organizer = i.organizer.name ?? i.organizer.email;
+  // The address beside the name: the name is only what the mail says.
+  const organizer =
+    i.organizer.name && i.organizer.email
+      ? `${i.organizer.name} (${i.organizer.email})`
+      : (i.organizer.name ?? i.organizer.email);
 
   async function answer(status: Answer) {
     setError(null);
@@ -76,6 +88,7 @@ function Card({ invitation: i, zone }: { invitation: MessageInvitationT; zone: s
       const r = await reply.mutateAsync({
         uid: i.uid,
         recurrenceId: i.recurrenceId,
+        messageId,
         status,
         ...(target ? { calendarId: target } : {}),
         zone,
@@ -95,6 +108,7 @@ function Card({ invitation: i, zone }: { invitation: MessageInvitationT; zone: s
       await add.mutateAsync({
         uid: i.uid,
         recurrenceId: i.recurrenceId,
+        messageId,
         ...(target ? { calendarId: target } : {}),
       });
     } catch (err) {
@@ -126,6 +140,11 @@ function Card({ invitation: i, zone }: { invitation: MessageInvitationT; zone: s
         </p>
       )}
       <p className={s.meta}>{tc.invite.from(organizer ?? '')}</p>
+      {!i.verified && (
+        <p className={s.unverified}>
+          <strong>{tc.invite.unverified}</strong> {tc.invite.unverifiedWhy[i.method]}
+        </p>
+      )}
 
       {i.method === 'REPLY' && i.replier && (
         <p className={s.row}>{tc.invite.replier(i.replier.name ?? i.replier.email, i.replier.status)}</p>

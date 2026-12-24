@@ -629,6 +629,18 @@ describe('the verdict', () => {
     ).toBe(true);
   });
 
+  it('dkim pass for a name beside the From domain is not aligned: both may be sold under one suffix', () => {
+    const beside = judge(header('dkim=pass header.d=other.uk.com'), 'a@sender.uk.com', 'mail.example.ch');
+    expect(beside).toMatchObject({ verified: false, reason: 'not_aligned' });
+    expect(
+      judge(header('dkim=pass header.d=sender.com'), 'a@news.sender.com', 'mail.example.ch').verified,
+    ).toBe(true);
+    // The server's own DMARC result needs no such care: it names the From domain itself.
+    expect(
+      judge(header('dmarc=pass header.from=sender.uk.com'), 'a@sender.uk.com', 'mail.example.ch').verified,
+    ).toBe(true);
+  });
+
   it('dkim pass for another domain is not aligned', () => {
     expect(
       judge(header('dkim=pass header.d=mailer.example.net'), 'a@sender.com', 'mail.example.ch'),

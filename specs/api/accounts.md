@@ -217,7 +217,8 @@ rely on the same rule. This is why `PUT` refuses a change of the connection with
 
 Applied on `POST` and `PUT` when a host or port is present. The policy comes from system settings
 `allow_private_hosts`, `allow_nonstandard_ports` and `allow_insecure_tls` (cached 30 s, invalidated when an
-admin changes them; admin API is out of this spec).
+admin changes them; admin API is out of this spec). Turning off `allow_insecure_tls` or `allow_private_hosts` closes
+and opens again the IMAP sessions the setting may have allowed (`accounts/policyChange.ts`), in the background.
 
 - Host: literal and DNS check. Refused when it is `localhost` (also `.local`, `.localhost`, `.internal`,
   with or without a trailing dot), a private or reserved IPv4 or IPv6 literal (including inet_aton shapes
@@ -237,12 +238,10 @@ admin changes them; admin API is out of this spec).
   (Teredo), 2001:2::/48, 2001:db8::/32, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8. An
   IPv4 address carried in IPv6 must itself be public: `::ffff:0:0/96`, `::ffff:0:0:0/96`, `64:ff9b::/96`,
   `64:ff9b:1::/48` (RFC 8215, IPv4 in bits 48-63 and 72-87; a non-zero bits 64-71 is refused) and 2002::/16.
-- Even when `allow_private_hosts` (or the env switch) allows private hosts, a host is refused when it is, or
-  resolves to, loopback, link-local (169.254.169.254 included), the unspecified address, multicast, broadcast
-  or a cloud metadata address (fd00:ec2::254, 168.63.129.16, ...), in any spelling
-  (`apps/api/src/privateTargets.ts`): `Host is a loopback, link-local or reserved address`. The same holds for
-  the connection test, the SMTP send and ManageSieve. Loopback is let through only by
-  `PLIMAIL_LAB_LOOPBACK_MAIL_HOSTS` outside production (lab and test stacks).
+- Even when `allow_private_hosts` (or the env switch) allows private hosts, a cloud provider's metadata address
+  (169.254.169.254, fd00:ec2::254, 168.63.129.16 and the others of core's `isMetadataAddress`, in any spelling) is
+  never connected to: IMAP, SMTP, ManageSieve, JMAP, CalDAV, CardDAV and the autodiscovery. Loopback stays
+  allowed then: Proton Bridge and a mail server on the same machine are reached there.
 - The error is returned as `400 { "error": "IMAP: <text>" }` or `"SMTP: <text>"`.
 - `imap_skip_tls_verify=true` is refused on `POST`, and on `PUT` when it turns the flag on, while
   `allow_insecure_tls` is false: `400 { "error": "Skipping TLS verification is not allowed: admin must enable
@@ -321,7 +320,9 @@ mail is synced and read, every write is refused (see "JMAP accounts are read-onl
 SMTP fields are ignored (stored null). The session is found and signed in to before anything is saved:
 `jmap_session_url` is the session URL, or a host or origin whose `/.well-known/jmap` leads to it; without it,
 the domain of `email_address` is looked up (SRV `_jmap._tcp.<domain>`, then
-`https://<domain>/.well-known/jmap`). Discovery sends no credentials and follows at most 5 redirects; every
+`https://<domain>/.well-known/jmap`). A server that only the SRV record names, outside that domain, gets no
+credentials: the answer is an error naming it, and the user confirms by giving its address as
+`jmap_session_url`. Discovery sends no credentials, never goes from https to http and follows at most 5 redirects; every
 request goes through the guarded transport (https only and public hosts only, unless the admin allows
 insecure servers or private hosts). Credentials: `jmap_token` (an API token, sent as Bearer; stored in
 `auth_pass`, `auth_user` null) or `auth_pass` with `auth_user` (default: the address) as Basic. The session
@@ -346,6 +347,11 @@ Responses:
   credentials`, ...); nothing is saved then.
 - `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
   a minute per user, checked first (before the body checks). New.
+- `429` `Too many sign-in attempts for this mailbox, try again in a few minutes` with `Retry-After`: more than
+  15 logins with a typed password on one server and user name in 10 minutes, for one user over all their
+  accounts. `accounts.create`, `accounts.test` and `accounts.update` count together, and so does
+  `accounts.reconnect` while the account's error is a refused password. Each of these starts the engine's wait
+  after a refused password over, so without the count Plimail could be used to guess a password.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
 
 Side effects: when `protocol` is `imap` an immediate connection attempt starts in the background (its
@@ -503,7 +509,9 @@ an administrator's change of someone's account ([admin-user-accounts](admin.md#a
 
 Responses: `200` the account object; `400` the validation errors above, `No valid fields to update` when no
 writable key is present, `Name cannot contain control characters`, `Sender name cannot contain control
-characters`, `IMAP: ...` and `SMTP: ...` for host or port; `404 Account not found`; `409` as above.
+characters`, `IMAP: ...` and `SMTP: ...` for host or port; `404 Account not found`; `409` as above; `429` with
+`Retry-After` after 20 edits of the connection (or of `enabled`) in a minute, or 15 logins with a typed password in
+10 minutes (as `accounts.create`).
 Note the old code checks `imap_port` and `smtp_port` for whitelist compliance but a host may be changed
 without a port.
 
@@ -597,7 +605,8 @@ Checks, in order, all before any connection:
   accounts can be added`; it is never tested as IMAP.
 - A JMAP account (`protocol: "jmap"`, or a saved JMAP account): the JMAP probe of `create` (discovery,
   then the session with the credentials), nothing saved. A saved account is tested at its stored session
-  URL with its stored secret unless a new one is typed; a typed `jmap_session_url` on another host without
+  URL with its stored secret unless a new one is typed, and that secret goes to the saved host only, also when
+  the address redirects; a typed `jmap_session_url` on another host without
   a new secret is `400 { error, code: "password_required_for_host" }`. Answers
   `200 { "ok": true, "protocol": "jmap", "jmap": <result>, "session_url": <url found> | null }`.
 - No IMAP host: `400 IMAP host required`.
@@ -615,8 +624,9 @@ that hangs past it answers a timeout. The connection rules are the engine's: the
 every address is checked against the blocked ranges (unless private hosts are allowed), and the client
 connects to a checked address with the name only as TLS servername, so a DNS answer that changes between
 the check and the connection is not followed; certificates are verified unless insecure TLS is allowed
-and the account skips the check; a non-TLS IMAP port must upgrade with STARTTLS, and SMTP refuses plain
-text, unless insecure TLS is allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
+and the account skips the check; a non-TLS IMAP or SMTP server must upgrade with STARTTLS under the
+same rule as a real connection (mail-send.md), and SMTP set to no TLS is refused unless insecure TLS is
+allowed. With `SMTP_DISABLED`, the SMTP side contacts nothing and answers
 `{ ok: false, code: "connection", error: <the SMTP_DISABLED text> }`.
 
 `200 { "ok": true, "imap": <result>, "smtp": <result> | null }`, whatever the servers said. A result is
@@ -778,7 +788,9 @@ verified addresses with `verifiedAddressesOf` / `verifiedAddressHolders` from th
 - **Provider sign-in.** A Google sign-in of a Gmail or Workspace address, a Microsoft work account whose address is
   the `email` claim with `xms_edov`, and a personal Microsoft account at outlook, hotmail, live or msn prove the
   address: verified with no mail. Any other goes through the code.
-- **Which address.** Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
+- **Which address.** The code goes to the address in the compared form, never to the text it was read from: what is proven
+  is what was written to. A domain with a character a URL would stop at (`/`, `:`, `?`, `#`, `%`, brackets) is no address.
+  Addresses compare in one form, computed in one place (`normalizeAddress`): an ASCII
   local part and an IDNA (ASCII) domain, both lower case. An address with a non-ASCII local part, spaces,
   quotes or a list cannot be verified (`invalid_address`).
 - **How long.** A proof holds while the account's `email_address` is byte for byte the one the code was

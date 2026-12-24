@@ -35,7 +35,8 @@ export const readerStrings: Shape<typeof fr> = {
       'Die Signatur stimmt nicht mit dem Inhalt überein: Die Nachricht wurde möglicherweise verändert.',
     unknownText:
       'Der Schlüssel, mit dem diese Nachricht signiert wurde, ist nicht in Ihrem Schlüsselbund. Importieren Sie ihn, um die Signatur zu prüfen.',
-    partialText: 'Nur ein Teil der Nachricht ist signiert.',
+    partialText:
+      'Nur ein Teil der Nachricht ist signiert: Der Rest kann von jemand anderem hinzugefügt worden sein.',
     attachments: 'Anhänge der entschlüsselten Nachricht',
   },
 };

@@ -44,5 +44,6 @@ export * from './common.ts';
 export * from './dav.ts';
 export * from './mailEngine.ts';
 export * from './route.ts';
+export * from './senderState.ts';
 export * from './ws.ts';
 export * from './wsClient.ts';

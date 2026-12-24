@@ -78,6 +78,7 @@ export function createAiHttp(opts: AiHttpOptions): AiHttp {
           timeoutMs: opts.timeoutMs,
           signal: req.signal,
           followRedirects: false,
+          anyPort: true,
         });
         return {
           status: res.status,

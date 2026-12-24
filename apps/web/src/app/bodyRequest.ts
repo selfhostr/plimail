@@ -5,7 +5,8 @@
 //
 // What needs the real picture inside the HTML (a draft opened again, which is saved and sent as it stands) does
 // not use this: `bodyFullKey`, no `inlineImages`. An `/api/mail/inline/` address in a mail that leaves would be
-// a broken image for its recipient.
+// a broken image for its recipient. It asks for `remoteImages=1`, the only answer that still names the remote
+// pictures, and loads none of them for that (savedDraft.ts).
 
 /** The query every reading-side request for a body or its page carries. */
 export const INLINE_IMAGES = { inlineImages: 'url' } as const;

@@ -14,7 +14,7 @@
     "@noble/post-quantum": "0.7.1",
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
-    "kysely": "^0.29.9",
+    "kysely": "^0.29.10",
     "web-push": "^4.0.0"
   },
   "devDependencies": {

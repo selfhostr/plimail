@@ -71,12 +71,12 @@ export const ad: Shape<typeof fr> = {
     }),
     totp: (name: string) => ({
       title: `Reset ${name}'s 2FA?`,
-      body: 'Their two-factor authentication and API tokens are deleted. They can sign in with their password alone, then turn 2FA on again.',
+      body: 'Their two-factor authentication and API tokens are deleted, and all their devices are signed out. They can sign in with their password alone, then turn 2FA on again.',
       action: 'Reset',
     }),
     logout: (name: string) => ({
       title: `Sign ${name} out?`,
-      body: 'All their sessions are closed, on all their devices. They will need to sign in again.',
+      body: 'All their sessions are closed, on all their devices. Their passkeys and API tokens are removed. They will need to sign in again with their password.',
       action: 'Sign out',
     }),
     remove: (name: string) => ({
@@ -152,6 +152,7 @@ export const ad: Shape<typeof fr> = {
     user: 'Username',
     pass: 'Password',
     passStored: 'Saved',
+    passAgain: 'Enter the password again: the server, the port or the user changed.',
     fromName: 'Sender name',
     fromEmail: 'Sender address',
     fromEmailHint: 'Defaults to the username.',
@@ -274,10 +275,14 @@ export const ad: Shape<typeof fr> = {
         'This file comes from an older version: contacts, calendars and the list of users can be read in it without the passphrase. Make a new backup after the restore and delete this file.',
       scheduled_paused:
         'Scheduled sends come back paused: some may already have been sent. Each person chooses which ones still go out.',
+      chat_deleted:
+        'Backups do not hold the chat: the one of this instance, with all its messages, will be deleted.',
       other_version: 'This backup comes from another version of Plimail.',
     },
     errors: {
       reauth_required: 'Confirm your identity first.',
+      means_too_new:
+        'This was changed less than an hour ago, so it cannot confirm your identity yet. Use an older passkey, or try again later.',
       job_running: 'A backup or restore is already running. Try again once it has finished.',
       weak_passphrase: 'The passphrase is too short: at least 12 characters.',
       backup_failed: 'The backup failed. Nothing was changed.',
@@ -379,6 +384,10 @@ export const ad: Shape<typeof fr> = {
       admin_password_set: 'Password set',
       admin_settings_update: 'Instance settings updated',
       admin_ai_update: 'Instance AI assistant updated',
+      admin_system_email_update: 'System email changed',
+      admin_system_email_delete: 'System email removed',
+      admin_microsoft_update: 'Microsoft app changed',
+      admin_microsoft_delete: 'Microsoft app removed',
       admin_invite_create: 'Invitation created',
       admin_invite_delete: 'Invitation revoked',
       admin_audit_export: 'Audit log downloaded',

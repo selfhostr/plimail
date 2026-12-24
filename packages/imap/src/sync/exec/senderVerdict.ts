@@ -48,14 +48,20 @@ function noPassOf(stamp: {
   };
 }
 
-/** One verdict per row, in the order of `rows`: true, false, or null (nothing to say, or already decided). */
+/**
+ * What is stored of one mail: `sender_verified`, and `sender_failed` (the server itself reports a failure, not only
+ * no pass). Both null: nothing to say yet, or already decided.
+ */
+export type SenderColumns = { verified: boolean | null; failed: boolean | null };
+
+/** One verdict per row, in the order of `rows`. */
 export async function judgeRows(
   tx: Database,
   accountId: string,
   folder: string,
   rows: readonly MessageRow[],
-): Promise<(boolean | null)[]> {
-  const out: (boolean | null)[] = rows.map(() => null);
+): Promise<SenderColumns[]> {
+  const out: SenderColumns[] = rows.map(() => ({ verified: null, failed: null }));
   // The badge is never shown in what the user sent or is writing: nothing is read, counted or written there.
   if (await isOutgoingFolder(tx, accountId, folder)) return out;
   const todo = rows.flatMap((r, i) => (r.senderEvidence ? [i] : []));
@@ -108,7 +114,7 @@ export async function judgeRows(
         reason = 'sealed';
       }
     }
-    out[i] = verified;
+    out[i] = { verified, failed: verified === null ? null : verdict.failed };
     senderStats.record(accountId, verified, reason, {
       receivedBy: evidence.stamp.receivedBy,
       authservId: evidence.stamp.entries[0]?.id ?? null,

@@ -1,7 +1,8 @@
-import { route } from '@plimail/client';
+import { route, SessionExpiredError } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { api, preferencesQuery } from '../../app/api.ts';
+import { TRY_MS, unfinishedLock, unfinishedSignOut } from '../../app/unfinished.ts';
 import { forgetOffline } from '../../offline/offline.ts';
 import { forgetUnlockedKeys } from '../../pgp/session.ts';
 import { rememberTheme, toTheme } from '../../theme.ts';
@@ -43,6 +44,7 @@ export function useFinishSignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return async (redirect?: string) => {
+    unfinishedLock.clear();
     queryClient.clear();
     const prefs = queryClient
       .fetchQuery({ ...preferencesQuery(), retry: false })
@@ -63,17 +65,29 @@ export function useSignOut() {
     const pushEndpoint = await import('../../settings/notifications/leavePush.ts')
       .then((m) => m.leavePush(queryClient))
       .catch(() => undefined);
+    const ctl = new AbortController();
+    const limit = setTimeout(() => ctl.abort(), TRY_MS);
     try {
-      ({ endSessionUrl } = await api.call(route('auth.logout'), {
-        body: pushEndpoint ? { pushEndpoint } : {},
-      }));
-    } catch {
-      // The session ends on the server or it is already gone: the sign-in page is right either way.
+      ({ endSessionUrl } = await api.call(
+        route('auth.logout'),
+        { body: pushEndpoint ? { pushEndpoint } : {} },
+        { signal: ctl.signal },
+      ));
+    } catch (err) {
+      // 401: the session was already gone. Anything else leaves it open on the server: the browser shows nothing but
+      // that, and ends it as soon as the server answers (app/SignOutGuard.tsx).
+      if (!(err instanceof SessionExpiredError)) {
+        unfinishedSignOut.set(JSON.stringify({ notice, pushEndpoint }));
+      }
+    } finally {
+      clearTimeout(limit);
     }
+    unfinishedLock.clear();
     queryClient.clear();
     forgetUnlockedKeys();
     // Stored mail, the flag queue, the last user and the saved pictures: a signed-out browser keeps none of it.
     await forgetOffline();
+    if (unfinishedSignOut.get() !== null) return;
     if (endSessionUrl && /^https:\/\//.test(endSessionUrl)) {
       window.location.assign(endSessionUrl);
       return;

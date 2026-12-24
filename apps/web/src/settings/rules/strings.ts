@@ -185,6 +185,10 @@ export const rt = defineStrings('settings.rules.strings.rt', {
   scriptOk: 'Le serveur accepte ce script.',
   scriptWarn: (w: string) => `Le serveur accepte ce script, avec un avertissement : ${w}`,
   scriptNoScript: "Il n'y a pas encore de script Plimail sur ce serveur.",
+  alsoActiveInfo: (name: string) =>
+    `Votre serveur exécute aussi le script « ${name} », que Plimail n'a pas écrit. Il peut ranger, transférer ou supprimer des mails : les filtres ci-dessous ne le montrent pas.`,
+  otherScriptShow: 'Voir ce script',
+  otherScriptLabel: (name: string) => `Script « ${name} »`,
   otherActiveInfo: (name: string) =>
     `Le script « ${name} » est actif sur ce serveur. À l'enregistrement, Plimail y ajoutera une ligne « include » pour lancer ses filtres. Le reste du script ne change pas.`,
 

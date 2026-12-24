@@ -25,9 +25,8 @@ export const MAIL_TRANSFER_IMPORTS_IN_FLIGHT = 2;
 /** Mail server errors in a row after which the rest of the batch is not tried. */
 export const MAIL_TRANSFER_ERRORS_IN_A_ROW = 3;
 
-/** Folder exports a user may start in an hour, and at once. */
+/** Folder exports a user may start in an hour. */
 export const MAIL_EXPORTS_PER_HOUR = 20;
-export const MAIL_EXPORTS_IN_FLIGHT = 1;
 /** How long the folder sync before an export, and the read of one message, may take. */
 export const MAIL_EXPORT_SYNC_TIMEOUT_MS = 120_000;
 export const MAIL_EXPORT_FETCH_TIMEOUT_MS = 60_000;

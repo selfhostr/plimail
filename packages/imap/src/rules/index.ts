@@ -3,6 +3,7 @@ export {
   type NewMessage,
   type RuleForwarder,
   type RuleForwardRequest,
+  type RuleForwardResult,
   type RuleProblem,
   type RulesDeps,
   type RulesOptions,

@@ -39,6 +39,7 @@ export const tc: Shape<typeof fc> = {
   print: 'Print',
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, d day, w week, m month, l list',
+  guestsUntold: 'Guests that came with an imported file will not be told.',
   invite: {
     region: 'Invitation',
     request: 'Event invitation',
@@ -47,6 +48,13 @@ export const tc: Shape<typeof fc> = {
     reply: 'Reply to an invitation',
     previous: (when: string) => `Before: ${when}`,
     from: (who: string) => `On behalf of ${who}`,
+    unverified: 'Sender not verified.',
+    unverifiedWhy: {
+      REQUEST:
+        'Nothing confirms that this message comes from the organizer. If the event is already in your calendar, it only changes there if you answer here.',
+      CANCEL: 'Nothing confirms that this message comes from the organizer. Your calendar was not changed.',
+      REPLY: 'Nothing confirms that this message comes from this person.',
+    },
     conflicts: (n: number) =>
       n === 1 ? '1 conflict with your calendar' : `${n} conflicts with your calendar`,
     answered: {
@@ -138,6 +146,7 @@ export const tc: Shape<typeof fc> = {
     close: 'Close',
     sharedWithMe: 'Shared with me',
     by: (who: string) => `from ${who}`,
+    userName: (name: string) => `user “${name}”`,
     accept: 'Accept',
     decline: 'Decline',
     leave: (name: string) => `Stop following ${name}`,

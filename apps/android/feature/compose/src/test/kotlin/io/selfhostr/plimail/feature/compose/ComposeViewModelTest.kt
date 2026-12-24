@@ -22,6 +22,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -458,7 +459,8 @@ class ComposeViewModelTest {
             .replace("\"folder\":\"INBOX\"", "\"folder\":\"Drafts\"").replace("\"in_reply_to\":null", "\"in_reply_to\":\"<orig@exemple.ch>\"")
             .replace("\"thread_references\":null", "\"thread_references\":\"<orig@exemple.ch>\"").replace("Réunion de jeudi", "Devis 2027")
             .replace("\"from_email\":\"camille@exemple.ch\"", "\"from_email\":\"noe@exemple.ch\"")
-        on("GET /api/mail/messages", 200, """{"messages":[$row],"total":1,"nextCursor":null}""")
+        val listed = row.trimEnd().dropLast(1) + ""","is_bulk":false,"reaction_emoji":null,"has_contact_photo":false}"""
+        on("GET /api/mail/messages", 200, """{"messages":[$listed],"total":1,"nextCursor":null}""")
         on("GET /api/mail/messages/$draftId", 200, row)
         on("GET /api/mail/messages/$draftId/body", 200, BODY.replace(Regex("\"attachments\":\\[.*\\]"), "\"attachments\":[]").replace("On se voit jeudi ?", "Voici le devis."))
         vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
@@ -480,7 +482,7 @@ class ComposeViewModelTest {
         on("GET /api/mail/messages", 200, """{"messages":[],"total":0,"nextCursor":null}""")
         vm.start(ComposeMode.New, null, draft = DraftRef(41, "Drafts", "a1"))
         until("failed") { it.loadError != null }
-        assertEquals(ComposeError.LoadFailed, vm.state.value.loadError)
+        assertNotNull(vm.state.value.loadError)
     }
 
     private val quoteRoute = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/quote"

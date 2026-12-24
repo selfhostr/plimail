@@ -21,13 +21,13 @@ afterEach(() => resetDirectory());
 
 async function openPicker() {
   const user = userEvent.setup();
-  await renderApp('/chat');
+  const { queryClient } = await renderApp('/chat');
   await chatProfileReady();
   await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
   const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
   await user.click(within(menu).getByRole('menuitem', { name: /Décoration/ }));
   const grid = await screen.findByRole('radiogroup', { name: 'Décoration' });
-  return { user, grid };
+  return { user, grid, queryClient };
 }
 
 describe('the decorations around a photo', () => {
@@ -127,7 +127,7 @@ describe('the picker', () => {
   });
 
   it('follows who takes and frees a decoration while it is open, and says who was faster', async () => {
-    const { user } = await openPicker();
+    const { user, queryClient } = await openPicker();
     type Deco = { wear(u: string, id: string | null): void; take(u: string, id: string): void };
     const mock = (window as unknown as { __mockDeco: Deco }).__mockDeco;
     const holder = (await (await fetch('/api/chat/members')).json()).members.find(
@@ -140,6 +140,8 @@ describe('the picker', () => {
     // Another takes Cosmos a second before the click: refused, the previous one stays, the message names them.
     await user.click(cell('Argent'));
     await waitFor(() => expect(cell('Argent').getAttribute('aria-checked')).toBe('true'));
+    // The list read again after that change has come: later, it would show Cosmos taken before the click.
+    await waitFor(() => expect(queryClient.isFetching() + queryClient.isMutating()).toBe(0));
     act(() => mock.take(holder.id, 'cosmos'));
     await user.click(cell('Cosmos'));
     const alert = await screen.findByRole('alert');

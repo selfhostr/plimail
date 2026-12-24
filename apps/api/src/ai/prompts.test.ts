@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { htmlToText } from './mailText.ts';
 import { buildChat, buildChatConversation, localNow, parseEvent, parseTasks } from './prompts.ts';
 
 const base = { language: 'fr', timeZone: 'Europe/Zurich', now: new Date('2026-12-02T13:05:00Z') };
@@ -55,11 +54,5 @@ describe('prompts', () => {
     expect(() =>
       parseEvent('{"event":{"summary":"x","start":"2026-12-06","end":"2026-12-05","allDay":true}}'),
     ).toThrow();
-  });
-
-  it('turns HTML into text', () => {
-    expect(htmlToText('<head><title>t</title></head><ul><li>a</li><li>b &lt;c&gt; &#233;</li></ul>')).toBe(
-      '- a\n- b <c> é',
-    );
   });
 });

@@ -49,4 +49,5 @@ export {
 } from './service.ts';
 export { snippetFromBody } from './snippet.ts';
 export { type AttachmentEntry, sniffImageType } from './structure.ts';
+export { visibleText } from './visibleText.ts';
 export { WARM_MAX_NEW_MESSAGES, type WarmDeps, warmNewBodies } from './warm.ts';

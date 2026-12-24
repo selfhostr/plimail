@@ -45,11 +45,12 @@ const justified: readonly Exemption[] = [
   ...(
     [
       ['chat.rooms', ['success']],
-      ['chat.createRoom', ['success', 409]],
+      ['chat.createRoom', ['success', 403, 409]],
       ['chat.updateRoom', ['success', 403, 409]],
       ['chat.setRoomSettings', ['success']],
       ['chat.deleteRoom', ['success', 403]],
       ['chat.joinRoom', ['success', 403, 409, 429]],
+      ['chat.roomPresence', ['success']],
       ['chat.muteRoomParticipant', ['success', 403]],
       ['chat.removeRoomParticipant', ['success', 403]],
     ] as const
@@ -82,6 +83,23 @@ const justified: readonly Exemption[] = [
         want,
         reason:
           'needs LiveKit (the lab runs none) or a per-minute limit of the bot, or two long polls at once: apps/api routes/chatBots.test.ts covers it',
+      }),
+    ),
+  ),
+  // The decorations are images the operator puts on the server: without them the lab answers 404 past its input checks.
+  ...(
+    [
+      ['chat.decorationImage', ['success']],
+      ['chat.decorationDirectory', ['success']],
+      ['chat.wearDecoration', ['success', 409]],
+    ] as const
+  ).flatMap(([route, wants]) =>
+    wants.map(
+      (want): Exemption => ({
+        route,
+        want,
+        reason:
+          'needs the decoration images (PLIMAIL_DECORATIONS_DIR), which are not in the repository (the run answers 404 decorations_unavailable): apps/api routes/chatDecorations.test.ts covers it on small files',
       }),
     ),
   ),
@@ -192,6 +210,12 @@ const justified: readonly Exemption[] = [
     route: 'accounts.confirmVerification',
     want,
     reason: 'needs a code that was sent by mail: the run sends none (apps/api unit tests cover it)',
+  })),
+  ...(['success', 409] as const).map((want) => ({
+    route: 'admin.verifyAllAddresses',
+    want,
+    reason:
+      'mails a code to every account that is not verified (409: while such a run is going): the contract run must not mail anyone (apps/api routes/addressVerificationAuto.test.ts covers it)',
   })),
   // Statuses no healthy lab backend answers on demand.
   {
@@ -308,11 +332,6 @@ const justified: readonly Exemption[] = [
 
   // Success cases that need the outside world or a state the run cannot reach.
   {
-    route: 'accounts.autodiscover',
-    want: 'success',
-    reason: 'looks the domain up on the internet (DNS, ISPDB)',
-  },
-  {
     route: 'dav.discover',
     want: 'success',
     reason: 'probes the DAV servers of the address domain on the internet (HTTPS, DNS SRV)',
@@ -334,6 +353,21 @@ const justified: readonly Exemption[] = [
     reason:
       'needs the assistant on (AI_PROVIDERS and a provider): the run never sends mail to a provider; routes/ai.test.ts covers it with a fake provider',
   })),
+  ...(
+    [
+      ['ai.uploadFile', ['success', 400, 409]],
+      ['ai.deleteFile', ['success']],
+    ] as const
+  ).flatMap(([route, wants]) =>
+    wants.map(
+      (want): Exemption => ({
+        route,
+        want,
+        reason:
+          'needs the assistant on (AI_PROVIDERS and a provider), which is asked before the file is looked at; routes/aiFiles.test.ts covers it with a fake provider',
+      }),
+    ),
+  ),
   ...(['success', 404, 409] as const).map((want) => ({
     route: 'ai.chat',
     want,
@@ -446,11 +480,6 @@ const justified: readonly Exemption[] = [
     route: 'totp.setup',
     want: 400,
     reason: 'device_session needs a device token; covered by apps/api routes/deviceSettings.test.ts',
-  },
-  {
-    route: 'totp.enable',
-    want: 'success',
-    reason: 'needs a live authenticator code (the HAR journey does it)',
   },
   {
     route: 'totp.recoveryCodes',
@@ -636,6 +665,11 @@ export const wsExemptions: readonly WsExemption[] = [
     event: 'notification',
     reason:
       'only a rule problem adds one (ruleProblemNotifier, the engine onRuleProblem hook), and the contract run makes no inbox rule fail',
+  },
+  {
+    event: 'calendar_reminder',
+    reason:
+      'sent on the minute a reminder is due, so the run would wait up to a minute for it: apps/api push/reminderPush.test.ts covers it on a clock of its own',
   },
   {
     event: 'exists_hint',

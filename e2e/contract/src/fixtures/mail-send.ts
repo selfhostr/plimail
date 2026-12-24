@@ -73,12 +73,34 @@ export default defineFixtures({
   },
   'mailSend.getQuote': { params: id('plain') },
   'mailSend.getReplyDraft': { params: id('plain'), query: (ctx) => ({ accountId: ctx.account.id }) },
-  'mailSend.saveDraft': {
-    body: (ctx) => ({ ...message(ctx, 'draft'), to: `recipient.${ctx.runId}@contract.plimail.test` }),
-    after: (ctx, body) => {
-      ctx.store.set('draft', body);
+  'mailSend.saveDraft': [
+    {
+      name: 'ok',
+      body: (ctx) => ({ ...message(ctx, 'draft'), to: `recipient.${ctx.runId}@contract.plimail.test` }),
+      after: (ctx, body) => {
+        ctx.store.set('draft', body);
+      },
     },
-  },
+    {
+      // A client that does not say it has read the encrypted draft would replace it with nothing.
+      name: 'over an encrypted draft, unread',
+      before: async (ctx) => {
+        const saved = await ctx.http.post('/api/mail/draft', {
+          accountId: ctx.account.id,
+          subject: `contract encrypted draft ${ctx.runId}`,
+          pgp: { encrypted: '-----BEGIN PGP MESSAGE-----\n\nwcBMA0\n=abcd\n-----END PGP MESSAGE-----' },
+        });
+        if (saved.status !== 200) throw new Error(`the encrypted draft answered ${saved.status}`);
+        ctx.store.set('encryptedDraft', saved.body);
+      },
+      body: (ctx) => {
+        const { uid, folder } = stored<{ uid: number; folder: string }>(ctx, 'encryptedDraft');
+        return { ...message(ctx, 'draft'), existingUid: uid, existingFolder: folder };
+      },
+      expectStatus: 409,
+      legacySkip: 'new rule: the old backend keeps no encrypted draft',
+    },
+  ],
   'mailSend.deleteDraft': {
     params: (ctx) => ({ uid: String(stored<{ uid: number }>(ctx, 'draft').uid) }),
     query: (ctx) => ({ accountId: ctx.account.id, folder: stored<{ folder: string }>(ctx, 'draft').folder }),

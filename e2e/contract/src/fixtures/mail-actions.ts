@@ -60,6 +60,33 @@ export default defineFixtures({
     }),
     legacySkip: 'new route: the old backend has none',
   },
+  'mail.moveThreads': [
+    {
+      name: 'a thread of the run',
+      body: async (ctx) => {
+        const thread = await threadId(ctx, 'spare-move-thread');
+        return {
+          threads: [{ threadId: thread, folder: 'INBOX', accountId: ctx.account.id }],
+          folder: 'Archive',
+        };
+      },
+      after: (_ctx, body) => {
+        const { threads } = body as { threads: { moved: string[] }[] };
+        if (threads[0]?.moved.length !== 1)
+          throw new Error(`the message did not move: ${JSON.stringify(body)}`);
+      },
+      legacySkip: 'new route: the old backend has none',
+    },
+    {
+      name: 'no folder',
+      body: (ctx) => ({
+        threads: [{ threadId: `contract-none-${ctx.runId}`, folder: 'INBOX', accountId: ctx.account.id }],
+      }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'new route: the old backend has none',
+    },
+  ],
   // Copy is the label action: the old backend refuses a system folder as the target.
   'mail.copyMessage': {
     before: async (ctx) => {

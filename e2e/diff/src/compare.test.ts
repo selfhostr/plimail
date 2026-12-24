@@ -272,8 +272,9 @@ describe('allowlist', () => {
       '| GET /api/accounts | `response[].name` | missing-key | `"a"` | `(absent)` | 1 |',
     );
     const v11 = diffRecordings(
-      [get('/api/integrations', { todoist: { connected: true } })],
-      [get('/api/integrations', {})],
+      // A route that is still V1.1-empty: the assistant of the old backend was on, the new answer says off.
+      [get('/api/ai/status', { enabled: true, provider: 'openai' })],
+      [get('/api/ai/status', { enabled: false, provider: null })],
       {
         rules: explained,
       },

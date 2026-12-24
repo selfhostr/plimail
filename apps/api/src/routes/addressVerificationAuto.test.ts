@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { VerificationMails } from '../accounts/verificationMails.ts';
 import type { FakeMailEngine } from '../fakeEngine.ts';
 import { startBusPush } from '../push/notifier.ts';
+import { createTestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie } from '../testing.ts';
 import { muteAwareMapper } from '../ws/mapEvent.ts';
 
@@ -326,5 +327,50 @@ describe('the verification mail alerts nobody', () => {
     bus.publish('u1', event([ours]));
     bus.publish('u1', event([ours, other]));
     expect(pushed).toEqual([[other]]);
+  });
+});
+
+describe('admin.verifyAllAddresses', () => {
+  it('mails a code to each account not verified yet, one run at a time, and only for an admin', async () => {
+    const t = await setup({ looks: 1 });
+    const { json } = await t.add();
+    await t.settle();
+    const path = '/api/admin/accounts/verify-addresses';
+    expect((await t.call('POST', path)).status).toBe(403);
+    t.deps.users.add('u1', true);
+    const pg = await createTestDb();
+    try {
+      // The list of the accounts is read from the database, each account from the store.
+      const [user] = (
+        await pg.pool.query("INSERT INTO users (username, password_hash) VALUES ('bob', 'x') RETURNING id")
+      ).rows;
+      await pg.pool.query(
+        "INSERT INTO email_accounts (id, user_id, name, email_address, protocol) VALUES ($1, $2, 'Work', 'bob@example.org', 'imap')",
+        [json.id, user.id],
+      );
+      const account = await t.deps.mailAccounts.store.find('u1', json.id);
+      const { find } = t.deps.mailAccounts.store;
+      t.deps.mailAccounts.store.find = async (userId, id) =>
+        userId === user.id && id === json.id ? account : find.call(t.deps.mailAccounts.store, userId, id);
+      t.deps.db = pg.db;
+      const before = t.sent.length;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      t.looks.onLook = () => held;
+      expect(await t.call('POST', path)).toEqual({ status: 200, json: { started: true, accounts: 1 } });
+      expect(await t.call('POST', path)).toMatchObject({
+        status: 409,
+        json: { code: 'verification_run_active' },
+      });
+      release();
+      await t.settle();
+      expect(t.sent).toHaveLength(before + 1);
+      expect((await t.call('POST', path)).status).toBe(200);
+      await t.settle();
+    } finally {
+      await pg.close();
+    }
   });
 });

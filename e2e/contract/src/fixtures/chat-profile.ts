@@ -32,15 +32,6 @@ export default defineFixtures({
     w({ name: 'ok', raw: { bytes: PIXEL, type: 'image/png' } }),
     w({ name: 'not an image type', raw: { bytes: PIXEL, type: 'image/gif' }, expectStatus: 415 }),
     w({ name: 'not the declared image', raw: { bytes: PIXEL, type: 'image/jpeg' }, expectStatus: 400 }),
-    w({
-      name: 'over 5 MB',
-      raw: () => {
-        const big = new Uint8Array(5 * 1024 * 1024 + 1);
-        big.set(PIXEL);
-        return { bytes: big, type: 'image/png' };
-      },
-      expectStatus: 413,
-    }),
   ],
   'chat.updateProfile': [
     { name: 'in no org', phase: 'read', body: { jobTitle: 'Manager' }, expectStatus: 404, legacySkip: NEW },

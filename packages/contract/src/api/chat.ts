@@ -516,6 +516,9 @@ const NotFound = CodedErrorBody;
 /** An error whose `code` is set for the voice-note refusals (specs/api/chat-voice.md) and absent for the others. */
 const MaybeCodedErrorBody = ErrorBody.extend({ code: z.string().optional() });
 
+/** A malformed request has no `code`; what the route itself refuses has one. */
+const OptionalCodeBody = ErrorBody.extend({ code: z.string().optional() });
+
 export const chatRoutes = defineRoutes([
   {
     id: 'chat.me',
@@ -706,7 +709,7 @@ export const chatRoutes = defineRoutes([
     }),
     responses: {
       200: z.object({ posts: z.array(ChatPostSummary), hasMore: z.boolean() }),
-      400: CodedErrorBody,
+      400: OptionalCodeBody,
       401: ErrorBody,
       404: NotFound,
     },
@@ -727,7 +730,7 @@ export const chatRoutes = defineRoutes([
         /** Where the text goes on once a heading taken from its first line is left out (0: show it all). */
         bodyStart: z.number().int().nonnegative().optional(),
       }),
-      400: CodedErrorBody,
+      400: OptionalCodeBody,
       401: ErrorBody,
       404: NotFound,
     },

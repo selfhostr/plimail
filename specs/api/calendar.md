@@ -969,7 +969,9 @@ Behaviour:
 - The invitation is looked up again server-side; absent: 404 `{ error: "This invitation is no longer open",
   code: "gone" }`. Already holding this very answer: 200 `{ "ok": true, "unchanged": true }` and nothing sent.
 - `messageId` matters for a mail that would change a known meeting while nothing vouches for its sender: named, that
-  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. It is `gone`
+  mail is what is answered, and an accepted one is written over the calendar copy of the same organizer. The answer always
+  goes to the organizer the card shows: the card and the answer come from one function (`invitationOf`). A forwarded copy
+  of the same revision, at the same time, is the known meeting. It is `gone`
   when the known meeting has as high a SEQUENCE, was cancelled by its organizer, or has another organizer, and when
   the mail is not one of the user's (another user's id answers as an unknown one). Without it
   (older apps) the answer is to the known meeting, never to such a mail.
@@ -1147,7 +1149,8 @@ weekdays.
 An invitation or an imported file is an object someone else wrote (`apps/api/src/calendar/received.ts`, `mailer.ts`):
 
 - **Recipients.** An ORGANIZER or ATTENDEE that is not exactly one address (a list, a name with an address) is never
-  mailed: it counts as refused (`502` for an answer). One mail goes to 200 guests at most.
+  mailed: it counts as refused. An invitation whose ORGANIZER is such a text has `organizer.email` null and is not open
+  (`404 gone`). One mail goes to 200 guests at most.
 - **Guests of an imported file.** Each gets `X-PLIMAIL-IMPORTED=1` on its ATTENDEE and is never mailed by Plimail: no
   update, no cancellation, even when the file names the user as organizer. Guests the user adds afterwards are.
   `Occurrence.guestsImported` (optional) says so, and the delete dialog of the web too.
@@ -1156,7 +1159,8 @@ An invitation or an imported file is an object someone else wrote (`apps/api/src
   each VEVENT, `DISPLAY` and `AUDIO` only.
 - **File name.** A UID that is no plain file name (`[A-Za-z0-9@._-]`, 150 characters) is replaced by its hash in the
   URL of the object, as in an import.
-- **Junk.** An invitation in the Junk folder lists, changes and withdraws nothing. One in Trash still counts as a
+- **Junk.** An invitation in the Junk folder (by its role, its name or the account's settings) lists, changes and
+  withdraws nothing; it is answered only from its own card. One in Trash still counts as a
   revision the user has seen.
 
 ## calendar.importIcs

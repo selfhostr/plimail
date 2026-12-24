@@ -190,6 +190,34 @@ describe('iMIP sender checks', () => {
     expect(invitations({ mail: [mailRow(), forged], myEmails: ME, nowMs: NOW })).toHaveLength(1);
   });
 
+  it('a mail in Junk neither lists, changes nor withdraws a meeting; one in the bin still does', () => {
+    const forged = (over: Partial<MailInviteRow>) => mailRow({ message_id: 'j1', ...over });
+    const change = { ical: revision(REQUEST, 7) };
+    const withdraw = { ical: cancel(7), method: 'CANCEL' };
+    for (const where of [{ special_use: '\\Junk' }, { special_use: null, junk: true }]) {
+      for (const what of [change, withdraw]) {
+        const list = invitations({
+          mail: [mailRow(), forged({ ...what, ...where })],
+          myEmails: ME,
+          nowMs: NOW,
+        });
+        expect(list).toMatchObject([{ sequence: 0, messageIds: [mailRow().message_id] }]);
+      }
+      // Arrived first, it does not decide who organizes the meeting either.
+      const early = { date: '2026-11-01T09:00:00Z', from_email: SPOOF, ...where };
+      const own = REQUEST.replaceAll('carla@partner.example.com', SPOOF);
+      const list = invitations({
+        mail: [forged({ ...early, ical: own }), mailRow()],
+        myEmails: ME,
+        nowMs: NOW,
+      });
+      expect(list).toMatchObject([{ organizer: { email: 'carla@partner.example.com' } }]);
+      expect(invitations({ mail: [forged(where)], myEmails: ME, nowMs: NOW })).toEqual([]);
+    }
+    const binned = forged({ ...withdraw, special_use: '\\Trash' });
+    expect(invitations({ mail: [mailRow(), binned], myEmails: ME, nowMs: NOW })).toEqual([]);
+  });
+
   it('a sender who names themselves the organizer does not take the UID of an invitation received before', () => {
     const own = (ics: string) => ics.replaceAll('carla@partner.example.com', SPOOF);
     const later = { date: '2026-11-12T09:00:00Z' };
@@ -226,6 +254,67 @@ describe('iMIP sender checks', () => {
       messageId: 'a3',
       start: '2026-12-04T09:00:00.000Z',
     });
+  });
+
+  it('an answer goes to the organizer of the mail it is given from, for the time it says, or nowhere', () => {
+    const carl = 'carl@other.example';
+    const byCarl = (seq: number, day: string) =>
+      revision(REQUEST, seq)
+        .replaceAll('carla@partner.example.com', carl)
+        .replaceAll('20261203T1', `${day}T1`);
+    const second = (seq: number, over: Partial<MailInviteRow> = {}) =>
+      mailRow({
+        message_id: 'c4',
+        from_email: carl,
+        date: '2026-11-12T09:00:00Z',
+        ical: byCarl(seq, '20261204'),
+        ...over,
+      });
+    const older = mailRow({ message_id: 'o1', date: '2026-11-01T09:00:00Z' });
+    const revised = mailRow({
+      message_id: 'o2',
+      ical: revision(REQUEST, 2).replaceAll('20261203T1', '20261205T1'),
+    });
+    const cases = [
+      { mail: [mailRow(), second(0)] },
+      { mail: [mailRow(), second(5)] },
+      { mail: [mailRow(), second(5, { junk: true })] },
+      { mail: [mailRow(), second(5)], calendar: [copy] },
+      { mail: [older, revised, second(1)] },
+      { mail: [older, revised], calendar: [copy] },
+      { mail: [older, { ...revised, special_use: '\\Trash' }], calendar: [copy] },
+    ];
+    for (const [n, sources] of cases.entries()) {
+      const all = { calendar: [], ...sources, myEmails: ME, nowMs: NOW };
+      for (const row of sources.mail) {
+        const answered = invitationOf(all, UID, null, row.message_id);
+        const [said] = itipObjects(row.ical).events;
+        if (answered) expect(answered.organizer.email, `${n} ${row.message_id}`).toBe(said?.organizer?.email);
+        // A later revision by the same organizer may stand for an earlier one, never the other way round.
+        if (answered) expect(answered.sequence).toBeGreaterThanOrEqual(said?.sequence ?? 0);
+      }
+    }
+    // The organizer's own mails do open the meeting.
+    const own = { mail: [older, revised], calendar: [], myEmails: ME, nowMs: NOW };
+    expect(invitationOf(own, UID, null, 'o1')).toMatchObject({ sequence: 2 });
+    expect(invitationOf(own, UID, null, 'o2')).toMatchObject({ sequence: 2 });
+  });
+
+  it('a copy that was forwarded opens the meeting, whichever arrived last and whatever its sender check says', () => {
+    const early = '2026-11-01T09:00:00Z';
+    const late = '2026-11-12T09:00:00Z';
+    for (const [direct, copyDate] of [
+      [early, late],
+      [late, early],
+    ]) {
+      for (const over of [{ from_email: SPOOF }, { sender_failed: true }]) {
+        const forwarded = mailRow({ message_id: 'w1', date: copyDate, ...over });
+        const sources = { mail: [mailRow({ date: direct }), forwarded], myEmails: ME, nowMs: NOW };
+        const inv = invitationOf(sources, UID, null, 'w1');
+        // The organizer's own copy is what is answered and written.
+        expect(inv).toMatchObject({ sequence: 0, verified: true, messageId: mailRow().message_id });
+      }
+    }
   });
 
   it('an unverified update is answered only from its own card, and never after or instead of the real one', () => {
@@ -330,6 +419,27 @@ describe('iMIP sender checks', () => {
       nowMs: NOW,
     });
     expect(both).toMatchObject([{ verified: true, sequence: 0, messageIds: [mailRow().message_id] }]);
+  });
+
+  it('an invitation whose ORGANIZER is not exactly one address is none: there is nobody to answer', () => {
+    for (const bad of [
+      'a@x.example,b@y.example',
+      'a@x.example;b@y.example',
+      'HR <a@x.example>',
+      'a@x',
+      'a b@x.example',
+    ]) {
+      const ical = REQUEST.replace('mailto:carla@partner.example.com\r\n', `mailto:${bad}\r\n`);
+      expect(ical).not.toBe(REQUEST);
+      expect(itipObjects(ical).events[0]?.organizer).toEqual({ email: null, name: 'Carla Diaz' });
+      const sources = { mail: [mailRow({ ical, from_email: bad })], myEmails: ME, nowMs: NOW };
+      expect(invitations(sources)).toEqual([]);
+      expect(invitationOf(sources, UID, null, mailRow().message_id)).toBeUndefined();
+    }
+    // A calendar server that writes a path there still has its invitation listed.
+    const path = copy.ical.replace('mailto:carla@partner.example.com\r\n', '/principals/carla/\r\n');
+    const list = invitations({ calendar: [{ ...copy, ical: path }], myEmails: ME, nowMs: NOW });
+    expect(list).toMatchObject([{ organizer: { email: '/principals/carla/' } }]);
   });
 
   it('a REPLY speaks only for the attendee who sent it', () => {

@@ -46,6 +46,12 @@ export type InviteDescription = {
 export const INVITE_LOOKBACK_DAYS = 120;
 /** A fetch that failed is not tried again for this long, so a polling tab does not hammer IMAP. */
 export const RETRY_AFTER_MS = 10 * 60 * 1000;
+/**
+ * Whether the folder `f` of the message `m` is the junk of the account `a`: chosen in its settings, by its role, or by
+ * its name (the rule of apps/api mail/store.ts, `SPAM_RULE`).
+ */
+export const JUNK_FOLDER = sql<boolean>`coalesce(m.folder = a.folder_mappings->>'spam' OR f.special_use = '\\Junk'
+  OR lower(f.name) ~ '(spam|junk|bulk|indesiderata|spamverdacht|courrier ind|posta indesiderata)', false)`;
 /** Failed fetches remembered at most (a message id and a time each); the oldest goes first. */
 export const FAILED_FETCHES_MAX = 10_000;
 
@@ -275,8 +281,8 @@ export class MailInvites {
     ]).finally(() => clearTimeout(timer));
   }
 
-  /** The user's read invitation objects that may still matter: not deleted, recent, not over. */
-  async invitationMail(userId: string): Promise<MailInviteRow[]> {
+  /** The user's read invitation objects that may still matter: not deleted, recent (`named` at any age), not over. */
+  async invitationMail(userId: string, named: string | null = null): Promise<MailInviteRow[]> {
     const rows = await this.#deps.db
       .selectFrom('mail_invites as i')
       .innerJoin('messages as m', 'm.id', 'i.message_id')
@@ -301,12 +307,15 @@ export class MailInvites {
         'a.name as account_name',
         'f.special_use',
       ])
+      .select(JUNK_FOLDER.as('junk'))
       .where('a.user_id', '=', userId)
       .where('a.enabled', '=', true)
       .where('m.is_deleted', '=', false)
       .where('i.ical', '<>', '')
       .where('i.uid', 'is not', null)
-      .where(sql<boolean>`m.date > now() - make_interval(days => ${INVITE_LOOKBACK_DAYS})`)
+      .where(
+        sql<boolean>`(m.date > now() - make_interval(days => ${INVITE_LOOKBACK_DAYS}) OR m.id = ${named}::uuid)`,
+      )
       .where((eb) => eb.or([eb('i.range_end', 'is', null), eb('i.range_end', '>', sql<Date>`now()`)]))
       .execute();
     return rows.map((r) => ({ ...r, ical: r.ical ?? '' }));

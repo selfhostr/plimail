@@ -413,8 +413,16 @@ export function judgeSender(
   stamp: AuthStamp,
   ctx: { trusted: string | null; junk: boolean; hosts?: readonly string[] },
 ): SenderVerdict {
+  const verdict = judgeHeaders(stamp, ctx);
+  // Junk is never verified; a failure the server reported there is one all the same.
+  return ctx.junk ? { verified: false, reason: 'junk', failed: verdict.failed } : verdict;
+}
+
+function judgeHeaders(
+  stamp: AuthStamp,
+  ctx: { trusted: string | null; hosts?: readonly string[] },
+): SenderVerdict {
   const no = (reason: SenderReason, failed = false): SenderVerdict => ({ verified: false, reason, failed });
-  if (ctx.junk) return no('junk');
   if (stamp.imported) return no('imported');
   if (!ctx.trusted) return { verified: null, reason: 'unknown_server', failed: false };
   const trusted = ctx.trusted;

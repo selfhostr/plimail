@@ -240,6 +240,8 @@ export const ad: Shape<typeof fr> = {
     reload: "Ricarica l'applicazione",
     signIn: 'Accedi di nuovo',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'Il contenuto di questo backup' : 'Questo file'} è di ${size}, e questo server ripristina al massimo ${max}. Per poterlo ripristinare, imposta ${setting} (o più) nella configurazione del server (.env), poi riavvialo.`,
     named: (text: string, names: string, more: number) =>
       `${text}: ${names}${more > 0 ? ` e altri ${more}` : ''}.`,
     kinds: {

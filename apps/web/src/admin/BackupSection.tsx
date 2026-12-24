@@ -1,4 +1,5 @@
 import { ApiError } from '@plimail/client';
+import { BackupRestoreRefusal } from '@plimail/contract';
 import { type FormEvent, useEffect, useState } from 'react';
 import { formatDate } from '../i18n/core.ts';
 import { Toggle } from '../settings/Controls.tsx';
@@ -28,9 +29,16 @@ import { ad, bytes, dayTime } from './strings.ts';
 const b = ad.backup;
 const PASSPHRASE_MIN = 12;
 
+type Over = NonNullable<RestorePlan['warnings'][number]['over']>;
+
+const overText = (o: Over): string =>
+  b.overLimit(o.what === 'content', bytes(o.size), bytes(o.max), `BACKUP_MAX_BYTES=${o.setting}`);
+
 /** The server's `code` in the page's words, else its own message, else the generic sentence. */
 export function backupError(err: unknown): string {
   if (err instanceof ApiError) {
+    const refusal = BackupRestoreRefusal.safeParse(err.body);
+    if (refusal.success && refusal.data.over) return overText(refusal.data.over);
     if (err.code && b.errors[err.code]) return b.errors[err.code] as string;
     return errorText(err);
   }
@@ -139,6 +147,7 @@ const NAMED_MAX = 20;
 type Warning = RestorePlan['warnings'][number];
 
 function warningText(w: Warning): string {
+  if (w.over) return overText(w.over);
   const text = b.warnings[w.code];
   if (!text) return w.message;
   if (!w.items?.length) return text;

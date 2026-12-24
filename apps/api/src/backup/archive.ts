@@ -14,13 +14,18 @@ const NAME_MAX = 100;
 /** Archive paths: lower-case segments of letters, digits, `.`, `_` and `-`, at most 4 deep. */
 const PATH_RE = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*){0,3}$/;
 
+/** What is over a restore's limit, and the `BACKUP_MAX_BYTES` that would take it (`BackupOverLimit`). */
+export type OverLimit = { what: 'file' | 'content'; size: number; max: number; setting: number };
+
 /** A backup that cannot be read: answered as `400 { error, code }` with this message. */
 export class BackupFileError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  readonly over: OverLimit | undefined;
+  constructor(code: string, message: string, over?: OverLimit) {
     super(message);
     this.name = 'BackupFileError';
     this.code = code;
+    this.over = over;
   }
 }
 
@@ -38,6 +43,42 @@ export const DEFAULT_ARCHIVE_LIMITS: ArchiveLimits = {
   maxRatio: 100,
   maxEntries: 20_000,
 };
+
+/** A server that takes larger files (`BACKUP_MAX_BYTES`) unpacks more: this many times the file. */
+const UNPACKED_PER_BYTE = 5;
+const MIB = 1024 * 1024;
+
+/** The limits of a restore on a server that takes files of `maxFileBytes`. */
+export const restoreLimits = (maxFileBytes: number): ArchiveLimits => ({
+  ...DEFAULT_ARCHIVE_LIMITS,
+  maxUnpackedBytes: Math.max(DEFAULT_ARCHIVE_LIMITS.maxUnpackedBytes, maxFileBytes * UNPACKED_PER_BYTE),
+});
+
+/** What a restore with this `BACKUP_MAX_BYTES` would refuse of a backup, or undefined when it takes it. */
+export function overRestoreLimit(
+  fileBytes: number,
+  contentBytes: number,
+  maxFileBytes: number,
+): OverLimit | undefined {
+  const maxContent = restoreLimits(maxFileBytes).maxUnpackedBytes;
+  const forContent =
+    contentBytes > DEFAULT_ARCHIVE_LIMITS.maxUnpackedBytes ? Math.ceil(contentBytes / UNPACKED_PER_BYTE) : 0;
+  // Whole MiB: a figure to copy into the configuration.
+  const setting = Math.ceil(Math.max(fileBytes, forContent) / MIB) * MIB;
+  if (fileBytes > maxFileBytes) return { what: 'file', size: fileBytes, max: maxFileBytes, setting };
+  if (contentBytes > maxContent) return { what: 'content', size: contentBytes, max: maxContent, setting };
+  return undefined;
+}
+
+/** The limit in a sentence, for the API; the web words it itself from `over`. */
+export const overLimitText = (o: OverLimit): string =>
+  `${o.what === 'file' ? 'The backup file' : 'The content of the backup'} is ${o.size} bytes and this server restores at most ${o.max}. To restore it, set BACKUP_MAX_BYTES=${o.setting} (or more) in the configuration of the server and restart it.`;
+
+const padded = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
+
+/** The bytes these entries unpack to. */
+export const unpackedSize = (entries: ReadonlyArray<{ data: Buffer }>): number =>
+  entries.reduce((n, e) => n + BLOCK + padded(e.data.length), BLOCK * 2);
 
 export const sha256Hex = (data: Uint8Array | string): string =>
   createHash('sha256').update(data).digest('hex');
@@ -96,9 +137,12 @@ export async function packArchive(
 
 class TooLarge extends Error {}
 
+/** The unzipped size a gzip file gives of itself: a hint, never trusted. */
+const declaredSize = (gz: Buffer): number => (gz.length < 4 ? 0 : gz.readUInt32LE(gz.length - 4));
+
 /** Unzips into one buffer, sized by what the file says of itself (its last four bytes) and never past `max`. */
 async function gunzip(gz: Buffer, max: number): Promise<Buffer> {
-  let out = Buffer.allocUnsafe(gz.length < 4 ? 0 : Math.min(max, gz.readUInt32LE(gz.length - 4)));
+  let out = Buffer.allocUnsafe(Math.min(max, declaredSize(gz)));
   let size = 0;
   const source = function* () {
     yield gz;
@@ -146,6 +190,13 @@ export async function unpackArchive(
     tar = await gunzip(gz, maxOutputLength);
   } catch (err) {
     if (err instanceof TooLarge) {
+      // Over the size a higher setting would take, and not a bomb (the ratio, which no setting moves).
+      const size = declaredSize(gz);
+      if (maxOutputLength === limits.maxUnpackedBytes && size > maxOutputLength) {
+        const setting = Math.ceil(size / UNPACKED_PER_BYTE / MIB) * MIB;
+        const over = { what: 'content' as const, size, max: maxOutputLength, setting };
+        throw new BackupFileError('too_large', overLimitText(over), over);
+      }
       throw new BackupFileError('too_large', 'The backup unpacks to more than this server accepts.');
     }
     throw new BackupFileError('invalid_backup', 'The file is not a gzip-compressed backup.');
@@ -181,7 +232,7 @@ export async function unpackArchive(
     files.set(path, tar.subarray(offset + BLOCK, offset + BLOCK + size));
     if (files.size > limits.maxEntries)
       throw new BackupFileError('too_large', 'The backup holds too many files.');
-    offset += BLOCK + Math.ceil(size / BLOCK) * BLOCK;
+    offset += BLOCK + padded(size);
   }
   return files;
 }

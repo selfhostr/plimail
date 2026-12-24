@@ -1,6 +1,7 @@
 // The backup page, on the mock server (msw): no real instance is read, written or restored.
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminHandlers, adminMock, resetAdminMocks } from '../mocks/admin.ts';
 import { server } from '../mocks/server.ts';
@@ -92,6 +93,36 @@ describe('admin: backup, download', () => {
     await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
     await screen.findByRole('link', { name: 'Télécharger la sauvegarde' });
     expect(adminMock.prepareBodies[0]).toMatchObject({ includeSecrets: false });
+  });
+});
+
+describe('admin: backup, over the size a restore takes', () => {
+  const over = { what: 'file', size: 109_549_247, max: 52_428_800, setting: 110_100_480 };
+  const words = /Ce fichier fait .*110.*, et ce serveur restaure .*52.* au plus.*BACKUP_MAX_BYTES=110100480/;
+
+  it('says it right after the export, which still gives the file', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    adminMock.prepareWarnings = [{ code: 'over_restore_limit', message: 'over', over }];
+    const user = await open();
+    await user.type(screen.getByLabelText('Phrase secrète'), 'a long passphrase');
+    await user.type(screen.getByLabelText('Confirmer la phrase secrète'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Préparer la sauvegarde' }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Télécharger la sauvegarde' })).toBeTruthy();
+  });
+
+  it('says it when the restore refuses the file', async () => {
+    adminMock.confirmedUntil = inFiveMinutes();
+    server.use(
+      http.post('*/api/admin/backup/restore', () =>
+        HttpResponse.json({ error: 'over', code: 'too_large', maxBytes: over.max, over }, { status: 413 }),
+      ),
+    );
+    const user = await open();
+    await user.upload(screen.getByLabelText('Fichier de sauvegarde'), archive());
+    await user.type(screen.getByLabelText('Phrase secrète de la sauvegarde'), 'a long passphrase');
+    await user.click(screen.getByRole('button', { name: 'Analyser' }));
+    expect(await screen.findByText(words)).toBeTruthy();
   });
 });
 

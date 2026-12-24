@@ -242,6 +242,8 @@ export const ad: Shape<typeof fr> = {
     reload: 'Anwendung neu laden',
     signIn: 'Erneut anmelden',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'Der Inhalt dieser Sicherung' : 'Diese Datei'} ist ${size} gross, und dieser Server stellt höchstens ${max} wieder her. Um sie wiederherstellen zu können, setzen Sie ${setting} (oder mehr) in der Konfiguration des Servers (.env) und starten Sie ihn neu.`,
     named: (text: string, names: string, more: number) =>
       `${text}: ${names}${more > 0 ? ` und ${more} weitere` : ''}.`,
     kinds: {

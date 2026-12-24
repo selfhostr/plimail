@@ -241,6 +241,8 @@ export const ad = defineStrings('admin.strings.ad', {
     reload: "Recharger l'application",
     signIn: 'Se reconnecter',
 
+    overLimit: (content: boolean, size: string, max: string, setting: string) =>
+      `${content ? 'Le contenu de cette sauvegarde' : 'Ce fichier'} fait ${size}, et ce serveur restaure ${max} au plus. Pour pouvoir le restaurer, mettez ${setting} (ou plus) dans la configuration du serveur (.env), puis redémarrez-le.`,
     named: (text: string, names: string, more: number) =>
       `${text} : ${names}${more > 0 ? ` et ${more} autre${more > 1 ? 's' : ''}` : ''}.`,
     kinds: {

@@ -262,6 +262,8 @@ export const adminMock = {
   reauthSecret: 'correct-horse',
   /** The bodies `backupPrepare` and the restore calls received, to check what leaves the browser. */
   prepareBodies: [] as Record<string, unknown>[],
+  /** Warnings `backupPrepare` gives before its usual one. */
+  prepareWarnings: [] as Record<string, unknown>[],
   restoreCalls: [] as { query: Record<string, string>; passphrase: string | null; bytes: number }[],
   /** The queries of the audit log's downloads, and what the server answers them. */
   exports: [] as Record<string, string>[],
@@ -320,6 +322,7 @@ export function resetAdminMocks() {
   adminMock.confirmedUntil = null;
   adminMock.askIdentity = false;
   adminMock.prepareBodies = [];
+  adminMock.prepareWarnings = [];
   adminMock.restoreCalls = [];
 }
 
@@ -565,7 +568,10 @@ export const adminHandlers: RequestHandler[] = [
       size: 48_213,
       includesSecrets: b.includeSecrets !== false,
       counts: { user: 7, account: 14, accountAlias: 4 },
-      warnings: [{ code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' }],
+      warnings: [
+        ...adminMock.prepareWarnings,
+        { code: 'passkeys_excluded', message: 'Passkeys are never part of a backup.' },
+      ],
     };
   }),
   http.post('*/api/admin/backup/restore', async ({ request }) => {

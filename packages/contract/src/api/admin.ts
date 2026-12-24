@@ -140,11 +140,30 @@ export const BackupPrepareBody = z.object({
   passphrase: z.string().max(BACKUP_PASSPHRASE_MAX).optional(),
 });
 
+/** A backup over what this server takes at a restore, in bytes. */
+export const BackupOverLimit = z.object({
+  /** What is over: the file, or its content once unpacked. */
+  what: z.enum(['file', 'content']),
+  size: Count,
+  max: Count,
+  /** The smallest `BACKUP_MAX_BYTES` that takes it. */
+  setting: Count,
+});
+
 export const BackupWarning = z.object({
   code: z.string(),
   message: z.string(),
   /** The people or addresses the message is about, all of them. */
   items: z.array(z.string()).optional(),
+  /** With `over_restore_limit`. */
+  over: BackupOverLimit.optional(),
+});
+
+export const BackupRestoreRefusal = CodedErrorBody.extend({
+  /** With `too_large`, when a higher `BACKUP_MAX_BYTES` would take the file. */
+  over: BackupOverLimit.optional(),
+  /** With 413: the largest file accepted. */
+  maxBytes: Count.optional(),
 });
 
 /** One-time download of the archive `prepare` built: `GET /api/admin/backup?token=` within 60 seconds. */
@@ -652,11 +671,11 @@ export const adminRoutes = defineRoutes([
     body: BinaryBody,
     responses: {
       200: z.union([BackupRestorePlan, BackupRestoreResult]),
-      400: CodedErrorBody,
+      400: BackupRestoreRefusal,
       401: ErrorBody,
       403: ErrorBody,
       409: CodedErrorBody,
-      413: CodedErrorBody,
+      413: BackupRestoreRefusal,
       415: CodedErrorBody,
       500: ErrorBody,
     },

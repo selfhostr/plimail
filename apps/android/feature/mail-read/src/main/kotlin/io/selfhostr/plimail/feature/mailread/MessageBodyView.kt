@@ -18,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.viewinterop.AndroidView
 import io.selfhostr.plimail.core.designsystem.DarkColors
 import io.selfhostr.plimail.core.designsystem.LightColors
@@ -30,6 +32,15 @@ private fun androidx.compose.ui.graphics.Color.css() = String.format("#%06X", to
 
 private val darkPalette = BodyPalette(DarkColors.inkBody.css(), DarkColors.info.css(), DarkColors.lineStrong.css(), DarkColors.canvas.css())
 private val lightPalette = BodyPalette(LightColors.inkBody.css(), LightColors.info.css(), LightColors.lineStrong.css(), "#FFFFFF")
+
+/** Compose lays nothing out from 2^24 px on, and throws: the message says how tall it is, and the reader adds to it. */
+internal const val MAX_BODY_PX = 8_000_000
+
+/** Cut at [MAX_BODY_PX], thousands of screens down. */
+internal fun Modifier.boundedHeight(): Modifier = clipToBounds().layout { measurable, constraints ->
+    val body = measurable.measure(constraints)
+    layout(body.width, body.height.coerceAtMost(MAX_BODY_PX)) { body.place(0, 0) }
+}
 
 /**
  * A message body in a WebView that can do nothing but show it: no file or content access, no network of its own
@@ -48,7 +59,7 @@ fun MessageBodyView(messageId: String, body: ReaderBody, resources: BodyResource
     // A light-only text email in the dark theme sits in a white card; an HTML one is recoloured instead.
     val card = if (dark && body.lightOnly && !recolor) Modifier.clip(RoundedCornerShape(Radius.card)).background(androidx.compose.ui.graphics.Color.White) else Modifier
     AndroidView(
-        modifier = modifier.fillMaxWidth().then(card),
+        modifier = modifier.fillMaxWidth().then(card).boundedHeight(),
         factory = { context ->
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

@@ -1,5 +1,17 @@
 package io.selfhostr.plimail.feature.mailread
 
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -58,4 +70,47 @@ class ReadA11yTest {
 
     @Test
     fun error() = check(ReadUiState(messageId = MESSAGE, loading = false, error = ReadError.Network))
+
+    @Test
+    fun replyElsewhere() {
+        check(loaded.copy(thread = listOf(message.copy(replyTo = listOf(Address("camille.rochat@exemple.ch", "autre@ailleurs.example"), Address("", "Camille.Rochat@exemple.ch"))))))
+        compose.onNodeWithText("Répondre à : autre@ailleurs.example").assertIsDisplayed()
+    }
+
+    /** What a view says at most: 2^24 - 1 px, which leaves no room for the margins of the reader. */
+    private fun tallBody(bound: Boolean) = compose.setContent {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) {
+            AndroidView(
+                factory = { context ->
+                    object : View(context) {
+                        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(100, 0xFFFFFF)
+                    }
+                },
+                modifier = if (bound) Modifier.boundedHeight() else Modifier,
+            )
+        }
+    }
+
+    @Test
+    fun aBodyTallerThanTheLayoutHoldsIsCut() {
+        tallBody(bound = true)
+        compose.waitForIdle()
+    }
+
+    /** Without the bound the reader would end the app: the reason for it. */
+    @Test
+    fun aBodyTallerThanTheLayoutHoldsThrowsAlone() {
+        assertThrows(IllegalStateException::class.java) {
+            tallBody(bound = false)
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
+    fun aPdfPageAlwaysHasAShape() {
+        assertEquals(210f / 297f, pageRatio(0, 800), 0f)
+        assertEquals(210f / 297f, pageRatio(600, 0), 0f)
+        assertEquals(0.02f, pageRatio(1, 14_400), 0f)
+        assertEquals(0.5f, pageRatio(300, 600), 0f)
+    }
 }

@@ -10,7 +10,7 @@ import { searchMessages } from '../mail/search.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { type SemanticConfig, semanticConfig } from './config.ts';
 import { type Embedder, OnnxEmbedder, SemanticUnavailable } from './embedder.ts';
-import { RETRY_MS, type SemanticDeps, SemanticService } from './service.ts';
+import { IDLE_POLL_MS, RETRY_MS, type SemanticDeps, SemanticService } from './service.ts';
 import { encodeVector, fuseRanks, normalize, scoreVector } from './vector.ts';
 
 const CONCEPTS = [
@@ -284,15 +284,56 @@ describe('indexer', () => {
     const s = service(new FakeEmbedder(), { now: () => clock });
     await drain(s);
     const candidates = vi.spyOn(s as unknown as { candidates(): Promise<unknown[]> }, 'candidates');
-    clock += 2 * 60_000; // an idle poll: the counts are read again, they are equal
+    clock += IDLE_POLL_MS; // an idle poll: the counts are read again, they are equal
     expect(await s.runBatch()).toBe(0);
     expect(candidates).not.toHaveBeenCalled();
     // new mail: the counts of the next poll show it, and it is embedded
     await mail(w, 'Facture suivante', 'facture numero 2', 0);
-    clock += 2 * 60_000;
+    clock += IDLE_POLL_MS;
     expect(await s.runBatch()).toBe(1);
     expect(candidates).toHaveBeenCalled();
     expect(await stored()).toBe(2);
+  });
+
+  it('counts the mail of the instance once in a quarter of an hour while it works, and the numbers stay right', async () => {
+    t = await createTestDb();
+    const w = await world();
+    for (let i = 0; i < 12; i++) await mail(w, `Facture ${i}`, 'facture', i + 1);
+    let clock = 1_000_000;
+    const s = service(new FakeEmbedder(), { now: () => clock });
+    const recount = vi.spyOn(s as unknown as { recount(): Promise<void> }, 'recount');
+    for (let round = 1; round <= 5; round++) {
+      expect(await s.runBatch()).toBe(2);
+      expect(s.progress(w.accountId)).toEqual({ state: 'running', filled: round * 2, total: 12 });
+      clock += 2 * 60_000;
+    }
+    expect(recount).toHaveBeenCalledTimes(1);
+    // One of the last two is deleted meanwhile: the end of the queue is the end, not a rest that never goes.
+    await t.pool.query("DELETE FROM messages WHERE subject = 'Facture 11'");
+    await drain(s);
+    expect(s.progress(w.accountId)).toEqual({ state: 'done', filled: 11, total: 11 });
+  });
+
+  it('counts a new account within a minute, and again when there is more to do than it said', async () => {
+    t = await createTestDb();
+    const w = await world();
+    await mail(w, 'Facture', 'facture', 1);
+    let clock = 1_000_000;
+    const s = service(new FakeEmbedder(), { now: () => clock });
+    await drain(s);
+    const other = await world('other');
+    for (let i = 0; i < 4; i++) await mail(other, `Devis ${i}`, 'devis', i + 1);
+    clock += 60_000;
+    expect(await s.runBatch()).toBe(2);
+    expect(s.progress(other.accountId)).toEqual({ state: 'running', filled: 2, total: 4 });
+    // Six more arrive, older than what is left: the numbers say done too early, for a minute at most.
+    for (let i = 0; i < 6; i++) await mail(other, `Vieux ${i}`, 'vieux', 100 + i);
+    clock += 1000;
+    expect(await s.runBatch()).toBe(2);
+    expect(await s.runBatch()).toBe(2);
+    clock += 60_000;
+    expect(await s.runBatch()).toBe(2);
+    expect(s.progress(other.accountId)).toEqual({ state: 'running', filled: 8, total: 10 });
   });
 
   it('embeds a message the body indexer left out from its subject and snippet, and every message of an account without body indexer', async () => {

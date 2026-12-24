@@ -12,7 +12,7 @@ import { promises as dnsPromises } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
-import { isBlockedAddress } from '@plimail/core';
+import { BudgetExceededError, isBlockedAddress } from '@plimail/core';
 import { JmapTransportError } from './errors.ts';
 
 export type JmapHttpRequest = {
@@ -141,11 +141,15 @@ export function guardedTransport(opts: GuardedTransportOptions): JmapTransport {
   };
 }
 
-/** The whole body, at most `maxBytes`; past it the connection is dropped and `too_large` thrown. */
+/**
+ * The whole body, at most `maxBytes`; past it the connection is dropped and `too_large` thrown. `onBytes` hears each
+ * piece before it is kept, and refuses it by throwing.
+ */
 export async function readBody(
   res: JmapHttpResponse,
   maxBytes: number,
   signal: AbortSignal,
+  onBytes?: (bytes: number) => void,
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -154,11 +158,12 @@ export async function readBody(
       if (signal.aborted) throw new JmapTransportError('timeout', 'timed out');
       size += chunk.byteLength;
       if (size > maxBytes) throw new JmapTransportError('too_large', 'response too large');
+      onBytes?.(chunk.byteLength);
       chunks.push(chunk);
     }
   } catch (err) {
     res.cancel();
-    if (err instanceof JmapTransportError) throw err;
+    if (err instanceof JmapTransportError || err instanceof BudgetExceededError) throw err;
     throw new JmapTransportError(signal.aborted ? 'timeout' : 'network', 'response body failed');
   }
   const out = new Uint8Array(size);

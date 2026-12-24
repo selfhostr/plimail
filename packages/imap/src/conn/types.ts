@@ -8,6 +8,8 @@ import type { IdleProbeHealth } from './idleProbe.ts';
  * `contract`/`core`, which other people own; the wiring maps an `email_accounts` row onto it.
  */
 export type ImapCredentials = {
+  /** The user the account belongs to: what a server may hold of the process is counted for him. */
+  ownerId?: string;
   host: string;
   port: number;
   /**

@@ -187,6 +187,8 @@ export const POLL_INDEX_UNTIL_MS = 40_000;
 export const POLL_INDEX_MIN_MS = 1_000;
 /** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
 const ISSUED_UIDS_LIMIT = 1000;
+/** The parts of one message read into memory at once: no provider accepts a larger mail. */
+const MAX_PARTS_BYTES = 150 * 1024 * 1024;
 
 /** The part of the connection manager the engine uses; tests hand in a fake. */
 export type ConnLike = Pick<
@@ -838,13 +840,21 @@ export class ImapMailEngine implements MailEngine {
       const msg = found(await client.fetchOne(String(ref.uid), { bodyStructure: true }, { uid: true }));
       const parts = structureParts(msg?.bodyStructure);
       const out: FetchedPart[] = [];
+      let left = MAX_PARTS_BYTES;
       for (const partId of partIds) {
         const node = parts.get(partId);
         if (!node) continue;
-        const { content } = await client.download(String(ref.uid), partId, { uid: true });
+        const { content } = await client.download(String(ref.uid), partId, {
+          uid: true,
+          maxBytes: left + 1,
+        });
         if (!content) continue;
         const chunks: Buffer[] = [];
-        for await (const chunk of content) chunks.push(Buffer.from(chunk as Buffer));
+        for await (const chunk of content) {
+          left -= (chunk as Buffer).length;
+          if (left < 0) throw new Error('the attachments are larger than a mail can be');
+          chunks.push(Buffer.from(chunk as Buffer));
+        }
         out.push({
           partId,
           contentType: node.type,

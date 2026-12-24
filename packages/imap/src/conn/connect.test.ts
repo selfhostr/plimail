@@ -97,7 +97,7 @@ describe('Connector.open', () => {
     const f = asFake(created[0] as never);
     expect(f.closeCalls).toBe(1);
     expect(f.logoutCalls).toBe(0);
-    expect(c.admission.inUse('imap.example.org')).toBe(0);
+    expect(c.admission.inUse('imap.example.org:993')).toBe(0);
     const err = await p.catch((e: unknown) => e);
     expect(failureClass(extractImapError(err))).toBe('other');
   });
@@ -110,15 +110,34 @@ describe('Connector.open', () => {
 
   it('admits at most 3 handshakes per host at once', async () => {
     const { c, created } = connector(['hang', 'hang', 'hang', 'hang']);
-    const opens = [1, 2, 3, 4].map(() => c.open(creds, 'pool', profiles.generic).catch(() => null));
+    const opens = ['a', 'a', 'b', 'b'].map((ownerId) =>
+      c.open({ ...creds, ownerId }, 'pool', profiles.generic).catch(() => null),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(created).toHaveLength(3);
-    expect(c.admission.waiting('imap.example.org')).toBe(1);
+    expect(c.admission.waiting('imap.example.org:993', 'b')).toBe(1);
     // the first three time out together, then the fourth gets its slot
     await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
     expect(created).toHaveLength(4);
     await vi.advanceTimersByTimeAsync(defaultTimings.connectTimeoutMs);
     await Promise.all(opens);
+  });
+
+  it('a port that never answers, or one user with many accounts, does not keep the others from logging in', async () => {
+    const { c, created } = connector([...Array(7).fill('hang')]);
+    const open = (ownerId: string, port: number) =>
+      c.open({ ...creds, ownerId, port }, 'pool', profiles.generic).catch(() => null);
+    const dead = Array.from({ length: 5 }, () => open('greedy', 143));
+    const busy = Array.from({ length: 5 }, () => open('greedy', 993));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created.map((f) => f.options.port)).toEqual([143, 143, 993, 993]);
+    // the third place of the server is still there, and the line behind it is not in the way
+    void open('ann', 993);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(4 * defaultTimings.connectTimeoutMs);
+    await Promise.all([...dead, ...busy]);
+    expect(c.admission.inUse('imap.example.org:143')).toBe(0);
   });
 
   it('requires STARTTLS and verifies the certificate unless the policy allows insecure TLS', async () => {

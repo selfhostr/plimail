@@ -1,4 +1,12 @@
 export { type SenderState, senderState } from '@plimail/contract';
+export {
+  BudgetExceededError,
+  type BudgetLease,
+  FairSlots,
+  mailServerMemory,
+  SharedBudget,
+  SlotTimeoutError,
+} from './budget.ts';
 export { type Config, ConfigError, loadConfig, parseConfig } from './config.ts';
 export { decrypt, decryptBytes, deriveKey, encrypt, encryptBytes } from './crypto.ts';
 export { createDb, createPool, type Database, type DB } from './db.ts';

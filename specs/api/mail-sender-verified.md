@@ -28,9 +28,12 @@ Only an `Authentication-Results` header (RFC 8601) written by the server that re
 - Everything above that header in the block was written by the same server: a `Received` line of another host above
   it means the header was there before the server took the mail in.
 - Verified is `dmarc=pass` (with `header.from`, when given, of the From's organisation), or `dkim=pass` for a domain of
-  the From domain's organisation (relaxed alignment). `spf=pass` alone is not enough. A failure of the server's own
+  the From domain's organisation (relaxed alignment), the From domain itself or a name above or below it: two names
+  side by side may be two customers of one suffix (`a.uk.com`, `b.uk.com`). `spf=pass` alone is not enough. A failure of the server's own
   header is never turned into a yes by anything else.
-- A mail in the account's Junk folder is never verified.
+- A mail in the account's Junk folder is never verified, nor one put there by an import (`X-Plimail-Imported`, written
+  on top by [mailTransfer.import](mail-transfer.md#mailtransferimport)): its headers are those of a file. It is no
+  vote for the name of the server either.
 
 Only the header block is read, never the body, and nothing is fetched beyond what the sync already asks for.
 
@@ -69,5 +72,5 @@ accounts do not read the header block in order, so they stay `null`.
 
 Once a day the API logs, per account (its id, never an address or a subject), how many mails were verified, not
 verified and left unknown since the last line, and why (`ok`, `sealed`, `junk`, `unknown_server`, `no_header`,
-`other_server`, `no_pass`, `not_aligned`): `sender check, last day`. It exists so an administrator can see whether a
+`other_server`, `no_pass`, `not_aligned`, `imported`): `sender check, last day`. It exists so an administrator can see whether a
 server gives what is needed, without anybody reading a mail.

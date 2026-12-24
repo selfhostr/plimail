@@ -171,6 +171,13 @@ export const ts: Shape<typeof fr> = {
     scheduledUncertainHint: "Il server non ha confermato l'invio: controlla prima di inviare di nuovo.",
     ruleFailed: (rule: string) => `Regola non riuscita: ${rule}`,
     newSignIn: 'Nuovo accesso tramite codice QR',
+    security: {
+      password_changed: 'Password cambiata',
+      passkey_added: 'Passkey aggiunta',
+      totp_enabled: 'Autenticazione a due fattori attivata',
+      totp_disabled: 'Autenticazione a due fattori disattivata',
+      still_acting: 'L’accesso è cambiato: controlla cosa agisce ancora per te',
+    } as Record<string, string>,
     aiQuota: "Quota dell'assistente IA raggiunta",
     update: (version: string) => `Plimail ${version} è disponibile`,
     updateHint: (current: string) => `Versione installata: ${current}.`,

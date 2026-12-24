@@ -7,6 +7,7 @@ import { sql } from 'kysely';
 import { revokeOtherDevices } from '../auth/deviceTokens.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, forgetOtherDevices } from '../auth/http.ts';
+import { stillActing } from '../auth/securityNotice.ts';
 import type { Api } from '../route.ts';
 import { SESSION_IDLE_MS, type UserSession } from '../session.ts';
 import { byId, type Ctx } from './helpers.ts';
@@ -90,6 +91,10 @@ export function registerAuthSessionRoutes(api: Api): void {
     void logEvent(c, 'session_revoked');
     return c.json({ ok: true as const }, 200);
   });
+
+  api.route(R['auth.stillActing'], async (c) =>
+    c.json({ items: await stillActing(deps.db, c.get('userId')) }, 200),
+  );
 
   api.route(R['auth.events'], async (c, { query }) => {
     let limit = EVENTS_DEFAULT_LIMIT;

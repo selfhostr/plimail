@@ -155,6 +155,17 @@ export const sec: Shape<typeof fr> = {
     gone: 'This device is no longer connected.',
     error: "Couldn't sign out. Try again in a moment.",
   },
+  stillActing: {
+    title: 'What still acts for you',
+    hint: 'A new password does not stop it. Check that all of it is yours, and the server filters under Mail.',
+    open: 'Open',
+    kinds: {
+      forward: 'Forward',
+      public_link: 'Public calendar link',
+      reply_to: 'Reply-to address',
+      assistant: 'Assistant server',
+    },
+  },
   events: {
     title: 'Account activity',
     listLabel: 'Account activity',
@@ -170,6 +181,9 @@ export const sec: Shape<typeof fr> = {
       login_fail: 'Sign-in refused',
       totp_success: '6-digit code accepted',
       totp_fail: '6-digit code refused',
+      rule_forward_added: 'Mail forward added to a rule',
+      sieve_redirect_saved: 'Server filter with a redirect saved',
+      calendar_link_created: 'Public calendar link created',
       password_changed: 'Password changed',
       password_change_fail: 'Password change refused',
       totp_enabled: 'Two-factor authentication turned on',

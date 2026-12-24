@@ -11584,6 +11584,9 @@
                 "properties": {
                   "pin": {
                     "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
                   }
                 }
               }
@@ -12617,6 +12620,81 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/still-acting": {
+      "get": {
+        "operationId": "auth_stillActing",
+        "tags": [
+          "auth"
+        ],
+        "description": "specs/api/auth.md#authstillacting",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "forward",
+                              "public_link",
+                              "reply_to",
+                              "assistant"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name",
+                          "target"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -56615,7 +56693,8 @@
         "enum": [
           "rule_failed",
           "ai_quota",
-          "new_sign_in"
+          "new_sign_in",
+          "security"
         ]
       },
       "OAuthClientSettings": {

@@ -10,6 +10,7 @@ import { authEvents, authEventsCsv, authEventsJson, countAuthEvents, streamOf } 
 import { tooMany } from '../auth/http.ts';
 import { hashPassword, looksLikeEmail, normalizeUsername, passwordProblem } from '../auth/password.ts';
 import { deleteRecoveryCodes } from '../auth/recoveryCodes.ts';
+import { reviewNotice } from '../auth/securityNotice.ts';
 import { bumpSessionEpoch } from '../auth/sessionEpoch.ts';
 import type { Api, RouteOptions } from '../route.ts';
 import {
@@ -284,6 +285,7 @@ export function registerAdminUserRoutes(api: Api): void {
       const keep = self ? (c.get('session').id ?? undefined) : undefined;
       await deps.sessions.destroyUser(id, keep);
       deps.hub.closeUser(id, keep);
+      reviewNotice(c, id);
       await logAdminChange(c, 'admin_password_set', { id, username: before.username });
       if (!self) {
         notifyAccessEnded(c, {
@@ -394,6 +396,7 @@ export function registerAdminUserRoutes(api: Api): void {
       });
       const gone = await deps.sessions.destroyUser(id);
       deps.hub.closeUser(id);
+      reviewNotice(c, id);
       // No session left: nor a place in a voice room.
       void deps.rooms?.evictUser(id).catch((err) => deps.log.warn({ err }, 'voice rooms not left'));
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });

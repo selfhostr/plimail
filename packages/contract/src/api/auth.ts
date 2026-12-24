@@ -578,6 +578,25 @@ export const authRoutes = defineRoutes([
     spec: `${SPEC}#authrevokesession`,
   },
   {
+    id: 'auth.stillActing',
+    method: 'GET',
+    path: '/api/auth/still-acting',
+    auth: 'session',
+    responses: {
+      200: z.object({
+        items: z.array(
+          z.object({
+            kind: z.enum(['forward', 'public_link', 'reply_to', 'assistant']),
+            name: z.string(),
+            target: z.string().nullable(),
+          }),
+        ),
+      }),
+      401: ErrorBody,
+    },
+    spec: `${SPEC}#authstillacting`,
+  },
+  {
     id: 'auth.events',
     method: 'GET',
     path: '/api/auth/events',

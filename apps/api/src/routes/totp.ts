@@ -13,6 +13,7 @@ import {
   replaceRecoveryCodes,
   useRecoveryCode,
 } from '../auth/recoveryCodes.ts';
+import { securityNotice } from '../auth/securityNotice.ts';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -133,13 +134,14 @@ export function registerTotpRoutes(api: Api): void {
       // The code just typed cannot sign in again.
       await setTotpLastStep(trx, userId, step);
       await logTotpEnabled(trx, { id: userId, username: user.username, ip: clientIp(c) });
-      // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       await forgetTrustedDevices(trx, userId);
+      // Codes of an earlier secret would no longer match anyway; they are replaced by the new set, which
       // the answer shows this once.
       return replaceRecoveryCodes(trx, hmacKey, userId, secret);
     });
     clearPending(c);
     if (!recoveryCodes) return c.json(TOTP_ON, 409);
+    securityNotice(c, userId, 'totp_enabled');
     return c.json({ ok: true as const, recoveryCodes });
   });
 
@@ -199,9 +201,10 @@ export function registerTotpRoutes(api: Api): void {
         .where('confirmed_with', '=', 'totp')
         .execute();
       await deleteRecoveryCodes(trx, userId);
-    });
-    return c.json({ ok: true as const });
       await forgetTrustedDevices(trx, userId);
+    });
+    if (user.totp_enabled) securityNotice(c, userId, 'totp_disabled');
+    return c.json({ ok: true as const });
   });
 
   api.route(R['totp.recoveryCodesStatus'], async (c) => {

@@ -643,7 +643,7 @@ Source: `backend/src/routes/secureMessagesPublic.js:134`, `frontend/src/hooks/us
 
 ### notification
 
-`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" | "new_sign_in" }`
+`{ "type": "notification", "id": "<uuid>", "kind": "rule_failed" | "ai_quota" | "new_sign_in" | "security" }`
 
 Who: `apps/api`, when it adds a server notification for the user (`specs/api/notifications.md`). New in the
 rewrite, the old frontend ignores it; the new web client reads `notifications.list` again.

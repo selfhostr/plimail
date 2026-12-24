@@ -785,6 +785,27 @@ Deviation from the proposal: none in the shape; `id` is documented as a hash, no
 
 Source: new; session storage as in [Storage in Postgres](#storage-in-postgres).
 
+## auth.stillActing
+
+`GET /api/auth/still-acting`. Auth: session. New route.
+
+`200 { "items": [{ kind, name, target }] }`: what goes on acting for the user whatever they change to sign in, since it
+may have been added by someone who was in the account. `forward`: an enabled inbox rule that forwards (its name, the
+address); `public_link`: a calendar with a public link (its name, `null`); `reply_to`: an alias whose answers go
+elsewhere (its address, the Reply-To); `assistant`: the user's own assistant server (the provider, its address).
+Nothing here is removed by a password change: these may well be the user's own. The web lists them in Settings,
+Security. The Sieve filters of the mail servers are not in it (reading them means a connection to each server).
+
+Source: new.
+
+## Security notices
+
+When the user changes the password, adds a passkey, or turns two-factor on or off, a `security` notification is added
+and a mail goes to the recovery address (someone in the session could clear the first). After a password change, a
+reset, an administrator setting the password or ending the sessions, and when `auth.stillActing` has something, a second
+one (`still_acting`) points to it. The security log gets `rule_forward_added` (a rule that forwards to a new address),
+`sieve_redirect_saved` (a script or filter with a redirect was saved) and `calendar_link_created`.
+
 ## auth.revokeOtherSessions
 
 `POST /api/auth/sessions/revoke-others`. Auth: session. No body. New route.

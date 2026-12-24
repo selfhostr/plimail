@@ -116,6 +116,16 @@ function serverNotice(n: ServerNotice): Notice {
       href: '/settings/security',
     };
   }
+  if (n.kind === 'security') {
+    return {
+      ...base,
+      level: 'warn',
+      // Worded by its `ref`; an unknown one keeps the server's own words.
+      title: ts.notices.security[n.ref ?? ''] ?? n.title,
+      detail: n.ref === 'still_acting' ? null : n.detail,
+      href: '/settings/security',
+    };
+  }
   return {
     ...base,
     level: n.kind === 'rule_failed' ? 'error' : 'warn',

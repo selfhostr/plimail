@@ -156,6 +156,17 @@ export const sec = defineStrings('settings.security.strings.sec', {
     gone: "Cet appareil n'est plus connecté.",
     error: 'Impossible de déconnecter. Réessayez dans un instant.',
   },
+  stillActing: {
+    title: 'Ce qui agit encore pour vous',
+    hint: 'Un nouveau mot de passe ne l’arrête pas. Vérifiez que tout vient de vous, et les filtres du serveur dans Courrier.',
+    open: 'Voir',
+    kinds: {
+      forward: 'Transfert',
+      public_link: 'Lien public d’agenda',
+      reply_to: 'Adresse de réponse',
+      assistant: 'Serveur de l’assistant',
+    },
+  },
   events: {
     title: 'Activité du compte',
     listLabel: 'Activité du compte',
@@ -171,6 +182,9 @@ export const sec = defineStrings('settings.security.strings.sec', {
       login_fail: 'Connexion refusée',
       totp_success: 'Code à 6 chiffres accepté',
       totp_fail: 'Code à 6 chiffres refusé',
+      rule_forward_added: 'Transfert de mail ajouté à une règle',
+      sieve_redirect_saved: 'Filtre du serveur avec redirection enregistré',
+      calendar_link_created: 'Lien public d’agenda créé',
       password_changed: 'Mot de passe changé',
       password_change_fail: 'Changement de mot de passe refusé',
       totp_enabled: 'Double authentification activée',

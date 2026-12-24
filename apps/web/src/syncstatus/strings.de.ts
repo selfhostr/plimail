@@ -173,6 +173,13 @@ export const ts: Shape<typeof fr> = {
     scheduledUncertainHint: 'Der Server hat den Versand nicht bestätigt: Vor einem erneuten Versand prüfen.',
     ruleFailed: (rule: string) => `Regel fehlgeschlagen: ${rule}`,
     newSignIn: 'Neue Anmeldung per QR-Code',
+    security: {
+      password_changed: 'Passwort geändert',
+      passkey_added: 'Passkey hinzugefügt',
+      totp_enabled: 'Zwei-Faktor-Authentifizierung aktiviert',
+      totp_disabled: 'Zwei-Faktor-Authentifizierung deaktiviert',
+      still_acting: 'Der Zugang hat sich geändert: Bitte prüfen, was noch in Ihrem Namen handelt',
+    } as Record<string, string>,
     aiQuota: 'Kontingent des KI-Assistenten erreicht',
     update: (version: string) => `Plimail ${version} ist verfügbar`,
     updateHint: (current: string) => `Installierte Version: ${current}.`,

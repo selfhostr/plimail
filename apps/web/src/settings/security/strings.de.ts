@@ -160,6 +160,17 @@ export const sec: Shape<typeof fr> = {
     gone: 'Dieses Gerät ist nicht mehr verbunden.',
     error: 'Abmelden fehlgeschlagen. Bitte gleich noch einmal versuchen.',
   },
+  stillActing: {
+    title: 'Was noch in Ihrem Namen handelt',
+    hint: 'Ein neues Passwort hält es nicht auf. Bitte prüfen, ob alles von Ihnen stammt, auch die Serverfilter unter E-Mail.',
+    open: 'Öffnen',
+    kinds: {
+      forward: 'Weiterleitung',
+      public_link: 'Öffentlicher Kalenderlink',
+      reply_to: 'Antwortadresse',
+      assistant: 'Server des Assistenten',
+    },
+  },
   events: {
     title: 'Kontoaktivität',
     listLabel: 'Kontoaktivität',
@@ -175,6 +186,9 @@ export const sec: Shape<typeof fr> = {
       login_fail: 'Anmeldung abgelehnt',
       totp_success: '6-stelliger Code akzeptiert',
       totp_fail: '6-stelliger Code abgelehnt',
+      rule_forward_added: 'Weiterleitung zu einer Regel hinzugefügt',
+      sieve_redirect_saved: 'Serverfilter mit Weiterleitung gespeichert',
+      calendar_link_created: 'Öffentlicher Kalenderlink erstellt',
       password_changed: 'Passwort geändert',
       password_change_fail: 'Passwortänderung abgelehnt',
       totp_enabled: 'Zwei-Faktor-Authentifizierung aktiviert',

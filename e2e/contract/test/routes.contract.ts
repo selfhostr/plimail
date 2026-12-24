@@ -35,7 +35,9 @@ beforeAll(async () => {
     beforeSeed: async (http) => {
       await ws.open(env.baseUrl, http.jar.header());
       await ws.waitFor('connected');
-      ws.ping();
+      ws.send({ type: 'ping' });
+      // A page that shows the notifications itself: the announcement of the seeded mail comes as `push` too.
+      ws.send({ type: 'activity', visible: false, notify: true });
     },
   });
 });

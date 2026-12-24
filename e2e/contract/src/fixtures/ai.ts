@@ -2,6 +2,7 @@ import { asInvited, invitedUser, NO_ID } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const NEWCONV = 'new route: the old backend keeps no chat history (ai.md#conversations)';
+const NEWFILE = 'new route: the old backend takes no file in its assistant (ai.md#files)';
 /** A conversation of the admin made for the case itself, so that the order of the cases does not matter. */
 const saved = async (ctx: Ctx) => {
   const res = await ctx.http.post('/api/ai/conversations', {
@@ -72,7 +73,7 @@ export default defineFixtures({
   'ai.testInstance': [{ name: 'not an admin', client: asInvited('ai'), expectStatus: 403, legacySkip: NEW }],
   'ai.listModels': [
     { name: 'chat', query: { kind: 'chat' }, legacySkip: NEW },
-    { name: 'unknown kind', query: { kind: 'x' }, expectStatus: 400, legacySkip: NEW },
+    { name: 'unknown kind', query: { kind: 'x' }, invalidInput: true, expectStatus: 400, legacySkip: NEW },
     {
       name: 'not an admin',
       query: { kind: 'chat' },
@@ -80,6 +81,20 @@ export default defineFixtures({
       expectStatus: 403,
       legacySkip: NEW,
     },
+  ],
+  // A file joined to a question: refused before anything is read or kept while the assistant is off.
+  'ai.uploadFile': [
+    {
+      name: 'off: nothing is kept',
+      raw: { bytes: Uint8Array.from(Buffer.from('Contract tests')), type: 'text/plain' },
+      headers: { 'x-filename': 'contract.txt' },
+      expectStatus: 403,
+      legacySkip: NEWFILE,
+    },
+  ],
+  'ai.deleteFile': [
+    { name: 'unknown', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEWFILE },
+    { name: 'malformed id', params: { id: 'not-an-id' }, expectStatus: 404, legacySkip: NEWFILE },
   ],
   'ai.run': [
     {

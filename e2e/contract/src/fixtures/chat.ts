@@ -1,4 +1,5 @@
 import type { HttpClient } from '../http.ts';
+import { WsCapture } from '../ws.ts';
 import { invitedUser, NO_ID, stored } from './helpers.ts';
 import { type Ctx, defineFixtures, type FixtureCase } from './types.ts';
 
@@ -27,6 +28,16 @@ async function member(ctx: Ctx): Promise<{ id: string; client: HttpClient }> {
 }
 const asMember = async (ctx: Ctx) => (await member(ctx)).client;
 const asOutsider = async (ctx: Ctx) => (await invitedUser(ctx, 'chatoutsider')).client;
+
+/** An invited user who is an external person of the run's org: only an org admin puts them in a team. */
+async function externalId(ctx: Ctx): Promise<string> {
+  const { id } = await invitedUser(ctx, 'chatexternal');
+  const res = await ctx.http.request('PUT', `/api/admin/chat/orgs/${orgId(ctx)}/members/${id}`, {
+    json: { role: 'external' },
+  });
+  if (res.status !== 200) throw new Error(`external person answered ${res.status}`);
+  return String(id);
+}
 
 /** A team made on the side (for a delete, a name clash or the webhook limit). */
 async function sideTeam(ctx: Ctx, name: string): Promise<string> {
@@ -240,8 +251,17 @@ export default defineFixtures({
         name: `#support-${ctx.runId}`,
         memberIds: [String(ctx.admin.id), (await member(ctx)).id],
       }),
-      after: (ctx, body) => {
-        ctx.store.set('chat:team', (body as { team: { id: string } }).team.id);
+      after: async (ctx, body) => {
+        const { id } = (body as { team: { id: string } }).team;
+        ctx.store.set('chat:team', id);
+        // The member starts to write there: the admin's socket gets `chat_typing`.
+        const typing = new WsCapture();
+        await typing.open(ctx.env.baseUrl, (await member(ctx)).client.jar.header());
+        await typing.waitFor('connected');
+        typing.send({ type: 'typing', conversationId: id });
+        typing.send({ type: 'ping' });
+        await typing.waitFor('pong');
+        typing.close();
       },
     }),
     w({
@@ -261,6 +281,12 @@ export default defineFixtures({
       after: (ctx, body) => {
         ctx.store.set('chat:posts-team', (body as { team: { id: string } }).team.id);
       },
+    }),
+    w({
+      name: 'a member puts an external person in it',
+      client: asMember,
+      body: async (ctx) => ({ name: `external-${ctx.runId}`, memberIds: [await externalId(ctx)] }),
+      expectStatus: 403,
     }),
     // Open to every member: the member is in the team they create and is its creator.
     w({

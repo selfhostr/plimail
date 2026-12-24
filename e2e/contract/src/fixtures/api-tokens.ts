@@ -1,4 +1,4 @@
-import { NO_ID } from './helpers.ts';
+import { asInvited, INVITED_PASSWORD, invitedUser, NO_ID } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 /**
@@ -20,10 +20,15 @@ const request = (ctx: Ctx, name: string, password = ctx.admin.password) => ({
   password,
 });
 
-/** A new token of the admin: `{ token, id }`. */
-async function newToken(ctx: Ctx, name: string): Promise<{ token: string; id: string }> {
+/** A new token, of the admin unless `http` is somebody else: `{ token, id }`. */
+async function newToken(
+  ctx: Ctx,
+  name: string,
+  http = ctx.http,
+  password = ctx.admin.password,
+): Promise<{ token: string; id: string }> {
   await setTokens(ctx, true);
-  const res = await ctx.http.post('/api/api-tokens', request(ctx, name));
+  const res = await http.post('/api/api-tokens', request(ctx, name, password));
   const body = res.body as { token?: string; apiToken?: { id?: string } };
   if (res.status !== 201 || !body.token || !body.apiToken?.id) {
     throw new Error(`apiTokens.create answered ${res.status}`);
@@ -66,10 +71,14 @@ export default defineFixtures({
   'apiTokens.revoke': [
     { name: 'unknown token', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
     {
-      // A token of its own: the one of apiTokens.create is gone by now, auth.changePassword (same write
-      // phase) drops every token of the user (specs/api/api-tokens.md).
+      // By a user whose password never changed: auth.changePassword (write phase) dropped the admin's tokens, and a
+      // password that is new confirms no other for an hour (specs/api/api-tokens.md).
       name: 'own token',
-      params: async (ctx) => ({ id: (await newToken(ctx, 'revoke')).id }),
+      client: asInvited('tokens'),
+      params: async (ctx) => {
+        const { client } = await invitedUser(ctx, 'tokens');
+        return { id: (await newToken(ctx, 'revoke', client, INVITED_PASSWORD)).id };
+      },
       legacySkip: NEW,
     },
   ],

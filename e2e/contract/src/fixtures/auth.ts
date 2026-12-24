@@ -1,4 +1,6 @@
-import { INVITED_PASSWORD, invitedUser, secondSession } from './helpers.ts';
+import { totpCode } from '@plimail/e2e-har/totp';
+import type { HttpClient } from '../http.ts';
+import { INVITED_PASSWORD, invitedUser, secondSession, stored } from './helpers.ts';
 import { type Ctx, defineFixtures } from './types.ts';
 
 const PIN = '4815';
@@ -7,6 +9,31 @@ const PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const pushEndpoint = (ctx: Ctx) => `https://push.invalid/contract/${ctx.runId}`;
 const totpUser = async (ctx: Ctx) => (await invitedUser(ctx, 'totp')).client;
+/** Another user (the limits above), who really turns two-factor on. */
+const totpOwner = async (ctx: Ctx) => (await invitedUser(ctx, 'totpon')).client;
+/** The secret of a set-up in progress in this session, asked once: the case after it types its code. */
+async function pendingSecret(ctx: Ctx, key: string, client: HttpClient): Promise<string> {
+  if (!ctx.store.has(key)) {
+    const res = await client.get('/api/totp/setup');
+    if (res.status !== 200) throw new Error(`totp.setup answered ${res.status}`);
+    ctx.store.set(key, (res.body as { secret: string }).secret);
+  }
+  return stored<string>(ctx, key);
+}
+const ownerCode = async (ctx: Ctx) => totpCode(await pendingSecret(ctx, 'totp:first', await totpOwner(ctx)));
+/** A second session of that user, with a set-up of its own begun before the first one is finished. */
+async function totpOtherSession(ctx: Ctx): Promise<HttpClient> {
+  const known = ctx.store.get('totp:other') as HttpClient | undefined;
+  if (known) return known;
+  const { username, password } = await invitedUser(ctx, 'totpon');
+  const client = ctx.anonymous();
+  const res = await client.post('/api/auth/login', { username, password });
+  if (res.status !== 200) throw new Error(`second session of the two-factor user answered ${res.status}`);
+  await pendingSecret(ctx, 'totp:second', client);
+  ctx.store.set('totp:other', client);
+  return client;
+}
+const NEW_TOTP = 'the old backend turns two-factor on without the password, and over one that is on';
 const credentials = (ctx: Ctx) => ({ username: ctx.admin.username, password: ctx.admin.password });
 /** A user who asks for their own deletion; it is cancelled at once (the real one would come after 7 days). */
 const deletionUser = async (ctx: Ctx) => (await invitedUser(ctx, 'deletion')).client;
@@ -318,7 +345,47 @@ export default defineFixtures({
       legacySkip: 'new route (#49): the old backend has none',
     },
   ],
-  'totp.enable': { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
+  'totp.enable': [
+    { name: 'wrong code', client: totpUser, body: { code: '000000' }, expectStatus: 400 },
+    {
+      // A right code, in a session that just signed in: the password is asked for all the same.
+      name: 'no password',
+      client: totpOwner,
+      body: async (ctx) => ({ code: await ownerCode(ctx) }),
+      expectStatus: 403,
+      legacySkip: NEW_TOTP,
+    },
+    {
+      name: 'ok',
+      client: totpOwner,
+      // The other session begins its own set-up first (the next case).
+      before: async (ctx) => void (await totpOtherSession(ctx)),
+      body: async (ctx) => ({ code: await ownerCode(ctx), password: INVITED_PASSWORD }),
+      legacySkip: NEW_TOTP,
+    },
+    {
+      // Set up in a second session before the first one turned it on.
+      name: 'on already',
+      client: totpOtherSession,
+      body: async (ctx) => ({
+        code: await totpCode(stored<string>(ctx, 'totp:second')),
+        password: INVITED_PASSWORD,
+      }),
+      expectStatus: 409,
+      legacySkip: NEW_TOTP,
+    },
+  ],
+  // Read phase for the first (the default of a GET), write phase, once it is on, for the second.
+  'totp.setup': [
+    { name: 'ok' },
+    {
+      name: 'on already',
+      phase: 'destroy',
+      client: totpOwner,
+      expectStatus: 409,
+      legacySkip: NEW_TOTP,
+    },
+  ],
   'totp.cancel': { client: totpUser },
   // Answers ok even when two-factor is off (the code is asked for only once it is on).
   'totp.disable': { client: totpUser, body: { password: INVITED_PASSWORD, code: '000000' } },

@@ -42,6 +42,11 @@ export default defineFixtures({
     off({ params: { id: NO_ID, identity: 'someone' } }),
     bad({ params: { id: 'not-an-id', identity: 'someone' } }),
   ],
+  'chat.roomPresence': [
+    off({ params: { id: NO_ID }, body: { deafened: true } }),
+    bad({ params: { id: 'not-an-id' }, body: { deafened: true } }),
+    bad({ name: 'no state', params: { id: NO_ID }, body: {} }),
+  ],
   'chat.removeRoomParticipant': [
     off({ params: { id: NO_ID, identity: 'someone' } }),
     bad({ params: { id: 'not-an-id', identity: 'someone' } }),

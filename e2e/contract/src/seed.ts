@@ -17,6 +17,7 @@ export const SEED_KEYS = [
   'invitation',
   // Plain messages that write and destroy cases use up, one each: add one when a case needs it.
   'spare-move',
+  'spare-move-thread',
   'spare-archive',
   'spare-bulk-delete',
   'spare-delete',

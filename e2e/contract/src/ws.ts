@@ -1,3 +1,4 @@
+import type { WsClientMessage } from '@plimail/contract';
 import type { z } from 'zod';
 import { formatIssues } from './validate.ts';
 
@@ -114,9 +115,9 @@ export class WsCapture {
     }
   }
 
-  /** Sends the client's one frame, `{"type":"ping"}`: the hub answers `pong` on this socket only. */
-  ping(): void {
-    this.#socket?.send(JSON.stringify({ type: 'ping' }));
+  /** Sends a frame of the client: a ping (the hub answers `pong` on this socket only), what the page shows, typing. */
+  send(message: WsClientMessage): void {
+    this.#socket?.send(JSON.stringify(message));
   }
 
   close(): void {

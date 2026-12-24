@@ -157,4 +157,61 @@ class StuckCallDetectorTest {
         d.reset()
         assertEquals(Verdict.Repair, run(14) { tick(micOpen = true, micSent = 0) }[10])
     }
+
+    @Test
+    fun `after the notice, closing the microphone and opening it again still stuck is repaired anew, then the notice again`() {
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), run(200) { tick(micOpen = true, micSent = 0) }.fired())
+        assertEquals(Verdict.Clear, tick(micOpen = false))
+        assertEquals(emptyList<Verdict>(), run(30) { tick() }.fired())
+        // Opened anew and still stuck: the count started again from zero.
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), run(200) { tick(micOpen = true, micSent = 0) }.fired())
+    }
+
+    @Test
+    fun `a camera opened anew after the notice starts the count again`() {
+        assertEquals(listOf(Verdict.Repair, Verdict.Repair, Verdict.GiveUp), run(200) { tick(micOpen = true, micSent = 0) }.fired())
+        // The microphone stays open and stuck; the user turns a camera on: all starts again, nothing is skipped.
+        val v = run(14) { tick(micOpen = true, micSent = 0, camOn = true, camSent = 0) }.fired()
+        assertEquals(listOf(Verdict.Repair), v)
+    }
+
+    @Test
+    fun `reads of the server's list thirty milliseconds apart count once`() {
+        val c = CameraReads()
+        c.reset(1_000)
+        c.record(2_000, true)
+        c.record(2_030, true)
+        assertEquals(1, c.count)
+        c.record(5_000, true)
+        assertEquals(2, c.count)
+        // A read that shows the camera starts the count again, and a read begun before the camera was turned on is ignored.
+        c.record(9_000, false)
+        assertEquals(0, c.count)
+        c.reset(20_000)
+        c.record(19_000, true)
+        assertEquals(0, c.count)
+    }
+
+    @Test
+    fun `an unwatched camera makes at most one pair of reads every thirty seconds`() {
+        val c = CameraReads()
+        c.reset(0)
+        var polls = 0
+        for (t in 1..600) {
+            val at = t * 1_000L
+            if (c.pollDue(at)) {
+                polls++
+                // The pair: the server still shows the camera, so the count goes back to zero.
+                c.record(at, false)
+                c.record(at + 4_000, false)
+            }
+        }
+        assertEquals(20, polls)
+        // Once the pair said "no camera" the app asks no more.
+        val d2 = CameraReads()
+        d2.reset(0)
+        d2.record(1_000, true)
+        d2.record(5_000, true)
+        assertEquals(false, d2.pollDue(100_000))
+    }
 }

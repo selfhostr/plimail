@@ -259,7 +259,8 @@ internal class CallManager(
     private var rejoining = false
 
     /** Reads of the server's list in a row, since the camera was turned on, that say this person has no camera. */
-    private var cameraOffReads = 0
+    private val cameraReads = CameraReads()
+    private fun nowMs() = healthTicks * HEALTH_PERIOD_MS
 
     private fun watchHealth(eng: RoomEngine, mine: Int) {
         healthJob?.cancel()
@@ -297,9 +298,17 @@ internal class CallManager(
                         othersOpen = h?.othersOpen ?: 0,
                         received = h?.received ?: 0,
                         serverMuted = serverMutedMe,
-                        cameraOffReads = cameraOffReads,
+                        cameraOffReads = cameraReads.count,
                     ),
                 )
+                // Answer lost, microphone closed, camera on: no server event comes, so the app reads the list itself, a pair at most.
+                if (camOn && stuck.cameraQuiet() && cameraReads.pollDue(nowMs())) {
+                    launch {
+                        refreshInfo()
+                        delay(CAMERA_READ_GAP_MS)
+                        refreshInfo()
+                    }
+                }
                 when (verdict) {
                     StuckCallDetector.Verdict.None -> Unit
                     StuckCallDetector.Verdict.Repair, StuckCallDetector.Verdict.SilentRepair -> {
@@ -393,7 +402,7 @@ internal class CallManager(
         healthJob = null
         focusLost = false
         serverMutedMe = false
-        cameraOffReads = 0
+        cameraReads.reset(nowMs())
         remoteDeafened = emptySet()
         presenceSeq++
         presenceJob?.cancel()
@@ -896,7 +905,7 @@ internal class CallManager(
     private fun finishCameraStart(eng: RoomEngine, result: CameraResult) {
         cameraRepublish = false
         // The server's list is judged only from reads made after the camera was turned on.
-        cameraOffReads = 0
+        cameraReads.reset(nowMs())
         _state.update {
             when (result) {
                 CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
@@ -1053,6 +1062,7 @@ internal class CallManager(
     /** Reads the room again: whether the user manages it, and whether it is still theirs. */
     private suspend fun refreshInfo() {
         val id = _state.value.roomId ?: return
+        val startedAt = nowMs()
         val rooms = try {
             repository.rooms()
         } catch (e: CancellationException) {
@@ -1068,7 +1078,7 @@ internal class CallManager(
             serverMutedMe = mine?.muted == true
             // Only a read made while the camera is on here and settled counts, and any read that shows it resets the count.
             val st = _state.value
-            cameraOffReads = if (mine != null && st.camera && !st.cameraBusy && !mine.camera) cameraOffReads + 1 else 0
+            if (mine != null) cameraReads.record(startedAt, st.camera && !st.cameraBusy && !mine.camera) else cameraReads.record(startedAt, false)
         }
         _state.update { s ->
             when {
@@ -1111,6 +1121,7 @@ internal const val MIC_VERIFY_MS = 3_000L
 
 /** How often a connected call is looked at for packets. */
 internal const val HEALTH_PERIOD_MS = 1_000L
+internal const val CAMERA_READ_GAP_MS = 4_000L
 
 /** How long a camera error waits for the news that the app left the front (Android cuts the camera first). */
 internal const val CAMERA_ERROR_GRACE_MS = 1_000L

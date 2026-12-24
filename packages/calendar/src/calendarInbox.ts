@@ -307,7 +307,8 @@ export function invitations({
 /**
  * The invitation an answer is about. `messageId` names the mail whose card the user answers from: one that revises a
  * known meeting without anything vouching for its sender is in no list, and is taken only when named, by the
- * person who read that it is not verified. Undefined when that mail opens nothing any more.
+ * person who read that it is not verified. Undefined when that mail opens nothing any more, or is not in `sources`: the
+ * answer is to what the person read, never to another version.
  */
 export function invitationOf(
   sources: InvitationSources,
@@ -320,7 +321,8 @@ export function invitationOf(
   if (!messageId || known?.messageIds.includes(messageId)) return known;
   const row = sources.mail?.find((m) => m.message_id === messageId);
   const ev = row && parsed(row.ical, sources.myEmails ?? [])?.events.find((e) => e.uid === uid);
-  if (!row || !ev || fromOrganizer(row, ev)) return known;
+  if (!row || !ev) return undefined;
+  if (fromOrganizer(row, ev)) return known;
   const asked = invitations({ ...sources, chosen: messageId }).find(about);
   if (asked?.source === 'mail') return asked.messageId === messageId ? asked : undefined;
   // Already taken into the calendar from this mail: the copy there is the meeting the card shows, if it says the same.

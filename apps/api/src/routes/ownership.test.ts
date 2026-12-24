@@ -1665,6 +1665,42 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
   handled: { messageId: id('body.handled.messageId', 'messageId'), kind: 'reply' },
 });
 
+/** An open invitation in a mail of the sender's own; `w.ann.messageId` is that mail. */
+async function mailedInvitation(w: World): Promise<Row> {
+  const uid = `inv-${randomUUID()}`;
+  const ref = `${uid}@example.org`;
+  const msgUid = Math.floor(Math.random() * 1e6);
+  const mid = await insert('messages', {
+    account_id: w.ann.accountId,
+    folder: 'INBOX',
+    uid: msgUid,
+    message_id: `<${ref}>`,
+    date: new Date(),
+  });
+  await q('INSERT INTO mail_invites (message_id, account_id, parts) VALUES ($1, $2, $3)', [
+    mid,
+    w.ann.accountId,
+    JSON.stringify([
+      { part: '1.2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method: 'REQUEST' },
+    ]),
+  ]);
+  w.deps.calendar.partBytes.set(
+    `${w.ann.accountId}/INBOX/${msgUid}/1.2`,
+    enc(
+      ics({
+        method: 'REQUEST',
+        uid,
+        summary: 'Board',
+        organizer: 'boss@example.org',
+        attendees: [{ email: w.ann.email }],
+      }),
+    ),
+  );
+  await call(w.app, w.ann.cookie, 'GET', '/api/calendar/invitations');
+  w.ann.messageId = mid;
+  return { uid };
+}
+
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
 const NESTED: Record<string, NestedCase> = {
   // The Assistant of Courrier: the message open, read by the server without a draft.
@@ -1787,47 +1823,35 @@ const NESTED: Record<string, NestedCase> = {
       body: { title: 'u', calendarId: id('body.calendarId', 'calendarId') },
     }),
   },
+  // Another user's mail named as the one answered from: the invitation, the sender's own, is not answered.
+  'calendar.addInvitation': {
+    ignored: ['body.calendarId'],
+    prepare: mailedInvitation,
+    check: (b) => expect(b).toMatchObject({ code: expect.stringMatching(/^(gone|no_calendar)$/) }),
+    req: (id, _mine, extra) => ({
+      method: 'POST',
+      path: '/api/calendar/invitations/add',
+      body: {
+        uid: extra.uid,
+        messageId: id('body.messageId', 'messageId'),
+        calendarId: id('body.calendarId', 'calendarId'),
+      },
+    }),
+  },
   'calendar.replyInvitation': {
     ignored: ['body.calendarId'],
     // The invitation is the sender's own, from mail; the other user's calendar is not written to.
-    prepare: async (w) => {
-      const uid = `inv-${randomUUID()}`;
-      const ref = `${uid}@example.org`;
-      const msgUid = Math.floor(Math.random() * 1e6);
-      const mid = await insert('messages', {
-        account_id: w.ann.accountId,
-        folder: 'INBOX',
-        uid: msgUid,
-        message_id: `<${ref}>`,
-        date: new Date(),
-      });
-      await q('INSERT INTO mail_invites (message_id, account_id, parts) VALUES ($1, $2, $3)', [
-        mid,
-        w.ann.accountId,
-        JSON.stringify([
-          { part: '1.2', type: 'text/calendar', encoding: '7bit', charset: 'utf-8', method: 'REQUEST' },
-        ]),
-      ]);
-      w.deps.calendar.partBytes.set(
-        `${w.ann.accountId}/INBOX/${msgUid}/1.2`,
-        enc(
-          ics({
-            method: 'REQUEST',
-            uid,
-            summary: 'Board',
-            organizer: 'boss@example.org',
-            attendees: [{ email: w.ann.email }],
-          }),
-        ),
-      );
-      await call(w.app, w.ann.cookie, 'GET', '/api/calendar/invitations');
-      return { uid };
-    },
-    check: (b) => expect(b).toMatchObject({ noCalendar: true }),
+    prepare: mailedInvitation,
+    check: (b) => expect(b).toMatchObject('code' in b ? { code: 'gone' } : { noCalendar: true }),
     req: (id, _mine, extra) => ({
       method: 'POST',
       path: '/api/calendar/invitations/reply',
-      body: { uid: extra.uid, status: 'ACCEPTED', calendarId: id('body.calendarId', 'calendarId') },
+      body: {
+        uid: extra.uid,
+        status: 'ACCEPTED',
+        messageId: id('body.messageId', 'messageId'),
+        calendarId: id('body.calendarId', 'calendarId'),
+      },
     }),
   },
   'rules.update': {

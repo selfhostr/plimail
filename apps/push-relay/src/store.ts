@@ -32,6 +32,8 @@ export const DEFAULT_MAX_REGISTRATIONS = 1_000_000;
 const FLOOD_SHARE = 0.01;
 /** Rows deleted at most in one go: the relay is one thread, and pushes wait meanwhile. */
 export const CHUNK = 50;
+/** Past this, what happened since the last trace of this version is unknown: another may have served without noting. */
+const AWAY_MS = 86_400_000;
 /** Rows read again at most in one step of `catchUp`. */
 const CATCH_UP_ROWS = 500;
 /** Instances one device may be registered with; a new one past it drops the device's least recently used. */
@@ -60,12 +62,14 @@ export class RegistrationStore {
   private total: number;
   /** The keys of `instance_keys` already written by this process. */
   private readonly knownKeys = new Set<string>();
+  /** No use counts as older than this: before it, another version may have served phones without noting it. */
+  private readonly freshFrom: number;
   /** Where `catchUp` is: the table (0 to 2, 3 when done) and the last row read. */
   private catching = { table: 0, last: 0 };
   /** Where `makeRoom` is: nothing of an unknown key before `since`, and how much of the flooding key may still go. */
   private room: { since: number; flood: { key: string; left: number } | null } = { since: 0, flood: null };
 
-  constructor(path: string) {
+  constructor(path: string, nowMs: number = Date.now()) {
     this.db = new DatabaseSync(path);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -100,7 +104,19 @@ export class RegistrationStore {
         server_key TEXT PRIMARY KEY,
         seen_at    INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS relay_state (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        alive_at   INTEGER NOT NULL,
+        fresh_from INTEGER NOT NULL
+      );
     `);
+    const state = this.db.prepare('SELECT alive_at, fresh_from FROM relay_state').get() as
+      | { alive_at: number; fresh_from: number }
+      | undefined;
+    this.freshFrom = state && nowMs - state.alive_at <= AWAY_MS ? state.fresh_from : nowMs;
+    this.db
+      .prepare('INSERT OR REPLACE INTO relay_state (id, alive_at, fresh_from) VALUES (1, ?, ?)')
+      .run(nowMs, this.freshFrom);
     this.total = Number(
       (this.db.prepare('SELECT count(*) AS n FROM registrations').get() as { n: number }).n,
     );
@@ -142,6 +158,11 @@ export class RegistrationStore {
     return true;
   }
 
+  /** Notes that this version serves the file. */
+  noteAlive(nowMs: number): void {
+    this.db.prepare('UPDATE relay_state SET alive_at = ?').run(nowMs);
+  }
+
   /** When the registration was last used: its activity row, else its creation. */
   private static readonly USED_AT =
     'COALESCE((SELECT used_at FROM registration_activity a WHERE a.token = r.token), r.created_at)';
@@ -173,13 +194,16 @@ export class RegistrationStore {
 
   /**
    * Deletes at most CHUNK registrations unused for `ttlMs`, or for `unknownTtlMs` when none was delivered to them and
-   * no allowed instance uses their server key; returns how many. To be called again until it returns 0.
+   * no allowed instance uses their server key; returns how many. To be called again until it returns 0. Never sooner
+   * than that after `freshFrom`.
    */
   expire(nowMs: number, ttlMs: number, unknownTtlMs: number = UNKNOWN_KEY_TTL_MS): number {
-    let rows = this.db
-      .prepare('SELECT token FROM registration_activity WHERE used_at < ? ORDER BY used_at LIMIT ?')
-      .all(nowMs - ttlMs, CHUNK) as Array<{ token: string }>;
-    if (rows.length === 0) {
+    let rows: Array<{ token: string }> = [];
+    if (this.freshFrom <= nowMs - ttlMs)
+      rows = this.db
+        .prepare('SELECT token FROM registration_activity WHERE used_at < ? ORDER BY used_at LIMIT ?')
+        .all(nowMs - ttlMs, CHUNK) as Array<{ token: string }>;
+    if (rows.length === 0 && this.freshFrom <= nowMs - unknownTtlMs) {
       rows = this.db
         .prepare(
           `SELECT u.token FROM registration_unproven AS u WHERE u.since < ?1
@@ -301,8 +325,8 @@ export class RegistrationStore {
       this.touch(existing.token, nowMs);
       // The app is alive: it goes to the back of the queue of `makeRoom`.
       this.db
-        .prepare('UPDATE registration_unproven SET since = ? WHERE token = ? AND since < ?')
-        .run(nowMs, existing.token, nowMs - TOUCH_EVERY_MS);
+        .prepare('UPDATE registration_unproven SET since = max(since, ?) WHERE token = ?')
+        .run(nowMs, existing.token);
       return { ...toRegistration(existing), sandbox: input.sandbox };
     }
     const same = this.db
@@ -341,7 +365,12 @@ export class RegistrationStore {
     return n > 0;
   }
 
-  close(): void {
+  close(nowMs: number = Date.now()): void {
+    try {
+      this.noteAlive(nowMs);
+    } catch {
+      // Only the date of the next start is lost.
+    }
     this.db.close();
   }
 }

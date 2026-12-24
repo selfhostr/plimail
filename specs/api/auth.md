@@ -213,6 +213,9 @@ and must look the same from the browser.
 is https alone: a browser on plain HTTP drops a `Secure` cookie and could not sign in. When nothing tells and
 `APP_URL` is https, a request that has a session already sends no cookie: the browser keeps the one it has. The
 operator is told in the log and in the administration (`https` of [`system.health`](system.md#systemhealth)).
+One name used over both https and http (cookies ignore the port): once signed in over https, the browser keeps the
+`Secure` cookie and refuses the plain one, so signing in over http on that name does not hold until the person signs
+out over https. An address of its own (the IP, another name) is not affected.
 
 No cookie is set for a visitor without session data (`saveUninitialized: false`): the first
 `Set-Cookie` comes with the first write to the session (a sign-in, a pending second factor, a passkey

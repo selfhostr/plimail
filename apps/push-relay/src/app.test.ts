@@ -222,6 +222,22 @@ describe('registration bounds', () => {
     expect(await as('2001:db8:1:3::1', 'e')).toBe(201);
   });
 
+  it('still delivers when its own notes cannot be written, on a full disk', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    const full = () => {
+      throw new Error('database or disk is full');
+    };
+    store.sawInstanceKey = full;
+    store.delivered = full;
+    for (let i = 0; i < 5; i++) expect((await push(app, json.token)).status).toBe(201);
+    expect(fcm.sent).toHaveLength(5);
+    expect(logs.map((l) => l.msg)).toEqual(['instance key not noted', 'delivery not noted']);
+    store.delete = full as never;
+    fcm.next = { ok: false, gone: true, retryable: false, reason: 'FCM HTTP 404' };
+    expect((await push(app, json.token)).status).toBe(410);
+  });
+
   it('a delivered push counts as use of the registration', async () => {
     const app = relay();
     const { json } = await register(app);
@@ -397,6 +413,24 @@ describe('the share of each device in the budget of its instance', () => {
     for (const t of others) expect((await push(app, t)).status).toBe(201);
     // The limit of the instance itself still holds.
     expect(fcm.sent.length).toBeLessThanOrEqual(60);
+  });
+
+  it('a team of 50 with two devices has the whole limit of its instance, and the reserve of the urgent ones', async () => {
+    const app = relay({ ...DEFAULT_LIMITS, registerPerMinute: 1000 });
+    const tokens: string[] = [];
+    for (let i = 0; i < 100; i++)
+      tokens.push((await register(app, { deviceToken: `${FCM_TOKEN}-${i}` })).json.token);
+    let accepted = 0;
+    for (let round = 0; round < 15; round++) {
+      for (const t of tokens) {
+        const res = await push(app, t, { urgency: 'high' });
+        expect(res.headers.get('x-push-limit')).toBe('600');
+        if (res.status === 201) accepted++;
+        else expect(Number(res.headers.get('retry-after'))).toBe(60 - 4 * round);
+      }
+      now += round < 14 ? 4_000 : 0;
+    }
+    expect(accepted).toBe(660);
   });
 
   it('one device alone may use what its own limits allow', async () => {

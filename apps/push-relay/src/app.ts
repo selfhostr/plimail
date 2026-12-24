@@ -5,7 +5,7 @@ import { type Backoff, DEFAULT_BACKOFF, sendWithBackoff } from './backoff.ts';
 import { clientNetwork } from './clientAddress.ts';
 import { INSTANCE_TOKEN_HEADER, type InstanceAuth } from './instances.ts';
 import { type Delivery, MAX_CIPHERTEXT, type Provider, type Urgency } from './providers/types.ts';
-import { FairLimiter, RateLimiter } from './rateLimit.ts';
+import { FairLimiter, limitUrgency, RateLimiter } from './rateLimit.ts';
 import {
   DEFAULT_MAX_REGISTRATIONS,
   DEFAULT_REGISTRATION_TTL_MS,
@@ -20,7 +20,10 @@ export type Limits = {
   registerPerMinute: number;
   /** Devices the relay did not know, per IPv6 /48 (above, a /64 counts as one address), per minute. */
   registerPerNetworkPerMinute: number;
-  /** Pushes per instance, per minute, shared fairly between its devices: one busy instance cannot crowd out the others. */
+  /**
+   * Pushes per instance, per minute, which no device can take alone (FairLimiter); a tenth more for urgent ones. One
+   * busy instance cannot crowd out the others.
+   */
   pushPerInstancePerMinute: number;
   /** Pushes per endpoint, per minute. */
   pushPerTokenPerMinute: number;
@@ -84,6 +87,9 @@ const CATCH_UP_PAUSE_MS = 5;
 /** Lines about refused requests, per client address and minute: anyone can cause them. */
 const REFUSAL_LINES_PER_MINUTE = 20;
 
+/** Tells an instance its limit, in pushes a minute. */
+const LIMIT_HEADER = 'X-Push-Limit';
+
 /** Parts of the maximum at which the log says the relay is filling up. */
 const FILLING_AT = [0.5, 0.8];
 
@@ -102,6 +108,7 @@ export function createRelay(deps: RelayDeps): Hono {
   const registerLimit = new RateLimiter(limits.registerPerMinute, 60_000, now);
   const networkLimit = new RateLimiter(limits.registerPerNetworkPerMinute, 60_000, now);
   const refusalLines = new RateLimiter(REFUSAL_LINES_PER_MINUTE, 60_000, now);
+  const noteLines = new RateLimiter(1, 60_000, now);
   const fullLines = new RateLimiter(1, 60_000, now);
   const instanceLimit = new FairLimiter(limits.pushPerInstancePerMinute, 60_000, now);
   const tokenLimit = new RateLimiter(limits.pushPerTokenPerMinute, 60_000, now);
@@ -125,8 +132,18 @@ export function createRelay(deps: RelayDeps): Hono {
         log('error', 'expired registrations not deleted', { reason: (err as Error).message });
       }
       if (deleted > 0) log('info', 'expired registrations deleted', { count: deleted });
+      note('relay state not saved', () => deps.store.noteAlive(t));
     };
     step();
+  }
+
+  /** The relay's own bookkeeping never costs a push (a full disk, say): a failure is one line a minute. */
+  function note(what: string, write: () => void) {
+    try {
+      write();
+    } catch (err) {
+      if (noteLines.take(what)) log('error', what, { reason: (err as Error).message });
+    }
   }
 
   let filling = 0;
@@ -248,11 +265,18 @@ export function createRelay(deps: RelayDeps): Hono {
       const status = vapid.reason.startsWith('key differs') ? 403 : 401;
       return c.json({ error: vapid.reason }, status);
     }
-    deps.store.sawInstanceKey(reg.serverKey, now());
+    sweep(now());
+    note('instance key not noted', () => deps.store.sawInstanceKey(reg.serverKey, now()));
     const device = `${reg.platform}:${reg.deviceToken}`;
-    if (!tokenLimit.take(token) || !deviceLimit.take(device) || !instanceLimit.take(instance, device)) {
+    const waitMs =
+      tokenLimit.take(token) && deviceLimit.take(device)
+        ? instanceLimit.take(instance, device, limitUrgency(c.req.header('urgency')))
+        : 60_000;
+    // An instance sets its own pace on it (packages/push/src/relayBudget.ts).
+    c.header(LIMIT_HEADER, String(instanceLimit.limit));
+    if (waitMs > 0) {
       log('warn', 'push rate limited', ids);
-      c.header('Retry-After', '60');
+      c.header('Retry-After', String(Math.ceil(waitMs / 1000)));
       return c.json({ error: 'rate limited' }, 429);
     }
 
@@ -280,11 +304,11 @@ export function createRelay(deps: RelayDeps): Hono {
     const delivery: Delivery = { ciphertext, ttl, urgency, ...(topic ? { topic } : {}) };
     const result = await sendWithBackoff(provider, reg, delivery, backoff);
     if (result.ok) {
-      deps.store.delivered(token, now());
+      note('delivery not noted', () => deps.store.delivered(token, now()));
       return c.body(null, 201);
     }
     if (result.gone) {
-      deps.store.delete(token);
+      note('registration not deleted', () => deps.store.delete(token));
       log('info', 'device gone, registration deleted', { ...ids, reason: result.reason });
       return c.json({ error: 'subscription expired' }, 410);
     }

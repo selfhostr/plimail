@@ -97,10 +97,12 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   stop native pushes too.
 - Delivery: a send whose connection to the relay failed (ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN,
   ECONNREFUSED, EPIPE, socket timeout) or that the relay answered 503 or 504 is tried once more after 2 s
-  (a retry after a timeout may deliver twice). 429 (a relay limit) and 502 (the relay already backed off on
-  FCM or APNs) are not retried, nor any other error. The relay takes 600 pushes a minute from one instance, so the
-  instance shares them between its users (`packages/push/src/relayBudget.ts`): at most a quarter each, and an equal
-  share once half of the minute is used. A send over the user's share is dropped, with one warning a minute. 404 or 410 (the relay, or FCM/APNs through
+  (a retry after a timeout may deliver twice). 502 (the relay already backed off on
+  FCM or APNs) is not retried, nor any other error. The relay takes a number of pushes a minute from
+  one instance (`X-Push-Limit` of its answers, 600 when it does not say) and the instance keeps to it, for all its
+  users together (`packages/push/src/relayBudget.ts`). Someone who takes far more than the others is refused first,
+  then the silent pushes. When the minute is spent, or on a 429, a real message waits once, 30 s at most, and tries
+  again; a silent one is dropped. What is dropped leaves one warning a minute and user. 404 or 410 (the relay, or FCM/APNs through
   it, says the device is gone) deletes the install. Other failures are logged with the install id.
   `lastPushAt` is set on each delivered push.
 

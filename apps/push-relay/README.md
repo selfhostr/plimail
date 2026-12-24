@@ -11,8 +11,8 @@ Takes Web Push (RFC 8030/8291/8292, aes128gcm) for the native apps and forwards 
   - at most 32 instances per device token (a new one drops the device's least recently used);
   - a TTL (`RELAY_REGISTRATION_TTL_DAYS`, default 270: deleted when no push was delivered and the app did not register again for that long), 60 days when no push was ever delivered and no allowed instance uses the server key;
   - a total cap (`RELAY_MAX_REGISTRATIONS`, default 1000000). A full relay deletes, a few at a time, the oldest registrations that never got a push, those whose server key no allowed instance uses first, and answers 503 only when there are none. A phone that got a push never gives way. The log says `relay filling up` at 50 and 80 %.
-- Pushes: 600 a minute per instance. Past half of it each device keeps an equal share, so one user's devices cannot take it all.
-- The SQLite file can be opened by the previous version: new tables are added, the existing ones do not change.
+- Pushes: 600 a minute per instance, all of it there to use while no device takes far more than the others; 60 more for urgent ones (`Urgency: high`), and silent ones (`low`) give way from 450 on. Every answer to an instance says its limit (`X-Push-Limit`, pushes a minute); a 429 says in `Retry-After` when the minute ends.
+- The SQLite file can be opened by the previous version: new tables are added, the existing ones do not change. That version does not note which phones it reached: after more than a day of it, this one counts every registration as used on the day it is back.
 - Logs carry 12-character hashes, never a device token, endpoint token or payload.
 
 Config: [`relay.env.example`](relay.env.example). Image: `docker build --target push-relay .`, a volume on `RELAY_DB`. Limit the size of the container's log (`--log-opt max-size=10m --log-opt max-file=5`). Tests use fake APNs/FCM servers and generated keys only.

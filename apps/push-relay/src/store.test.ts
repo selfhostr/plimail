@@ -193,4 +193,25 @@ describe('the file of another version', () => {
     expect(again.get('during')).not.toBeNull();
     again.close();
   });
+
+  it('dates every registration again after a long absence: another version may have served them', () => {
+    const path = join(dir, 'relay.sqlite');
+    const at = T0 + 100 * DAY;
+    const sweep = (s: RegistrationStore) => {
+      while (s.catchUp(at));
+      return s.expire(at, DEFAULT_REGISTRATION_TTL_MS);
+    };
+    for (const [closedAt, expired] of [
+      [at - DAY / 2, 1],
+      [T0, 0],
+    ] as const) {
+      rmSync(path, { force: true });
+      const before = new RegistrationStore(path, T0);
+      before.register(input('device-phone-012345678', 'k'), T0);
+      before.close(closedAt);
+      const after = new RegistrationStore(path, at);
+      expect(sweep(after)).toBe(expired);
+      after.close(at);
+    }
+  });
 });

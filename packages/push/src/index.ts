@@ -40,12 +40,12 @@ export {
   type NotifierDeps,
   type PushSelection,
   pushableOf,
-  retryAfterMs,
   sendBrowserWithRetry,
 } from './notify.ts';
 export { type AlertMessage, newMailPayload, type PushPayload, truncateGraphemes } from './payload.ts';
 export { loadPushRelay, type PushRelay, RELAY_TOKEN_HEADER, relayHeaders } from './relay.ts';
-export { createRelayBudget, type RelayBudget } from './relayBudget.ts';
+export { createRelayBudget, type RelayBudget, type RelayRefusal } from './relayBudget.ts';
+export { retryAfterMs } from './retryAfter.ts';
 export {
   applyNotifyRules,
   inQuietHours,

@@ -115,6 +115,9 @@ services:
 
 # PostgreSQL has no way out and only plimail reaches it. LiveKit, whose media ports are public, shares a network with
 # plimail alone (its webhook, and the calls plimail makes to it).
+# If you add to this file: a port published on postgres does not work on an internal network, and a container that
+# backs the database up must be on it (`networks: [database]`, plus `default` if it sends the copy elsewhere).
+# `docker compose exec postgres pg_dump ...` works as it is.
 networks:
   database:
     internal: true

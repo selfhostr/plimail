@@ -1,10 +1,12 @@
 import dns from 'node:dns';
+import type { IncomingHttpHeaders } from 'node:http';
 import { Agent, request } from 'node:https';
 import { isIP } from 'node:net';
 import { isBlockedAddress } from '@plimail/core';
 // web-push 4 is ESM with named exports only: a default import is undefined and every send would throw.
 import { generateRequestDetails, WebPushError } from 'web-push';
 import { type PushRelay, relayHeaders } from './relay.ts';
+import { instanceRelayBudget, RELAY_LIMIT_HEADER, type RelayBudget } from './relayBudget.ts';
 import type { Vapid } from './vapid.ts';
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
@@ -54,6 +56,8 @@ export type PushNetworkOptions = {
   timeoutMs?: number;
   /** Tests only: a shorter PUSH_TOTAL_TIMEOUT_MS. */
   totalTimeoutMs?: number;
+  /** Told the limit the relay gives with its answers. Default: the one every fan-out of this process shares. */
+  budget?: Pick<RelayBudget, 'learn'>;
 };
 
 /** The endpoint was refused before any connection: private or reserved address, or a port other than 443. */
@@ -118,7 +122,7 @@ type Exchange = {
  * as the outcome is known, at the latest after `totalTimeoutMs`. (web-push's own `sendNotification` reads the whole
  * answer into memory, for as long as it lasts.)
  */
-function post(x: Exchange): Promise<void> {
+function post(x: Exchange): Promise<IncomingHttpHeaders> {
   return new Promise((resolve, reject) => {
     let settled = false;
     /** Rejects with the refusal once its status is known. */
@@ -142,7 +146,7 @@ function post(x: Exchange): Promise<void> {
       },
       (res) => {
         const status = res.statusCode ?? 0;
-        if (status >= 200 && status <= 299) return settle(resolve);
+        if (status >= 200 && status <= 299) return settle(() => resolve(res.headers));
         const chunks: Buffer[] = [];
         let size = 0;
         refuse = () =>
@@ -199,7 +203,11 @@ export function webPushSender(
         headers: relayHeaders(relay, target.endpoint),
       },
     );
-    await post({
+    const toRelay = relay !== null && new URL(target.endpoint).origin === relay.origin;
+    const learn = (headers: Record<string, unknown> | undefined) => {
+      if (toRelay) (network.budget ?? instanceRelayBudget).learn(headers?.[RELAY_LIMIT_HEADER]);
+    };
+    const answer = post({
       endpoint: target.endpoint,
       headers: details.headers as Record<string, string | number>,
       body: details.body,
@@ -207,5 +215,12 @@ export function webPushSender(
       timeoutMs: network.timeoutMs ?? PUSH_SOCKET_TIMEOUT_MS,
       totalTimeoutMs: network.totalTimeoutMs ?? PUSH_TOTAL_TIMEOUT_MS,
     });
+    try {
+      learn(await answer);
+    } catch (err) {
+      // Only an answer about the limit says something of it.
+      if (err instanceof WebPushError && err.statusCode === 429) learn(err.headers);
+      throw err;
+    }
   };
 }

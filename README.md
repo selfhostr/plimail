@@ -132,6 +132,9 @@ server {
 
 If the proxy does not say it, Administration, Server status tells you.
 
+Use one address, the https one. If you also open the same name over plain http on your network, the browser does not
+keep that sign-in once you have signed in over https: redirect http to https.
+
 ## Backups
 
 An administrator downloads and restores a backup in the settings (Administration, Backup). It holds the users, accounts,

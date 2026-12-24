@@ -40,7 +40,13 @@ export type SentRowMeta = {
 };
 
 /** A saved draft named by the composer: the copy to replace or to delete once sent. */
-export type DraftPointer = { uid: unknown; folder: unknown; accountId: unknown };
+export type DraftPointer = {
+  uid: unknown;
+  folder: unknown;
+  accountId: unknown;
+  /** True: the client has read this encrypted draft. An encrypted one is not deleted without it. */
+  encrypted?: unknown;
+};
 
 /** Database work around a send, done by apps/api (it owns the messages, folders and contacts tables). */
 export interface SendBookkeeping {

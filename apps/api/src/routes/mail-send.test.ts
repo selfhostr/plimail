@@ -439,6 +439,37 @@ describe('drafts', () => {
     expect(uids).not.toContain(first.uid);
   });
 
+  it('keeps an encrypted draft from clients that cannot read it', async () => {
+    const encrypted = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0\n=abcd\n-----END PGP MESSAGE-----';
+    const inbox = deps.sendTables.addMessage(accountId, { message_id: '<orig9@x>' });
+    const saved = await json(
+      call('POST', '/api/mail/draft', {
+        accountId,
+        to: ['b@example.test'],
+        subject: 'S',
+        inReplyTo: '<orig9@x>',
+        pgp: { encrypted },
+      }),
+    );
+    const stored = () => deps.engine.messages(accountId, 'Drafts').find((m) => m.uid === saved.uid);
+    const raw = Buffer.from(stored()?.raw ?? '').toString('latin1');
+    expect(raw).toMatch(/^Content-Type: multipart\/encrypted/im);
+    expect(raw).toContain('BEGIN PGP MESSAGE');
+    const old = { existingUid: saved.uid, existingFolder: 'Drafts' };
+    const blind = await call('POST', '/api/mail/draft', { accountId, subject: 'S', body: '', ...old });
+    expect(blind.status).toBe(409);
+    expect(await blind.json()).toMatchObject({ code: 'draft_encrypted' });
+    const path = `/api/mail/draft/${saved.uid}?accountId=${accountId}&folder=Drafts`;
+    expect((await call('DELETE', path)).status).toBe(409);
+    // A reply from a phone starts anew rather than from an empty copy of it.
+    expect(await json(call('GET', `/api/mail/messages/${inbox.id}/reply-draft?open=true`))).toEqual({
+      draft: null,
+    });
+    expect(stored()).toBeDefined();
+    expect((await call('DELETE', `${path}&encrypted=1`)).status).toBe(200);
+    expect(stored()).toBeUndefined();
+  });
+
   it('saves a draft with its signature image as one inline part, never as a Plimail URL', async () => {
     const { url } = await json(
       app.request('/api/signature-images', {

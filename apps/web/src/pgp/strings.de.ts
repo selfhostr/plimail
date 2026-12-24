@@ -129,7 +129,7 @@ export const pgp: Shape<typeof fr> = {
     cancelled: 'Der Schlüssel wurde nicht erstellt: Die Nachricht wurde nicht gesendet.',
   },
   compose: {
-    info: 'Das Signieren beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Das Verschlüsseln macht sie nur für ihre Empfänger lesbar: Plimail sucht den öffentlichen Schlüssel jedes Empfängers in Ihrem Schlüsselbund, dann auf dessen Server (WKD). Eine verschlüsselte Nachricht wird nicht als Entwurf gespeichert und kann nicht geplant werden.',
+    info: 'Das Signieren beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Das Verschlüsseln macht sie nur für ihre Empfänger lesbar: Plimail sucht den öffentlichen Schlüssel jedes Empfängers in Ihrem Schlüsselbund, dann auf dessen Server (WKD). Ihr Entwurf wird mit Ihrem Schlüssel verschlüsselt gespeichert, oder gar nicht, wenn Sie keinen haben. Sie kann nicht geplant werden.',
     sign: 'Mit PGP signieren',
     signInfo:
       'Beweist, dass die Nachricht von Ihnen stammt und nicht verändert wurde. Ihr Schlüssel wird bei der ersten Verwendung erstellt.',

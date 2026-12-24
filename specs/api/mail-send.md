@@ -304,7 +304,8 @@ its attachments inside the encryption`): nothing is sent in the clear beside the
 `400 pgp.encrypted must be an armored OpenPGP message` (`pgp.signed must be a MIME entity and its armored
 signature`), at most 35 MB of armor.
 
-`/api/mail/scheduled` (POST and PUT) and `/api/mail/draft` still refuse a non-null `pgp` with
+`/api/mail/draft` takes `pgp: { encrypted }` (see [Encrypted drafts](#encrypted-drafts)).
+`/api/mail/scheduled` (POST and PUT) still refuses a non-null `pgp` with
 `400 { "error": "Encrypted messages are not supported yet" }`: ignoring it would store a message with an empty body,
 and storing the content would defeat the encryption. The Sent copy is the message as sent (without Bcc).
 Source: `outgoingMail.js` l. 41-73, 602-633; `frontend/src/utils/pgpSend.js`; new in the signed variant.
@@ -703,7 +704,8 @@ draft on IMAP, replacing the previous copy.
 - `includeIdentity`? `true`: the answer carries the new Message-ID.
 - `fromScheduled`? `{ id, editToken }`: "Unschedule": the scheduled message being edited is deleted
   once the draft is stored (only while that edit hold is still the caller's).
-- `pgp`? refused (see "PGP field").
+- `pgp`? `{ encrypted }`, and `existingEncrypted`? `true`: see [Encrypted drafts](#encrypted-drafts). `signed` is
+  refused (see "PGP field").
 
 **Behaviour**:
 
@@ -739,6 +741,25 @@ with `Retry-After` (seconds). A forwarded whole message (`part: "rfc822"`) is fe
 
 Source: `backend/src/routes/draft.js` l. 25-52, 239-493; `backend/src/services/draftCopies.js`
 l. 52-107; `frontend/src/components/ComposeModal.jsx` l. 2120-2210.
+
+### Encrypted drafts
+
+New backend only. A message to be encrypted is never saved in the clear. The web saves it encrypted to the user's own
+public key, or not at all when they have none.
+
+- **Save.** `pgp: { encrypted }` with `to`, `cc`, `subject` and the reply headers, which a sent message shows too.
+  `body`, `quotedBody`, `quotedBodyHtml`, `editedSignature`, files and `bcc` beside it are `400 An encrypted draft
+  carries its content inside the encryption`. The copy in Drafts is `multipart/encrypted` (RFC 3156). Its row has no
+  body and the snippet of every encrypted message, so `mail.getBody` says `pgp: "encrypted"`.
+- **Inside**, a MIME entity: the text and the HTML of the draft, for any OpenPGP mail program, and a part
+  `plimail-draft.json` (`application/json`), what the web's composer goes on from (`apps/web/src/pgp/draft.ts`).
+- **A client that cannot read it never takes it away.** `409 { "code": "draft_encrypted" }`, with nothing stored or
+  deleted, answers a save that names it as `existingUid` without `existingEncrypted: true`, and `mailSend.deleteDraft`
+  without `encrypted=1`. A send whose `draft` names it without `encrypted: true` goes out, and the draft stays.
+  `mailSend.getReplyDraft` answers `draft: null` for it. Deleting it from the message list is a move, as for any mail.
+- **What a client that cannot read it does.** `pgp: "encrypted"` on a message of Drafts: it opens no composer, and says
+  « Ce brouillon est chiffré. Ouvrez-le dans Plimail sur le web, avec votre clé. ». In a list, the snippet
+  `-----BEGIN PGP MESSAGE-----` is shown as « Brouillon chiffré ».
 
 ## mailSend.deleteDraft
 

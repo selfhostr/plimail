@@ -5,7 +5,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { WsServerEvent } from '@plimail/contract';
 import { type Database, decrypt, isBlockedAddress, type Logger } from '@plimail/core';
-import { sanitizeComposeBody } from '@plimail/mime';
+import { PGP_ENCRYPTED_SNIPPET, sanitizeComposeBody } from '@plimail/mime';
 import {
   accountTransportOptions,
   type BuildOptions,
@@ -488,6 +488,21 @@ export function draftsChanged(push: Push, userId: string, accountId: string): vo
   push(userId, { type: 'folder_counts', accountId });
 }
 
+/**
+ * Whether the draft at `ref` is encrypted: by the marker of its row, else (no snippet yet) by its headers on the
+ * server. Throws when neither can be read, rather than let a draft nobody read be replaced.
+ */
+export async function isEncryptedDraft(
+  store: SendStore,
+  mailbox: SendMailbox,
+  ref: { accountId: string; folder: string; uid: number; messageId: string | null },
+): Promise<boolean> {
+  const snippet = await store.rowSnippet(ref.accountId, ref.folder, ref.uid);
+  if (typeof snippet === 'string') return snippet === PGP_ENCRYPTED_SNIPPET;
+  const { block } = await mailbox.fetchHeadersAndFlags(ref);
+  return /^content-type:\s*multipart\/encrypted\b/im.test(Buffer.from(block).toString('latin1'));
+}
+
 /** The draft checks of a save replacing its copy, then the guarded expunge. Never throws. */
 export async function deleteSentDraft(
   store: SendStore,
@@ -511,6 +526,13 @@ export async function deleteSentDraft(
   const messageId = await store.rowMessageId(accountId, folder, uid);
   if (!messageId) {
     log.error({ accountId, folder, uid }, 'sent draft: no local row with a Message-ID; kept');
+    return;
+  }
+  if (
+    draft.encrypted !== true &&
+    (await isEncryptedDraft(store, mailbox, { accountId, folder, uid, messageId }))
+  ) {
+    log.info({ accountId, folder, uid }, 'sent draft: encrypted, and the client did not read it; kept');
     return;
   }
   const outcome = await mailbox.removeIfMessageId({ accountId, folder, uid, messageId });
@@ -601,11 +623,13 @@ export function draftDeps(svc: SendServices, push: Push, log: Logger): DraftDeps
     isDraftsFolder: (a, f) => store.isDraftsFolder(a, f),
     ownsAccount: async (userId, accountId) => (await store.account(userId, accountId)) !== null,
     rowMessageId: (a, f, u) => store.rowMessageId(a, f, u),
+    isEncrypted: (accountId, folder, uid, messageId) =>
+      isEncryptedDraft(store, svc.mailbox, { accountId, folder, uid, messageId }),
     writeDraftRow: (a, f, u, d) => store.writeDraftRow(a, f, u, d),
     deleteRow: (a, f, u) => store.deleteRow(a, f, u),
     changed: (userId, accountId) => draftsChanged(push, userId, accountId),
   };
-  return { mailbox: svc.mailbox, drafts, html: svc.html, log, mailer: MAILER };
+  return { mailbox: svc.mailbox, drafts, html: svc.html, log, mailer: MAILER, renderPgp: renderPgpMime };
 }
 
 // ── Building a delivery ─────────────────────────────────────────────────────

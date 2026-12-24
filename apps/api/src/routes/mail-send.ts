@@ -33,6 +33,7 @@ import {
   freeLock,
   googleImap,
   inlineComposeImages,
+  isEncryptedDraft,
   type Push,
   prepareDelivery,
   refOf,
@@ -533,6 +534,9 @@ export function registerMailSendRoutes(api: Api): void {
       if ('unknown' in match) return unavailable();
       if (!match.exists || !match.draft) return answer(c, 200, { draft: null });
       const draft = match.draft;
+      // Its text is not here to give: the client starts a new reply, and the encrypted draft stays as it is.
+      if (await isEncryptedDraft(svc.store, svc.mailbox, refOf(draft)))
+        return answer(c, 200, { draft: null });
       const row = {
         id: draft.id,
         account_id: draft.account_id,
@@ -661,7 +665,12 @@ export function registerMailSendRoutes(api: Api): void {
       try {
         const out = await deleteDraft(
           c.get('userId'),
-          { uid: c.req.param('uid'), accountId: c.req.query('accountId'), folder: c.req.query('folder') },
+          {
+            uid: c.req.param('uid'),
+            accountId: c.req.query('accountId'),
+            folder: c.req.query('folder'),
+            encrypted: c.req.query('encrypted') === '1',
+          },
           draftDeps(svcOf(c), pushOf(c), log),
         );
         return answer(c, 200, out);

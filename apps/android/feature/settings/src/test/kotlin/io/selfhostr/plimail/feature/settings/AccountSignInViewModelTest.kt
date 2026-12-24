@@ -18,6 +18,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -106,6 +107,15 @@ class AccountSignInViewModelTest {
     private fun AccountSignInViewModel.type(email: String): AccountSignInViewModel = apply {
         editEmail(email)
         next()
+    }
+
+    /**
+     * The window is shown again once a step that is not secret has replaced the secret one: the flag follows the step, so
+     * this waits for that event (the flow of the lock), not for time.
+     */
+    private suspend fun assertNotSecure() = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { appLock.secure.first { !it } }
+        assertFalse(appLock.secureNow())
     }
 
     private suspend inline fun <reified T : SignInStep> AccountSignInViewModel.step(crossinline test: (T) -> Boolean = { true }): T =
@@ -240,7 +250,7 @@ class AccountSignInViewModelTest {
             vm.submit()
             vm.front(true)
         }
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
         store.clear()
         delay(60_000)
         withContext(Dispatchers.Default) { delay(200) }
@@ -302,7 +312,7 @@ class AccountSignInViewModelTest {
         assertTrue(appLock.secureNow())
         // The screen is closed while the model lives on: nothing secret shows any more.
         vm.screenClosed()
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
         // Shown again (another entry into the screen): hidden again.
         vm.screenOpened()
         assertTrue(appLock.secureNow())
@@ -315,10 +325,33 @@ class AccountSignInViewModelTest {
         vm.step<SignInStep.Password>()
         assertTrue(appLock.secureNow())
         store.clear()
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
         vm.screenOpened()
         vm.editEmail("autre@exemple.ch")
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
+    }
+
+    @Test
+    fun `the window is hidden before a secret step is published and shown again once a plain step replaced it`() = runTest {
+        routes.on(DISCOVER, 200, found(""","signIn":"password","microsoftAccount":null"""))
+        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":true},"smtp":{"ok":true}}""")
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("POST /api/accounts", 200, account("n", "lea@exemple.ch", ""))
+        val vm = screen()
+        // A collector sees the flag as it is when each step reaches it.
+        val seen = mutableListOf<Pair<SignInStep, Boolean>>()
+        val job = launch(Dispatchers.Unconfined) { vm.state.collect { seen += it.step to appLock.secureNow() } }
+        vm.type("lea@exemple.ch")
+        vm.step<SignInStep.Password>()
+        vm.edit { it.copy(password = "secret") }
+        vm.submit()
+        vm.step<SignInStep.Done>()
+        assertNotSecure()
+        job.cancel()
+        val secret = seen.filter { it.first is SignInStep.Password }
+        assertTrue(secret.isNotEmpty())
+        // Never drawn without the flag.
+        assertTrue(secret.all { it.second })
     }
 
     @Test
@@ -336,7 +369,7 @@ class AccountSignInViewModelTest {
         // A second tap while the first is on its way.
         vm.submit()
         assertEquals(SignInStep.Done("lea@gmail.com", repaired = false), vm.step<SignInStep.Done>())
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
         for (route in listOf("POST /api/accounts/test", "POST /api/accounts")) {
             val sent = Json.parseToJsonElement(routes.calls(route).single().body.readUtf8()).jsonObject
             assertEquals("abcdefghijklmnop", sent["auth_pass"]!!.jsonPrimitive.content)
@@ -447,7 +480,7 @@ class AccountSignInViewModelTest {
         assertEquals(3, routes.calls(CHECK).size)
         assertEquals("""{}""", routes.calls(START).single().body.readUtf8())
         assertEquals("1", routes.calls(RECONNECT).single().requestUrl!!.queryParameter("wait"))
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
         store.clear()
         assertTrue(routes.calls(CANCEL).isEmpty())
     }
@@ -479,7 +512,7 @@ class AccountSignInViewModelTest {
         val step = screen().type("lea@outlook.com").step<SignInStep.Failed>()
         assertEquals(why, step.why)
         assertEquals(action, step.why.action)
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
     }
 
     @Test
@@ -583,7 +616,7 @@ class AccountSignInViewModelTest {
         vm.type("lea@outlook.com").step<SignInStep.Code>()
         store.clear()
         called(CANCEL, 2)
-        assertFalse(appLock.secureNow())
+        assertNotSecure()
     }
 
     @Test

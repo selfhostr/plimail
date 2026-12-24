@@ -26,7 +26,7 @@ import Testing
         let p = m.previews[0]
         #expect(p.siteName == "Exemple" && p.title == "Un titre" && p.description == "Une description")
         #expect(p.image == .init(src: "/api/chat/conversations/c/messages/m/previews/p1/image", width: 1200, height: 630, large: true))
-        #expect(p.spoken == "Exemple, Un titre" && p.link == URL(string: "https://exemple.ch/a"))
+        #expect(p.spoken == "Exemple · exemple.ch, Un titre" && p.link == URL(string: "https://exemple.ch/a"))
         #expect(p.removeLabel == "Retirer l’aperçu de Un titre")
     }
 
@@ -71,7 +71,15 @@ import Testing
 
     @Test func missingOptionalTextsAreHandled() throws {
         let p = try decode(message(previews: #"[{"id":"p","url":"http://e.ch/x","title":" T "}]"#)).previews[0]
-        #expect(p.title == "T" && p.siteName == "" && p.description == nil && !p.video && p.spoken == "T")
+        #expect(p.title == "T" && p.siteName == "" && p.description == nil && !p.video && p.spoken == "e.ch, T")
+    }
+
+    /// The site's name is the page's own word: the real host is always beside it.
+    @Test func theCardSaysWhereItGoes() {
+        let card = { (url: String, name: String) in ChatLinkPreview(id: "p", url: url, siteName: name, title: "T").place }
+        #expect(card("https://evil.example/login", "Banque Lac") == "Banque Lac · evil.example")
+        #expect(card("https://www.exemple.ch/a", "exemple.ch") == "exemple.ch")
+        #expect(card("https://exemple.ch/a", "") == "exemple.ch")
     }
 
     @Test func atMostThreeCardsAreKept() throws {

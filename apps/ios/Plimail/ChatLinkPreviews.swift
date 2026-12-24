@@ -71,9 +71,8 @@ struct LinkPreviewCard: View {
 
     private var text: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if !preview.siteName.isEmpty {
-                Text(verbatim: preview.siteName).plimailFont(12).foregroundStyle(Color.ink3).lineLimit(1)
-            }
+            // A long name gives way at its start: the real host, at the end, always shows.
+            Text(verbatim: preview.place).plimailFont(12).foregroundStyle(Color.ink3).lineLimit(1).truncationMode(.head)
             Text(verbatim: preview.title).plimailFont(15, weight: .semibold).foregroundStyle(Color.ink).lineLimit(2)
             if let description = preview.description {
                 Text(verbatim: description).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(3)

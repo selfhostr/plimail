@@ -145,16 +145,32 @@ struct PostHeadingView: View {
 /// when it is http, https or mailto. The bubble keeps its long press (reactions, « Copier le texte »): no text selection here.
 struct PostMarkdownView: View {
     let blocks: [MarkdownBlock]
+    @Environment(\.openURL) private var openURL
+    /// A link whose text shows another address: where it really goes, until the user has read it.
+    @State private var asking: URL?
 
     init(text: String) { blocks = ChatMarkdown.blocks(text) }
+
+    private static func opens(_ url: URL) -> Bool { ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") }
 
     var body: some View {
         MarkdownBlocksView(blocks: blocks, depth: 0)
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
+                    if let real = MarkdownLink.asked(url) {
+                        if Self.opens(real) { asking = real }
+                        return .handled
+                    }
+                    return Self.opens(url) ? .systemAction : .discarded
                 })
+            .themedConfirmation(
+                String(localized: "Ce lien mène à une autre adresse que celle affichée"),
+                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), message: asking?.absoluteString
+            ) {
+                guard let real = asking else { return [] }
+                return [MenuAction(title: String(localized: "Ouvrir quand même"), symbol: "safari", identifier: "openOtherPlace") { openURL(real) }]
+            }
     }
 }
 

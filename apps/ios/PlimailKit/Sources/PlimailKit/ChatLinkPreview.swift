@@ -84,8 +84,15 @@ public struct ChatLinkPreview: Codable, Equatable, Sendable, Identifiable {
     /// The address the card opens.
     public var link: URL? { URL(string: url) }
 
-    /// What a screen reader says for the whole card: the site and the title.
-    public var spoken: String { siteName.isEmpty ? title : "\(siteName), \(title)" }
+    /// Where the card goes, always shown: the site's name is written by the page, which may take another's.
+    public var place: String {
+        let host = link?.host()?.lowercased() ?? ""
+        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return siteName.isEmpty || siteName.lowercased() == bare || siteName.lowercased() == host ? bare : "\(siteName) · \(bare)"
+    }
+
+    /// What a screen reader says for the whole card: where it goes and the title.
+    public var spoken: String { "\(place), \(title)" }
 
     public var removeLabel: String { "Retirer l’aperçu de \(title)" }
 }

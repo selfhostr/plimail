@@ -8,7 +8,10 @@ import type { Context } from 'hono';
 import type { AppEnv } from '../env.ts';
 
 export const ADMIN_CONFIRMATION_MS = 5 * 60 * 1000;
-export type AdminConfirmation = { userId: string; until: number };
+/** `gen`: the `lockGen` of the session (session.ts) it was given under. An unlock moves it, which ends the confirmation. */
+export type AdminConfirmation = { userId: string; until: number; gen?: number };
+
+const genOf = (c: Context<AppEnv>): number => c.get('session').data.lockGen ?? 0;
 
 const REAUTH = { error: 'Confirm your identity first', code: 'reauth_required' } as const;
 const BROWSER_ONLY = { error: 'Only in a browser', code: 'browser_only' } as const;
@@ -16,7 +19,9 @@ const BROWSER_ONLY = { error: 'Only in a browser', code: 'browser_only' } as con
 /** Until when the confirmation of this session counts, or null when there is none for this user any more. */
 export function adminConfirmedUntil(c: Context<AppEnv>, now: number): number | null {
   const conf = c.get('session').data.backupConfirmation as AdminConfirmation | undefined;
-  return conf && conf.userId === c.get('userId') && conf.until > now ? conf.until : null;
+  // A confirmation still being checked while the screen was locked is saved after the lock: it is of the time before.
+  const held = conf && conf.userId === c.get('userId') && (conf.gen ?? 0) === genOf(c);
+  return held && conf.until > now ? conf.until : null;
 }
 
 /** Records in this session that its user has just confirmed who they are; returns until when it counts. */
@@ -25,6 +30,7 @@ export function confirmIdentity(c: Context<AppEnv>, now: number): number {
   c.get('session').data.backupConfirmation = {
     userId: c.get('userId'),
     until,
+    gen: genOf(c),
   } satisfies AdminConfirmation;
   return until;
 }

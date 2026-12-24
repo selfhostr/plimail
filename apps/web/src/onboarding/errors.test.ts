@@ -35,6 +35,16 @@ describe('describeFailure', () => {
     );
   });
 
+  it('says a server without encryption as such, not as a bad certificate, and who can accept it', () => {
+    const raw =
+      'IMAP: mail.exemple.ch offers no encryption (STARTTLS), so the password was not sent. Use its TLS port (993), or, if the server is yours, ask the administrator to accept mail servers without encryption, then turn on "Don\'t verify the server certificate" for this account.';
+    const v = describeFailure({ code: 'connection', raw, email });
+    expect(v).toMatchObject({ kind: 'no_encryption', action: 'server' });
+    expect(v.hint).toContain('Administration, Mails automatiques');
+    const smtp = 'SMTP: Error upgrading connection with STARTTLS: 502';
+    expect(describeFailure({ code: 'connection', raw: smtp, email }).kind).toBe('no_encryption');
+  });
+
   it('maps the OAuth and Microsoft codes to their own action', () => {
     expect(describeFailure({ code: 'oauth_reauth', raw: '', email }).action).toBe('reauth');
     expect(describeFailure({ code: 'ms_imap_disabled_work', raw: '', email }).kind).toBe('ms_imap');

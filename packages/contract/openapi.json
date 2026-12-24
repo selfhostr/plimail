@@ -14104,6 +14104,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "canSend": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

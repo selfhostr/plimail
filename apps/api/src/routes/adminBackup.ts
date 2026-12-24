@@ -4,12 +4,7 @@
 // across processes. Nothing here logs or stores a passphrase or a secret.
 import { randomBytes } from 'node:crypto';
 import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
-import {
-  ADMIN_CONFIRMATION_MS,
-  type AdminConfirmation,
-  adminConfirmedUntil,
-  confirmIdentity,
-} from '../auth/adminConfirmation.ts';
+import { ADMIN_CONFIRMATION_MS, adminConfirmedUntil, confirmIdentity } from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, reauthAttempt, tooMany } from '../auth/http.ts';
 import { SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
@@ -428,7 +423,6 @@ export function registerAdminBackupRoutes(api: Api): void {
         // the same name, or is signed out.
         const session = c.get('session');
         const kept = restoredAdmin(backup, admin.username);
-        const confirmation = session.data.backupConfirmation;
         if (kept && !result.alreadyRestored) {
           session.regenerate();
           session.data.userId = String(kept.id);
@@ -438,7 +432,8 @@ export function registerAdminBackupRoutes(api: Api): void {
           markReauthenticated(session.data, now());
           session.data.backupConfirmation = {
             userId: String(kept.id),
-            until: (confirmation as AdminConfirmation).until,
+            // Anew: without secrets, the only time to set their own password and the others'.
+            until: now() + BACKUP_CONFIRMATION_MS,
           };
         } else if (!kept) {
           session.destroy();

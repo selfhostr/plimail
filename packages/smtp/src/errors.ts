@@ -64,7 +64,7 @@ export function isSmtpAuthDisabled(err: unknown): boolean {
 const WORDING: Array<[RegExp, string]> = [
   [
     /upgrading connection with STARTTLS/i,
-    'The mail server offers no encryption (STARTTLS), so nothing was sent. Use its SSL port (465), or, if the server is yours, turn on "Don\'t verify the server certificate" for this account.',
+    'The mail server offers no encryption (STARTTLS), so nothing was sent. Use its SSL port (465), or, if the server is yours, ask the administrator to accept mail servers without encryption, then turn on "Don\'t verify the server certificate" for this account.',
   ],
   [
     /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EHOSTUNREACH/i,

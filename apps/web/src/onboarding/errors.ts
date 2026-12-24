@@ -9,6 +9,7 @@ export type Failure =
   | 'unreachable'
   | 'port_closed'
   | 'tls_mismatch'
+  | 'no_encryption'
   | 'certificate'
   | 'oauth_reauth'
   | 'oauth_config'
@@ -44,6 +45,8 @@ function classify(code: string | null, raw: string, email: string): Failure {
   if (code === 'oauth_app_config') return 'oauth_config';
   if (code === 'ms_imap_disabled_personal' || code === 'ms_imap_disabled_work') return 'ms_imap';
   const text = raw.toLowerCase();
+  // Before the certificate, which that text names too.
+  if (/offers no encryption|upgrading connection with starttls/.test(text)) return 'no_encryption';
   if (/wrong version number|packet length|ssl3_get_record|unexpected eof|bad record mac/.test(text))
     return 'tls_mismatch';
   if (/certificate|self[- ]signed|cert_|unable to verify|altnames/.test(text)) return 'certificate';
@@ -65,6 +68,7 @@ const actions: Record<Failure, FailureAction> = {
   unreachable: 'server',
   port_closed: 'server',
   tls_mismatch: 'server',
+  no_encryption: 'server',
   certificate: 'trust',
   oauth_reauth: 'reauth',
   oauth_config: 'settings',

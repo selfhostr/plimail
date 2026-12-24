@@ -156,6 +156,9 @@ export const ad = defineStrings('admin.strings.ad', {
     user: "Nom d'utilisateur",
     pass: 'Mot de passe',
     passStored: 'Enregistré',
+    plainAllow: 'Accepter les serveurs de mail sans chiffrement',
+    plainHint:
+      'Pour un serveur de votre propre réseau qui ne sait pas chiffrer. Pour un serveur sur Internet, chaque compte doit aussi l’accepter : son mot de passe et son courrier circulent alors en clair.',
     passAgain: 'Saisissez de nouveau le mot de passe : le serveur, le port ou l’utilisateur a changé.',
     fromName: "Nom de l'expéditeur",
     fromEmail: "Adresse de l'expéditeur",
@@ -272,7 +275,7 @@ export const ad = defineStrings('admin.strings.ad', {
     } as Record<string, string>,
     warnings: {
       no_secrets:
-        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée.',
+        'Sans secrets : les comptes mail demanderont leur mot de passe, la 2FA sera désactivée et la connexion SSO coupée. Juste après la restauration, vous aurez cinq minutes pour définir votre mot de passe, puis ceux des autres, dans Utilisateurs.',
       undecryptable_secrets:
         'Des valeurs ne se déchiffrent pas avec la clé de cette instance : elles ont été laissées de côté.',
       passkeys_excluded:

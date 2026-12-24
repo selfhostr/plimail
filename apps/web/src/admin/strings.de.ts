@@ -156,6 +156,9 @@ export const ad: Shape<typeof fr> = {
     user: 'Benutzername',
     pass: 'Passwort',
     passStored: 'Gespeichert',
+    plainAllow: 'Mailserver ohne Verschlüsselung akzeptieren',
+    plainHint:
+      'Für einen Server in Ihrem eigenen Netz, der nicht verschlüsseln kann. Bei einem Server im Internet muss auch jedes Konto zustimmen: Passwort und E-Mails werden dann im Klartext übertragen.',
     passAgain: 'Geben Sie das Passwort erneut ein: Server, Port oder Benutzer haben sich geändert.',
     fromName: 'Name des Absenders',
     fromEmail: 'Adresse des Absenders',
@@ -273,7 +276,7 @@ export const ad: Shape<typeof fr> = {
     },
     warnings: {
       no_secrets:
-        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt.',
+        'Ohne Geheimnisse: Die E-Mail-Konten verlangen ihr Passwort, die 2FA wird deaktiviert und die SSO-Anmeldung getrennt. Direkt nach der Wiederherstellung haben Sie fünf Minuten, um unter Benutzer Ihr Passwort und dann die der anderen festzulegen.',
       undecryptable_secrets:
         'Einige Werte lassen sich mit dem Schlüssel dieser Instanz nicht entschlüsseln: Sie wurden ausgelassen.',
       passkeys_excluded: 'Passkeys werden nie gesichert: Alle müssen neue registrieren.',

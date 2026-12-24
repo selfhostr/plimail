@@ -109,6 +109,16 @@ export function useSetRegistrationMode(guard: Guard) {
   });
 }
 
+/** `allow_insecure_tls`: whether a mail server that cannot encrypt may be used at all. */
+export function useAllowPlainServers(guard: Guard) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) =>
+      guard(() => api.call(route('admin.updateSettings'), { body: { allow_insecure_tls: on } })),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin.getSettings'] }),
+  });
+}
+
 export function useAdminStatus() {
   return useQuery({
     queryKey: ['admin.status'],

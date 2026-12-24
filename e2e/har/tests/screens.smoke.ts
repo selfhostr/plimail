@@ -197,6 +197,11 @@ test('screen tour: every screen of the frontend on the backend under test', asyn
       await settingsTab(page, 'Security').click();
       await loaded;
       await page.waitForTimeout(500);
+      // « Confirm it is you » (specs/api/admin.md#adminbackupreauth), which this frontend knows nothing of.
+      await page.request.post('/api/admin/backup/confirm', {
+        headers: { 'X-Requested-With': 'Plimail' },
+        data: { password: config.password },
+      });
       for (const label of ['Allow private / local hosts', 'Allow insecure TLS', 'Allow non-standard ports']) {
         const toggle = page.getByText(label, { exact: true }).locator('xpath=../preceding-sibling::button');
         // The switch has no aria state: its knob sits at 18px when on.

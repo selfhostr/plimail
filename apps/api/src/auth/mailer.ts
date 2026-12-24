@@ -72,6 +72,26 @@ type Transport = {
 
 export type CreateTransport = (options: SMTPTransport.Options) => Transport;
 
+/** Whether a send or a test stopped because the server offers no STARTTLS (nodemailer's words). */
+export const refusedPlainText = (err: unknown): boolean =>
+  /upgrading connection with STARTTLS/i.test(String((err as { message?: unknown } | null)?.message));
+
+/**
+ * At start, in the background: a system email whose server offers no encryption sends nothing, neither reset links nor
+ * sign-in codes, and nobody would know before needing one. Any other failure is left to the test in the administration.
+ */
+export async function warnPlainTextRelay(mailer: SystemMailer, log: Pick<Logger, 'warn'>): Promise<void> {
+  try {
+    if (await mailer.configured?.()) await mailer.verify();
+  } catch (err) {
+    if (refusedPlainText(err)) {
+      log.warn(
+        'The system email sends nothing: its server offers no encryption (STARTTLS). If it is on your own network, turn on "Accept mail servers without encryption" in Administration > Automatic emails.',
+      );
+    }
+  }
+}
+
 type Prepared = { options: SMTPTransport.Options; from: string };
 
 const TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 };

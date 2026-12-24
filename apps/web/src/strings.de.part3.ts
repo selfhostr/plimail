@@ -378,6 +378,10 @@ export const part3: Pick<
       title: 'Port geschlossen',
       hint: 'Der Server ist erreichbar, lehnt aber diesen Port ab. Üblich sind 993 mit SSL und 143 mit STARTTLS. Bei Proton Bridge ist es 1143 mit STARTTLS, und Bridge muss laufen.',
     },
+    no_encryption: {
+      title: 'Server ohne Verschlüsselung',
+      hint: 'Dieser Server kann nicht verschlüsseln: Das Passwort wurde nicht gesendet. Versuche seinen SSL-Port (993 zum Empfangen, 465 zum Senden). Hat er keinen, muss zuerst ein Plimail-Administrator Server ohne Verschlüsselung akzeptieren (Administration, Automatische E-Mails); aktiviere danach «Serverzertifikat nicht prüfen».',
+    },
     tls_mismatch: {
       title: 'Port und Verschlüsselung passen nicht zusammen',
       hint: 'Der Server hat die sichere Verbindung nicht verstanden. Port 993 gehört zu SSL, Port 143 zu STARTTLS: Ändere eines der beiden in den Servereinstellungen.',

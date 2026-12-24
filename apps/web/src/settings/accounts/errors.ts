@@ -6,6 +6,14 @@ export function codeText(code: string | null | undefined): string {
   return a.codes[code ?? 'connection'] ?? a.codes.connection ?? '';
 }
 
+/** The server's words when they are about encryption, in the reader's language and saying who can change it. */
+export function encryptionText(raw: string): string | null {
+  if (/must enable "Allow insecure TLS"/.test(raw)) return a.codes.insecure_off ?? null;
+  return /offers no encryption|upgrading connection with STARTTLS/i.test(raw)
+    ? (a.codes.no_encryption ?? null)
+    : null;
+}
+
 export function statusOf(err: unknown): number | null {
   return err instanceof ApiError ? err.status : null;
 }

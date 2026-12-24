@@ -145,6 +145,10 @@ export const a: Shape<typeof fr> = {
     oauth_reauth: 'The connection has expired. Reconnect with the provider.',
     oauth_app_config: "The server's sign-in application is misconfigured. Let its administrator know.",
     auth_failed: 'Credentials refused. Check the username and password.',
+    no_encryption:
+      'This server cannot encrypt: the password was not sent. Try its SSL port (993 to receive, 465 to send). If it has none, a Plimail administrator must first accept servers without encryption (Administration, Automatic emails); then tick “Don’t verify the server certificate”.',
+    insecure_off:
+      'A Plimail administrator must first accept servers without encryption or without a valid certificate (Administration, Automatic emails).',
     connection: "Couldn't reach the server. Check the host, port and encryption.",
   },
   form: {

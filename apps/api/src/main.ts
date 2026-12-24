@@ -24,7 +24,7 @@ import { ACCOUNT_DELETION_TICK_MS, runDueAccountDeletions } from './auth/account
 import { deviceReuseHandler, deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { pruneExpiredCodes } from './auth/expiredCodes.ts';
-import { SettingsMailer } from './auth/mailer.ts';
+import { SettingsMailer, warnPlainTextRelay } from './auth/mailer.ts';
 import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
@@ -640,6 +640,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, () =>
   log.info({ port: config.port }, 'plimail api listening'),
 );
 hub.attach(server as Server);
+void warnPlainTextRelay(auth.mailer, log);
 
 // Graceful stop (specs/api/mail-send.md, "Undo send"): held sends go out at once, the scheduled
 // sender stops claiming and lets its sends finish, the HTTP server closes, held sends a request made

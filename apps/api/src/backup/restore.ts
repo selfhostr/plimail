@@ -577,7 +577,7 @@ export function planRestore(
     warnings.push({
       code: 'no_secrets',
       message:
-        'This backup holds no secrets: users set a new password (reset link), mail and calendar passwords are entered again, two-factor and private PGP keys are gone.',
+        'This backup holds no secrets: users set a new password (reset link), mail and calendar passwords are entered again, two-factor and private PGP keys are gone. Right after the restore you have five minutes to set your password, then those of the others, in the list of users.',
     });
   }
   warnings.push({

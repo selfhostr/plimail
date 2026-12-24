@@ -363,8 +363,9 @@ export function registerAdminSettingsRoutes(api: Api): void {
       const pass = typeof body.pass === 'string' ? body.pass : '';
       const keep = !pass || pass === PASSWORD_PLACEHOLDER;
       const port = Number.parseInt(str(body.port), 10) || 587;
-      const tls = str(body.tls) || 'STARTTLS';
       const previous = (await storedSystemEmail()).cfg;
+      // The form has no such field: what an older version stored stays, and is no change of server.
+      const tls = str(body.tls) || previous?.tls || 'STARTTLS';
       const stored = keep ? previous : null;
       // The stored password only ever goes where it was typed for: another server, user or encryption asks for it.
       if (

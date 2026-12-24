@@ -403,6 +403,7 @@ class AppLock @Inject constructor(
         late = null
         _refusedLate.value = false
         val since = pins.generation
+        val away = timesAway
         val n = pins.begin(device) ?: return UnlockResult.Failed
         val call = scope.async { ask(pin) }
         // Without a verifier only the server can tell: it gets more time.
@@ -416,12 +417,12 @@ class AppLock @Inject constructor(
             PinCheck.Right -> {
                 pins.accepted(device)
                 setLocked(false)
-                late = scope.launch { followUp(call, device, pin, opened = true) }
+                late = scope.launch { followUp(call, device, pin, opened = true, away) }
                 return UnlockResult.Unlocked
             }
             PinCheck.Wrong -> {
                 if (n < PinVault.MAX_TRIES) {
-                    late = scope.launch { followUp(call, device, pin, opened = false) }
+                    late = scope.launch { followUp(call, device, pin, opened = false, away) }
                     return UnlockResult.WrongPinOffline(PinVault.MAX_TRIES - n)
                 }
                 // The last one erases: the server, if it is only slow, may still say the PIN is right.
@@ -501,10 +502,12 @@ class AppLock @Inject constructor(
         }
     }
 
-    /** The answer that came after the phone had decided: the same, nothing to see; another, the server's wins. */
-    private suspend fun followUp(call: Deferred<Answer>, device: String, pin: String, opened: Boolean) {
+    /**
+     * The answer that came after the phone had decided: the same, nothing to see; another, the server's wins. [away]: the
+     * count of the times the user left, when the try began.
+     */
+    private suspend fun followUp(call: Deferred<Answer>, device: String, pin: String, opened: Boolean, away: Int) {
         val since = pins.generation
-        val away = timesAway
         val answer = try {
             withTimeoutOrNull(LATE_MS) { call.await() } ?: return
         } finally {

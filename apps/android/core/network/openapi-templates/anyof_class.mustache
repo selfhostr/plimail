@@ -3,6 +3,7 @@
   (decodeUnion, with the shapes PrepareOpenApiSpec writes as x-plimail-union) instead of the first one that takes it.
   Based on openapi-generator 7.28 kotlin-client/anyof_class.mustache (Apache-2.0, OpenAPI Tools), kotlinx only.
 }}import io.selfhostr.plimail.core.network.UnionShape
+import io.selfhostr.plimail.core.network.decodeLenient
 import io.selfhostr.plimail.core.network.decodeUnion
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -88,18 +89,18 @@ object {{classname}}Serializer : KSerializer<{{classname}}> {
             {{/vendorExtensions.x-duplicated-data-type}}
             {{^vendorExtensions.x-duplicated-data-type}}
             {{#isArray}}
-            { if (element is JsonArray) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            { if (element is JsonArray) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeLenient<{{{dataType}}}>(element)) else null },
             {{/isArray}}
             {{^isArray}}
             {{#isPrimitiveType}}
-            { if (element is JsonPrimitive && {{^isString}}!{{/isString}}element.isString) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            { if (element is JsonPrimitive && {{^isString}}!{{/isString}}element.isString) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeLenient<{{{dataType}}}>(element)) else null },
             {{/isPrimitiveType}}
             {{^isPrimitiveType}}
             {{#isNumber}}
             { if (element is JsonPrimitive && !element.isString) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(element.content.toBigDecimal()) else null },
             {{/isNumber}}
             {{^isNumber}}
-            { if (element !is JsonPrimitive) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeFromJsonElement<{{{dataType}}}>(element)) else null },
+            { if (element !is JsonPrimitive) {{classname}}.{{#fnToValueClassName}}{{{dataType}}}{{/fnToValueClassName}}(json.decodeLenient<{{{dataType}}}>(element)) else null },
             {{/isNumber}}
             {{/isPrimitiveType}}
             {{/isArray}}

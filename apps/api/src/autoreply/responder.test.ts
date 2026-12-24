@@ -193,6 +193,23 @@ describe('autoreply responder', () => {
     expect(sent.map((m) => m.to)).toEqual(['hal@example.net']);
   });
 
+  it('does not answer a second time when the server took the reply and never said so', async () => {
+    await enable();
+    await arrive('ida@example.net');
+    let tries = 0;
+    const smtp = async () => async () => {
+      tries++;
+      throw Object.assign(new Error('no answer'), {
+        code: 'ETIMEDOUT',
+        smtpStage: { mailFromSent: true, bodyStarted: true },
+      });
+    };
+    expect(await responder({ smtp }).tick()).toMatchObject({ failed: 0, sent: 1 });
+    await arrive('ida@example.net');
+    await responder({ smtp }).tick();
+    expect(tries).toBe(1);
+  });
+
   it('stops at the hourly cap', async () => {
     await enable();
     for (const n of [1, 2, 3]) await arrive(`p${n}@example.net`);

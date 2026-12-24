@@ -6,7 +6,7 @@
 // or IMAP_READ_ONLY (the shadow run) is set, and mail that arrived meanwhile is never answered later.
 import type { MessageRef } from '@plimail/contract';
 import { type Database, type EventBus, FairSlots, type Logger } from '@plimail/core';
-import { newMessageId, smtpDisabled } from '@plimail/smtp';
+import { mayHaveBeenDelivered, newMessageId, smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { imapReadOnly } from '../mail/snoozeWaker.ts';
 import type { SendMailbox } from '../send/engineMailbox.ts';
@@ -393,6 +393,13 @@ export class AutoreplyResponder {
         report.sent++;
         log.info({ accountId: row.accountId }, 'autoreply: reply sent');
       } catch (err) {
+        // The server had the whole reply and did not answer: perhaps sent. The sender's turn is used, or the next mail
+        // would bring them a second one.
+        if (mayHaveBeenDelivered(err)) {
+          report.sent++;
+          log.warn({ accountId: row.accountId }, 'autoreply: no answer from the server, reply perhaps sent');
+          continue;
+        }
         report.failed++;
         if (!this.#dead) await releaseReply(db, row.accountId, claim.previous).catch(() => {});
         log.warn(

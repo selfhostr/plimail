@@ -271,6 +271,22 @@ describe.skipIf(!url)('inbox rules applied (postgres)', () => {
     },
   );
 
+  it('forward and delete: a message perhaps forwarded stays, is never forwarded again, and the user is told', async () => {
+    const ruleId = await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
+    const id = await message();
+    const onRuleProblem = vi.fn();
+    const forward = vi.fn<RuleForwarder>(async () => 'maybe_sent');
+    const run = () => applyRulesToNewMessages(deps({ forward, onRuleProblem }), accountId, 'INBOX', [{ id }]);
+    expect((await run()).remaining).toEqual([id]);
+    forward.mockResolvedValue('sent');
+    expect((await run()).remaining).toEqual([id]);
+    expect(forward).toHaveBeenCalledTimes(1);
+    expect(moves()).toHaveLength(0);
+    expect(onRuleProblem.mock.calls).toEqual([
+      [{ accountId, ruleId, kind: 'forward_maybe_sent', detail: null }],
+    ]);
+  });
+
   it("a forward of this mailbox's own coming back is done with: the message is filed", async () => {
     await addRule([{ type: 'forward', value: 'x@elsewhere.example' }, { type: 'delete' }]);
     const id = await message();

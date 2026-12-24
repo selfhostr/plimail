@@ -121,7 +121,8 @@ slow is left to itself after 30 s and not looked at again until it is done; the 
    To the sender, subject per `subjectMode` (`custom`: `subject`; `reply`: `Re: ` and the original subject, once),
    headers `Auto-Submitted: auto-replied`, `X-Auto-Response-Suppress: All`, `In-Reply-To` (the Message-ID) and
    `References` (the message's references, the newest 19, then its Message-ID), text and HTML parts. No copy in
-   Sent. A send that fails gives the log slot back and is not tried again for that message.
+   Sent. A send that fails gives the log slot back and is not tried again for that message. One whose server took
+   the whole reply and never answered may have gone out: it keeps the slot, so the sender gets no second one.
    **Envelope sender**: the account's (or the alias's) address, not the null sender `<>` RFC 3834 suggests: many
    submission servers refuse `<>` from an authenticated user. Loops are then held back by the per-sender window,
    our `Auto-Submitted: auto-replied` (which other responders honour) and the skip rules above.

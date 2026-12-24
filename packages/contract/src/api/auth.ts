@@ -30,6 +30,8 @@ export const MeUser = AuthUser.extend({
   hasLockPin: z.boolean(),
   /** Digits of the lock PIN (4 to 6), so the lock screen draws that many boxes; null while not known. */
   lockPinLength: z.number().int().min(4).max(6).nullable(),
+  /** Changes with the lock PIN and says nothing else of it; null without a PIN. Absent from an older server. */
+  lockPinVersion: z.string().nullable().optional(),
   locked: z.boolean(),
 });
 
